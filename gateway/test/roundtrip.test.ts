@@ -192,7 +192,7 @@ test("timers run and dice are rolled, also across a restart", async () => {
     (await count.view({ client: session.client, address: game, args: { delegation } })).value;
   const start = await read();
 
-  await run(wallet, countEvery.invocation(game, gas(), { delegation, ms: 20n, times: 25n }));
+  await run(wallet, countEvery.invocation(game, gas(), { delegation, ms: 50n, times: 25n }));
   await until("25 ticks", async () => (await read()) === start + 25n);
   await sleep(200);
   assert.equal(await read(), start + 25n);

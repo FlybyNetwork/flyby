@@ -30,7 +30,7 @@ impl Tasks {
 #[contract]
 impl FlybyTasks for Tasks {
     fn schedule(&mut self, tag: u64, every_ms: u32, times: u32) {
-        ensure(every_ms >= 10, TaskError::TooOften);
+        ensure(every_ms >= 50, TaskError::TooOften);
         let task = Task {
             every_ms,
             left: times,

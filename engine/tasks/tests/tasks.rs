@@ -83,11 +83,11 @@ fn a_task_ticks_on_the_beat_and_ends() {
 #[test]
 fn a_tick_runs_once_in_a_block() {
     let c = Chain::new();
-    c.start(0, 10, 9).assert_success();
-    c.at(10);
+    c.start(0, 50, 9).assert_success();
+    c.at(50);
     c.run(0).assert_success();
     c.run(0);
-    c.at(11);
+    c.at(51);
     assert_eq!(c.ticks(), 1);
 }
 
@@ -106,18 +106,18 @@ fn missed_ticks_are_not_made_up() {
 #[test]
 fn only_the_app_ends_its_task() {
     let c = Chain::new();
-    c.start(1, 10, 50).assert_success();
-    c.start(7, 10, 50).assert_success();
-    c.at(10);
+    c.start(1, 50, 50).assert_success();
+    c.start(7, 50, 50).assert_success();
+    c.at(50);
     c.run(1).assert_success();
-    c.at(20);
+    c.at(60);
     assert_eq!(c.task(1), None);
     c.call(|| FlybyTasksClient::new(&who("tasks")).cancel(7));
-    c.at(30);
+    c.at(70);
     assert!(c.task(7).is_some());
     c.call(|| AppClient::new(&who("app")).stop(7))
         .assert_success();
-    c.at(40);
+    c.at(80);
     assert_eq!(c.task(7), None);
-    fails(c.start(0, 9, 1), TaskError::TooOften);
+    fails(c.start(0, 49, 1), TaskError::TooOften);
 }

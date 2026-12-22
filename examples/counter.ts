@@ -103,13 +103,13 @@ const delegation = await step("  Hand the counter over", async () => {
 await step("  100 increments, one after the other", async () => {
   for (let i = 0; i < 100; i++) await run(player, increment.invocation(app, gas(), { delegation }));
 });
-await step("  50 more by a timer, one every 20 ms", async () => {
-  await run(player, countEvery.invocation(app, gas(), { delegation, ms: 20n, times: 50n }));
-  await until("the timer", async () => (await here(delegation)) >= 150n);
+await step("  20 more by a timer, one every 50 ms", async () => {
+  await run(player, countEvery.invocation(app, gas(), { delegation, ms: 50n, times: 20n }));
+  await until("the timer", async () => (await here(delegation)) >= 120n);
 });
 await step("  A roll of the die", async () => {
   await run(player, roll.invocation(app, gas(), { delegation }));
-  await until("the die", async () => (await here(delegation)) > 150n);
+  await until("the die", async () => (await here(delegation)) > 120n);
 });
 const total = await here(delegation);
 

@@ -9,8 +9,6 @@ import { FlybyTasks, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_
 import { type EngineEvent, tail } from "./tail.ts";
 
 const MS = 1_000_000n;
-/** Ticks of one task sent ahead of their confirmations. */
-const MAX_AHEAD = 5;
 /** An app that refuses this many calls in a row is left alone. */
 const MAX_FAILURES = 10;
 const RETRY_MS = 100;
@@ -39,15 +37,15 @@ export interface ServiceOptions {
 interface Job {
   app: ContractAddress;
   tag: bigint;
-  sending: number;
+  sending: boolean;
   failures: number;
   /** Not before this time, in milliseconds. */
   due: number;
 }
-type Ticking = Job & { every: number; left: number };
+type Ticking = Job & { every: number };
 type Request = Job & { round: bigint };
 
-const idle = { sending: 0, failures: 0, due: 0 };
+const idle = { sending: false, failures: 0, due: 0 };
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
 
 export async function startServices(o: ServiceOptions) {
@@ -62,25 +60,24 @@ export async function startServices(o: ServiceOptions) {
   async function reload(app: ContractAddress, tag: bigint) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
     const { value } = await FlybyTasks.v0_1.task.view(call);
-    setTask(app, tag, value, true);
+    setTask(app, tag, value);
   }
 
   function setTask(
     app: ContractAddress,
     tag: bigint,
-    task: { every_ms: bigint; left: bigint; due: bigint } | null,
-    exact = false,
+    task: { every_ms: bigint; due: bigint } | null,
   ) {
     const key = keyOf(app, tag);
     if (!task) return void tasks.delete(key);
     const old = tasks.get(key);
     const every = Number(task.every_ms);
     // The block that runs a tick must be stamped after it is due.
-    const next = { every, left: Number(task.left), due: Number(task.due / MS) + o.blockMs };
-    if (!old) return void tasks.set(key, { app, tag, ...idle, ...next });
-    // While ticks are on their way, our own count is ahead of the chain's.
-    if (exact) next.due = Math.max(next.due, old.due);
-    if (exact || !old.sending || old.every !== every) Object.assign(old, next);
+    const due = Number(task.due / MS) + o.blockMs;
+    if (!old) tasks.set(key, { app, tag, ...idle, every, due });
+    // This may be news of a tick older than the one last sent.
+    else if (old.every === every) old.due = Math.max(old.due, due);
+    else Object.assign(old, { every, due });
   }
 
   function take(events: EngineEvent[]) {
@@ -108,7 +105,7 @@ export async function startServices(o: ServiceOptions) {
   }
 
   async function attempt(jobs: Map<string, Job>, job: Job, call: () => Promise<unknown>) {
-    job.sending++;
+    job.sending = true;
     try {
       await call();
       job.failures = 0;
@@ -122,7 +119,7 @@ export async function startServices(o: ServiceOptions) {
       }
       return false;
     } finally {
-      job.sending--;
+      job.sending = false;
     }
   }
 
@@ -132,9 +129,7 @@ export async function startServices(o: ServiceOptions) {
     const ok = await attempt(tasks, job, () =>
       run(o.wallet, method.invocation(o.tasks, gas(), { app, tag }), method),
     );
-    if (ok || job.sending || tasks.get(keyOf(app, tag)) !== job) return;
-    job.left = Math.max(job.left, 1);
-    await reload(app, tag);
+    if (!ok && tasks.get(keyOf(app, tag)) === job) await reload(app, tag);
   }
 
   async function turn() {
@@ -165,9 +160,9 @@ export async function startServices(o: ServiceOptions) {
   const timer = setInterval(() => {
     const now = Date.now();
     for (const job of tasks.values()) {
-      if (job.due > now || job.left <= 0 || job.sending >= MAX_AHEAD) continue;
+      // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
+      if (job.due > now || job.sending) continue;
       job.due = Math.max(job.due + job.every, now);
-      job.left--;
       work(() => tick(job));
     }
     for (const job of requests.values()) {

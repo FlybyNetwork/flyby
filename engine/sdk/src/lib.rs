@@ -240,7 +240,7 @@ pub struct Task {
 
 #[contract_exception]
 pub enum TaskError {
-    /// Tasks repeat every 10 ms at most.
+    /// Tasks repeat every 50 ms at most.
     TooOften = 1,
     NoTask = 2,
     NotDue = 3,
