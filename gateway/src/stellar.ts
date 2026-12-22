@@ -23,11 +23,18 @@ export interface Bundle {
   actions: ActionCall[];
 }
 
+/** What a commit follows is only known when it is sent. */
+export interface Queued extends Omit<Bundle, "commits"> {
+  commits: Omit<Commit, "after">[];
+}
+
 export interface CashOut {
   token: string;
   player: Uint8Array;
   to: string;
   total: bigint;
+  /** How much of the total is still to be paid, as far as we know. */
+  amount: bigint;
 }
 
 /** Puts a built contract's code on Stellar and returns its hash. */

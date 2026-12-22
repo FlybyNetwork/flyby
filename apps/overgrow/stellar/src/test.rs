@@ -48,6 +48,7 @@ impl World {
         let commit = Commit {
             key: room(&self.chain),
             delegation,
+            after: number - 1,
             number,
             state: state.clone(),
             release,

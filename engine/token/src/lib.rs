@@ -151,6 +151,7 @@ impl FlybyToken for Token {
             .checked_add(amount)
             .or_throw(ERC20Error::TooLarge);
         exited.set_exclusive(&total);
+        BurnEvent::new(&player, amount).log();
         log_event(&ExitEvent {
             player,
             to: *to,

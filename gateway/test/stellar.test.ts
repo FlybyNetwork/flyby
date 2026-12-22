@@ -57,6 +57,7 @@ before(async () => {
 const commit = (number: number, delegation: bigint, state: Buffer, release: boolean) => ({
   key: Buffer.from([0, 0, 0, number]),
   delegation,
+  after: 0n,
   number: 1n,
   state,
   release,
@@ -101,6 +102,7 @@ test("a call Stellar refuses is told apart from one that did not get through", a
     player: randomBytes(32),
     to: stranger!.publicKey(),
     total: 5n,
+    amount: 5n,
   };
   await assert.rejects(calls.cashOut(out), Refused);
   const { hub, operator } = calls;

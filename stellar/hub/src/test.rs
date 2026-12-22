@@ -122,6 +122,7 @@ impl World {
         Commit {
             key: self.alice.clone().to_xdr(&self.env),
             delegation,
+            after: number - 1,
             number,
             state: self.count_bytes(count),
             release,
@@ -185,10 +186,34 @@ fn a_commit_lands_once_and_in_order() {
     assert_eq!(w.send_one(op, first.clone()), Ok(()));
     assert_eq!(w.send_one(op, first), Err(Some(Error::WrongCommit)));
     // Newer state may replace what was never sent, and then it cannot land.
-    assert_eq!(w.send_one(op, w.commit(d, 4, 9, false)), Ok(()));
-    let skipped = w.commit(d, 3, 7, true);
-    assert_eq!(w.send_one(op, skipped), Err(Some(Error::WrongCommit)));
+    let jump = Commit {
+        after: 1,
+        ..w.commit(d, 4, 9, false)
+    };
+    assert_eq!(w.send_one(op, jump), Ok(()));
+    for after in [1, 2, 4] {
+        let skipped = Commit {
+            after,
+            ..w.commit(d, 3, 7, true)
+        };
+        assert_eq!(w.send_one(op, skipped), Err(Some(Error::WrongCommit)));
+    }
     assert_eq!(w.counter.count(&w.alice), 9);
+}
+
+#[test]
+fn newer_state_built_on_what_landed_unseen_is_refused() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.delegate(op);
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, false)), Ok(()));
+    // Joined with the first in the belief that it was lost.
+    let joined = Commit {
+        after: 0,
+        ..w.commit(d, 2, 6, false)
+    };
+    assert_eq!(w.send_one(op, joined), Err(Some(Error::WrongCommit)));
+    assert_eq!(w.send_one(op, w.commit(d, 2, 6, false)), Ok(()));
 }
 
 #[test]

@@ -5,10 +5,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
+import { StrKey } from "@stellar/stellar-sdk";
+import { fromEngine, toEngine } from "@flyby/sdk";
+import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, startBridge } from "../src/bridge.ts";
-import { type Bundle, type CashOut, type HubCalls, Refused } from "../src/stellar.ts";
+import {
+  type Bundle,
+  type CashOut,
+  type HubCalls,
+  type Queued,
+  Refused,
+} from "../src/stellar.ts";
 
-/** Holds to the hub's rules: newer commits only, all of a bundle or nothing, totals only grow. */
+/** Holds to the hub's rules: each commit follows the last, all of a bundle or nothing,
+ * totals only grow. */
 class PretendHub {
   records = new Map<string, { delegation: bigint; commits: bigint }>();
   ran: string[] = [];
@@ -16,8 +26,15 @@ class PretendHub {
   /** Why it will not take a call, if so. */
   refuses: (b: Bundle) => string | false = () => false;
   refusesPayment: (out: CashOut) => boolean = () => false;
-  /** What happens to a call on its way: it may fail before landing, or after. */
-  trouble: () => "before" | "after" | undefined = () => undefined;
+  /** What happens to a call on its way: it may fail before landing, or after, or land
+   * only once the next try has begun. */
+  trouble: () => "before" | "after" | "late" | undefined = () => undefined;
+  late?: () => void;
+  /** The ledger its answers are from. */
+  ledger = 1;
+  behind = false;
+  /** How long a call takes. */
+  delay = 1;
 
   give(app: string, delegation: bigint) {
     this.records.set(`${app}/${delegation}`, { delegation, commits: 0n });
@@ -26,7 +43,13 @@ class PretendHub {
   calls: HubCalls = {
     operator: 1,
     hub: {
-      record: async ({ app, key }: any) => ({ result: this.records.get(`${app}/${key[0]}`) }),
+      record: async ({ app, key }: any) => {
+        const found = this.records.get(`${app}/${key[0]}`);
+        const result = this.behind ? undefined : found && { ...found, operator: 1 };
+        this.late?.();
+        this.late = undefined;
+        return { result, simulation: { latestLedger: this.behind ? 0 : this.ledger } };
+      },
       paid: async ({ to }: any) => ({ result: this.paid.get(to) ?? 0n }),
       spec: { eventTopicFilter: () => [] },
       options: { contractId: "hub" },
@@ -35,7 +58,7 @@ class PretendHub {
       this.land(() => {
         for (const c of b.commits) {
           const record = this.records.get(`${b.app}/${c.key[0]}`);
-          if (record?.delegation !== c.delegation || c.number <= record.commits) {
+          if (record?.delegation !== c.delegation || record.commits !== c.after) {
             throw new Refused("WrongCommit");
           }
         }
@@ -55,8 +78,12 @@ class PretendHub {
   };
 
   private async land(change: () => void) {
-    await sleep(1);
+    await sleep(this.delay);
     const trouble = this.trouble();
+    if (trouble === "late") {
+      this.late = change;
+      throw new Error("no answer yet");
+    }
     if (trouble === "before") throw new Error("lost on the way");
     change();
     if (trouble === "after") throw new Error("reply lost");
@@ -64,7 +91,7 @@ class PretendHub {
   }
 }
 
-const bundle = (app: string, delegation: bigint, number: bigint, action?: string): Bundle => ({
+const bundle = (app: string, delegation: bigint, number: bigint, action?: string): Queued => ({
   app,
   commits: [
     {
@@ -77,19 +104,66 @@ const bundle = (app: string, delegation: bigint, number: bigint, action?: string
   ],
   actions: action ? [{ contract: action, data: Buffer.alloc(0) }] : [],
 });
-const together = (...bundles: Bundle[]): Bundle => ({
+const together = (...bundles: Queued[]): Queued => ({
   app: bundles[0]!.app,
   commits: bundles.flatMap((b) => b.commits),
   actions: bundles.flatMap((b) => b.actions),
 });
-const cashOut = (to: string, total: bigint): CashOut => ({
+const cashOut = (to: string, total: bigint, amount = total): CashOut => ({
   token: "xlm",
   player: new Uint8Array(32),
   to,
   total,
+  amount,
 });
 
-function open(hub: PretendHub, work: Partial<Progress>) {
+const APP = toEngine(StrKey.encodeContract(Buffer.alloc(32, 7)));
+const app = fromEngine(APP);
+
+/** What the engine tells: one transaction with a commit of each record. */
+class PretendEngine {
+  getChainTip = async () => ({});
+  tip = 1n;
+  #events: { blockHeight: bigint }[] = [];
+
+  commit(records: bigint[], number: bigint, actions: string[] = []) {
+    this.tip++;
+    const transactionHash = new Uint8Array(32);
+    new DataView(transactionHash.buffer).setBigUint64(0, this.tip);
+    const add = (event: object) =>
+      this.#events.push({ blockHeight: this.tip, transactionHash, event } as { blockHeight: bigint });
+    for (const d of records) {
+      add({ commit: { topics: { delegation: d }, fields: { ...bundle("", d, number).commits[0], app: APP } } });
+    }
+    for (const a of actions) {
+      add({ action: { fields: { app: APP, contract: APP, data: Buffer.from(a) } } });
+    }
+  }
+
+  /** Fifty at a time, as the real one. */
+  getEvents = async ({ cursor, start }: any) => {
+    const from = cursor ? Number(cursor) : this.#index(start.anchor.blockHeight);
+    const events = this.#events.slice(from, from + 50);
+    const next = from + events.length;
+    return {
+      events,
+      latestIndexedBlockHeight: this.tip,
+      nextCursor: next < this.#events.length ? String(next) : null,
+    };
+  };
+
+  #index(block: bigint) {
+    const at = this.#events.findIndex((e) => e.blockHeight >= block);
+    return at < 0 ? this.#events.length : at;
+  }
+}
+// The pretend events are already what these would make of real ones.
+const { StateEvent, CommitEvent, ActionEvent } = flyby_engine.v0_1 as Record<string, any>;
+StateEvent.decode = () => null;
+CommitEvent.decode = (e: any) => e.commit ?? null;
+ActionEvent.decode = (e: any) => e.action ?? null;
+
+function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngine(), wallet = {}) {
   const events: BridgeEvent[] = [];
   const saved = { current: undefined as Progress | undefined };
   const progress: Progress = {
@@ -97,16 +171,15 @@ function open(hub: PretendHub, work: Partial<Progress>) {
     block: 1n,
     bundles: [],
     cashOuts: [],
+    offers: [],
     releases: [],
     ...work,
   };
   const stop = startBridge({
     stellar: { getEvents: async () => ({ events: [], cursor: "c" }) },
-    client: {
-      getEvents: async () => ({ events: [], latestIndexedBlockHeight: 0n, nextCursor: null }),
-    },
+    client: engine,
     calls: hub.calls,
-    wallet: {},
+    wallet,
     port: new Uint8Array(32) as ContractAddress,
     tokens: [],
     progress,
@@ -130,7 +203,7 @@ test("a record Stellar will not take holds up nobody else", async () => {
   const bundles = [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n].map((d) => bundle("a", d, 1n, `a${d}`));
   bundles.push(bundle("b", 1n, 1n, "b1"));
   // The bad record shares one with good ones, which must be freed from it.
-  bundles.push(together(bundle("a", 8n, 2n), bundle("a", 3n, 2n), bundle("a", 9n, 2n)));
+  bundles.push(together(bundle("a", 8n, 2n), bundle("a", 3n, 2n, "a10"), bundle("a", 9n, 2n)));
   const b = open(hub, { bundles });
   const at = (id: string) => hub.records.get(id)!.commits;
   await until("the others", () => at("a/8") === 2n && at("a/9") === 2n && at("b/1") === 1n, 20);
@@ -140,6 +213,7 @@ test("a record Stellar will not take holds up nobody else", async () => {
   hub.refuses = () => false;
   await until("the record once its app takes it", () => at("a/3") === 2n, 20);
   await b.stop();
+  assert.deepEqual(hub.ran.slice(-2), ["a3", "a10"]);
   assert.deepEqual(b.saved.current?.bundles, []);
 });
 
@@ -186,7 +260,7 @@ test("a refused payment waits, is not forgotten, and stops no other", async () =
 
 test("lost replies and restarts repeat nothing and lose nothing", async () => {
   const hub = new PretendHub();
-  const bundles: Bundle[] = [];
+  const bundles: Queued[] = [];
   const wanted: string[] = [];
   for (const app of ["a", "b", "c"]) {
     for (let d = 1n; d <= 5n; d++) hub.give(app, d);
@@ -209,4 +283,132 @@ test("lost replies and restarts repeat nothing and lose nothing", async () => {
   assert.deepEqual([...hub.ran].sort(), wanted.sort());
   for (const { commits } of hub.records.values()) assert(commits >= 196n);
   assert.deepEqual([...hub.paid].sort(), [["x", 3n], ["y", 4n]]);
+});
+
+test("a lost reply repeats no action while other records are held", async () => {
+  const hub = new PretendHub();
+  for (const d of [1n, 2n, 3n]) hub.give(app, d);
+  hub.refuses = (b) => b.commits.some((c) => c.delegation < 3n) && "app trapped";
+  const engine = new PretendEngine();
+  const b = open(hub, { bundles: [bundle(app, 1n, 1n), bundle(app, 2n, 1n)] }, engine);
+  await until("both to be held", () => b.events.filter((e) => e.kind === "stuck").length >= 2);
+  let lost = 0;
+  hub.trouble = () => (lost++ ? undefined : "after");
+  engine.commit([3n], 1n, ["first"]);
+  await until("the lost reply", () => lost > 0);
+  engine.commit([3n], 2n, ["second"]);
+  await until("the second", () => hub.records.get(`${app}/3`)!.commits === 2n);
+  await b.stop();
+  assert.equal(hub.ran.length, 2);
+});
+
+test("a commit that lands while it is being sent again runs its action once", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  let tries = 0;
+  hub.trouble = () => (tries++ ? undefined : "late");
+  const b = open(hub, { bundles: [bundle("a", 1n, 1n, "first"), bundle("a", 1n, 2n, "second")] });
+  await until("both", () => hub.ran.length === 2);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["first", "second"]);
+  assert(!b.events.some((e) => e.kind === "stuck"));
+});
+
+test("a server that is behind does not make a commit vanish", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  hub.behind = true;
+  const b = open(hub, { bundles: [bundle("a", 1n, 1n, "only")] });
+  await until("the wait", () => b.events.some((e) => e.kind === "retrying"));
+  hub.behind = false;
+  await until("the commit", () => hub.ran.length === 1);
+  await b.stop();
+});
+
+test("an app that commits faster than Stellar takes it stays bounded and current", async () => {
+  for (const [records, at] of [[9n, 9n], [210n, 1n]] as const) {
+    const hub = new PretendHub();
+    hub.delay = 200;
+    const all = Array.from({ length: Number(records) }, (_, i) => BigInt(i + 1));
+    // Sixteen fit in one transaction.
+    hub.refuses = (b) => b.commits.length > 16 && "too large";
+    for (const d of all) hub.give(app, d);
+    const engine = new PretendEngine();
+    const b = open(hub, {}, engine);
+    let most = 0;
+    for (let n = 1n; n <= (at === 1n ? 6n : 600n); n++) {
+      for (let i = 0; i < all.length; i += Number(at)) {
+        engine.commit(all.slice(i, i + Number(at)), n, i === 0 && n % 5n === 0n ? [`${n}`] : []);
+      }
+      if (n % 50n === 0n || at === 1n) await sleep(120);
+      most = Math.max(most, b.saved.current?.bundles.length ?? 0);
+    }
+    hub.delay = 1;
+    const last = at === 1n ? 6n : 600n;
+    await until("all of it", () => all.every((d) => hub.records.get(`${app}/${d}`)!.commits === last), 30);
+    await b.stop();
+    assert(most <= 200 + Number(records) + 300, `${most} bundles waited`);
+    assert.equal(hub.ran.length, Number(last / 5n));
+  }
+});
+
+test("a flood of tiny payments does not hold up a real one", async () => {
+  const hub = new PretendHub();
+  const paid: string[] = [];
+  hub.refusesPayment = (out) => (paid.push(out.to), false);
+  const cashOuts = Array.from({ length: 100 }, (_, i) => cashOut(`tiny${i}`, 1n));
+  cashOuts.push(cashOut("real", 900n, 500n));
+  const b = open(hub, { cashOuts });
+  await until("all of them", () => paid.length === 101);
+  await b.stop();
+  assert(paid.indexOf("real") < 3);
+  assert.equal(paid[0], "tiny0");
+});
+
+test("past a thousand waiting actions the rest are reported, and every state lands", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.behind = true;
+  const engine = new PretendEngine();
+  for (let n = 1n; n <= 1010n; n++) engine.commit([1n], n, [`${n}`]);
+  const b = open(hub, {}, engine);
+  await until("the reports", () => b.events.filter((e) => e.kind === "stuck").length === 10);
+  hub.behind = false;
+  await until("the last", () => hub.records.get(`${app}/1`)!.commits === 1010n, 20);
+  await b.stop();
+  assert.equal(hub.ran.length, 1000);
+});
+
+test("an app that never answers holds up only itself", async () => {
+  const back: number[] = [];
+  const receive = FlybyPort.v0_1.receive.entrypoint;
+  const wallet = {
+    executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
+      const arrival = invocation.calldata[0];
+      const offered = Buffer.from(receive).equals(Buffer.from(invocation.entrypoint));
+      if (!offered) back.push(arrival);
+      else if (arrival < 10) {
+        await sleep(timeoutMs);
+        throw new Error("no answer");
+      }
+    },
+  };
+  const offer = (arrival: number) => ({
+    arrival: BigInt(arrival),
+    engineApp: new Uint8Array(32).fill(arrival < 10 ? 1 : 2),
+    app,
+    key: new Uint8Array(1),
+    state: new Uint8Array(1),
+    data: new Uint8Array(0),
+  });
+  const silent = [1, 2, 3, 4, 5];
+  const b = open(new PretendHub(), { offers: [...silent, 10, 11, 12].map(offer) }, undefined, wallet);
+  const arrived = () => b.events.filter((e) => e.kind === "arrived");
+  await until("the good app's", () => arrived().length === 3, 1);
+  assert(arrived().every((e) => e.arrival >= 10n && !e.refused));
+  // Given up on once, it does not get the full time for each record behind the first.
+  await until("the silent app's", () => arrived().length === 8, 12);
+  await b.stop();
+  assert.deepEqual(back, silent);
+  assert.deepEqual(b.saved.current!.offers, []);
 });

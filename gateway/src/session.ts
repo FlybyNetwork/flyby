@@ -78,6 +78,9 @@ export async function startSession(options: SessionOptions) {
     const file = join(dir, "session.json");
     if (!existsSync(file)) save(file, await setUp(options, keys, wallet));
     const saved: Saved = load(file);
+    if (options.hub && options.hub !== saved.hub) {
+      throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
+    }
     const hub = openHub(net, saved.hub, keys.owner);
     const port = engineAddress(saved.port);
     const feed = engineAddress(saved.feed);
@@ -196,7 +199,7 @@ async function setUp(
     tasks: toBase58(tasks),
     random: toBase58(random),
     tokens: [{ stellar: xlm, engine: toBase58(token) }],
-    progress: { ledger, block: 0n, bundles: [], cashOuts: [], releases: [] },
+    progress: { ledger, block: 0n, bundles: [], cashOuts: [], offers: [], releases: [] },
     owed: { block: "0", tasks: [], requests: [] },
   };
 }

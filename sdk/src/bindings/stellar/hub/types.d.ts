@@ -66,11 +66,16 @@ export declare const Error: {
  * Struct: Commit
  */
 export interface Commit {
+    /**
+     * The record's `commits` until now. A bundle sent again after it landed
+     * unseen no longer fits, so its actions cannot run twice.
+     */
+    after: bigint;
     delegation: bigint;
     key: Uint8Array;
     /**
-     * Higher than the record's `commits`. A gap means newer state replaced
-     * what had not been sent yet.
+     * Higher than `after`. A gap means newer state replaced what had not been
+     * sent yet.
      */
     number: bigint;
     /**

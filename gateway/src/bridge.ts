@@ -13,36 +13,52 @@ import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/c
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { flyby_engine, FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
-import type { Commit, ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, fromEngine, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
-import { type Bundle, type CashOut, type HubCalls, Refused } from "./stellar.ts";
+import { type Bundle, type CashOut, type HubCalls, type Queued, Refused } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 
-/** An app may keep one arrival waiting this long; the queue behind it is everyone's. */
+/** How long an app may take over a record, and how often it is asked. */
 const RECEIVE_MS = 3000;
 const RECEIVE_TRIES = 3;
 /** Most engine transactions of one app that go into one on Stellar. */
 const MOST_AT_ONCE = 64;
-/** Commits without actions are joined while they wait, up to this many records. */
+/** Waiting commits without actions are joined, up to this many records or as many
+ * as one of them has. */
 const MOST_JOINED = 8;
-/** An app with this many bundles waiting gets no more actions, only its state. */
+/** With more bundles than this waiting, an app's older states are skipped. */
 const MOST_WAITING = 200;
+/** An app with this many waiting for their actions gets no more of them, only its state. */
+const MOST_ACTING = 1000;
+/** Newer than any commit: for a record that is no longer ours. */
+const GONE = 2n ** 64n;
 
 export interface Token {
   stellar: string;
   engine: ContractAddress;
 }
 
+export interface Offer {
+  arrival: bigint;
+  engineApp: Uint8Array;
+  app: string;
+  key: Uint8Array;
+  state: Uint8Array;
+  data: Uint8Array;
+}
+
 /** How far each side has been read, and what was read but not done yet. */
 export interface Progress {
-  /** First Stellar ledger to read when there is no cursor yet. */
+  /** The first Stellar ledger to read; then, the last one an event came from. */
   ledger: number;
   cursor?: string;
   /** Next engine block to read. */
   block: bigint;
   /** One per engine transaction and app, oldest first. */
-  bundles: Bundle[];
+  bundles: Queued[];
   cashOuts: CashOut[];
+  /** Records that arrived and are still to be offered to their apps. */
+  offers: Offer[];
   /** Delegations Stellar wants back. */
   releases: bigint[];
 }
@@ -86,9 +102,9 @@ class Patience {
 }
 
 interface Queue {
-  bundles: Bundle[];
-  /** Whether some of it may have landed, or lost its record, without us seeing. */
-  unsure: boolean;
+  bundles: Queued[];
+  /** The last commit of each record on Stellar, as far as we are sure of it. */
+  landed: Map<bigint, bigint>;
   /** How many bundles to try to send as one. */
   size: number;
   /** The record in front that was refused by itself, and how often in a row. */
@@ -137,14 +153,18 @@ class Bridge {
   private readonly queues = new Map<string, Queue>();
   private readonly payments = new Map<string, Payment>();
   private readonly releases = new Map<bigint, Release>();
+  /** By app on the engine, so that one that does not answer holds up only itself. */
+  private readonly offers = new Map<string, Offer[]>();
   private changed = false;
+  private largest = false;
 
   constructor(options: BridgeOptions) {
     this.o = options;
-    const { bundles, cashOuts, releases, ...read } = options.progress;
+    const { bundles, cashOuts, offers, releases, ...read } = options.progress;
     this.read = read;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
     for (const out of cashOuts) this.owe(out);
+    for (const offer of offers) this.expect(offer);
     for (const d of releases) this.wantBack(d);
   }
 
@@ -172,6 +192,7 @@ class Bridge {
       ...this.read,
       bundles: [...this.queues.values()].flatMap((q) => q.bundles),
       cashOuts: [...this.payments.values()].map((p) => p.out),
+      offers: [...this.offers.values()].flat(),
       releases: [...this.releases.keys()],
     });
   }
@@ -195,8 +216,9 @@ class Bridge {
     const page = await stellar.getEvents(
       cursor ? { filters, cursor, limit: 100 } : { filters, startLedger: ledger, limit: 100 },
     );
-    for (const { topic, value } of page.events) {
+    for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
+      this.read.ledger = ledger;
       if (event) await this.take(event);
     }
     if (page.cursor === cursor) return;
@@ -209,25 +231,17 @@ class Bridge {
     const { port, tokens, report } = this.o;
     if (name === "Delegated") {
       const arrival = data.arrival!;
-      const app = toEngine(data.app);
-      const [key, state] = [data.key!, data.state!];
-      const receive = FlybyPort.v0_1.receive.invocation(port, gas(), {
+      await this.arrive(arrival, () =>
+        this.must(FlybyPort.v0_1.defer.invocation(port, gas(), { arrival })),
+      );
+      // Also when it was taken before: we may have stopped before offering it.
+      this.expect({
         arrival,
-        engineApp: data.engine_app! as ContractAddress,
-        app,
-        key,
-        state,
+        engineApp: data.engine_app!,
+        app: data.app!,
+        key: data.key!,
+        state: data.state!,
         data: data.data!,
-      });
-      const refuse = FlybyPort.v0_1.refuse.invocation(port, gas(), { arrival, app, key, state });
-      await this.arrive(arrival, async () => {
-        let refused = await this.offer(receive);
-        for (let i = 1; refused === null && i < RECEIVE_TRIES; i++) {
-          refused = await this.offer(receive);
-        }
-        refused ??= "No answer in time";
-        if (refused) await this.must(refuse);
-        report({ kind: "arrived", arrival, refused: refused || undefined });
       });
     } else if (name === "Deposited") {
       const arrival = data.arrival!;
@@ -263,20 +277,69 @@ class Bridge {
     await step();
   }
 
-  /** Offers a record to its app; returns why it was refused, "" if it was taken and
-   * null if the app was too busy to say. */
-  private async offer(receive: Invocation) {
-    const { client, wallet } = this.o;
-    try {
-      await run(wallet, receive, undefined, RECEIVE_MS);
-      return "";
-    } catch (e) {
-      if (refusal(e)) return message(e);
-      // Fails if it is the engine that does not answer. And if the offer lands after
-      // all, the port refuses the next step and the arrival is found to be done.
-      await client.getChainTip();
-      return null;
+  private expect(offer: Offer) {
+    const app = toBase58(offer.engineApp);
+    const waiting = this.offers.get(app);
+    if (!waiting) {
+      this.offers.set(app, [offer]);
+      void this.deliver(app);
+    } else if (!waiting.some((o) => o.arrival === offer.arrival)) {
+      waiting.push(offer);
     }
+  }
+
+  /** Offers an app its records one by one until none are left. */
+  private async deliver(app: string) {
+    const { signal } = this.stop;
+    const waiting = this.offers.get(app)!;
+    /** Records that go back unasked, because the app did not answer for one before them. */
+    let back = 0;
+    while (waiting.length) {
+      try {
+        const silent = await this.offer(waiting[0]!, back > 0);
+        back = silent ? waiting.length : back;
+        waiting.shift();
+        back = Math.max(back - 1, 0);
+        this.changed = true;
+      } catch (e) {
+        if (signal.aborted) return;
+        const what = `record ${waiting[0]!.arrival}`;
+        this.o.report({ kind: "retrying", what, why: message(e) });
+        await sleep(1000, undefined, { signal }).catch(() => {});
+      }
+      if (signal.aborted) return;
+    }
+    this.offers.delete(app);
+  }
+
+  /** Hands a record to its app, or sends it back. Returns whether the app gave no answer. */
+  private async offer({ arrival, engineApp, app, key, state, data }: Offer, back: boolean) {
+    const { client, wallet, port, report } = this.o;
+    const { receive, refuse } = FlybyPort.v0_1;
+    const args = { arrival, app: toEngine(app), key, state };
+    const to = engineApp as ContractAddress;
+    const call = receive.invocation(port, gas(), { ...args, engineApp: to, data });
+    let refused = "";
+    for (let i = 0; !back && !refused && i < RECEIVE_TRIES; i++) {
+      try {
+        await run(wallet, call, undefined, RECEIVE_MS);
+        report({ kind: "arrived", arrival });
+        return false;
+      } catch (e) {
+        if (refusal(e)) refused = message(e);
+        // Fails if it is the engine that does not answer.
+        else await client.getChainTip();
+      }
+    }
+    try {
+      await this.must(refuse.invocation(port, gas(), args));
+      report({ kind: "arrived", arrival, refused: refused || "No answer in time" });
+    } catch (e) {
+      // The port refuses only what is done: an offer landed after all.
+      if (!refusal(e)) throw e;
+      report({ kind: "arrived", arrival });
+    }
+    return !back && !refused;
   }
 
   private async must(invocation: Invocation) {
@@ -306,6 +369,8 @@ class Bridge {
     const { client, port, wallet } = this.o;
     const args = { delegation };
     const { value } = await FlybyPort.v0_1.delegation.view({ client, address: port, args });
+    const offered = [...this.offers.values()].some((l) => l.some((o) => o.arrival === delegation));
+    if (offered) return r.patience.failed();
     if (value) {
       r.missing = undefined;
       await run(wallet, FlybyApp.v0_1.flybyRelease.invocation(value.engine_app, gas(), args));
@@ -325,7 +390,7 @@ class Bridge {
   private queue(app: string) {
     let q = this.queues.get(app);
     if (!q) {
-      q = { bundles: [], unsure: true, size: 16, patience: patience(), held: new Map() };
+      q = { bundles: [], landed: new Map(), size: 16, patience: patience(), held: new Map() };
       this.queues.set(app, q);
     }
     return q;
@@ -336,7 +401,8 @@ class Bridge {
     const old = this.payments.get(id);
     // Totals only grow, so the last one covers every exit before it.
     if (old && old.out.total >= out.total) return;
-    this.payments.set(id, { patience: longPatience(), ...old, out });
+    const amount = (old?.out.amount ?? 0n) + out.amount;
+    this.payments.set(id, { patience: longPatience(), ...old, out: { ...out, amount } });
   }
 
   /** Reads what the engine sent and puts it in the queues. */
@@ -345,15 +411,16 @@ class Bridge {
     const from = this.read.block;
     const { events, upTo } = await readEvents(client, [port, ...tokens.map((t) => t.engine)], from);
     if (upTo < from) return;
-    const bundles = new Map<string, Bundle>();
+    const bundles = new Map<string, Queued>();
     const parts = new Map<string, Uint8Array[]>();
     for (const e of events) {
       const token = tokens.find((t) => toBase58(t.engine) === toBase58(e.event.address));
       if (token) {
         const exit = token_events.v0_1.ExitEvent.decode(e.event);
         if (!exit) continue;
-        const { to, total } = exit.fields;
-        this.owe({ token: token.stellar, player: exit.topics.player, to: fromEngine(to), total });
+        const { to, total, amount } = exit.fields;
+        const { player } = exit.topics;
+        this.owe({ token: token.stellar, player, to: fromEngine(to), total, amount });
       } else {
         addToBundle(bundles, parts, e);
       }
@@ -364,19 +431,26 @@ class Bridge {
         report({ kind: "stuck", what: `actions of ${app}`, why: "sent without a commit" });
         continue;
       }
-      const { bundles: q, held } = this.queue(app);
-      if (actions.length && q.length >= MOST_WAITING) {
+      const queue = this.queue(app);
+      const { bundles: q, held } = queue;
+      if (actions.length && q.filter((b) => b.actions.length).length >= MOST_ACTING) {
         report({ kind: "stuck", what: `actions of ${app}`, why: "too many are waiting" });
         bundle.actions = [];
       }
-      const last = q.at(-1);
-      const stuck = last?.commits.some((c) => held.has(c.delegation));
-      const joined = last && !stuck && merge([last, bundle]);
-      if (joined && !joined.actions.length && joined.commits.length <= MOST_JOINED) {
-        q[q.length - 1] = joined;
+      const isHeld = (b: Queued) => b.commits.some((c) => held.has(c.delegation));
+      const last = isHeld(bundle) ? undefined : q.findLast((b) => !isHeld(b));
+      const joined = last && merge([last, bundle]);
+      const most = Math.max(MOST_JOINED, last?.commits.length ?? 0, commits.length);
+      if (joined && !joined.actions.length && joined.commits.length <= most) {
+        q[q.indexOf(last)] = joined;
       } else {
         q.push(bundle);
+        this.setAside(queue);
       }
+    }
+    for (const app of new Set([...bundles.values()].map((b) => b.app))) {
+      const q = this.queues.get(app);
+      if (q && q.bundles.length > MOST_WAITING) q.bundles = newestStates(q.bundles);
     }
     this.read.block = upTo + 1n;
     if (events.length) this.save();
@@ -393,7 +467,7 @@ class Bridge {
         q.patience = patience();
       } catch (e) {
         if (this.stop.signal.aborted) return;
-        q.unsure = true;
+        q.landed.clear();
         q.patience.failed();
         this.o.report({ kind: "retrying", what: `commits of ${app}`, why: message(e) });
       }
@@ -405,10 +479,17 @@ class Bridge {
    * refuses waits by itself. */
   private async sendOne(app: string, q: Queue) {
     const { report } = this.o;
-    if (q.unsure) await this.prune(q);
-    const ready = q.bundles
-      .filter((b) => !b.commits.some((c) => q.held.get(c.delegation)?.waiting))
-      .slice(0, q.size);
+    const pick = () =>
+      q.bundles
+        .filter((b) => !b.commits.some((c) => q.held.get(c.delegation)?.waiting))
+        .slice(0, q.size);
+    const unknown = (b: Queued) => b.commits.some((c) => !q.landed.has(c.delegation));
+    const news = merge(pick()).commits.filter((c) => !q.landed.has(c.delegation));
+    if (news.length) await this.look(app, q, news);
+    // More may have come in meanwhile, which has to be looked at first.
+    const picked = pick();
+    const upTo = picked.findIndex(unknown);
+    const ready = upTo < 0 ? picked : picked.slice(0, upTo);
     const [bundle] = ready;
     if (!bundle) return;
     const { commits, actions } = bundle;
@@ -420,8 +501,11 @@ class Bridge {
     const whole = merge(ready);
     const why = await this.tryCommit(app, q, ready, bare ? { ...whole, actions: [] } : whole, bare);
     if (!why) return;
-    // A record may have been taken back meanwhile; look before blaming the rest.
-    q.unsure = true;
+    // A record may have been taken back meanwhile, or an earlier try have landed
+    // after all; look before blaming the bundle.
+    const sent = whole.commits.map((c) => q.landed.get(c.delegation));
+    await this.look(app, q, whole.commits);
+    if (whole.commits.some((c, i) => q.landed.get(c.delegation) !== sent[i])) return;
     if (ready.length > 1) {
       q.size = Math.ceil(ready.length / 2);
       return;
@@ -444,23 +528,42 @@ class Bridge {
     const hold = q.held.get(delegation) ?? longPatience();
     hold.failed();
     q.held.set(delegation, hold);
-    // To the back, so that others it shares a later bundle with get their turn.
-    q.bundles = [...q.bundles.filter((b) => b !== bundle), bundle];
+    this.setAside(q);
     report({ kind: "stuck", what: `commit ${number} of ${delegation}`, why });
+  }
+
+  /** Frees other records from held ones they share a bundle with, and puts the held
+   * ones at the back. The bundle's actions wait with the first of those. */
+  private setAside(q: Queue) {
+    if (!q.held.size) return;
+    const aside: Queued[] = [];
+    const free = q.bundles.map(({ app, commits, actions }) => {
+      const held = commits.filter((c) => q.held.has(c.delegation));
+      aside.push(...held.map((c, i) => ({ app, commits: [c], actions: i ? [] : actions })));
+      const others = commits.filter((c) => !held.includes(c));
+      return { app, commits: others, actions: held.length ? [] : actions };
+    });
+    q.bundles = [...free.filter((b) => b.commits.length), ...aside];
   }
 
   /** Returns why Stellar refused the bundle, or nothing when it landed. */
   private async tryCommit(
     app: string,
     q: Queue,
-    sent: Bundle[],
-    bundle: Bundle,
+    sent: Queued[],
+    { commits, ...rest }: Queued,
     withoutActions: boolean,
   ) {
+    const after = (c: Queued["commits"][number]) => q.landed.get(c.delegation)!;
+    const bundle = { ...rest, commits: commits.map((c) => ({ ...c, after: after(c) })) };
     try {
       const hash = await this.o.calls.commit(bundle, this.stop.signal);
       q.bundles = q.bundles.filter((b) => !sent.includes(b));
-      for (const c of bundle.commits) q.held.delete(c.delegation);
+      for (const c of commits) {
+        q.held.delete(c.delegation);
+        q.landed.set(c.delegation, c.release ? GONE : c.number);
+      }
+      this.settle(q);
       q.refused = undefined;
       q.size = Math.min(Math.max(q.size, sent.length * 2), MOST_AT_ONCE);
       this.changed = true;
@@ -472,37 +575,52 @@ class Bridge {
     }
   }
 
-  /** Drops what Stellar already has, and what belongs to records it took back. */
-  private async prune(q: Queue) {
-    const { hub } = this.o.calls;
-    const next = merge(q.bundles.slice(0, q.size));
-    const done = new Map<bigint, bigint>();
-    for (const some of groups(next.commits, 10)) {
-      const look = some.map(async ({ key, delegation, number }) => {
-        const { result: record } = await hub.record({ app: next.app, key });
-        done.set(delegation, record?.delegation === delegation ? record.commits : number);
+  /** Asks Stellar where these records are, and drops what it already has. */
+  private async look(app: string, q: Queue, commits: Queued["commits"]) {
+    const { hub, operator } = this.o.calls;
+    for (const some of groups(commits, 10)) {
+      const ask = some.map(async ({ key, delegation }) => {
+        const { result: record, simulation } = await hub.record({ app, key });
+        // One of several servers may not have the record yet that another told us of.
+        if (simulation && simulation.latestLedger < this.read.ledger) {
+          throw new Error("Stellar's server is behind");
+        }
+        const ours = record?.delegation === delegation && record.operator === operator;
+        q.landed.set(delegation, ours ? record.commits : GONE);
       });
-      await Promise.all(look);
+      await Promise.all(ask);
     }
-    const due = (c: Commit) => c.number > (done.get(c.delegation) ?? 0n);
+    this.settle(q);
+  }
+
+  private settle(q: Queue) {
+    const due = (c: { delegation: bigint; number: bigint }) =>
+      c.number > (q.landed.get(c.delegation) ?? 0n);
     q.bundles = q.bundles
       .map((b) => (b.commits.every(due) ? b : { ...b, commits: b.commits.filter(due) }))
       .filter((b) => b.commits.length);
-    for (const d of q.held.keys()) {
-      if (!q.bundles.some((b) => b.commits.some((c) => c.delegation === d))) q.held.delete(d);
-    }
-    q.unsure = false;
+    const waiting = new Set(q.bundles.flatMap((b) => b.commits.map((c) => c.delegation)));
+    for (const d of q.held.keys()) if (!waiting.has(d)) q.held.delete(d);
+    for (const [d, n] of q.landed) if (n === GONE && !waiting.has(d)) q.landed.delete(d);
     this.changed = true;
   }
 
+  /** One at a time. Every other one is the largest, so that a flood of tiny ones
+   * cannot hold up the rest. */
   async sendCashOuts() {
-    for (const [id, p] of this.payments) {
-      if (this.stop.signal.aborted) return;
-      if (p.patience.waiting) continue;
+    while (!this.stop.signal.aborted) {
+      const due = [...this.payments].filter(([, p]) => !p.patience.waiting);
+      if (!due.length) return;
+      const [id, p] = this.largest
+        ? due.reduce((a, b) => (b[1].out.amount > a[1].out.amount ? b : a))
+        : due[0]!;
+      this.largest = !this.largest;
       const { out } = p;
       try {
         await this.pay(p);
-        if (this.payments.get(id)?.out === out) this.payments.delete(id);
+        const now = this.payments.get(id)!.out;
+        if (now === out) this.payments.delete(id);
+        else now.amount -= out.amount;
         this.changed = true;
       } catch (e) {
         if (this.stop.signal.aborted) return;
@@ -527,8 +645,8 @@ class Bridge {
 }
 
 /** The newest commit of each record, and every action. */
-function merge(bundles: Bundle[]): Bundle {
-  const commits = new Map<bigint, Commit>();
+function merge(bundles: Queued[]): Queued {
+  const commits = new Map<bigint, Queued["commits"][number]>();
   for (const c of bundles.flatMap((b) => b.commits)) {
     if (c.number > (commits.get(c.delegation)?.number ?? 0n)) commits.set(c.delegation, c);
   }
@@ -536,8 +654,19 @@ function merge(bundles: Bundle[]): Bundle {
   return { app: bundles[0]?.app ?? "", commits: [...commits.values()], actions };
 }
 
+/** Without the states that newer ones further back replace. */
+function newestStates(bundles: Queued[]) {
+  const newest = new Map(merge(bundles).commits.map((c) => [c.delegation, c.number]));
+  return bundles
+    .map((b) => {
+      if (b.actions.length) return b;
+      return { ...b, commits: b.commits.filter((c) => c.number === newest.get(c.delegation)) };
+    })
+    .filter((b) => b.commits.length);
+}
+
 function addToBundle(
-  bundles: Map<string, Bundle>,
+  bundles: Map<string, Queued>,
   parts: Map<string, Uint8Array[]>,
   { event, transactionHash }: EngineEvent,
 ) {

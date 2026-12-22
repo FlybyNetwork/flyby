@@ -10,7 +10,7 @@ import { FlybyTasks, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_
 import { type EngineEvent, tail } from "./tail.ts";
 
 const MS = 1_000_000n;
-/** A timer whose app refuses this many calls in a row is dropped. */
+/** A timer or random request whose app refuses this many calls in a row is dropped. */
 const MAX_REFUSALS = 10;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
@@ -43,13 +43,15 @@ interface Job {
   /** In a row, and how many of those were the app saying no. */
   failures: number;
   refusals: number;
+  /** How much news of it there has been. */
+  news: number;
   /** Not before this time, in milliseconds. */
   due: number;
 }
 type Ticking = Job & { every: number };
 type Request = Job & { round: bigint };
 
-const idle = { sending: false, failures: 0, refusals: 0, due: 0 };
+const idle = { sending: false, failures: 0, refusals: 0, news: 0, due: 0 };
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
 
 export async function startServices(o: ServiceOptions) {
@@ -65,8 +67,10 @@ export async function startServices(o: ServiceOptions) {
 
   async function reload(app: ContractAddress, tag: bigint) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
+    const news = () => tasks.get(keyOf(app, tag))?.news;
+    const before = news();
     const { value } = await FlybyTasks.v0_1.task.view(call);
-    setTask(app, tag, value);
+    if (news() === before) setTask(app, tag, value);
   }
 
   function setTask(
@@ -89,7 +93,14 @@ export async function startServices(o: ServiceOptions) {
   function take(events: EngineEvent[]) {
     for (const e of events) {
       const task = taskEvent(e.event);
-      if (task) setTask(task.topics.app, task.fields.tag, task.fields.task);
+      if (task) {
+        const { tag, task: now } = task.fields;
+        // It ran or was set anew, so earlier failures no longer count.
+        const job = tasks.get(keyOf(task.topics.app, tag));
+        if (job?.failures) Object.assign(job, { failures: 0, refusals: 0, due: 0 });
+        if (job) job.news++;
+        setTask(task.topics.app, tag, now);
+      }
       const random = randomEvent(e.event);
       if (random?.name === "RandomRequestEvent") {
         const { app } = random.topics;
@@ -168,7 +179,10 @@ export async function startServices(o: ServiceOptions) {
       run(o.wallet, method.invocation(o.random, gas(), args), method),
     );
     const key = keyOf(app, tag);
-    if (ok && requests.get(key) === job) requests.delete(key);
+    if ((!ok && job.refusals < MAX_REFUSALS) || requests.get(key) !== job) return;
+    requests.delete(key);
+    dirty = true;
+    if (!ok) o.onError(new Error(`Dropped the random value ${key}: its app keeps refusing`));
   }
 
   const timer = setInterval(() => {

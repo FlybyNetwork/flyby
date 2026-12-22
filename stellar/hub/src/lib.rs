@@ -79,8 +79,11 @@ pub struct Pool {
 pub struct Commit {
     pub key: Bytes,
     pub delegation: u64,
-    /// Higher than the record's `commits`. A gap means newer state replaced
-    /// what had not been sent yet.
+    /// The record's `commits` until now. A bundle sent again after it landed
+    /// unseen no longer fits, so its actions cannot run twice.
+    pub after: u64,
+    /// Higher than `after`. A gap means newer state replaced what had not been
+    /// sent yet.
     pub number: u64,
     pub state: Bytes,
     /// Give the record back to the app.
@@ -340,7 +343,10 @@ impl FlybyHub {
             if record.operator != operator {
                 return Err(Error::WrongOperator);
             }
-            if record.delegation != c.delegation || c.number <= record.commits {
+            if record.delegation != c.delegation
+                || record.commits != c.after
+                || c.number <= c.after
+            {
                 return Err(Error::WrongCommit);
             }
             if c.state.len() > MAX_STATE {

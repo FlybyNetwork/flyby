@@ -41,11 +41,8 @@ export class Trip {
 
   async handOver() {
     if (this.delegation === undefined) {
-      const tx = await this.#home.delegate({
-        user: this.#user.publicKey(),
-        player: this.#player.account.address,
-      });
-      this.delegation = (await tx.signAndSend()).result.unwrap();
+      // An earlier try may have worked without an answer.
+      this.delegation = (await this.#record())?.delegation ?? (await this.#delegate());
     }
     const ask = {
       client: this.flyby.client,
@@ -72,22 +69,33 @@ export class Trip {
 
   /** Commits and returns the count Stellar then holds. */
   async commit() {
-    const before = await this.there();
+    const commits = async () => (await this.#record())?.commits;
+    const before = await commits();
     await this.#play(commit.invocation(this.#app, gas(), this.#which));
-    let now = before;
-    await until(1000, async () => (now = await this.there()) !== before);
-    return now;
+    await until(1000, async () => (await commits()) !== before);
+    return this.there();
   }
 
   async bringHome() {
-    const key = new Address(this.#user.publicKey()).toScVal().toXdr();
-    const isAway = async () =>
-      Boolean((await this.#hub.record({ app: this.contracts.home, key })).result);
+    const isAway = async () => Boolean(await this.#record());
     if (await isAway()) {
       await (await this.#home.request_undelegation({ user: this.#user.publicKey() })).signAndSend();
       await until(1000, async () => !(await isAway()));
     }
     return this.there();
+  }
+
+  async #delegate() {
+    const tx = await this.#home.delegate({
+      user: this.#user.publicKey(),
+      player: this.#player.account.address,
+    });
+    return (await tx.signAndSend()).result.unwrap();
+  }
+
+  async #record() {
+    const key = new Address(this.#user.publicKey()).toScVal().toXdr();
+    return (await this.#hub.record({ app: this.contracts.home, key })).result;
   }
 
   get #which() {

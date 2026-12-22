@@ -39,7 +39,7 @@ pub struct Delegation {
 pub enum PortError {
     AlreadyInitialized = 1,
     NotOperator = 2,
-    /// Arrivals from Stellar are taken once each, in order.
+    /// Arrivals from Stellar are taken once each, in order unless deferred.
     WrongArrival = 3,
     NotYourRecord = 4,
     UnknownToken = 5,
@@ -117,6 +117,11 @@ pub trait FlybyPort {
 
     #[contract(effect = "stateChanging")]
     fn add_token(&mut self, stellar: &StellarAddress, token: &ContractAddress);
+
+    /// Lets the arrivals after this one go first. The record is still to be
+    /// received or refused.
+    #[contract(effect = "stateChanging")]
+    fn defer(&mut self, arrival: u64);
 
     /// Brings a delegated record in and hands it to its app.
     #[contract(effect = "stateChanging")]

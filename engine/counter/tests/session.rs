@@ -206,6 +206,28 @@ fn arrivals_are_taken_once_and_in_order() {
 }
 
 #[test]
+fn a_deferred_arrival_lets_others_pass_and_is_taken_once() {
+    let s = Session::new();
+    let defer = |arrival| s.run("operator", move || port().defer(arrival));
+    s.run("alice", || port().defer(1)).assert_abort();
+    defer(2).assert_abort();
+    defer(1).assert_success();
+    s.next_block();
+    defer(1).assert_abort();
+    s.credit(2, 100).assert_success();
+    s.next_block();
+    s.receive(1, HOME, 5).assert_success();
+    assert!(!s.receive(1, HOME, 5).is_success());
+    s.next_block();
+    s.receive(1, HOME, 5).assert_abort();
+    s.run("operator", || {
+        port().refuse(1, &HOME, key(), count_bytes(5))
+    })
+    .assert_abort();
+    assert_eq!((s.count(), s.next_arrival()), (5, 3));
+}
+
+#[test]
 fn a_record_its_app_will_not_take_goes_straight_back() {
     let s = Session::new();
     let stranger = StellarAddress::Contract([9; 32]);

@@ -129,6 +129,13 @@ This is a prototype on testnet. It has not been audited.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
   older before it is sent; numbers may be skipped, never repeated.
+- **When an app outruns Stellar**, records it changed together may reach Stellar
+  apart once 200 of its transactions wait, and new actions are dropped once 1,000
+  transactions with actions do.
+- **Cash-outs go one a ledger**, by turns the oldest and the largest.
+- **An app that gives no answer** for a record within nine seconds gets that one and
+  those behind it sent home. Other apps' records do not wait for it.
+- **The operator's Stellar accounts** are funded once and not topped up.
 - **Sizes:** a record is up to 4 KB, the data sent along with it up to 768 bytes.
 - **Random values:** the operator knows each one first. It cannot change it, but
   could withhold it, which leaves the request visibly open.

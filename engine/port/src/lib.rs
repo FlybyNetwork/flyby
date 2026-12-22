@@ -14,6 +14,7 @@ thruput_sdk::declare_mock_contract!();
 pub struct Port {
     operator: Value<ContractAddress>,
     next: Value<u64>,
+    deferred: Map<u64, Value<bool>>,
     records: Map<u64, Value<Delegation>>,
     tokens: Map<StellarAddress, Value<ContractAddress>>,
 }
@@ -26,6 +27,10 @@ impl Port {
     /// Exclusive, so two copies of one arrival cannot share a block.
     fn take_arrival(&mut self, arrival: u64) {
         self.only_operator();
+        let mut deferred = self.deferred.at_mut(&arrival);
+        if deferred.try_get().none_if_missing().is_some() {
+            return deferred.delete_exclusive();
+        }
         ensure(arrival == self.next.get(), PortError::WrongArrival);
         self.next.set_exclusive(&(arrival + 1));
     }
@@ -119,6 +124,13 @@ impl FlybyPort for Port {
     fn add_token(&mut self, stellar: &StellarAddress, token: &ContractAddress) {
         self.only_operator();
         self.tokens.at_mut(stellar).set_exclusive(token);
+    }
+
+    fn defer(&mut self, arrival: u64) {
+        self.only_operator();
+        ensure(arrival == self.next.get(), PortError::WrongArrival);
+        self.next.set_exclusive(&(arrival + 1));
+        self.deferred.at_mut(&arrival).set(&true);
     }
 
     fn receive(
