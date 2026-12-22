@@ -44,11 +44,13 @@ impl Counter {
         Ok(count)
     }
 
+    /// Hands the counter to a session, where `player` may add to it.
     pub fn delegate(
         env: Env,
         user: Address,
         operator: u32,
         engine_app: BytesN<32>,
+        player: BytesN<32>,
     ) -> Result<u64, Error> {
         user.require_auth();
         let state = Bytes::from_array(&env, &stored(&env, &user).to_be_bytes());
@@ -59,7 +61,7 @@ impl Counter {
             &state,
             &operator,
             &engine_app,
-            &Bytes::new(&env),
+            &player.into(),
         ))
     }
 

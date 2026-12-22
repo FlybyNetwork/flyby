@@ -159,7 +159,7 @@ fn a_record_goes_away_and_comes_back_changed() {
     let w = world();
     let op = w.operator(1, 1);
     w.counter.increment(&w.alice);
-    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9), &w.id(5));
     assert!(w.counter.try_increment(&w.alice).is_err());
     assert_eq!(w.counter.count(&w.alice), 1);
 
@@ -175,7 +175,7 @@ fn a_record_goes_away_and_comes_back_changed() {
 fn a_commit_lands_once_and_in_order() {
     let w = world();
     let op = w.operator(1, 1);
-    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9), &w.id(5));
     let first = w.commit(d, 1, 5, false);
     assert_eq!(
         w.send_one(op, w.commit(d, 2, 6, false)),
@@ -189,13 +189,13 @@ fn a_commit_lands_once_and_in_order() {
 fn an_old_delegation_cannot_touch_a_new_one() {
     let w = world();
     let op = w.operator(1, 1);
-    let old = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let old = w.counter.delegate(&w.alice, &op, &w.id(9), &w.id(5));
     assert_eq!(w.send_one(op, w.commit(old, 1, 5, true)), Ok(()));
     assert_eq!(
         w.send_one(op, w.commit(old, 2, 6, false)),
         Err(Some(Error::NotDelegated))
     );
-    let new = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let new = w.counter.delegate(&w.alice, &op, &w.id(9), &w.id(5));
     assert_ne!(old, new);
     assert_eq!(
         w.send_one(op, w.commit(old, 1, 999, true)),
@@ -208,7 +208,7 @@ fn an_old_delegation_cannot_touch_a_new_one() {
 fn only_the_chosen_operator_commits() {
     let w = world();
     let (chosen, other) = (w.operator(1, 1), w.operator(1, 1));
-    let d = w.counter.delegate(&w.alice, &chosen, &w.id(9));
+    let d = w.counter.delegate(&w.alice, &chosen, &w.id(9), &w.id(5));
     let c = w.commit(d, 1, 5, false);
     assert_eq!(
         w.send_one(other, c.clone()),
@@ -232,7 +232,7 @@ fn only_the_chosen_operator_commits() {
 fn commits_in_a_bundle_land_together_or_not_at_all() {
     let w = world();
     let op = w.operator(1, 1);
-    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9), &w.id(5));
     let good = w.commit(d, 1, 5, false);
     let bad = w.commit(d, 7, 6, false);
     let b = w.bundle(op, vec![&w.env, good.clone(), bad], vec![&w.env]);
@@ -248,7 +248,7 @@ fn commits_in_a_bundle_land_together_or_not_at_all() {
 fn actions_run_after_a_commit_and_cannot_block_it() {
     let w = world();
     let op = w.operator(1, 1);
-    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9), &w.id(5));
     let score = |contract: &Address, data: Bytes| ActionCall {
         contract: contract.clone(),
         data,
@@ -272,7 +272,7 @@ fn actions_run_after_a_commit_and_cannot_block_it() {
 fn a_silent_operator_cannot_keep_a_record() {
     let w = world();
     let op = w.operator(1, 1);
-    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9), &w.id(5));
     assert_eq!(w.send_one(op, w.commit(d, 1, 5, false)), Ok(()));
     assert!(w.counter.try_rollback(&w.alice).is_err());
 
@@ -482,7 +482,7 @@ fn delegations_and_deposits_share_one_sequence() {
     let w = world();
     let (a, b) = (w.operator(1, 1), w.operator(1, 1));
     assert_eq!(w.deposit(a, 7, 10), Ok(1));
-    assert_eq!(w.counter.delegate(&w.alice, &a, &w.id(9)), 2);
+    assert_eq!(w.counter.delegate(&w.alice, &a, &w.id(9), &w.id(5)), 2);
     assert_eq!(w.deposit(a, 7, 10), Ok(3));
     assert_eq!(w.deposit(b, 7, 10), Ok(1));
 }
@@ -491,7 +491,7 @@ fn delegations_and_deposits_share_one_sequence() {
 fn nobody_acts_for_someone_else() {
     let w = world();
     let op = w.operator(1, 1);
-    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9), &w.id(5));
     let app = w.counter.address.clone();
     let key = w.alice.clone().to_xdr(&w.env);
     let empty = Bytes::new(&w.env);
