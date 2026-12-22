@@ -61,7 +61,7 @@ try {
     (e) => errors.push(e),
   );
   const start = (await client.getChainTip()).blockHeight;
-  const stopPosting = postPrices(wallet, feed, varied, blockMs, (e) => errors.push(e));
+  const stopPosting = postPrices(wallet, feed, varied, { blockMs: () => blockMs }, (e) => errors.push(e));
   await sleep(seconds * 1000);
   stopPosting();
   const made = Number((await client.getChainTip()).blockHeight - start);

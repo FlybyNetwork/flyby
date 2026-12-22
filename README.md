@@ -85,6 +85,7 @@ complete small app: both contracts and a client.
 - **The port** (`engine/port`) is its other half on the session.
 - **The gateway** (`gateway`) runs the engine, carries both directions, and serves
   apps. It can stop and restart at any point without losing or repeating anything.
+  With nobody there it slows to 5 blocks a second, since every block is kept on disk.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
   contracts, `sdk` for TypeScript.
 

@@ -26,6 +26,7 @@ import { decodeEvent, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
+import { startPace } from "../src/pace.ts";
 import { type ServerOptions, startServer } from "../src/server.ts";
 
 const url = "http://127.0.0.1:9621";
@@ -42,11 +43,14 @@ before(async () => {
   stop.push(node.stop);
   const client = await connect(node.url);
   operator = openWallet(client, key);
+  const pace = startPace(node.url, 10, (e) => errors.push(e));
+  stop.unshift(pace.stop);
   options = {
     host: "127.0.0.1",
     port: 9621,
     node: node.url,
     client,
+    pace,
     behindProxy: true,
     limits: { callsPerSecond: 200, faucetPerHour: 3 },
     onError: (e) => errors.push(e),
@@ -191,4 +195,26 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
   assert.equal(asked, 3);
   await stopIt();
   node.close();
+});
+
+test("the engine slows down for background programs and speeds up for people", async () => {
+  const quiet = await openFlyby(url, { background: true });
+  const perSecond = async () => {
+    const from = (await quiet.client.getChainTip()).blockHeight;
+    await sleep(2000);
+    return Number((await quiet.client.getChainTip()).blockHeight - from) / 2;
+  };
+  const contracts = [flyby.wallet(randomBytes(32)).account.address];
+  const stopQuiet = quiet.follow({ contracts, take: () => {} });
+  await sleep(12_000);
+  const idle = await perSecond();
+  assert.ok(idle >= 3 && idle <= 7, `${idle} blocks a second while idle`);
+
+  const stopWatching = flyby.follow({ contracts, take: () => {} });
+  // Longer than a call counts for, so only the stream keeps it fast.
+  await sleep(12_000);
+  const busy = await perSecond();
+  assert.ok(busy > 50, `${busy} blocks a second while watched`);
+  stopWatching();
+  stopQuiet();
 });

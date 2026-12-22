@@ -1,6 +1,7 @@
 import type { ContractAddress } from "@thruputchain/client";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { gas, type Wallet } from "@flyby/sdk";
+import type { Pace } from "./pace.ts";
 
 /** Prices are posted with 8 decimals. */
 export const PRICE = 100_000_000;
@@ -42,17 +43,19 @@ export function binance(symbol: string): PriceSource {
   };
 }
 
-/** Posts the source's price to the feed, at most once per `everyMs`. */
+/** Posts the source's price to the feed, at most once a block. */
 export function postPrices(
   wallet: Wallet,
   feed: ContractAddress,
   source: PriceSource,
-  everyMs: number,
+  pace: Pick<Pace, "blockMs">,
   onError: (error: unknown) => void,
 ) {
   let posted = 0n;
   let at = 0;
-  const timer = setInterval(() => {
+  let timer: NodeJS.Timeout;
+  const post = () => {
+    timer = setTimeout(post, pace.blockMs());
     const now = source.latest();
     if (!now) return;
     const price = BigInt(Math.round(now.price * PRICE));
@@ -67,6 +70,7 @@ export function postPrices(
         expiryBlocks: 100n,
       })
       .catch(onError);
-  }, everyMs);
-  return () => clearInterval(timer);
+  };
+  post();
+  return () => clearTimeout(timer);
 }

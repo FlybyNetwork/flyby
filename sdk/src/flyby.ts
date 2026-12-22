@@ -38,12 +38,18 @@ export interface FollowOptions {
 
 export type Flyby = Awaited<ReturnType<typeof openFlyby>>;
 
+export interface OpenOptions {
+  /** For a program that runs all day: its calls and streams do not keep the
+   * session at full speed when nobody else is there. */
+  background?: boolean;
+}
+
 /** Connects to a Flyby gateway. */
-export async function openFlyby(url: string) {
+export async function openFlyby(url: string, { background = false }: OpenOptions = {}) {
   const answer = await fetch(`${url}/status`);
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
   const status: Status = await answer.json();
-  const client = await connect(`${url}/rpc`);
+  const client = await connect(`${url}/rpc${background ? "?background" : ""}`);
   return {
     url,
     status,
@@ -97,7 +103,7 @@ export async function openFlyby(url: string) {
     },
 
     /** Streams new events of some contracts until the returned function is called. */
-    follow: (options: FollowOptions) => follow(url, options),
+    follow: (options: FollowOptions) => follow(url, options, background),
   };
 }
 
@@ -108,8 +114,12 @@ export function engineAddress(base58: string) {
   return address;
 }
 
-function follow(url: string, { contracts, take, connected }: FollowOptions) {
-  const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
+function follow(
+  url: string,
+  { contracts, take, connected }: FollowOptions,
+  background: boolean,
+) {
+  const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&") + (background ? "&background" : "");
   const stop = new AbortController();
   void (async () => {
     while (!stop.signal.aborted) {

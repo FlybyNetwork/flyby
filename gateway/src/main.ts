@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
+import { startPace } from "./pace.ts";
 import { binance, postPrices } from "./prices.ts";
 import { startServer } from "./server.ts";
 import { startSession } from "./session.ts";
@@ -44,13 +45,15 @@ const session = await startSession({
   report: log,
   onError,
 });
+const pace = startPace(session.url, blockMs, onError);
 const source = binance("btcusdt");
-const stopPrices = postPrices(session.wallet, session.feed, source, blockMs, onError);
+const stopPrices = postPrices(session.wallet, session.feed, source, pace, onError);
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
   node: session.url,
   client: session.client,
+  pace,
   behindProxy: values["behind-proxy"],
   onError,
   status: {
@@ -85,6 +88,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopPrices();
     source.stop();
     await stopServer();
+    await pace.stop();
     await session.stop();
     process.exit(0);
   });

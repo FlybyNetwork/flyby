@@ -14,7 +14,7 @@ const { values } = parseArgs({
 });
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
-const flyby = await openFlyby(values.gateway);
+const flyby = await openFlyby(values.gateway, { background: true });
 const { stop, ...game } = await startHost(flyby, join(values.dir, "host.json"), log);
 // The page reads this to find the game.
 const page = new URL("../public/", import.meta.url);

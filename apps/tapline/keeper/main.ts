@@ -17,7 +17,7 @@ const { values } = parseArgs({
 });
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
-const flyby = await openFlyby(values.gateway);
+const flyby = await openFlyby(values.gateway, { background: true });
 const keeper = await startKeeper(flyby, {
   file: join(values.dir, "keeper.json"),
   pool: BigInt(values.pool) * XLM,

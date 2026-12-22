@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Client, engineAddress, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
+import type { Pace } from "./pace.ts";
 import { type EngineEvent, tail } from "./tail.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
@@ -53,6 +54,7 @@ export interface ServerOptions {
   /** The private node. */
   node: string;
   client: Client;
+  pace: Pace;
   status: Omit<Status, "block">;
   /** Funds an engine account, and a Stellar one if given. */
   faucet: (engine: ContractAddress, stellar?: string) => Promise<void>;
@@ -78,7 +80,7 @@ interface Stream {
 }
 
 export async function startServer(options: ServerOptions) {
-  const { client, limits = { callsPerSecond: 300, faucetPerHour: 30 } } = options;
+  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 30 } } = options;
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour);
   const streams = new Set<Stream>();
@@ -130,15 +132,17 @@ export async function startServer(options: ServerOptions) {
     const url = new URL(request.url ?? "/", "http://gateway");
     const who = caller(request, options.behindProxy);
     if (!calls(who)) throw new Refusal(429, "Too many calls");
+    const background = url.searchParams.has("background");
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
         const { blockHeight } = await client.getChainTip();
         return json(response, { ...options.status, block: Number(blockHeight) });
       }
       case "POST /rpc":
+        if (!background) await pace.called();
         return json(response, await forward(await body(request)));
       case "GET /events":
-        return open(url.searchParams.getAll("contract"), response);
+        return open(url.searchParams.getAll("contract"), response, background);
       case "POST /faucet": {
         const { engine, stellar } = await body(request);
         const to = parseAddress(engine);
@@ -178,7 +182,7 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
-  function open(names: string[], response: ServerResponse) {
+  function open(names: string[], response: ServerResponse, background: boolean) {
     if (!names.length || names.length > MAX_CONTRACTS) {
       throw new Refusal(400, `Name 1 to ${MAX_CONTRACTS} contracts`);
     }
@@ -191,7 +195,11 @@ export async function startServer(options: ServerOptions) {
       "x-accel-buffering": "no",
     });
     streams.add(stream);
-    response.on("close", () => streams.delete(stream));
+    const leave = background ? undefined : pace.watch();
+    response.on("close", () => {
+      streams.delete(stream);
+      leave?.();
+    });
     response.flushHeaders();
   }
 
