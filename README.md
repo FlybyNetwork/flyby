@@ -1,0 +1,138 @@
+# Flyby
+
+**Run any Stellar contract's state at 10 ms a block, then settle it back on Stellar.**
+
+Stellar closes a ledger about every five seconds. That is fine for payments and
+too slow for a game, a live market or anything you touch. With Flyby, a contract
+hands a piece of its state to a *session*: a fast chain running
+[Thruput](https://github.com/thruputchain) contracts. The state changes there as
+often as every block, is committed to Stellar whenever the app likes, and goes
+home when the app is done. Stellar stays the owner throughout.
+
+- **For developers** whose Stellar app needs to react at the speed of a tap.
+- **Open ended.** A record is just bytes. Flyby knows nothing about the apps on
+  it; ordinary Thruput contracts run on a session unchanged.
+- **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. It uses
+  only what every other app gets.
+
+## How to run
+
+You need Node 22.18 or newer and Rust. One command starts a session on Stellar
+testnet, with Tapline on top:
+
+```sh
+npm start
+```
+
+The first run installs the session engine, which takes a few minutes. Then open
+<http://localhost:5173> and press "Play with test money". A built-in faucet
+pays for everything; no wallet is needed. Squares go on sale after the first
+minute of prices.
+
+With the session running, this takes one record and one token all the way through
+and prints each transaction on Stellar:
+
+```sh
+npm run example
+```
+
+`npm start -- --network local` uses a private Stellar network in Docker instead.
+
+## What you can build with
+
+| | |
+|---|---|
+| Hand over, commit, hand back | Any record of up to 4 KB, from any Stellar contract |
+| Actions | Call a Stellar contract in the same transaction as a commit |
+| Tokens | Deposit on Stellar, move at session speed, cash out to any address |
+| Timers | Have your contract called every 50 ms or slower |
+| Random values | Fixed before they are asked for, checkable by anyone afterwards |
+| Price feed | BTC/USD, posted as often as every block |
+| Faucet, calls and live events | Over HTTP, from a browser or a server |
+| Way out | If the operator goes quiet, the app takes its record back itself, about an hour after asking |
+
+A Stellar contract hands a record over with one call and takes it back in one
+function:
+
+```rust
+hub.delegate(&app, &key, &state, &operator, &engine_app, &data);
+
+pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) { /* it is yours again */ }
+```
+
+The contract on the session receives it, changes it, and calls `commit` or
+`release`. `stellar/counter`, `engine/counter` and `examples/counter.ts` are a
+complete small app: both contracts and a client.
+
+## How it works
+
+```
+ Stellar                    gateway                   session (10 ms blocks)
+┌──────────────┐  arrivals  ┌─────────┐  receive      ┌──────────────┐
+│ your contract│──► hub ───►│ bridge  │──────────────►│ port ──► your│
+│              │◄── hub ◄───│         │◄──────────────│ port ◄── app │
+└──────────────┘  signed    └─────────┘  commits      └──────────────┘
+                  commits
+```
+
+- **The hub** (`stellar/hub`) holds delegated records and deposited tokens. It
+  accepts only commits signed by the record's operator, in order, once each.
+- **The port** (`engine/port`) is its other half on the session.
+- **The gateway** (`gateway`) runs the engine, carries both directions, and serves
+  apps. It can stop and restart at any point without losing or repeating anything.
+- **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
+  contracts, `sdk` for TypeScript.
+
+## On Stellar testnet
+
+| What | Transaction |
+|---|---|
+| A record is handed over | [fc64e3c8…](https://stellar.expert/explorer/testnet/tx/fc64e3c8aa98f97f44b5cfa227e72fdbc48c0d2db112e94864e5a7754f3d4a06) |
+| Its new state is committed, and an action runs | [23e05176…](https://stellar.expert/explorer/testnet/tx/23e0517693833792f5079d274f5ecee2c3082aa09d4b4dc8b2115a8091650395) |
+| It goes home | [62520cd3…](https://stellar.expert/explorer/testnet/tx/62520cd38970abe7f6e29cdf57845a2e1dac22c0a6c7f92053829cb8888a44ec) |
+| 50 XLM is deposited | [9ca91cb7…](https://stellar.expert/explorer/testnet/tx/9ca91cb7eace93e78d990536b5e1e25ad80ed8017e2e67971fe89d50862ce62e) |
+| 20 XLM is cashed out to someone else | [7b16cce8…](https://stellar.expert/explorer/testnet/tx/7b16cce85c45fa0e4a2cf77e5ddccf3b3657e29147f5eb08e4be7d663f995764) |
+
+Hub: [`CDAF6CLZ…JMXE`](https://stellar.expert/explorer/testnet/contract/CDAF6CLZFYO42URHQAPB6OJJIP74J4WBNKXY42HIVHVVYIBEE74LJMXE).
+Every fresh session deploys a hub of its own; `--hub` joins an existing one.
+
+Signing a tap to seeing it confirmed took 29 ms at the median on a laptop, with
+the session and the player on the same machine. Distance to the gateway adds to it.
+
+## What to trust, and what is unfinished
+
+This is a prototype on testnet. It has not been audited.
+
+- **You trust the operator.** Each session has one. It orders the calls and signs
+  the commits, and Stellar does not check its work: there are no fraud proofs. A
+  bad operator could commit a wrong state or pay out deposits wrongly, up to its
+  cap. It cannot touch another operator's records or tokens.
+- **The way out covers records, not tokens.** A silent operator costs an app what
+  happened since the last commit. Deposits need the operator's signature to leave.
+- **The hub supports several signers per operator; the gateway uses one.**
+- **Your app is two contracts**, one for each chain.
+- **Random values:** the operator knows each one first. It cannot change it, but
+  could withhold it, which leaves the request visibly open.
+- **Prices** are Binance's public BTC/USDT mid price, posted by the operator and
+  shown as BTC/USD.
+- **Stellar keeps events for about seven days.** A gateway that is off for longer
+  cannot catch up.
+- **Tapline is for test money.** Its odds carry a 5% house edge, tested on seven
+  days of real prices in `apps/tapline/backtest`.
+- **Not built:** private sessions, sessions in several regions, disputes.
+
+## Tests
+
+```sh
+(cd stellar && cargo test)                    # the hub and the counter
+(cd engine && cargo test)                     # session contracts, Tapline's money rules
+npm test                                      # gateway; needs `npm start -- --network local` once
+npm run latency --workspace gateway           # tap and timer speeds on your machine
+```
+
+`contracts/` holds the built contracts, so running Flyby needs no contract build.
+`npm run contracts` rebuilds them.
+
+## Licence
+
+Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately.
