@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+/** Contracts run only on the engine version they were built for. */
 const THRUPUT = "0.49.1";
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
@@ -17,14 +18,14 @@ const { values } = parseArgs({ options: { network: { type: "string", default: "t
 const { network } = values;
 
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
-const works = (command: string, ...args: string[]) => {
+const output = (command: string, ...args: string[]) => {
   try {
-    execFileSync(command, args, { stdio: "ignore" });
-    return true;
+    return execFileSync(command, args, { stdio: ["ignore", "pipe", "ignore"] }).toString();
   } catch {
-    return false;
+    return undefined;
   }
 };
+const works = (command: string, ...args: string[]) => output(command, ...args) !== undefined;
 const show = (command: string, ...args: string[]) =>
   execFileSync(command, args, { stdio: "inherit", cwd: root });
 
@@ -67,7 +68,7 @@ function start(name: string, cwd: string, args: string[], ready: string) {
 }
 
 if (!existsSync(join(root, "node_modules"))) show("npm", "ci");
-if (!works("thruput", "--version")) {
+if (!output("thruput", "--version")?.includes(` ${THRUPUT} `)) {
   if (!works("cargo", "--version")) {
     console.error("Install Rust first (https://rustup.rs), or use `docker compose up`.");
     process.exit(1);

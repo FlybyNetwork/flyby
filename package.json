@@ -7,6 +7,7 @@
   "workspaces": ["sdk", "gateway", "apps/tapline"],
   "scripts": {
     "start": "node start.ts",
+    "example": "node examples/counter.ts",
     "contracts": "contracts/build.sh",
     "check": "tsc",
     "test": "npm test --workspaces --if-present"

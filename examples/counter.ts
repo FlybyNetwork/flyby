@@ -1,0 +1,149 @@
+// One record's trip through a session: Stellar, the fast engine, and back.
+// Uses only what any app has: a gateway's address and the SDK.
+// Usage: npm run example -- [gateway]
+
+import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
+import { toBase58 } from "@thruputchain/client";
+import {
+  clientOptions,
+  deploy,
+  engineAddress,
+  gas,
+  openFlyby,
+  openHub,
+  openRpc,
+  run,
+  toEngine,
+  TOKEN,
+} from "@flyby/sdk";
+import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
+import { uploadCode } from "../gateway/src/stellar.ts";
+
+const flyby = await openFlyby(process.argv[2] ?? "http://127.0.0.1:8787");
+const port = engineAddress(flyby.status.port);
+const { network, hub: hubId, operator, tokens } = flyby.status;
+const testnet = network.passphrase.startsWith("Test");
+const rpc = openRpc(network);
+const { sequence: startLedger } = await rpc.getLatestLedger();
+
+const step = async <T>(what: string, work: () => Promise<T>) => {
+  const start = performance.now();
+  const value = await work();
+  const took = performance.now() - start;
+  console.log(`${what.padEnd(58)} ${took < 1000 ? `${took.toFixed(0)} ms` : `${(took / 1000).toFixed(1)} s`}`);
+  return value;
+};
+const until = async (what: string, met: () => Promise<boolean>, seconds = 60) => {
+  for (const end = Date.now() + seconds * 1000; !(await met()); await sleep(50)) {
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
+  }
+};
+
+const user = Keypair.random();
+const friend = Keypair.random();
+const player = flyby.wallet(randomBytes(32));
+const me = player.account.address;
+await step("Faucet: a Stellar account and an engine account", async () => {
+  await flyby.faucet(me, user.publicKey());
+  await flyby.faucet(me, friend.publicKey());
+});
+
+console.log("\nDeploy the same app on both sides");
+const onStellar = await step("  Stellar contract", async () => {
+  const wasmHash = await uploadCode(network, user, "flyby_counter");
+  const made = await StellarCounter.deploy(
+    { hub: hubId },
+    { ...clientOptions(network, user), wasmHash },
+  );
+  return (await made.signAndSend()).result;
+});
+const appId = onStellar.options.contractId;
+const code = readFileSync(new URL("../contracts/engine/flyby_counter.rv32a", import.meta.url));
+const app = await step("  Engine contract", () =>
+  deploy(player, code, 20n * TOKEN, (at) =>
+    EngineCounter.v0_1.initialize.invocation(at, gas(), {
+      config: {
+        port,
+        home: toEngine(appId),
+        tasks: engineAddress(flyby.status.tasks),
+        random: engineAddress(flyby.status.random),
+      },
+    }),
+  ),
+);
+
+const { count, increment, countEvery, roll, commit } = EngineCounter.v0_1;
+const here = async (delegation: bigint) =>
+  (await count.view({ client: flyby.client, address: app, args: { delegation } })).value;
+const there = async () => (await onStellar.count({ user: user.publicKey() })).result.unwrap();
+const hub = openHub(network, hubId, user);
+const key = new Address(user.publicKey()).toScVal().toXdr();
+const isAway = async () => Boolean((await hub.record({ app: appId, key })).result);
+
+console.log("\nPlay on the engine");
+const delegation = await step("  Hand the counter over", async () => {
+  const tx = await onStellar.delegate({
+    user: user.publicKey(),
+    operator,
+    engine_app: app,
+    player: me,
+  });
+  const id = (await tx.signAndSend()).result.unwrap();
+  const ask = { client: flyby.client, address: port, args: { delegation: id } };
+  await until("the counter to arrive", async () =>
+    Boolean((await FlybyPort.v0_1.delegation.view(ask)).value),
+  );
+  return id;
+});
+await step("  100 increments, one after the other", async () => {
+  for (let i = 0; i < 100; i++) await run(player, increment.invocation(app, gas(), { delegation }));
+});
+await step("  50 more by a timer, one every 20 ms", async () => {
+  await run(player, countEvery.invocation(app, gas(), { delegation, ms: 20n, times: 50n }));
+  await until("the timer", async () => (await here(delegation)) >= 150n);
+});
+await step("  A roll of the die", async () => {
+  await run(player, roll.invocation(app, gas(), { delegation }));
+  await until("the die", async () => (await here(delegation)) > 150n);
+});
+const total = await here(delegation);
+
+console.log("\nSettle on Stellar");
+await step(`  Commit ${total} to Stellar`, async () => {
+  await run(player, commit.invocation(app, gas(), { delegation }));
+  await until("the commit", async () => (await there()) === total);
+});
+await step("  Hand the counter back", async () => {
+  await (await onStellar.request_undelegation({ user: user.publicKey() })).signAndSend();
+  await until("the hand-back", async () => !(await isAway()));
+});
+if ((await there()) !== total) throw new Error("The count changed on its way home");
+
+console.log("\nTokens");
+const token = tokens[0]!;
+const xlm = engineAddress(token.engine);
+await step("  Deposit 50 XLM", async () => {
+  await flyby.deposit(user, token.stellar, me, 50n * TOKEN);
+  await until("the credit", async () => (await flyby.balance(xlm, me)) === 50n * TOKEN);
+});
+await step("  Cash 20 XLM out to a friend", async () => {
+  await flyby.withdraw(player, xlm, friend.publicKey(), 20n * TOKEN);
+  const paid = { operator, token: token.stellar, player: me, to: friend.publicKey() };
+  await until("the payment", async () => (await hub.paid(paid)).result === 20n * TOKEN);
+});
+
+console.log(`\nHub ${hubId}\nApp ${appId}\nPlayer ${toBase58(me)}\n`);
+const { events } = await rpc.getEvents({
+  startLedger,
+  filters: [{ type: "contract", contractIds: [hubId] }],
+  limit: 100,
+});
+const link = (tx: string) => (testnet ? `https://stellar.expert/explorer/testnet/tx/${tx}` : tx);
+for (const e of events) {
+  console.log(`${String(scValToNative(e.topic[0]!)).padEnd(24)} ${link(e.txHash)}`);
+}
