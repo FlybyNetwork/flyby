@@ -43,7 +43,7 @@ before(async () => {
   stop.push(node.stop);
   const client = await connect(node.url);
   operator = openWallet(client, key);
-  const pace = startPace(node.url, 10, (e) => errors.push(e));
+  const pace = startPace(node.url, 10, (e) => errors.push(e), 3000);
   stop.unshift(pace.stop);
   options = {
     host: "127.0.0.1",
@@ -236,7 +236,7 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
   node.close();
 });
 
-test("the engine slows down for background programs and speeds up for people", async () => {
+test("the engine slows down for background programs and speeds up for people", async (t) => {
   const quiet = await openFlyby(url, { background: true });
   const perSecond = async () => {
     const from = (await quiet.client.getChainTip()).blockHeight;
@@ -244,16 +244,16 @@ test("the engine slows down for background programs and speeds up for people", a
     return Number((await quiet.client.getChainTip()).blockHeight - from) / 2;
   };
   const contracts = [flyby.wallet(randomBytes(32)).account.address];
-  const stopQuiet = quiet.follow({ contracts, take: () => {} });
-  await sleep(12_000);
-  const idle = await perSecond();
-  assert.ok(idle >= 3 && idle <= 7, `${idle} blocks a second while idle`);
+  t.after(quiet.follow({ contracts, take: () => {} }));
+  let idle = Infinity;
+  for (let i = 0; i < 10 && idle > 3; i++) idle = await perSecond();
+  assert.ok(idle >= 0.5 && idle <= 3, `${idle} blocks a second while idle`);
 
-  const stopWatching = flyby.follow({ contracts, take: () => {} });
+  t.after(flyby.follow({ contracts, take: () => {} }));
   // Longer than a call counts for, so only the stream keeps it fast.
-  await sleep(12_000);
+  await sleep(7000);
   const busy = await perSecond();
-  assert.ok(busy > 50, `${busy} blocks a second while watched`);
-  stopWatching();
-  stopQuiet();
+  assert.equal(options.pace.blockMs(), 10);
+  // How far above depends on how busy the machine is.
+  assert.ok(busy > 3 * idle, `${busy} blocks a second while watched`);
 });

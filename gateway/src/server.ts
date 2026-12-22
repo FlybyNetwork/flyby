@@ -37,6 +37,7 @@ const ALLOWED = new Set([
 const MAX_BODY = 1_000_000;
 const MAX_STREAMS = 1000;
 const MAX_STREAMS_EACH = 50;
+const ALIVE_MS = 25_000;
 const MAX_CONTRACTS = 8;
 /** A reader this far behind is cut off; it reconnects and reads the state afresh. */
 const MAX_BACKLOG = 1_000_000;
@@ -201,7 +202,10 @@ export async function startServer(options: ServerOptions) {
     });
     streams.add(stream);
     const leave = background ? undefined : pace.watch();
+    // Anything between here and there may cut a stream that stays silent.
+    const alive = setInterval(() => response.write(":\n\n"), ALIVE_MS);
     response.on("close", () => {
+      clearInterval(alive);
       streams.delete(stream);
       leave?.();
     });

@@ -1,19 +1,24 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 /** Slow enough to keep little history, fast enough that prices stay fresh. */
-const IDLE_MS = 200;
-/** How long one call counts as someone being there. */
-const LINGER_MS = 10_000;
+const IDLE_MS = 500;
+/** How long one call counts as someone being there: what it began may take a while. */
+const LINGER_MS = 60_000;
 
 export type Pace = ReturnType<typeof startPace>;
 
 /** Runs the engine at full speed while someone uses it and slowly otherwise:
  * every block is history kept on disk, even an empty one. */
-export function startPace(node: string, fastMs: number, onError: (error: unknown) => void) {
+export function startPace(
+  node: string,
+  fastMs: number,
+  onError: (error: unknown) => void,
+  lingerMs = LINGER_MS,
+) {
   const idleMs = Math.max(IDLE_MS, fastMs);
   const stop = new AbortController();
   let watching = 0;
-  let until = Date.now() + LINGER_MS;
+  let until = Date.now() + lingerMs;
   let blockMs = fastMs;
   let change = Promise.resolve();
 
@@ -44,7 +49,7 @@ export function startPace(node: string, fastMs: number, onError: (error: unknown
     blockMs: () => blockMs,
     /** Someone made a call. */
     async called() {
-      until = Date.now() + LINGER_MS;
+      until = Date.now() + lingerMs;
       if (blockMs !== fastMs) await set(fastMs);
     },
     /** Someone is following events until the returned function is called. */
@@ -53,7 +58,7 @@ export function startPace(node: string, fastMs: number, onError: (error: unknown
       void set(fastMs);
       return () => {
         watching--;
-        until = Math.max(until, Date.now() + LINGER_MS);
+        until = Math.max(until, Date.now() + lingerMs);
       };
     },
     async stop() {

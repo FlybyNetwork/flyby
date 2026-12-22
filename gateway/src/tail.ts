@@ -46,8 +46,8 @@ export async function readEvents(client: Client, contracts: ContractAddress[], f
   return { events, upTo };
 }
 
-/** Calls `take` with each new event of the contracts, in order, until stopped. Starts from
- * the next block unless given one. */
+/** Calls `take` with each new event of the contracts, each contract's in order, until
+ * stopped. Starts from the next block unless given one. */
 export function tail(
   client: Client,
   contracts: () => ContractAddress[],

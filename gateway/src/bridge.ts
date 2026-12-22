@@ -516,9 +516,14 @@ class Bridge {
     }
     q.refused = undefined;
     if (commits.length > 1) {
-      const at = q.bundles.indexOf(bundle);
+      // Newer commits may have joined it meanwhile, which makes it another object.
+      const joined = (b: Queued) =>
+        !b.actions.length && b.commits.length > 1 && b.commits.some((c) => c.delegation === delegation);
+      const same = q.bundles.indexOf(bundle);
+      const at = same < 0 ? q.bundles.findIndex(joined) : same;
       if (at < 0) return;
-      const halves = groups(commits, Math.ceil(commits.length / 2));
+      const now = q.bundles[at]!.commits;
+      const halves = groups(now, Math.ceil(now.length / 2));
       q.bundles.splice(at, 1, ...halves.map((c) => ({ app, commits: c, actions: [] })));
       // Before either half is sent, or a restart could run the actions with each.
       this.save();

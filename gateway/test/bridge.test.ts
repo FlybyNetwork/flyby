@@ -412,3 +412,20 @@ test("an app that never answers holds up only itself", async () => {
   assert.deepEqual(back, silent);
   assert.deepEqual(b.saved.current!.offers, []);
 });
+
+test("a record Stellar will not take holds up nobody while they keep committing", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.give(app, 2n);
+  hub.delay = 100;
+  hub.refuses = (b) => b.commits.some((c) => c.delegation === 1n) && "app trapped";
+  const engine = new PretendEngine();
+  const b = open(hub, {}, engine);
+  engine.commit([1n, 2n], 1n);
+  let n = 1n;
+  const play = setInterval(() => engine.commit([2n], ++n), 20);
+  await until("commits during play", () => hub.records.get(`${app}/2`)!.commits > 5n, 15);
+  clearInterval(play);
+  await b.stop();
+  assert(b.events.some((e) => e.kind === "stuck" && e.what.endsWith(" of 1")));
+});

@@ -119,12 +119,18 @@ function follow(
   { contracts, take, connected }: FollowOptions,
   background: boolean,
 ) {
-  const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&") + (background ? "&background" : "");
+  const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
+  const page = globalThis.document as Document | undefined;
   const stop = new AbortController();
+  // A page nobody looks at must not keep the engine at full speed.
+  let turn = new AbortController();
+  page?.addEventListener("visibilitychange", () => turn.abort(), { signal: stop.signal });
   void (async () => {
     while (!stop.signal.aborted) {
+      turn = new AbortController();
+      const quiet = background || page?.hidden ? "&background" : "";
       try {
-        const answer = await fetch(`${url}/events?${query}`, { signal: stop.signal });
+        const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
         if (!answer.ok || !answer.body) throw new Error(await answer.text());
         const text = answer.body.pipeThrough(new TextDecoderStream());
         let rest = "";
@@ -138,12 +144,16 @@ function follow(
         }
       } catch (e) {
         if (stop.signal.aborted) return;
+        if (turn.signal.aborted) continue;
         console.warn("Flyby stream lost, reconnecting:", e);
       }
       await new Promise((done) => setTimeout(done, 500));
     }
   })();
-  return () => stop.abort();
+  return () => {
+    stop.abort();
+    turn.abort();
+  };
 }
 
 interface WireEvent {
