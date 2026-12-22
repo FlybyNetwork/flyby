@@ -1,4 +1,4 @@
-// Starts everything: Stellar if it is local, a Flyby session, and both apps.
+// Starts everything: Stellar if it is local, a Flyby session, its page, and both apps.
 // Usage: npm start [-- --network testnet|local] [--host 0.0.0.0]
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -72,6 +72,18 @@ function start(name: string, cwd: string, args: string[], ready: string) {
   });
 }
 
+/** Runs a part that finishes by itself. */
+function finish(name: string, cwd: string, args: string[]) {
+  return new Promise<void>((done) => {
+    const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
+    child.once("exit", (code) => {
+      if (code === 0) return done();
+      if (!stopping) console.error(`${name} failed (${code})`);
+      void stop(1);
+    });
+  });
+}
+
 if (!existsSync(join(root, "node_modules"))) show("npm", "ci");
 if (!output("thruput", "--version")?.includes(` ${THRUPUT} `)) {
   if (!works("cargo", "--version")) {
@@ -104,12 +116,18 @@ say(`Opening a session on ${network}`);
 await start("flyby", "gateway", ["src/main.ts", "--network", network, "--host", host], '"kind":"ready"');
 await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
 await start("overgrow", "apps/overgrow", ["host/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
+await finish("site setup", "site", ["setup.ts", "--dir", `data/${network}`]);
 const vite = join(root, "node_modules/vite/bin/vite.js");
-const page = (name: string, port: string) =>
-  start(`${name} page`, `apps/${name}`, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
-await Promise.all([page("tapline", "5173"), page("overgrow", "5174")]);
+const page = (name: string, cwd: string, port: string) =>
+  start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
+await Promise.all([
+  page("flyby", "site", "5172"),
+  page("tapline", "apps/tapline", "5173"),
+  page("overgrow", "apps/overgrow", "5174"),
+]);
 say(`
+Flyby     http://localhost:5172
 Tapline   http://localhost:5173
 Overgrow  http://localhost:5174
-Flyby     http://127.0.0.1:8787
+Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);

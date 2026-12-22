@@ -5,13 +5,14 @@ FROM node:24-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=engine /engine/bin/thruput /usr/local/bin/
 WORKDIR /flyby
-RUN mkdir -p gateway/data apps/tapline/data apps/overgrow/data && chown -R node:node /flyby
+RUN mkdir -p gateway/data apps/tapline/data apps/overgrow/data site/data && chown -R node:node /flyby
 USER node
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node sdk/package.json sdk/
 COPY --chown=node:node gateway/package.json gateway/
 COPY --chown=node:node apps/tapline/package.json apps/tapline/
 COPY --chown=node:node apps/overgrow/package.json apps/overgrow/
+COPY --chown=node:node site/package.json site/
 RUN npm ci
 COPY --chown=node:node . .
 CMD ["node", "start.ts", "--host", "0.0.0.0"]

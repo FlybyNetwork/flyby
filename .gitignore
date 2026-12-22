@@ -10,3 +10,4 @@ test_snapshots/
 *.log
 apps/tapline/public/market.json
 apps/overgrow/public/game.json
+site/public/counter.json

@@ -20,16 +20,19 @@ home when the app is done. Stellar stays the owner throughout.
 ## How to run
 
 You need Node 22.18 or newer and Rust. One command starts a session on Stellar
-testnet, with both apps on top:
+testnet, with its page and both apps:
 
 ```sh
 npm start
 ```
 
-The first run installs the session engine, which takes a few minutes. Then open
-<http://localhost:5173> and press "Play with test money". A built-in faucet
-pays for everything; no wallet is needed. Squares go on sale after the first
-minute of prices. Overgrow is at <http://localhost:5174>; labelled computer
+The first run installs the session engine, which takes a few minutes. A built-in
+faucet pays for everything; no wallet is needed.
+
+Start at <http://localhost:5172>. It flies a counter from Stellar to the session
+and back, with a link to each transaction. Tapline is at <http://localhost:5173>:
+press "Play with test money". Squares go on sale after the first minute of
+prices. Overgrow is at <http://localhost:5174>; labelled computer
 players keep you company until enough people join.
 
 With the session running, this takes one record and one token all the way through
@@ -88,6 +91,7 @@ complete small app: both contracts and a client.
   With nobody there it slows to 5 blocks a second, since every block is kept on disk.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
   contracts, `sdk` for TypeScript.
+- **The page** (`site`) reads the hub's events from a Stellar node, not from the gateway.
 
 ## On Stellar testnet
 

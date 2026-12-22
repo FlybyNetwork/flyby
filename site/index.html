@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Flyby: Stellar contracts at 10 ms a block</title>
+    <meta name="description" content="Hand a Stellar contract's state to a fast session, change it every 10 ms, and settle it back on Stellar. Fly a counter and check every step yourself." />
+    <meta name="theme-color" content="#e6ebe4" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e6ebe4'/><circle cx='21' cy='16' r='5' fill='%23ff5a1f'/><path d='M2 9c8-4 12-4 19-4a11 11 0 0 1 0 22c-7 0-11 0-19-4' fill='none' stroke='%2314231f' stroke-width='3'/></svg>" />
+  </head>
+  <body>
+    <header>
+      <strong>Flyby</strong>
+      <nav>
+        <a href="#build">Build</a>
+        <a id="tapline">Tapline</a>
+        <a id="overgrow">Overgrow</a>
+      </nav>
+      <p id="clock">Looking for the session</p>
+    </header>
+
+    <main>
+      <section id="flight">
+        <h1>Stellar contracts at 10&nbsp;ms a block</h1>
+        <p class="lede">
+          Hand a piece of your contract's state to a fast session. Change it as often as you like.
+          Settle it back on Stellar. Try it with a counter: real contracts, test money, no wallet.
+        </p>
+        <figure>
+          <svg id="chart" viewBox="-40 40 1000 360" role="img" aria-label="The counter's path from Stellar to the session and back">
+            <path id="out" d="M 232 128 C 400 40, 600 62, 770 62" />
+            <circle id="orbit" cx="770" cy="220" r="158" />
+            <path id="back" d="M 770 378 C 600 378, 400 400, 232 312" />
+            <circle id="stellar" cx="120" cy="220" r="150" />
+            <circle id="session" cx="770" cy="220" r="112" />
+            <g id="ticks"></g>
+            <circle id="pulse" r="7" />
+            <circle id="craft" r="15" />
+            <text id="there" x="120" y="250">0</text>
+            <text id="here" x="770" y="252">–</text>
+          </svg>
+          <figcaption>
+            <p><b>On Stellar</b><span>A ledger every 5 s</span></p>
+            <p><b>On the session</b><span id="here-note">A block every 10 ms</span></p>
+          </figcaption>
+        </figure>
+        <div id="controls">
+          <button id="go" class="main" type="button" disabled>Send the counter up</button>
+          <div id="aboard" hidden>
+            <button id="add" class="main" type="button">Add 1</button>
+            <button id="timer" type="button">Add 20 on a timer</button>
+            <button id="roll" type="button">Add a dice roll</button>
+            <button id="commit" type="button">Commit to Stellar</button>
+            <button id="home" type="button">Bring it home</button>
+          </div>
+          <p id="notice" role="status"></p>
+        </div>
+        <ol id="log" aria-label="Your counter's flight so far"></ol>
+      </section>
+
+      <section id="proof">
+        <h2>Read from Stellar, not from us</h2>
+        <p>
+          Your browser asks a Stellar node for these. They are the latest hand-overs, commits and
+          payments from every app on this session.
+        </p>
+        <div class="wide">
+          <table>
+            <thead><tr><th>What</th><th>For</th><th>When</th><th>Transaction</th></tr></thead>
+            <tbody id="entries"><tr><td colspan="4">Nothing in the last hour yet</td></tr></tbody>
+          </table>
+        </div>
+        <p id="hub"></p>
+      </section>
+
+      <section id="build">
+        <h2>Put your own contract on it</h2>
+        <p>A record is up to 4 KB of any bytes. One call hands it over. One function takes it back.</p>
+        <div class="code">
+          <div>
+            <h3>On Stellar</h3>
+            <pre><code>hub.delegate(&amp;app, &amp;key, &amp;state,
+    &amp;operator, &amp;engine_app, &amp;data);
+
+pub fn flyby_undelegate(
+    env: Env, key: Bytes, state: Bytes,
+) { /* it is yours again */ }</code></pre>
+          </div>
+          <div>
+            <h3>On the session</h3>
+            <pre><code>pub fn increment(&amp;mut self, id: u64) {
+    self.counts.at_mut(&amp;id).increase(1);
+}
+
+port.commit(id, state);        // save
+port.act(id, &amp;contract, data); // and call</code></pre>
+          </div>
+        </div>
+        <dl>
+          <div><dt>Tokens</dt><dd>Deposit on Stellar, spend at session speed, cash out to any address.</dd></div>
+          <div><dt>Timers</dt><dd>Your contract gets called every 50 ms or slower, with no server of yours running.</dd></div>
+          <div><dt>Random values</dt><dd>Fixed before anyone asks for them. Anyone can check them afterwards.</dd></div>
+          <div><dt>Prices</dt><dd>BTC/USD, posted as often as every block.</dd></div>
+          <div><dt>A way out</dt><dd>If the operator goes quiet, your contract takes its record back, about an hour after asking.</dd></div>
+        </dl>
+      </section>
+
+      <section id="apps">
+        <h2>Two apps already fly</h2>
+        <a id="tapline-card"><strong>Tapline</strong><span>Tap the square the price will touch in the next few seconds. Test money only.</span></a>
+        <a id="overgrow-card"><strong>Overgrow</strong><span>A garden game for eight. It holds no money at all, and every win is written to Stellar.</span></a>
+      </section>
+
+      <section id="trust">
+        <h2>What you are trusting</h2>
+        <p>
+          This is an unaudited prototype on a test network. Each session has one operator. It orders
+          the calls and signs the commits, and Stellar does not check its work. It cannot touch
+          records or tokens that were not handed to it.
+        </p>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
