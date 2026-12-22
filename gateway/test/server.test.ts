@@ -250,10 +250,12 @@ test("the engine slows down for background programs and speeds up for people", a
   assert.ok(idle >= 0.5 && idle <= 3, `${idle} blocks a second while idle`);
 
   t.after(flyby.follow({ contracts, take: () => {} }));
-  // Longer than a call counts for, so only the stream keeps it fast.
-  await sleep(7000);
-  const busy = await perSecond();
+  for (let i = 0; i < 20 && options.pace.blockMs() !== 10; i++) await sleep(50);
   assert.equal(options.pace.blockMs(), 10);
+  const busy = await perSecond();
   // How far above depends on how busy the machine is.
-  assert.ok(busy > 3 * idle, `${busy} blocks a second while watched`);
+  assert.ok(busy > 3 * idle, `${busy} blocks a second while used`);
+  // The stream is still open, but a page left open must not fill the disk.
+  for (let i = 0; i < 100 && options.pace.blockMs() === 10; i++) await sleep(100);
+  assert.equal(options.pace.blockMs(), 500);
 });

@@ -40,10 +40,8 @@ export class Trip {
   }
 
   async handOver() {
-    if (this.delegation === undefined) {
-      // An earlier try may have worked without an answer.
-      this.delegation = (await this.#record())?.delegation ?? (await this.#delegate());
-    }
+    // An earlier try may have worked without an answer, or been sent home.
+    this.delegation = (await this.#record())?.delegation ?? (await this.#delegate());
     const ask = {
       client: this.flyby.client,
       address: engineAddress(this.flyby.status.port),

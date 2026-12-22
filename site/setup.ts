@@ -30,12 +30,12 @@ interface Saved {
   joined?: boolean;
 }
 
-const file = join(values.dir, "site.json");
 const seed = () => randomBytes(32).toString("hex");
-const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const { network, hub, operator, port, tasks, random } = flyby.status;
+const file = join(values.dir, `site-${port}.json`);
+const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
 const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
 const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
 

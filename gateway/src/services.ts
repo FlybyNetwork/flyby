@@ -10,10 +10,13 @@ import { FlybyTasks, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_
 import { type EngineEvent, tail } from "./tail.ts";
 
 const MS = 1_000_000n;
-/** A timer or random request whose app refuses this many calls in a row is dropped. */
+/** A timer whose app refuses this many calls in a row is dropped. */
 const MAX_REFUSALS = 10;
+/** A random request keeps its tag until it is answered, so it is tried for a week. */
+const MAX_ANSWERS = 1000;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
+const REFUSED_RETRY_MS = 600_000;
 
 /** What the services still owe, so a restart does not have to read all history. */
 export interface Owed {
@@ -129,7 +132,8 @@ export async function startServices(o: ServiceOptions) {
       return true;
     } catch (e) {
       if (refusal(e)) job.refusals++;
-      job.due = Date.now() + Math.min(RETRY_MS * 2 ** job.failures++, MAX_RETRY_MS);
+      const most = job.refusals > MAX_REFUSALS ? REFUSED_RETRY_MS : MAX_RETRY_MS;
+      job.due = Date.now() + Math.min(RETRY_MS * 2 ** job.failures++, most);
       return false;
     } finally {
       job.sending = false;
@@ -179,7 +183,7 @@ export async function startServices(o: ServiceOptions) {
       run(o.wallet, method.invocation(o.random, gas(), args), method),
     );
     const key = keyOf(app, tag);
-    if ((!ok && job.refusals < MAX_REFUSALS) || requests.get(key) !== job) return;
+    if ((!ok && job.refusals < MAX_ANSWERS) || requests.get(key) !== job) return;
     requests.delete(key);
     dirty = true;
     if (!ok) o.onError(new Error(`Dropped the random value ${key}: its app keeps refusing`));

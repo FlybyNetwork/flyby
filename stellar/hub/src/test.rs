@@ -337,7 +337,7 @@ fn oversized_records_are_refused() {
             &bytes(data),
         )
     };
-    for (key, state, data) in [(129, 0, 0), (1, 4097, 0), (1, 0, 1025)] {
+    for (key, state, data) in [(129, 0, 0), (1, 4097, 0), (1, 0, 769)] {
         assert_eq!(delegate(key, state, data), Err(Ok(Error::TooLarge)));
     }
     let d = delegate(128, 4096, 768).unwrap().unwrap();

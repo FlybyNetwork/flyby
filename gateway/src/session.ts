@@ -118,7 +118,9 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     const ours = [port, feed, tasks, random, ...tokens.map((t) => t.engine)];
-    const refill = setInterval(() => void topUp(client, wallet, ours).catch(options.onError), 600_000);
+    const fill = () => void topUp(client, wallet, ours).catch(options.onError);
+    fill();
+    const refill = setInterval(fill, 600_000);
     const stop = async () => {
       clearInterval(refill);
       await Promise.all([stopBridge(), stopServices()]);

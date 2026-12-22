@@ -89,7 +89,8 @@ complete small app: both contracts and a client.
 - **The port** (`engine/port`) is its other half on the session.
 - **The gateway** (`gateway`) runs the engine, carries both directions, and serves
   apps. It can stop and restart at any point without losing or repeating anything.
-  With nobody there it slows to 2 blocks a second, since every block is kept on disk.
+  Five minutes after the last call it slows to 2 blocks a second, since every block is
+  kept on disk.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
   contracts, `sdk` for TypeScript.
 - **The page** (`site`) reads the hub's events from a Stellar node, not from the gateway.
@@ -131,7 +132,11 @@ This is a prototype on testnet. It has not been audited.
   older before it is sent; numbers may be skipped, never repeated.
 - **When an app outruns Stellar**, records it changed together may reach Stellar
   apart once 200 of its transactions wait, and new actions are dropped once 1,000
-  transactions with actions do.
+  transactions with actions do. A megabyte of waiting state has the same effect.
+- **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
+  some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
+  seconds per 40,000 blocks. After three days of full speed that passes the hour in
+  which users can take their records home, so start a new session before then.
 - **Cash-outs go one a ledger**, by turns the oldest and the largest.
 - **An app that gives no answer** for a record within nine seconds gets that one and
   those behind it sent home. Other apps' records do not wait for it.

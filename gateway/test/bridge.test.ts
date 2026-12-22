@@ -126,14 +126,14 @@ class PretendEngine {
   tip = 1n;
   #events: { blockHeight: bigint }[] = [];
 
-  commit(records: bigint[], number: bigint, actions: string[] = []) {
+  commit(records: bigint[], number: bigint, actions: string[] = [], state = Buffer.alloc(8)) {
     this.tip++;
     const transactionHash = new Uint8Array(32);
     new DataView(transactionHash.buffer).setBigUint64(0, this.tip);
     const add = (event: object) =>
       this.#events.push({ blockHeight: this.tip, transactionHash, event } as { blockHeight: bigint });
     for (const d of records) {
-      add({ commit: { topics: { delegation: d }, fields: { ...bundle("", d, number).commits[0], app: APP } } });
+      add({ commit: { topics: { delegation: d }, fields: { ...bundle("", d, number).commits[0], state, app: APP } } });
     }
     for (const a of actions) {
       add({ action: { fields: { app: APP, contract: APP, data: Buffer.from(a) } } });
@@ -165,7 +165,7 @@ ActionEvent.decode = (e: any) => e.action ?? null;
 
 function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngine(), wallet = {}) {
   const events: BridgeEvent[] = [];
-  const saved = { current: undefined as Progress | undefined };
+  const saved = { current: undefined as Progress | undefined, times: 0 };
   const progress: Progress = {
     ledger: 1,
     block: 1n,
@@ -183,7 +183,10 @@ function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngi
     port: new Uint8Array(32) as ContractAddress,
     tokens: [],
     progress,
-    save: (p: Progress) => (saved.current = structuredClone(p)),
+    save: (p: Progress) => {
+      saved.current = structuredClone(p);
+      saved.times++;
+    },
     report: (e: BridgeEvent) => events.push(e),
   } as unknown as BridgeOptions);
   return { events, saved, stop };
@@ -377,6 +380,61 @@ test("past a thousand waiting actions the rest are reported, and every state lan
   await until("the last", () => hub.records.get(`${app}/1`)!.commits === 1010n, 20);
   await b.stop();
   assert.equal(hub.ran.length, 1000);
+});
+
+test("large states with actions are bounded by size, and written once a second", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.behind = true;
+  const engine = new PretendEngine();
+  const b = open(hub, {}, engine);
+  const start = Date.now();
+  for (let n = 1n; n <= 400n; n++) {
+    engine.commit([1n], n, [`${n}`], Buffer.alloc(4096));
+    if (n % 40n === 0n) await sleep(200);
+  }
+  await until("the reports", () => b.events.some((e) => e.kind === "stuck"));
+  await until("a save", () => Boolean(b.saved.current?.bundles.length));
+  assert.ok(b.saved.times <= (Date.now() - start) / 1000 + 1, `${b.saved.times} saves`);
+  const bytes = b.saved.current!.bundles.flatMap((x) => x.commits).reduce((n, c) => n + c.state.length, 0);
+  assert.ok(bytes < 1_100_000, `${bytes} bytes wait`);
+  hub.behind = false;
+  await until("the last", () => hub.records.get(`${app}/1`)!.commits === 400n, 20);
+  await b.stop();
+  assert.ok(hub.ran.length > 200 && hub.ran.length < 300);
+});
+
+test("a refusal that passes does not cost an action", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  const start = Date.now();
+  hub.refuses = () => Date.now() - start < 1500 && "not now";
+  const b = open(hub, { bundles: [bundle("a", 1n, 1n, "win")] });
+  await until("the commit", () => hub.records.get("a/1")!.commits === 1n);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["win"]);
+});
+
+test("a bundle parted from its action is saved before any part is sent", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.give(app, 2n);
+  const engine = new PretendEngine();
+  let together: number | undefined;
+  hub.refuses = (sent) => {
+    if (sent.commits.some((c) => c.delegation === 1n)) return "bad";
+    together ??= b.saved.current!.bundles.filter((x) => x.commits.length > 1).length;
+    return false;
+  };
+  const b = open(hub, {}, engine);
+  engine.commit([1n], 1n);
+  await until("the hold", () => b.events.some((e) => e.kind === "stuck"));
+  engine.commit([1n, 2n], 2n, ["once"]);
+  await until("the good one", () => hub.records.get(`${app}/2`)!.commits === 2n);
+  const at = b.saved.current!;
+  await b.stop();
+  assert.equal(together, 0);
+  assert.ok(at.bundles.some((x) => x.actions.length && x.commits.every((c) => c.delegation === 1n)));
 });
 
 test("an app that never answers holds up only itself", async () => {

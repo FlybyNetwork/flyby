@@ -2,8 +2,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 /** Slow enough to keep little history, fast enough that prices stay fresh. */
 const IDLE_MS = 500;
-/** How long one call counts as someone being there: what it began may take a while. */
-const LINGER_MS = 60_000;
+/** How long a call, or starting to follow events, counts as someone being there.
+ * Longer than most timers run, but a page left open must not fill the disk. */
+const LINGER_MS = 300_000;
 
 export type Pace = ReturnType<typeof startPace>;
 
@@ -17,7 +18,6 @@ export function startPace(
 ) {
   const idleMs = Math.max(IDLE_MS, fastMs);
   const stop = new AbortController();
-  let watching = 0;
   let until = Date.now() + lingerMs;
   let blockMs = fastMs;
   let change = Promise.resolve();
@@ -40,26 +40,17 @@ export function startPace(
 
   const checking = (async () => {
     while (!stop.signal.aborted) {
-      await set(watching || Date.now() < until ? fastMs : idleMs);
+      await set(Date.now() < until ? fastMs : idleMs);
       await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
     }
   })();
 
   return {
     blockMs: () => blockMs,
-    /** Someone made a call. */
+    /** Someone made a call or began to follow events. */
     async called() {
       until = Date.now() + lingerMs;
       if (blockMs !== fastMs) await set(fastMs);
-    },
-    /** Someone is following events until the returned function is called. */
-    watch() {
-      watching++;
-      void set(fastMs);
-      return () => {
-        watching--;
-        until = Math.max(until, Date.now() + lingerMs);
-      };
     },
     async stop() {
       stop.abort();

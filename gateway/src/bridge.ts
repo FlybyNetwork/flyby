@@ -30,6 +30,10 @@ const MOST_JOINED = 8;
 const MOST_WAITING = 200;
 /** An app with this many waiting for their actions gets no more of them, only its state. */
 const MOST_ACTING = 1000;
+/** The same two limits by size: all that waits is written to disk each second. */
+const MOST_BYTES = 1_000_000;
+/** After this many refusals a bundle goes without its actions. */
+const ACTION_TRIES = 3;
 /** Newer than any commit: for a record that is no longer ours. */
 const GONE = 2n ** 64n;
 
@@ -137,7 +141,7 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("commits", 100, () => bridge.sendCommits()),
     bridge.loop("cash-outs", 100, () => bridge.sendCashOuts()),
     bridge.loop("releases", 100, () => bridge.askReleases()),
-    bridge.loop("saving", 5000, async () => bridge.saveChanges()),
+    bridge.loop("saving", 1000, async () => bridge.saveChanges()),
   ];
   return async () => {
     bridge.stop.abort();
@@ -156,6 +160,8 @@ class Bridge {
   /** By app on the engine, so that one that does not answer holds up only itself. */
   private readonly offers = new Map<string, Offer[]>();
   private changed = false;
+  /** A bundle with actions was split since the last save. */
+  private parted = false;
   private largest = false;
 
   constructor(options: BridgeOptions) {
@@ -183,11 +189,11 @@ class Bridge {
     }
   }
 
-  // Losing a few seconds of what is only `changed` does no harm: what was sent
-  // is found to be done, and what was read is read again. What is newly owed is
-  // saved along with the position that would no longer lead to it.
+  // Losing the last second does no harm: what was sent is found to be done, and
+  // what was read is read again, since the position is saved with what it led to.
   private save() {
     this.changed = false;
+    this.parted = false;
     this.o.save({
       ...this.read,
       bundles: [...this.queues.values()].flatMap((q) => q.bundles),
@@ -223,8 +229,7 @@ class Bridge {
     }
     if (page.cursor === cursor) return;
     this.read.cursor = page.cursor;
-    if (page.events.length) this.save();
-    else this.changed = true;
+    this.changed = true;
   }
 
   private async take({ name, data }: ContractEvent) {
@@ -433,7 +438,8 @@ class Bridge {
       }
       const queue = this.queue(app);
       const { bundles: q, held } = queue;
-      if (actions.length && q.filter((b) => b.actions.length).length >= MOST_ACTING) {
+      const acting = actions.length ? q.filter((b) => b.actions.length) : [];
+      if (acting.length >= MOST_ACTING || weight(acting) >= MOST_BYTES) {
         report({ kind: "stuck", what: `actions of ${app}`, why: "too many are waiting" });
         bundle.actions = [];
       }
@@ -450,11 +456,12 @@ class Bridge {
     }
     for (const app of new Set([...bundles.values()].map((b) => b.app))) {
       const q = this.queues.get(app);
-      if (q && q.bundles.length > MOST_WAITING) q.bundles = newestStates(q.bundles);
+      if (q && (q.bundles.length > MOST_WAITING || weight(q.bundles) > MOST_BYTES)) {
+        q.bundles = newestStates(q.bundles);
+      }
     }
     this.read.block = upTo + 1n;
-    if (events.length) this.save();
-    else this.changed = true;
+    this.changed = true;
   }
 
   /** One attempt for each app in turn, so a busy app cannot hold up the others. */
@@ -463,8 +470,8 @@ class Bridge {
       if (this.stop.signal.aborted) return;
       if (!q.bundles.length || q.patience.waiting) continue;
       try {
-        await this.sendOne(app, q);
-        q.patience = patience();
+        if (await this.sendOne(app, q)) q.patience.failed();
+        else q.patience = patience();
       } catch (e) {
         if (this.stop.signal.aborted) return;
         q.landed.clear();
@@ -476,7 +483,7 @@ class Bridge {
 
   /** Sends as much of an app's queue as Stellar takes at once. Whatever it refuses
    * is made smaller until the rest gets through, and a single record it still
-   * refuses waits by itself. */
+   * refuses waits by itself. Returns whether to wait before trying the same again. */
   private async sendOne(app: string, q: Queue) {
     const { report } = this.o;
     const pick = () =>
@@ -497,7 +504,7 @@ class Bridge {
     if (ready.length > 1 || q.refused?.delegation !== delegation) q.refused = undefined;
     const times = q.refused?.times ?? 0;
     // An action too heavy for Stellar must not hold the state back.
-    const bare = actions.length > 0 && times >= 2;
+    const bare = actions.length > 0 && times >= ACTION_TRIES;
     const whole = merge(ready);
     const why = await this.tryCommit(app, q, ready, bare ? { ...whole, actions: [] } : whole, bare);
     if (!why) return;
@@ -510,9 +517,9 @@ class Bridge {
       q.size = Math.ceil(ready.length / 2);
       return;
     }
-    if (times < (actions.length ? 2 : 1)) {
+    if (times < (actions.length ? ACTION_TRIES : 1)) {
       q.refused = { delegation, times: times + 1 };
-      return;
+      return true;
     }
     q.refused = undefined;
     if (commits.length > 1) {
@@ -525,8 +532,7 @@ class Bridge {
       const now = q.bundles[at]!.commits;
       const halves = groups(now, Math.ceil(now.length / 2));
       q.bundles.splice(at, 1, ...halves.map((c) => ({ app, commits: c, actions: [] })));
-      // Before either half is sent, or a restart could run the actions with each.
-      this.save();
+      this.parted = true;
       if (actions.length) report({ kind: "stuck", what: `actions of ${app}`, why });
       return;
     }
@@ -546,6 +552,7 @@ class Bridge {
       const held = commits.filter((c) => q.held.has(c.delegation));
       aside.push(...held.map((c, i) => ({ app, commits: [c], actions: i ? [] : actions })));
       const others = commits.filter((c) => !held.includes(c));
+      if (actions.length && held.length && commits.length > 1) this.parted = true;
       return { app, commits: others, actions: held.length ? [] : actions };
     });
     q.bundles = [...free.filter((b) => b.commits.length), ...aside];
@@ -561,6 +568,8 @@ class Bridge {
   ) {
     const after = (c: Queued["commits"][number]) => q.landed.get(c.delegation)!;
     const bundle = { ...rest, commits: commits.map((c) => ({ ...c, after: after(c) })) };
+    // Or a restart could run a parted bundle's actions with each of its parts.
+    if (this.parted) this.save();
     try {
       const hash = await this.o.calls.commit(bundle, this.stop.signal);
       q.bundles = q.bundles.filter((b) => !sent.includes(b));
@@ -657,6 +666,16 @@ function merge(bundles: Queued[]): Queued {
   }
   const actions = bundles.flatMap((b) => b.actions);
   return { app: bundles[0]?.app ?? "", commits: [...commits.values()], actions };
+}
+
+/** Roughly the bytes these take. */
+function weight(bundles: Queued[]) {
+  let bytes = 0;
+  for (const { commits, actions } of bundles) {
+    for (const c of commits) bytes += 300 + c.state.length;
+    for (const a of actions) bytes += 200 + a.data.length;
+  }
+  return bytes;
 }
 
 /** Without the states that newer ones further back replace. */

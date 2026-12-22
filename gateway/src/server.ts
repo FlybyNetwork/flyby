@@ -201,13 +201,12 @@ export async function startServer(options: ServerOptions) {
       "x-accel-buffering": "no",
     });
     streams.add(stream);
-    const leave = background ? undefined : pace.watch();
+    if (!background) void pace.called();
     // Anything between here and there may cut a stream that stays silent.
     const alive = setInterval(() => response.write(":\n\n"), ALIVE_MS);
     response.on("close", () => {
       clearInterval(alive);
       streams.delete(stream);
-      leave?.();
     });
     response.flushHeaders();
   }
