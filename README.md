@@ -36,6 +36,8 @@ and prints each transaction on Stellar:
 npm run example
 ```
 
+No Rust? `docker compose up` does the same in a container.
+
 `npm start -- --network local` uses a private Stellar network in Docker instead.
 
 ## What you can build with

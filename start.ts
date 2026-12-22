@@ -1,5 +1,5 @@
 // Starts everything: Stellar if it is local, a Flyby session, and Tapline.
-// Usage: npm start [-- --network testnet|local]
+// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0]
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -14,8 +14,13 @@ const root = import.meta.dirname;
 const tools = join(root, ".tools");
 process.env.PATH = `${join(tools, "bin")}${delimiter}${process.env.PATH}`;
 
-const { values } = parseArgs({ options: { network: { type: "string", default: "testnet" } } });
-const { network } = values;
+const { values } = parseArgs({
+  options: {
+    network: { type: "string", default: "testnet" },
+    host: { type: "string", default: "127.0.0.1" },
+  },
+});
+const { network, host } = values;
 
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
 const output = (command: string, ...args: string[]) => {
@@ -96,8 +101,8 @@ if (network === "local") {
 }
 
 say(`Opening a session on ${network}`);
-await start("flyby", "gateway", ["src/main.ts", "--network", network], '"kind":"ready"');
+await start("flyby", "gateway", ["src/main.ts", "--network", network, "--host", host], '"kind":"ready"');
 await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
 const vite = join(root, "node_modules/vite/bin/vite.js");
-await start("page", "apps/tapline", [vite, "--port", "5173", "--strictPort"], "ready in");
+await start("page", "apps/tapline", [vite, "--host", host, "--port", "5173", "--strictPort"], "ready in");
 say("\nTapline is at http://localhost:5173, Flyby at http://127.0.0.1:8787. Ctrl-C stops both.");
