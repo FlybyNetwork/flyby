@@ -37,9 +37,15 @@ let noticeTimer = 0;
 
 const seatOf = (name?: string) => (name ? players.indexOf(name) : -1);
 
-function called(address: string) {
+function called(address: string): string {
   const [a, b] = engineAddress(address);
-  return `${FIRST[a! % 16]} ${LAST[b! % 16]}`;
+  const name = (step: number) => `${FIRST[a! % 16]} ${LAST[(b! + step) % 16]}`;
+  // Two players in one garden never share a name: the later seat takes another.
+  const seat = seatOf(address);
+  const taken = players.slice(0, Math.max(seat, 0)).map((p) => p && called(p));
+  let step = 0;
+  while (taken.includes(name(step)) && step < 15) step++;
+  return name(step);
 }
 
 function notice(text: string, ms = 2500) {
