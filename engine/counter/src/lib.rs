@@ -24,6 +24,8 @@ pub struct Config {
     pub port: Address<FlybyPortClient>,
     /// The counter contract on Stellar.
     pub home: StellarAddress,
+    pub tasks: Address<FlybyTasksClient>,
+    pub random: Address<FlybyRandomClient>,
 }
 
 #[thruput_sdk::storage]
@@ -43,6 +45,15 @@ impl Counter {
         );
     }
 
+    /// False once the record has gone home.
+    fn add(&mut self, delegation: u64, amount: i128) -> bool {
+        let player = self.players.at(&delegation).try_get().none_if_missing();
+        if player.is_some() {
+            self.counts.at_mut(&delegation).increase(amount);
+        }
+        player.is_some()
+    }
+
     fn state(&self, delegation: u64) -> State {
         let count = self.counts.at(&delegation).get() as u64;
         count
@@ -56,15 +67,12 @@ impl Counter {
 
 #[contract(throws = CounterError)]
 impl Counter {
-    pub fn initialize(&mut self, port: &Address<FlybyPortClient>, home: &StellarAddress) {
+    pub fn initialize(&mut self, config: &Config) {
         ensure(
             self.config.try_get().none_if_missing().is_none(),
             CounterError::AlreadyInitialized,
         );
-        self.config.set_exclusive(&Config {
-            port: *port,
-            home: *home,
-        });
+        self.config.set_exclusive(config);
     }
 
     pub fn count(&self, delegation: u64) -> i128 {
@@ -77,10 +85,23 @@ impl Counter {
         self.counts.at_mut(&delegation).increase(1);
     }
 
+    /// Counts by itself, `times` times.
+    pub fn count_every(&mut self, delegation: u64, ms: u32, times: u32) {
+        self.only_player(delegation);
+        let tasks = self.config.get().tasks;
+        tasks.client().schedule(delegation, ms, times);
+    }
+
+    /// Adds the roll of a die.
+    pub fn roll(&mut self, delegation: u64) {
+        self.only_player(delegation);
+        self.config.get().random.client().request(delegation);
+    }
+
     /// Saves the count to Stellar and offers it as a high score there.
     pub fn commit(&mut self, delegation: u64) {
         self.only_player(delegation);
-        let Config { port, home } = self.config.get();
+        let Config { port, home, .. } = self.config.get();
         let state = self.state(delegation);
         let score = state.as_slice().try_into().ok();
         port.client().commit(delegation, state);
@@ -130,5 +151,28 @@ impl FlybyApp for Counter {
         self.counts.at_mut(&delegation).delete_exclusive();
         self.players.at_mut(&delegation).delete_exclusive();
         port.client().release(delegation, state);
+    }
+}
+
+#[contract]
+impl FlybyTick for Counter {
+    fn flyby_tick(&mut self, delegation: u64) -> bool {
+        ensure(
+            self.config.get().tasks == get_caller(),
+            CounterError::NotAllowed,
+        );
+        self.add(delegation, 1)
+    }
+}
+
+#[contract]
+impl FlybyRandomApp for Counter {
+    fn flyby_random(&mut self, delegation: u64, value: [u8; 32]) {
+        ensure(
+            self.config.get().random == get_caller(),
+            CounterError::NotAllowed,
+        );
+        let [a, b, c, d, ..] = value;
+        self.add(delegation, 1 + u32::from_be_bytes([a, b, c, d]) as i128 % 6);
     }
 }

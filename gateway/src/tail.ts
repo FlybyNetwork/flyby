@@ -5,17 +5,19 @@ import type { Client } from "@flyby/sdk";
 type Page = Awaited<ReturnType<Client["getEvents"]>>;
 export type EngineEvent = Page["events"][number];
 
-/** Calls `take` with each new event of the contracts, in order, until stopped. */
+/** Calls `take` with each new event of the contracts, in order, until stopped. Starts from
+ * the next block unless given one. */
 export function tail(
   client: Client,
   contracts: () => ContractAddress[],
   everyMs: number,
   take: (events: EngineEvent[]) => void,
   onError: (error: unknown) => void,
+  start?: bigint,
 ) {
   const stop = new AbortController();
   const done = (async () => {
-    let from: bigint | undefined;
+    let from = start;
     while (!stop.signal.aborted) {
       try {
         const filters = contracts().map((address) => ({ addresses: [address] }));

@@ -5,7 +5,9 @@ set -eu
 cd "$(dirname "$0")/.."
 
 (cd stellar && stellar contract build)
-(cd engine && thruput build --bindings ts)
+for name in flyby-port flyby-token flyby-counter flyby-feed flyby-tasks flyby-random tapline; do
+  (cd engine && thruput build --package "$name" --bindings ts)
+done
 cp engine/target/thruput/*.rv32a contracts/engine/
 cp stellar/target/wasm32v1-none/release/flyby_*.wasm contracts/stellar/
 cp engine/target/thruput/flyby_*.ts sdk/src/bindings/

@@ -45,7 +45,8 @@ async function settled<T>(send: (wait: WaitForTransactionReceiptOptions) => Prom
     signal: stop.signal,
     onStatus: (s) => {
       if (!(s instanceof UnsupportedRpcValue) && s.status === "dropped") {
-        const why = "name" in s.error ? s.error.name : "unknown";
+        const cause = s.recentFailure?.cause;
+        const why = cause ? JSON.stringify(cause) : "name" in s.error ? s.error.name : "unknown";
         stop.abort(new Error(`The engine dropped the transaction: ${why}`));
       }
     },
@@ -85,7 +86,7 @@ export async function deploy(
   wallet: Wallet,
   code: Uint8Array,
   fund: bigint,
-  initializer: (address: ContractAddress) => Invocation,
+  initializer?: (address: ContractAddress) => Invocation,
 ) {
   const deployment = prepareContractDeployment({
     deployer: wallet.account.address,
@@ -97,7 +98,7 @@ export async function deploy(
       {
         gasLimit: gas(4n * CALL_GAS),
         amount: fund,
-        initializer: initializer(deployment.address),
+        initializer: initializer?.(deployment.address),
       },
       wait,
     ),

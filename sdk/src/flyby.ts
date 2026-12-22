@@ -12,6 +12,9 @@ export interface Status {
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
   feeds: { name: string; engine: string }[];
+  /** Contracts that call an app back: on a timer, and with random values. */
+  tasks: string;
+  random: string;
   blockMs: number;
   block: number;
 }

@@ -227,3 +227,131 @@ pub trait FlybyFeed {
     #[contract(effect = "readOnly")]
     fn range(&self, from: u64, seconds: u32) -> Option<Range>;
 }
+
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Task {
+    pub every_ms: u32,
+    /// Ticks still to come.
+    pub left: u32,
+    /// When the next tick may run.
+    pub due: TimePoint,
+}
+
+#[contract_exception]
+pub enum TaskError {
+    /// Tasks repeat every 10 ms at most.
+    TooOften = 1,
+    NoTask = 2,
+    NotDue = 3,
+}
+
+/// A task as it now stands; none once it has ended.
+#[derive(Event, Clone, Debug)]
+pub struct TaskEvent {
+    #[topic]
+    pub app: ContractAddress,
+    pub tag: u64,
+    pub task: Option<Task>,
+}
+
+/// Calls contracts back on a timer. The operator runs ticks as they fall due,
+/// and gives up on a task whose ticks keep failing.
+#[contract(throws = TaskError, emits(TaskEvent))]
+pub trait FlybyTasks {
+    /// Asks for `flyby_tick` on the calling contract every `every_ms`
+    /// milliseconds, `times` times. Replaces the caller's task with this tag.
+    #[contract(effect = "stateChanging")]
+    fn schedule(&mut self, tag: u64, every_ms: u32, times: u32);
+
+    #[contract(effect = "stateChanging")]
+    fn cancel(&mut self, tag: u64);
+
+    #[contract(effect = "readOnly")]
+    fn task(&self, app: &ContractAddress, tag: u64) -> Option<Task>;
+
+    /// Runs one tick that is due. Anyone may.
+    #[contract(effect = "stateChanging")]
+    fn run(&mut self, app: &ContractAddress, tag: u64);
+}
+
+/// Implemented by a contract that schedules tasks.
+#[contract]
+pub trait FlybyTick {
+    /// Check the caller is the tasks contract. Return false to end the task;
+    /// the tasks contract cannot be called from here.
+    #[contract(effect = "stateChanging")]
+    fn flyby_tick(&mut self, tag: u64) -> bool;
+}
+
+/// The operator's secret that a random value will be made from, known at
+/// request time only by its hash.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Round {
+    pub number: u64,
+    /// SHA-256 of the round's secret.
+    pub commitment: [u8; 32],
+}
+
+#[contract_exception]
+pub enum RandomError {
+    AlreadyInitialized = 1,
+    NotOperator = 2,
+    AlreadyAsked = 3,
+    NoRequest = 4,
+    /// The round still takes requests, so its secret must stay hidden.
+    RoundOpen = 5,
+    WrongSecret = 6,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct RandomRequestEvent {
+    #[topic]
+    pub app: ContractAddress,
+    pub tag: u64,
+    pub round: Round,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct RandomEvent {
+    #[topic]
+    pub app: ContractAddress,
+    pub tag: u64,
+    pub round: u64,
+    pub secret: [u8; 32],
+    pub value: [u8; 32],
+}
+
+/// Random values anyone can check. The operator is bound to each value before
+/// it is asked for, and can neither pick nor change it; it does know it first,
+/// and could refuse to reveal it, which leaves the request visibly open.
+#[contract(throws = RandomError, emits(RandomRequestEvent, RandomEvent))]
+pub trait FlybyRandom {
+    #[contract(effect = "stateChanging")]
+    fn initialize(&mut self, operator: &ContractAddress, commitment: [u8; 32]);
+
+    #[contract(effect = "readOnly")]
+    fn round(&self) -> Round;
+
+    /// Asks for `flyby_random` on the calling contract, a few blocks from now.
+    #[contract(effect = "stateChanging")]
+    fn request(&mut self, tag: u64);
+
+    /// Closes the round to requests and opens the next.
+    #[contract(effect = "stateChanging")]
+    fn turn(&mut self, commitment: [u8; 32]);
+
+    /// Answers a request of a closed round. Anyone with the secret may.
+    #[contract(effect = "stateChanging")]
+    fn fulfil(&mut self, app: &ContractAddress, tag: u64, secret: [u8; 32]);
+}
+
+/// Implemented by a contract that asks for random values.
+#[contract]
+pub trait FlybyRandomApp {
+    /// Check the caller is the random contract. `value` is the SHA-256 of the
+    /// round's secret, your address and the tag (big-endian).
+    #[contract(effect = "stateChanging")]
+    fn flyby_random(&mut self, tag: u64, value: [u8; 32]);
+}

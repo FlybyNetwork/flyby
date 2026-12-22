@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["sdk", "port", "token", "counter", "feed", "../apps/tapline/contract"]
+members = ["sdk", "port", "token", "counter", "feed", "tasks", "random", "testapp", "../apps/tapline/contract"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,9 @@ flyby-engine = { path = "sdk" }
 flyby-port = { path = "port" }
 flyby-token = { path = "token" }
 flyby-feed = { path = "feed" }
+flyby-tasks = { path = "tasks" }
+flyby-random = { path = "random" }
+flyby-testapp = { path = "testapp" }
 
 # The session tests run whole games; unoptimized they take minutes.
 [profile.dev]

@@ -35,7 +35,7 @@ const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
 const open = () =>
-  startSession({ dir, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e) });
+  startSession({ dir, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: console.error });
 
 const alice = Keypair.random();
 const player = Ed25519Signer.fromSeed(randomBytes(32));
@@ -52,8 +52,12 @@ before(async () => {
   counter = (await made.signAndSend()).result;
   game = await deploy(session.wallet, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
-      port: session.port,
-      home: toEngine(counter.options.contractId),
+      config: {
+        port: session.port,
+        home: toEngine(counter.options.contractId),
+        tasks: session.tasks,
+        random: session.random,
+      },
     }),
   );
   wallet = openWallet(session.client, player);
@@ -176,4 +180,32 @@ test("a restart loses nothing and repeats nothing", async () => {
   await until("the next commit", async () => (await onStellar()) === 11n);
   const stuck = events.slice(seen).filter((e) => e.kind === "stuck");
   assert.deepEqual(stuck, []);
+});
+
+test("timers run and dice are rolled, also across a restart", async () => {
+  await (await counter.request_undelegation({ user })).signAndSend();
+  await until("the hand-back", async () => !(await isAway()));
+  const delegation = await delegate(game);
+  await arrived(delegation);
+  const { count, countEvery, roll } = EngineCounter.v0_1;
+  const read = async () =>
+    (await count.view({ client: session.client, address: game, args: { delegation } })).value;
+  const start = await read();
+
+  await run(wallet, countEvery.invocation(game, gas(), { delegation, ms: 20n, times: 25n }));
+  await until("25 ticks", async () => (await read()) === start + 25n);
+  await sleep(200);
+  assert.equal(await read(), start + 25n);
+
+  await run(wallet, roll.invocation(game, gas(), { delegation }));
+  await until("the die", async () => (await read()) > start + 25n);
+  const rolled = (await read()) - start - 25n;
+  assert(rolled >= 1n && rolled <= 6n, `rolled ${rolled}`);
+
+  await run(wallet, countEvery.invocation(game, gas(), { delegation, ms: 100n, times: 30n }));
+  await session.stop();
+  session = await open();
+  wallet = openWallet(session.client, player);
+  assert((await read()) < start + 25n + rolled + 30n, "the timer was still running");
+  await until("30 ticks", async () => (await read()) === start + 25n + rolled + 30n);
 });

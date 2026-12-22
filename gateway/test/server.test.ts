@@ -57,6 +57,8 @@ before(async () => {
       port: "",
       tokens: [],
       feeds: [],
+      tasks: "",
+      random: "",
       blockMs: 10,
     },
     faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),

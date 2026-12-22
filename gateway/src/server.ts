@@ -119,6 +119,8 @@ export async function startServer(options: ServerOptions) {
       const known = e instanceof Refusal;
       if (!known) options.onError(e);
       if (response.headersSent) return void response.destroy();
+      // The rest of an unread request would be taken for the caller's next one.
+      if (!request.complete) response.setHeader("connection", "close");
       response.writeHead(known ? e.code : 502, { "content-type": "text/plain" });
       response.end(known ? e.message : "The session did not answer");
     }

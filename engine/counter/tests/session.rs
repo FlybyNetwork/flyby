@@ -1,6 +1,6 @@
 //! The port, the token and the counter working together on one session.
 
-use flyby_counter::{CounterClient, CounterError};
+use flyby_counter::{Config, CounterClient, CounterError};
 use flyby_engine::*;
 use flyby_token::{ERC20Client, ERC20Error};
 use thruput_sdk::*;
@@ -44,7 +44,12 @@ impl Session {
         s.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
-            counter().initialize(&Address::new(who("port")), &HOME);
+            counter().initialize(&Config {
+                port: Address::new(who("port")),
+                home: HOME,
+                tasks: Address::new(who("tasks")),
+                random: Address::new(who("random")),
+            });
         })
         .assert_success();
         s.next_block();
@@ -340,4 +345,30 @@ fn tokens_move_like_any_other_on_the_engine() {
         (s.balance("alice"), s.balance("bob"), s.balance("carol")),
         (45, 30, 25)
     );
+}
+
+#[test]
+fn only_the_services_call_back() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    let tick = || FlybyTickClient::new(&who("counter")).flyby_tick(1);
+    let roll = || FlybyRandomAppClient::new(&who("counter")).flyby_random(1, [0; 32]);
+    for wrong in ["alice", "operator"] {
+        let result = s.run(wrong, tick);
+        assert_eq!(
+            result.assert_abort_as::<CounterError>(),
+            CounterError::NotAllowed
+        );
+        let result = s.run(wrong, roll);
+        assert_eq!(
+            result.assert_abort_as::<CounterError>(),
+            CounterError::NotAllowed
+        );
+    }
+    s.run("tasks", tick).assert_success();
+    s.run("random", roll).assert_success();
+    s.next_block();
+    let count = s.run("alice", || counter().count(1));
+    assert_eq!(count.assert_return_as::<i128>(), 7);
 }

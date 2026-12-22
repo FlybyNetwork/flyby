@@ -42,6 +42,7 @@ const session = await startSession({
   port: Number(values.port) + 1,
   blockMs,
   report: log,
+  onError,
 });
 const source = binance("btcusdt");
 const stopPrices = postPrices(session.wallet, session.feed, source, blockMs, onError);
@@ -63,6 +64,8 @@ const stopServer = await startServer({
       engine: toBase58(t.engine),
     })),
     feeds: [{ name: "BTC/USD", engine: toBase58(session.feed) }],
+    tasks: toBase58(session.tasks),
+    random: toBase58(session.random),
     blockMs,
   },
   faucet: async (engine, account) => {

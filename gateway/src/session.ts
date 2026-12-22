@@ -1,8 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
+import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
@@ -23,8 +24,10 @@ import {
   TOKEN,
 } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode } from "./artifacts.ts";
 import { startNode } from "./node.ts";
+import { type Owed, startServices } from "./services.ts";
 import { nativeToken, uploadCode } from "./stellar.ts";
 
 /** Most of a token the hub will hold for this operator. */
@@ -39,6 +42,7 @@ export interface SessionOptions {
   port: number;
   blockMs: number;
   report: (event: BridgeEvent) => void;
+  onError: (error: unknown) => void;
 }
 
 interface Saved {
@@ -46,8 +50,11 @@ interface Saved {
   operator: number;
   port: string;
   feed: string;
+  tasks: string;
+  random: string;
   tokens: { stellar: string; engine: string }[];
   progress: { ledger: number; cursor?: string; block: string };
+  owed: Owed;
 }
 
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
@@ -86,11 +93,40 @@ export async function startSession(options: SessionOptions) {
       },
       report: options.report,
     });
+    const tasks = engineAddress(saved.tasks);
+    const random = engineAddress(saved.random);
+    const stopServices = await startServices({
+      client,
+      wallet,
+      tasks,
+      random,
+      secret: keys.secret,
+      commitment: keys.commitment,
+      blockMs: options.blockMs,
+      owed: saved.owed,
+      save: (owed) => {
+        saved.owed = owed;
+        save(file, saved);
+      },
+      onError: options.onError,
+    });
     const stop = async () => {
-      await stopBridge();
+      await Promise.all([stopBridge(), stopServices()]);
       await node.stop();
     };
-    return { url: node.url, client, wallet, hub, operator: saved.operator, port, feed, tokens, stop };
+    return {
+      url: node.url,
+      client,
+      wallet,
+      hub,
+      operator: saved.operator,
+      port,
+      feed,
+      tasks,
+      random,
+      tokens,
+      stop,
+    };
   } catch (e) {
     await node.stop();
     throw e;
@@ -101,7 +137,7 @@ type Keys = ReturnType<typeof loadKeys>;
 
 async function setUp(
   { stellar: net, hub: given }: SessionOptions,
-  { owner, payer, signer }: Keys,
+  { owner, payer, signer, commitment }: Keys,
   wallet: ReturnType<typeof openWallet>,
 ): Promise<Saved> {
   await Promise.all([owner, payer].map((k) => friendbot(net, k.publicKey())));
@@ -126,6 +162,10 @@ async function setUp(
   const feed = await deploy(wallet, engineCode("flyby_feed"), 1000n * TOKEN, (at) =>
     FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: me }),
   );
+  const tasks = await deploy(wallet, engineCode("flyby_tasks"), 1000n * TOKEN);
+  const random = await deploy(wallet, engineCode("flyby_random"), 1000n * TOKEN, (at) =>
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: commitment(1n) }),
+  );
   await run(
     wallet,
     FlybyPort.v0_1.addToken.invocation(port, gas(), { stellar: toEngine(xlm), token }),
@@ -138,8 +178,11 @@ async function setUp(
     operator,
     port: toBase58(port),
     feed: toBase58(feed),
+    tasks: toBase58(tasks),
+    random: toBase58(random),
     tokens: [{ stellar: xlm, engine: toBase58(token) }],
     progress: { ledger, block: "0" },
+    owed: { block: "0", tasks: [], requests: [] },
   };
 }
 
@@ -158,7 +201,13 @@ function loadKeys(file: string) {
     readFileSync(file, "utf8"),
   );
   const stellar = (seed: string) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex"));
+  const secret = (round: bigint) =>
+    createHmac("sha256", Buffer.from(seeds.engine, "hex"))
+      .update(`flyby_random/${round}`)
+      .digest() as Uint8Array as FixedBytes<32>;
   return {
+    secret,
+    commitment: (round: bigint) => createHash("sha256").update(secret(round)).digest() as Uint8Array as FixedBytes<32>,
     owner: stellar(seeds.owner),
     payer: stellar(seeds.payer),
     signer: stellar(seeds.signer),

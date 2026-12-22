@@ -1,0 +1,27 @@
+[package]
+name = "flyby-testapp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+doctest = false
+test = false
+
+[features]
+entrypoints = []
+dev = ["thruput-sdk/dev", "flyby-engine/dev"]
+
+[dependencies]
+flyby-engine = { workspace = true }
+
+[target.'cfg(target_arch = "riscv32")'.dependencies]
+thruput-sdk = { workspace = true, features = ["alloc"] }
+
+[target.'cfg(not(target_arch = "riscv32"))'.dependencies]
+thruput-sdk = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+flyby-testapp = { path = ".", features = ["dev"] }

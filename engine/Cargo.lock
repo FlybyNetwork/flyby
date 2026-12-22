@@ -208,6 +208,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-random"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-random",
+ "flyby-testapp",
+ "thruput-sdk",
+]
+
+[[package]]
+name = "flyby-tasks"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-tasks",
+ "flyby-testapp",
+ "thruput-sdk",
+]
+
+[[package]]
+name = "flyby-testapp"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-testapp",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "flyby-token"
 version = "0.1.0"
 dependencies = [

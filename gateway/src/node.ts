@@ -1,9 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { TOKEN } from "@flyby/sdk";
+
+/** Where `npm start` installs the version of `thruput` that fits our contracts. */
+const TOOLS = join(import.meta.dirname, "../../.tools/bin");
 
 export interface NodeOptions {
   /** Where the config file and the chain's data live. */
@@ -42,7 +45,11 @@ export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
       cwd: dir,
       stdio: ["ignore", "pipe", "pipe"],
       // The node refuses to share its cache folder with another one.
-      env: { ...process.env, XDG_CACHE_HOME: join(dir, "cache") },
+      env: {
+        ...process.env,
+        PATH: `${TOOLS}${delimiter}${process.env.PATH}`,
+        XDG_CACHE_HOME: join(dir, "cache"),
+      },
     },
   );
   let log = "";

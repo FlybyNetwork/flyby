@@ -27,7 +27,9 @@ try {
     FlybyPort.v0_1.initialize.invocation(at, gas(), { operator: me }),
   );
   const counter = await deploy(operator, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
-    Counter.v0_1.initialize.invocation(at, gas(), { port, home }),
+    Counter.v0_1.initialize.invocation(at, gas(), {
+      config: { port, home, tasks: port, random: port },
+    }),
   );
 
   const player = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));

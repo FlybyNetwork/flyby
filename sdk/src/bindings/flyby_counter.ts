@@ -1,5 +1,7 @@
 // Generated from flyby_counter.rv32a - Counter interface v0.1.0
 // Generated from flyby_counter.rv32a - FlybyApp interface v0.1.0
+// Generated from flyby_counter.rv32a - FlybyRandomApp interface v0.1.0
+// Generated from flyby_counter.rv32a - FlybyTick interface v0.1.0
 // DO NOT EDIT. Re-run codegen to update.
 
 import * as __gh_protocol from "@thruputchain/protocol";
@@ -14,8 +16,10 @@ const __gh_entrypoints = {
     v0_1: {
       commit: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("c2b9ae5ff39a7f33")),
       count: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("3c0ba224bffd79ca")),
+      countEvery: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("f7e33186d817776c")),
       increment: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("009cca8514f955ce")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2bfe21a62e5119c4")),
+      roll: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("3dcf79a4e7c235be")),
     },
   },
   FlybyApp: {
@@ -24,11 +28,23 @@ const __gh_entrypoints = {
       flybyRelease: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("309a240177029fe7")),
     },
   },
+  FlybyRandomApp: {
+    v0_1: {
+      flybyRandom: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("9aaacdcf4a800fdf")),
+    },
+  },
+  FlybyTick: {
+    v0_1: {
+      flybyTick: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("ae15cfbfbd8e4d8b")),
+    },
+  },
 } as const;
 
 export namespace flyby_counter {
 
   export namespace v0_1 {
+
+    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "random": __gh_protocol.ContractAddress; }
 
     export type CounterError = 1n | 2n | 3n | 4n | 5n;
   }
@@ -58,16 +74,27 @@ export namespace Counter {
     }
     export type CountResult = bigint;
 
+    export interface CountEveryArgs {
+      delegation: bigint;
+      ms: bigint;
+      times: bigint;
+    }
+    export type CountEveryResult = void;
+
     export interface IncrementArgs {
       delegation: bigint;
     }
     export type IncrementResult = void;
 
     export interface InitializeArgs {
-      port: __gh_protocol.ContractAddress;
-      home: __gh_codegen.flyby_engine$v0_1$StellarAddress;
+      config: __gh_codegen.flyby_counter$v0_1$Config;
     }
     export type InitializeResult = void;
+
+    export interface RollArgs {
+      delegation: bigint;
+    }
+    export type RollResult = void;
 
     export type DeclaredException =
       {
@@ -103,6 +130,35 @@ export namespace FlybyApp {
   }
 }
 
+export namespace FlybyRandomApp {
+
+  export namespace v0_1 {
+
+    export interface FlybyRandomArgs {
+      tag: bigint;
+      value: __gh_client_contract.FixedBytes<32>;
+    }
+    export type FlybyRandomResult = void;
+
+    export type DeclaredException = never;
+    export type Exception = __gh_client_contract.ContractException<DeclaredException>;
+  }
+}
+
+export namespace FlybyTick {
+
+  export namespace v0_1 {
+
+    export interface FlybyTickArgs {
+      tag: bigint;
+    }
+    export type FlybyTickResult = boolean;
+
+    export type DeclaredException = never;
+    export type Exception = __gh_client_contract.ContractException<DeclaredException>;
+  }
+}
+
 export const spec: __gh_client_contract.ContractSpec = {
   interfaces: [
     {
@@ -129,6 +185,16 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
+          name: __gh_s("count_every"),
+          args: [
+            { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("ms"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+            { name: __gh_s("times"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
           name: __gh_s("increment"),
           args: [
             { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
@@ -139,8 +205,15 @@ export const spec: __gh_client_contract.ContractSpec = {
         {
           name: __gh_s("initialize"),
           args: [
-            { name: __gh_s("port"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-            { name: __gh_s("home"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+            { name: __gh_s("config"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-counter"), major: __gh_s("0.1"), module_path: __gh_s("flyby_counter"), declared: __gh_s("Config") }, args: [] } } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("roll"),
+          args: [
+            { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -175,8 +248,54 @@ export const spec: __gh_client_contract.ContractSpec = {
         },
       ],
     },
+    {
+      name: __gh_s("FlybyRandomApp"),
+      vers: __gh_s("0.1.0"),
+      throws: [
+      ],
+      methods: [
+        {
+          name: __gh_s("flyby_random"),
+          args: [
+            { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("value"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+      ],
+    },
+    {
+      name: __gh_s("FlybyTick"),
+      vers: __gh_s("0.1.0"),
+      throws: [
+      ],
+      methods: [
+        {
+          name: __gh_s("flyby_tick"),
+          args: [
+            { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Bool },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+      ],
+    },
   ],
   type_defs: [
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("flyby-counter"), major: __gh_s("0.1"), module_path: __gh_s("flyby_counter"), declared: __gh_s("Config") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("port"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("home"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+          { name: __gh_s("tasks"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("random"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        ],
+      },
+    },
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefEnum,
       enum_def: {
@@ -274,6 +393,44 @@ export const Counter = {
       ],
       codecs: __gh_codecs,
     }),
+    countEvery: __gh_client_contract.defineContractMethod<
+      Counter.v0_1.CountEveryArgs,
+      Counter.v0_1.CountEveryResult,
+      Counter.v0_1.DeclaredException
+    >({
+      interfaceName: "Counter",
+      interfaceVersion: "0.1.0",
+      abiName: "count_every",
+      publicName: "countEvery",
+      entrypoint: __gh_entrypoints.Counter.v0_1.countEvery,
+      effect: spec.interfaces[0]!.methods[2]!.effect,
+      args: [
+        {
+          abiName: "delegation",
+          publicName: "delegation",
+          type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
+        },
+        {
+          abiName: "ms",
+          publicName: "ms",
+          type: spec.interfaces[0]!.methods[2]!.args[1]!.ty,
+        },
+        {
+          abiName: "times",
+          publicName: "times",
+          type: spec.interfaces[0]!.methods[2]!.args[2]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[2]!.return_type,
+      throws: [
+        {
+          selector: 0x3a6185fa12f73da9n,
+          name: "CounterError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     increment: __gh_client_contract.defineContractMethod<
       Counter.v0_1.IncrementArgs,
       Counter.v0_1.IncrementResult,
@@ -284,15 +441,15 @@ export const Counter = {
       abiName: "increment",
       publicName: "increment",
       entrypoint: __gh_entrypoints.Counter.v0_1.increment,
-      effect: spec.interfaces[0]!.methods[2]!.effect,
+      effect: spec.interfaces[0]!.methods[3]!.effect,
       args: [
         {
           abiName: "delegation",
           publicName: "delegation",
-          type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[2]!.return_type,
+      returnType: spec.interfaces[0]!.methods[3]!.return_type,
       throws: [
         {
           selector: 0x3a6185fa12f73da9n,
@@ -312,20 +469,43 @@ export const Counter = {
       abiName: "initialize",
       publicName: "initialize",
       entrypoint: __gh_entrypoints.Counter.v0_1.initialize,
-      effect: spec.interfaces[0]!.methods[3]!.effect,
+      effect: spec.interfaces[0]!.methods[4]!.effect,
       args: [
         {
-          abiName: "port",
-          publicName: "port",
-          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
-        },
-        {
-          abiName: "home",
-          publicName: "home",
-          type: spec.interfaces[0]!.methods[3]!.args[1]!.ty,
+          abiName: "config",
+          publicName: "config",
+          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      returnType: spec.interfaces[0]!.methods[4]!.return_type,
+      throws: [
+        {
+          selector: 0x3a6185fa12f73da9n,
+          name: "CounterError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    roll: __gh_client_contract.defineContractMethod<
+      Counter.v0_1.RollArgs,
+      Counter.v0_1.RollResult,
+      Counter.v0_1.DeclaredException
+    >({
+      interfaceName: "Counter",
+      interfaceVersion: "0.1.0",
+      abiName: "roll",
+      publicName: "roll",
+      entrypoint: __gh_entrypoints.Counter.v0_1.roll,
+      effect: spec.interfaces[0]!.methods[5]!.effect,
+      args: [
+        {
+          abiName: "delegation",
+          publicName: "delegation",
+          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[5]!.return_type,
       throws: [
         {
           selector: 0x3a6185fa12f73da9n,
@@ -411,6 +591,69 @@ export const FlybyApp = {
   },
 } as const;
 
+export const FlybyRandomApp = {
+  v0_1: {
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    flybyRandom: __gh_client_contract.defineContractMethod<
+      FlybyRandomApp.v0_1.FlybyRandomArgs,
+      FlybyRandomApp.v0_1.FlybyRandomResult,
+      FlybyRandomApp.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyRandomApp",
+      interfaceVersion: "0.1.0",
+      abiName: "flyby_random",
+      publicName: "flybyRandom",
+      entrypoint: __gh_entrypoints.FlybyRandomApp.v0_1.flybyRandom,
+      effect: spec.interfaces[2]!.methods[0]!.effect,
+      args: [
+        {
+          abiName: "tag",
+          publicName: "tag",
+          type: spec.interfaces[2]!.methods[0]!.args[0]!.ty,
+        },
+        {
+          abiName: "value",
+          publicName: "value",
+          type: spec.interfaces[2]!.methods[0]!.args[1]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[2]!.methods[0]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
+  },
+} as const;
+
+export const FlybyTick = {
+  v0_1: {
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    flybyTick: __gh_client_contract.defineContractMethod<
+      FlybyTick.v0_1.FlybyTickArgs,
+      FlybyTick.v0_1.FlybyTickResult,
+      FlybyTick.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyTick",
+      interfaceVersion: "0.1.0",
+      abiName: "flyby_tick",
+      publicName: "flybyTick",
+      entrypoint: __gh_entrypoints.FlybyTick.v0_1.flybyTick,
+      effect: spec.interfaces[3]!.methods[0]!.effect,
+      args: [
+        {
+          abiName: "tag",
+          publicName: "tag",
+          type: spec.interfaces[3]!.methods[0]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[3]!.methods[0]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
+  },
+} as const;
+
 export const flyby_counter = {
   v0_1: {
     CounterError: {
@@ -425,6 +668,7 @@ export const flyby_counter = {
 
 // The types the namespaces above refer to, under names no declaration can capture.
 export namespace __gh_codegen {
+  export type flyby_counter$v0_1$Config = flyby_counter.v0_1.Config;
   export type flyby_counter$v0_1$CounterError = flyby_counter.v0_1.CounterError;
   export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
 }
