@@ -1,0 +1,439 @@
+use flyby_engine::*;
+use flyby_token::ERC20Client;
+use tapline::odds::{Market, multiplier};
+use tapline::*;
+use thruput_sdk::*;
+
+const SECOND: u64 = 1_000_000_000;
+const PRICE: u64 = 60_000;
+const ROW: u64 = 10;
+const ROW_NOW: u64 = PRICE / ROW;
+const FUND: i128 = 1_000_000;
+const PLAYERS: [&str; 3] = ["alice", "bob", "carol"];
+
+fn who(name: &str) -> ContractAddress {
+    ContractAddress::named(name)
+}
+
+fn feed() -> FlybyFeedClient {
+    FlybyFeedClient::new(&who("feed"))
+}
+
+fn token() -> ERC20Client {
+    ERC20Client::new(&who("token"))
+}
+
+fn app() -> TaplineClient {
+    TaplineClient::new(&who("tapline"))
+}
+
+trait Fails {
+    fn fails(&self, with: TaplineError);
+}
+
+impl Fails for TransactResult {
+    fn fails(&self, with: TaplineError) {
+        assert_eq!(self.assert_abort_as::<TaplineError>(), with);
+    }
+}
+
+struct Game {
+    env: TestEnvironmentHandle,
+    /// The column that starts at time zero of the test.
+    column: u64,
+    now: std::cell::Cell<u64>,
+}
+
+impl Game {
+    /// A funded pool and a price that wobbles by a row each second.
+    fn new() -> Self {
+        let env = TestEnvironment::no_cost();
+        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+        flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
+        tapline::register_mock_contract(&env).deploy_contract_to(&who("tapline"));
+        let now = env
+            .transact(|tx| tx.call(&who("owner")).run(get_block_timepoint))
+            .assert_return_as::<TimePoint>();
+        let g = Game {
+            env,
+            column: *now / SECOND / COLUMN + 20,
+            now: 0.into(),
+        };
+        g.run("owner", || {
+            feed().initialize(&who("owner"));
+            token().initialize(&who("owner"));
+            app().initialize(
+                &who("owner"),
+                &Address::new(who("token")),
+                &Address::new(who("feed")),
+                ROW,
+                10,
+            );
+        })
+        .assert_success();
+        g.env.advance_block();
+        for name in ["owner"].into_iter().chain(PLAYERS) {
+            g.run("owner", move || token().mint(&who(name), FUND))
+                .assert_success();
+            g.run(name, || token().adjust_allowance(&who("tapline"), FUND))
+                .assert_success();
+        }
+        g.env.advance_block();
+        g.run("owner", || app().fund(FUND)).assert_success();
+        for second in 0..70 {
+            g.price(-70_000 + second * 1000, PRICE + second as u64 % 2 * ROW);
+        }
+        g.price(0, PRICE);
+        g
+    }
+
+    fn run<R: xdr::WriteXDR + 'static>(
+        &self,
+        caller: &str,
+        f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
+    ) -> TransactResult {
+        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+    }
+
+    /// Posts a price `ms` milliseconds from time zero, then opens a block
+    /// that can see it.
+    fn price(&self, ms: i64, price: u64) {
+        let start = (self.column * COLUMN * SECOND) as i64;
+        self.at((start + ms * 1_000_000) as u64);
+        self.run("owner", move || feed().push(price))
+            .assert_success();
+        self.next_block();
+    }
+
+    fn at(&self, time: u64) {
+        self.now.set(time);
+        self.env.advance_block_at(TimePoint::new(time));
+    }
+
+    fn next_block(&self) {
+        self.at(self.now.get());
+    }
+
+    /// Holds a price for every second of the column `ahead` columns on.
+    fn hold(&self, ahead: u64, price: u64) {
+        for second in 0..=COLUMN {
+            let ms = ((ahead * COLUMN + second) * 1000) as i64;
+            self.price(ms + 200, price);
+        }
+    }
+
+    fn open(&self, ahead: u64) {
+        let column = self.column + ahead;
+        self.run("anyone", move || app().open(column))
+            .assert_success();
+        self.next_block();
+    }
+
+    fn tap(&self, name: &str, ahead: u64, row: u64, stake: i128, least: u32) -> TransactResult {
+        let column = self.column + ahead;
+        self.run(name, move || app().tap(column, row, stake, least))
+    }
+
+    fn settle(&self, name: &'static str, ahead: u64, row: u64) -> TransactResult {
+        let column = self.column + ahead;
+        self.run("anyone", move || app().settle(column, row, &who(name)))
+    }
+
+    fn close(&self, ahead: u64) -> TransactResult {
+        let column = self.column + ahead;
+        self.run("anyone", move || app().close(column))
+    }
+
+    fn tap_of(&self, name: &'static str, ahead: u64, row: u64) -> Option<Tap> {
+        let column = self.column + ahead;
+        self.run("anyone", move || app().tap_of(column, row, &who(name)))
+            .assert_return_as()
+    }
+
+    fn balance(&self, name: &'static str) -> i128 {
+        self.run("anyone", move || token().get_balance_of(&who(name)))
+            .assert_return_as()
+    }
+
+    fn free(&self) -> i128 {
+        self.run("anyone", || app().free()).assert_return_as()
+    }
+
+    fn room(&self, ahead: u64) -> Option<i128> {
+        let column = self.column + ahead;
+        self.run("anyone", move || app().room(column))
+            .assert_return_as()
+    }
+
+    /// What the rows from six below the price to six above it pay.
+    fn board(&self, ahead: u64) -> Vec<u32> {
+        let column = self.column + ahead;
+        self.run("anyone", move || app().board(column, 1, ROW_NOW - 6, 13))
+            .assert_return_as()
+    }
+}
+
+#[test]
+fn a_hit_pays_at_once_and_a_miss_pays_nothing() {
+    let g = Game::new();
+    g.open(2);
+    let above = ROW_NOW + 2;
+    let below = ROW_NOW - 3;
+    g.tap("alice", 2, above, 100, 0).assert_success();
+    g.tap("bob", 2, below, 100, 0).assert_success();
+    g.next_block();
+    let payout = g.tap_of("alice", 2, above).unwrap().payout;
+    assert!(payout > 100);
+    assert_eq!(g.balance("alice"), FUND - 100);
+
+    g.settle("alice", 2, above).fails(TaplineError::TooEarly);
+    g.price(9_500, PRICE);
+    g.price(10_100, PRICE + 2 * ROW);
+    g.settle("bob", 2, below).fails(TaplineError::TooEarly);
+    g.settle("alice", 2, above).assert_success();
+    g.next_block();
+    assert_eq!(g.balance("alice"), FUND - 100 + payout);
+    g.settle("alice", 2, above).fails(TaplineError::NoTap);
+
+    g.hold(2, PRICE);
+    g.settle("bob", 2, below).assert_success();
+    g.close(2).assert_success();
+    g.next_block();
+    assert_eq!(g.balance("bob"), FUND - 100);
+    assert_eq!(g.free(), FUND + 200 - payout);
+    assert_eq!(g.balance("tapline"), g.free());
+}
+
+#[test]
+fn missing_prices_return_the_stake() {
+    let g = Game::new();
+    g.open(2);
+    g.tap("alice", 2, ROW_NOW + 3, 100, 0).assert_success();
+    // Prices stop before the column and come back after it.
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, ROW_NOW + 3).assert_success();
+    g.close(2).assert_success();
+    g.next_block();
+    assert_eq!(g.balance("alice"), FUND);
+    assert_eq!(g.free(), FUND);
+}
+
+#[test]
+fn taps_stop_when_the_price_cannot_be_trusted() {
+    let g = Game::new();
+    g.open(2);
+    let row = ROW_NOW + 2;
+    g.at(g.now.get() + SECOND * 6 / 10);
+    g.tap("alice", 2, row, 100, 0).fails(TaplineError::Paused);
+    assert!(g.board(2).iter().all(|pays| *pays == 0));
+
+    // A long silence means warming up again.
+    g.price(5_000, PRICE);
+    g.tap("alice", 2, row, 100, 0).fails(TaplineError::Paused);
+}
+
+#[test]
+fn a_tap_is_refused_unless_every_limit_allows_it() {
+    let g = Game::new();
+    let row = ROW_NOW + 2;
+    g.tap("alice", 2, row, 100, 0)
+        .fails(TaplineError::ColumnClosed);
+    g.open(2);
+    let pays = g.board(2)[8];
+    assert!(pays > 105);
+    g.tap("alice", 2, row, 9, 0)
+        .fails(TaplineError::StakeTooSmall);
+    g.tap("alice", 2, row, 100, pays + 1)
+        .fails(TaplineError::OddsMoved);
+    g.tap("alice", 2, row + 500, 100, 0)
+        .fails(TaplineError::NotOnSale);
+    g.tap("alice", 2, row, 50_000, 0)
+        .fails(TaplineError::StakeTooLarge);
+    g.tap("alice", 2, row, i128::MAX, 0)
+        .fails(TaplineError::StakeTooLarge);
+    g.tap("alice", 2, row, 100, pays).assert_success();
+    g.next_block();
+    g.tap("alice", 2, row, 100, 0)
+        .fails(TaplineError::AlreadyTapped);
+
+    // The last second before a column starts is too late.
+    for ms in 1..=9 {
+        g.price(ms * 1000 + 100, PRICE);
+    }
+    g.tap("bob", 2, row, 100, 0)
+        .fails(TaplineError::ColumnClosed);
+}
+
+#[test]
+fn a_column_cannot_lose_more_than_its_room() {
+    let g = Game::new();
+    g.open(2);
+    let room = FUND / 20;
+    assert_eq!(g.room(2), Some(room));
+    let board = g.board(2);
+    // All in one block, so each tap sees the whole room.
+    let mut asked = 0;
+    for name in PLAYERS {
+        for (i, pays) in board.iter().enumerate().filter(|(_, pays)| **pays > 0) {
+            let stake = (room / 8) * 100 / (*pays as i128 - 100);
+            g.tap(name, 2, ROW_NOW - 6 + i as u64, stake, 0);
+            asked += room / 8;
+        }
+    }
+    assert!(asked > room, "the room was never tested");
+    g.next_block();
+    let owed: i128 = PLAYERS
+        .iter()
+        .flat_map(|name| (0..13).map(|i| g.tap_of(name, 2, ROW_NOW - 6 + i)))
+        .flatten()
+        .map(|tap| tap.payout - tap.stake)
+        .sum();
+    assert!(owed > room / 2);
+    assert_eq!(g.room(2), Some(room - owed));
+    assert_eq!(g.free(), FUND - room);
+}
+
+#[test]
+fn columns_open_and_close_once() {
+    let g = Game::new();
+    let column = g.column;
+    for bad in [column, column + COLUMNS + 1] {
+        g.run("anyone", move || app().open(bad))
+            .fails(TaplineError::ColumnClosed);
+    }
+    g.open(1);
+    g.run("anyone", move || app().open(column + 1))
+        .fails(TaplineError::ColumnAlreadyOpen);
+    g.close(1).fails(TaplineError::TooEarly);
+    g.price(4_500, PRICE);
+    g.close(1).assert_success();
+    g.next_block();
+    g.close(1).fails(TaplineError::ColumnClosed);
+    assert_eq!(g.free(), FUND);
+}
+
+#[test]
+fn the_owner_can_take_only_what_is_free() {
+    let g = Game::new();
+    g.open(2);
+    let free = FUND - FUND / 20;
+    g.run("alice", || app().withdraw(1))
+        .fails(TaplineError::NotOwner);
+    g.run("owner", move || app().withdraw(free + 1))
+        .fails(TaplineError::PoolTooSmall);
+    g.run("owner", || app().withdraw(-1))
+        .fails(TaplineError::BadAmount);
+    g.run("owner", move || app().withdraw(free))
+        .assert_success();
+    g.next_block();
+    assert_eq!((g.free(), g.balance("owner")), (0, free));
+}
+
+/// Random play: after every step the tokens held equal the free pool plus
+/// open rooms plus open payouts, and no token is made or lost.
+fn play(mut seed: u64) {
+    let g = Game::new();
+    let mut roll = |n: u64| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) % n
+    };
+    let mut open: Vec<(&'static str, u64, u64)> = vec![];
+    let (mut wins, mut losses) = (0, 0);
+    let mut price = PRICE;
+    for step in 1..140u64 {
+        price = price + roll(5) * ROW / 2 - ROW;
+        g.price((step * 250) as i64, price);
+        let ahead = step / 20 + 2 + roll(2);
+        if g.room(ahead).is_none() {
+            g.open(ahead);
+        }
+        for name in PLAYERS {
+            let row = price / ROW + roll(9) - 4;
+            g.tap(name, ahead, row, 10 + roll(3000) as i128, 0);
+            open.push((name, ahead, row));
+        }
+        if step % 20 == 0 {
+            g.close(step / 20);
+        }
+        g.next_block();
+
+        open.sort();
+        open.dedup();
+        open.retain(|(name, ahead, row)| g.tap_of(name, *ahead, *row).is_some());
+        for (name, ahead, row) in open.clone() {
+            let settled = g.settle(name, ahead, row);
+            for event in settled.filter_events::<SettleEvent>(&who("tapline")) {
+                match event.payload().paid {
+                    0 => losses += 1,
+                    _ => wins += 1,
+                }
+            }
+        }
+        g.next_block();
+
+        let owed: i128 = open
+            .iter()
+            .filter_map(|(name, ahead, row)| g.tap_of(name, *ahead, *row))
+            .map(|tap| tap.payout)
+            .sum();
+        let rooms: i128 = (step / 20..step / 20 + 7).filter_map(|c| g.room(c)).sum();
+        assert_eq!(g.balance("tapline"), g.free() + rooms + owed, "step {step}");
+        let players: i128 = PLAYERS.iter().map(|name| g.balance(name)).sum();
+        assert_eq!(g.balance("tapline") + players, FUND * 4, "step {step}");
+    }
+    assert!(wins > 5 && losses > 5, "{wins} wins, {losses} losses");
+}
+
+#[test]
+fn the_books_always_balance_1() {
+    play(1);
+}
+
+#[test]
+fn the_books_always_balance_2() {
+    play(2);
+}
+
+#[test]
+fn the_books_always_balance_3() {
+    play(3);
+}
+
+/// Expected values come from `chance` in `backtest/backtest.py`.
+#[test]
+fn odds_match_the_backtest() {
+    let market = Market {
+        price: 6_000_250_000_000,
+        level: 700_000_000,
+    };
+    let row = 500_000_000;
+    for (wait, away, expected) in VECTORS {
+        let low = (12_000 + away) as u64 * row;
+        let pays = multiplier(&market, wait, low, row).unwrap_or(0) as i64;
+        assert!(
+            (pays - expected).abs() <= 2,
+            "{wait} {away}: {pays} {expected}"
+        );
+    }
+}
+
+/// Milliseconds to wait, rows away, hundredths paid.
+const VECTORS: [(u64, i64, i64); 15] = [
+    (1000, 0, 112),
+    (1000, 1, 185),
+    (1000, -2, 361),
+    (1000, 4, 1804),
+    (1000, -7, 0),
+    (7300, 0, 257),
+    (7300, 1, 281),
+    (7300, -2, 363),
+    (7300, 4, 895),
+    (7300, -7, 0),
+    (33000, 0, 494),
+    (33000, 1, 502),
+    (33000, -2, 534),
+    (33000, 4, 700),
+    (33000, -7, 1361),
+];

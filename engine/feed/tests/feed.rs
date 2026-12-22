@@ -1,0 +1,148 @@
+use flyby_engine::*;
+use thruput_sdk::*;
+
+const SECOND: u64 = 1_000_000_000;
+
+fn who(name: &str) -> ContractAddress {
+    ContractAddress::named(name)
+}
+
+fn feed() -> FlybyFeedClient {
+    FlybyFeedClient::new(&who("feed"))
+}
+
+trait Fails {
+    fn fails(&self, with: FeedError);
+}
+
+impl Fails for TransactResult {
+    fn fails(&self, with: FeedError) {
+        assert_eq!(self.assert_abort_as::<FeedError>(), with);
+    }
+}
+
+struct Chain {
+    env: TestEnvironmentHandle,
+    start: u64,
+}
+
+impl Chain {
+    fn new() -> Self {
+        let env = TestEnvironment::no_cost();
+        flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
+        env.transact(|tx| {
+            tx.call(&who("keeper"))
+                .run(|| feed().initialize(&who("keeper")))
+        })
+        .assert_success();
+        let now = env
+            .transact(|tx| tx.call(&who("keeper")).run(get_block_timepoint))
+            .assert_return_as::<TimePoint>();
+        let start = *now / SECOND + 10;
+        Chain { env, start }
+    }
+
+    /// Posts `price` in a block of its own, `ms` milliseconds after the start.
+    fn push(&self, ms: u64, price: u64) {
+        let at = self.start * SECOND + ms * 1_000_000;
+        self.env.advance_block_at(TimePoint::new(at));
+        self.env
+            .transact(|tx| tx.call(&who("keeper")).run(move || feed().push(price)))
+            .assert_success();
+        self.env.advance_block_at(TimePoint::new(at));
+    }
+
+    fn range(&self, from: u64, seconds: u32) -> Option<Range> {
+        let from = self.start + from;
+        self.env
+            .transact(|tx| {
+                tx.call(&who("anyone"))
+                    .run(move || feed().range(from, seconds))
+            })
+            .assert_return_as()
+    }
+
+    fn quote(&self) -> Quote {
+        self.env
+            .transact(|tx| tx.call(&who("anyone")).run(|| feed().quote()))
+            .assert_return_as::<Option<Quote>>()
+            .unwrap()
+    }
+}
+
+#[test]
+fn only_the_keeper_posts() {
+    let c = Chain::new();
+    c.env.advance_block();
+    c.env
+        .transact(|tx| tx.call(&who("anyone")).run(|| feed().push(5)))
+        .fails(FeedError::NotKeeper);
+}
+
+#[test]
+fn a_range_covers_every_price_in_force() {
+    let c = Chain::new();
+    c.push(0, 100);
+    c.push(500, 130);
+    c.push(900, 110);
+    c.push(1500, 105);
+    c.push(2100, 90);
+
+    let range = |low, high, complete| {
+        Some(Range {
+            low,
+            high,
+            complete,
+        })
+    };
+    assert_eq!(c.range(0, 1), range(100, 130, true));
+    // 110 was still the price when second 1 began.
+    assert_eq!(c.range(1, 1), range(105, 110, true));
+    assert_eq!(c.range(0, 3), range(90, 130, true));
+    assert_eq!(c.range(2, 2), range(90, 105, false));
+    assert_eq!(c.range(3, 5), None);
+}
+
+#[test]
+fn a_silent_second_leaves_a_hole() {
+    let c = Chain::new();
+    c.push(0, 100);
+    c.push(2000, 200);
+    assert!(!c.range(0, 3).unwrap().complete);
+    // Nobody knows when the price left 100, so second 2 starts at 200.
+    assert_eq!(c.range(2, 1).unwrap().low, 200);
+}
+
+#[test]
+fn averages_follow_the_size_of_moves() {
+    let c = Chain::new();
+    // Ten up each second: every five-second move is fifty.
+    for second in 0..60 {
+        c.push(second * 1000, 1000 + second * 10);
+    }
+    let quote = c.quote();
+    assert_eq!((quote.fast, quote.slow), (50, 50));
+    assert_eq!(quote.since, c.start);
+
+    // A jump moves the fast average more than the slow one.
+    c.push(60_000, 26_000);
+    c.push(61_000, 26_000);
+    let quote = c.quote();
+    assert!(quote.fast > quote.slow && quote.slow > 50, "{quote:?}");
+
+    // A short silence is forgiven, a long one starts again.
+    c.push(64_000, 26_000);
+    assert_eq!(c.quote().since, c.start);
+    c.push(68_000, 26_000);
+    let quote = c.quote();
+    assert_eq!((quote.since, quote.fast), (c.start + 68, 0));
+}
+
+#[test]
+fn old_seconds_are_forgotten_not_confused() {
+    let c = Chain::new();
+    c.push(0, 100);
+    c.push(3_600_000, 500);
+    assert_eq!(c.range(0, 1), None);
+    assert_eq!(c.range(3600, 1).unwrap().low, 500);
+}

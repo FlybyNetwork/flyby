@@ -1,0 +1,140 @@
+//! A price feed other contracts on the session can read.
+#![cfg_attr(not(feature = "dev"), no_std)]
+
+use flyby_engine::*;
+use thruput_sdk::storage::{Map, Value};
+use thruput_sdk::*;
+
+thruput_sdk::declare_mock_contract!();
+
+const SECOND: u64 = 1_000_000_000;
+/// Seconds of history kept.
+const KEPT: u64 = 3600;
+/// A longer silence than this starts the averages again.
+const PATIENCE: u64 = 3;
+
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bar {
+    pub second: u64,
+    pub low: u64,
+    pub high: u64,
+    pub close: u64,
+}
+
+#[thruput_sdk::storage]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Feed {
+    keeper: Value<ContractAddress>,
+    quote: Value<Quote>,
+    bars: Map<u64, Value<Bar>>,
+}
+
+impl Feed {
+    fn bar(&self, second: u64) -> Option<Bar> {
+        let bar = self.bars.at(&(second % KEPT)).try_get().none_if_missing();
+        bar.filter(|bar| bar.second == second)
+    }
+
+    /// Counts the second that just closed into the averages.
+    fn close(&self, quote: &mut Quote, second: u64) {
+        let Some(before) = second.checked_sub(5).and_then(|s| self.bar(s)) else {
+            return;
+        };
+        let size = quote.price.abs_diff(before.close);
+        let seen = second.saturating_sub(quote.since).saturating_sub(4);
+        if seen > 0 {
+            quote.fast = average(quote.fast, size, seen.min(32));
+            quote.slow = average(quote.slow, size, seen.min(256));
+        }
+    }
+}
+
+fn average(value: u64, next: u64, over: u64) -> u64 {
+    if next >= value {
+        value + (next - value) / over
+    } else {
+        value - (value - next) / over
+    }
+}
+
+#[contract]
+impl FlybyFeed for Feed {
+    fn initialize(&mut self, keeper: &ContractAddress) {
+        ensure(
+            self.keeper.try_get().none_if_missing().is_none(),
+            FeedError::AlreadyInitialized,
+        );
+        self.keeper.set_exclusive(keeper);
+    }
+
+    fn push(&mut self, price: u64) {
+        ensure(get_caller() == self.keeper.get(), FeedError::NotKeeper);
+        ensure(price > 0, FeedError::BadPrice);
+        let at = get_block_timepoint();
+        let second = *at / SECOND;
+        let fresh = Quote {
+            price,
+            at,
+            since: second,
+            fast: 0,
+            slow: 0,
+        };
+        // The price in force when a second starts belongs to it too.
+        let mut bar = Bar {
+            second,
+            low: price,
+            high: price,
+            close: price,
+        };
+        let mut quote = fresh;
+        if let Some(last) = self.quote.try_get().none_if_missing() {
+            let before = *last.at / SECOND;
+            if second - before <= PATIENCE {
+                quote = last;
+                if second > before {
+                    self.close(&mut quote, before);
+                }
+                if second - before <= 1 {
+                    bar.low = price.min(last.price);
+                    bar.high = price.max(last.price);
+                }
+                if let Some(now) = self.bar(second) {
+                    bar.low = bar.low.min(now.low);
+                    bar.high = bar.high.max(now.high);
+                }
+                quote.price = price;
+                quote.at = at;
+            }
+        }
+        self.bars.at_mut(&(second % KEPT)).set_exclusive(&bar);
+        self.quote.set_exclusive(&quote);
+        log_event(&PriceEvent { price, at });
+    }
+
+    fn quote(&self) -> Option<Quote> {
+        self.quote.try_get().none_if_missing()
+    }
+
+    fn range(&self, from: u64, seconds: u32) -> Option<Range> {
+        let mut found: Option<Range> = None;
+        let mut bars = 0;
+        for second in from..from.saturating_add(seconds as u64) {
+            let Some(bar) = self.bar(second) else {
+                continue;
+            };
+            bars += 1;
+            let range = found.get_or_insert(Range {
+                low: bar.low,
+                high: bar.high,
+                complete: false,
+            });
+            range.low = range.low.min(bar.low);
+            range.high = range.high.max(bar.high);
+        }
+        found.map(|range| Range {
+            complete: bars == seconds,
+            ..range
+        })
+    }
+}

@@ -172,3 +172,58 @@ pub trait FlybyToken {
     #[contract(effect = "stateChanging")]
     fn exit(&mut self, to: &StellarAddress, amount: i128);
 }
+
+/// Prices carry eight decimal places.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quote {
+    pub price: u64,
+    pub at: TimePoint,
+    /// The second in which the unbroken run of prices began.
+    pub since: u64,
+    /// Average size of a five-second move, over about the last 32 seconds.
+    pub fast: u64,
+    /// The same over about the last 256 seconds.
+    pub slow: u64,
+}
+
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Range {
+    pub low: u64,
+    pub high: u64,
+    /// Every second asked for has a price.
+    pub complete: bool,
+}
+
+#[contract_exception]
+pub enum FeedError {
+    AlreadyInitialized = 1,
+    NotKeeper = 2,
+    BadPrice = 3,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct PriceEvent {
+    pub price: u64,
+    pub at: TimePoint,
+}
+
+/// A price posted by its keeper as often as every block. A block sees the
+/// price of the block before it.
+#[contract(throws = FeedError, emits(PriceEvent))]
+pub trait FlybyFeed {
+    #[contract(effect = "stateChanging")]
+    fn initialize(&mut self, keeper: &ContractAddress);
+
+    #[contract(effect = "stateChanging")]
+    fn push(&mut self, price: u64);
+
+    #[contract(effect = "readOnly")]
+    fn quote(&self) -> Option<Quote>;
+
+    /// Lowest and highest price over `seconds` seconds from the Unix second
+    /// `from`, or none if no price was posted in them. Goes back one hour.
+    #[contract(effect = "readOnly")]
+    fn range(&self, from: u64, seconds: u32) -> Option<Range>;
+}

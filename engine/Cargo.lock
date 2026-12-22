@@ -187,6 +187,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-feed"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-feed",
+ "flyby-port",
+ "flyby-token",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "flyby-port"
 version = "0.1.0"
 dependencies = [
@@ -500,6 +511,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tapline"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-feed",
+ "flyby-token",
+ "tapline",
+ "thruput-erc20-if",
+ "thruput-sdk",
 ]
 
 [[package]]

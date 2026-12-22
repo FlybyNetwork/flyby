@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["sdk", "port", "token", "counter"]
+members = ["sdk", "port", "token", "counter", "feed", "../apps/tapline/contract"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,3 +14,8 @@ thruput-erc20-if = "=0.1.83"
 flyby-engine = { path = "sdk" }
 flyby-port = { path = "port" }
 flyby-token = { path = "token" }
+flyby-feed = { path = "feed" }
+
+# The session tests run whole games; unoptimized they take minutes.
+[profile.dev]
+opt-level = 1
