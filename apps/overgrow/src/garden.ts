@@ -1,0 +1,110 @@
+import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { decodeEvent, Overgrow, type overgrow } from "./overgrow.ts";
+
+export type Board = overgrow.v0_1.Board;
+
+// As in the contract.
+export const SIDE = 24;
+export const SEATS = 8;
+export const BEAT_MS = 250;
+export const ROUND = 240;
+export const REST = 24;
+export const SEED_MS = 2000;
+
+/** Who sits where; engine addresses as base58. */
+export type Players = (string | null)[];
+
+export interface Watcher {
+  grow(board: Board): void;
+  seats(players: Players): void;
+  seed?(seat: number, cell: number): void;
+  round?(winner: string | null): void;
+}
+
+/** Follows a game until the returned function is called. */
+export function watch(flyby: Flyby, app: ContractAddress, on: Watcher) {
+  const at = { client: flyby.client, address: app, args: undefined };
+  let players: Players = [];
+  return flyby.follow({
+    contracts: [app],
+    connected: () => {
+      const read = async () => {
+        on.grow((await Overgrow.v0_1.board.view(at)).value);
+        const seats = (await Overgrow.v0_1.players.view(at)).value;
+        players = seats.map((p) => p && toBase58(p));
+        on.seats(players);
+      };
+      read().catch((e) => console.warn("Could not read the garden:", e));
+    },
+    take: (events) => {
+      for (const { topics, data } of events) {
+        const event = decodeEvent({ topics, data });
+        if (event?.name === "GrowEvent") on.grow(event.fields.board);
+        else if (event?.name === "SeedEvent") {
+          on.seed?.(Number(event.fields.seat), Number(event.fields.cell));
+        } else if (event?.name === "SeatEvent") {
+          const { seat, player } = event.fields;
+          players = players.with(Number(seat), player && toBase58(player));
+          on.seats(players);
+        } else if (event?.name === "RoundEvent") {
+          on.round?.(event.fields.winner && toBase58(event.fields.winner));
+        }
+      }
+    },
+  });
+}
+
+/** Someone who plays: a session key and nothing else. */
+export class Gardener {
+  readonly name: string;
+  private wallet: ReturnType<Flyby["wallet"]>;
+  private flyby: Flyby;
+  private app: ContractAddress;
+
+  constructor(flyby: Flyby, app: string, key: Uint8Array) {
+    this.flyby = flyby;
+    this.app = engineAddress(app);
+    this.wallet = flyby.wallet(key);
+    this.name = toBase58(this.wallet.account.address);
+  }
+
+  /** Engine tokens to pay for the storage a player uses. */
+  fund() {
+    return this.flyby.faucet(this.wallet.account.address);
+  }
+
+  join(seat: number) {
+    const { join } = Overgrow.v0_1;
+    return run(this.wallet, join.invocation(this.app, gas(), { seat: BigInt(seat) }), join);
+  }
+
+  plant(seat: number, cell: number) {
+    const { plant } = Overgrow.v0_1;
+    const args = { seat: BigInt(seat), cell: BigInt(cell) };
+    return run(this.wallet, plant.invocation(this.app, gas(), args), plant);
+  }
+
+  wake() {
+    const { wake } = Overgrow.v0_1;
+    return run(this.wallet, wake.invocation(this.app, gas()), wake);
+  }
+}
+
+export function sizes(cells: Uint8Array) {
+  const sizes = Array<number>(SEATS).fill(0);
+  for (const plant of cells) if (plant) sizes[plant - 1]!++;
+  return sizes;
+}
+
+/** The cells within `reach` of a cell, itself included. */
+export function around(cell: number, reach: number) {
+  const [x, y] = [cell % SIDE, Math.floor(cell / SIDE)];
+  const cells: number[] = [];
+  for (let b = Math.max(0, y - reach); b <= Math.min(SIDE - 1, y + reach); b++) {
+    for (let a = Math.max(0, x - reach); a <= Math.min(SIDE - 1, x + reach); a++) {
+      cells.push(b * SIDE + a);
+    }
+  }
+  return cells;
+}

@@ -3,13 +3,13 @@
 // funding is allowed to anyone, so a second keeper can take over.
 
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { deploy, engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
+import { load, save } from "../../saved.ts";
 import { COLUMNS, columnAt, type OpenTap, ROW, tapKey, XLM } from "../src/market.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
@@ -37,7 +37,7 @@ export interface KeeperOptions {
 }
 
 export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
-  const saved = load(options.file);
+  const saved = load(options.file, fresh);
   const store = () => save(options.file, saved);
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
   const feed = engineAddress(flyby.status.feeds[0]!.engine);
@@ -242,16 +242,7 @@ async function setUp(
   return app;
 }
 
-function load(file: string): Saved {
-  if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+function fresh(): Saved {
   const seed = () => randomBytes(32).toString("hex");
-  const fresh = { stellar: seed(), engine: seed(), columns: [] };
-  save(file, fresh);
-  return fresh;
-}
-
-function save(file: string, value: Saved) {
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600 });
-  renameSync(`${file}.new`, file);
+  return { stellar: seed(), engine: seed(), columns: [] };
 }

@@ -14,11 +14,13 @@ home when the app is done. Stellar stays the owner throughout.
   it; ordinary Thruput contracts run on a session unchanged.
 - **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. It uses
   only what every other app gets.
+- **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
+  Its garden grows on a timer and random values, and each win is written to Stellar.
 
 ## How to run
 
 You need Node 22.18 or newer and Rust. One command starts a session on Stellar
-testnet, with Tapline on top:
+testnet, with both apps on top:
 
 ```sh
 npm start
@@ -27,7 +29,8 @@ npm start
 The first run installs the session engine, which takes a few minutes. Then open
 <http://localhost:5173> and press "Play with test money". A built-in faucet
 pays for everything; no wallet is needed. Squares go on sale after the first
-minute of prices.
+minute of prices. Overgrow is at <http://localhost:5174>; labelled computer
+players keep you company until enough people join.
 
 With the session running, this takes one record and one token all the way through
 and prints each transaction on Stellar:
@@ -94,6 +97,7 @@ complete small app: both contracts and a client.
 | It goes home | [62520cd3…](https://stellar.expert/explorer/testnet/tx/62520cd38970abe7f6e29cdf57845a2e1dac22c0a6c7f92053829cb8888a44ec) |
 | 50 XLM is deposited | [9ca91cb7…](https://stellar.expert/explorer/testnet/tx/9ca91cb7eace93e78d990536b5e1e25ad80ed8017e2e67971fe89d50862ce62e) |
 | 20 XLM is cashed out to someone else | [7b16cce8…](https://stellar.expert/explorer/testnet/tx/7b16cce85c45fa0e4a2cf77e5ddccf3b3657e29147f5eb08e4be7d663f995764) |
+| A round of Overgrow is won (another session) | [942948b0…](https://stellar.expert/explorer/testnet/tx/942948b0d4d98bd446d12c3e2107d2b88a16c2e948a4198ed95155b07c702447) |
 
 Hub: [`CDAF6CLZ…JMXE`](https://stellar.expert/explorer/testnet/contract/CDAF6CLZFYO42URHQAPB6OJJIP74J4WBNKXY42HIVHVVYIBEE74LJMXE).
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
@@ -126,8 +130,8 @@ This is a prototype on testnet. It has not been audited.
 ## Tests
 
 ```sh
-(cd stellar && cargo test)                    # the hub and the counter
-(cd engine && cargo test)                     # session contracts, Tapline's money rules
+(cd stellar && cargo test)                    # the hub, the counter and Overgrow's standings
+(cd engine && cargo test)                     # session contracts, both apps' rules
 npm test                                      # gateway; needs `npm start -- --network local` once
 npm run latency --workspace gateway           # tap and timer speeds on your machine
 ```

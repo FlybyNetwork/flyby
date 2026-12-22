@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Overgrow: hold the most garden when the minute is up</title>
+    <meta name="description" content="A garden game for eight. Plant seeds, crowd the others out, and get your win written on Stellar." />
+    <meta name="theme-color" content="#f6c445" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232a1c17'/><g fill='%23ff6f91'><circle cx='16' cy='9' r='5'/><circle cx='23' cy='16' r='5'/><circle cx='16' cy='23' r='5'/><circle cx='9' cy='16' r='5'/></g><circle cx='16' cy='16' r='4' fill='%23f6c445'/></svg>" />
+  </head>
+  <body>
+    <main>
+      <div id="plot">
+        <canvas id="garden" tabindex="0" aria-label="The garden. Arrow keys move, Enter plants a seed."></canvas>
+        <p id="notice" role="status"></p>
+      </div>
+      <section id="side">
+        <header>
+          <h1>Overgrow</h1>
+          <p id="clock"><span id="left">–</span> <span id="phase">Looking for the garden</span></p>
+        </header>
+        <div id="intro">
+          <p>Plant seeds. They spread on their own and crowd out smaller neighbours. Hold the most garden when the minute is up.</p>
+          <button id="play" type="button">Grow something</button>
+        </div>
+        <div id="hand" hidden>
+          <p id="you"></p>
+          <p id="seed"><i></i><span>Seed ready</span></p>
+        </div>
+        <ol id="players" aria-label="Who holds the garden"></ol>
+        <div id="records">
+          <h2>Winners, kept on Stellar</h2>
+          <ol id="standings"></ol>
+          <p id="saved"></p>
+        </div>
+        <footer>
+          <span id="speed"></span>
+          <a id="contract" target="_blank" rel="noreferrer">Contract on Stellar</a>
+        </footer>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

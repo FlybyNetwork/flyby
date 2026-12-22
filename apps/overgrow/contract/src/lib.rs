@@ -143,11 +143,11 @@ fn write(garden: &Garden) -> BytesM<576> {
 }
 
 fn decode(state: &State) -> Vec<Winner> {
-    let winner = |bytes: &[u8]| Winner {
+    let winner = |bytes: &[u8; WIN]| Winner {
         player: ContractAddress::new(bytes[..32].try_into().unwrap()),
         wins: u32::from_be_bytes(bytes[32..].try_into().unwrap()),
     };
-    state.as_slice().chunks_exact(WIN).map(winner).collect()
+    state.as_slice().as_chunks().0.iter().map(winner).collect()
 }
 
 /// Adds a win. A newcomer to full standings takes the last place.
@@ -159,7 +159,7 @@ fn add_win(standings: &mut Vec<Winner>, player: ContractAddress) {
             standings.push(Winner { player, wins: 1 });
         }
     }
-    standings.sort_by(|a, b| b.wins.cmp(&a.wins));
+    standings.sort_by_key(|w| core::cmp::Reverse(w.wins));
 }
 
 fn encode(standings: &[Winner]) -> State {
@@ -283,15 +283,14 @@ impl Overgrow {
         });
     }
 
-    /// Starts the garden's timer. It stops by itself when nobody is seated,
-    /// so anyone may start it again.
+    /// Starts the garden's timer, which stops by itself when nobody is
+    /// seated. Anyone may call this; a running timer is left alone.
     pub fn wake(&mut self) {
         let room = self.open_room().or_throw(OvergrowError::WrongRoom);
-        self.config
-            .get()
-            .tasks
-            .client()
-            .schedule(room, BEAT_MS, u32::MAX);
+        let tasks = self.config.get().tasks;
+        if tasks.client().task(&get_current_address(), room).is_none() {
+            tasks.client().schedule(room, BEAT_MS, u32::MAX);
+        }
     }
 
     /// Plants a seed that enters the garden at the next step.
@@ -326,7 +325,7 @@ impl FlybyApp for Overgrow {
         ensure(config.port == get_caller(), OvergrowError::NotAllowed);
         ensure(*app == config.home, OvergrowError::Stranger);
         ensure(self.open_room().is_none(), OvergrowError::WrongRoom);
-        let whole = state.as_slice().len() % WIN == 0;
+        let whole = state.as_slice().len().is_multiple_of(WIN);
         ensure(whole, OvergrowError::BadState);
         self.room.set_exclusive(&delegation);
         self.standings.set(&state);

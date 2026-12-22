@@ -11,5 +11,5 @@
     "erasableSyntaxOnly": false,
     "skipLibCheck": true
   },
-  "include": ["start.ts", "examples", "sdk/src", "gateway/src", "gateway/scripts", "gateway/test", "apps/tapline/src", "apps/tapline/keeper"]
+  "include": ["start.ts", "examples", "sdk/src", "gateway/src", "gateway/scripts", "gateway/test", "apps/tapline/src", "apps/tapline/keeper", "apps/overgrow/src", "apps/overgrow/host"]
 }

@@ -1,4 +1,4 @@
-// Starts everything: Stellar if it is local, a Flyby session, and Tapline.
+// Starts everything: Stellar if it is local, a Flyby session, and both apps.
 // Usage: npm start [-- --network testnet|local] [--host 0.0.0.0]
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -103,6 +103,13 @@ if (network === "local") {
 say(`Opening a session on ${network}`);
 await start("flyby", "gateway", ["src/main.ts", "--network", network, "--host", host], '"kind":"ready"');
 await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
+await start("overgrow", "apps/overgrow", ["host/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
 const vite = join(root, "node_modules/vite/bin/vite.js");
-await start("page", "apps/tapline", [vite, "--host", host, "--port", "5173", "--strictPort"], "ready in");
-say("\nTapline is at http://localhost:5173, Flyby at http://127.0.0.1:8787. Ctrl-C stops both.");
+const page = (name: string, port: string) =>
+  start(`${name} page`, `apps/${name}`, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
+await Promise.all([page("tapline", "5173"), page("overgrow", "5174")]);
+say(`
+Tapline   http://localhost:5173
+Overgrow  http://localhost:5174
+Flyby     http://127.0.0.1:8787
+Ctrl-C stops everything.`);

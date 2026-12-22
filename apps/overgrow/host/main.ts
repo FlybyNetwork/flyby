@@ -1,0 +1,30 @@
+// Usage: npm run host -- [--gateway http://127.0.0.1:8787] [--dir data/local]
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { openFlyby } from "@flyby/sdk";
+import { startHost } from "./host.ts";
+
+const { values } = parseArgs({
+  options: {
+    gateway: { type: "string", default: "http://127.0.0.1:8787" },
+    dir: { type: "string", default: "data/local" },
+  },
+});
+const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
+
+const flyby = await openFlyby(values.gateway);
+const { stop, ...game } = await startHost(flyby, join(values.dir, "host.json"), log);
+// The page reads this to find the game.
+const page = new URL("../public/", import.meta.url);
+mkdirSync(page, { recursive: true });
+writeFileSync(new URL("game.json", page), JSON.stringify(game));
+log({ kind: "ready", ...game });
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    stop();
+    process.exit(0);
+  });
+}

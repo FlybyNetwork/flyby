@@ -231,13 +231,17 @@ fn the_timer_drives_growth_and_stops_when_nobody_plays() {
     s.join("alice", 0).assert_success();
     s.pass(10);
     s.run("anyone", || game().wake()).assert_success();
+    // Waking it again must not put the next tick off.
+    s.pass(BEAT_MS as u64 / 2);
+    s.run("anyone", || game().wake()).assert_success();
+    s.pass(BEAT_MS as u64 / 2);
     let tick = || {
-        s.pass(BEAT_MS as u64);
         let r = s.run("anyone", || {
             FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM)
         });
         let asked = r.filter_events::<RandomRequestEvent>(&who("random")).len();
         r.assert_success();
+        s.pass(BEAT_MS as u64);
         asked
     };
     assert_eq!(tick(), 1);

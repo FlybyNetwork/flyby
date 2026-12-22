@@ -1,0 +1,19 @@
+{
+  "name": "@flyby/overgrow",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "host": "node host/main.ts",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^5.0.0",
+    "@fontsource/caprasimo": "^5.0.0",
+    "@flyby/sdk": "*",
+    "@stellar/stellar-sdk": "17.4.0",
+    "@thruputchain/client": "0.32.0"
+  },
+  "devDependencies": { "vite": "8.4.5" }
+}
