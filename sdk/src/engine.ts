@@ -6,6 +6,7 @@ import {
   type Ed25519Signer,
   gasAmount,
   type Invocation,
+  isThruputError,
   localnet,
   prepareContractDeployment,
   UnsupportedRpcValue,
@@ -40,7 +41,7 @@ async function settled<T>(send: (wait: WaitForTransactionReceiptOptions) => Prom
   const stop = new AbortController();
   return send({
     pollingIntervalMs: 5,
-    timeoutMs: 15_000,
+    timeoutMs: 8000,
     signal: stop.signal,
     onStatus: (s) => {
       if (!(s instanceof UnsupportedRpcValue) && s.status === "dropped") {
@@ -51,14 +52,32 @@ async function settled<T>(send: (wait: WaitForTransactionReceiptOptions) => Prom
   });
 }
 
-/** Sends one call and waits for it; throws if the contract refuses it. */
-export function run(wallet: Wallet, invocation: Invocation) {
-  return settled((wait) =>
-    wallet.executeAndWait(
-      { invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks: 1000n },
-      wait,
-    ),
-  );
+/** Sends one call and waits for it; throws if the contract refuses it. Given
+ * the contract's `method`, the error's message is the refusal's name. */
+export async function run(
+  wallet: Wallet,
+  invocation: Invocation,
+  method?: { decodeException(data: Uint8Array): unknown },
+) {
+  try {
+    return await settled((wait) =>
+      wallet.executeAndWait(
+        { invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks: 300n },
+        wait,
+      ),
+    );
+  } catch (e) {
+    const name = method && refusal(e, method);
+    throw name ? new Error(name, { cause: e }) : e;
+  }
+}
+
+function refusal(e: unknown, method: { decodeException(data: Uint8Array): unknown }) {
+  if (!isThruputError(e, "transactionFailed")) return;
+  const execution = e.transaction?.receipt?.execution;
+  if (!execution || execution instanceof UnsupportedRpcValue || execution.result !== "abort") return;
+  const reason = method.decodeException(execution.abortData) as { variant?: string };
+  return reason.variant;
 }
 
 /** Deploys a built contract with `fund` native tokens for its storage. */

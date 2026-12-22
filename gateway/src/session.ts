@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -52,10 +52,12 @@ interface Saved {
 
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
 export async function startSession(options: SessionOptions) {
-  const { dir, stellar: net } = options;
+  const { stellar: net } = options;
+  // The node runs in this folder, so its paths cannot be relative.
+  const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const keys = loadKeys(join(dir, "keys.json"));
-  const node = await startNode({ ...options, operator: keys.engine });
+  const node = await startNode({ ...options, dir, operator: keys.engine });
   try {
     const client = await connect(node.url);
     const wallet = openWallet(client, keys.engine);

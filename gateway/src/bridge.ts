@@ -169,7 +169,13 @@ class Bridge {
   /** Runs `step` only when `arrival` is the next one due, and never skips one. */
   private async arrive(arrival: bigint, step: () => Promise<void>) {
     const { client, port } = this.o;
-    const next = await FlybyPort.v0_1.nextArrival.view({ client, address: port });
+    const due = () => FlybyPort.v0_1.nextArrival.view({ client, address: port });
+    let next = await due();
+    // A view can be a block behind the arrival just taken.
+    for (let i = 0; arrival > next.value && i < 20; i++) {
+      await sleep(5);
+      next = await due();
+    }
     if (arrival < next.value) return;
     if (arrival > next.value) throw new Error(`Arrival ${next.value} is missing`);
     await step();

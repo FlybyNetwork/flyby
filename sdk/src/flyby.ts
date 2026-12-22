@@ -80,6 +80,14 @@ export async function openFlyby(url: string) {
       );
     },
 
+    /** Lets a contract take up to `amount` more of the wallet's tokens. */
+    approve(wallet: Wallet, token: ContractAddress, spender: ContractAddress, amount: bigint) {
+      return run(
+        wallet,
+        ERC20.v0_1.adjustAllowance.invocation(token, gas(), { spender, difference: amount }),
+      );
+    },
+
     async balance(token: ContractAddress, addr: ContractAddress) {
       const call = { client, address: token, args: { addr } };
       return (await ERC20.v0_1.getBalanceOf.view(call)).value;

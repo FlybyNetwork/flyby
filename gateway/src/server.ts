@@ -1,6 +1,7 @@
 // The public side of a session: engine calls, live events, status and faucet.
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type Client, engineAddress, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
@@ -38,6 +39,13 @@ const MAX_CONTRACTS = 8;
 /** A reader this far behind is cut off; it reconnects and reads the state afresh. */
 const MAX_BACKLOG = 1_000_000;
 const POLL_MS = 5;
+const VIEW_TRIES = 20;
+/** How long a question about an unfinished transaction is held for an answer,
+ * so callers need not ask over and over. */
+const HOLD_MS = 500;
+/** What the node says when a block lands while it runs a view. */
+const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
+const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 
 export interface ServerOptions {
   port: number;
@@ -148,14 +156,24 @@ export async function startServer(options: ServerOptions) {
     if (typeof method !== "string" || !ALLOWED.has(method)) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
-    // Rebuilt from its parts, so nothing unchecked reaches the node.
-    const answer = await fetch(options.node, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    return answer.text();
+    const signal = AbortSignal.timeout(10_000);
+    const hold = Date.now() + HOLD_MS;
+    for (let tries = 1; ; tries++) {
+      // Rebuilt from its parts, so nothing unchecked reaches the node.
+      const answer = await fetch(options.node, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+        signal,
+      });
+      const text = await answer.text();
+      const again =
+        method === "getTransactionStatus"
+          ? UNFINISHED.test(text) && Date.now() < hold
+          : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
+      if (!again) return text;
+      await sleep(POLL_MS);
+    }
   }
 
   function open(names: string[], response: ServerResponse) {

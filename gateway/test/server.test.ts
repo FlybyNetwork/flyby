@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -151,4 +152,41 @@ test("bad requests are refused without upsetting the server", async () => {
   assert.equal((await fetch(`${url}/events?contract=nope`)).status, 400);
   assert.equal((await fetch(`${url}/status`)).status, 200);
   assert.deepEqual(errors, []);
+});
+
+test("a refused call is named", async () => {
+  const feed = await feedOf(operator);
+  const stranger = flyby.wallet(randomBytes(32));
+  await fund(operator, stranger.account.address, 10n * TOKEN);
+  const sent = run(stranger, push(feed, 1n), FlybyFeed.v0_1.push);
+  await assert.rejects(sent, { message: "NotKeeper" });
+});
+
+test("the gateway waits out unfinished answers and never sends twice", async () => {
+  let asked = 0;
+  const node = createServer(async (request, response) => {
+    asked++;
+    let text = "";
+    for await (const part of request) text += part;
+    const status = text.includes("getTransactionStatus");
+    const result = { result: status ? { status: "committed" } : "read" };
+    const torn = status
+      ? { result: { status: "pending" } }
+      : { error: { code: -32050, message: "blocks committed; retry the view" } };
+    response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...(asked % 3 ? torn : result) }));
+  }).listen(9625);
+  const stopIt = await startServer({ ...options, port: 9624, node: "http://127.0.0.1:9625" });
+  const ask = async (method: string) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: {} });
+    return (await fetch("http://127.0.0.1:9624/rpc", { method: "POST", body })).json();
+  };
+  assert.equal((await ask("simulateInvocation")).result, "read");
+  assert.equal(asked, 3);
+  assert.equal((await ask("sendTransaction")).error.code, -32050);
+  assert.equal(asked, 4);
+  asked = 0;
+  assert.equal((await ask("getTransactionStatus")).result.status, "committed");
+  assert.equal(asked, 3);
+  await stopIt();
+  node.close();
 });
