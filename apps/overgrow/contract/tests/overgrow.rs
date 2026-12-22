@@ -1,0 +1,313 @@
+use flyby_engine::*;
+use overgrow::*;
+use thruput_sdk::*;
+
+const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
+const ROOM: u64 = 1;
+
+fn who(name: &str) -> ContractAddress {
+    ContractAddress::named(name)
+}
+
+fn port() -> FlybyPortClient {
+    FlybyPortClient::new(&who("port"))
+}
+
+fn game() -> OvergrowClient {
+    OvergrowClient::new(&who("game"))
+}
+
+struct Session {
+    chain: TestEnvironmentHandle,
+    now: std::cell::Cell<u64>,
+}
+
+impl Session {
+    fn new() -> Self {
+        let chain = TestEnvironment::no_cost();
+        flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
+        flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
+        flyby_random::register_mock_contract(&chain).deploy_contract_to(&who("random"));
+        overgrow::register_mock_contract(&chain).deploy_contract_to(&who("game"));
+        let now = chain
+            .transact(|tx| tx.call(&who("anyone")).run(get_block_timepoint))
+            .assert_return_as::<TimePoint>();
+        let s = Session {
+            chain,
+            now: std::cell::Cell::new(*now),
+        };
+        s.run("operator", || {
+            port().initialize(&who("operator"));
+            FlybyRandomClient::new(&who("random")).initialize(&who("operator"), [0; 32]);
+            game().initialize(&Config {
+                port: Address::new(who("port")),
+                home: HOME,
+                tasks: Address::new(who("tasks")),
+                random: Address::new(who("random")),
+            });
+        })
+        .assert_success();
+        s.pass(10);
+        s
+    }
+
+    fn open(state: State) -> Self {
+        let s = Self::new();
+        s.receive(ROOM, HOME, state).assert_success();
+        s.pass(10);
+        s
+    }
+
+    fn run<R: xdr::WriteXDR + 'static>(
+        &self,
+        caller: &str,
+        f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
+    ) -> TransactResult {
+        self.chain.transact(|tx| tx.call(&who(caller)).run(f))
+    }
+
+    fn pass(&self, ms: u64) {
+        self.now.set(self.now.get() + ms * 1_000_000);
+        self.chain.advance_block_at(TimePoint::new(self.now.get()));
+    }
+
+    fn receive(&self, arrival: u64, app: StellarAddress, state: State) -> TransactResult {
+        self.run("operator", move || {
+            let key = b"room".as_slice().try_into().unwrap();
+            let none = [].as_slice().try_into().unwrap();
+            port().receive(arrival, &who("game"), &app, key, state, none)
+        })
+    }
+
+    fn join(&self, player: &str, seat: u32) -> TransactResult {
+        self.run(player, move || game().join(seat))
+    }
+
+    fn plant(&self, player: &str, seat: u32, cell: u32) -> TransactResult {
+        self.run(player, move || game().plant(seat, cell))
+    }
+
+    /// One step of growth, in a block of its own.
+    fn grow(&self) -> TransactResult {
+        let value = [self.board().step as u8; 32];
+        let grown = self.run("random", move || {
+            FlybyRandomAppClient::new(&who("game")).flyby_random(ROOM, value)
+        });
+        self.pass(BEAT_MS as u64);
+        grown
+    }
+
+    fn grow_to(&self, step: u32) -> TransactResult {
+        loop {
+            let grown = self.grow();
+            if self.board().step == step {
+                return grown;
+            }
+        }
+    }
+
+    fn board(&self) -> Board {
+        self.run("anyone", || game().board()).assert_return_as()
+    }
+
+    fn size(&self, seat: u8) -> usize {
+        let board = self.board();
+        let mine = |cell: &&u8| **cell == seat + 1;
+        board.cells.as_slice().iter().filter(mine).count()
+    }
+
+    fn standings(&self) -> Vec<Winner> {
+        self.run("anyone", || game().standings()).assert_return_as()
+    }
+
+    fn players(&self) -> Vec<Option<ContractAddress>> {
+        self.run("anyone", || game().players()).assert_return_as()
+    }
+}
+
+fn nothing() -> State {
+    [].as_slice().try_into().unwrap()
+}
+
+fn fails(result: TransactResult, with: OvergrowError) {
+    assert_eq!(result.assert_abort_as::<OvergrowError>(), with);
+}
+
+fn commits(result: &TransactResult) -> Vec<(State, bool)> {
+    let events = result.filter_events::<CommitEvent>(&who("port"));
+    let sent = events.iter().map(|e| e.payload());
+    sent.map(|c| (c.state.clone(), c.release)).collect()
+}
+
+#[test]
+fn the_biggest_plant_wins_the_round_and_stellar_hears_of_it() {
+    let s = Session::open(nothing());
+    s.join("alice", 0).assert_success();
+    s.join("bob", 5).assert_success();
+    s.pass(10);
+    s.plant("alice", 0, 100).assert_success();
+    s.pass(10);
+    s.grow();
+    assert!(s.size(0) >= 9);
+    let last = s.grow_to(ROUND);
+    let committed = commits(&last);
+    assert_eq!(committed.len(), 1);
+    let mut state = who("alice").as_slice().to_vec();
+    state.extend([0, 0, 0, 1]);
+    assert_eq!(committed[0].0.as_slice(), state);
+    assert!(!committed[0].1);
+
+    let cells = s.board().cells;
+    assert!(commits(&s.grow()).is_empty());
+    assert_eq!(s.board().cells, cells, "the garden rests");
+    fails(s.plant("alice", 0, 5), OvergrowError::RoundOver);
+    s.grow_to(0);
+    assert_eq!((s.board().round, s.size(0)), (2, 0));
+}
+
+#[test]
+fn a_round_nobody_won_is_not_committed() {
+    let s = Session::open(nothing());
+    s.join("alice", 0).assert_success();
+    s.pass(10);
+    assert!(commits(&s.grow_to(ROUND)).is_empty());
+    assert!(s.standings().is_empty());
+}
+
+#[test]
+fn seeds_belong_to_their_seat_and_take_time() {
+    let s = Session::open(nothing());
+    fails(s.plant("alice", 0, 1), OvergrowError::NotAllowed);
+    s.join("alice", 0).assert_success();
+    s.pass(10);
+    fails(s.join("bob", 0), OvergrowError::SeatTaken);
+    fails(s.join("bob", 8), OvergrowError::SeatTaken);
+    fails(s.join("alice", 1), OvergrowError::AlreadySeated);
+    fails(s.plant("bob", 0, 1), OvergrowError::NotAllowed);
+    fails(s.plant("alice", 0, 576), OvergrowError::OutsideGarden);
+    s.plant("alice", 0, 575).assert_success();
+    s.pass(SEED_MS - 1);
+    fails(s.plant("alice", 0, 1), OvergrowError::TooSoon);
+    s.pass(1);
+    s.plant("alice", 0, 1).assert_success();
+}
+
+#[test]
+fn a_seed_that_misses_the_last_step_is_not_kept_for_the_next_round() {
+    let s = Session::open(nothing());
+    s.join("alice", 0).assert_success();
+    s.pass(10);
+    s.grow_to(ROUND - 1);
+    // In the block of the last step, which reads the board from before it.
+    s.plant("alice", 0, 300).assert_success();
+    s.grow();
+    assert_eq!((s.board().step, s.size(0)), (ROUND, 0));
+    s.grow_to(1);
+    assert_eq!((s.board().round, s.size(0)), (2, 0));
+}
+
+#[test]
+fn a_player_who_sits_a_round_out_loses_the_seat() {
+    let s = Session::open(nothing());
+    s.join("alice", 0).assert_success();
+    s.join("bob", 1).assert_success();
+    s.pass(10);
+    s.grow_to(0);
+    assert_eq!(s.players()[..2], [Some(who("alice")), Some(who("bob"))]);
+    s.plant("alice", 0, 300).assert_success();
+    s.grow_to(0);
+    assert_eq!(s.players()[..2], [Some(who("alice")), None]);
+    s.join("carol", 1).assert_success();
+    s.pass(10);
+    s.plant("carol", 1, 40).assert_success();
+    s.pass(10);
+    s.grow();
+    assert!(s.size(1) >= 9);
+}
+
+#[test]
+fn the_timer_drives_growth_and_stops_when_nobody_plays() {
+    let s = Session::open(nothing());
+    s.join("alice", 0).assert_success();
+    s.pass(10);
+    s.run("anyone", || game().wake()).assert_success();
+    let tick = || {
+        s.pass(BEAT_MS as u64);
+        let r = s.run("anyone", || {
+            FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM)
+        });
+        let asked = r.filter_events::<RandomRequestEvent>(&who("random")).len();
+        r.assert_success();
+        asked
+    };
+    assert_eq!(tick(), 1);
+    assert_eq!(tick(), 0, "one value at a time");
+    s.pass(10);
+    s.grow_to(0);
+    s.grow_to(0);
+    assert_eq!(s.players()[0], None);
+    assert_eq!(tick(), 0);
+    s.pass(10);
+    let task = s.run("anyone", || {
+        FlybyTasksClient::new(&who("tasks")).task(&who("game"), ROOM)
+    });
+    assert_eq!(task.assert_return_as::<Option<Task>>(), None);
+}
+
+#[test]
+fn the_room_comes_with_its_standings_and_goes_home_with_them() {
+    let mut state = who("bob").as_slice().to_vec();
+    state.extend([0, 0, 0, 3]);
+    let state: State = state.as_slice().try_into().unwrap();
+    let s = Session::open(state.clone());
+    let bob = Winner {
+        player: who("bob"),
+        wins: 3,
+    };
+    assert_eq!(s.standings(), [bob]);
+    fails(s.receive(2, HOME, nothing()), OvergrowError::WrongRoom);
+    let release = || FlybyAppClient::new(&who("game")).flyby_release(ROOM);
+    fails(s.run("alice", release), OvergrowError::NotAllowed);
+    let sent = commits(&s.run("operator", release));
+    assert_eq!(sent, [(state.clone(), true)]);
+    s.pass(10);
+    fails(s.join("alice", 0), OvergrowError::WrongRoom);
+    s.receive(2, HOME, state).assert_success();
+}
+
+#[test]
+fn a_reopened_room_does_not_wait_for_the_old_rooms_value() {
+    let s = Session::open(nothing());
+    s.join("alice", 0).assert_success();
+    s.pass(10);
+    let tick = |room| {
+        let r = s.run("tasks", move || {
+            FlybyTickClient::new(&who("game")).flyby_tick(room)
+        });
+        s.pass(10);
+        r.filter_events::<RandomRequestEvent>(&who("random")).len()
+    };
+    assert_eq!(tick(ROOM), 1);
+    s.run("operator", || {
+        FlybyAppClient::new(&who("game")).flyby_release(ROOM)
+    })
+    .assert_success();
+    s.pass(10);
+    s.receive(2, HOME, nothing()).assert_success();
+    s.pass(10);
+    assert_eq!(tick(ROOM), 0);
+    assert_eq!(tick(2), 1);
+}
+
+#[test]
+fn strangers_cannot_open_grow_or_tick() {
+    let s = Session::new();
+    let stranger = StellarAddress::Contract([9; 32]);
+    fails(s.receive(1, stranger, nothing()), OvergrowError::Stranger);
+    let odd = [1].as_slice().try_into().unwrap();
+    fails(s.receive(1, HOME, odd), OvergrowError::BadState);
+    let grow = || FlybyRandomAppClient::new(&who("game")).flyby_random(ROOM, [1; 32]);
+    let tick = || FlybyTickClient::new(&who("game")).flyby_tick(ROOM);
+    fails(s.run("operator", grow), OvergrowError::NotAllowed);
+    fails(s.run("operator", tick), OvergrowError::NotAllowed);
+}

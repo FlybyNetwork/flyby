@@ -775,6 +775,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-overgrow"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "flyby-stellar"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,20 @@
+[package]
+name = "flyby-overgrow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+workspace = "../../../stellar"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+flyby-stellar = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+flyby-hub = { path = "../../../stellar/hub" }
+ed25519-dalek = "2"
