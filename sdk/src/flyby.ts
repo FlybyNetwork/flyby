@@ -1,0 +1,142 @@
+import type { Keypair } from "@stellar/stellar-sdk";
+import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
+import { ERC20, FlybyToken } from "./bindings/flyby_token.ts";
+import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
+import { clientOptions, openHub, type StellarNetwork, toEngine } from "./stellar.ts";
+
+/** What a gateway says about the session it runs. Engine addresses are base58. */
+export interface Status {
+  network: StellarNetwork;
+  hub: string;
+  operator: number;
+  port: string;
+  tokens: { symbol: string; stellar: string; engine: string }[];
+  feeds: { name: string; engine: string }[];
+  blockMs: number;
+  block: number;
+}
+
+/** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */
+export interface StreamEvent {
+  contract: string;
+  topics: Uint8Array[];
+  data: Uint8Array;
+  block: number;
+  tx: string;
+}
+
+export interface FollowOptions {
+  contracts: ContractAddress[];
+  take: (events: StreamEvent[]) => void;
+  /** Called each time the stream (re)connects. Events before this moment may be
+   * missing, so read the state you follow again here. */
+  connected?: () => void;
+}
+
+export type Flyby = Awaited<ReturnType<typeof openFlyby>>;
+
+/** Connects to a Flyby gateway. */
+export async function openFlyby(url: string) {
+  const answer = await fetch(`${url}/status`);
+  if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
+  const status: Status = await answer.json();
+  const client = await connect(`${url}/rpc`);
+  return {
+    url,
+    status,
+    client,
+
+    /** A session key: it signs on the engine only and never holds anything on Stellar. */
+    wallet: (seed: Uint8Array) => openWallet(client, Ed25519Signer.fromSeed(seed)),
+
+    /** Asks for free engine tokens, which pay for storage, and optionally a
+     * funded test account on Stellar. */
+    async faucet(engine: ContractAddress, stellar?: string) {
+      const answer = await fetch(`${url}/faucet`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ engine: toBase58(engine), stellar }),
+      });
+      if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
+    },
+
+    /** Moves tokens from a Stellar account to a player on the engine. */
+    async deposit(from: Keypair, token: string, player: ContractAddress, amount: bigint) {
+      const { network, hub, operator } = status;
+      const tx = await openHub(network, hub, from).deposit(
+        { from: from.publicKey(), operator, token, player, amount },
+        clientOptions(network, from),
+      );
+      const sent = await tx.signAndSend();
+      sent.result.unwrap();
+      return sent.sendTransactionResponse?.hash;
+    },
+
+    /** Sends a player's tokens back out to any Stellar address. */
+    withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint) {
+      return run(
+        wallet,
+        FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount }),
+      );
+    },
+
+    async balance(token: ContractAddress, addr: ContractAddress) {
+      const call = { client, address: token, args: { addr } };
+      return (await ERC20.v0_1.getBalanceOf.view(call)).value;
+    },
+
+    /** Streams new events of some contracts until the returned function is called. */
+    follow: (options: FollowOptions) => follow(url, options),
+  };
+}
+
+export function engineAddress(base58: string) {
+  const address = fromBase58(base58, 32) as ContractAddress;
+  // The decoder does not check the length itself.
+  if (address.length !== 32) throw new Error(`Not an engine address: ${base58}`);
+  return address;
+}
+
+function follow(url: string, { contracts, take, connected }: FollowOptions) {
+  const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
+  const stop = new AbortController();
+  void (async () => {
+    while (!stop.signal.aborted) {
+      try {
+        const answer = await fetch(`${url}/events?${query}`, { signal: stop.signal });
+        if (!answer.ok || !answer.body) throw new Error(await answer.text());
+        const text = answer.body.pipeThrough(new TextDecoderStream());
+        let rest = "";
+        for await (const chunk of text) {
+          const lines = (rest + chunk).split("\n");
+          rest = lines.pop()!;
+          for (const line of lines) {
+            if (line === ": ready") connected?.();
+            if (line.startsWith("data: ")) take(JSON.parse(line.slice(6)).map(fromWire));
+          }
+        }
+      } catch (e) {
+        if (stop.signal.aborted) return;
+        console.warn("Flyby stream lost, reconnecting:", e);
+      }
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  })();
+  return () => stop.abort();
+}
+
+interface WireEvent {
+  contract: string;
+  topics: string[];
+  data: string;
+  block: number;
+  tx: string;
+}
+
+function fromWire({ topics, data, ...rest }: WireEvent): StreamEvent {
+  return { ...rest, topics: topics.map(fromHex), data: fromHex(data) };
+}
+
+function fromHex(hex: string) {
+  return Uint8Array.from(hex.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16));
+}

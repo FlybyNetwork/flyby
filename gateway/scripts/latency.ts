@@ -6,9 +6,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ed25519Signer, fixedBytes } from "@thruputchain/client";
-import { Counter } from "../src/bindings/flyby_counter.ts";
-import { FlybyPort } from "../src/bindings/flyby_port.ts";
-import { connect, deploy, fund, gas, openWallet, run, TOKEN } from "../src/engine.ts";
+import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { connect, deploy, fund, gas, openWallet, run, TOKEN } from "@flyby/sdk";
+import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
 
 const blockMs = Number(process.argv[2] ?? 10);
@@ -22,10 +23,10 @@ try {
   const client = await connect(node.url);
   const operator = openWallet(client, operatorKey);
   const me = operator.account.address;
-  const port = await deploy(operator, "flyby_port", 100n * TOKEN, (at) =>
+  const port = await deploy(operator, engineCode("flyby_port"), 100n * TOKEN, (at) =>
     FlybyPort.v0_1.initialize.invocation(at, gas(), { operator: me }),
   );
-  const counter = await deploy(operator, "flyby_counter", 100n * TOKEN, (at) =>
+  const counter = await deploy(operator, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     Counter.v0_1.initialize.invocation(at, gas(), { port, home }),
   );
 

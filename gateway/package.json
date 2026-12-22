@@ -2,24 +2,16 @@
   "name": "@flyby/gateway",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=22.18"
-  },
+  "license": "Apache-2.0",
   "scripts": {
-    "bindings": "scripts/bindings.sh",
-    "check": "tsc",
+    "start": "node src/main.ts",
     "test": "node --test test/*.test.ts",
-    "latency": "node scripts/latency.ts"
+    "latency": "node scripts/latency.ts",
+    "prices": "node scripts/prices.ts"
   },
   "dependencies": {
+    "@flyby/sdk": "*",
     "@stellar/stellar-sdk": "17.4.0",
-    "@thruputchain/client": "0.32.0",
-    "@thruputchain/contract-spec": "0.22.0",
-    "@thruputchain/protocol": "0.22.0",
-    "@thruputchain/xdr": "0.22.0"
-  },
-  "devDependencies": {
-    "@types/node": "26.6.12",
-    "typescript": "7.1.2"
+    "@thruputchain/client": "0.32.0"
   }
 }

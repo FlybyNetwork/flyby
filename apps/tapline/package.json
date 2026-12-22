@@ -1,0 +1,17 @@
+{
+  "name": "@flyby/tapline",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "keeper": "node keeper/main.ts",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@flyby/sdk": "*",
+    "@stellar/stellar-sdk": "17.4.0",
+    "@thruputchain/client": "0.32.0"
+  },
+  "devDependencies": { "vite": "8.4.5" }
+}

@@ -1,0 +1,154 @@
+// The public gateway in front of a real node. Needs no Stellar network.
+
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  connect,
+  deploy,
+  type Flyby,
+  fund,
+  gas,
+  NETWORKS,
+  openFlyby,
+  openWallet,
+  run,
+  type StreamEvent,
+  TOKEN,
+  type Wallet,
+} from "@flyby/sdk";
+import { decodeEvent, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { engineCode } from "../src/artifacts.ts";
+import { startNode } from "../src/node.ts";
+import { type ServerOptions, startServer } from "../src/server.ts";
+
+const url = "http://127.0.0.1:9621";
+const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+const key = Ed25519Signer.fromSeed(randomBytes(32));
+const errors: unknown[] = [];
+const stop: (() => Promise<void>)[] = [];
+let operator: Wallet;
+let flyby: Flyby;
+let options: ServerOptions;
+
+before(async () => {
+  const node = await startNode({ dir, operator: key, port: 9622, blockMs: 10 });
+  stop.push(node.stop);
+  const client = await connect(node.url);
+  operator = openWallet(client, key);
+  options = {
+    host: "127.0.0.1",
+    port: 9621,
+    node: node.url,
+    client,
+    behindProxy: true,
+    limits: { callsPerSecond: 200, faucetPerHour: 3 },
+    onError: (e) => errors.push(e),
+    status: {
+      network: NETWORKS.local,
+      hub: "",
+      operator: 0,
+      port: "",
+      tokens: [],
+      feeds: [],
+      blockMs: 10,
+    },
+    faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),
+  };
+  stop.unshift(await startServer(options));
+  flyby = await openFlyby(url);
+});
+
+after(async () => {
+  for (const s of stop) await s();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function call(path: string, body: unknown, from = "1.1.1.1") {
+  return fetch(url + path, {
+    method: "POST",
+    headers: { "x-forwarded-for": from },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+function feedOf(wallet: Wallet) {
+  return deploy(wallet, engineCode("flyby_feed"), 100n * TOKEN, (at) =>
+    FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }),
+  );
+}
+
+const push = (feed: ContractAddress, price: bigint) =>
+  FlybyFeed.v0_1.push.invocation(feed, gas(), { price });
+
+test("the node's developer calls cannot be reached", async () => {
+  const names = ["dev_fundAccount", "dev_increaseTime", "dev_setBlockDriver", "faucet_requestAirdrop"];
+  for (const method of names) {
+    const answer = await call("/rpc", { jsonrpc: "2.0", id: 1, method, params: {} });
+    assert.equal((await answer.json()).error.code, -32601, method);
+  }
+  const batch = await call("/rpc", [{ jsonrpc: "2.0", id: 1, method: "dev_produceBlock" }]);
+  assert.equal(batch.status, 400);
+  // The last of two names wins when parsed, and only that one is passed on.
+  const twice = `{"jsonrpc":"2.0","id":1,"method":"dev_produceBlock","method":"getChainTip","params":{}}`;
+  assert((await (await call("/rpc", twice)).json()).result);
+});
+
+test("anyone can deploy, call and follow a contract with only the faucet's tokens", async () => {
+  const wallet = flyby.wallet(randomBytes(32));
+  await flyby.faucet(wallet.account.address);
+  const feed = await feedOf(wallet);
+  const other = await feedOf(operator);
+  const seen: StreamEvent[] = [];
+  let connected = false;
+  const unfollow = flyby.follow({
+    contracts: [feed],
+    take: (events) => seen.push(...events),
+    connected: () => {
+      connected = true;
+    },
+  });
+  while (!connected) await sleep(5);
+  await sleep(50);
+  await run(operator, push(other, 5n));
+  for (const price of [1n, 2n, 3n]) await run(wallet, push(feed, price));
+  await sleep(200);
+  unfollow();
+  assert.deepEqual(
+    seen.map((e) => decodeEvent(e)?.fields.price),
+    [1n, 2n, 3n],
+  );
+  assert(seen.every((e) => e.contract === toBase58(feed)));
+});
+
+test("the faucet and the calls are limited per caller", async () => {
+  const engine = toBase58(operator.account.address);
+  const codes: number[] = [];
+  for (let i = 0; i < 4; i++) codes.push((await call("/faucet", { engine }, "2.2.2.2")).status);
+  assert.deepEqual(codes, [200, 200, 200, 429]);
+  assert.equal((await call("/faucet", { engine }, "9.9.9.9, 2.2.2.2")).status, 429);
+  assert.equal((await call("/faucet", { engine }, "3.3.3.3")).status, 200);
+  const stopStrict = await startServer({
+    ...options,
+    port: 9623,
+    limits: { callsPerSecond: 0.01, faucetPerHour: 1 },
+  });
+  // Allowed twice the rate at once, which is less than one whole call here.
+  assert.equal((await fetch("http://127.0.0.1:9623/status")).status, 429);
+  await stopStrict();
+});
+
+test("bad requests are refused without upsetting the server", async () => {
+  assert.equal((await call("/faucet", { engine: "nope" })).status, 400);
+  assert.equal((await call("/faucet", "not json")).status, 400);
+  assert.equal((await call("/rpc", "x".repeat(1_100_000))).status, 413);
+  assert.equal((await fetch(`${url}/events`)).status, 400);
+  assert.equal((await fetch(`${url}/events?contract=nope`)).status, 400);
+  assert.equal((await fetch(`${url}/status`)).status, 200);
+  assert.deepEqual(errors, []);
+});

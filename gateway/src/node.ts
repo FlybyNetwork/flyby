@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Ed25519Signer, toBase58 } from "@thruputchain/client";
-import { TOKEN } from "./engine.ts";
+import { TOKEN } from "@flyby/sdk";
 
 export interface NodeOptions {
   /** Where the config file and the chain's data live. */
@@ -21,7 +21,7 @@ export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
     JSON.stringify([
       {
         publicKey: toBase58(operator.publicKey.ed25519),
-        initialStorageTokens: String(1_000_000n * TOKEN),
+        initialStorageTokens: String(1_000_000_000n * TOKEN),
       },
     ]),
   );
@@ -35,7 +35,12 @@ export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
       ...["--block-driver", "interval"],
       ...["--block-interval-ms", String(blockMs)],
     ],
-    { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: dir,
+      stdio: ["ignore", "pipe", "pipe"],
+      // The node refuses to share its cache folder with another one.
+      env: { ...process.env, XDG_CACHE_HOME: join(dir, "cache") },
+    },
   );
   let log = "";
   const keep = (chunk: Buffer) => {

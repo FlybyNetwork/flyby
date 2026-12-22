@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   type ContractAddress,
   createPubkeyAccount,
@@ -15,7 +14,6 @@ import {
 import { ERC20 } from "@thruputchain/client/contracts";
 import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
 
-const ARTIFACTS = new URL("../../engine/target/thruput/", import.meta.url);
 const CALL_GAS = 25_000_000n;
 
 /** One native token, which pays for storage on the engine. */
@@ -66,13 +64,13 @@ export function run(wallet: Wallet, invocation: Invocation) {
 /** Deploys a built contract with `fund` native tokens for its storage. */
 export async function deploy(
   wallet: Wallet,
-  name: string,
+  code: Uint8Array,
   fund: bigint,
   initializer: (address: ContractAddress) => Invocation,
 ) {
   const deployment = prepareContractDeployment({
     deployer: wallet.account.address,
-    contract: readFileSync(new URL(`${name}.rv32a`, ARTIFACTS)),
+    contract: code,
   });
   const { address } = await settled((wait) =>
     wallet.deployContractAndWait(

@@ -1,5 +1,5 @@
 // The whole path on real chains: Stellar to the engine and back.
-// Needs a local Stellar network; see NETWORKS.local in src/stellar.ts.
+// Needs a local Stellar network; see NETWORKS.local in the SDK.
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -10,13 +10,26 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
-import { Counter as EngineCounter } from "../src/bindings/flyby_counter.ts";
-import { ERC20, FlybyToken } from "../src/bindings/flyby_token.ts";
-import { Client as Counter } from "../src/bindings/stellar/counter/index.js";
+import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
+import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import type { BridgeEvent } from "../src/bridge.ts";
-import { deploy, fund, gas, openWallet, run, TOKEN, type Wallet } from "../src/engine.ts";
+import {
+  clientOptions,
+  deploy,
+  friendbot,
+  fund,
+  gas,
+  NETWORKS,
+  openWallet,
+  run,
+  toEngine,
+  TOKEN,
+  type Wallet,
+} from "@flyby/sdk";
+import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
-import { clientOptions, friendbot, NETWORKS, toEngine, uploadCode } from "../src/stellar.ts";
+import { uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -37,7 +50,7 @@ before(async () => {
   const hub = session.hub.options.contractId;
   const made = await Counter.deploy({ hub }, { ...clientOptions(net, alice), wasmHash });
   counter = (await made.signAndSend()).result;
-  game = await deploy(session.wallet, "flyby_counter", 100n * TOKEN, (at) =>
+  game = await deploy(session.wallet, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
       port: session.port,
       home: toEngine(counter.options.contractId),

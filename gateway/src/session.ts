@@ -2,23 +2,30 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
-import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
-import { FlybyPort } from "./bindings/flyby_port.ts";
-import { ERC20 } from "./bindings/flyby_token.ts";
-import { Client as Hub } from "./bindings/stellar/hub/index.js";
+import { Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type BridgeEvent, type Progress, startBridge } from "./bridge.ts";
-import { connect, deploy, gas, openWallet, run, TOKEN } from "./engine.ts";
-import { startNode } from "./node.ts";
 import {
   clientOptions,
+  connect,
+  deploy,
+  engineAddress,
   friendbot,
-  nativeToken,
+  gas,
   openHub,
   openRpc,
+  openWallet,
+  run,
   type StellarNetwork,
   toEngine,
-  uploadCode,
-} from "./stellar.ts";
+  TOKEN,
+} from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { engineCode } from "./artifacts.ts";
+import { startNode } from "./node.ts";
+import { nativeToken, uploadCode } from "./stellar.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 100_000n * TOKEN;
@@ -38,6 +45,7 @@ interface Saved {
   hub: string;
   operator: number;
   port: string;
+  feed: string;
   tokens: { stellar: string; engine: string }[];
   progress: { ledger: number; cursor?: string; block: string };
 }
@@ -55,8 +63,9 @@ export async function startSession(options: SessionOptions) {
     if (!existsSync(file)) save(file, await setUp(options, keys, wallet));
     const saved: Saved = JSON.parse(readFileSync(file, "utf8"));
     const hub = openHub(net, saved.hub, keys.owner);
-    const port = address(saved.port);
-    const tokens = saved.tokens.map((t) => ({ stellar: t.stellar, engine: address(t.engine) }));
+    const port = engineAddress(saved.port);
+    const feed = engineAddress(saved.feed);
+    const tokens = saved.tokens.map((t) => ({ stellar: t.stellar, engine: engineAddress(t.engine) }));
     const { ledger, cursor, block } = saved.progress;
     const stopBridge = startBridge({
       stellar: openRpc(net),
@@ -79,7 +88,7 @@ export async function startSession(options: SessionOptions) {
       await stopBridge();
       await node.stop();
     };
-    return { url: node.url, client, wallet, hub, operator: saved.operator, port, tokens, stop };
+    return { url: node.url, client, wallet, hub, operator: saved.operator, port, feed, tokens, stop };
   } catch (e) {
     await node.stop();
     throw e;
@@ -105,12 +114,15 @@ async function setUp(
   const operator = (await registered.signAndSend()).result.unwrap();
 
   const me = wallet.account.address;
-  const port = await deploy(wallet, "flyby_port", 1000n * TOKEN, (at) =>
+  const port = await deploy(wallet, engineCode("flyby_port"), 1000n * TOKEN, (at) =>
     FlybyPort.v0_1.initialize.invocation(at, gas(), { operator: me }),
   );
   const xlm = await nativeToken(net, owner);
-  const token = await deploy(wallet, "flyby_token", 1000n * TOKEN, (at) =>
+  const token = await deploy(wallet, engineCode("flyby_token"), 1000n * TOKEN, (at) =>
     ERC20.v0_1.initialize.invocation(at, gas(), { administrator: port }),
+  );
+  const feed = await deploy(wallet, engineCode("flyby_feed"), 1000n * TOKEN, (at) =>
+    FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: me }),
   );
   await run(
     wallet,
@@ -123,6 +135,7 @@ async function setUp(
     hub: contractId,
     operator,
     port: toBase58(port),
+    feed: toBase58(feed),
     tokens: [{ stellar: xlm, engine: toBase58(token) }],
     progress: { ledger, block: "0" },
   };
@@ -155,8 +168,4 @@ function loadKeys(file: string) {
 function save(file: string, value: unknown) {
   writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600 });
   renameSync(`${file}.new`, file);
-}
-
-function address(base58: string) {
-  return fromBase58(base58, 32) as ContractAddress;
 }

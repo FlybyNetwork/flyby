@@ -1,42 +1,20 @@
 import { readFileSync } from "node:fs";
+import { openRpc, type StellarNetwork } from "@flyby/sdk";
+import type { ActionCall, Commit, Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
   Asset,
   Contract,
-  contract,
   hash,
   type Keypair,
   Operation,
   rpc,
   scvSortedMap,
-  StrKey,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
-import type { flyby_engine } from "./bindings/flyby_port.ts";
-import { type ActionCall, type Commit, Client as Hub } from "./bindings/stellar/hub/index.js";
 
 const ARTIFACTS = new URL("../../stellar/target/wasm32v1-none/release/", import.meta.url);
-
-export interface StellarNetwork {
-  rpcUrl: string;
-  passphrase: string;
-  friendbot: string;
-}
-
-export const NETWORKS = {
-  /** `docker run -p 8400:8000 stellar/quickstart --local --enable rpc` */
-  local: {
-    rpcUrl: "http://127.0.0.1:8400/rpc",
-    passphrase: "Standalone Network ; February 2017",
-    friendbot: "http://127.0.0.1:8400/friendbot",
-  },
-  testnet: {
-    rpcUrl: "https://soroban-testnet.stellar.org",
-    passphrase: "Test SDF Network ; September 2015",
-    friendbot: "https://friendbot.stellar.org",
-  },
-} satisfies Record<string, StellarNetwork>;
 
 export interface Bundle {
   app: string;
@@ -49,31 +27,6 @@ export interface CashOut {
   player: Uint8Array;
   to: string;
   total: bigint;
-}
-
-/** Options for any generated contract client, with `key` paying and signing. */
-export function clientOptions(net: StellarNetwork, key: Keypair) {
-  return {
-    rpcUrl: net.rpcUrl,
-    networkPassphrase: net.passphrase,
-    allowHttp: net.rpcUrl.startsWith("http://"),
-    publicKey: key.publicKey(),
-    ...contract.basicNodeSigner(key, net.passphrase),
-  };
-}
-
-export function openRpc(net: StellarNetwork) {
-  return new rpc.Server(net.rpcUrl, { allowHttp: net.rpcUrl.startsWith("http://") });
-}
-
-export function openHub(net: StellarNetwork, contractId: string, key: Keypair) {
-  return new Hub({ ...clientOptions(net, key), contractId });
-}
-
-/** Creates and funds a test account. */
-export async function friendbot(net: StellarNetwork, address: string) {
-  const answer = await fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`);
-  if (!answer.ok) throw new Error(`Friendbot refused: ${answer.status}`);
 }
 
 /** Puts a built contract's code on Stellar and returns its hash. */
@@ -146,24 +99,4 @@ function sign(hub: Hub, domain: string, method: string, args: object, signer: Ke
     ),
   );
   return [{ signer: 0, signature: signer.sign(message.toXdr()) }];
-}
-
-type EngineStellarAddress = flyby_engine.v0_1.StellarAddress;
-
-/** An address as the engine's contracts hold it. */
-export function toEngine(address: string): EngineStellarAddress {
-  return StrKey.isValidContract(address)
-    ? { case: "Contract", value: [bytes32(StrKey.decodeContract(address))] }
-    : { case: "Account", value: [bytes32(StrKey.decodeEd25519PublicKey(address))] };
-}
-
-export function fromEngine(address: EngineStellarAddress) {
-  const raw = Uint8Array.from(address.value[0]);
-  return address.case === "Contract"
-    ? StrKey.encodeContract(raw)
-    : StrKey.encodeEd25519PublicKey(raw);
-}
-
-function bytes32(raw: Uint8Array) {
-  return Uint8Array.from(raw) as EngineStellarAddress["value"][0];
 }

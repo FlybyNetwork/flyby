@@ -1,0 +1,17 @@
+{
+  "name": "flyby",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22.18" },
+  "workspaces": ["sdk", "gateway", "apps/tapline"],
+  "scripts": {
+    "bindings": "sdk/bindings.sh",
+    "check": "tsc",
+    "test": "npm test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}

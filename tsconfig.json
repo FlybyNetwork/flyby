@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "target": "es2024",
+    "lib": ["es2024", "dom", "dom.iterable", "dom.asynciterable"],
     "module": "nodenext",
     "types": ["node"],
     "strict": true,
@@ -10,5 +11,5 @@
     "erasableSyntaxOnly": false,
     "skipLibCheck": true
   },
-  "include": ["src", "scripts"]
+  "include": ["sdk/src", "gateway/src", "gateway/scripts", "gateway/test", "apps/tapline/src", "apps/tapline/keeper"]
 }

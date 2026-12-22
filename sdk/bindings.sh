@@ -1,10 +1,11 @@
 #!/bin/sh
-# Regenerates src/bindings from the built contracts. Build those first:
+# Regenerates the contract bindings from the built contracts. Build those first:
 # `stellar contract build` in stellar/, `thruput build --bindings ts` in engine/.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 
 cp ../engine/target/thruput/flyby_*.ts src/bindings/
+cp ../engine/target/thruput/tapline.ts ../apps/tapline/src/tapline.ts
 
 # The Stellar generator writes a package; only its compiled module is kept.
 tmp=src/bindings/tmp

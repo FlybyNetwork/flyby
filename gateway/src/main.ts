@@ -1,0 +1,88 @@
+// Runs a Flyby session and its public gateway.
+// Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
+
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { friendbot, fund, NETWORKS, TOKEN } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { binance, postPrices } from "./prices.ts";
+import { startServer } from "./server.ts";
+import { startSession } from "./session.ts";
+
+const { values } = parseArgs({
+  options: {
+    network: { type: "string", default: "local" },
+    dir: { type: "string" },
+    hub: { type: "string" },
+    host: { type: "string", default: "127.0.0.1" },
+    port: { type: "string", default: "8787" },
+    "block-ms": { type: "string", default: "10" },
+    "behind-proxy": { type: "boolean", default: false },
+  },
+});
+const { network } = values;
+if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
+const stellar = NETWORKS[network];
+const blockMs = Number(values["block-ms"]);
+
+const log = (event: object) =>
+  console.log(
+    new Date().toISOString(),
+    JSON.stringify(event, (_, v) => {
+      if (typeof v === "bigint") return String(v);
+      return v instanceof Uint8Array ? toBase58(v) : v;
+    }),
+  );
+const onError = (e: unknown) => log({ kind: "error", why: e instanceof Error ? e.message : e });
+
+const session = await startSession({
+  dir: values.dir ?? join("data", network),
+  stellar,
+  hub: values.hub,
+  port: Number(values.port) + 1,
+  blockMs,
+  report: log,
+});
+const source = binance("btcusdt");
+const stopPrices = postPrices(session.wallet, session.feed, source, blockMs, onError);
+const stopServer = await startServer({
+  host: values.host,
+  port: Number(values.port),
+  node: session.url,
+  client: session.client,
+  behindProxy: values["behind-proxy"],
+  onError,
+  status: {
+    network: stellar,
+    hub: session.hub.options.contractId,
+    operator: session.operator,
+    port: toBase58(session.port),
+    tokens: session.tokens.map((t) => ({
+      symbol: "XLM",
+      stellar: t.stellar,
+      engine: toBase58(t.engine),
+    })),
+    feeds: [{ name: "BTC/USD", engine: toBase58(session.feed) }],
+    blockMs,
+  },
+  faucet: async (engine, account) => {
+    await Promise.all([
+      fund(session.wallet, engine, 200n * TOKEN),
+      account && friendbot(stellar, account),
+    ]);
+  },
+});
+log({ kind: "ready", gateway: `http://${values.host}:${values.port}`, network });
+
+let stopping = false;
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, async () => {
+    if (stopping) return;
+    stopping = true;
+    stopPrices();
+    source.stop();
+    await stopServer();
+    await session.stop();
+    process.exit(0);
+  });
+}
