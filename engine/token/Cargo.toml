@@ -11,7 +11,7 @@ doctest = false
 test = false
 
 [[bin]]
-name = "flyby-token"
+name = "flyby_token"
 path = "src/main.rs"
 required-features = ["entrypoints"]
 test = false

@@ -11,7 +11,7 @@ doctest = false
 test = false
 
 [[bin]]
-name = "flyby-counter"
+name = "flyby_counter"
 path = "src/main.rs"
 required-features = ["entrypoints"]
 test = false

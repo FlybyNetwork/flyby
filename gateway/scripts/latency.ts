@@ -1,0 +1,70 @@
+// Times signed calls against a real node: sign, send, confirmed.
+// Usage: node scripts/latency.ts [blockMs] [taps]
+
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Ed25519Signer, fixedBytes } from "@thruputchain/client";
+import { Counter } from "../src/bindings/flyby_counter.ts";
+import { FlybyPort } from "../src/bindings/flyby_port.ts";
+import { connect, deploy, fund, gas, openWallet, run, TOKEN } from "../src/engine.ts";
+import { startNode } from "../src/node.ts";
+
+const blockMs = Number(process.argv[2] ?? 10);
+const taps = Number(process.argv[3] ?? 200);
+const home = { case: "Contract", value: [fixedBytes(new Uint8Array(32).fill(7), 32)] } as const;
+
+const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+const operatorKey = Ed25519Signer.fromSeed(randomBytes(32));
+const node = await startNode({ dir, operator: operatorKey, port: 9612, blockMs });
+try {
+  const client = await connect(node.url);
+  const operator = openWallet(client, operatorKey);
+  const me = operator.account.address;
+  const port = await deploy(operator, "flyby_port", 100n * TOKEN, (at) =>
+    FlybyPort.v0_1.initialize.invocation(at, gas(), { operator: me }),
+  );
+  const counter = await deploy(operator, "flyby_counter", 100n * TOKEN, (at) =>
+    Counter.v0_1.initialize.invocation(at, gas(), { port, home }),
+  );
+
+  const player = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
+  await fund(operator, player.account.address, 10n * TOKEN);
+  await run(
+    operator,
+    FlybyPort.v0_1.receive.invocation(port, gas(), {
+      arrival: 1n,
+      engineApp: counter,
+      app: home,
+      key: new Uint8Array([1]),
+      state: new Uint8Array(8),
+      data: player.account.address,
+    }),
+  );
+
+  const start = (await client.getChainTip()).blockHeight;
+  const began = performance.now();
+  const times: number[] = [];
+  for (let i = 0; i < taps; i++) {
+    const from = performance.now();
+    await run(player, Counter.v0_1.increment.invocation(counter, gas(), { delegation: 1n }));
+    times.push(performance.now() - from);
+  }
+  const blocks = Number((await client.getChainTip()).blockHeight - start);
+  const rate = blocks / ((performance.now() - began) / 1000);
+  const count = await Counter.v0_1.count.view({
+    client,
+    address: counter,
+    args: { delegation: 1n },
+  });
+  if (count.value !== BigInt(taps)) throw new Error(`Counted ${count.value} of ${taps}`);
+
+  times.sort((a, b) => a - b);
+  const at = (q: number) => times[Math.floor(q * (times.length - 1))]!.toFixed(1);
+  console.log(`${taps} taps counted, ${rate.toFixed(0)} blocks/s`);
+  console.log(`sign to confirmed: median ${at(0.5)} ms, p95 ${at(0.95)} ms, worst ${at(1)} ms`);
+} finally {
+  await node.stop();
+  rmSync(dir, { recursive: true, force: true });
+}
