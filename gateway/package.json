@@ -6,8 +6,9 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "bindings": "cp ../engine/target/thruput/flyby_{port,token,counter}.ts src/bindings/",
+    "bindings": "scripts/bindings.sh",
     "check": "tsc",
+    "test": "node --test test/*.test.ts",
     "latency": "node scripts/latency.ts"
   },
   "dependencies": {

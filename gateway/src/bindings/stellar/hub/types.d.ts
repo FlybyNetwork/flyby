@@ -1,0 +1,245 @@
+/**
+* One operator's holding of one token.
+*/
+export interface Pool {
+    /**
+     * Most it may hold. Zero, the default, refuses deposits.
+     */
+    cap: bigint;
+    deposited: bigint;
+    paid: bigint;
+}
+/**
+ * Error Enum: Error
+ */
+export declare const Error: {
+    1: {
+        message: string;
+    };
+    2: {
+        message: string;
+    };
+    3: {
+        message: string;
+    };
+    4: {
+        message: string;
+    };
+    5: {
+        message: string;
+    };
+    6: {
+        message: string;
+    };
+    7: {
+        message: string;
+    };
+    8: {
+        message: string;
+    };
+    9: {
+        message: string;
+    };
+    10: {
+        message: string;
+    };
+    11: {
+        message: string;
+    };
+    12: {
+        message: string;
+    };
+    13: {
+        message: string;
+    };
+    14: {
+        message: string;
+    };
+    15: {
+        message: string;
+    };
+    16: {
+        message: string;
+    };
+};
+/**
+ * Struct: Commit
+ */
+export interface Commit {
+    delegation: bigint;
+    key: Uint8Array;
+    /**
+     * One more than the record's `commits`.
+     */
+    number: bigint;
+    /**
+     * Give the record back to the app.
+     */
+    release: boolean;
+    state: Uint8Array;
+}
+/**
+ * Struct: Operator
+ */
+export interface Operator {
+    /**
+     * Delegations and deposits so far. They share one gapless sequence, so
+     * the session can process them in order and see if it missed one.
+     */
+    arrivals: bigint;
+    owner: string;
+    /**
+     * Ed25519 keys. A statement needs `threshold` of them.
+     */
+    signers: Array<Uint8Array>;
+    threshold: number;
+}
+/**
+ * Struct: Signature
+ */
+export interface Signature {
+    signature: Uint8Array;
+    /**
+     * Position in the operator's signer list.
+     */
+    signer: number;
+}
+/**
+ * Event: ActionRan
+ */
+export interface ActionRanEvent {
+    name: "ActionRan";
+    data: {
+        operator: number;
+        app: string;
+        contract?: string;
+        ok?: boolean;
+    };
+}
+/**
+ * Event: CashedOut
+ */
+export interface CashedOutEvent {
+    name: "CashedOut";
+    data: {
+        operator: number;
+        token: string;
+        player?: Uint8Array;
+        to?: string;
+        amount?: bigint;
+        total?: bigint;
+    };
+}
+/**
+ * Event: Committed
+ */
+export interface CommittedEvent {
+    name: "Committed";
+    data: {
+        operator: number;
+        app: string;
+        key?: Uint8Array;
+        delegation?: bigint;
+        number?: bigint;
+        released?: boolean;
+    };
+}
+/**
+ * Event: Delegated
+ */
+export interface DelegatedEvent {
+    name: "Delegated";
+    data: {
+        operator: number;
+        app: string;
+        arrival?: bigint;
+        engine_app?: Uint8Array;
+        key?: Uint8Array;
+        state?: Uint8Array;
+        data?: Uint8Array;
+    };
+}
+/**
+ * Event: Deposited
+ */
+export interface DepositedEvent {
+    name: "Deposited";
+    data: {
+        operator: number;
+        token: string;
+        arrival?: bigint;
+        player?: Uint8Array;
+        from?: string;
+        amount?: bigint;
+    };
+}
+/**
+ * Struct: ActionCall
+ */
+export interface ActionCall {
+    contract: string;
+    data: Uint8Array;
+}
+/**
+ * Event: RolledBack
+ */
+export interface RolledBackEvent {
+    name: "RolledBack";
+    data: {
+        operator: number;
+        app: string;
+        key?: Uint8Array;
+        delegation?: bigint;
+    };
+}
+/**
+ * Event: OperatorRegistered
+ */
+export interface OperatorRegisteredEvent {
+    name: "OperatorRegistered";
+    data: {
+        operator: number;
+        owner?: string;
+    };
+}
+/**
+ * Event: UndelegationRequested
+ */
+export interface UndelegationRequestedEvent {
+    name: "UndelegationRequested";
+    data: {
+        operator: number;
+        app: string;
+        key?: Uint8Array;
+        delegation?: bigint;
+        rollback_from?: number;
+    };
+}
+/**
+ * Struct: Record
+ */
+export interface Record {
+    /**
+     * Commits received so far.
+     */
+    commits: bigint;
+    /**
+     * Unique per operator; tells this delegation apart from earlier ones of the same key.
+     */
+    delegation: bigint;
+    /**
+     * The contract on the session engine that may change this record.
+     */
+    engine_app: Uint8Array;
+    operator: number;
+    /**
+     * Set once the app asks for its record back: the ledger from which it may
+     * take it without the operator.
+     */
+    rollback_from: number | null;
+    /**
+     * The last committed state.
+     */
+    state: Uint8Array;
+}
+export type ContractEvent = ActionRanEvent | CashedOutEvent | CommittedEvent | DelegatedEvent | DepositedEvent | RolledBackEvent | OperatorRegisteredEvent | UndelegationRequestedEvent;

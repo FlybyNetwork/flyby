@@ -31,6 +31,7 @@ export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
       ...["--no-ui", "--non-interactive", "node"],
       ...["--host", "127.0.0.1", "--port", String(port)],
       ...["--bootstrap-accounts", accounts],
+      ...["--data-dir", join(dir, "chain")],
       ...["--block-driver", "interval"],
       ...["--block-interval-ms", String(blockMs)],
     ],

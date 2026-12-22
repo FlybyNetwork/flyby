@@ -1,0 +1,162 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Keypair } from "@stellar/stellar-sdk";
+import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
+import { FlybyPort } from "./bindings/flyby_port.ts";
+import { ERC20 } from "./bindings/flyby_token.ts";
+import { Client as Hub } from "./bindings/stellar/hub/index.js";
+import { type BridgeEvent, type Progress, startBridge } from "./bridge.ts";
+import { connect, deploy, gas, openWallet, run, TOKEN } from "./engine.ts";
+import { startNode } from "./node.ts";
+import {
+  clientOptions,
+  friendbot,
+  nativeToken,
+  openHub,
+  openRpc,
+  type StellarNetwork,
+  toEngine,
+  uploadCode,
+} from "./stellar.ts";
+
+/** Most of a token the hub will hold for this operator. */
+const CAP = 100_000n * TOKEN;
+
+export interface SessionOptions {
+  /** Keys, addresses and the engine's chain live here; reusing it resumes the session. */
+  dir: string;
+  stellar: StellarNetwork;
+  /** An existing hub; without one a new hub is deployed. */
+  hub?: string;
+  port: number;
+  blockMs: number;
+  report: (event: BridgeEvent) => void;
+}
+
+interface Saved {
+  hub: string;
+  operator: number;
+  port: string;
+  tokens: { stellar: string; engine: string }[];
+  progress: { ledger: number; cursor?: string; block: string };
+}
+
+/** Starts an engine, sets it up on first use, and links it to Stellar. */
+export async function startSession(options: SessionOptions) {
+  const { dir, stellar: net } = options;
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const keys = loadKeys(join(dir, "keys.json"));
+  const node = await startNode({ ...options, operator: keys.engine });
+  try {
+    const client = await connect(node.url);
+    const wallet = openWallet(client, keys.engine);
+    const file = join(dir, "session.json");
+    if (!existsSync(file)) save(file, await setUp(options, keys, wallet));
+    const saved: Saved = JSON.parse(readFileSync(file, "utf8"));
+    const hub = openHub(net, saved.hub, keys.owner);
+    const port = address(saved.port);
+    const tokens = saved.tokens.map((t) => ({ stellar: t.stellar, engine: address(t.engine) }));
+    const { ledger, cursor, block } = saved.progress;
+    const stopBridge = startBridge({
+      stellar: openRpc(net),
+      hub,
+      payer: openHub(net, saved.hub, keys.payer),
+      signer: keys.signer,
+      operator: saved.operator,
+      client,
+      wallet,
+      port,
+      tokens,
+      progress: { ledger, cursor, block: BigInt(block) },
+      save: (p: Progress) => {
+        saved.progress = { ...p, block: String(p.block) };
+        save(file, saved);
+      },
+      report: options.report,
+    });
+    const stop = async () => {
+      await stopBridge();
+      await node.stop();
+    };
+    return { url: node.url, client, wallet, hub, operator: saved.operator, port, tokens, stop };
+  } catch (e) {
+    await node.stop();
+    throw e;
+  }
+}
+
+type Keys = ReturnType<typeof loadKeys>;
+
+async function setUp(
+  { stellar: net, hub: given }: SessionOptions,
+  { owner, payer, signer }: Keys,
+  wallet: ReturnType<typeof openWallet>,
+): Promise<Saved> {
+  await Promise.all([owner, payer].map((k) => friendbot(net, k.publicKey())));
+  const { sequence: ledger } = await openRpc(net).getLatestLedger();
+  const contractId = given ?? (await deployHub(net, owner));
+  const hub = openHub(net, contractId, owner);
+  const registered = await hub.register_operator({
+    owner: owner.publicKey(),
+    signers: [signer.rawPublicKey()],
+    threshold: 1,
+  });
+  const operator = (await registered.signAndSend()).result.unwrap();
+
+  const me = wallet.account.address;
+  const port = await deploy(wallet, "flyby_port", 1000n * TOKEN, (at) =>
+    FlybyPort.v0_1.initialize.invocation(at, gas(), { operator: me }),
+  );
+  const xlm = await nativeToken(net, owner);
+  const token = await deploy(wallet, "flyby_token", 1000n * TOKEN, (at) =>
+    ERC20.v0_1.initialize.invocation(at, gas(), { administrator: port }),
+  );
+  await run(
+    wallet,
+    FlybyPort.v0_1.addToken.invocation(port, gas(), { stellar: toEngine(xlm), token }),
+  );
+  // Opened last: a deposit is accepted only once the engine can credit it.
+  const opened = await hub.set_cap({ operator, token: xlm, cap: CAP });
+  (await opened.signAndSend()).result.unwrap();
+  return {
+    hub: contractId,
+    operator,
+    port: toBase58(port),
+    tokens: [{ stellar: xlm, engine: toBase58(token) }],
+    progress: { ledger, block: "0" },
+  };
+}
+
+export async function deployHub(net: StellarNetwork, owner: Keypair) {
+  const wasmHash = await uploadCode(net, owner, "flyby_hub");
+  const tx = await Hub.deploy({ ...clientOptions(net, owner), wasmHash });
+  return (await tx.signAndSend()).result.options.contractId;
+}
+
+function loadKeys(file: string) {
+  if (!existsSync(file)) {
+    const fresh = () => randomBytes(32).toString("hex");
+    save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
+  }
+  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> = JSON.parse(
+    readFileSync(file, "utf8"),
+  );
+  const stellar = (seed: string) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex"));
+  return {
+    owner: stellar(seeds.owner),
+    payer: stellar(seeds.payer),
+    signer: stellar(seeds.signer),
+    engine: Ed25519Signer.fromSeed(Buffer.from(seeds.engine, "hex")),
+  };
+}
+
+/** Replaces the file in one step, so a crash leaves the old one or the new one. */
+function save(file: string, value: unknown) {
+  writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600 });
+  renameSync(`${file}.new`, file);
+}
+
+function address(base58: string) {
+  return fromBase58(base58, 32) as ContractAddress;
+}

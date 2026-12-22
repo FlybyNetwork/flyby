@@ -1,0 +1,192 @@
+import { Pool, Commit, ActionCall, Signature, Record, Operator, ContractEvent } from './types.js';
+import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
+import { Address, xdr } from '@stellar/stellar-sdk';
+export interface Client {
+    /**
+     * Total paid to `to` on behalf of `player` through this operator so far.
+     */
+    paid(args: {
+        operator: number;
+        token: string | Address;
+        player: Uint8Array;
+        to: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
+    pool(args: {
+        operator: number;
+        token: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Pool>>;
+    /**
+     * Applies commits of `app`'s records, then runs the actions. The commits
+     * land together or not at all. A failed action is reported in an event
+     * and does not undo them.
+     *
+     * Only the operator's owner may send it: a stranger could send the same
+     * bundle with too few resources and make its actions fail.
+     */
+    commit(args: {
+        operator: number;
+        app: string | Address;
+        commits: Array<Commit>;
+        actions: Array<ActionCall>;
+        signatures: Array<Signature>;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    record(args: {
+        app: string | Address;
+        key: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Record | null>>;
+    /**
+     * Credits `amount` to `player`, any address on the session engine.
+     */
+    deposit(args: {
+        from: string | Address;
+        operator: number;
+        token: string | Address;
+        player: Uint8Array;
+        amount: bigint;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    set_cap(args: {
+        operator: number;
+        token: string | Address;
+        cap: bigint;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * Pays `to` whatever part of `total` it has not had yet.
+     * Anyone may send it: the signatures fix who is paid and how much.
+     */
+    cash_out(args: {
+        operator: number;
+        token: string | Address;
+        player: Uint8Array;
+        to: string | Address;
+        total: bigint;
+        signatures: Array<Signature>;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    delegate(args: {
+        app: string | Address;
+        key: Uint8Array;
+        state: Uint8Array;
+        operator: number;
+        engine_app: Uint8Array;
+        data: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    operator(args: {
+        operator: number;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<Operator, Error>>>;
+    rollback(args: {
+        app: string | Address;
+        key: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<Uint8Array, Error>>>;
+    register_operator(args: {
+        owner: string | Address;
+        signers: Array<Uint8Array>;
+        threshold: number;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
+    request_undelegation(args: {
+        app: string | Address;
+        key: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
+}
+export declare class Client extends ContractClient {
+    readonly options: ContractClientOptions;
+    constructor(options: ContractClientOptions);
+    static deploy<T = Client>(options: MethodOptions & Omit<ContractClientOptions, 'contractId'> & {
+        salt?: Uint8Array;
+        address?: string;
+    } & ({
+        wasmHash: Uint8Array | string;
+        format?: "hex" | "base64";
+        externalRef?: never;
+    } | {
+        externalRef: ExternalExecutableRef;
+        wasmHash?: never;
+        format?: never;
+    })): Promise<AssembledTransaction<T>>;
+    readonly fromJson: {
+        paid: (json: string) => AssembledTransaction<bigint>;
+        pool: (json: string) => AssembledTransaction<Pool>;
+        commit: (json: string) => AssembledTransaction<Result<null, Error>>;
+        record: (json: string) => AssembledTransaction<Record | null>;
+        deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
+        cash_out: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
+        rollback: (json: string) => AssembledTransaction<Result<Uint8Array<ArrayBufferLike>, Error>>;
+        register_operator: (json: string) => AssembledTransaction<Result<number, Error>>;
+        request_undelegation: (json: string) => AssembledTransaction<Result<number, Error>>;
+    };
+    /** @deprecated Use fromJson instead. */
+    readonly fromJSON: {
+        paid: (json: string) => AssembledTransaction<bigint>;
+        pool: (json: string) => AssembledTransaction<Pool>;
+        commit: (json: string) => AssembledTransaction<Result<null, Error>>;
+        record: (json: string) => AssembledTransaction<Record | null>;
+        deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
+        cash_out: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
+        rollback: (json: string) => AssembledTransaction<Result<Uint8Array<ArrayBufferLike>, Error>>;
+        register_operator: (json: string) => AssembledTransaction<Result<number, Error>>;
+        request_undelegation: (json: string) => AssembledTransaction<Result<number, Error>>;
+    };
+    /**
+     * Parse a raw contract event (topics + data) into a typed {@link ContractEvent}.
+     */
+    parseEvent(topics: xdr.ScVal[] | string[], data: xdr.ScVal | string): ContractEvent | undefined;
+    /**
+     * Build a topics filter row for the "ActionRan" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    actionRanEventFilter(topicValues?: {
+        operator?: number;
+        app?: string | Address;
+    }): string[];
+    /**
+     * Build a topics filter row for the "CashedOut" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    cashedOutEventFilter(topicValues?: {
+        operator?: number;
+        token?: string | Address;
+    }): string[];
+    /**
+     * Build a topics filter row for the "Committed" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    committedEventFilter(topicValues?: {
+        operator?: number;
+        app?: string | Address;
+    }): string[];
+    /**
+     * Build a topics filter row for the "Delegated" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    delegatedEventFilter(topicValues?: {
+        operator?: number;
+        app?: string | Address;
+    }): string[];
+    /**
+     * Build a topics filter row for the "Deposited" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    depositedEventFilter(topicValues?: {
+        operator?: number;
+        token?: string | Address;
+    }): string[];
+    /**
+     * Build a topics filter row for the "RolledBack" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    rolledBackEventFilter(topicValues?: {
+        operator?: number;
+        app?: string | Address;
+    }): string[];
+    /**
+     * Build a topics filter row for the "OperatorRegistered" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    operatorRegisteredEventFilter(topicValues?: {
+        operator?: number;
+    }): string[];
+    /**
+     * Build a topics filter row for the "UndelegationRequested" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    undelegationRequestedEventFilter(topicValues?: {
+        operator?: number;
+        app?: string | Address;
+    }): string[];
+}

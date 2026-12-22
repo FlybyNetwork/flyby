@@ -1,0 +1,166 @@
+// The whole path on real chains: Stellar to the engine and back.
+// Needs a local Stellar network; see NETWORKS.local in src/stellar.ts.
+
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Address, Keypair } from "@stellar/stellar-sdk";
+import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
+import { Counter as EngineCounter } from "../src/bindings/flyby_counter.ts";
+import { ERC20, FlybyToken } from "../src/bindings/flyby_token.ts";
+import { Client as Counter } from "../src/bindings/stellar/counter/index.js";
+import type { BridgeEvent } from "../src/bridge.ts";
+import { deploy, fund, gas, openWallet, run, TOKEN, type Wallet } from "../src/engine.ts";
+import { startSession } from "../src/session.ts";
+import { clientOptions, friendbot, NETWORKS, toEngine, uploadCode } from "../src/stellar.ts";
+
+const net = NETWORKS.local;
+const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+const events: BridgeEvent[] = [];
+const open = () =>
+  startSession({ dir, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e) });
+
+const alice = Keypair.random();
+const player = Ed25519Signer.fromSeed(randomBytes(32));
+let session: Awaited<ReturnType<typeof open>>;
+let counter: Counter;
+let game: ContractAddress;
+let wallet: Wallet;
+
+before(async () => {
+  [session] = await Promise.all([open(), friendbot(net, alice.publicKey())]);
+  const wasmHash = await uploadCode(net, alice, "flyby_counter");
+  const hub = session.hub.options.contractId;
+  const made = await Counter.deploy({ hub }, { ...clientOptions(net, alice), wasmHash });
+  counter = (await made.signAndSend()).result;
+  game = await deploy(session.wallet, "flyby_counter", 100n * TOKEN, (at) =>
+    EngineCounter.v0_1.initialize.invocation(at, gas(), {
+      port: session.port,
+      home: toEngine(counter.options.contractId),
+    }),
+  );
+  wallet = openWallet(session.client, player);
+  await fund(session.wallet, wallet.account.address, 10n * TOKEN);
+});
+
+after(async () => {
+  await session?.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function until<T>(what: string, read: () => T | Promise<T>, seconds = 20) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    const value = await read();
+    if (value) return value;
+    if (Date.now() > end) {
+      const seen = JSON.stringify(events.slice(-5), (_, v) => (typeof v === "bigint" ? `${v}` : v));
+      throw new Error(`Timed out waiting for ${what}; last events: ${seen.slice(0, 2000)}`);
+    }
+    await sleep(100);
+  }
+}
+
+const user = alice.publicKey();
+const onStellar = async () => (await counter.count({ user })).result.unwrap();
+const isAway = async () => {
+  const key = new Address(user).toScVal().toXdr();
+  return (await session.hub.record({ app: counter.options.contractId, key })).result;
+};
+
+async function delegate(engineApp: Uint8Array) {
+  const tx = await counter.delegate({
+    user,
+    operator: session.operator,
+    engine_app: engineApp,
+    player: wallet.account.address,
+  });
+  return (await tx.signAndSend()).result.unwrap();
+}
+
+async function tap(delegation: bigint, times: number) {
+  for (let i = 0; i < times; i++) {
+    await run(wallet, EngineCounter.v0_1.increment.invocation(game, gas(), { delegation }));
+  }
+}
+
+async function arrived(arrival: bigint) {
+  const event = await until(`arrival ${arrival}`, () =>
+    events.find((e) => e.kind === "arrived" && e.arrival === arrival),
+  );
+  assert(event.kind === "arrived");
+  return event;
+}
+
+test("a record goes in, is played, committed and handed back", async () => {
+  const delegation = await delegate(game);
+  assert.equal((await arrived(delegation)).refused, undefined);
+  await tap(delegation, 5);
+  await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
+  await until("the commit", async () => (await onStellar()) === 5n);
+  assert(await isAway(), "a commit keeps the record in the session");
+  await until("the action", async () => (await counter.high_score()).result === 5n);
+
+  await tap(delegation, 2);
+  await (await counter.request_undelegation({ user })).signAndSend();
+  await until("the hand-back", async () => !(await isAway()));
+  assert.equal(await onStellar(), 7n);
+});
+
+test("a record no engine contract takes comes straight back", async () => {
+  const delegation = await delegate(randomBytes(32));
+  assert((await arrived(delegation)).refused);
+  await until("the hand-back", async () => !(await isAway()));
+  assert.equal(await onStellar(), 7n);
+});
+
+test("tokens go in, move at engine speed, and come out once", async () => {
+  const token = session.tokens[0]!;
+  const me = wallet.account.address;
+  const deposit = await session.hub.deposit(
+    { from: user, operator: session.operator, token: token.stellar, player: me, amount: 50n * TOKEN },
+    clientOptions(net, alice),
+  );
+  (await deposit.signAndSend()).result.unwrap();
+  const balance = async () => {
+    const args = { addr: me };
+    return (await ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token.engine, args }))
+      .value;
+  };
+  await until("the credit", async () => (await balance()) === 50n * TOKEN);
+
+  const friend = Keypair.random().publicKey();
+  await friendbot(net, friend);
+  const exit = (amount: bigint) =>
+    run(wallet, FlybyToken.v0_1.exit.invocation(token.engine, gas(), { to: toEngine(friend), amount }));
+  await exit(20n * TOKEN);
+  await exit(5n * TOKEN);
+  const paid = async () =>
+    (await session.hub.paid({ operator: session.operator, token: token.stellar, player: me, to: friend }))
+      .result;
+  await until("the cash-out", async () => (await paid()) === 25n * TOKEN);
+  assert.equal(await balance(), 25n * TOKEN);
+  const pool = (await session.hub.pool({ operator: session.operator, token: token.stellar })).result;
+  assert.deepEqual([pool.deposited, pool.paid], [50n * TOKEN, 25n * TOKEN]);
+});
+
+test("a restart loses nothing and repeats nothing", async () => {
+  const delegation = await delegate(game);
+  await arrived(delegation);
+  await tap(delegation, 3);
+  await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
+  await session.stop();
+  const seen = events.length;
+  session = await open();
+  wallet = openWallet(session.client, player);
+  await until("the commit", async () => (await onStellar()) === 10n);
+  await tap(delegation, 1);
+  await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
+  await until("the next commit", async () => (await onStellar()) === 11n);
+  const stuck = events.slice(seen).filter((e) => e.kind === "stuck");
+  assert.deepEqual(stuck, []);
+});
