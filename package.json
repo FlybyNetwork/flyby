@@ -6,7 +6,8 @@
   "engines": { "node": ">=22.18" },
   "workspaces": ["sdk", "gateway", "apps/tapline"],
   "scripts": {
-    "bindings": "sdk/bindings.sh",
+    "start": "node start.ts",
+    "contracts": "contracts/build.sh",
     "check": "tsc",
     "test": "npm test --workspaces --if-present"
   },

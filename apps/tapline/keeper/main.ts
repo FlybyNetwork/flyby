@@ -1,0 +1,38 @@
+// Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 5000]
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { openFlyby } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { XLM } from "../src/market.ts";
+import { startKeeper } from "./keeper.ts";
+
+const { values } = parseArgs({
+  options: {
+    gateway: { type: "string", default: "http://127.0.0.1:8787" },
+    dir: { type: "string", default: "data/local" },
+    pool: { type: "string", default: "5000" },
+  },
+});
+const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
+
+const flyby = await openFlyby(values.gateway);
+const keeper = await startKeeper(flyby, {
+  file: join(values.dir, "keeper.json"),
+  pool: BigInt(values.pool) * XLM,
+  leastStake: XLM / 10n,
+  report: log,
+});
+// The page reads this to find the market.
+const page = new URL("../public/", import.meta.url);
+mkdirSync(page, { recursive: true });
+writeFileSync(new URL("market.json", page), JSON.stringify({ app: toBase58(keeper.app) }));
+log({ kind: "ready", app: toBase58(keeper.app) });
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, async () => {
+    await keeper.stop();
+    process.exit(0);
+  });
+}

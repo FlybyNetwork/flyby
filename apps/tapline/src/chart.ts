@@ -1,0 +1,228 @@
+import { COLUMN, COLUMNS } from "./market.ts";
+
+/** Row height in dollars. */
+const STEP = 5;
+/** Seconds of past price shown to the left of now, and how many rows fit. */
+const PAST = 14;
+export const ROWS = 17;
+
+export interface Mark {
+  column: number;
+  row: number;
+  stake: number;
+  payout: number;
+  state: "sending" | "open" | "won" | "lost" | "back";
+  /** When it was settled, to fade it out. */
+  ended?: number;
+}
+
+export interface Board {
+  column: number;
+  row: number;
+  pays: number[];
+}
+
+export interface Scene {
+  /** The engine's clock, in milliseconds. */
+  now: number;
+  prices: { at: number; price: number }[];
+  board?: Board;
+  marks: Iterable<Mark>;
+  marked: (column: number, row: number) => boolean;
+}
+
+export function payAt(board: Board | undefined, column: number, row: number) {
+  if (!board || row < board.row || row >= board.row + ROWS) return 0;
+  if (column < board.column || column >= board.column + COLUMNS) return 0;
+  return board.pays[(column - board.column) * ROWS + row - board.row] ?? 0;
+}
+
+export class Chart {
+  private canvas: HTMLCanvasElement;
+  private pen: CanvasRenderingContext2D;
+  private middle = 0;
+  private hover?: { x: number; y: number };
+  private now = 0;
+  private colours: Record<"paper" | "ink" | "faint" | "rule" | "mark" | "win" | "loss", string>;
+
+  constructor(canvas: HTMLCanvasElement, tapped: (column: number, row: number) => void) {
+    this.canvas = canvas;
+    this.pen = canvas.getContext("2d")!;
+    const style = getComputedStyle(document.documentElement);
+    const colour = (name: string) => style.getPropertyValue(`--${name}`).trim();
+    this.colours = {
+      paper: colour("paper"),
+      ink: colour("ink"),
+      faint: colour("faint"),
+      rule: colour("rule"),
+      mark: colour("mark"),
+      win: colour("win"),
+      loss: colour("loss"),
+    };
+    canvas.addEventListener("pointerdown", (e) => {
+      const { column, row } = this.boxAt(e.offsetX, e.offsetY);
+      tapped(column, row);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      this.hover = e.pointerType === "mouse" ? { x: e.offsetX, y: e.offsetY } : undefined;
+    });
+    canvas.addEventListener("pointerleave", () => {
+      this.hover = undefined;
+    });
+  }
+
+  private get size() {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    // Narrow screens show fewer seconds, so a square stays big enough to tap.
+    const future = width < 640 ? 22 : (COLUMNS + 1) * COLUMN;
+    const past = width < 640 ? 6 : PAST;
+    return { width, height, second: width / (past + future), past };
+  }
+
+  private x(ms: number) {
+    const { second, past } = this.size;
+    return (past + (ms - this.now) / 1000) * second;
+  }
+
+  private y(price: number) {
+    const { height } = this.size;
+    return height / 2 - ((price - this.middle) / STEP) * (height / ROWS);
+  }
+
+  private boxAt(x: number, y: number) {
+    const { height, second, past } = this.size;
+    const ms = this.now + (x / second - past) * 1000;
+    const price = this.middle + ((height / 2 - y) / (height / ROWS)) * STEP;
+    return { column: Math.floor(ms / 1000 / COLUMN), row: Math.floor(price / STEP) };
+  }
+
+  /** The lowest row on screen. */
+  get bottom() {
+    return Math.floor(this.middle / STEP - ROWS / 2) + 1;
+  }
+
+  draw({ now, prices, board, marked, marks }: Scene) {
+    const { canvas, pen, colours } = this;
+    const { width, height } = this.size;
+    const scale = devicePixelRatio;
+    if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+    }
+    pen.setTransform(scale, 0, 0, scale, 0, 0);
+    pen.clearRect(0, 0, width, height);
+    const last = prices.at(-1);
+    if (!last) return;
+    this.now = now;
+    this.middle = this.middle && Math.abs(last.price - this.middle) < 100
+      ? this.middle + (last.price - this.middle) * 0.04
+      : last.price;
+
+    const rowHeight = height / ROWS;
+    const columnWidth = this.size.second * COLUMN;
+    const first = this.boxAt(0, height);
+    const end = this.boxAt(width, 0);
+    const over = this.hover && this.boxAt(this.hover.x, this.hover.y);
+    const font = (size: number, weight = 400) => {
+      pen.font = `${weight} ${size}px "Martian Mono Variable", monospace`;
+    };
+
+    pen.lineWidth = 1;
+    pen.strokeStyle = colours.rule;
+    pen.beginPath();
+    for (let c = first.column; c <= end.column + 1; c++) {
+      const x = Math.round(this.x(c * COLUMN * 1000)) + 0.5;
+      pen.moveTo(x, 0);
+      pen.lineTo(x, height);
+    }
+    for (let r = first.row; r <= end.row + 1; r++) {
+      const y = Math.round(this.y(r * STEP)) + 0.5;
+      pen.moveTo(0, y);
+      pen.lineTo(width, y);
+    }
+    pen.stroke();
+
+    pen.textAlign = "center";
+    pen.textBaseline = "middle";
+    const text = Math.max(10, Math.min(14, columnWidth / 7, rowHeight / 2.2));
+    for (let c = first.column; c <= end.column; c++) {
+      for (let r = first.row; r <= end.row; r++) {
+        const pays = payAt(board, c, r) / 100;
+        if (!pays || marked(c, r)) continue;
+        const x = this.x(c * COLUMN * 1000);
+        const y = this.y((r + 1) * STEP);
+        if (over?.column === c && over.row === r) {
+          pen.fillStyle = `${colours.mark}80`;
+          pen.fillRect(x + 1, y + 1, columnWidth - 1, rowHeight - 1);
+        }
+        font(text, pays >= 5 ? 600 : 400);
+        pen.fillStyle = pays >= 2 ? colours.ink : colours.faint;
+        pen.fillText(`${pays.toFixed(pays < 10 ? 2 : 1)}×`, x + columnWidth / 2, y + rowHeight / 2);
+      }
+    }
+
+    for (const mark of marks) this.mark(mark, columnWidth, rowHeight, text, font);
+
+    pen.lineWidth = 3;
+    pen.lineJoin = "round";
+    pen.strokeStyle = colours.ink;
+    pen.beginPath();
+    for (const { at, price } of prices) pen.lineTo(this.x(at), this.y(price));
+    const tip = { x: this.x(now), y: this.y(last.price) };
+    pen.lineTo(tip.x, tip.y);
+    pen.stroke();
+    pen.setLineDash([2, 5]);
+    pen.lineWidth = 1.5;
+    pen.beginPath();
+    pen.moveTo(tip.x, 0);
+    pen.lineTo(tip.x, height);
+    pen.stroke();
+    pen.setLineDash([]);
+    pen.fillStyle = colours.ink;
+    pen.beginPath();
+    pen.arc(tip.x, tip.y, 6, 0, 7);
+    pen.fill();
+
+    font(10);
+    pen.textAlign = "left";
+    pen.fillStyle = colours.faint;
+    for (let r = first.row; r <= end.row; r += 2) {
+      pen.fillText((r * STEP).toLocaleString("en-US"), 6, this.y(r * STEP) - 7);
+    }
+  }
+
+  private mark(
+    { column, row, stake, payout, state, ended }: Mark,
+    width: number,
+    height: number,
+    text: number,
+    font: (size: number, weight?: number) => void,
+  ) {
+    const { pen, colours } = this;
+    const age = ended ? (performance.now() - ended) / 1000 : 0;
+    pen.globalAlpha = ended ? Math.max(0, 1 - Math.max(0, age - 2)) : state === "sending" ? 0.55 : 1;
+    const x = this.x(column * COLUMN * 1000);
+    const y = this.y((row + 1) * STEP);
+    const swell = state === "won" ? Math.max(0, 1 - age * 3) * 8 : 0;
+    pen.fillStyle =
+      state === "won" ? colours.win : state === "lost" || state === "back" ? colours.rule : colours.mark;
+    pen.fillRect(x + 1 - swell, y + 1 - swell, width - 1 + 2 * swell, height - 1 + 2 * swell);
+    if (state !== "won") {
+      pen.lineWidth = 2;
+      pen.strokeStyle = state === "lost" ? colours.loss : colours.ink;
+      pen.strokeRect(x + 1, y + 1, width - 1, height - 1);
+    }
+    font(text, 700);
+    pen.fillStyle = state === "won" ? colours.paper : state === "lost" ? colours.loss : colours.ink;
+    const label =
+      state === "won"
+        ? `+${payout.toFixed(2)}`
+        : state === "lost"
+          ? `−${stake.toFixed(2)}`
+          : state === "back"
+            ? "refund"
+            : payout.toFixed(2);
+    pen.fillText(label, x + width / 2, y + height / 2);
+    pen.globalAlpha = 1;
+  }
+}

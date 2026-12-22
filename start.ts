@@ -1,0 +1,102 @@
+// Starts everything: Stellar if it is local, a Flyby session, and Tapline.
+// Usage: npm start [-- --network testnet|local]
+
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
+
+const THRUPUT = "0.49.1";
+const root = import.meta.dirname;
+const tools = join(root, ".tools");
+process.env.PATH = `${join(tools, "bin")}${delimiter}${process.env.PATH}`;
+
+const { values } = parseArgs({ options: { network: { type: "string", default: "testnet" } } });
+const { network } = values;
+
+const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
+const works = (command: string, ...args: string[]) => {
+  try {
+    execFileSync(command, args, { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+};
+const show = (command: string, ...args: string[]) =>
+  execFileSync(command, args, { stdio: "inherit", cwd: root });
+
+const children: ChildProcess[] = [];
+let stopping = false;
+async function stop(code: number) {
+  if (stopping) return;
+  stopping = true;
+  // In reverse, so nothing loses what it depends on.
+  for (const child of children.reverse()) {
+    if (child.exitCode !== null) continue;
+    const gone = new Promise((done) => child.once("exit", done));
+    child.kill("SIGTERM");
+    await Promise.race([gone, sleep(10_000)]);
+  }
+  process.exit(code);
+}
+// The children get Ctrl-C from the terminal too, so they run in groups of their own.
+process.on("SIGINT", () => void stop(0));
+process.on("SIGTERM", () => void stop(0));
+
+/** Runs a part and waits until it prints a line that has `ready` in it. */
+function start(name: string, cwd: string, args: string[], ready: string) {
+  const child = spawn(process.execPath, args, {
+    cwd: join(root, cwd),
+    stdio: ["ignore", "pipe", "inherit"],
+    detached: true,
+  });
+  children.push(child);
+  child.once("exit", (code) => {
+    if (!stopping) console.error(`${name} stopped (${code})`);
+    void stop(1);
+  });
+  return new Promise<void>((done) => {
+    createInterface(child.stdout!).on("line", (line) => {
+      console.log(`${name}: ${line}`);
+      if (line.includes(ready)) done();
+    });
+  });
+}
+
+if (!existsSync(join(root, "node_modules"))) show("npm", "ci");
+if (!works("thruput", "--version")) {
+  if (!works("cargo", "--version")) {
+    console.error("Install Rust first (https://rustup.rs), or use `docker compose up`.");
+    process.exit(1);
+  }
+  say(`Installing Thruput ${THRUPUT}. This takes a few minutes, once.`);
+  show("cargo", "install", "thruput", "--version", THRUPUT, "--locked", "--root", tools);
+}
+if (network === "local" && !works("docker", "start", "flyby-stellar")) {
+  say("Starting a local Stellar network");
+  const image = ["stellar/quickstart:latest", "--local", "--enable", "rpc"];
+  show("docker", "run", "-d", "--name", "flyby-stellar", "-p", "127.0.0.1:8400:8000", ...image);
+}
+
+if (network === "local") {
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" });
+  const headers = { "content-type": "application/json" };
+  for (let i = 0; ; i++) {
+    const answer = await fetch("http://127.0.0.1:8400/rpc", { method: "POST", headers, body })
+      .then((r) => r.text())
+      .catch(() => "");
+    if (answer.includes('"healthy"')) break;
+    if (i === 120) throw new Error("The local Stellar network did not start");
+    await sleep(1000);
+  }
+}
+
+say(`Opening a session on ${network}`);
+await start("flyby", "gateway", ["src/main.ts", "--network", network], '"kind":"ready"');
+await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
+const vite = join(root, "node_modules/vite/bin/vite.js");
+await start("page", "apps/tapline", [vite, "--port", "5173", "--strictPort"], "ready in");
+say("\nTapline is at http://localhost:5173, Flyby at http://127.0.0.1:8787. Ctrl-C stops both.");

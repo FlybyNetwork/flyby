@@ -14,7 +14,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 
-const ARTIFACTS = new URL("../../stellar/target/wasm32v1-none/release/", import.meta.url);
+const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
 
 export interface Bundle {
   app: string;

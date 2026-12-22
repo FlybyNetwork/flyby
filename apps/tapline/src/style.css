@@ -1,0 +1,66 @@
+:root {
+  --paper: #f3f0e6;
+  --ink: #1a2b34;
+  --faint: #5d6f73;
+  --rule: #c6d2cf;
+  --mark: #ffdc3d;
+  --win: #14804c;
+  --loss: #b8402a;
+  font-family: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; margin: 0; }
+body { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+header, footer {
+  display: flex; align-items: center; gap: 0.5rem 1.5rem; flex-wrap: wrap;
+  padding: 0.7rem max(1rem, env(safe-area-inset-left));
+}
+header { border-bottom: 2px solid var(--ink); }
+h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.03em; }
+b, #price, #speed, #log, canvas { font-family: "Martian Mono Variable", ui-monospace, monospace; }
+#price { font-size: 1rem; font-weight: 600; min-width: 11ch; }
+#stakes { display: flex; border: 2px solid var(--ink); margin-left: auto; }
+#stakes button {
+  border: 0; border-right: 1px solid var(--ink); background: none; min-height: 2.5rem; padding: 0 0.8rem;
+}
+#stakes button:last-child { border-right: 0; }
+#stakes button[aria-checked="true"] { background: var(--mark); font-weight: 700; }
+#balance { white-space: nowrap; }
+#balance span { color: var(--faint); }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+#cash, #play {
+  background: var(--ink); color: var(--paper); border: 0; font-weight: 650; min-height: 2.75rem; padding: 0 1.1rem;
+}
+#cash:disabled, #play:disabled { opacity: 0.55; cursor: progress; }
+main { position: relative; min-height: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; cursor: pointer; }
+#start {
+  position: absolute; left: max(1rem, 4vw); bottom: max(1rem, 5vh); width: min(26rem, calc(100% - 2rem));
+  padding: 1.4rem; background: var(--paper); border: 2px solid var(--ink); display: grid; gap: 0.9rem;
+}
+#start h2 { font-size: 1.65rem; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
+#start p { color: var(--faint); line-height: 1.45; }
+#play { font-size: 1.05rem; min-height: 3.1rem; }
+#steps { padding-left: 1.3rem; line-height: 1.7; }
+#steps .now { font-weight: 700; }
+#steps .todo { color: var(--faint); }
+#notice {
+  position: absolute; top: 0.8rem; left: 50%; translate: -50% 0; background: var(--ink); color: var(--paper);
+  padding: 0.5rem 0.9rem; opacity: 0; transition: opacity 0.15s; pointer-events: none; text-align: center;
+}
+#notice.on { opacity: 1; }
+footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-height: 2.8rem; color: var(--faint); }
+#log { list-style: none; padding: 0; margin-left: auto; display: flex; gap: 1.2rem; overflow: hidden; white-space: nowrap; }
+#log a { color: var(--ink); text-underline-offset: 3px; }
+[hidden] { display: none !important; }
+@media (max-width: 640px) {
+  header { gap: 0.5rem 0.9rem; }
+  #price { margin-left: auto; min-width: 0; }
+  #stakes { margin-left: 0; order: 1; }
+  #balance { order: 2; margin-left: auto; }
+  #cash { order: 3; }
+  footer { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+  #log { margin-left: 0; width: 100%; }
+}

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const ENGINE = new URL("../../engine/target/thruput/", import.meta.url);
+const ENGINE = new URL("../../contracts/engine/", import.meta.url);
 
 /** A contract built for the engine. */
 export function engineCode(name: string) {

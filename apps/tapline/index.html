@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Tapline: tap where the price goes next</title>
+    <meta name="description" content="Tap a square on Bitcoin's chart. If the line touches it, you win." />
+    <meta name="theme-color" content="#f3f0e6" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23f3f0e6'/><rect x='17' y='6' width='9' height='9' fill='%23ffdc3d'/><path d='M4 24 12 17l5 3 9-13' fill='none' stroke='%231a2b34' stroke-width='3'/></svg>" />
+  </head>
+  <body>
+    <header>
+      <h1>Tapline</h1>
+      <p id="price" aria-live="off"></p>
+      <div id="stakes" role="radiogroup" aria-label="Stake per tap"></div>
+      <p id="balance"><span>Balance</span> <b>–</b></p>
+      <button id="cash" type="button" hidden>Cash out</button>
+    </header>
+    <main>
+      <canvas id="chart" aria-label="Bitcoin's price with squares you can tap"></canvas>
+      <section id="start">
+        <h2>Tap a square. If the line touches it, you win.</h2>
+        <p>Each square is five seconds and five dollars of Bitcoin's price. The number is what it pays.</p>
+        <button id="play" type="button">Play with test money</button>
+        <ol id="steps" hidden></ol>
+      </section>
+      <p id="notice" role="status"></p>
+    </main>
+    <footer>
+      <p id="speed"></p>
+      <ul id="log"></ul>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

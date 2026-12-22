@@ -34,6 +34,9 @@ export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
       ...["--data-dir", join(dir, "chain")],
       ...["--block-driver", "interval"],
       ...["--block-interval-ms", String(blockMs)],
+      ...["--ramdb-bytes", "2G"],
+      // A restart reads the chain's whole history back: about 5 s per 40,000 blocks.
+      ...["--startup-timeout-secs", "3600"],
     ],
     {
       cwd: dir,
@@ -50,8 +53,7 @@ export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
   child.stderr.on("data", keep);
 
   const url = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 300; i++) {
-    if (child.exitCode !== null) break;
+  while (child.exitCode === null) {
     if (await answers(url)) return { url, child, stop: () => stop(child) };
     await sleep(100);
   }
