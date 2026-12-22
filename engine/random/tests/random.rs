@@ -48,7 +48,9 @@ impl Chain {
     }
 
     fn turn(&self, caller: &str, to: u8) -> TransactResult {
-        self.run(caller, move || random().turn(*sha256(&secret(to))))
+        self.run(caller, move || {
+            random().turn(to as u64, *sha256(&secret(to)))
+        })
     }
 
     fn fulfil(&self, with: u8) -> TransactResult {

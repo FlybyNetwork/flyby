@@ -46,12 +46,15 @@ impl FlybyRandom for Random {
         log_event(&RandomRequestEvent { app, tag, round });
     }
 
-    fn turn(&mut self, commitment: [u8; 32]) {
+    fn turn(&mut self, number: u64, commitment: [u8; 32]) {
         ensure(
             get_caller() == self.operator.get(),
             RandomError::NotOperator,
         );
-        let number = self.round.get().number + 1;
+        ensure(
+            number == self.round.get().number + 1,
+            RandomError::WrongRound,
+        );
         self.round.set_exclusive(&Round { number, commitment });
     }
 

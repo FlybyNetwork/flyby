@@ -133,6 +133,45 @@ test("anyone can deploy, call and follow a contract with only the faucet's token
   assert(seen.every((e) => e.contract === toBase58(feed)));
 });
 
+test("more contracts than the engine follows at once are all followed, in order", async () => {
+  const feeds = await Promise.all([0, 1, 2].map(() => feedOf(operator)));
+  const contracts = Array.from({ length: 32 }, () => flyby.wallet(randomBytes(32)).account.address);
+  // One in each of the engine's queries, and one that two streams share.
+  [contracts[2], contracts[13], contracts[31]] = [feeds[0]!, feeds[1]!, feeds[2]!];
+  contracts[20] = feeds[0]!;
+  const seen: StreamEvent[][] = [[], [], [], []];
+  let connected = 0;
+  const unfollow = seen.map((into, i) =>
+    flyby.follow({
+      contracts: contracts.slice(i * 8, (i + 1) * 8),
+      take: (events) => into.push(...events),
+      connected: () => connected++,
+    }),
+  );
+  while (connected < 4) await sleep(5);
+  await sleep(50);
+  for (const price of [1n, 2n, 3n]) for (const feed of feeds) await run(operator, push(feed, price));
+  await sleep(300);
+  for (const stop of unfollow) stop();
+  const prices = seen.map((events) => events.map((e) => decodeEvent(e)?.fields.price));
+  assert.deepEqual(prices, Array(4).fill([1n, 2n, 3n]));
+});
+
+test("one caller cannot take every stream", async () => {
+  const name = toBase58(operator.account.address);
+  const stop = new AbortController();
+  const open = (from: string) =>
+    fetch(`${url}/events?contract=${name}&background`, {
+      headers: { "x-forwarded-for": from },
+      signal: stop.signal,
+    });
+  const mine = await Promise.all(Array.from({ length: 51 }, () => open("4.4.4.4")));
+  assert.equal(mine.filter((r) => r.status === 200).length, 50);
+  assert.equal(mine.filter((r) => r.status === 429).length, 1);
+  assert.equal((await open("5.5.5.5")).status, 200);
+  stop.abort();
+});
+
 test("the faucet and the calls are limited per caller", async () => {
   const engine = toBase58(operator.account.address);
   const codes: number[] = [];

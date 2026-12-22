@@ -29,7 +29,7 @@ const ROLLBACK_WAIT: u32 = 720;
 const MAX_KEY: u32 = 128;
 /// The session engine takes in nothing larger.
 const MAX_STATE: u32 = 4096;
-const MAX_DATA: u32 = 1024;
+const MAX_DATA: u32 = 768;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -79,7 +79,8 @@ pub struct Pool {
 pub struct Commit {
     pub key: Bytes,
     pub delegation: u64,
-    /// One more than the record's `commits`.
+    /// Higher than the record's `commits`. A gap means newer state replaced
+    /// what had not been sent yet.
     pub number: u64,
     pub state: Bytes,
     /// Give the record back to the app.
@@ -339,7 +340,7 @@ impl FlybyHub {
             if record.operator != operator {
                 return Err(Error::WrongOperator);
             }
-            if record.delegation != c.delegation || record.commits + 1 != c.number {
+            if record.delegation != c.delegation || c.number <= record.commits {
                 return Err(Error::WrongCommit);
             }
             if c.state.len() > MAX_STATE {

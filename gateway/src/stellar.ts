@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { openRpc, type StellarNetwork } from "@flyby/sdk";
 import type { ActionCall, Commit, Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
@@ -47,22 +48,128 @@ export async function nativeToken(net: StellarNetwork, key: Keypair) {
   return id;
 }
 
-async function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
-  const server = openRpc(net);
+function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
+  return submit(openRpc(net), net.passphrase, key, operation);
+}
+
+/** Stellar looked at the transaction and will not take it as it is. */
+export class Refused extends Error {}
+
+/** Refusals that say nothing about the call itself. */
+const PASSING = new Set([
+  "txBadSeq",
+  "txInsufficientBalance",
+  "txInsufficientFee",
+  "txInternalError",
+  "txNoAccount",
+  "txTooEarly",
+  "txTooLate",
+]);
+const VALID_SECONDS = 60;
+
+/** Sends one operation and waits for it. `key` pays, and its signature stands
+ * for nothing beyond what the operation itself says it authorises. */
+async function submit(
+  server: rpc.Server,
+  passphrase: string,
+  key: Keypair,
+  operation: xdr.Operation,
+  signal?: AbortSignal,
+) {
   const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), {
     fee: "1000000",
-    networkPassphrase: net.passphrase,
+    networkPassphrase: passphrase,
   })
     .addOperation(operation)
-    .setTimeout(60)
+    .setTimeout(VALID_SECONDS)
     .build();
-  const ready = await server.prepareTransaction(tx);
+  // "enforce" fails on a missing authorisation; the default would add it for us to sign.
+  const simulated = await asked(server.simulateTransaction(tx, undefined, "enforce"));
+  if (rpc.Api.isSimulationError(simulated)) throw new Refused(simulated.error);
+  const ready = rpc.assembleTransaction(tx, simulated).build();
   ready.sign(key);
-  const sent = await server.sendTransaction(ready);
-  const done = await server.pollTransaction(sent.hash, { attempts: 60 });
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(`Transaction ${sent.hash} failed: ${done.status}`);
+  signal?.throwIfAborted();
+  const sent = await asked(server.sendTransaction(ready));
+  if (sent.status === "ERROR") {
+    const why = sent.errorResult?.result.type ?? "unknown";
+    const text = `Stellar refused the transaction: ${why}`;
+    throw PASSING.has(why) ? new Error(text) : new Refused(text);
   }
+  if (sent.status === "TRY_AGAIN_LATER") throw new Error("Stellar is busy");
+  for (const end = Date.now() + (VALID_SECONDS + 5) * 1000; Date.now() < end; ) {
+    await sleep(500, undefined, { signal });
+    const { status } = await server.getTransaction(sent.hash);
+    if (status === rpc.Api.GetTransactionStatus.SUCCESS) return sent.hash;
+    if (status === rpc.Api.GetTransactionStatus.FAILED) {
+      throw new Refused(`Transaction ${sent.hash} failed`);
+    }
+  }
+  throw new Error(`Transaction ${sent.hash} did not land`);
+}
+
+/** The RPC server answers a transaction it finds too large with an error of its own. */
+async function asked<T>(answer: Promise<T>) {
+  try {
+    return await answer;
+  } catch (e) {
+    const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown };
+    if (code === -32602 || code === -32600) throw new Refused(String(message));
+    throw e;
+  }
+}
+
+export interface HubCalls {
+  hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options">;
+  operator: number;
+  /** Both throw `Refused`, or something else when it may work later or has worked unseen. */
+  commit(bundle: Bundle, signal?: AbortSignal): Promise<string>;
+  cashOut(out: CashOut, signal?: AbortSignal): Promise<string>;
+}
+
+export function hubCalls(o: {
+  stellar: rpc.Server;
+  hub: Hub;
+  operator: number;
+  owner: Keypair;
+  payer: Keypair;
+  signer: Keypair;
+}): HubCalls {
+  const { hub, operator } = o;
+  const { contractId, networkPassphrase } = hub.options;
+  const call = (method: string, args: object) =>
+    new xdr.InvokeContractArgs({
+      contractAddress: new Address(contractId).toScAddress(),
+      functionName: method,
+      args: hub.spec.funcArgsToScVals(method, args),
+    });
+  const send = (key: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, signal?: AbortSignal) => {
+    // A bundle runs code of apps we do not know. Signing for the hub call alone, with
+    // nothing below it, means none of them can spend or act in the owner's name.
+    const entry = new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(invocation),
+        subInvocations: [],
+      }),
+    });
+    const operation = Operation.invokeHostFunction({
+      func: xdr.HostFunction.hostFunctionTypeInvokeContract(invocation),
+      auth: asOwner ? [entry] : [],
+    });
+    return submit(o.stellar, networkPassphrase, key, operation, signal);
+  };
+  return {
+    hub,
+    operator,
+    commit: (bundle, signal) => {
+      const signatures = signBundle(hub, operator, bundle, o.signer);
+      return send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal);
+    },
+    cashOut: (out, signal) => {
+      const signatures = signCashOut(hub, operator, out, o.signer);
+      return send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
+    },
+  };
 }
 
 /** Signs what `FlybyHub::commit` checks. */

@@ -1,0 +1,159 @@
+// The gateway is killed without warning, again and again, while people use it.
+// Needs a local Stellar network; see NETWORKS.local in the SDK.
+
+import assert from "node:assert/strict";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Keypair } from "@stellar/stellar-sdk";
+import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
+import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
+import {
+  clientOptions,
+  deploy,
+  engineAddress,
+  type Flyby,
+  friendbot,
+  gas,
+  NETWORKS,
+  openFlyby,
+  openHub,
+  run,
+  toEngine,
+  TOKEN,
+} from "@flyby/sdk";
+import { engineCode } from "../src/artifacts.ts";
+import { uploadCode } from "../src/stellar.ts";
+
+const net = NETWORKS.local;
+const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+const URL = "http://127.0.0.1:9640";
+const main = join(import.meta.dirname, "../src/main.ts");
+let gateway: ChildProcess;
+let log = "";
+
+async function start(): Promise<Flyby> {
+  gateway = spawn("node", [main, "--dir", dir, "--port", "9640"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  for (const out of [gateway.stdout!, gateway.stderr!]) {
+    out.on("data", (d) => (log = (log + d).slice(-4000)));
+  }
+  for (const end = Date.now() + 90_000; Date.now() < end; await sleep(100)) {
+    if (gateway.exitCode !== null) break;
+    try {
+      return await openFlyby(URL);
+    } catch {}
+  }
+  throw new Error(`The gateway did not start:\n${log}`);
+}
+
+async function kill(engineToo: boolean) {
+  const gone = new Promise((done) => gateway.once("exit", done));
+  gateway.kill("SIGKILL");
+  if (engineToo) execFileSync("pkill", ["-KILL", "-f", "--", `--data-dir ${dir}/chain`]);
+  await gone;
+}
+
+after(async () => {
+  if (gateway.exitCode === null && gateway.signalCode === null) {
+    const gone = new Promise((done) => gateway.once("exit", done));
+    gateway.kill("SIGINT");
+    await gone;
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function until(what: string, met: () => Promise<boolean>, seconds = 60) {
+  for (const end = Date.now() + seconds * 1000; !(await met()); await sleep(200)) {
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}:\n${log}`);
+  }
+}
+
+test("kills at any moment lose nothing and repeat nothing", async () => {
+  const alice = Keypair.random();
+  const user = alice.publicKey();
+  await friendbot(net, user);
+  const seed = randomBytes(32);
+  let flyby = await start();
+  const { hub: hubId, operator, port, tasks, random, tokens } = flyby.status;
+  const token = tokens[0]!;
+  const tokenAt = engineAddress(token.engine);
+  let wallet = flyby.wallet(seed);
+  const me = wallet.account.address;
+  await flyby.faucet(me);
+
+  const wasmHash = await uploadCode(net, alice, "flyby_counter");
+  const made = await Counter.deploy({ hub: hubId, owner: user }, { ...clientOptions(net, alice), wasmHash });
+  const counter = (await made.signAndSend()).result;
+  const game = await deploy(wallet, engineCode("flyby_counter"), 50n * TOKEN, (at) =>
+    EngineCounter.v0_1.initialize.invocation(at, gas(), {
+      config: {
+        port: engineAddress(port),
+        home: toEngine(counter.options.contractId),
+        tasks: engineAddress(tasks),
+        random: engineAddress(random),
+      },
+    }),
+  );
+  await (await counter.set_session({ operator, engine_app: Buffer.from(game) })).signAndSend();
+  const delegation = (await (await counter.delegate({ user, player: me })).signAndSend()).result.unwrap();
+
+  const hub = openHub(net, hubId, alice);
+  let deposited = 0n;
+  let playing = true;
+  const { increment, commit, count } = EngineCounter.v0_1;
+  const deposits = (async () => {
+    for (let i = 1n; playing; i++) {
+      const args = { from: user, operator, token: token.stellar, player: me, amount: i * TOKEN };
+      (await (await hub.deposit(args)).signAndSend()).result.unwrap();
+      deposited += args.amount;
+    }
+  })();
+  const play = (async () => {
+    // Calls fail while the gateway is away. What did land is read back at the end.
+    while (playing) {
+      for (const call of [
+        increment.invocation(game, gas(), { delegation }),
+        commit.invocation(game, gas(), { delegation }),
+        FlybyToken.v0_1.exit.invocation(tokenAt, gas(), { to: toEngine(user), amount: TOKEN }),
+      ]) {
+        await run(wallet, call, undefined, 2000).catch(() => sleep(50));
+      }
+    }
+  })();
+
+  for (const [seconds, engineToo] of [[3, false], [0.7, false], [2, true], [0.3, false], [1.5, true]] as const) {
+    await sleep(seconds * 1000);
+    await kill(engineToo);
+    flyby = await start();
+    wallet = flyby.wallet(seed);
+  }
+  const taps = async () =>
+    (await count.view({ client: flyby.client, address: game, args: { delegation } })).value;
+  await until("some more play", async () => (await taps().catch(() => 0n)) > 20n);
+  playing = false;
+  await Promise.all([deposits, play]);
+  await run(wallet, commit.invocation(game, gas(), { delegation }));
+
+  const engineCount = await taps();
+  await until("the last commit", async () => (await counter.count({ user })).result.unwrap() === engineCount);
+
+  const balance = async () =>
+    (await ERC20.v0_1.getBalanceOf.view({ client: flyby.client, address: tokenAt, args: { addr: me } })).value;
+  const pool = async () => (await hub.pool({ operator, token: token.stellar })).result;
+  await until("every token accounted for", async () => {
+    const { deposited: into, paid } = await pool();
+    return into === deposited && (await balance()) + paid === deposited;
+  });
+  const { paid } = await pool();
+  assert(paid > 0n);
+  await sleep(3000);
+  assert.deepEqual((await pool()).paid, paid);
+  assert.equal((await balance()) + paid, deposited);
+});

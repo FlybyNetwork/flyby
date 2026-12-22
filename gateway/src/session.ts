@@ -2,18 +2,20 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
-import { Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type BridgeEvent, type Progress, startBridge } from "./bridge.ts";
 import {
+  type Client,
   clientOptions,
   connect,
   deploy,
   engineAddress,
   friendbot,
+  fund,
   gas,
   openHub,
   openRpc,
@@ -22,16 +24,19 @@ import {
   type StellarNetwork,
   toEngine,
   TOKEN,
+  type Wallet,
 } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode } from "./artifacts.ts";
 import { startNode } from "./node.ts";
 import { type Owed, startServices } from "./services.ts";
-import { nativeToken, uploadCode } from "./stellar.ts";
+import { hubCalls, nativeToken, uploadCode } from "./stellar.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 100_000n * TOKEN;
+/** What each of our engine contracts is given to pay for its storage. */
+const STORAGE = 1000n * TOKEN;
 
 export interface SessionOptions {
   /** Keys, addresses and the engine's chain live here; reusing it resumes the session. */
@@ -43,6 +48,8 @@ export interface SessionOptions {
   blockMs: number;
   report: (event: BridgeEvent) => void;
   onError: (error: unknown) => void;
+  /** The engine stopped by itself, and the session with it. */
+  onExit?: (log: string) => void;
 }
 
 interface Saved {
@@ -53,7 +60,7 @@ interface Saved {
   tasks: string;
   random: string;
   tokens: { stellar: string; engine: string }[];
-  progress: { ledger: number; cursor?: string; block: string };
+  progress: Progress;
   owed: Owed;
 }
 
@@ -70,25 +77,22 @@ export async function startSession(options: SessionOptions) {
     const wallet = openWallet(client, keys.engine);
     const file = join(dir, "session.json");
     if (!existsSync(file)) save(file, await setUp(options, keys, wallet));
-    const saved: Saved = JSON.parse(readFileSync(file, "utf8"));
+    const saved: Saved = load(file);
     const hub = openHub(net, saved.hub, keys.owner);
     const port = engineAddress(saved.port);
     const feed = engineAddress(saved.feed);
     const tokens = saved.tokens.map((t) => ({ stellar: t.stellar, engine: engineAddress(t.engine) }));
-    const { ledger, cursor, block } = saved.progress;
+    const stellar = openRpc(net);
     const stopBridge = startBridge({
-      stellar: openRpc(net),
-      hub,
-      payer: openHub(net, saved.hub, keys.payer),
-      signer: keys.signer,
-      operator: saved.operator,
+      stellar,
+      calls: hubCalls({ stellar, hub, operator: saved.operator, ...keys }),
       client,
       wallet,
       port,
       tokens,
-      progress: { ledger, cursor, block: BigInt(block) },
+      progress: saved.progress,
       save: (p: Progress) => {
-        saved.progress = { ...p, block: String(p.block) };
+        saved.progress = p;
         save(file, saved);
       },
       report: options.report,
@@ -110,7 +114,10 @@ export async function startSession(options: SessionOptions) {
       },
       onError: options.onError,
     });
+    const ours = [port, feed, tasks, random, ...tokens.map((t) => t.engine)];
+    const refill = setInterval(() => void topUp(client, wallet, ours).catch(options.onError), 600_000);
     const stop = async () => {
+      clearInterval(refill);
       await Promise.all([stopBridge(), stopServices()]);
       await node.stop();
     };
@@ -133,6 +140,14 @@ export async function startSession(options: SessionOptions) {
   }
 }
 
+/** Everyone's records and timers use up our contracts' storage. */
+async function topUp(client: Client, wallet: Wallet, contracts: ContractAddress[]) {
+  for (const address of contracts) {
+    const { rawBalance } = await client.getBalance({ address });
+    if (rawBalance < STORAGE / 2n) await fund(wallet, address, STORAGE - rawBalance);
+  }
+}
+
 type Keys = ReturnType<typeof loadKeys>;
 
 async function setUp(
@@ -152,18 +167,18 @@ async function setUp(
   const operator = (await registered.signAndSend()).result.unwrap();
 
   const me = wallet.account.address;
-  const port = await deploy(wallet, engineCode("flyby_port"), 1000n * TOKEN, (at) =>
+  const port = await deploy(wallet, engineCode("flyby_port"), STORAGE, (at) =>
     FlybyPort.v0_1.initialize.invocation(at, gas(), { operator: me }),
   );
   const xlm = await nativeToken(net, owner);
-  const token = await deploy(wallet, engineCode("flyby_token"), 1000n * TOKEN, (at) =>
+  const token = await deploy(wallet, engineCode("flyby_token"), STORAGE, (at) =>
     ERC20.v0_1.initialize.invocation(at, gas(), { administrator: port }),
   );
-  const feed = await deploy(wallet, engineCode("flyby_feed"), 1000n * TOKEN, (at) =>
+  const feed = await deploy(wallet, engineCode("flyby_feed"), STORAGE, (at) =>
     FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: me }),
   );
-  const tasks = await deploy(wallet, engineCode("flyby_tasks"), 1000n * TOKEN);
-  const random = await deploy(wallet, engineCode("flyby_random"), 1000n * TOKEN, (at) =>
+  const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
+  const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
     FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: commitment(1n) }),
   );
   await run(
@@ -181,7 +196,7 @@ async function setUp(
     tasks: toBase58(tasks),
     random: toBase58(random),
     tokens: [{ stellar: xlm, engine: toBase58(token) }],
-    progress: { ledger, block: "0" },
+    progress: { ledger, block: 0n, bundles: [], cashOuts: [], releases: [] },
     owed: { block: "0", tasks: [], requests: [] },
   };
 }
@@ -197,9 +212,7 @@ function loadKeys(file: string) {
     const fresh = () => randomBytes(32).toString("hex");
     save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
   }
-  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> = JSON.parse(
-    readFileSync(file, "utf8"),
-  );
+  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> = load(file);
   const stellar = (seed: string) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex"));
   const secret = (round: bigint) =>
     createHmac("sha256", Buffer.from(seeds.engine, "hex"))
@@ -217,6 +230,18 @@ function loadKeys(file: string) {
 
 /** Replaces the file in one step, so a crash leaves the old one or the new one. */
 function save(file: string, value: unknown) {
-  writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600 });
+  const json = JSON.stringify(value, function (this: Record<string, unknown>, key, plain) {
+    const raw = this[key];
+    if (typeof raw === "bigint") return { $n: String(raw) };
+    return raw instanceof Uint8Array ? { $b: Buffer.from(raw).toString("base64") } : plain;
+  });
+  writeFileSync(`${file}.new`, json, { mode: 0o600, flush: true });
   renameSync(`${file}.new`, file);
+}
+
+function load(file: string) {
+  return JSON.parse(readFileSync(file, "utf8"), (_, v) => {
+    if (typeof v?.$n === "string") return BigInt(v.$n);
+    return typeof v?.$b === "string" ? Buffer.from(v.$b, "base64") : v;
+  });
 }

@@ -45,6 +45,7 @@ npm run example
 No Rust? `docker compose up` does the same in a container.
 
 `npm start -- --network local` uses a private Stellar network in Docker instead.
+`npm start -- --hub C…` joins a hub that is already on the network.
 
 ## What you can build with
 
@@ -122,6 +123,13 @@ This is a prototype on testnet. It has not been audited.
   happened since the last commit. Deposits need the operator's signature to leave.
 - **The hub supports several signers per operator; the gateway uses one.**
 - **Your app is two contracts**, one for each chain.
+- **A commit counts more than its actions.** If Stellar refuses a commit because of
+  an action, the state is sent without it. A record whose contract refuses to take
+  it back is tried again every ten minutes at most, and holds up no other.
+- **One transaction a ledger.** An operator's commits, for all apps together, share
+  one Stellar account. A busy app's commits are joined, so newer state replaces
+  older before it is sent; numbers may be skipped, never repeated.
+- **Sizes:** a record is up to 4 KB, the data sent along with it up to 768 bytes.
 - **Random values:** the operator knows each one first. It cannot change it, but
   could withhold it, which leaves the request visibly open.
 - **Prices** are Binance's public BTC/USDT mid price, posted by the operator and

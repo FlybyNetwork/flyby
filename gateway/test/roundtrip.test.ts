@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Address, Keypair } from "@stellar/stellar-sdk";
+import { Address, contract, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -38,6 +38,7 @@ const open = () =>
   startSession({ dir, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: console.error });
 
 const alice = Keypair.random();
+const user = alice.publicKey();
 const player = Ed25519Signer.fromSeed(randomBytes(32));
 let session: Awaited<ReturnType<typeof open>>;
 let counter: Counter;
@@ -48,7 +49,7 @@ before(async () => {
   [session] = await Promise.all([open(), friendbot(net, alice.publicKey())]);
   const wasmHash = await uploadCode(net, alice, "flyby_counter");
   const hub = session.hub.options.contractId;
-  const made = await Counter.deploy({ hub }, { ...clientOptions(net, alice), wasmHash });
+  const made = await Counter.deploy({ hub, owner: user }, { ...clientOptions(net, alice), wasmHash });
   counter = (await made.signAndSend()).result;
   game = await deploy(session.wallet, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
@@ -82,7 +83,6 @@ async function until<T>(what: string, read: () => T | Promise<T>, seconds = 20) 
   }
 }
 
-const user = alice.publicKey();
 const onStellar = async () => (await counter.count({ user })).result.unwrap();
 const isAway = async () => {
   const key = new Address(user).toScVal().toXdr();
@@ -90,10 +90,10 @@ const isAway = async () => {
 };
 
 async function delegate(engineApp: Uint8Array) {
+  const chosen = await counter.set_session({ operator: session.operator, engine_app: engineApp });
+  await chosen.signAndSend();
   const tx = await counter.delegate({
     user,
-    operator: session.operator,
-    engine_app: engineApp,
     player: wallet.account.address,
   });
   return (await tx.signAndSend()).result.unwrap();
@@ -133,6 +133,34 @@ test("a record no engine contract takes comes straight back", async () => {
   assert((await arrived(delegation)).refused);
   await until("the hand-back", async () => !(await isAway()));
   assert.equal(await onStellar(), 7n);
+});
+
+test("a flood of records, some as large as allowed, all come home unchanged", async () => {
+  const wasmHash = await uploadCode(net, alice, "flyby_probe");
+  const made = await contract.Client.deploy(null, { ...clientOptions(net, alice), wasmHash });
+  const probe: any = (await made.signAndSend()).result;
+  const hub = session.hub.options.contractId;
+  const nowhere = randomBytes(32);
+  const hand = async (first: number, count: number, state: Buffer) => {
+    const args = { hub, operator: session.operator, engine_app: nowhere, first, count, state };
+    const sent = await (await probe.delegate(args)).signAndSend();
+    assert.equal(sent.getTransactionResponse?.status, "SUCCESS");
+  };
+  const large = randomBytes(4096);
+  const small = randomBytes(9);
+  // Two are as many as one transaction's events have room for.
+  for (let i = 0; i < 10; i += 2) await hand(i, 2, large);
+  // More than one page of Stellar's events, in quick succession.
+  for (let i = 1; i <= 6; i++) await hand(i * 20, 20, small);
+  const home = async (number: number) => {
+    const { result } = await probe.home({ number });
+    return result && Buffer.from(result).toString("hex");
+  };
+  await until("the last one", () => home(139), 120);
+  const numbers = [0, 9, 20, 77, 138];
+  const wanted = numbers.map((n) => (n < 10 ? large : small).toString("hex"));
+  await until("the rest", async () => (await Promise.all(numbers.map(home))).every(Boolean), 60);
+  assert.deepEqual(await Promise.all(numbers.map(home)), wanted);
 });
 
 test("tokens go in, move at engine speed, and come out once", async () => {

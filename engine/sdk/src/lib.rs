@@ -12,7 +12,10 @@ use thruput_sdk::*;
 /// Sizes match the limits of the hub on Stellar.
 pub type Key = BytesM<128>;
 pub type State = BytesM<4096>;
-pub type Data = BytesM<1024>;
+pub type Data = BytesM<768>;
+/// An event holds 1 KB, so longer states go out in parts.
+pub type StatePart = BytesM<PART>;
+pub const PART: u32 = 768;
 
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,8 +45,17 @@ pub enum PortError {
     UnknownToken = 5,
 }
 
+/// The next part of a long state. The commit event that follows has the last.
+#[derive(Event, Clone, Debug)]
+pub struct StateEvent {
+    #[topic]
+    pub delegation: u64,
+    pub part: StatePart,
+}
+
 /// New state for a record on Stellar. Commits and actions of one app made in
-/// one transaction reach Stellar together.
+/// one transaction reach Stellar together if they fit in one there. A commit
+/// Stellar has not taken yet may be skipped once there is a newer one.
 #[derive(Event, Clone, Debug)]
 pub struct CommitEvent {
     #[topic]
@@ -51,7 +63,8 @@ pub struct CommitEvent {
     pub app: StellarAddress,
     pub key: Key,
     pub number: u64,
-    pub state: State,
+    /// All of the state, or its last part.
+    pub state: StatePart,
     pub release: bool,
 }
 
@@ -66,7 +79,7 @@ pub struct ActionEvent {
 }
 
 /// The session's side of the hub on Stellar.
-#[contract(throws = PortError, emits(CommitEvent, ActionEvent))]
+#[contract(throws = PortError, emits(StateEvent, CommitEvent, ActionEvent))]
 pub trait FlybyPort {
     #[contract(effect = "stateChanging")]
     fn initialize(&mut self, operator: &ContractAddress);
@@ -303,6 +316,8 @@ pub enum RandomError {
     /// The round still takes requests, so its secret must stay hidden.
     RoundOpen = 5,
     WrongSecret = 6,
+    /// Rounds open one by one.
+    WrongRound = 7,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -338,9 +353,9 @@ pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]
     fn request(&mut self, tag: u64);
 
-    /// Closes the round to requests and opens the next.
+    /// Closes the round to requests and opens the next, which must be `number`.
     #[contract(effect = "stateChanging")]
-    fn turn(&mut self, commitment: [u8; 32]);
+    fn turn(&mut self, number: u64, commitment: [u8; 32]);
 
     /// Answers a request of a closed round. Anyone with the secret may.
     #[contract(effect = "stateChanging")]

@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -14,10 +14,15 @@ export interface NodeOptions {
   operator: Ed25519Signer;
   port: number;
   blockMs: number;
+  /** The node stopped without being asked to. */
+  onExit?: (log: string) => void;
 }
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
-export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
+export async function startNode({ dir, operator, port, blockMs, onExit }: NodeOptions) {
+  const url = `http://127.0.0.1:${port}`;
+  await stopLeftover(join(dir, "chain"));
+  if (await answers(url)) throw new Error(`Port ${port} is taken`);
   const accounts = join(dir, "accounts.json");
   writeFileSync(
     accounts,
@@ -39,7 +44,7 @@ export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
       ...["--block-interval-ms", String(blockMs)],
       ...["--ramdb-bytes", "2G"],
       // A restart reads the chain's whole history back: about 5 s per 40,000 blocks.
-      ...["--startup-timeout-secs", "3600"],
+      ...["--startup-timeout-secs", "86400"],
     ],
     {
       cwd: dir,
@@ -59,13 +64,52 @@ export async function startNode({ dir, operator, port, blockMs }: NodeOptions) {
   child.stdout.on("data", keep);
   child.stderr.on("data", keep);
 
-  const url = `http://127.0.0.1:${port}`;
-  while (child.exitCode === null) {
-    if (await answers(url)) return { url, child, stop: () => stop(child) };
+  let started = false;
+  let stopping = false;
+  const interrupt = () => void child.kill("SIGINT");
+  process.once("exit", interrupt);
+  child.once("exit", () => {
+    process.off("exit", interrupt);
+    if (started && !stopping) onExit?.(log);
+  });
+  while (child.exitCode === null && child.signalCode === null) {
+    if (await answers(url)) {
+      started = true;
+      return {
+        url,
+        stop: () => {
+          stopping = true;
+          return stop(child);
+        },
+      };
+    }
     await sleep(100);
   }
   await stop(child);
   throw new Error(`The Thruput node did not start:\n${log}`);
+}
+
+/** A gateway that was killed leaves its node running, which holds the port and the data. */
+async function stopLeftover(chain: string) {
+  const running = () => {
+    try {
+      const pattern = `--data-dir ${chain.replace(/[^\w/ -]/g, "\\$&")}( |$)`;
+      return execFileSync("pgrep", ["-f", "--", pattern], { encoding: "utf8" })
+        .trim()
+        .split("\n")
+        .map(Number);
+    } catch {
+      return [];
+    }
+  };
+  for (const signal of ["SIGINT", "SIGKILL"] as const) {
+    for (const pid of running()) {
+      try {
+        process.kill(pid, signal);
+      } catch {}
+    }
+    for (let i = 0; i < 100 && running().length > 0; i++) await sleep(100);
+  }
 }
 
 async function answers(url: string) {

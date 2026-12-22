@@ -785,6 +785,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-probe"
+version = "0.1.0"
+dependencies = [
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "flyby-stellar"
 version = "0.1.0"
 dependencies = [

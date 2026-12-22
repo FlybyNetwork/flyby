@@ -57,7 +57,7 @@ console.log("\nDeploy the same app on both sides");
 const onStellar = await step("  Stellar contract", async () => {
   const wasmHash = await uploadCode(network, user, "flyby_counter");
   const made = await StellarCounter.deploy(
-    { hub: hubId },
+    { hub: hubId, owner: user.publicKey() },
     { ...clientOptions(network, user), wasmHash },
   );
   return (await made.signAndSend()).result;
@@ -76,6 +76,9 @@ const app = await step("  Engine contract", () =>
     }),
   ),
 );
+await step("  Point the first at the second", async () => {
+  await (await onStellar.set_session({ operator, engine_app: app })).signAndSend();
+});
 
 const { count, increment, countEvery, roll, commit } = EngineCounter.v0_1;
 const here = async (delegation: bigint) =>
@@ -89,8 +92,6 @@ console.log("\nPlay on the engine");
 const delegation = await step("  Hand the counter over", async () => {
   const tx = await onStellar.delegate({
     user: user.publicKey(),
-    operator,
-    engine_app: app,
     player: me,
   });
   const id = (await tx.signAndSend()).result.unwrap();

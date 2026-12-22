@@ -37,11 +37,14 @@ export function gas(limit = CALL_GAS) {
 }
 
 /** The client keeps polling a dropped transaction until it times out; this gives up at once. */
-async function settled<T>(send: (wait: WaitForTransactionReceiptOptions) => Promise<T>) {
+async function settled<T>(
+  send: (wait: WaitForTransactionReceiptOptions) => Promise<T>,
+  timeoutMs = 8000,
+) {
   const stop = new AbortController();
   return send({
     pollingIntervalMs: 5,
-    timeoutMs: 8000,
+    timeoutMs,
     signal: stop.signal,
     onStatus: (s) => {
       if (!(s instanceof UnsupportedRpcValue) && s.status === "dropped") {
@@ -59,26 +62,34 @@ export async function run(
   wallet: Wallet,
   invocation: Invocation,
   method?: { decodeException(data: Uint8Array): unknown },
+  timeoutMs?: number,
 ) {
   try {
-    return await settled((wait) =>
-      wallet.executeAndWait(
-        { invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks: 300n },
-        wait,
-      ),
+    return await settled(
+      (wait) =>
+        wallet.executeAndWait(
+          { invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks: 300n },
+          wait,
+        ),
+      timeoutMs,
     );
   } catch (e) {
-    const name = method && refusal(e, method);
+    const name = method && reason(e, method);
     throw name ? new Error(name, { cause: e }) : e;
   }
 }
 
-function refusal(e: unknown, method: { decodeException(data: Uint8Array): unknown }) {
+/** Whether a contract said no, rather than the call not getting through. */
+export function refusal(e: unknown): boolean {
+  if (isThruputError(e)) return e.transaction?.outcome === "failed";
+  return e instanceof Error && e.cause !== undefined && refusal(e.cause);
+}
+
+function reason(e: unknown, method: { decodeException(data: Uint8Array): unknown }) {
   if (!isThruputError(e, "transactionFailed")) return;
   const execution = e.transaction?.receipt?.execution;
   if (!execution || execution instanceof UnsupportedRpcValue || execution.result !== "abort") return;
-  const reason = method.decodeException(execution.abortData) as { variant?: string };
-  return reason.variant;
+  return (method.decodeException(execution.abortData) as { variant?: string }).variant;
 }
 
 /** Deploys a built contract with `fund` native tokens for its storage. */

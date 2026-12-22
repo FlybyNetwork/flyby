@@ -42,13 +42,23 @@ impl Port {
     }
 }
 
-fn send(delegation: u64, record: &Delegation, state: State, release: bool) {
+fn send(delegation: u64, record: Delegation, state: State, release: bool) {
+    let bytes = state.as_slice();
+    let part = PART as usize;
+    let last = bytes.len().saturating_sub(1) / part * part;
+    let event_part = |b: &[u8]| StatePart::try_from(b).expect("no longer than a part");
+    for b in bytes[..last].chunks(part) {
+        log_event(&StateEvent {
+            delegation,
+            part: event_part(b),
+        });
+    }
     log_event(&CommitEvent {
         delegation,
         app: record.app,
-        key: record.key.clone(),
+        key: record.key,
         number: record.commits,
-        state,
+        state: event_part(&bytes[last..]),
         release,
     });
 }
@@ -86,14 +96,14 @@ impl FlybyPort for Port {
         let mut record = self.own_record(delegation);
         record.commits += 1;
         self.records.at_mut(&delegation).set_exclusive(&record);
-        send(delegation, &record, state, false);
+        send(delegation, record, state, false);
     }
 
     fn release(&mut self, delegation: u64, state: State) {
         let mut record = self.own_record(delegation);
         record.commits += 1;
         self.records.at_mut(&delegation).delete_exclusive();
-        send(delegation, &record, state, true);
+        send(delegation, record, state, true);
     }
 
     fn act(&mut self, delegation: u64, contract: &StellarAddress, data: Data) {
@@ -132,14 +142,13 @@ impl FlybyPort for Port {
 
     fn refuse(&mut self, arrival: u64, app: &StellarAddress, key: Key, state: State) {
         self.take_arrival(arrival);
-        log_event(&CommitEvent {
-            delegation: arrival,
+        let record = Delegation {
+            engine_app: get_current_address(),
             app: *app,
             key,
-            number: 1,
-            state,
-            release: true,
-        });
+            commits: 1,
+        };
+        send(arrival, record, state, true);
     }
 
     fn credit(

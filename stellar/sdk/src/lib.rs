@@ -16,7 +16,7 @@ pub struct Record {
     pub operator: u32,
     /// The contract on the session engine that may change this record.
     pub engine_app: BytesN<32>,
-    /// Commits received so far.
+    /// The number of the last commit received; numbers may be skipped.
     pub commits: u64,
     /// The last committed state.
     pub state: Bytes,

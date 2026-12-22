@@ -16,11 +16,16 @@ pub enum Error {
     Delegated = 1,
     BadState = 2,
     NotAllowed = 3,
+    /// The owner has not chosen a session yet.
+    NoSession = 4,
 }
 
 #[contracttype]
 enum Key {
     Hub,
+    Owner,
+    /// The operator and the contract on its session that runs the counters.
+    Session,
     Count(Address),
     HighScore,
 }
@@ -30,8 +35,19 @@ pub struct Counter;
 
 #[contractimpl]
 impl Counter {
-    pub fn __constructor(env: Env, hub: Address) {
+    pub fn __constructor(env: Env, hub: Address, owner: Address) {
         env.storage().instance().set(&Key::Hub, &hub);
+        env.storage().instance().set(&Key::Owner, &owner);
+    }
+
+    /// Chooses where counters go. Not up to the user: whoever runs the session
+    /// decides what the counters and the high score become.
+    pub fn set_session(env: Env, operator: u32, engine_app: BytesN<32>) {
+        let owner: Address = env.storage().instance().get(&Key::Owner).unwrap();
+        owner.require_auth();
+        env.storage()
+            .instance()
+            .set(&Key::Session, &(operator, engine_app));
     }
 
     pub fn increment(env: Env, user: Address) -> Result<u64, Error> {
@@ -45,14 +61,13 @@ impl Counter {
     }
 
     /// Hands the counter to a session, where `player` may add to it.
-    pub fn delegate(
-        env: Env,
-        user: Address,
-        operator: u32,
-        engine_app: BytesN<32>,
-        player: BytesN<32>,
-    ) -> Result<u64, Error> {
+    pub fn delegate(env: Env, user: Address, player: BytesN<32>) -> Result<u64, Error> {
         user.require_auth();
+        let (operator, engine_app): (u32, BytesN<32>) = env
+            .storage()
+            .instance()
+            .get(&Key::Session)
+            .ok_or(Error::NoSession)?;
         let state = Bytes::from_array(&env, &stored(&env, &user).to_be_bytes());
         env.storage().persistent().remove(&Key::Count(user.clone()));
         Ok(hub(&env).delegate(

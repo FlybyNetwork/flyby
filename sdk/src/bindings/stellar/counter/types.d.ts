@@ -14,4 +14,10 @@ export declare const Error: {
     3: {
         message: string;
     };
+    /**
+     * The owner has not chosen a session yet.
+     */
+    4: {
+        message: string;
+    };
 };

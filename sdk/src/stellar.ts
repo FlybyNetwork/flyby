@@ -41,10 +41,12 @@ export function openHub(net: StellarNetwork, contractId: string, key: Keypair) {
   return new Hub({ ...clientOptions(net, key), contractId });
 }
 
-/** Creates and funds a test account. */
+/** Creates and funds a test account, unless it already exists. */
 export async function friendbot(net: StellarNetwork, address: string) {
   const answer = await fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`);
-  if (!answer.ok) throw new Error(`Friendbot refused: ${answer.status}`);
+  if (answer.ok) return;
+  const exists = await openRpc(net).getAccount(address).then(() => true, () => false);
+  if (!exists) throw new Error(`Friendbot refused: ${answer.status}`);
 }
 
 type EngineStellarAddress = flyby_engine.v0_1.StellarAddress;

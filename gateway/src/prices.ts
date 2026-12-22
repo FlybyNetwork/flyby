@@ -9,6 +9,8 @@ export const PRICE = 100_000_000;
 const REPEAT_MS = 100;
 /** A source that has been silent this long is no longer trusted. */
 const SILENT_MS = 2000;
+/** After this long without a word, the connection itself is taken for dead. */
+const DEAD_MS = 10_000;
 
 export interface PriceSource {
   latest(): { price: number; at: number } | undefined;
@@ -18,27 +20,34 @@ export interface PriceSource {
 /** Follows the middle of the best bid and offer on Binance's public market data. */
 export function binance(symbol: string): PriceSource {
   let last: { price: number; at: number } | undefined;
-  let socket: WebSocket;
-  let stopped = false;
-  let retry: NodeJS.Timeout | undefined;
+  let socket: WebSocket | undefined;
+  let retry: NodeJS.Timeout;
   const open = () => {
-    socket = new WebSocket(`wss://data-stream.binance.vision/ws/${symbol}@bookTicker`);
-    socket.onmessage = ({ data }) => {
+    socket?.close();
+    const mine = new WebSocket(`wss://data-stream.binance.vision/ws/${symbol}@bookTicker`);
+    socket = mine;
+    retry = setTimeout(open, DEAD_MS);
+    mine.onmessage = ({ data }) => {
+      if (mine !== socket) return;
+      retry.refresh();
       const { b, a } = JSON.parse(String(data));
       const price = (Number(b) + Number(a)) / 2;
       if (price > 0) last = { price, at: Date.now() };
     };
-    socket.onclose = () => {
-      if (!stopped) retry = setTimeout(open, 1000);
+    mine.onclose = () => {
+      if (mine !== socket) return;
+      clearTimeout(retry);
+      retry = setTimeout(open, 1000);
     };
   };
   open();
   return {
     latest: () => (last && Date.now() - last.at < SILENT_MS ? last : undefined),
     stop: () => {
-      stopped = true;
       clearTimeout(retry);
-      socket.close();
+      const last = socket;
+      socket = undefined;
+      last?.close();
     },
   };
 }

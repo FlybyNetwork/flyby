@@ -58,6 +58,16 @@ export namespace flyby_engine {
     export interface CommitEventFilter {
       "delegation"?: __gh_client_contract.ContractEventFilterValue<bigint>;
     }
+
+    export interface StateEvent extends __gh_client_contract.DecodedContractEvent<
+      "StateEvent",
+      { "delegation": bigint },
+      { "part": globalThis.Uint8Array }
+    > {}
+
+    export interface StateEventFilter {
+      "delegation"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+    }
   }
 }
 
@@ -162,7 +172,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           args: [
             { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("contract"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
-            { name: __gh_s("data"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 1024n } } },
+            { name: __gh_s("data"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 768n } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
@@ -234,7 +244,7 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("app"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
             { name: __gh_s("key"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 128n } } },
             { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 4096n } } },
-            { name: __gh_s("data"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 1024n } } },
+            { name: __gh_s("data"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 768n } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
@@ -327,7 +337,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       fields: [
         { name: __gh_s("app"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
         { name: __gh_s("contract"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
-        { name: __gh_s("data"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 1024n } } },
+        { name: __gh_s("data"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 768n } } },
       ],
     },
     {
@@ -340,8 +350,18 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("app"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
         { name: __gh_s("key"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 128n } } },
         { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-        { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 4096n } } },
+        { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 768n } } },
         { name: __gh_s("release"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StateEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("2b89cdf17187f6648961a756ea79f247772aaa7d41688d78b01dab1f47602a81")),
+      topics: [
+        { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+      fields: [
+        { name: __gh_s("part"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 768n } } },
       ],
     },
   ],
@@ -827,13 +847,33 @@ export const flyby_engine = {
       "NotYourRecord": 4n,
       "UnknownToken": 5n,
     },
+    StateEvent: __gh_client_contract.defineContractEvent<
+      "StateEvent",
+      flyby_engine.v0_1.StateEvent["topics"],
+      flyby_engine.v0_1.StateEvent["fields"],
+      flyby_engine.v0_1.StateEventFilter
+    >({
+      name: "StateEvent",
+      signature: spec.events[2]!.signature,
+      topics: [
+        {
+          name: "delegation",
+          type: spec.events[2]!.topics[0]!.ty,
+          representation: "u64",
+        },
+      ],
+      fields: [
+        { name: "part", type: spec.events[2]!.fields[0]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
   },
 } as const;
 
-export type FlybyPortEvent = flyby_engine.v0_1.ActionEvent | flyby_engine.v0_1.CommitEvent;
+export type FlybyPortEvent = flyby_engine.v0_1.ActionEvent | flyby_engine.v0_1.CommitEvent | flyby_engine.v0_1.StateEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyPortEvent | null {
-  return flyby_engine.v0_1.ActionEvent.decode(__gh_event) ?? flyby_engine.v0_1.CommitEvent.decode(__gh_event);
+  return flyby_engine.v0_1.ActionEvent.decode(__gh_event) ?? flyby_engine.v0_1.CommitEvent.decode(__gh_event) ?? flyby_engine.v0_1.StateEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.

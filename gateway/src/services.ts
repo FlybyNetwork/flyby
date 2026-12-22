@@ -1,17 +1,19 @@
 // Runs apps' timed tasks and answers their requests for random values.
 
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
-import { type Client, engineAddress, gas, run, type Wallet } from "@flyby/sdk";
+import { type Client, engineAddress, gas, refusal, run, type Wallet } from "@flyby/sdk";
 import { FlybyRandom, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { type EngineEvent, tail } from "./tail.ts";
 
 const MS = 1_000_000n;
-/** An app that refuses this many calls in a row is left alone. */
-const MAX_FAILURES = 10;
+/** A timer whose app refuses this many calls in a row is dropped. */
+const MAX_REFUSALS = 10;
 const RETRY_MS = 100;
+const MAX_RETRY_MS = 60_000;
 
 /** What the services still owe, so a restart does not have to read all history. */
 export interface Owed {
@@ -38,14 +40,16 @@ interface Job {
   app: ContractAddress;
   tag: bigint;
   sending: boolean;
+  /** In a row, and how many of those were the app saying no. */
   failures: number;
+  refusals: number;
   /** Not before this time, in milliseconds. */
   due: number;
 }
 type Ticking = Job & { every: number };
 type Request = Job & { round: bigint };
 
-const idle = { sending: false, failures: 0, due: 0 };
+const idle = { sending: false, failures: 0, refusals: 0, due: 0 };
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
 
 export async function startServices(o: ServiceOptions) {
@@ -53,8 +57,10 @@ export async function startServices(o: ServiceOptions) {
   const requests = new Map<string, Request>();
   const working = new Set<Promise<void>>();
   let block = BigInt(o.owed.block);
-  let round = (await FlybyRandom.v0_1.round.view({ client: o.client, address: o.random, args: undefined }))
-    .value.number;
+  const readRound = async () =>
+    (await FlybyRandom.v0_1.round.view({ client: o.client, address: o.random, args: undefined }))
+      .value.number;
+  let round = await patiently(readRound);
   let turning = false;
 
   async function reload(app: ContractAddress, tag: bigint) {
@@ -104,19 +110,15 @@ export async function startServices(o: ServiceOptions) {
     working.add(done);
   }
 
-  async function attempt(jobs: Map<string, Job>, job: Job, call: () => Promise<unknown>) {
+  async function attempt(job: Job, call: () => Promise<unknown>) {
     job.sending = true;
     try {
       await call();
-      job.failures = 0;
+      job.failures = job.refusals = 0;
       return true;
     } catch (e) {
-      job.due = Date.now() + RETRY_MS * ++job.failures;
-      const key = keyOf(job.app, job.tag);
-      if (job.failures >= MAX_FAILURES && jobs.get(key) === job) {
-        jobs.delete(key);
-        o.onError(new Error(`Gave up on ${key}`, { cause: e }));
-      }
+      if (refusal(e)) job.refusals++;
+      job.due = Date.now() + Math.min(RETRY_MS * 2 ** job.failures++, MAX_RETRY_MS);
       return false;
     } finally {
       job.sending = false;
@@ -126,22 +128,34 @@ export async function startServices(o: ServiceOptions) {
   async function tick(job: Ticking) {
     const { app, tag } = job;
     const { run: method } = FlybyTasks.v0_1;
-    const ok = await attempt(tasks, job, () =>
+    const ok = await attempt(job, () =>
       run(o.wallet, method.invocation(o.tasks, gas(), { app, tag }), method),
     );
-    if (!ok && tasks.get(keyOf(app, tag)) === job) await reload(app, tag);
+    const key = keyOf(app, tag);
+    if (ok || tasks.get(key) !== job) return;
+    if (job.refusals < MAX_REFUSALS) return reload(app, tag);
+    tasks.delete(key);
+    dirty = true;
+    o.onError(new Error(`Dropped the timer ${key}: its app keeps refusing`));
   }
 
   async function turn() {
     turning = true;
+    const next = round + 1n;
     try {
       const { turn: method } = FlybyRandom.v0_1;
-      const args = { commitment: o.commitment(round + 1n) };
+      const args = { number: next, commitment: o.commitment(next) };
       await run(o.wallet, method.invocation(o.random, gas(), args), method);
+      round = next;
+    } catch (e) {
+      // It may have landed all the same. A view can be behind, never ahead.
+      const seen = await readRound();
+      if (seen <= round) {
+        await sleep(1000);
+        throw e;
+      }
+      round = seen;
     } finally {
-      // Read back rather than counted: a timed-out turn may still have landed.
-      const call = { client: o.client, address: o.random, args: undefined };
-      round = (await FlybyRandom.v0_1.round.view(call)).value.number;
       turning = false;
     }
   }
@@ -150,7 +164,7 @@ export async function startServices(o: ServiceOptions) {
     const { app, tag } = job;
     const { fulfil: method } = FlybyRandom.v0_1;
     const args = { app, tag, secret: o.secret(job.round) };
-    const ok = await attempt(requests, job, () =>
+    const ok = await attempt(job, () =>
       run(o.wallet, method.invocation(o.random, gas(), args), method),
     );
     const key = keyOf(app, tag);
@@ -192,7 +206,9 @@ export async function startServices(o: ServiceOptions) {
     const at = engineAddress(app);
     requests.set(`${app}/${tag}`, { app: at, tag: BigInt(tag), round: BigInt(asked), ...idle });
   }
-  await Promise.all(o.owed.tasks.map((t) => reload(engineAddress(t.app), BigInt(t.tag))));
+  await Promise.all(
+    o.owed.tasks.map((t) => patiently(() => reload(engineAddress(t.app), BigInt(t.tag)))),
+  );
   const stopTail = tail(o.client, () => [o.tasks, o.random], o.blockMs, take, o.onError, block);
 
   return async () => {
@@ -202,4 +218,16 @@ export async function startServices(o: ServiceOptions) {
     await Promise.all(working);
     save();
   };
+}
+
+/** An engine that has just started now and then cannot answer a read yet. */
+async function patiently<T>(read: () => Promise<T>) {
+  for (let left = 40; ; left--) {
+    try {
+      return await read();
+    } catch (e) {
+      if (left === 0) throw e;
+      await sleep(250);
+    }
+  }
 }

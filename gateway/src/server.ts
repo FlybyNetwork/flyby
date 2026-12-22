@@ -36,6 +36,7 @@ const ALLOWED = new Set([
 
 const MAX_BODY = 1_000_000;
 const MAX_STREAMS = 1000;
+const MAX_STREAMS_EACH = 50;
 const MAX_CONTRACTS = 8;
 /** A reader this far behind is cut off; it reconnects and reads the state afresh. */
 const MAX_BACKLOG = 1_000_000;
@@ -73,6 +74,7 @@ class Refusal extends Error {
 }
 
 interface Stream {
+  who: string;
   contracts: ContractAddress[];
   wanted: Set<string>;
   response: ServerResponse;
@@ -142,7 +144,7 @@ export async function startServer(options: ServerOptions) {
         if (!background) await pace.called();
         return json(response, await forward(await body(request)));
       case "GET /events":
-        return open(url.searchParams.getAll("contract"), response, background);
+        return open(who, url.searchParams.getAll("contract"), response, background);
       case "POST /faucet": {
         const { engine, stellar } = await body(request);
         const to = parseAddress(engine);
@@ -182,13 +184,16 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
-  function open(names: string[], response: ServerResponse, background: boolean) {
+  function open(who: string, names: string[], response: ServerResponse, background: boolean) {
     if (!names.length || names.length > MAX_CONTRACTS) {
       throw new Refusal(400, `Name 1 to ${MAX_CONTRACTS} contracts`);
     }
     if (streams.size >= MAX_STREAMS) throw new Refusal(503, "Too many streams");
+    if ([...streams].filter((s) => s.who === who).length >= MAX_STREAMS_EACH) {
+      throw new Refusal(429, "Too many streams from one place");
+    }
     const contracts = names.map(parseAddress);
-    const stream = { contracts, wanted: new Set(contracts.map((c) => toBase58(c))), response, ready: false };
+    const stream = { who, contracts, wanted: new Set(contracts.map((c) => toBase58(c))), response, ready: false };
     response.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-cache",

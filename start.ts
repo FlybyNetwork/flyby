@@ -1,5 +1,5 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and both apps.
-// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0]
+// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...]
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -18,9 +18,10 @@ const { values } = parseArgs({
   options: {
     network: { type: "string", default: "testnet" },
     host: { type: "string", default: "127.0.0.1" },
+    hub: { type: "string" },
   },
 });
-const { network, host } = values;
+const { network, host, hub } = values;
 
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
 const output = (command: string, ...args: string[]) => {
@@ -44,7 +45,7 @@ async function stop(code: number) {
     if (child.exitCode !== null) continue;
     const gone = new Promise((done) => child.once("exit", done));
     child.kill("SIGTERM");
-    await Promise.race([gone, sleep(10_000)]);
+    await Promise.race([gone, sleep(25_000)]);
   }
   process.exit(code);
 }
@@ -113,7 +114,8 @@ if (network === "local") {
 }
 
 say(`Opening a session on ${network}`);
-await start("flyby", "gateway", ["src/main.ts", "--network", network, "--host", host], '"kind":"ready"');
+const gateway = ["src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : [])];
+await start("flyby", "gateway", gateway, '"kind":"ready"');
 await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
 await start("overgrow", "apps/overgrow", ["host/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
 await finish("site setup", "site", ["setup.ts", "--dir", `data/${network}`]);

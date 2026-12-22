@@ -36,6 +36,18 @@ const log = (event: object) =>
   );
 const onError = (e: unknown) => log({ kind: "error", why: e instanceof Error ? e.message : e });
 
+/** What to stop, last started first. */
+const parts: (() => unknown)[] = [];
+let stopping = false;
+async function shutDown(code: number) {
+  if (stopping) return;
+  stopping = true;
+  for (const stop of parts.reverse()) await stop();
+  process.exit(code);
+}
+// Before anything is started: a session takes a while to open.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutDown(0));
+
 const session = await startSession({
   dir: values.dir ?? join("data", network),
   stellar,
@@ -44,10 +56,16 @@ const session = await startSession({
   blockMs,
   report: log,
   onError,
+  onExit: (why) => {
+    log({ kind: "error", why: `The engine stopped: ${why}` });
+    void shutDown(1);
+  },
 });
+parts.push(session.stop);
 const pace = startPace(session.url, blockMs, onError);
+parts.push(pace.stop);
 const source = binance("btcusdt");
-const stopPrices = postPrices(session.wallet, session.feed, source, pace, onError);
+parts.push(source.stop, postPrices(session.wallet, session.feed, source, pace, onError));
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
@@ -78,18 +96,5 @@ const stopServer = await startServer({
     ]);
   },
 });
+parts.push(stopServer);
 log({ kind: "ready", gateway: `http://${values.host}:${values.port}`, network });
-
-let stopping = false;
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, async () => {
-    if (stopping) return;
-    stopping = true;
-    stopPrices();
-    source.stop();
-    await stopServer();
-    await pace.stop();
-    await session.stop();
-    process.exit(0);
-  });
-}

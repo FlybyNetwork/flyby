@@ -136,7 +136,8 @@ fn fails(result: TransactResult, with: OvergrowError) {
 fn commits(result: &TransactResult) -> Vec<(State, bool)> {
     let events = result.filter_events::<CommitEvent>(&who("port"));
     let sent = events.iter().map(|e| e.payload());
-    sent.map(|c| (c.state.clone(), c.release)).collect()
+    sent.map(|c| (c.state.as_slice().try_into().unwrap(), c.release))
+        .collect()
 }
 
 #[test]

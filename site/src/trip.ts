@@ -43,8 +43,6 @@ export class Trip {
     if (this.delegation === undefined) {
       const tx = await this.#home.delegate({
         user: this.#user.publicKey(),
-        operator: this.flyby.status.operator,
-        engine_app: this.#app,
         player: this.#player.account.address,
       });
       this.delegation = (await tx.signAndSend()).result.unwrap();

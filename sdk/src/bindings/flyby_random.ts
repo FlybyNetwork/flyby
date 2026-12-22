@@ -24,7 +24,7 @@ export namespace flyby_engine {
 
   export namespace v0_1 {
 
-    export type RandomError = 1n | 2n | 3n | 4n | 5n | 6n;
+    export type RandomError = 1n | 2n | 3n | 4n | 5n | 6n | 7n;
 
     export interface Round { "number": bigint; "commitment": __gh_client_contract.FixedBytes<32>; }
 
@@ -76,6 +76,7 @@ export namespace FlybyRandom {
     export type RoundResult = __gh_codegen.flyby_engine$v0_1$Round;
 
     export interface TurnArgs {
+      number: bigint;
       commitment: __gh_client_contract.FixedBytes<32>;
     }
     export type TurnResult = void;
@@ -137,6 +138,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         {
           name: __gh_s("turn"),
           args: [
+            { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("commitment"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
@@ -157,6 +159,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("NoRequest"), value: 4n },
           { name: __gh_s("RoundOpen"), value: 5n },
           { name: __gh_s("WrongSecret"), value: 6n },
+          { name: __gh_s("WrongRound"), value: 7n },
         ],
       },
     },
@@ -344,9 +347,14 @@ export const FlybyRandom = {
       effect: spec.interfaces[0]!.methods[4]!.effect,
       args: [
         {
+          abiName: "number",
+          publicName: "number",
+          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+        },
+        {
           abiName: "commitment",
           publicName: "commitment",
-          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[4]!.args[1]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[4]!.return_type,
@@ -371,6 +379,7 @@ export const flyby_engine = {
       "NoRequest": 4n,
       "RoundOpen": 5n,
       "WrongSecret": 6n,
+      "WrongRound": 7n,
     },
     RandomEvent: __gh_client_contract.defineContractEvent<
       "RandomEvent",

@@ -69,7 +69,8 @@ export interface Commit {
     delegation: bigint;
     key: Uint8Array;
     /**
-     * One more than the record's `commits`.
+     * Higher than the record's `commits`. A gap means newer state replaced
+     * what had not been sent yet.
      */
     number: bigint;
     /**
@@ -220,7 +221,7 @@ export interface UndelegationRequestedEvent {
  */
 export interface Record {
     /**
-     * Commits received so far.
+     * The number of the last commit received; numbers may be skipped.
      */
     commits: bigint;
     /**

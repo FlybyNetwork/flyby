@@ -12,8 +12,6 @@ export interface Client {
      */
     delegate(args: {
         user: string | Address;
-        operator: number;
-        engine_app: Uint8Array;
         player: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     rollback(args: {
@@ -23,6 +21,14 @@ export interface Client {
         user: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     high_score(options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
+    /**
+     * Chooses where counters go. Not up to the user: whoever runs the session
+     * decides what the counters and the high score become.
+     */
+    set_session(args: {
+        operator: number;
+        engine_app: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<void>>;
     flyby_action(args: {
         app: string | Address;
         data: Uint8Array;
@@ -40,6 +46,7 @@ export declare class Client extends ContractClient {
     constructor(options: ContractClientOptions);
     static deploy<T = Client>(args: {
         hub: string | Address;
+        owner: string | Address;
     }, options: MethodOptions & Omit<ContractClientOptions, 'contractId'> & {
         salt?: Uint8Array;
         address?: string;
@@ -58,6 +65,7 @@ export declare class Client extends ContractClient {
         rollback: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         increment: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         high_score: (json: string) => AssembledTransaction<bigint>;
+        set_session: (json: string) => AssembledTransaction<void>;
         flyby_action: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<number>;
@@ -69,6 +77,7 @@ export declare class Client extends ContractClient {
         rollback: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         increment: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         high_score: (json: string) => AssembledTransaction<bigint>;
+        set_session: (json: string) => AssembledTransaction<void>;
         flyby_action: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<number>;

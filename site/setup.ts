@@ -27,6 +27,7 @@ interface Saved {
   funded?: boolean;
   home?: string;
   app?: string;
+  joined?: boolean;
 }
 
 const file = join(values.dir, "site.json");
@@ -34,7 +35,7 @@ const seed = () => randomBytes(32).toString("hex");
 const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
 
 const flyby = await openFlyby(values.gateway, { background: true });
-const { network, hub, port, tasks, random } = flyby.status;
+const { network, hub, operator, port, tasks, random } = flyby.status;
 const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
 const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
 
@@ -45,7 +46,10 @@ if (!saved.funded) {
 }
 if (!saved.home) {
   const wasmHash = await uploadCode(network, owner, "flyby_counter");
-  const made = await StellarCounter.deploy({ hub }, { ...clientOptions(network, owner), wasmHash });
+  const made = await StellarCounter.deploy(
+    { hub, owner: owner.publicKey() },
+    { ...clientOptions(network, owner), wasmHash },
+  );
   saved.home = (await made.signAndSend()).result.options.contractId;
   save(file, saved);
 }
@@ -60,6 +64,13 @@ if (!saved.app) {
     Counter.v0_1.initialize.invocation(at, gas(), { config }),
   );
   saved.app = toBase58(app);
+  save(file, saved);
+}
+if (!saved.joined) {
+  const home = new StellarCounter({ ...clientOptions(network, owner), contractId: saved.home });
+  const tx = await home.set_session({ operator, engine_app: engineAddress(saved.app) });
+  await tx.signAndSend();
+  saved.joined = true;
   save(file, saved);
 }
 

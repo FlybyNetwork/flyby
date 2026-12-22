@@ -112,15 +112,28 @@ impl Session {
     }
 }
 
+/// Commits as the gateway reads them, long states put back together.
 fn commits(result: &TransactResult) -> Vec<(u64, u64, State, bool)> {
+    let mut state: Vec<u8> = result
+        .filter_events::<StateEvent>(&who("port"))
+        .iter()
+        .flat_map(|e| e.payload().part.as_slice().to_vec())
+        .collect();
     result
         .filter_events::<CommitEvent>(&who("port"))
         .iter()
         .map(|e| {
             let c = e.payload();
-            assert_eq!((c.app, &c.key), (HOME, &key()));
+            assert_eq!(c.app, HOME);
+            state.extend_from_slice(c.state.as_slice());
+            let state = std::mem::take(&mut state);
             let id = e.topic(1).unwrap().as_ref()[24..].try_into().unwrap();
-            (u64::from_be_bytes(id), c.number, c.state.clone(), c.release)
+            (
+                u64::from_be_bytes(id),
+                c.number,
+                state.as_slice().try_into().unwrap(),
+                c.release,
+            )
         })
         .collect()
 }
@@ -371,4 +384,22 @@ fn only_the_services_call_back() {
     s.next_block();
     let count = s.run("alice", || counter().count(1));
     assert_eq!(count.assert_return_as::<i128>(), 7);
+}
+
+#[test]
+fn the_largest_record_can_be_sent_home() {
+    let s = Session::new();
+    for (i, size) in [0, 767, 768, 769, 1536, 4096].into_iter().enumerate() {
+        let arrival = i as u64 + 1;
+        let state: Vec<u8> = (0..size).map(|n| n as u8).collect();
+        let sent: State = state.as_slice().try_into().unwrap();
+        let expected = sent.clone();
+        let result = s.run("operator", move || {
+            let key = [7; 128].as_slice().try_into().unwrap();
+            port().refuse(arrival, &HOME, key, sent)
+        });
+        result.assert_success();
+        assert_eq!(commits(&result), [(arrival, 1, expected, true)]);
+        s.next_block();
+    }
 }
