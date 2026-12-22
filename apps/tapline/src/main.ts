@@ -2,7 +2,7 @@ import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/martian-mono";
 import "./style.css";
 import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
-import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, XLM } from "./market.ts";
 import { Player, STEPS } from "./player.ts";
@@ -200,6 +200,13 @@ async function open() {
     },
   });
 
+  // The contract sells nothing until it has a minute of unbroken prices.
+  const whyClosed = async () => {
+    const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+    const left = value ? Number(value.since) + 60 - Math.floor(engineNow() / 1000) : 60;
+    return left > 0 ? `Squares open in ${left} s` : "Paused until the price is steady again";
+  };
+
   let asking = false;
   setInterval(async () => {
     if (asking || document.hidden || !prices.length) return;
@@ -210,6 +217,8 @@ async function open() {
       const args = { column: BigInt(column), columns: BigInt(COLUMNS), row: BigInt(row), rows: BigInt(ROWS) };
       const { value } = await Tapline.v0_1.board.view({ client, address: app, args });
       board = { column, row, pays: value.map(Number) };
+      const text = board.pays.some(Boolean) ? "" : await whyClosed();
+      if ($("closed").textContent !== text) $("closed").textContent = text;
     } catch (e) {
       board = undefined;
       console.warn(e);

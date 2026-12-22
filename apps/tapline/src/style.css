@@ -46,11 +46,12 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 #steps { padding-left: 1.3rem; line-height: 1.7; }
 #steps .now { font-weight: 700; }
 #steps .todo { color: var(--faint); }
-#notice {
+#notice, #closed {
   position: absolute; top: 0.8rem; left: 50%; translate: -50% 0; background: var(--ink); color: var(--paper);
   padding: 0.5rem 0.9rem; opacity: 0; transition: opacity 0.15s; pointer-events: none; text-align: center;
 }
-#notice.on { opacity: 1; }
+#closed { top: 3.6rem; width: max-content; max-width: calc(100% - 2rem); }
+#closed:not(:empty), #notice.on { opacity: 1; }
 footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-height: 2.8rem; color: var(--faint); }
 #log { list-style: none; padding: 0; margin-left: auto; display: flex; gap: 1.2rem; overflow: hidden; white-space: nowrap; }
 #log a { color: var(--ink); text-underline-offset: 3px; }
