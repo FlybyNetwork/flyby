@@ -1,0 +1,67 @@
+//! What a Stellar contract needs to run part of its state on a Flyby session.
+//!
+//! 1. Take a record out of your own storage and pass it to [`HubClient::delegate`].
+//!    While it is away your contract has nothing to change, so nothing can clash.
+//! 2. Implement [`App`] to put the record back when the session releases it.
+//! 3. Optionally implement [`Action`] to run code right after a commit.
+#![no_std]
+
+use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env};
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Record {
+    /// Unique per operator; tells this delegation apart from earlier ones of the same key.
+    pub delegation: u64,
+    pub operator: u32,
+    /// The contract on the session engine that may change this record.
+    pub engine_app: BytesN<32>,
+    /// Commits received so far.
+    pub commits: u64,
+    /// The last committed state.
+    pub state: Bytes,
+    /// Set once the app asks for its record back: the ledger from which it may
+    /// take it without the operator.
+    pub rollback_from: Option<u32>,
+}
+
+/// The parts of the hub an app calls. `app` is always the calling contract.
+#[contractclient(name = "HubClient")]
+pub trait Hub {
+    /// Hands the record `key` to `operator`. `data` goes to the engine
+    /// contract along with the state when the record arrives there.
+    fn delegate(
+        env: Env,
+        app: Address,
+        key: Bytes,
+        state: Bytes,
+        operator: u32,
+        engine_app: BytesN<32>,
+        data: Bytes,
+    ) -> u64;
+
+    /// Asks the operator to release the record. Returns the ledger from which
+    /// [`Hub::rollback`] works if it does not.
+    fn request_undelegation(env: Env, app: Address, key: Bytes) -> u32;
+
+    /// Takes the record back at its last committed state. Anything the session
+    /// did after that commit is lost. Returns the state; [`App`] is not called.
+    fn rollback(env: Env, app: Address, key: Bytes) -> Bytes;
+
+    fn record(env: Env, app: Address, key: Bytes) -> Option<Record>;
+}
+
+/// Implemented by a contract that delegates records.
+#[contractclient(name = "AppClient")]
+pub trait App {
+    /// The record is yours again. Check the hub called: `hub.require_auth()`.
+    fn flyby_undelegate(env: Env, key: Bytes, state: Bytes);
+}
+
+/// Implemented by a contract that runs code after a commit.
+#[contractclient(name = "ActionClient")]
+pub trait Action {
+    /// `app` is the contract whose session asked for this. Check the hub
+    /// called (`hub.require_auth()`) and that you trust `app`.
+    fn flyby_action(env: Env, app: Address, data: Bytes);
+}

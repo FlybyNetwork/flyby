@@ -1,0 +1,135 @@
+//! The smallest Flyby app: one counter per user, plus a high score that a
+//! session updates through an action.
+#![no_std]
+
+use flyby_stellar::HubClient;
+use soroban_sdk::{
+    contract, contracterror, contractimpl, contracttype,
+    xdr::{FromXdr, ToXdr},
+    Address, Bytes, BytesN, Env,
+};
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Error {
+    /// The counter is away on a session.
+    Delegated = 1,
+    BadState = 2,
+    NotAllowed = 3,
+}
+
+#[contracttype]
+enum Key {
+    Hub,
+    Count(Address),
+    HighScore,
+}
+
+#[contract]
+pub struct Counter;
+
+#[contractimpl]
+impl Counter {
+    pub fn __constructor(env: Env, hub: Address) {
+        env.storage().instance().set(&Key::Hub, &hub);
+    }
+
+    pub fn increment(env: Env, user: Address) -> Result<u64, Error> {
+        user.require_auth();
+        if is_delegated(&env, &user) {
+            return Err(Error::Delegated);
+        }
+        let count = stored(&env, &user) + 1;
+        env.storage().persistent().set(&Key::Count(user), &count);
+        Ok(count)
+    }
+
+    pub fn delegate(
+        env: Env,
+        user: Address,
+        operator: u32,
+        engine_app: BytesN<32>,
+    ) -> Result<u64, Error> {
+        user.require_auth();
+        let state = Bytes::from_array(&env, &stored(&env, &user).to_be_bytes());
+        env.storage().persistent().remove(&Key::Count(user.clone()));
+        Ok(hub(&env).delegate(
+            &env.current_contract_address(),
+            &user.to_xdr(&env),
+            &state,
+            &operator,
+            &engine_app,
+            &Bytes::new(&env),
+        ))
+    }
+
+    pub fn request_undelegation(env: Env, user: Address) -> u32 {
+        user.require_auth();
+        hub(&env).request_undelegation(&env.current_contract_address(), &user.to_xdr(&env))
+    }
+
+    pub fn rollback(env: Env, user: Address) -> Result<u64, Error> {
+        user.require_auth();
+        let state = hub(&env).rollback(&env.current_contract_address(), &user.clone().to_xdr(&env));
+        let count = decode(&state)?;
+        env.storage().persistent().set(&Key::Count(user), &count);
+        Ok(count)
+    }
+
+    /// The count on Stellar: the last committed one while on a session.
+    pub fn count(env: Env, user: Address) -> Result<u64, Error> {
+        let key = user.clone().to_xdr(&env);
+        match hub(&env).record(&env.current_contract_address(), &key) {
+            Some(record) => decode(&record.state),
+            None => Ok(stored(&env, &user)),
+        }
+    }
+
+    pub fn high_score(env: Env) -> u64 {
+        env.storage().instance().get(&Key::HighScore).unwrap_or(0)
+    }
+
+    pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
+        hub(&env).address.require_auth();
+        let user = Address::from_xdr(&env, &key).map_err(|_| Error::BadState)?;
+        env.storage()
+            .persistent()
+            .set(&Key::Count(user), &decode(&state)?);
+        Ok(())
+    }
+
+    pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result<(), Error> {
+        hub(&env).address.require_auth();
+        if app != env.current_contract_address() {
+            return Err(Error::NotAllowed);
+        }
+        let score = decode(&data)?;
+        if score > Self::high_score(env.clone()) {
+            env.storage().instance().set(&Key::HighScore, &score);
+        }
+        Ok(())
+    }
+}
+
+fn hub(env: &Env) -> HubClient<'_> {
+    let address: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    HubClient::new(env, &address)
+}
+
+fn is_delegated(env: &Env, user: &Address) -> bool {
+    hub(env)
+        .record(&env.current_contract_address(), &user.to_xdr(env))
+        .is_some()
+}
+
+fn stored(env: &Env, user: &Address) -> u64 {
+    env.storage()
+        .persistent()
+        .get(&Key::Count(user.clone()))
+        .unwrap_or(0)
+}
+
+fn decode(state: &Bytes) -> Result<u64, Error> {
+    let bytes: BytesN<8> = state.try_into().map_err(|_| Error::BadState)?;
+    Ok(u64::from_be_bytes(bytes.to_array()))
+}

@@ -1,0 +1,475 @@
+extern crate std;
+
+use super::*;
+use ed25519_dalek::{Signer, SigningKey};
+use flyby_counter::{Counter, CounterClient};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _},
+    token::StellarAssetClient,
+    vec,
+};
+
+struct World {
+    env: Env,
+    hub: FlybyHubClient<'static>,
+    counter: CounterClient<'static>,
+    token: Address,
+    keys: [SigningKey; 3],
+    alice: Address,
+}
+
+fn world() -> World {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env
+        .register_stellar_asset_contract_v2(Address::generate(&env))
+        .address();
+    let hub = env.register(FlybyHub, ());
+    let counter = env.register(Counter, (hub.clone(),));
+    let alice = Address::generate(&env);
+    StellarAssetClient::new(&env, &token).mint(&alice, &1_000_000);
+    World {
+        hub: FlybyHubClient::new(&env, &hub),
+        counter: CounterClient::new(&env, &counter),
+        token,
+        keys: [1u8, 2, 3].map(|b| SigningKey::from_bytes(&[b; 32])),
+        env,
+        alice,
+    }
+}
+
+impl World {
+    fn operator(&self, signers: usize, threshold: u32) -> u32 {
+        let mut list = Vec::new(&self.env);
+        for k in &self.keys[..signers] {
+            list.push_back(BytesN::from_array(&self.env, k.verifying_key().as_bytes()));
+        }
+        let id = self
+            .hub
+            .register_operator(&Address::generate(&self.env), &list, &threshold);
+        self.hub.set_cap(&id, &self.token, &1000);
+        id
+    }
+
+    fn id(&self, n: u8) -> BytesN<32> {
+        BytesN::from_array(&self.env, &[n; 32])
+    }
+
+    fn sign(&self, by: &[usize], message: Bytes) -> Vec<Signature> {
+        let bytes: std::vec::Vec<u8> = message.iter().collect();
+        let mut out = Vec::new(&self.env);
+        for i in by {
+            out.push_back(Signature {
+                signer: *i as u32,
+                signature: BytesN::from_array(&self.env, &self.keys[*i].sign(&bytes).to_bytes()),
+            });
+        }
+        out
+    }
+
+    fn cash_out(&self, operator: u32, player: u8, to: &Address, total: i128) -> CashOut {
+        CashOut {
+            domain: Symbol::new(&self.env, "flyby_cash_out_v1"),
+            network: self.env.ledger().network_id(),
+            hub: self.hub.address.clone(),
+            operator,
+            token: self.token.clone(),
+            player: self.id(player),
+            to: to.clone(),
+            total,
+        }
+    }
+
+    /// Submits `m` with the given signatures.
+    fn pay(&self, m: &CashOut, s: &Vec<Signature>) -> Result<i128, Option<Error>> {
+        self.hub
+            .try_cash_out(&m.operator, &m.token, &m.player, &m.to, &m.total, s)
+            .map(|v| v.unwrap())
+            .map_err(|e| e.ok())
+    }
+
+    fn pay_signed(&self, m: &CashOut) -> Result<i128, Option<Error>> {
+        self.pay(m, &self.sign(&[0], m.clone().to_xdr(&self.env)))
+    }
+
+    fn deposit(&self, operator: u32, player: u8, amount: i128) -> Result<u64, Option<Error>> {
+        self.hub
+            .try_deposit(
+                &self.alice,
+                &operator,
+                &self.token,
+                &self.id(player),
+                &amount,
+            )
+            .map(|v| v.unwrap())
+            .map_err(|e| e.ok())
+    }
+
+    fn balance(&self, who: &Address) -> i128 {
+        TokenClient::new(&self.env, &self.token).balance(who)
+    }
+
+    fn count_bytes(&self, n: u64) -> Bytes {
+        Bytes::from_array(&self.env, &n.to_be_bytes())
+    }
+
+    fn commit(&self, delegation: u64, number: u64, count: u64, release: bool) -> Commit {
+        Commit {
+            key: self.alice.clone().to_xdr(&self.env),
+            delegation,
+            number,
+            state: self.count_bytes(count),
+            release,
+        }
+    }
+
+    fn bundle(&self, operator: u32, commits: Vec<Commit>, actions: Vec<ActionCall>) -> Bundle {
+        Bundle {
+            domain: Symbol::new(&self.env, "flyby_bundle_v1"),
+            network: self.env.ledger().network_id(),
+            hub: self.hub.address.clone(),
+            operator,
+            app: self.counter.address.clone(),
+            commits,
+            actions,
+        }
+    }
+
+    fn send(&self, b: &Bundle) -> Result<(), Option<Error>> {
+        let s = self.sign(&[0], b.clone().to_xdr(&self.env));
+        self.send_with(b, &s)
+    }
+
+    fn send_with(&self, b: &Bundle, s: &Vec<Signature>) -> Result<(), Option<Error>> {
+        self.hub
+            .try_commit(&b.operator, &b.app, &b.commits, &b.actions, s)
+            .map(|v| v.unwrap())
+            .map_err(|e| e.ok())
+    }
+
+    fn send_one(&self, operator: u32, c: Commit) -> Result<(), Option<Error>> {
+        self.send(&self.bundle(operator, vec![&self.env, c], vec![&self.env]))
+    }
+}
+
+// Records
+
+#[test]
+fn a_record_goes_away_and_comes_back_changed() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.counter.increment(&w.alice);
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    assert!(w.counter.try_increment(&w.alice).is_err());
+    assert_eq!(w.counter.count(&w.alice), 1);
+
+    assert_eq!(w.send_one(op, w.commit(d, 1, 50, false)), Ok(()));
+    assert_eq!(w.counter.count(&w.alice), 50);
+    assert!(w.counter.try_increment(&w.alice).is_err());
+
+    assert_eq!(w.send_one(op, w.commit(d, 2, 70, true)), Ok(()));
+    assert_eq!(w.counter.increment(&w.alice), 71);
+}
+
+#[test]
+fn a_commit_lands_once_and_in_order() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let first = w.commit(d, 1, 5, false);
+    assert_eq!(
+        w.send_one(op, w.commit(d, 2, 6, false)),
+        Err(Some(Error::WrongCommit))
+    );
+    assert_eq!(w.send_one(op, first.clone()), Ok(()));
+    assert_eq!(w.send_one(op, first), Err(Some(Error::WrongCommit)));
+}
+
+#[test]
+fn an_old_delegation_cannot_touch_a_new_one() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let old = w.counter.delegate(&w.alice, &op, &w.id(9));
+    assert_eq!(w.send_one(op, w.commit(old, 1, 5, true)), Ok(()));
+    assert_eq!(
+        w.send_one(op, w.commit(old, 2, 6, false)),
+        Err(Some(Error::NotDelegated))
+    );
+    let new = w.counter.delegate(&w.alice, &op, &w.id(9));
+    assert_ne!(old, new);
+    assert_eq!(
+        w.send_one(op, w.commit(old, 1, 999, true)),
+        Err(Some(Error::WrongCommit))
+    );
+    assert_eq!(w.counter.count(&w.alice), 5);
+}
+
+#[test]
+fn only_the_chosen_operator_commits() {
+    let w = world();
+    let (chosen, other) = (w.operator(1, 1), w.operator(1, 1));
+    let d = w.counter.delegate(&w.alice, &chosen, &w.id(9));
+    let c = w.commit(d, 1, 5, false);
+    assert_eq!(
+        w.send_one(other, c.clone()),
+        Err(Some(Error::WrongOperator))
+    );
+    let b = w.bundle(chosen, vec![&w.env, c], vec![&w.env]);
+    let wrong_key = w.keys[1].clone();
+    let bytes: std::vec::Vec<u8> = b.clone().to_xdr(&w.env).iter().collect();
+    let forged = vec![
+        &w.env,
+        Signature {
+            signer: 0,
+            signature: BytesN::from_array(&w.env, &wrong_key.sign(&bytes).to_bytes()),
+        },
+    ];
+    assert!(w.send_with(&b, &forged).is_err());
+    assert_eq!(w.counter.count(&w.alice), 0);
+}
+
+#[test]
+fn commits_in_a_bundle_land_together_or_not_at_all() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let good = w.commit(d, 1, 5, false);
+    let bad = w.commit(d, 7, 6, false);
+    let b = w.bundle(op, vec![&w.env, good.clone(), bad], vec![&w.env]);
+    assert_eq!(w.send(&b), Err(Some(Error::WrongCommit)));
+    assert_eq!(w.counter.count(&w.alice), 0);
+    let next = w.commit(d, 2, 6, true);
+    let b = w.bundle(op, vec![&w.env, good, next], vec![&w.env]);
+    assert_eq!(w.send(&b), Ok(()));
+    assert_eq!(w.counter.count(&w.alice), 6);
+}
+
+#[test]
+fn actions_run_after_a_commit_and_cannot_block_it() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let score = |contract: &Address, data: Bytes| ActionCall {
+        contract: contract.clone(),
+        data,
+    };
+    let actions = vec![
+        &w.env,
+        score(&w.token, w.count_bytes(1)),
+        score(&w.counter.address, Bytes::new(&w.env)),
+        score(&w.counter.address, w.count_bytes(42)),
+    ];
+    let b = w.bundle(op, vec![&w.env, w.commit(d, 1, 42, false)], actions);
+    assert_eq!(w.send(&b), Ok(()));
+    assert_eq!(w.counter.count(&w.alice), 42);
+    assert_eq!(w.counter.high_score(), 42);
+
+    let none = w.bundle(op, vec![&w.env], b.actions);
+    assert_eq!(w.send(&none), Err(Some(Error::EmptyBundle)));
+}
+
+#[test]
+fn a_silent_operator_cannot_keep_a_record() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, false)), Ok(()));
+    assert!(w.counter.try_rollback(&w.alice).is_err());
+
+    let from = w.counter.request_undelegation(&w.alice);
+    w.env.ledger().set_sequence_number(from - 1);
+    assert_eq!(w.counter.request_undelegation(&w.alice), from);
+    assert!(w.counter.try_rollback(&w.alice).is_err());
+
+    w.env.ledger().set_sequence_number(from);
+    assert_eq!(w.counter.rollback(&w.alice), 5);
+    assert_eq!(w.counter.increment(&w.alice), 6);
+    assert_eq!(
+        w.send_one(op, w.commit(d, 2, 999, true)),
+        Err(Some(Error::NotDelegated))
+    );
+}
+
+// Tokens
+
+#[test]
+fn deposit_then_cash_out_in_parts() {
+    let w = world();
+    let op = w.operator(1, 1);
+    assert_eq!(w.deposit(op, 7, 400), Ok(1));
+    assert_eq!(w.deposit(op, 7, 100), Ok(2));
+    let to = Address::generate(&w.env);
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 150)), Ok(150));
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 500)), Ok(350));
+    assert_eq!(w.balance(&to), 500);
+    assert_eq!(w.balance(&w.hub.address), 0);
+}
+
+#[test]
+fn the_same_or_an_older_statement_pays_nothing() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.deposit(op, 7, 500).unwrap();
+    let to = Address::generate(&w.env);
+    let (old, new) = (w.cash_out(op, 7, &to, 100), w.cash_out(op, 7, &to, 200));
+    assert_eq!(w.pay_signed(&new), Ok(200));
+    assert_eq!(w.pay_signed(&new), Err(Some(Error::NothingDue)));
+    assert_eq!(w.pay_signed(&old), Err(Some(Error::NothingDue)));
+    assert_eq!(w.balance(&to), 200);
+}
+
+#[test]
+fn an_operator_never_pays_more_than_it_took_in() {
+    let w = world();
+    let (a, b) = (w.operator(1, 1), w.operator(1, 1));
+    w.deposit(a, 7, 100).unwrap();
+    w.deposit(b, 8, 900).unwrap();
+    let to = Address::generate(&w.env);
+    let under = Err(Some(Error::Underfunded));
+    assert_eq!(w.pay_signed(&w.cash_out(a, 7, &to, 101)), under);
+    assert_eq!(w.pay_signed(&w.cash_out(a, 7, &to, 60)), Ok(60));
+    assert_eq!(w.pay_signed(&w.cash_out(a, 9, &to, 41)), under);
+    assert_eq!(w.balance(&w.hub.address), 940);
+}
+
+#[test]
+fn a_statement_works_only_for_what_it_names() {
+    let w = world();
+    let (a, b) = (w.operator(1, 1), w.operator(1, 1));
+    w.deposit(a, 7, 500).unwrap();
+    w.deposit(b, 7, 500).unwrap();
+    let to = Address::generate(&w.env);
+    let good = w.cash_out(a, 7, &to, 100);
+    let sig = w.sign(&[0], good.clone().to_xdr(&w.env));
+
+    let changes: [fn(&World, &mut CashOut); 7] = [
+        |_, m| m.operator += 1,
+        |_, m| m.total = 101,
+        |w, m| m.player = w.id(8),
+        |w, m| m.to = w.alice.clone(),
+        |w, m| m.token = w.counter.address.clone(),
+        |w, m| m.hub = w.counter.address.clone(),
+        |w, m| m.network = w.id(0xee),
+    ];
+    for change in changes {
+        let mut other = good.clone();
+        change(&w, &mut other);
+        // The hub fills in its own address and network, so a caller cannot pass others.
+        if other.hub == good.hub && other.network == good.network {
+            assert!(w.pay(&other, &sig).is_err());
+        }
+        let foreign = w.sign(&[0], other.to_xdr(&w.env));
+        assert!(w.pay(&good, &foreign).is_err());
+    }
+    assert_eq!(w.balance(&to), 0);
+    assert_eq!(w.pay(&good, &sig), Ok(100));
+}
+
+#[test]
+fn the_threshold_needs_different_signers() {
+    let w = world();
+    let op = w.operator(3, 2);
+    w.deposit(op, 7, 500).unwrap();
+    let m = w.cash_out(op, 7, &Address::generate(&w.env), 100);
+    let by = |who: &[usize]| w.pay(&m, &w.sign(who, m.clone().to_xdr(&w.env)));
+    assert_eq!(by(&[0]), Err(Some(Error::NotEnoughSignatures)));
+    assert_eq!(by(&[1, 1]), Err(Some(Error::BadSignatureOrder)));
+    assert_eq!(by(&[0, 2]), Ok(100));
+}
+
+#[test]
+fn deposits_respect_the_cap() {
+    let w = world();
+    let op = w.operator(1, 1);
+    assert_eq!(w.deposit(op, 7, 1001), Err(Some(Error::OverCap)));
+    assert_eq!(w.deposit(op, 7, 0), Err(Some(Error::BadAmount)));
+    assert_eq!(w.deposit(op, 7, -5), Err(Some(Error::BadAmount)));
+    assert_eq!(w.deposit(op, 7, 1000), Ok(1));
+    assert_eq!(w.deposit(op, 7, 1), Err(Some(Error::OverCap)));
+
+    w.hub.set_cap(&op, &w.token, &0);
+    let to = Address::generate(&w.env);
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 1000)), Ok(1000));
+    assert_eq!(w.deposit(op, 7, 1), Err(Some(Error::OverCap)));
+}
+
+#[contract]
+struct ShortToken;
+
+#[contractimpl]
+impl ShortToken {
+    pub fn balance(env: Env, _id: Address) -> i128 {
+        env.storage().instance().get(&0u32).unwrap_or(0)
+    }
+    pub fn transfer(env: Env, _from: Address, _to: Address, amount: i128) {
+        let now = Self::balance(env.clone(), env.current_contract_address());
+        env.storage().instance().set(&0u32, &(now + amount - 1));
+    }
+}
+
+#[test]
+fn a_token_that_delivers_less_is_refused() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let token = w.env.register(ShortToken, ());
+    w.hub.set_cap(&op, &token, &1000);
+    assert_eq!(
+        w.hub.try_deposit(&w.alice, &op, &token, &w.id(7), &100),
+        Err(Ok(Error::BadToken))
+    );
+    assert_eq!(w.hub.pool(&op, &token).deposited, 0);
+}
+
+// Operators
+
+#[test]
+fn bad_signer_sets_are_refused() {
+    let w = world();
+    let key = w.id(1);
+    for (list, threshold) in [
+        (vec![&w.env], 0),
+        (vec![&w.env, key.clone()], 0),
+        (vec![&w.env, key.clone()], 2),
+        (vec![&w.env, key.clone(), key.clone()], 2),
+    ] {
+        assert_eq!(
+            w.hub.try_register_operator(&w.alice, &list, &threshold),
+            Err(Ok(Error::BadSigners))
+        );
+    }
+}
+
+#[test]
+fn delegations_and_deposits_share_one_sequence() {
+    let w = world();
+    let (a, b) = (w.operator(1, 1), w.operator(1, 1));
+    assert_eq!(w.deposit(a, 7, 10), Ok(1));
+    assert_eq!(w.counter.delegate(&w.alice, &a, &w.id(9)), 2);
+    assert_eq!(w.deposit(a, 7, 10), Ok(3));
+    assert_eq!(w.deposit(b, 7, 10), Ok(1));
+}
+
+#[test]
+fn nobody_acts_for_someone_else() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.counter.delegate(&w.alice, &op, &w.id(9));
+    let app = w.counter.address.clone();
+    let key = w.alice.clone().to_xdr(&w.env);
+    let empty = Bytes::new(&w.env);
+    w.env.set_auths(&[]);
+    assert!(w.hub.try_set_cap(&op, &w.token, &5).is_err());
+    assert!(w.deposit(op, 7, 5).is_err());
+    assert!(w
+        .hub
+        .try_delegate(&app, &empty, &empty, &op, &w.id(9), &empty)
+        .is_err());
+    assert!(w.hub.try_request_undelegation(&app, &key).is_err());
+    assert!(w.hub.try_rollback(&app, &key).is_err());
+    assert!(w.send_one(op, w.commit(d, 1, 5, false)).is_err());
+    assert!(w
+        .counter
+        .try_flyby_undelegate(&key, &w.count_bytes(9))
+        .is_err());
+    assert!(w.counter.try_flyby_action(&app, &w.count_bytes(9)).is_err());
+}
