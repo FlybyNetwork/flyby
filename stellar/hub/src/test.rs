@@ -290,6 +290,32 @@ fn a_silent_operator_cannot_keep_a_record() {
     );
 }
 
+#[test]
+fn oversized_records_are_refused() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let app = w.counter.address.clone();
+    let bytes = |n: usize| Bytes::from_slice(&w.env, &std::vec![0u8; n]);
+    let delegate = |key: usize, state: usize, data: usize| {
+        w.hub.try_delegate(
+            &app,
+            &bytes(key),
+            &bytes(state),
+            &op,
+            &w.id(9),
+            &bytes(data),
+        )
+    };
+    for (key, state, data) in [(129, 0, 0), (1, 4097, 0), (1, 0, 1025)] {
+        assert_eq!(delegate(key, state, data), Err(Ok(Error::TooLarge)));
+    }
+    let d = delegate(128, 4096, 1024).unwrap().unwrap();
+    let mut c = w.commit(d, 1, 0, false);
+    c.key = bytes(128);
+    c.state = bytes(4097);
+    assert_eq!(w.send_one(op, c), Err(Some(Error::TooLarge)));
+}
+
 // Tokens
 
 #[test]
@@ -316,6 +342,18 @@ fn the_same_or_an_older_statement_pays_nothing() {
     assert_eq!(w.pay_signed(&new), Err(Some(Error::NothingDue)));
     assert_eq!(w.pay_signed(&old), Err(Some(Error::NothingDue)));
     assert_eq!(w.balance(&to), 200);
+}
+
+#[test]
+fn payments_to_two_places_land_in_any_order() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.deposit(op, 7, 500).unwrap();
+    let (a, b) = (Address::generate(&w.env), Address::generate(&w.env));
+    let (first, second) = (w.cash_out(op, 7, &a, 100), w.cash_out(op, 7, &b, 50));
+    assert_eq!(w.pay_signed(&second), Ok(50));
+    assert_eq!(w.pay_signed(&first), Ok(100));
+    assert_eq!((w.balance(&a), w.balance(&b)), (100, 50));
 }
 
 #[test]

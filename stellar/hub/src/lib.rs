@@ -25,6 +25,11 @@ mod test;
 const TTL: u32 = 518_400;
 /// About an hour: how long an operator has to answer a request for a record.
 const ROLLBACK_WAIT: u32 = 720;
+/// Stellar storage keys are limited to 250 bytes, ours included.
+const MAX_KEY: u32 = 128;
+/// The session engine takes in nothing larger.
+const MAX_STATE: u32 = 4096;
+const MAX_DATA: u32 = 1024;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -44,6 +49,7 @@ pub enum Error {
     EmptyBundle = 13,
     TooEarly = 14,
     BadToken = 15,
+    TooLarge = 16,
 }
 
 #[contracttype]
@@ -100,7 +106,8 @@ pub struct Bundle {
     pub actions: Vec<ActionCall>,
 }
 
-/// Signed by the operator: "`player` has withdrawn `total` so far, pay `to`".
+/// Signed by the operator: "`player` has sent `total` to `to` so far".
+/// The total is per destination, so statements can land in any order.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CashOut {
@@ -128,7 +135,7 @@ enum Key {
     Operator(u32),
     Record(Address, Bytes),
     Pool(u32, Address),
-    Paid(u32, Address, BytesN<32>),
+    Paid(u32, Address, BytesN<32>, Address),
 }
 
 #[contractevent]
@@ -267,6 +274,9 @@ impl FlybyHub {
         data: Bytes,
     ) -> Result<u64, Error> {
         app.require_auth();
+        if key.len() > MAX_KEY || state.len() > MAX_STATE || data.len() > MAX_DATA {
+            return Err(Error::TooLarge);
+        }
         let slot = Key::Record(app.clone(), key.clone());
         if env.storage().persistent().has(&slot) {
             return Err(Error::AlreadyDelegated);
@@ -331,6 +341,9 @@ impl FlybyHub {
             }
             if record.delegation != c.delegation || record.commits + 1 != c.number {
                 return Err(Error::WrongCommit);
+            }
+            if c.state.len() > MAX_STATE {
+                return Err(Error::TooLarge);
             }
             let slot = Key::Record(app.clone(), c.key.clone());
             if c.release {
@@ -463,7 +476,7 @@ impl FlybyHub {
         Ok(arrival)
     }
 
-    /// Pays `to` whatever part of `total` the player has not had yet.
+    /// Pays `to` whatever part of `total` it has not had yet.
     /// Anyone may send it: the signatures fix who is paid and how much.
     pub fn cash_out(
         env: Env,
@@ -487,7 +500,13 @@ impl FlybyHub {
         };
         check_signatures(&env, &op, message.to_xdr(&env), &signatures)?;
 
-        let before = Self::paid(env.clone(), operator, token.clone(), player.clone());
+        let before = Self::paid(
+            env.clone(),
+            operator,
+            token.clone(),
+            player.clone(),
+            to.clone(),
+        );
         if total <= before {
             return Err(Error::NothingDue);
         }
@@ -500,7 +519,7 @@ impl FlybyHub {
         save(&env, &Key::Pool(operator, token.clone()), &pool);
         save(
             &env,
-            &Key::Paid(operator, token.clone(), player.clone()),
+            &Key::Paid(operator, token.clone(), player.clone(), to.clone()),
             &total,
         );
         TokenClient::new(&env, &token).transfer(&env.current_contract_address(), &to, &amount);
@@ -523,11 +542,11 @@ impl FlybyHub {
             .unwrap_or_default()
     }
 
-    /// Total the player has been paid through this operator so far.
-    pub fn paid(env: Env, operator: u32, token: Address, player: BytesN<32>) -> i128 {
+    /// Total paid to `to` on behalf of `player` through this operator so far.
+    pub fn paid(env: Env, operator: u32, token: Address, player: BytesN<32>, to: Address) -> i128 {
         env.storage()
             .persistent()
-            .get(&Key::Paid(operator, token, player))
+            .get(&Key::Paid(operator, token, player, to))
             .unwrap_or(0)
     }
 }

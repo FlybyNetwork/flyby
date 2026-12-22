@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["sdk", "port", "token", "counter"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+thruput-sdk = "=0.67.0"
+thruput-erc20-if = "=0.1.83"
+flyby-engine = { path = "sdk" }
+flyby-port = { path = "port" }
+flyby-token = { path = "token" }

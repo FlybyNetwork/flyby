@@ -1,0 +1,343 @@
+//! The port, the token and the counter working together on one session.
+
+use flyby_counter::{CounterClient, CounterError};
+use flyby_engine::*;
+use flyby_token::{ERC20Client, ERC20Error};
+use thruput_sdk::*;
+
+const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
+const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
+
+fn who(name: &str) -> ContractAddress {
+    ContractAddress::named(name)
+}
+
+fn port() -> FlybyPortClient {
+    FlybyPortClient::new(&who("port"))
+}
+
+fn counter() -> CounterClient {
+    CounterClient::new(&who("counter"))
+}
+
+fn token() -> ERC20Client {
+    ERC20Client::new(&who("token"))
+}
+
+fn count_bytes<const N: u32>(count: u64) -> types::BytesM<N> {
+    count.to_be_bytes().as_slice().try_into().unwrap()
+}
+
+fn key() -> Key {
+    [1, 2, 3].as_slice().try_into().unwrap()
+}
+
+struct Session(TestEnvironmentHandle);
+
+impl Session {
+    fn new() -> Self {
+        let env = TestEnvironment::no_cost();
+        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+        flyby_counter::register_mock_contract(&env).deploy_contract_to(&who("counter"));
+        let s = Session(env);
+        s.run("operator", || {
+            port().initialize(&who("operator"));
+            token().initialize(&who("port"));
+            counter().initialize(&Address::new(who("port")), &HOME);
+        })
+        .assert_success();
+        s.next_block();
+        s.run("operator", || port().add_token(&XLM, &who("token")))
+            .assert_success();
+        s.next_block();
+        s
+    }
+
+    /// Runs `f` as `caller` in the current block.
+    fn run<R: xdr::WriteXDR + 'static>(
+        &self,
+        caller: &str,
+        f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
+    ) -> TransactResult {
+        self.0.transact(|tx| tx.call(&who(caller)).run(f))
+    }
+
+    fn next_block(&self) {
+        self.0.advance_block();
+    }
+
+    fn receive(&self, arrival: u64, app: StellarAddress, count: u64) -> TransactResult {
+        self.run("operator", move || {
+            let player = who("alice");
+            let data = player.as_slice().try_into().unwrap();
+            port().receive(
+                arrival,
+                &who("counter"),
+                &app,
+                key(),
+                count_bytes(count),
+                data,
+            )
+        })
+    }
+
+    fn credit(&self, arrival: u64, amount: i128) -> TransactResult {
+        self.run("operator", move || {
+            port().credit(arrival, &XLM, &who("alice"), amount)
+        })
+    }
+
+    fn increment(&self) -> TransactResult {
+        self.run("alice", || counter().increment(1))
+    }
+
+    fn count(&self) -> i128 {
+        self.run("alice", || counter().count(1)).assert_return_as()
+    }
+
+    fn balance(&self, name: &'static str) -> i128 {
+        self.run("alice", move || token().get_balance_of(&who(name)))
+            .assert_return_as()
+    }
+
+    fn next_arrival(&self) -> u64 {
+        self.run("alice", || port().next_arrival())
+            .assert_return_as()
+    }
+}
+
+fn commits(result: &TransactResult) -> Vec<(u64, u64, State, bool)> {
+    result
+        .filter_events::<CommitEvent>(&who("port"))
+        .iter()
+        .map(|e| {
+            let c = e.payload();
+            assert_eq!((c.app, &c.key), (HOME, &key()));
+            let id = e.topic(1).unwrap().as_ref()[24..].try_into().unwrap();
+            (u64::from_be_bytes(id), c.number, c.state.clone(), c.release)
+        })
+        .collect()
+}
+
+#[test]
+fn a_record_runs_commits_and_goes_home() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    for _ in 0..20 {
+        s.increment().assert_success();
+    }
+    s.next_block();
+    assert_eq!(s.count(), 25);
+
+    let saved = s.run("alice", || counter().commit(1));
+    saved.assert_success();
+    assert_eq!(commits(&saved), [(1, 1, count_bytes(25), false)]);
+    assert_eq!(saved.filter_events::<ActionEvent>(&who("port")).len(), 1);
+    s.next_block();
+
+    s.increment().assert_success();
+    s.next_block();
+    let gone = s.run("operator", || {
+        FlybyAppClient::new(&who("counter")).flyby_release(1)
+    });
+    gone.assert_success();
+    assert_eq!(commits(&gone), [(1, 2, count_bytes(26), true)]);
+    s.next_block();
+    s.increment().assert_abort();
+    s.run("alice", || counter().commit(1)).assert_abort();
+}
+
+#[test]
+fn an_increment_cannot_be_lost_to_a_release_in_its_block() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    s.run("alice", || {
+        FlybyAppClient::new(&who("counter")).flyby_release(1)
+    })
+    .assert_success();
+    assert!(!s.increment().is_success());
+}
+
+#[test]
+fn two_commits_in_a_block_cannot_share_a_number() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    s.run("alice", || counter().commit(1)).assert_success();
+    assert!(!s.run("alice", || counter().commit(1)).is_success());
+    s.next_block();
+    let second = s.run("alice", || counter().commit(1));
+    assert_eq!(commits(&second)[0].1, 2);
+}
+
+#[test]
+fn arrivals_are_taken_once_and_in_order() {
+    let s = Session::new();
+    s.credit(2, 100).assert_abort();
+    s.credit(1, 100).assert_success();
+    assert!(!s.credit(1, 100).is_success());
+    s.next_block();
+    s.credit(1, 100).assert_abort();
+    s.receive(1, HOME, 5).assert_abort();
+    s.receive(2, HOME, 5).assert_success();
+    s.next_block();
+    assert_eq!((s.balance("alice"), s.next_arrival()), (100, 3));
+}
+
+#[test]
+fn a_record_its_app_will_not_take_goes_straight_back() {
+    let s = Session::new();
+    let stranger = StellarAddress::Contract([9; 32]);
+    let refused = s.receive(1, stranger, 5);
+    assert_eq!(
+        refused.assert_abort_as::<CounterError>(),
+        CounterError::Stranger
+    );
+    s.next_block();
+    assert_eq!(s.next_arrival(), 1);
+
+    let back = s.run("operator", || {
+        port().refuse(1, &HOME, key(), count_bytes(5))
+    });
+    back.assert_success();
+    assert_eq!(commits(&back), [(1, 1, count_bytes(5), true)]);
+    s.next_block();
+    assert_eq!(s.next_arrival(), 2);
+}
+
+#[test]
+fn only_the_right_caller_gets_through() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    let port_refuses =
+        |r: TransactResult, e: PortError| assert_eq!(r.assert_abort_as::<PortError>(), e);
+    port_refuses(
+        s.run("mallory", || port().commit(1, count_bytes(999))),
+        PortError::NotYourRecord,
+    );
+    port_refuses(
+        s.run("mallory", || port().release(1, count_bytes(999))),
+        PortError::NotYourRecord,
+    );
+    port_refuses(
+        s.run("mallory", || port().act(1, &HOME, count_bytes(999))),
+        PortError::NotYourRecord,
+    );
+    port_refuses(
+        s.run("mallory", || port().credit(2, &XLM, &who("mallory"), 999)),
+        PortError::NotOperator,
+    );
+    port_refuses(
+        s.run("mallory", || port().add_token(&XLM, &who("mallory"))),
+        PortError::NotOperator,
+    );
+    port_refuses(
+        s.run("mallory", || port().initialize(&who("mallory"))),
+        PortError::AlreadyInitialized,
+    );
+    s.run("mallory", || token().mint(&who("mallory"), 999))
+        .assert_abort();
+    s.run("mallory", || counter().increment(1)).assert_abort();
+    s.run("mallory", || counter().commit(1)).assert_abort();
+    s.run("mallory", || {
+        FlybyAppClient::new(&who("counter")).flyby_release(1)
+    })
+    .assert_abort();
+    s.run("mallory", || {
+        FlybyAppClient::new(&who("counter")).flyby_receive(
+            2,
+            &HOME,
+            key(),
+            count_bytes(999),
+            count_bytes(0),
+        )
+    })
+    .assert_abort();
+}
+
+fn exit(s: &Session, to: StellarAddress, amount: i128) -> TransactResult {
+    s.run("alice", move || {
+        FlybyTokenClient::new(&who("token")).exit(&to, amount)
+    })
+}
+
+fn exit_total(r: &TransactResult) -> i128 {
+    r.assert_success();
+    r.filter_events::<ExitEvent>(&who("token"))[0]
+        .payload()
+        .total
+}
+
+#[test]
+fn exits_burn_first_and_add_up_per_destination() {
+    let s = Session::new();
+    let (a, b) = (
+        StellarAddress::Account([1; 32]),
+        StellarAddress::Account([2; 32]),
+    );
+    s.credit(1, 100).assert_success();
+    s.next_block();
+    assert_eq!(exit_total(&exit(&s, a, 30)), 30);
+    s.next_block();
+    assert_eq!(exit_total(&exit(&s, b, 20)), 20);
+    s.next_block();
+    assert_eq!(exit_total(&exit(&s, a, 10)), 40);
+    s.next_block();
+    assert_eq!(s.balance("alice"), 40);
+    assert_eq!(
+        exit(&s, a, 41).assert_abort_as::<ERC20Error>(),
+        ERC20Error::TooLarge
+    );
+    exit(&s, a, 0).assert_abort();
+    exit(&s, a, -5).assert_abort();
+    let supply = s.run("alice", || token().total_supply());
+    assert_eq!(supply.assert_return_as::<i128>(), 40);
+}
+
+#[test]
+fn a_block_cannot_exit_the_same_tokens_twice() {
+    let s = Session::new();
+    s.credit(1, 100).assert_success();
+    s.next_block();
+    let (a, b) = (
+        StellarAddress::Account([1; 32]),
+        StellarAddress::Account([2; 32]),
+    );
+    exit(&s, a, 60).assert_success();
+    assert!(!exit(&s, a, 10).is_success(), "same total twice");
+    assert!(!exit(&s, b, 60).is_success(), "more than the balance");
+    s.next_block();
+    assert_eq!(s.balance("alice"), 40);
+}
+
+#[test]
+fn tokens_move_like_any_other_on_the_engine() {
+    let s = Session::new();
+    s.credit(1, 100).assert_success();
+    s.next_block();
+    s.run("alice", || {
+        token().transfer(&who("bob"), 30);
+        token().adjust_allowance(&who("carol"), 25);
+    })
+    .assert_success();
+    s.next_block();
+    let pull = |amount| {
+        s.run("carol", move || {
+            token().transfer_from(&who("alice"), &who("carol"), amount)
+        })
+    };
+    pull(26).assert_abort();
+    pull(-1).assert_abort();
+    pull(25).assert_success();
+    s.run("bob", || token().transfer(&who("alice"), -5))
+        .assert_abort();
+    s.next_block();
+    assert_eq!(
+        (s.balance("alice"), s.balance("bob"), s.balance("carol")),
+        (45, 30, 25)
+    );
+}
