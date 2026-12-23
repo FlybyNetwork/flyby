@@ -23,7 +23,7 @@ export async function startNode(options: NodeOptions) {
   try {
     return await launch(options);
   } catch (e) {
-    if (!String(e).includes("event outbox does not reconcile")) throw e;
+    if (!strayed(e)) throw e;
   }
   const index = join(options.dir, INDEX);
   const before = join(options.dir, INDEX_BEFORE);
@@ -34,6 +34,7 @@ export async function startNode(options: NodeOptions) {
     try {
       return await launch(options);
     } catch (e) {
+      if (!strayed(e)) throw e;
       console.warn("The event index has to be made again, which can take hours:", e);
     }
   }
@@ -41,6 +42,9 @@ export async function startNode(options: NodeOptions) {
   dropOrphan(options.dir);
   return await launch(options);
 }
+
+/** How the engine says that its index and its records disagree. */
+const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with retained outbox/.test(String(e));
 
 /** The engine's index of all events, made from its records at about 80 blocks a second. */
 const INDEX = "chain/indexer";

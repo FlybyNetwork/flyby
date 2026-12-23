@@ -1,7 +1,11 @@
-import { Pool, Commit, ActionCall, Signature, Record, Operator, ContractEvent } from './types.js';
+import { Held, Pool, Commit, ActionCall, Signature, Record, Operator, ContractEvent } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address, xdr } from '@stellar/stellar-sdk';
 export interface Client {
+    held(args: {
+        operator: number;
+        app: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Held>>;
     /**
      * Total paid to `to` on behalf of `player` through this operator so far.
      */
@@ -16,9 +20,12 @@ export interface Client {
         token: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<Pool>>;
     /**
-     * Applies commits of `app`'s records, then runs the actions. The commits
-     * land together or not at all. A failed action is reported in an event
-     * and does not undo them.
+     * Applies commits of `app`'s records, then runs the actions that have not
+     * run yet. The commits land together or not at all. A failed action is
+     * reported in an event, does not undo them, and has had its turn.
+     *
+     * Actions may come without commits, but only from an operator that holds
+     * a record of `app`: that is what lets it speak for the app.
      *
      * Only the operator's owner may send it: a stranger could send the same
      * bundle with too few resources and make its actions fail.
@@ -102,6 +109,7 @@ export declare class Client extends ContractClient {
         format?: never;
     })): Promise<AssembledTransaction<T>>;
     readonly fromJson: {
+        held: (json: string) => AssembledTransaction<Held>;
         paid: (json: string) => AssembledTransaction<bigint>;
         pool: (json: string) => AssembledTransaction<Pool>;
         commit: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -117,6 +125,7 @@ export declare class Client extends ContractClient {
     };
     /** @deprecated Use fromJson instead. */
     readonly fromJSON: {
+        held: (json: string) => AssembledTransaction<Held>;
         paid: (json: string) => AssembledTransaction<bigint>;
         pool: (json: string) => AssembledTransaction<Pool>;
         commit: (json: string) => AssembledTransaction<Result<null, Error>>;

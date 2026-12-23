@@ -90,8 +90,8 @@ complete small app: both contracts and a client.
   accepts only commits signed by the record's operator, in order, once each.
 - **The port** (`engine/port`) is its other half on the session.
 - **The gateway** (`gateway`) runs the engine, carries both directions, and serves
-  apps. It can stop and restart at any point without losing or repeating a record or
-  a deposit; an action may repeat (see below).
+  apps. It can stop and restart at any point without losing or repeating a record, a
+  deposit or an action.
   Five minutes after the last call it slows to 2 blocks a second, since every block is
   kept on disk.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
@@ -127,15 +127,15 @@ This is a prototype on testnet. It has not been audited.
   happened since the last commit. Deposits need the operator's signature to leave.
 - **The hub supports several signers per operator; the gateway uses one.**
 - **Your app is two contracts**, one for each chain.
-- **A commit counts more than its actions.** If Stellar refuses a commit because of
-  an action, the state is sent without it. If it refuses one of several records
-  changed together, the others land without it and their action may run first. A
-  record whose contract refuses to take it back is tried again, never more than ten
-  minutes apart, and holds up no other.
-- **An action can run twice, or not at all.** If the gateway is killed before it
-  notes that Stellar ran an action, the action may run again after the restart. One
-  sent with a record that Stellar refuses can be lost if that record then leaves the
-  session. Make `flyby_action` safe to repeat, and keep nothing only there.
+- **A refusal parts what was sent together.** If Stellar refuses a commit and its
+  actions as one, the state goes first and the actions follow. If it refuses one of
+  several records changed together, the others land without it, and their actions may
+  run before it does. A record whose contract refuses to take it back is tried again,
+  never more than ten minutes apart, and holds up no other.
+- **An action runs once, or not at all.** An app's actions carry rising numbers and
+  the hub runs each number once, in order. One is dropped if Stellar cannot run it by
+  itself, if your contract refuses it, if too many wait (see below), or if the app's
+  last record has left the session before it is sent. Keep nothing only in an action.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
   older before it is sent; numbers may be skipped, never repeated.

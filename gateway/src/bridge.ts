@@ -32,7 +32,7 @@ const MOST_WAITING = 200;
 const MOST_ACTING = 1000;
 /** The same two limits by size: all that waits is written to disk each second. */
 const MOST_BYTES = 1_000_000;
-/** After this many refusals a bundle goes without its actions. */
+/** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
 /** Newer than any commit: for a record that is no longer ours. */
 const GONE = 2n ** 64n;
@@ -70,7 +70,7 @@ export interface Progress {
 export type BridgeEvent =
   | { kind: "arrived"; arrival: bigint; refused?: string }
   | { kind: "credited"; arrival: bigint; player: string; token: string; amount: bigint }
-  | { kind: "committed"; app: string; bundle: Bundle; hash: string; withoutActions: boolean }
+  | { kind: "committed"; app: string; bundle: Bundle; hash: string }
   | { kind: "paid"; out: CashOut; hash: string }
   | { kind: "stuck"; what: string; why: string }
   | { kind: "retrying"; what: string; why: string };
@@ -111,8 +111,8 @@ interface Queue {
   landed: Map<bigint, bigint>;
   /** How many bundles to try to send as one. */
   size: number;
-  /** The record in front that was refused by itself, and how often in a row. */
-  refused?: { delegation: bigint; times: number };
+  /** The bundle in front that was refused by itself, and how often in a row. */
+  refused?: { id: string; times: number };
   patience: Patience;
   /** Records whose commit Stellar refused, by delegation. */
   held: Map<bigint, Patience>;
@@ -160,8 +160,6 @@ class Bridge {
   /** By app on the engine, so that one that does not answer holds up only itself. */
   private readonly offers = new Map<string, Offer[]>();
   private changed = false;
-  /** A bundle with actions was split since the last save. */
-  private parted = false;
   private largest = false;
 
   constructor(options: BridgeOptions) {
@@ -200,7 +198,6 @@ class Bridge {
       releases: [...this.releases.keys()],
     });
     this.changed = false;
-    this.parted = false;
   }
 
   saveChanges() {
@@ -419,6 +416,7 @@ class Bridge {
     if (upTo < from) return;
     const bundles = new Map<string, Queued>();
     const parts = new Map<string, Uint8Array[]>();
+    const turns = new Map<string, bigint>();
     for (const e of events) {
       const token = tokens.find((t) => toBase58(t.engine) === toBase58(e.event.address));
       if (token) {
@@ -428,7 +426,7 @@ class Bridge {
         const { player } = exit.topics;
         this.owe({ token: token.stellar, player, to: fromEngine(to), total, amount });
       } else {
-        addToBundle(bundles, parts, e);
+        addToBundle(bundles, parts, turns, e);
       }
     }
     for (const bundle of bundles.values()) {
@@ -500,14 +498,11 @@ class Bridge {
     const ready = upTo < 0 ? picked : picked.slice(0, upTo);
     const [bundle] = ready;
     if (!bundle) return;
-    const { commits, actions } = bundle;
-    const { delegation, number } = commits[0]!;
-    if (ready.length > 1 || q.refused?.delegation !== delegation) q.refused = undefined;
+    const id = named(bundle);
+    if (ready.length > 1 || q.refused?.id !== id) q.refused = undefined;
     const times = q.refused?.times ?? 0;
-    // An action too heavy for Stellar must not hold the state back.
-    const bare = actions.length > 0 && times >= ACTION_TRIES;
     const whole = merge(ready);
-    const why = await this.tryCommit(app, q, ready, bare ? { ...whole, actions: [] } : whole, bare);
+    const why = await this.tryCommit(app, q, ready, whole);
     if (!why) return;
     // A record may have been taken back meanwhile, or an earlier try have landed
     // after all; look before blaming the bundle.
@@ -518,26 +513,29 @@ class Bridge {
       q.size = Math.ceil(ready.length / 2);
       return;
     }
-    if (times < (actions.length ? ACTION_TRIES : 1)) {
-      q.refused = { delegation, times: times + 1 };
+    if (times < (bundle.commits.length && bundle.actions.length ? ACTION_TRIES : 1)) {
+      q.refused = { id, times: times + 1 };
       return true;
     }
     q.refused = undefined;
-    if (commits.length > 1) {
-      // Newer commits may have joined it meanwhile, which makes it another object.
-      const joined = (b: Queued) =>
-        !b.actions.length && b.commits.length > 1 && b.commits.some((c) => c.delegation === delegation);
-      const same = q.bundles.indexOf(bundle);
-      const at = same < 0 ? q.bundles.findIndex(joined) : same;
-      if (at < 0) return;
-      const now = q.bundles[at]!;
-      const halves = groups(now.commits, Math.ceil(now.commits.length / 2));
-      // It was refused without its actions too, so they are not to blame. They go last.
-      const parts = halves.map((c, i) => ({ app, commits: c, actions: i ? now.actions : [] }));
+    // Newer commits may have joined it meanwhile, which makes it another object.
+    const same = q.bundles.indexOf(bundle);
+    const at = same < 0 ? q.bundles.findIndex((b) => named(b) === id) : same;
+    if (at < 0) return;
+    const parts = split(q.bundles[at]!);
+    if (parts.length > 1) {
       q.bundles.splice(at, 1, ...parts);
-      this.parted = true;
+      this.changed = true;
       return;
     }
+    const [commit] = bundle.commits;
+    if (!commit) {
+      q.bundles.splice(at, 1);
+      this.changed = true;
+      report({ kind: "stuck", what: `action ${bundle.actions[0]!.number} of ${app}`, why });
+      return;
+    }
+    const { delegation, number } = commit;
     const hold = q.held.get(delegation) ?? longPatience();
     hold.failed();
     q.held.set(delegation, hold);
@@ -545,9 +543,10 @@ class Bridge {
     report({ kind: "stuck", what: `commit ${number} of ${delegation}`, why });
   }
 
-  /** Frees other records from held ones they share a bundle with, and puts the held
-   * ones at the back. The bundle's actions wait with the first of those. Bundles that
-   * need no change stay the same objects, which is how one being sent is found again. */
+  /** Frees other records, and all actions, from held records they share a bundle
+   * with, and puts the held ones at the back. An action must not wait there: once a
+   * later one has run, the hub takes it for done. Bundles that need no change stay the
+   * same objects, which is how one being sent is found again. */
   private setAside(q: Queue) {
     if (!q.held.size) return;
     const aside: Queued[] = [];
@@ -555,30 +554,20 @@ class Bridge {
       const { app, commits, actions } = b;
       const held = commits.filter((c) => q.held.has(c.delegation));
       if (!held.length) return b;
-      if (commits.length === 1) {
+      if (commits.length === 1 && !actions.length) {
         aside.push(b);
         return [];
       }
-      aside.push(...held.map((c, i) => ({ app, commits: [c], actions: i ? [] : actions })));
-      const others = commits.filter((c) => !held.includes(c));
-      if (actions.length) this.parted = true;
-      return { app, commits: others, actions: [] };
+      aside.push(...held.map((c) => ({ app, commits: [c], actions: [] })));
+      return { app, commits: commits.filter((c) => !held.includes(c)), actions };
     });
-    q.bundles = [...free.filter((b) => b.commits.length), ...aside];
+    q.bundles = [...free.filter(isWork), ...aside];
   }
 
   /** Returns why Stellar refused the bundle, or nothing when it landed. */
-  private async tryCommit(
-    app: string,
-    q: Queue,
-    sent: Queued[],
-    { commits, ...rest }: Queued,
-    withoutActions: boolean,
-  ) {
+  private async tryCommit(app: string, q: Queue, sent: Queued[], { commits, ...rest }: Queued) {
     const after = (c: Queued["commits"][number]) => q.landed.get(c.delegation)!;
     const bundle = { ...rest, commits: commits.map((c) => ({ ...c, after: after(c) })) };
-    // Or a restart could run a parted bundle's actions with each of its parts.
-    if (this.parted) this.save();
     try {
       const hash = await this.o.calls.commit(bundle, this.stop.signal);
       q.bundles = q.bundles.filter((b) => !sent.includes(b));
@@ -590,7 +579,7 @@ class Bridge {
       q.refused = undefined;
       q.size = Math.min(Math.max(q.size, sent.length * 2), MOST_AT_ONCE);
       this.changed = true;
-      this.o.report({ kind: "committed", app, bundle, hash, withoutActions });
+      this.o.report({ kind: "committed", app, bundle, hash });
       return "";
     } catch (e) {
       if (e instanceof Refused) return e.message;
@@ -621,7 +610,7 @@ class Bridge {
       c.number > (q.landed.get(c.delegation) ?? 0n);
     q.bundles = q.bundles
       .map((b) => (b.commits.every(due) ? b : { ...b, commits: b.commits.filter(due) }))
-      .filter((b) => b.commits.length);
+      .filter(isWork);
     const waiting = new Set(q.bundles.flatMap((b) => b.commits.map((c) => c.delegation)));
     for (const d of q.held.keys()) if (!waiting.has(d)) q.held.delete(d);
     for (const [d, n] of q.landed) if (n === GONE && !waiting.has(d)) q.landed.delete(d);
@@ -695,13 +684,31 @@ function newestStates(bundles: Queued[]) {
       if (b.actions.length) return b;
       return { ...b, commits: b.commits.filter((c) => c.number === newest.get(c.delegation)) };
     })
-    .filter((b) => b.commits.length);
+    .filter(isWork);
+}
+
+const isWork = (b: Queued) => b.commits.length > 0 || b.actions.length > 0;
+
+/** Tells a bundle from the others in its queue, also after newer commits joined it. */
+function named({ commits, actions }: Queued) {
+  const [action] = actions;
+  return action ? `action ${action.number}` : `record ${commits[0]!.delegation}`;
+}
+
+/** What Stellar refused, as smaller pieces: first the commits without the actions, then
+ * halves of either. A single commit or action stays as it is. */
+function split({ app, commits, actions }: Queued): Queued[] {
+  const half = <T>(all: T[]) => groups(all, Math.ceil(all.length / 2));
+  if (!actions.length) return half(commits).map((c) => ({ app, commits: c, actions }));
+  if (!commits.length) return half(actions).map((a) => ({ app, commits, actions: a }));
+  return [{ app, commits, actions: [] }, { app, commits: [], actions }];
 }
 
 function addToBundle(
   bundles: Map<string, Queued>,
   parts: Map<string, Uint8Array[]>,
-  { event, transactionHash }: EngineEvent,
+  turns: Map<string, bigint>,
+  { event, blockHeight, transactionHash }: EngineEvent,
 ) {
   const { StateEvent, CommitEvent, ActionEvent } = flyby_engine.v0_1;
   const transaction = toBase58(transactionHash);
@@ -728,7 +735,12 @@ function addToBundle(
     bundle.commits.push({ key, delegation, number, state, release });
   } else if (action) {
     const { contract, data } = action.fields;
-    bundle.actions.push({ contract: fromEngine(contract), data });
+    // Its place on the engine, so that reading it again gives it the same number.
+    const inBlock = `${blockHeight} ${app}`;
+    const turn = turns.get(inBlock) ?? 0n;
+    turns.set(inBlock, turn + 1n);
+    const number = (blockHeight << 20n) + turn;
+    bundle.actions.push({ number, contract: fromEngine(contract), data });
   }
 }
 

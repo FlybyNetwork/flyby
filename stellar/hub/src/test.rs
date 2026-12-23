@@ -4,9 +4,10 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_counter::{Counter, CounterClient};
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
+    testutils::{Address as _, Events as _, Ledger as _},
     token::StellarAssetClient,
     vec,
+    xdr::{ContractEventBody, ScVal},
 };
 
 struct World {
@@ -127,6 +128,28 @@ impl World {
             state: self.count_bytes(count),
             release,
         }
+    }
+
+    fn action(&self, number: u64, contract: &Address, data: Bytes) -> ActionCall {
+        ActionCall {
+            number,
+            contract: contract.clone(),
+            data,
+        }
+    }
+
+    /// How many the last call to the hub ran.
+    fn actions_ran(&self) -> usize {
+        let name = ScVal::Symbol("action_ran".try_into().unwrap());
+        let events = self.env.events().all().filter_by_contract(&self.hub.address);
+        events
+            .events()
+            .iter()
+            .filter(|e| {
+                let ContractEventBody::V0(body) = &e.body;
+                body.topics.first() == Some(&name)
+            })
+            .count()
     }
 
     fn bundle(&self, operator: u32, commits: Vec<Commit>, actions: Vec<ActionCall>) -> Bundle {
@@ -280,23 +303,74 @@ fn actions_run_after_a_commit_and_cannot_block_it() {
     let w = world();
     let op = w.operator(1, 1);
     let d = w.delegate(op);
-    let score = |contract: &Address, data: Bytes| ActionCall {
-        contract: contract.clone(),
-        data,
-    };
     let actions = vec![
         &w.env,
-        score(&w.token, w.count_bytes(1)),
-        score(&w.counter.address, Bytes::new(&w.env)),
-        score(&w.counter.address, w.count_bytes(42)),
+        w.action(1, &w.token, w.count_bytes(1)),
+        w.action(2, &w.counter.address, Bytes::new(&w.env)),
+        w.action(3, &w.counter.address, w.count_bytes(42)),
     ];
     let b = w.bundle(op, vec![&w.env, w.commit(d, 1, 42, false)], actions);
     assert_eq!(w.send(&b), Ok(()));
     assert_eq!(w.counter.count(&w.alice), 42);
     assert_eq!(w.counter.high_score(), 42);
 
-    let none = w.bundle(op, vec![&w.env], b.actions);
+    let none = w.bundle(op, vec![&w.env], vec![&w.env]);
     assert_eq!(w.send(&none), Err(Some(Error::EmptyBundle)));
+}
+
+#[test]
+fn an_action_runs_once_however_often_it_is_sent() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.delegate(op);
+    let act = |n: u64| w.action(n, &w.counter.address, w.count_bytes(n));
+    let send = |commits: Vec<Commit>, numbers: &[u64]| {
+        let mut actions = Vec::new(&w.env);
+        for n in numbers {
+            actions.push_back(act(*n));
+        }
+        let sent = w.send(&w.bundle(op, commits, actions));
+        (sent, w.actions_ran())
+    };
+    let none = vec![&w.env];
+    let first = vec![&w.env, w.commit(d, 1, 1, false)];
+    assert_eq!(send(first, &[5, 6]), (Ok(()), 2));
+    // Again, with a new one behind, alone and with a commit.
+    assert_eq!(send(none.clone(), &[5, 6, 9]), (Ok(()), 1));
+    let next = vec![&w.env, w.commit(d, 2, 2, false)];
+    assert_eq!(send(next, &[9]), (Ok(()), 0));
+    assert_eq!(w.counter.count(&w.alice), 2);
+    assert_eq!(send(none, &[12, 11, 12]), (Ok(()), 1));
+}
+
+#[test]
+fn only_an_operator_holding_a_record_acts_for_an_app() {
+    let w = world();
+    let (chosen, stranger) = (w.operator(1, 1), w.operator(1, 1));
+    let act = |operator: u32, n: u64| {
+        let action = w.action(n, &w.counter.address, w.count_bytes(n));
+        w.send(&w.bundle(operator, vec![&w.env], vec![&w.env, action]))
+    };
+    let refused = Err(Some(Error::NotDelegated));
+    assert_eq!(act(chosen, 1), refused);
+    let d = w.delegate(chosen);
+    assert_eq!(act(stranger, 1), refused);
+    assert_eq!(act(chosen, 1), Ok(()));
+
+    // With the commit that gives the last record back, but not after it.
+    let last = w.action(2, &w.counter.address, w.count_bytes(2));
+    let home = vec![&w.env, w.commit(d, 1, 5, true)];
+    assert_eq!(w.send(&w.bundle(chosen, home, vec![&w.env, last])), Ok(()));
+    assert_eq!(w.actions_ran(), 1);
+    assert_eq!(act(chosen, 3), refused);
+
+    w.delegate(chosen);
+    assert_eq!(act(chosen, 2), Ok(()));
+    assert_eq!(w.actions_ran(), 0);
+    let from = w.counter.request_undelegation(&w.alice);
+    w.env.ledger().set_sequence_number(from);
+    w.counter.rollback(&w.alice);
+    assert_eq!(act(chosen, 4), refused);
 }
 
 #[test]

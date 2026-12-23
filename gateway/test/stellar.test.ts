@@ -62,7 +62,7 @@ const commit = (number: number, delegation: bigint, state: Buffer, release: bool
   state,
   release,
 });
-const theft = () => [{ contract: probe.options.contractId as string, data: names }];
+const theft = (number: bigint) => [{ number, contract: probe.options.contractId as string, data: names }];
 
 test("an app's code cannot spend the operator's money during a commit", async () => {
   const app = probe.options.contractId;
@@ -75,7 +75,7 @@ test("an app's code cannot spend the operator's money during a commit", async ()
   const bait = {
     app,
     commits: [commit(0, first!.delegation, Buffer.alloc(8), false)],
-    actions: theft(),
+    actions: theft(1n),
   };
   const signatures = signBundle(openHub(net, hub.options.contractId, owner!), operator, bait, signer!);
   const naive = openHub(net, hub.options.contractId, owner!);
@@ -86,7 +86,7 @@ test("an app's code cannot spend the operator's money during a commit", async ()
   await calls.commit({
     app,
     commits: [commit(1, second!.delegation, Buffer.alloc(8), false)],
-    actions: theft(),
+    actions: theft(2n),
   });
   assert.equal((await record(1)).commits, 1n);
 
@@ -102,7 +102,7 @@ test("an app's code cannot run up the operator's fees", async () => {
   const { hub } = calls;
   const { delegation } = (await hub.record({ app, key: Buffer.from([0, 0, 0, 3]) })).result!;
   const state = randomBytes(4096);
-  const actions = [{ contract: app, data: Buffer.alloc(0) }];
+  const actions = [{ number: 3n, contract: app, data: Buffer.alloc(0) }];
   const commits = [commit(3, delegation, state, false)];
   await assert.rejects(calls.commit({ app, commits, actions }), Refused);
   // The largest record pays its own way.

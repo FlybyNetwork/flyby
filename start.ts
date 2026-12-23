@@ -122,13 +122,16 @@ await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${netwo
 await start("overgrow", "apps/overgrow", ["host/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
 await finish("site setup", "site", ["setup.ts", "--dir", `data/${network}`]);
 const vite = join(root, "node_modules/vite/bin/vite.js");
-/** Builds beside the pages being served, which stay up until the new ones are whole. */
+/** Builds beside the pages being served, which stay up until the new ones take their place. */
 async function build(name: string, cwd: string) {
   const served = join(root, "dist", basename(cwd));
   const made = `${served}.new`;
   await finish(name, cwd, [vite, "build", "--logLevel", "warn", "--outDir", made, "--emptyOutDir"]);
-  rmSync(served, { recursive: true, force: true });
+  const old = `${served}.old`;
+  rmSync(old, { recursive: true, force: true });
+  if (existsSync(served)) renameSync(served, old);
   renameSync(made, served);
+  rmSync(old, { recursive: true, force: true });
 }
 const page = (name: string, cwd: string, port: string) =>
   live

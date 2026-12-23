@@ -18,10 +18,12 @@ import {
 } from "../src/stellar.ts";
 
 /** Holds to the hub's rules: each commit follows the last, all of a bundle or nothing,
- * totals only grow. */
+ * an app's actions run in order and once, only while it has a record here, and totals
+ * only grow. */
 class PretendHub {
   records = new Map<string, { delegation: bigint; commits: bigint }>();
   ran: string[] = [];
+  last = new Map<string, bigint>();
   paid = new Map<string, bigint>();
   /** Why it will not take a call, if so. */
   refuses: (b: Bundle) => string | false = () => false;
@@ -62,12 +64,18 @@ class PretendHub {
             throw new Refused("WrongCommit");
           }
         }
+        const known = [...this.records.keys()].some((id) => id.startsWith(`${b.app}/`));
+        if (!b.commits.length && !known) throw new Refused("NotDelegated");
         const why = this.refuses(b);
         if (why) throw new Refused(why);
         for (const c of b.commits) {
           this.records.get(`${b.app}/${c.key[0]}`)!.commits = c.number;
         }
-        this.ran.push(...b.actions.map((a) => a.contract));
+        for (const a of b.actions) {
+          if (a.number <= (this.last.get(b.app) ?? 0n)) continue;
+          this.last.set(b.app, a.number);
+          this.ran.push(Buffer.from(a.data).toString());
+        }
       }),
     cashOut: (out) =>
       this.land(() => {
@@ -91,6 +99,7 @@ class PretendHub {
   }
 }
 
+let turn = 0n;
 const bundle = (app: string, delegation: bigint, number: bigint, action?: string): Queued => ({
   app,
   commits: [
@@ -102,7 +111,7 @@ const bundle = (app: string, delegation: bigint, number: bigint, action?: string
       release: false,
     },
   ],
-  actions: action ? [{ contract: action, data: Buffer.alloc(0) }] : [],
+  actions: action ? [{ number: ++turn, contract: app, data: Buffer.from(action) }] : [],
 });
 const together = (...bundles: Queued[]): Queued => ({
   app: bundles[0]!.app,
@@ -126,10 +135,10 @@ class PretendEngine {
   tip = 1n;
   #events: { blockHeight: bigint }[] = [];
 
-  commit(records: bigint[], number: bigint, actions: string[] = [], state = Buffer.alloc(8)) {
-    this.tip++;
+  commit(records: bigint[], number: bigint, actions: string[] = [], state = Buffer.alloc(8), block = this.tip + 1n) {
+    this.tip = block;
     const transactionHash = new Uint8Array(32);
-    new DataView(transactionHash.buffer).setBigUint64(0, this.tip);
+    new DataView(transactionHash.buffer).setBigUint64(0, BigInt(this.#events.length));
     const add = (event: object) =>
       this.#events.push({ blockHeight: this.tip, transactionHash, event } as { blockHeight: bigint });
     for (const d of records) {
@@ -211,25 +220,64 @@ test("a record Stellar will not take holds up nobody else", async () => {
   const b = open(hub, { bundles });
   const at = (id: string) => hub.records.get(id)!.commits;
   await until("the others", () => at("a/8") === 2n && at("a/9") === 2n && at("b/1") === 1n, 20);
-  assert.deepEqual([...hub.ran].sort(), ["a1", "a2", "a4", "a5", "a6", "a7", "a8", "a9", "b1"]);
+  const all = ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10"];
+  const ofA = () => hub.ran.filter((name) => name !== "b1");
+  await until("every action", () => ofA().length === all.length && hub.ran.length > all.length, 20);
+  assert.deepEqual(ofA(), all);
   assert.equal(at("a/3"), 0n);
   assert(b.events.some((e) => e.kind === "stuck" && e.what === "commit 1 of 3"));
   hub.refuses = () => false;
   await until("the record once its app takes it", () => at("a/3") === 2n, 20);
   await b.stop();
-  assert.deepEqual(hub.ran.slice(-2), ["a3", "a10"]);
+  assert.equal(hub.ran.length, 11);
   assert.deepEqual(b.saved.current?.bundles, []);
 });
 
-test("an action too heavy for Stellar does not hold back the state", async () => {
+test("an action too heavy for Stellar holds back neither the state nor other actions", async () => {
   const hub = new PretendHub();
   hub.give("a", 1n);
-  hub.refuses = (b) => b.actions.length > 0 && "too much work";
-  const b = open(hub, { bundles: [bundle("a", 1n, 1n, "heavy")] });
-  await until("the commit", () => hub.records.get("a/1")!.commits === 1n);
-  await until("the report", () => b.events.some((e) => e.kind === "committed" && e.withoutActions));
+  hub.refuses = (b) => b.actions.some((a) => Buffer.from(a.data).toString() === "heavy") && "too much work";
+  const bundles = ["first", "heavy", "second", "third"].map((name, i) => bundle("a", 1n, BigInt(i + 1), name));
+  // Two that one transaction asked for.
+  bundles[2]!.actions.unshift(...bundle("a", 1n, 1n, "heavy").actions);
+  bundles.forEach((b) => b.actions.forEach((a) => (a.number = ++turn)));
+  const b = open(hub, { bundles });
+  await until("the others", () => hub.ran.length === 3, 30);
   await b.stop();
-  assert.deepEqual(hub.ran, []);
+  assert.equal(hub.records.get("a/1")!.commits, 4n);
+  assert.deepEqual(hub.ran, ["first", "second", "third"]);
+  const dropped = b.events.filter((e) => e.kind === "stuck" && e.what.startsWith("action "));
+  assert.equal(dropped.length, 2);
+  assert.deepEqual(b.saved.current?.bundles, []);
+});
+
+test("an action outlives the record it was sent with", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 2n);
+  const b = open(hub, { bundles: [bundle("a", 1n, 1n, "win"), bundle("a", 2n, 1n)] });
+  await until("the action", () => hub.ran.length === 1);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["win"]);
+});
+
+test("starting again from an old save repeats no action", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.give(app, 2n);
+  const engine = new PretendEngine();
+  // Two transactions in one block, as the engine does.
+  engine.commit([1n], 1n, ["a", "b"]);
+  engine.commit([2n], 1n, ["c"], undefined, engine.tip);
+  engine.commit([1n], 2n, ["d"]);
+  const all = ["a", "b", "c", "d"];
+  const first = open(hub, {}, engine);
+  await until("all of them", () => hub.ran.length === all.length);
+  await first.stop();
+  engine.commit([1n], 3n, ["e"]);
+  const again = open(hub, {}, engine);
+  await until("the new one", () => hub.ran.length > all.length);
+  await again.stop();
+  assert.deepEqual(hub.ran, [...all, "e"]);
 });
 
 test("commits of a record taken back are dropped, and the rest go through", async () => {
@@ -416,28 +464,6 @@ test("a refusal that passes does not cost an action", async () => {
   assert.deepEqual(hub.ran, ["win"]);
 });
 
-test("a bundle parted from its action is saved before any part is sent", async () => {
-  const hub = new PretendHub();
-  hub.give(app, 1n);
-  hub.give(app, 2n);
-  const engine = new PretendEngine();
-  let together: number | undefined;
-  hub.refuses = (sent) => {
-    if (sent.commits.some((c) => c.delegation === 1n)) return "bad";
-    together ??= b.saved.current!.bundles.filter((x) => x.commits.length > 1).length;
-    return false;
-  };
-  const b = open(hub, {}, engine);
-  engine.commit([1n], 1n);
-  await until("the hold", () => b.events.some((e) => e.kind === "stuck"));
-  engine.commit([1n, 2n], 2n, ["once"]);
-  await until("the good one", () => hub.records.get(`${app}/2`)!.commits === 2n);
-  const at = b.saved.current!;
-  await b.stop();
-  assert.equal(together, 0);
-  assert.ok(at.bundles.some((x) => x.actions.length && x.commits.every((c) => c.delegation === 1n)));
-});
-
 test("an app that never answers holds up only itself", async () => {
   const back: number[] = [];
   const receive = FlybyPort.v0_1.receive.entrypoint;
@@ -509,24 +535,6 @@ test("a refused bundle with an action is split while others keep committing", as
     clearInterval(play);
     await b.stop();
   }
-});
-
-test("a parted bundle is not sent until a save works", async () => {
-  const hub = new PretendHub();
-  hub.give(app, 1n);
-  hub.give(app, 2n);
-  hub.refuses = (sent) => sent.commits.some((c) => c.delegation === 1n) && "bad";
-  const engine = new PretendEngine();
-  const b = open(hub, {}, engine);
-  engine.commit([1n], 1n);
-  await until("the hold", () => b.events.some((e) => e.kind === "stuck"));
-  b.saved.fails = true;
-  engine.commit([1n, 2n], 2n, ["once"]);
-  await sleep(4000);
-  assert.equal(hub.records.get(`${app}/2`)!.commits, 0n);
-  b.saved.fails = false;
-  await until("the good one", () => hub.records.get(`${app}/2`)!.commits === 2n);
-  await b.stop();
 });
 
 test("an action outlives a refusal it did not cause", async () => {

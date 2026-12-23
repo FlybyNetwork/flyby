@@ -1,6 +1,16 @@
 /**
-* One operator's holding of one token.
+* What an operator holds of one app.
 */
+export interface Held {
+    /**
+     * The number of the last action that ran.
+     */
+    action: bigint;
+    records: number;
+}
+/**
+ * One operator's holding of one token.
+ */
 export interface Pool {
     /**
      * Most it may hold. Zero, the default, refuses deposits.
@@ -68,7 +78,7 @@ export declare const Error: {
 export interface Commit {
     /**
      * The record's `commits` until now. A bundle sent again after it landed
-     * unseen no longer fits, so its actions cannot run twice.
+     * unseen no longer fits.
      */
     after: bigint;
     delegation: bigint;
@@ -118,6 +128,7 @@ export interface ActionRanEvent {
     data: {
         operator: number;
         app: string;
+        number?: bigint;
         contract?: string;
         ok?: boolean;
     };
@@ -185,6 +196,11 @@ export interface DepositedEvent {
 export interface ActionCall {
     contract: string;
     data: Uint8Array;
+    /**
+     * Rises with each action of an app, and may skip. One that is not above
+     * the last to run has had its turn, so sending it again does nothing.
+     */
+    number: bigint;
 }
 /**
  * Event: RolledBack

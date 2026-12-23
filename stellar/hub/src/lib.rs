@@ -80,7 +80,7 @@ pub struct Commit {
     pub key: Bytes,
     pub delegation: u64,
     /// The record's `commits` until now. A bundle sent again after it landed
-    /// unseen no longer fits, so its actions cannot run twice.
+    /// unseen no longer fits.
     pub after: u64,
     /// Higher than `after`. A gap means newer state replaced what had not been
     /// sent yet.
@@ -93,8 +93,20 @@ pub struct Commit {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActionCall {
+    /// Rises with each action of an app, and may skip. One that is not above
+    /// the last to run has had its turn, so sending it again does nothing.
+    pub number: u64,
     pub contract: Address,
     pub data: Bytes,
+}
+
+/// What an operator holds of one app.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Held {
+    pub records: u32,
+    /// The number of the last action that ran.
+    pub action: u64,
 }
 
 /// Signed by the operator: commits of one app that land together, then actions.
@@ -138,6 +150,7 @@ enum Key {
     Operators,
     Operator(u32),
     Record(Address, Bytes),
+    Held(u32, Address),
     Pool(u32, Address),
     Paid(u32, Address, BytesN<32>, Address),
 }
@@ -192,6 +205,7 @@ pub struct ActionRan {
     pub operator: u32,
     #[topic]
     pub app: Address,
+    pub number: u64,
     pub contract: Address,
     pub ok: bool,
 }
@@ -295,6 +309,9 @@ impl FlybyHub {
             rollback_from: None,
         };
         save(&env, &slot, &record);
+        let mut held = Self::held(env.clone(), operator, app.clone());
+        held.records += 1;
+        save(&env, &Key::Held(operator, app.clone()), &held);
         Delegated {
             operator,
             app,
@@ -308,9 +325,12 @@ impl FlybyHub {
         Ok(arrival)
     }
 
-    /// Applies commits of `app`'s records, then runs the actions. The commits
-    /// land together or not at all. A failed action is reported in an event
-    /// and does not undo them.
+    /// Applies commits of `app`'s records, then runs the actions that have not
+    /// run yet. The commits land together or not at all. A failed action is
+    /// reported in an event, does not undo them, and has had its turn.
+    ///
+    /// Actions may come without commits, but only from an operator that holds
+    /// a record of `app`: that is what lets it speak for the app.
     ///
     /// Only the operator's owner may send it: a stranger could send the same
     /// bundle with too few resources and make its actions fail.
@@ -325,7 +345,12 @@ impl FlybyHub {
         let op = load_operator(&env, operator)?;
         op.owner.require_auth();
         if commits.is_empty() {
-            return Err(Error::EmptyBundle);
+            if actions.is_empty() {
+                return Err(Error::EmptyBundle);
+            }
+            if Self::held(env.clone(), operator, app.clone()).records == 0 {
+                return Err(Error::NotDelegated);
+            }
         }
         let bundle = Bundle {
             domain: Symbol::new(&env, "flyby_bundle_v1"),
@@ -354,7 +379,7 @@ impl FlybyHub {
             }
             let slot = Key::Record(app.clone(), c.key.clone());
             if c.release {
-                env.storage().persistent().remove(&slot);
+                give_up(&env, operator, &app, &slot);
                 AppClient::new(&env, &app).flyby_undelegate(&c.key, &c.state);
             } else {
                 record.commits = c.number;
@@ -371,11 +396,19 @@ impl FlybyHub {
             }
             .publish(&env);
         }
+        let slot = Key::Held(operator, app.clone());
         for a in actions.iter() {
+            let mut held = Self::held(env.clone(), operator, app.clone());
+            if a.number <= held.action {
+                continue;
+            }
+            held.action = a.number;
+            save(&env, &slot, &held);
             let ran = ActionClient::new(&env, &a.contract).try_flyby_action(&app, &a.data);
             ActionRan {
                 operator,
                 app: app.clone(),
+                number: a.number,
                 contract: a.contract,
                 ok: matches!(ran, Ok(Ok(()))),
             }
@@ -411,9 +444,8 @@ impl FlybyHub {
             Some(ledger) if env.ledger().sequence() >= ledger => {}
             _ => return Err(Error::TooEarly),
         }
-        env.storage()
-            .persistent()
-            .remove(&Key::Record(app.clone(), key.clone()));
+        let slot = Key::Record(app.clone(), key.clone());
+        give_up(&env, record.operator, &app, &slot);
         RolledBack {
             operator: record.operator,
             app,
@@ -426,6 +458,11 @@ impl FlybyHub {
 
     pub fn record(env: Env, app: Address, key: Bytes) -> Option<Record> {
         env.storage().persistent().get(&Key::Record(app, key))
+    }
+
+    pub fn held(env: Env, operator: u32, app: Address) -> Held {
+        let key = Key::Held(operator, app);
+        env.storage().persistent().get(&key).unwrap_or_default()
     }
 
     // Tokens
@@ -570,6 +607,13 @@ fn load_record(env: &Env, app: &Address, key: &Bytes) -> Result<Record, Error> {
         .persistent()
         .get(&Key::Record(app.clone(), key.clone()))
         .ok_or(Error::NotDelegated)
+}
+
+fn give_up(env: &Env, operator: u32, app: &Address, record: &Key) {
+    env.storage().persistent().remove(record);
+    let mut held = FlybyHub::held(env.clone(), operator, app.clone());
+    held.records -= 1;
+    save(env, &Key::Held(operator, app.clone()), &held);
 }
 
 fn next_arrival(env: &Env, id: u32) -> Result<u64, Error> {
