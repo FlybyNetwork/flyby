@@ -84,12 +84,17 @@ export async function startSession(options: SessionOptions) {
   // The node runs in this folder, so its paths cannot be relative.
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const keys = loadKeys(join(dir, "keys.json"));
+  // First, so that of two started at once only one makes the keys.
   const letGo = holdFolder(dir);
-  const node = await startNode({ ...options, dir, operator: keys.engine }).catch((e) => {
+  let keys: Keys;
+  let node: Awaited<ReturnType<typeof startNode>>;
+  try {
+    keys = loadKeys(join(dir, "keys.json"));
+    node = await startNode({ ...options, dir, operator: keys.engine });
+  } catch (e) {
     letGo();
     throw e;
-  });
+  }
   try {
     const client = await connect(node.url);
     const wallet = openWallet(client, keys.engine);
