@@ -1,17 +1,23 @@
 // Makes a new app in apps/<name>: a contract for each side, a program that deploys them, and a page.
-// It starts out as a working counter. Usage: npm run new -- <name>
+// It starts out as a working counter, or as one of the templates.
+// Usage: npm run new -- <name> [--from dice|auction|predict]
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { parseArgs } from "node:util";
 
 const root = import.meta.dirname;
-const name = process.argv[2] ?? "";
+const TEMPLATES = ["dice", "auction", "predict"];
+const { values: { from }, positionals: [name = ""] } = parseArgs({ allowPositionals: true, options: { from: { type: "string" } } });
 const app = join(root, "apps", name);
 if (!/^[a-z][a-z0-9]*$/.test(name)) fail("Give it a name in small letters and digits: npm run new -- garden");
 if (existsSync(app)) fail(`apps/${name} is there already`);
 // Its Stellar package is flyby-<name>, and the kit in stellar/sdk is flyby-stellar.
 if (name === "stellar" || existsSync(join(root, "stellar", name))) fail(`"${name}" is one of Flyby's own contracts. Choose another name`);
+if (from !== undefined && !TEMPLATES.includes(from)) fail(`There is no template "${from}". There are ${TEMPLATES.join(", ")}`);
+// The contract's bindings go to src/<name>.ts.
+if (existsSync(join(root, "apps", from ?? "starter", "src", `${name}.ts`))) fail(`"${name}" is the name of one of its files. Choose another name`);
 
 const copy = (from: string, to: string) =>
   cpSync(join(root, from), join(app, to), {
@@ -33,26 +39,9 @@ const inWorkspace = (side: string): [string, string] => [
   `publish.workspace = true\nworkspace = "../../../${side}"\n`,
 ];
 
-copy("apps/starter", ".");
-copy("stellar/counter", "stellar");
-copy("engine/counter", "contract");
-change("package.json", ["@flyby/starter", `@flyby/${name}`]);
-change("stellar/Cargo.toml", ["flyby-counter", `flyby-${name}`], inWorkspace("stellar"));
-change("contract/Cargo.toml", ["flyby-counter", name], ["flyby_counter", name], inWorkspace("engine"));
-change("contract/src/main.rs", ["flyby_counter", name]);
-change("contract/src/lib.rs", ["`stellar/counter`", `\`apps/${name}/stellar\``]);
-change("contract/tests/session.rs", ["flyby_counter", name]);
-change("deploy.ts",
-  ["@flyby/sdk/bindings/flyby_counter.ts", `./src/${name}.ts`],
-  ["bindings/stellar/counter/", `bindings/stellar/${name}/`],
-  ["flyby_counter.rv32a", `${name}.rv32a`],
-  ["flyby_counter", `flyby_${name}`],
-);
-change("src/trip.ts",
-  ["@flyby/sdk/bindings/flyby_counter.ts", `./${name}.ts`],
-  ["bindings/stellar/counter/", `bindings/stellar/${name}/`],
-);
-execFileSync("npm", ["install", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
+if (from) template(from);
+else counter();
+execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
 
 console.log(`
 Made apps/${name}. Next, with \`npm start\` running in another terminal:
@@ -63,6 +52,46 @@ Made apps/${name}. Next, with \`npm start\` running in another terminal:
   apps/${name}/stellar     the contract that owns the records
   apps/${name}/contract    the contract that changes them on the session
   apps/${name}/src         the page`);
+
+function counter() {
+  copy("apps/starter", ".");
+  copy("stellar/counter", "stellar");
+  copy("engine/counter", "contract");
+  change("package.json", ["@flyby/starter", `@flyby/${name}`]);
+  change("stellar/Cargo.toml", ["flyby-counter", `flyby-${name}`], inWorkspace("stellar"));
+  change("contract/Cargo.toml", ["flyby-counter", name], ["flyby_counter", name], inWorkspace("engine"));
+  change("contract/src/main.rs", ["flyby_counter", name]);
+  change("contract/src/lib.rs", ["`stellar/counter`", `\`apps/${name}/stellar\``]);
+  change("contract/tests/session.rs", ["flyby_counter", name]);
+  change("deploy.ts",
+    ["@flyby/sdk/bindings/flyby_counter.ts", `./src/${name}.ts`],
+    ["bindings/stellar/counter/", `bindings/stellar/${name}/`],
+    ["flyby_counter.rv32a", `${name}.rv32a`],
+    ["flyby_counter", `flyby_${name}`],
+  );
+  change("src/trip.ts",
+    ["@flyby/sdk/bindings/flyby_counter.ts", `./${name}.ts`],
+    ["bindings/stellar/counter/", `bindings/stellar/${name}/`],
+  );
+}
+
+function template(from: string) {
+  copy(`apps/${from}`, ".");
+  rmSync(join(app, "src", `${from}.ts`));
+  // Where the template's name stands for the package, and not for a word in its code.
+  const names = new RegExp(
+    [
+      `(?<=@flyby/|flyby[-_]|apps/|bindings/stellar/|\\./|\\./src/|extern crate |name = "|name: "|\\btype |, )${from}(?=["/]|\\.ts"|;| \\} from)`,
+      `\\b${from}(?=\\.rv32a|::|\\.v0_1| = \\{ path)`,
+    ].join("|"),
+    "g",
+  );
+  for (const file of readdirSync(app, { recursive: true, encoding: "utf8" })) {
+    if (!/\.(ts|rs|toml|json|html)$/.test(file)) continue;
+    const text = readFileSync(join(app, file), "utf8");
+    writeFileSync(join(app, file), text.replace(names, name));
+  }
+}
 
 function fail(why: string): never {
   console.error(why);

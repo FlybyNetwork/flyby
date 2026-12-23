@@ -1,0 +1,44 @@
+<title>Dice</title>
+<meta name="description" content="How the dice template works: a random value for every roll, a commit for every banked pot, and an action that updates the best pots on Stellar." />
+<article>
+  <h1>Dice</h1>
+  <p class="lede">Every roll adds to a pot. A one loses it. Bank the pot and it counts towards your score on Stellar.</p>
+  <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/dice</code></pre>
+  <p>Each player's score is a record of its own, so any number of games run at once without waiting for each other.</p>
+  <section id="roll">
+    <h2>A roll takes two calls</h2>
+    <p>The player's call only asks for a <a href="/docs/random/">random value</a>. The die lands when the value arrives, a few blocks later.</p>
+    <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64) {
+    let mut game = self.mine(delegation);
+    ensure(!game.rolling, DiceError::StillRolling);
+    game.rolling = true;
+    self.put(delegation, &amp;game);
+    self.config.get().random.client().request(delegation);
+}</code></pre>
+    <p><code>rolling</code> closes the game in between. Without it, someone who works the value out early could bank the pot before a one lands.</p>
+  </section>
+  <section id="bank">
+    <h2>Banking sends two things home</h2>
+    <p>The score goes to Stellar as a <a href="/docs/commits/">commit</a>. If the pot is the player's best, an action follows, and the contract on Stellar puts it in a table of the best pots.</p>
+    <pre data-src="apps/dice/contract/src/lib.rs"><code>port.client().commit(delegation, encode(&amp;game));</code></pre>
+    <pre data-src="apps/dice/stellar/src/lib.rs"><code>/// A player beat their own best pot: `data` is the pot, then their address.
+pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result&lt;(), Error&gt; {
+    hub(&amp;env).address.require_auth();
+    if app != env.current_contract_address() {
+        return Err(Error::NotAllowed);
+    }</code></pre>
+    <p>Check both. The hub's authorization shows that the call came through a session, and <code>app</code> that the session was holding this contract's own record.</p>
+  </section>
+  <section id="lost">
+    <h2>What can be lost</h2>
+    <p>Only what never reached Stellar. Going home in the middle of a game keeps the score and drops the pot. If the operator goes silent, <code>rollback</code> returns the last score that arrived.</p>
+  </section>
+  <section id="next">
+    <h2>Ideas to build on it</h2>
+    <ul>
+      <li>Two players and one pot, taking turns.</li>
+      <li>A stake for each game. <a href="/docs/tokens/">Tokens</a> shows how deposits work.</li>
+      <li>A prize box: replace <code>face</code> with your own odds.</li>
+    </ul>
+  </section>
+</article>

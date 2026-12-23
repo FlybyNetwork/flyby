@@ -209,6 +209,7 @@ export function fromEngine(address: EngineStellarAddress) {
     : StrKey.encodeEd25519PublicKey(raw);
 }
 
-function bytes32(raw: Uint8Array) {
+/** An address, a hash or a salt as a session contract takes it. Pass 32 bytes: the length is not checked. */
+export function bytes32(raw: Uint8Array) {
   return Uint8Array.from(raw) as EngineStellarAddress["value"][0];
 }

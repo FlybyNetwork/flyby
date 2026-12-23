@@ -1,0 +1,47 @@
+<title>Up or down</title>
+<meta name="description" content="How the prediction market template works: rounds on a timer, stakes that share a block, a live price, and winners who share the pot." />
+<article>
+  <h1>Up or down</h1>
+  <p class="lede">A new round every 30 seconds. Players stake on bitcoin going up or down, and the side that was right shares the whole pot.</p>
+  <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/predict</code></pre>
+  <p>Players bet against each other and there is no house. The contract never owes more than it was given.</p>
+  <section id="rounds">
+    <h2>One round takes stakes while another runs</h2>
+    <p>A <a href="/docs/timers/">timer</a> turns the market. The round that was open starts to run at the current price, the one before it ends at that price, and a new one opens.</p>
+    <p>Staking closes two seconds before a round starts, so nobody stakes on a price they have already seen.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>ensure(
+    round == market.open &amp;&amp; since &lt; (ROUND_MS - CLOSED_MS) as u64 * MS,
+    PredictError::Closed,
+);</code></pre>
+  </section>
+  <section id="many">
+    <h2>Any number of stakes in one block</h2>
+    <p>Everyone adds to the same two pots. They are balances, and calls that only add to a balance do not get in each other's way.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>self.pots.at_mut(&amp;(round, up)).increase(amount);</code></pre>
+  </section>
+  <section id="price">
+    <h2>When there is no good price</h2>
+    <p>The contract does not use a <a href="/docs/prices/">price</a> older than three seconds. A round with a missing price has no winner, and neither has one with an unchanged price or an empty side. Everyone then claims their own stake back.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>fn outcome(start: u64, end: u64, up: i128, down: i128) -> Outcome {
+    if start == 0 || end == 0 || start == end || up == 0 || down == 0 {
+        Outcome::Void
+    } else if end > start {
+        Outcome::Up
+    } else {
+        Outcome::Down
+    }
+}</code></pre>
+  </section>
+  <section id="claim">
+    <h2>Winners collect</h2>
+    <p>The contract does not pay a list of winners, because a long list would not fit in one call. Each winner calls <code>claim</code> once and gets their share of the pot. Shares are rounded down.</p>
+  </section>
+  <section id="limits">
+    <h2>What to know before you copy it</h2>
+    <ul>
+      <li>The market is one record and belongs to the contract's owner, who can bring it home. Stakes can still be claimed on the session afterwards.</li>
+      <li>Only the last round is kept on Stellar.</li>
+      <li>The operator brings the price and chooses the order of calls. Players trust it not to bet against them.</li>
+    </ul>
+  </section>
+</article>

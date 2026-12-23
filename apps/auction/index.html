@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sealed-bid auction</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Sealed-bid auction</h1>
+      <p>Nobody sees your bid until bidding is over. Test money only.</p>
+      <p>You have <strong id="balance">0</strong> test XLM on the session.</p>
+      <div class="row">
+        <button id="start" disabled>Get 100 test XLM</button>
+        <button id="out" disabled>Cash out to Stellar</button>
+      </div>
+      <p id="notice" role="status">Looking for the session</p>
+
+      <h2>For sale</h2>
+      <ul id="lots"></ul>
+      <p id="none">Nothing yet. Sell something below.</p>
+
+      <section id="lot" aria-labelledby="title" hidden>
+        <h2 id="title"></h2>
+        <p id="phase"></p>
+        <p id="mine"></p>
+        <div class="row">
+          <label>Your bid, in XLM <input id="amount" type="number" min="0" step="any" value="10" /></label>
+          <label>Deposit, which everyone sees <input id="deposit" type="number" min="0" step="any" value="20" /></label>
+        </div>
+        <div class="row">
+          <button id="bid" disabled>Seal the bid</button>
+          <button id="show" disabled>Show the bid</button>
+          <button id="refund" disabled>Take back the deposit</button>
+          <button id="cancel" disabled>Call it off</button>
+        </div>
+      </section>
+
+      <h2>Sell something</h2>
+      <div class="row">
+        <label>What it is <input id="what" maxlength="40" value="A postcard" /></label>
+        <label>Time to bid
+          <select id="time">
+            <option value="20000">20 seconds</option>
+            <option value="60000">1 minute</option>
+            <option value="600000">10 minutes</option>
+          </select>
+        </label>
+        <button id="sell" disabled>Put it up for sale</button>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

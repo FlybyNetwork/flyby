@@ -1,5 +1,5 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { addressOf, type ContractSigner, engineAddress, type Flyby, openRpc, refill, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, type ContractSigner, engineAddress, type Flyby, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractAddress } from "@thruputchain/client";
 
@@ -26,7 +26,7 @@ export interface AccountOptions {
  * browser. A wallet's account can take the place of the throwaway one. */
 export class Account {
   readonly address: ContractAddress;
-  private stellar: Keypair;
+  protected stellar: Keypair;
   protected flyby: Flyby;
   protected wallet: ReturnType<Flyby["wallet"]>;
   protected app: ContractAddress;
@@ -159,6 +159,14 @@ export class Account {
       const { receipt } = await this.flyby.withdraw(this.wallet, this.coin, to, amount);
       this.changed(receipt.blockHeight);
       return amount;
+    });
+  }
+
+  /** Sends one call to the app; a refusal has the name the contract gives it. */
+  protected call(invocation: Parameters<typeof run>[1], method: Parameters<typeof run>[2]) {
+    return this.inTurn(async () => {
+      const { receipt } = await run(this.wallet, invocation, method);
+      this.changed(receipt.blockHeight);
     });
   }
 

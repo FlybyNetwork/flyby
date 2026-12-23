@@ -89,7 +89,9 @@ npm run contracts -- garden        # builds the contracts, and again after you c
 npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page
 ```
 
-It starts out as a working counter, which is yours to change; `/docs/first-app/` on the
+It starts out as a working counter, which is yours to change, or as a game with money in it:
+add `--from dice`, `--from auction` or `--from predict` to the first line. Each comes with tests;
+`/docs/templates/` explains them. For the counter, `/docs/first-app/` on the
 session's page goes through it step by step. Building contracts needs
 the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30,
 and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
@@ -231,6 +233,7 @@ Not built: private sessions, sessions in several regions, disputes.
 
 ```sh
 npm run check:tutorial                        # follows the first-app page in a copy, word for word
+npm run check:templates                       # makes, builds and tests an app from every template
 (cd stellar && cargo test)                    # the hub, the price oracle, Overgrow's standings
 (cd engine && cargo test)                     # session contracts, the apps' rules
 npm test                                      # gateway; needs `npm start -- --network local` once

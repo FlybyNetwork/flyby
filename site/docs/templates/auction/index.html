@@ -1,0 +1,53 @@
+<title>Sealed-bid auction</title>
+<meta name="description" content="How the auction template works: sealed bids with a deposit, a timer that ends the auction, and a seller who is paid on Stellar." />
+<article>
+  <h1>Sealed-bid auction</h1>
+  <p class="lede">Everyone bids without seeing the others. When bidding is over they show their bids, and the highest one buys.</p>
+  <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/auction</code></pre>
+  <p>Open the page in two browsers to bid against yourself.</p>
+  <section id="phases">
+    <h2>From sale to payment</h2>
+    <ol>
+      <li>The seller calls <code>open</code> on Stellar, which sends the auction to the session.</li>
+      <li>While bidding is open, each bidder sends one seal and a deposit.</li>
+      <li>For as long again, bidders show what they sealed.</li>
+      <li>A <a href="/docs/timers/">timer</a> ends the auction, pays the seller on Stellar, and sends the result home.</li>
+      <li>Every bidder takes back their deposit. The buyer's is less by the price.</li>
+    </ol>
+  </section>
+  <section id="seal">
+    <h2>What a seal is</h2>
+    <p>A session is public, so an amount sent in the open could be outbid by a little. A seal is a hash that fits one auction, bidder, amount and secret salt.</p>
+    <pre data-src="apps/auction/contract/src/lib.rs"><code>pub fn seal(auction: u64, bidder: &amp;ContractAddress, amount: i128, salt: &amp;[u8; 32]) -> [u8; 32] {
+    let mut bid = [0; 88];
+    bid[..8].copy_from_slice(&amp;auction.to_be_bytes());
+    bid[8..40].copy_from_slice(bidder.as_slice());
+    bid[40..56].copy_from_slice(&amp;amount.to_be_bytes());
+    bid[56..].copy_from_slice(salt);
+    *sha256(&amp;bid)
+}</code></pre>
+    <p>Because the bidder is part of it, nobody can copy someone else's seal and later repeat what they show. The page keeps the salt in the browser before it sends the bid. Whoever loses it cannot show their bid, but gets the deposit back.</p>
+  </section>
+  <section id="show">
+    <h2>The higher of two bids in one block</h2>
+    <p>Two bidders can show at the same moment. The contract writes the leader with an exclusive write, so the second call has to run again and sees the first.</p>
+    <pre data-src="apps/auction/contract/src/lib.rs"><code>if sale.best.is_none_or(|best| amount > best.amount) {
+    sale.best = Some(Best {
+        bidder,
+        buyer,
+        amount,
+    });
+    // Exclusive, so the higher of two bids in one block is not lost.
+    self.sales.at_mut(&amp;auction).set_exclusive(&amp;sale);
+}</code></pre>
+  </section>
+  <section id="limits">
+    <h2>What it does not do</h2>
+    <ul>
+      <li>The deposit is public and has to cover the bid, so it gives away the most you could have bid. Deposit more than you bid.</li>
+      <li>Someone who never shows their bid gets all of the deposit back. Keep part of it if that matters for your sale.</li>
+      <li>The contract does not deliver what was sold. It records the buyer's address on Stellar, and your contract can hand something over there.</li>
+      <li>If the operator goes silent, the seller can take the lot back on Stellar as unsold. If that operator returns, it could still settle the auction on the session, and the buyer there would have paid for a lot that Stellar shows as unsold.</li>
+    </ul>
+  </section>
+</article>

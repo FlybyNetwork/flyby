@@ -1,0 +1,159 @@
+import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { $, buttons } from "../../buttons.ts";
+import { sessionClock } from "../../clock.ts";
+import { typed, xlm } from "../../money.ts";
+import { Bidder } from "./bidder.ts";
+
+const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
+const contracts = await (await fetch("/app.json")).json();
+const me = new Bidder(flyby, contracts);
+const clock = sessionClock();
+const { PriceEvent } = flyby_engine.v0_1;
+
+type Lot = Awaited<ReturnType<Bidder["lots"]>>[number];
+let lots: Lot[] = [];
+let chosen: bigint | undefined;
+let seen: Awaited<ReturnType<Bidder["look"]>> = { sale: undefined, bid: undefined };
+let balance = 0n;
+
+const lot = () => lots.find((l) => l.id === chosen);
+/** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
+function phase() {
+  const { sale } = seen;
+  if (!sale) return "coming";
+  if (sale.over) return "over";
+  const now = BigInt(Math.floor(clock.now())) * 1_000_000n;
+  return now < sale.shows ? "bidding" : now < sale.ends ? "showing" : "ending";
+}
+
+const { on, draw } = buttons(() => {
+  const now = lot() && phase();
+  const { bid } = seen;
+  return [
+    ...(balance < TOKEN ? ["start"] : ["out", "sell"]),
+    ...(now === "bidding" && !bid && balance >= TOKEN ? ["bid"] : []),
+    ...(now === "showing" && bid && !bid.shown ? ["show"] : []),
+    ...(now === "over" && bid ? ["refund"] : []),
+    ...(now && !lot()!.over && ["bidding", "showing"].includes(now) && me.isSeller(lot()!) ? ["cancel"] : []),
+  ];
+}, () => {
+  $("balance").textContent = xlm(balance);
+  $("none").hidden = lots.length > 0;
+  const open = lot();
+  $("lot").hidden = !open;
+  if (!open) return;
+  $("title").textContent = open.title.toString();
+  $("phase").textContent = told();
+  const { bid } = seen;
+  $("mine").textContent = !bid ? "" : `Your deposit is ${xlm(bid.deposit)} XLM. ${bid.shown ? "Your bid is shown." : "Your bid is sealed."}`;
+});
+
+function told() {
+  const { sale } = seen;
+  const best = sale?.best ? `${xlm(sale.best.amount)} XLM` : undefined;
+  const left = (until: bigint) => `${Math.max(0, Math.ceil(Number(until / 1_000_000n - BigInt(Math.floor(clock.now()))) / 1000))} s`;
+  switch (phase()) {
+    case "coming": return "On its way to the session.";
+    case "bidding": return `Bidding is open for ${left(sale!.shows)}.`;
+    case "showing": return `Show your bid within ${left(sale!.ends)}. ${best ? `Highest so far: ${best}.` : "None shown yet."}`;
+    case "ending": return "Time is up.";
+    default: return best ? `Sold for ${best}.` : "Nobody bought it.";
+  }
+}
+
+function list() {
+  $("lots").replaceChildren(...lots.map((l) => {
+    const pick = document.createElement("button");
+    pick.setAttribute("aria-pressed", String(l.id === chosen));
+    const state = !l.over ? "open" : l.buyer ? `sold for ${xlm(l.price)} XLM` : "not sold";
+    pick.textContent = `${l.title.toString()} (${state})`;
+    pick.addEventListener("click", () => choose(l.id));
+    const row = document.createElement("li");
+    row.append(pick);
+    return row;
+  }));
+}
+
+function choose(id: bigint) {
+  if (id !== chosen) seen = { sale: undefined, bid: undefined };
+  chosen = id;
+  list();
+  draw();
+  look().catch(console.warn);
+}
+
+/** Reads what the session says: the balance and the chosen auction. */
+async function look() {
+  const auction = lot()?.auction;
+  const [held, found] = await Promise.all([me.balance(), auction === undefined ? undefined : me.look(auction)]);
+  balance = held;
+  if (found && lot()?.auction === auction) seen = found;
+  draw();
+}
+
+/** Reads what Stellar says. */
+async function stellar() {
+  const read = await me.lots();
+  const changed = JSON.stringify(read, plain) !== JSON.stringify(lots, plain);
+  lots = read;
+  if (changed) list();
+  if (chosen === undefined && lots[0]) choose(lots[0].id);
+}
+const plain = (_: string, value: unknown) => (typeof value === "bigint" ? String(value) : value);
+const value = (id: string) => $<HTMLInputElement>(id).value;
+
+on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
+  await me.start(() => {}, () => {});
+  await look();
+});
+on("out", "Cashing out", async () => {
+  const amount = await me.cashOut(me.account);
+  await look();
+  return `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
+});
+on("sell", "Putting it up for sale on Stellar", async () => {
+  const id = await me.sell(value("what").trim(), Number(value("time")));
+  await stellar();
+  choose(id);
+  return "It is for sale. You are paid on Stellar if someone buys it.";
+});
+on("bid", "Sealing your bid", async () => {
+  await me.bid(lot()!.auction, typed(value("amount")), typed(value("deposit")));
+  await look();
+  return "Sealed. Come back to show it when bidding is over, or it does not count.";
+});
+on("show", "Showing your bid", async () => {
+  await me.show(lot()!.auction);
+  await look();
+});
+on("refund", "Taking back your deposit", async () => {
+  await me.refund(lot()!.auction);
+  await look();
+  return "Your deposit is back, less the price if you won.";
+});
+on("cancel", "Calling it off on Stellar", async () => {
+  await me.cancel(lot()!.id);
+  return "Called off. Bidders can take back their deposits in a few seconds.";
+});
+
+flyby.follow({
+  contracts: [engineAddress(contracts.app), engineAddress(flyby.status.feeds[0]!.engine)],
+  connected: look,
+  take: (events) => {
+    let ours = false;
+    for (const e of events) {
+      const price = PriceEvent.decode(e);
+      if (price) clock.heard(price.fields.at);
+      else ours = true;
+    }
+    if (ours) look().catch(console.warn);
+  },
+});
+
+setInterval(draw, 250);
+setInterval(() => look().catch(console.warn), 3000);
+const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 4000));
+often();
+$("notice").textContent = "";
+draw();
