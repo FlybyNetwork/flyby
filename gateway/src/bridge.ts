@@ -68,6 +68,8 @@ export interface Progress {
   releases: bigint[];
   /** Delegations their apps took back without us, until the engine lets go of them. */
   takenBack: bigint[];
+  /** The last delegation Stellar told us of. */
+  delegated: bigint;
 }
 
 export type BridgeEvent =
@@ -152,7 +154,7 @@ export function startBridge(options: BridgeOptions) {
 class Bridge {
   readonly stop = new AbortController();
   private readonly o: BridgeOptions;
-  private read: Pick<Progress, "ledger" | "cursor" | "block">;
+  private read: Pick<Progress, "ledger" | "cursor" | "block" | "delegated">;
   private readonly queues = new Map<string, Queue>();
   private readonly releases = new Map<bigint, Release>();
   private readonly takenBack: Set<bigint>;
@@ -220,7 +222,7 @@ class Bridge {
     );
     for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
-      this.read.ledger = ledger;
+      this.read.ledger = Math.max(this.read.ledger, ledger);
       if (event) await this.take(event);
     }
     if (page.cursor === cursor) return;
@@ -238,6 +240,7 @@ class Bridge {
     const { port, tokens, report } = this.o;
     if (name === "Delegated") {
       const arrival = data.arrival!;
+      this.read.delegated = arrival;
       await this.arrive(arrival, () =>
         this.must(FlybyPort.v0_1.defer.invocation(port, gas(), { arrival })),
       );
@@ -607,8 +610,10 @@ class Bridge {
         if (simulation && simulation.latestLedger < this.read.ledger) {
           throw new Error("Stellar's server is behind");
         }
-        asOf = Math.max(asOf, simulation?.latestLedger ?? 0);
         const ours = record?.delegation === delegation && record.operator === operator;
+        // Just started again, we have yet to hear of the newest records, and so may the server.
+        if (!ours && delegation > this.read.delegated) throw new Error("Not told yet of a record");
+        asOf = Math.max(asOf, simulation?.latestLedger ?? 0);
         q.landed.set(delegation, ours ? record.commits : GONE);
       });
       await Promise.all(ask);

@@ -279,7 +279,7 @@ async function setUp(
     tasks: toBase58(tasks),
     random: toBase58(random),
     tokens,
-    progress: { ledger, block: 0n, bundles: [], offers: [], releases: [], takenBack: [] },
+    progress: { ledger, block: 0n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 0n },
     owed: { block: "0", tasks: [], requests: [] },
   };
 }

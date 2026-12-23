@@ -40,6 +40,10 @@ class PretendHub {
   /** The ledger its answers are from. */
   ledger = 1;
   behind = false;
+  /** The ledger a server that is behind answers from. */
+  behindAt = 0;
+  /** Records its events are still to tell of. */
+  delegated: bigint[] = [];
   /** Rollbacks its events are still to tell of, and whether they lag its records. */
   rollbacks: bigint[] = [];
   silent = false;
@@ -58,12 +62,15 @@ class PretendHub {
         const result = this.behind ? undefined : found && { ...found, operator: 1 };
         this.late?.();
         this.late = undefined;
-        return { result, simulation: { latestLedger: this.behind ? 0 : this.ledger } };
+        return { result, simulation: { latestLedger: this.behind ? this.behindAt : this.ledger } };
       },
       paid: async ({ to }: any) => ({ result: this.paid.get(to) ?? 0n }),
       spec: { eventTopicFilter: () => [] },
       options: { contractId: "hub" },
-      parseEvent: (_: unknown, delegation: bigint) => ({ name: "RolledBack", data: { delegation } }),
+      parseEvent: ([name]: string[], delegation: bigint) =>
+        name === "Delegated"
+          ? { name, data: { arrival: delegation, engine_app: new Uint8Array(32), app: "a", key: Buffer.from([Number(delegation)]), state: Buffer.alloc(8), data: Buffer.alloc(0) } }
+          : { name, data: { delegation } },
     } as unknown as HubCalls["hub"],
     commit: (b) =>
       this.land(() => {
@@ -103,7 +110,8 @@ class PretendHub {
 
   getEvents = async () => {
     if (this.silent) return { events: [], cursor: "0" };
-    const events = this.rollbacks.splice(0).map((value) => ({ value, ledger: this.ledger }));
+    const told = (name: string, of: bigint[]) => of.splice(0).map((value) => ({ topic: [name], value, ledger: this.ledger }));
+    const events = [...told("Delegated", this.delegated), ...told("RolledBack", this.rollbacks)];
     return { events, cursor: `${(BigInt(this.ledger + 1) << 32n) - 1n}-4294967295` };
   };
 
@@ -233,6 +241,7 @@ function open(
     offers: [],
     releases: [],
     takenBack: [],
+    delegated: 2n ** 60n,
     ...work,
   };
   const stopBridge = startBridge({
@@ -450,6 +459,21 @@ test("a server that is behind does not make a commit vanish", async () => {
   await until("the wait", () => b.events.some((e) => e.kind === "retrying"));
   hub.behind = false;
   await until("the commit", () => hub.ran.length === 1);
+  await b.stop();
+});
+
+test("a server from before a record left Stellar does not make its last commit vanish", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 7n);
+  hub.behind = true;
+  hub.behindAt = hub.ledger;
+  const work = bundle("a", 7n, 1n);
+  work.commits[0]!.release = true;
+  const b = open(hub, { bundles: [work], delegated: 6n });
+  await until("the wait", () => b.events.some((e) => e.kind === "retrying"));
+  hub.behind = false;
+  hub.delegated.push(7n);
+  await until("the release", () => !hub.records.size);
   await b.stop();
 });
 
