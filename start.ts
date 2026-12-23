@@ -55,23 +55,32 @@ async function stop(code: number) {
 process.on("SIGINT", () => void stop(0));
 process.on("SIGTERM", () => void stop(0));
 
-/** Runs a part and waits until it prints a line that has `ready` in it. */
-function start(name: string, cwd: string, args: string[], ready: string) {
-  const child = spawn(process.execPath, args, {
-    cwd: join(root, cwd),
-    stdio: ["ignore", "pipe", "inherit"],
-    detached: true,
-  });
-  children.push(child);
-  child.once("exit", (code) => {
-    if (!stopping) console.error(`${name} stopped (${code})`);
-    void stop(1);
-  });
+/**
+ * Runs a part and waits until it prints a line that has `ready` in it. If it
+ * stops, everything does, unless it is `again`: then only it is started again.
+ */
+function start(name: string, cwd: string, args: string[], ready: string, again = false) {
   return new Promise<void>((done) => {
-    createInterface(child.stdout!).on("line", (line) => {
-      console.log(`${name}: ${line}`);
-      if (line.includes(ready)) done();
-    });
+    const run = () => {
+      const child = spawn(process.execPath, args, {
+        cwd: join(root, cwd),
+        stdio: ["ignore", "pipe", "inherit"],
+        detached: true,
+      });
+      children.push(child);
+      child.once("exit", async (code) => {
+        if (stopping) return;
+        console.error(`${name} stopped (${code})`);
+        if (!again) return void stop(1);
+        await sleep(5000);
+        if (!stopping) run();
+      });
+      createInterface(child.stdout!).on("line", (line) => {
+        console.log(`${name}: ${line}`);
+        if (line.includes(ready)) done();
+      });
+    };
+    run();
   });
 }
 
@@ -118,8 +127,9 @@ if (network === "local") {
 say(`Opening a session on ${network}`);
 const gateway = ["src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
 await start("flyby", "gateway", gateway, '"kind":"ready"');
-await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
-await start("overgrow", "apps/overgrow", ["host/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
+// The public gateway serves other apps too, so ours must not take it down.
+await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"', live);
+await start("overgrow", "apps/overgrow", ["host/main.ts", "--dir", `data/${network}`], '"kind":"ready"', live);
 await finish("site setup", "site", ["setup.ts", "--dir", `data/${network}`]);
 const vite = join(root, "node_modules/vite/bin/vite.js");
 /** Builds beside the pages being served, which stay up until the new ones take their place. */
