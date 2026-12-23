@@ -63,7 +63,7 @@
           <div><dt>One transaction a ledger</dt><dd>An operator's commits, for all apps together, share one Stellar account. A busy app's commits are joined, so newer state replaces older before it is sent.</dd></div>
           <div><dt>When an app outruns Stellar</dt><dd>Records it changed together may reach Stellar apart once 200 of its transactions wait. New actions are dropped once 1,000 transactions with actions do. A megabyte of waiting state has the same effect.</dd></div>
           <div><dt>History is never trimmed</dt><dd>Every block stays on disk, some 4&nbsp;GB an hour in use. A restart reads it all back. After three days of full speed that takes longer than the hour in which users can take their records home, so a new session must start before then.</dd></div>
-          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the oldest and the largest.</dd></div>
+          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the longest waiting and the largest.</dd></div>
           <div><dt>Slow apps are sent home</dt><dd>An app that gives no answer for a record within nine seconds gets that one and those behind it sent home. Other apps' records do not wait for it.</dd></div>
           <div><dt>Operator accounts</dt><dd>They pay Stellar's fees, are funded once and not topped up. A call that would cost over 1 XLM is refused. An app that means harm can still spend up to that each ledger, and commits stop for everyone when the account is empty.</dd></div>
           <div><dt>Long outages</dt><dd>Stellar keeps events for about seven days. A gateway that is off for longer cannot catch up.</dd></div>
