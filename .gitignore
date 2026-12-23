@@ -13,4 +13,5 @@ apps/exchange/public/market.json
 apps/overgrow/public/game.json
 apps/*/public/app.json
 site/public/counter.json
+site/public/oracle.json
 __pycache__/

@@ -14,6 +14,7 @@ COPY --chown=node:node apps/starter/package.json apps/starter/
 COPY --chown=node:node apps/tapline/package.json apps/tapline/
 COPY --chown=node:node apps/overgrow/package.json apps/overgrow/
 COPY --chown=node:node apps/exchange/package.json apps/exchange/
+COPY --chown=node:node apps/oracle/package.json apps/oracle/
 COPY --chown=node:node site/package.json site/
 RUN npm ci
 COPY --chown=node:node . .

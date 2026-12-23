@@ -1,0 +1,12 @@
+{
+  "name": "@flyby/oracle",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": { "dev": "node deploy.ts" },
+  "dependencies": {
+    "@flyby/sdk": "*",
+    "@stellar/stellar-sdk": "17.4.0",
+    "@thruputchain/client": "0.32.0"
+  }
+}

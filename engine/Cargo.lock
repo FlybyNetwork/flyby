@@ -364,6 +364,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oracle"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-feed",
+ "flyby-port",
+ "flyby-tasks",
+ "oracle",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "overgrow"
 version = "0.1.0"
 dependencies = [

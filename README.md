@@ -20,6 +20,8 @@ home when the app is done. Stellar stays the owner throughout.
 - **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
   Its contract holds exactly what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
+- **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
+  or about each minute. Any Stellar contract can read them through the SEP-40 interface.
 
 ## How to run
 

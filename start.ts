@@ -165,7 +165,10 @@ const page = (name: string, cwd: string, port: string) =>
 const at = ["--dir", `data/${network}`];
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 await Promise.all([
-  finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]).then(() => page("flyby", "site", "5172")),
+  Promise.all([
+    finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]),
+    finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...at]),
+  ]).then(() => page("flyby", "site", "5172")),
   start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
     .then(() => page("tapline", "apps/tapline", "5173")),
   start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
