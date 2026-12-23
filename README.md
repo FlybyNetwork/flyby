@@ -150,8 +150,8 @@ Not built: private sessions, sessions in several regions, disputes.
 - **The way out covers records, not tokens.** A silent operator costs an app what
   happened since the last commit. Deposits need the operator's signature to leave.
 - **The hub supports several signers per operator; the gateway uses one.**
-- **Random values:** the operator knows each one first. It cannot change it, but
-  could withhold it, which leaves the request visibly open. Others can work it out
+- **Random values:** the operator knows each one first. It cannot change it, which
+  `checkRandom` in the SDK proves for each value, but could withhold it, which leaves the request visibly open. Others can work it out
   shortly before it is delivered, so take no more bets once you have asked for one.
 - **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
   price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
