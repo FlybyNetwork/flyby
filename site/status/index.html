@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Flyby status</title>
+    <meta name="description" content="Whether the session, its prices, Stellar and the example apps answer right now, checked by your own browser." />
+    <meta name="theme-color" content="#e6ebe4" />
+    <meta property="og:title" content="Flyby status" />
+    <meta property="og:description" content="Whether the session, its prices, Stellar and the example apps answer right now, checked by your own browser." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main" class="status">
+      <div class="opening">
+        <h1 id="verdict" role="status">Checking</h1>
+        <p class="lede">Your browser asks each part itself, every few seconds. Nothing here is a record of the past: this page knows only what it has seen since you opened it.</p>
+      </div>
+      <dl id="checks">
+        <div data-check="session"><dt>The session</dt><dd>Asking</dd></div>
+        <div data-check="blocks"><dt>Its blocks</dt><dd>Asking</dd></div>
+        <div data-check="btc"><dt>BTC/USD price</dt><dd>Asking</dd></div>
+        <div data-check="xlm"><dt>XLM/USD price</dt><dd>Asking</dd></div>
+        <div data-check="disk"><dt>Room for history</dt><dd>Asking</dd></div>
+        <div data-check="stellar"><dt>Stellar</dt><dd>Asking</dd></div>
+        <div data-check="tapline"><dt>Tapline</dt><dd>Asking</dd></div>
+        <div data-check="overgrow"><dt>Overgrow</dt><dd>Asking</dd></div>
+        <div data-check="exchange"><dt>Exchange</dt><dd>Asking</dd></div>
+      </dl>
+      <p class="onward">Something down? <a href="/docs/troubleshooting/">What to do about it</a>, or <a href="/explorer/">what the hub has done in the last hour</a></p>
+    </main>
+    <script type="module" src="/src/status.ts"></script>
+  </body>
+</html>

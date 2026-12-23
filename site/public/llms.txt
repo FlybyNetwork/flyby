@@ -7,10 +7,18 @@ Stellar closes a ledger about every five seconds. A session is a fast chain run 
 ## Pages
 
 - [Home](/): fly a real counter from Stellar to a session and back
-- [Docs](/docs/): quickstart, concepts, interfaces, TypeScript SDK, limits, errors, running an operator
+- [Docs](/docs/): what Flyby is, and every page below
+- [Quickstart](/docs/quickstart/), [your first app](/docs/first-app/), [how a session works](/docs/concepts/)
+- Build: [the contract on Stellar](/docs/stellar/), [the contract on the session](/docs/session/), [commits and actions](/docs/commits/), [session keys](/docs/keys/), [timers](/docs/timers/), [random values](/docs/random/), [prices](/docs/prices/), [tokens](/docs/tokens/), [the page](/docs/client/), [tests](/docs/testing/)
+- [Templates](/docs/templates/): [dice](/docs/templates/dice/), [sealed-bid auction](/docs/templates/auction/), [up or down](/docs/templates/predict/)
+- Reference: [hub](/docs/reference/hub/), [port](/docs/reference/port/), [services](/docs/reference/services/), [TypeScript](/docs/reference/typescript/), [HTTP](/docs/reference/http/), [limits](/docs/reference/limits/), [errors](/docs/reference/errors/)
+- [Run an operator](/docs/operator/), [questions](/docs/faq/), [when something goes wrong](/docs/troubleshooting/), [what changed](/docs/changelog/)
+- [What to build](/use/): games, trading, auctions, payments, agents and devices, and what does not fit
+- [Status](/status/): whether each part answers right now
 - [Explorer](/explorer/): the session's pace, and every hub event it had in the last hour
 - [Security](/security/): what an operator could do, the way out, and what is unfinished
 
 ## For coding agents
 
+- [openapi.json](/openapi.json): the gateway's HTTP interface
 - [skill.md](/skill.md): how to build an app on Flyby, and the mistakes to avoid

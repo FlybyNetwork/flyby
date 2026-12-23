@@ -34,6 +34,15 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
     ],
   },
   {
+    group: "Templates",
+    pages: [
+      ["/docs/templates/", "Start from a template"],
+      ["/docs/templates/dice/", "Dice"],
+      ["/docs/templates/auction/", "Sealed-bid auction"],
+      ["/docs/templates/predict/", "Up or down"],
+    ],
+  },
+  {
     group: "Reference",
     pages: [
       ["/docs/reference/hub/", "Hub, on Stellar"],
@@ -52,6 +61,7 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
       ["/docs/operator/", "Run an operator"],
       ["/docs/troubleshooting/", "When something goes wrong"],
       ["/docs/faq/", "Questions"],
+      ["/docs/changelog/", "What changed"],
     ],
   },
 ];

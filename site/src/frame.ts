@@ -8,6 +8,7 @@ export const HEADER = `<header class="top">
   <a class="brand" href="/">${MARK}Flyby</a>
   <nav aria-label="Main">
     <a href="/docs/">Docs</a>
+    <a href="/use/">What to build</a>
     <a href="/explorer/">Explorer</a>
     <a href="/security/">Security</a>
   </nav>
@@ -25,6 +26,7 @@ export const FOOTER = `<footer class="ground">
       <h2>Build</h2>
       <a href="/docs/quickstart/">Quickstart</a>
       <a href="/docs/first-app/">Your first app</a>
+      <a href="/docs/templates/">Templates</a>
       <a href="/docs/stellar/">On Stellar</a>
       <a href="/docs/session/">On the session</a>
       <a href="/docs/client/">TypeScript SDK</a>
@@ -33,7 +35,9 @@ export const FOOTER = `<footer class="ground">
     <nav aria-label="Look around">
       <h2>Look around</h2>
       <a href="/#flight">Fly a counter</a>
+      <a href="/use/">What to build</a>
       <a href="/explorer/">Explorer</a>
+      <a href="/status/">Status</a>
       <a data-app="tapline">Tapline</a>
       <a data-app="overgrow">Overgrow</a>
       <a data-app="exchange">Exchange</a>
@@ -42,6 +46,7 @@ export const FOOTER = `<footer class="ground">
       <h2>Decide</h2>
       <a href="/security/">Security</a>
       <a href="/security/#unfinished">What is unfinished</a>
+      <a href="/docs/changelog/">What changed</a>
     </nav>
     <nav aria-label="For coding agents">
       <h2>For coding agents</h2>

@@ -5,7 +5,7 @@ import "./style.css";
 import { FOOTER, HEADER } from "./frame.ts";
 import { isResting, isTestnet, onSession } from "./pulse.ts";
 
-const APPS: Record<string, string> = {
+export const APPS: Record<string, string> = {
   tapline: import.meta.env.VITE_TAPLINE ?? "http://localhost:5173",
   overgrow: import.meta.env.VITE_OVERGROW ?? "http://localhost:5174",
   exchange: import.meta.env.VITE_EXCHANGE ?? "http://localhost:5175",

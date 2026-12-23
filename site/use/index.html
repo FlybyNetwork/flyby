@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>What to build on Flyby</title>
+    <meta name="description" content="Games, trading, auctions, small payments, agents and devices: what each would hand to a session, and what comes back to Stellar." />
+    <meta name="theme-color" content="#e6ebe4" />
+    <meta property="og:title" content="What to build on Flyby" />
+    <meta property="og:description" content="Games, trading, auctions, small payments, agents and devices: what each would hand to a session, and what comes back to Stellar." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main" class="use">
+      <div class="opening">
+        <h1>What belongs in a session</h1>
+        <p class="lede">State that changes with every tap, and that people still want settled on Stellar. Six kinds, with what each would hand over and what comes back.</p>
+      </div>
+
+      <section id="games" class="case">
+        <div>
+          <h2>Games</h2>
+          <p>Every move is a contract call, and the next block has it. Rules, scores and dice are public code, so the server is not a black box. Stellar only hears about what is worth keeping.</p>
+          <p class="see">Playing now: <a data-app="overgrow">Overgrow</a>. Start from <a href="/docs/templates/dice/">the dice template</a></p>
+        </div>
+        <dl class="legs">
+          <div><dt>Handed over</dt><dd>A garden, a table, a character. Whatever two players could argue about</dd></div>
+          <div class="up"><dt>On the session</dt><dd>Moves as calls, turns on a timer, dice from random values</dd></div>
+          <div><dt>Back on Stellar</dt><dd>The result of a round, a high score, a prize</dd></div>
+        </dl>
+      </section>
+
+      <section id="markets" class="case">
+        <div>
+          <h2>Trading and prediction</h2>
+          <p>Orders and bets have to land while the price they were made at still holds. A session posts BTC and XLM prices to its contracts as they move, and an order book there can match in the same block.</p>
+          <p class="see">Trading now: <a data-app="tapline">Tapline</a> and <a data-app="exchange">Exchange</a>. Start from <a href="/docs/templates/predict/">up or down</a></p>
+        </div>
+        <dl class="legs">
+          <div><dt>Handed over</dt><dd>A market, a round, or a position</dd></div>
+          <div class="up"><dt>On the session</dt><dd>Orders, matching, payouts, all against a price the contract can read</dd></div>
+          <div><dt>Back on Stellar</dt><dd>Deposits and cash-outs in real Stellar assets, and the outcome of each round</dd></div>
+        </dl>
+      </section>
+
+      <section id="auctions" class="case">
+        <div>
+          <h2>Auctions and drops</h2>
+          <p>Bids arrive by the hundred in the last few seconds, which is when a five-second ledger hurts most. On a session the contract sets the closing time, and sealed bids stay sealed until it has passed.</p>
+          <p class="see">Start from <a href="/docs/templates/auction/">the sealed-bid auction</a></p>
+        </div>
+        <dl class="legs">
+          <div><dt>Handed over</dt><dd>The lot, with its seller and closing time</dd></div>
+          <div class="up"><dt>On the session</dt><dd>Bids, the reveal, refunds to everyone who lost</dd></div>
+          <div><dt>Back on Stellar</dt><dd>The winner and the price, delivered to your contract on Stellar</dd></div>
+        </dl>
+      </section>
+
+      <section id="payments" class="case">
+        <div>
+          <h2>Small, frequent payments</h2>
+          <p>Pay by the second, by the page or by the request. Tokens are deposited once, move between players inside the session as often as you like, and are cashed out once. Until then the operator holds them, so keep the amounts small.</p>
+          <p class="see">We have not built an app for this. <a href="/docs/tokens/">How tokens move</a></p>
+        </div>
+        <dl class="legs">
+          <div><dt>Handed over</dt><dd>None needed. Tokens have their own way in and out</dd></div>
+          <div class="up"><dt>On the session</dt><dd>Transfers and allowances, as contract calls</dd></div>
+          <div><dt>Back on Stellar</dt><dd>One deposit and one cash-out, to any Stellar account</dd></div>
+        </dl>
+      </section>
+
+      <section id="agents" class="case">
+        <div>
+          <h2>Software that acts by itself</h2>
+          <p>A program with a key of its own can call a contract many times a second. The contract, not the program, holds the limits: what it may spend, on what, and until when. Its owner can take the record home at any time.</p>
+          <p class="see">Running now: the <a data-app="exchange">Exchange</a>'s market maker, a program with a loss limit. Coding agents can read <a href="/skill.md">skill.md</a></p>
+        </div>
+        <dl class="legs">
+          <div><dt>Handed over</dt><dd>The budget and the rules the agent must keep to</dd></div>
+          <div class="up"><dt>On the session</dt><dd>Each action checked against the budget before it counts</dd></div>
+          <div><dt>Back on Stellar</dt><dd>What was spent, at every commit. An action can pay from your own contract</dd></div>
+        </dl>
+      </section>
+
+      <section id="devices" class="case">
+        <div>
+          <h2>Devices and meters</h2>
+          <p>A charger or a sensor reports far more often than anyone needs on a ledger. Let the session take each reading, keep the running total, and commit that. Stellar gets a figure to settle on rather than a flood.</p>
+          <p class="see">We have not built an app for this. <a href="/docs/timers/">How timers work</a></p>
+        </div>
+        <dl class="legs">
+          <div><dt>Handed over</dt><dd>The meter: its total, its tariff and its owner</dd></div>
+          <div class="up"><dt>On the session</dt><dd>Signed readings added up, with a timer to close each period</dd></div>
+          <div><dt>Back on Stellar</dt><dd>The total for the hour or the day, and the bill</dd></div>
+        </dl>
+      </section>
+
+      <section id="not" class="could">
+        <div>
+          <h2>What does not</h2>
+          <p>Flyby adds an operator to trust and a second contract to write. That has to buy you something.</p>
+        </div>
+        <ul>
+          <li>Anything that is fine at five seconds. Call Stellar directly.</li>
+          <li>Real money, for now. This is an unaudited prototype on testnet.</li>
+          <li>Secrets. The operator can read every record and call.</li>
+          <li>One record over 4&nbsp;KB. Split it, or keep the bulk on the session and commit a summary.</li>
+          <li>A game between continents where a few milliseconds decide. The session runs in one place, and distance adds to every tap.</li>
+        </ul>
+      </section>
+
+      <section id="next">
+        <h2>Try one</h2>
+        <p>A template gives you both contracts, their tests and a page that already plays.</p>
+        <pre data-name="In the repository"><code>npm run new -- garden --from dice</code></pre>
+        <p class="onward"><a href="/docs/templates/">See the templates</a></p>
+      </section>
+    </main>
+    <script type="module" src="/src/shell.ts"></script>
+  </body>
+</html>

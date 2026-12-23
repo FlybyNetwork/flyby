@@ -31,7 +31,13 @@ npm run contracts -- garden      # again after you change a contract; needs the 
 npm run dev -w @flyby/garden     # while `npm start` runs
 ```
 
-The counter itself is also in the repository:
+Or start from something closer to your idea, tests included:
+
+- `npm run new -- garden --from dice`: bets against the house, settled by a random value
+- `npm run new -- garden --from auction`: sealed bids that nobody sees until the end
+- `npm run new -- garden --from predict`: rounds on the price of bitcoin, where winners share the pot
+
+[What each one does](/docs/templates/). The counter itself is also in the repository:
 
 - `stellar/counter/src/lib.rs`: the contract on Stellar
 - `engine/counter/src/lib.rs`: the contract on the session
@@ -90,7 +96,8 @@ await flyby.faucet(player.account.address, stellarAddress); // test networks onl
 await run(player, invocation);                              // signs, sends, waits
 ```
 
-Read addresses from `flyby.status`; never write them into the code.
+Read addresses from `flyby.status`; never write them into the code. When a record may be on
+one of several sessions, `await findSession([url, …], app, key)` opens the one that holds it.
 
 ## Mistakes to avoid
 

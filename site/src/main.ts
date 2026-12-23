@@ -277,10 +277,14 @@ async function watchPrice() {
   }
 }
 
+const NO_COUNTER = "The counter on this page is not set up. Trying again.";
+
 async function start() {
   const flyby = await openFlyby(GATEWAY);
   quiet = await openFlyby(GATEWAY, { background: true });
-  const contracts = await learnNames(flyby.status);
+  const contracts = await learnNames(flyby.status).catch(() => {
+    throw new Error(NO_COUNTER);
+  });
   watchPrice().catch((e) => {
     console.warn("No price:", e);
     $("price").textContent = "";
@@ -323,7 +327,7 @@ onLedger((l) => {
 const connect = () =>
   start().catch((e) => {
     console.error(e);
-    $("notice").textContent = "The session is not answering. Trying again.";
+    $("notice").textContent = e.message === NO_COUNTER ? NO_COUNTER : "The session is not answering. Trying again.";
     $("price").textContent = "";
     setTimeout(connect, 3000);
   });
