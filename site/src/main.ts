@@ -154,7 +154,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       recent.forEach(logFlight);
       chart.arrive();
       leftAt = ledger;
-      log("Account made, counter handed over", spent(performance.now() - start));
+      log(wallet ? "Counter handed over" : "Account made, counter handed over", spent(performance.now() - start));
       $("go").hidden = true;
       $("aboard").hidden = false;
       $("flight").classList.add("aloft");

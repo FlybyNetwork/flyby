@@ -12,7 +12,7 @@ import { whenMoved } from "../../moved.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { Chart, type Level, PAST, type Trade } from "./chart.ts";
 import { Exchange, exchange } from "./exchange.ts";
-import { FEED, fromFeed, LOT, LOTS_PER_XLM, toDollars } from "./market.ts";
+import { FEED, LEAST, LOT, LOTS_PER_XLM, fromFeed, toDollars } from "./market.ts";
 import { type NewOrder, START, steps as setUp, Trader } from "./trader.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -103,9 +103,15 @@ for (const choice of AMOUNTS) {
   $("amounts").append(button);
 }
 
+/** What pressing Buy or Sell would trade now. */
+function quote(buy: boolean) {
+  const found = meet(buy ? asks : bids, lots(), mine);
+  return found.lots < LEAST ? { lots: 0, cost: 0, worst: 0 } : found;
+}
+
 function showNow() {
-  for (const [id, levels] of [["buy", asks], ["sell", bids]] as const) {
-    const found = meet(levels, lots(), mine);
+  for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
+    const found = quote(buy);
     const button = $<HTMLButtonElement>(id);
     button.disabled = !ready || !found.lots;
     button.querySelector("span")!.textContent = found.lots
@@ -116,7 +122,7 @@ function showNow() {
 
 for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
   $(id).onclick = () => {
-    const { lots: found, worst } = meet(buy ? asks : bids, lots(), mine);
+    const { lots: found, worst } = quote(buy);
     if (!worst) return;
     const price = buy ? Math.ceil(worst * (1 + SLIP)) : Math.floor(worst * (1 - SLIP));
     void place({ buy, price, lots: found, rest: false });

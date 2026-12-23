@@ -142,7 +142,7 @@ async function setUp(
     store();
     report({ kind: "deployed", app: saved.app });
   }
-  // Looked at on every start: the room goes home if the session is silent for an hour.
+  // Looked at on every start: if the session was silent for an hour, the room may have been taken home.
   const home = new StellarOvergrow({ ...options, contractId: saved.home });
   const engine_app = Buffer.from(engineAddress(saved.app));
   const record = await openHub(network, hub, owner).record({ app: saved.home, key: Buffer.from("room") });
