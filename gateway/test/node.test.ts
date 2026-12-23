@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Ed25519Signer } from "@thruputchain/client";
+import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
+import { connect } from "@flyby/sdk";
 import { startNode } from "../src/node.ts";
 
 for (const indexed of [false, true])
@@ -19,11 +20,8 @@ for (const indexed of [false, true])
     await node?.stop();
     rmSync(root, { recursive: true, force: true });
   });
-  let stopped: Promise<string>;
   const start = async (dir: string) => {
-    let onExit!: (log: string) => void;
-    stopped = new Promise((done) => (onExit = done));
-    node = await startNode({ dir, operator, port: 9650, blockMs: 50, onExit });
+    node = await startNode({ dir, operator, port: 9650, blockMs: 50 });
   };
   const records = (dir: string) =>
     readdirSync(join(dir, "chain/events/indexer-outbox")).filter((f) => f.startsWith("committed-")).sort();
@@ -49,7 +47,8 @@ for (const indexed of [false, true])
   const identity = () => readFileSync(join(killed, index, "indexer-db/IDENTITY"), "utf8");
   const old = identity();
 
-  await start(killed).then(() => stopped).catch(() => {});
+  // Nobody may be served the events of a block that never was.
+  await assert.rejects(start(killed));
   if (indexed) {
     rmSync(join(killed, "index-before"), { recursive: true });
     execFileSync("cp", ["-Rp", join(killed, index), join(killed, "index-before")]);
@@ -63,4 +62,26 @@ for (const indexed of [false, true])
   const before = records(killed).length;
   await sleep(1000);
   assert(records(killed).length > before && existsSync(join(killed, `orphan-${orphan}`)));
+});
+
+test("an engine whose core dies is over, though calls to it are open", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-node-"));
+  const operator = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));
+  let onExit!: (log: string) => void;
+  const exited = new Promise<string>((done) => (onExit = done));
+  const node = await startNode({ dir, operator, port: 9651, blockMs: 50, onExit });
+  t.after(async () => {
+    await node.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const client = await connect(node.url);
+  const core = execFileSync("pgrep", ["-f", `${dir}/cache/.*/hog-devnode `], { encoding: "utf8" }).trim();
+  const filters = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
+  const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
+  // Stopped first, so that the calls are surely open when it dies.
+  process.kill(Number(core), "SIGSTOP");
+  for (let i = 0; i < 20; i++) void client.getEvents({ filters, start, limit: 1 }).catch(() => {});
+  await sleep(500);
+  process.kill(Number(core), "SIGKILL");
+  assert.match(await Promise.race([exited, sleep(20_000, "still there", { ref: false })]), /exited/);
 });

@@ -2,8 +2,8 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Ed25519Signer, toBase58 } from "@thruputchain/client";
-import { TOKEN } from "@flyby/sdk";
+import { type ContractAddress, type Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { TOKEN, connect } from "@flyby/sdk";
 
 /** Where `npm start` installs the version of `thruput` that fits our contracts. */
 const TOOLS = join(import.meta.dirname, "../../.tools/bin");
@@ -20,13 +20,15 @@ export interface NodeOptions {
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
 export async function startNode(options: NodeOptions) {
+  const index = join(options.dir, INDEX);
+  const before = join(options.dir, INDEX_BEFORE);
+  // Killed in the middle of the repair below.
+  if (existsSync(before) && !existsSync(index)) renameSync(before, index);
   try {
     return await launch(options);
   } catch (e) {
     if (!strayed(e)) throw e;
   }
-  const index = join(options.dir, INDEX);
-  const before = join(options.dir, INDEX_BEFORE);
   if (existsSync(before)) {
     rmSync(index, { recursive: true, force: true });
     renameSync(before, index);
@@ -46,20 +48,24 @@ export async function startNode(options: NodeOptions) {
 /** How the engine says that its index and its records disagree. */
 const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with retained outbox/.test(String(e));
 
+const OUTBOX = "chain/events/indexer-outbox";
 /** The engine's index of all events, made from its records at about 80 blocks a second. */
 const INDEX = "chain/indexer";
 /** The index as it was before the last start that did not go well. */
 const INDEX_BEFORE = "index-before";
-/** By now a start has made blocks, so it did not begin with a stray record. */
-const WENT_WELL_MS = 30_000;
+function lastRecord(dir: string) {
+  const outbox = join(dir, OUTBOX);
+  if (!existsSync(outbox)) return;
+  return readdirSync(outbox).filter((f) => f.startsWith("committed-")).sort().at(-1);
+}
 
 /** The engine saves a block's events and its state side by side. A kill between the two
  * leaves events of a block that never was. The next start indexes them, makes another
  * block in their place and stops, and later starts are refused. The engine writes the
  * right record from the state once this one is gone. */
 function dropOrphan(dir: string) {
-  const outbox = join(dir, "chain/events/indexer-outbox");
-  const last = readdirSync(outbox).filter((f) => f.startsWith("committed-")).sort().at(-1);
+  const outbox = join(dir, OUTBOX);
+  const last = lastRecord(dir);
   if (last) renameSync(join(outbox, last), join(dir, `orphan-${last}`));
 }
 
@@ -86,6 +92,7 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
   await stopLeftover(join(dir, "chain"));
   if (await answers(url)) throw new Error(`Port ${port} is taken`);
   keepIndex(dir);
+  const last = BigInt(lastRecord(dir)?.match(/\d+/)?.[0] ?? -1);
   const accounts = join(dir, "accounts.json");
   writeFileSync(
     accounts,
@@ -122,26 +129,27 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
   );
   let log = "";
   const keep = (chunk: Buffer) => {
-    log = (log + chunk.toString()).slice(-4000);
+    const all = log + chunk.toString();
+    // Its server would wait for open calls to end, and they wait for the dead core.
+    if (/hogd-dev exited/.test(all)) setTimeout(() => child.kill("SIGKILL"), 1000).unref();
+    log = all.slice(-4000);
   };
   child.stdout.on("data", keep);
   child.stderr.on("data", keep);
 
   let started = false;
   let stopping = false;
-  let well: NodeJS.Timeout | undefined;
   const interrupt = () => void child.kill("SIGINT");
   process.once("exit", interrupt);
   child.once("exit", () => {
     process.off("exit", interrupt);
-    clearTimeout(well);
     if (started && !stopping) onExit?.(log);
   });
   while (child.exitCode === null && child.signalCode === null) {
-    if (await answers(url)) {
+    // Until it has indexed a block of its own, its last events may be of a block that never was.
+    if ((await indexedTo(url)) > last) {
       started = true;
-      well = setTimeout(() => rmSync(join(dir, INDEX_BEFORE), { recursive: true, force: true }), WENT_WELL_MS);
-      well.unref();
+      rmSync(join(dir, INDEX_BEFORE), { recursive: true, force: true });
       return {
         url,
         stop: () => {
@@ -176,6 +184,18 @@ async function stopLeftover(chain: string) {
       } catch {}
     }
     for (let i = 0; i < 100 && running().length > 0; i++) await sleep(100);
+  }
+}
+
+/** The last block whose events the engine serves; before the first one, none. */
+async function indexedTo(url: string) {
+  try {
+    // It has to be asked about some contract, though none need be there.
+    const filters = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
+    const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
+    return (await connect(url).then((c) => c.getEvents({ filters, start, limit: 1 }))).latestIndexedBlockHeight;
+  } catch {
+    return -1n;
   }
 }
 
