@@ -36,6 +36,26 @@
 	import page
 }
 
+{$VITE_DICE} {
+	root {$DIST:/dist}/dice
+	import page
+}
+
+{$VITE_AUCTION} {
+	root {$DIST:/dist}/auction
+	import page
+}
+
+{$VITE_PREDICT} {
+	root {$DIST:/dist}/predict
+	import page
+}
+
+{$VITE_BUDGET} {
+	root {$DIST:/dist}/budget
+	import page
+}
+
 {$VITE_GATEWAY} {
 	reverse_proxy {$BEHIND:flyby:8787}
 }

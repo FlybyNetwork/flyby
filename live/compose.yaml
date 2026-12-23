@@ -6,6 +6,10 @@ x-names: &names
   VITE_TAPLINE: https://tapline.trade
   VITE_OVERGROW: https://overgrow.flyby.network
   VITE_EXCHANGE: https://exchange.flyby.network
+  VITE_DICE: https://dice.flyby.network
+  VITE_AUCTION: https://auction.flyby.network
+  VITE_PREDICT: https://predict.flyby.network
+  VITE_BUDGET: https://budget.flyby.network
   VITE_GATEWAY: https://session.flyby.network
 services:
   flyby:
@@ -20,6 +24,10 @@ services:
       - tapline:/flyby/apps/tapline/data
       - overgrow:/flyby/apps/overgrow/data
       - exchange:/flyby/apps/exchange/data
+      - dice:/flyby/apps/dice/data
+      - auction:/flyby/apps/auction/data
+      - predict:/flyby/apps/predict/data
+      - budget:/flyby/apps/budget/data
       - site:/flyby/site/data
       - dist:/flyby/dist
   web:
@@ -36,6 +44,10 @@ volumes:
   tapline:
   overgrow:
   exchange:
+  dice:
+  auction:
+  predict:
+  budget:
   site:
   dist:
   certificates:

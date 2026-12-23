@@ -5,7 +5,7 @@ FROM node:24-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates procps && rm -rf /var/lib/apt/lists/*
 COPY --from=engine /engine/bin/thruput /usr/local/bin/
 WORKDIR /flyby
-RUN mkdir -p dist gateway/data apps/tapline/data apps/overgrow/data apps/exchange/data site/data && chown -R node:node /flyby
+RUN mkdir -p dist gateway/data apps/tapline/data apps/overgrow/data apps/exchange/data apps/dice/data apps/auction/data apps/predict/data apps/budget/data site/data && chown -R node:node /flyby
 USER node
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node sdk/package.json sdk/
@@ -15,6 +15,10 @@ COPY --chown=node:node apps/tapline/package.json apps/tapline/
 COPY --chown=node:node apps/overgrow/package.json apps/overgrow/
 COPY --chown=node:node apps/exchange/package.json apps/exchange/
 COPY --chown=node:node apps/oracle/package.json apps/oracle/
+COPY --chown=node:node apps/dice/package.json apps/dice/
+COPY --chown=node:node apps/auction/package.json apps/auction/
+COPY --chown=node:node apps/predict/package.json apps/predict/
+COPY --chown=node:node apps/budget/package.json apps/budget/
 COPY --chown=node:node site/package.json site/
 RUN npm ci
 COPY --chown=node:node . .

@@ -9,6 +9,10 @@ export const APPS: Record<string, string> = {
   tapline: import.meta.env.VITE_TAPLINE ?? "http://localhost:5173",
   overgrow: import.meta.env.VITE_OVERGROW ?? "http://localhost:5174",
   exchange: import.meta.env.VITE_EXCHANGE ?? "http://localhost:5175",
+  dice: import.meta.env.VITE_DICE ?? "http://localhost:5176",
+  auction: import.meta.env.VITE_AUCTION ?? "http://localhost:5177",
+  predict: import.meta.env.VITE_PREDICT ?? "http://localhost:5178",
+  budget: import.meta.env.VITE_BUDGET ?? "http://localhost:5179",
 };
 const TOKENS =
   /((?<!:)\/\/.*|(?<=^|\s)#(?!\[).*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|\b(pub|fn|let|mut|impl|trait|struct|enum|const|await|async|return|import|from|if|for|new|match|use|self|Self|export)\b/gm;
