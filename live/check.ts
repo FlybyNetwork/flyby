@@ -12,15 +12,18 @@ const get = async (url: string) => {
 
 const pages = [
   ...["/", "/docs/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
-  ...["/", "/play/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
+  ...["/", "/play/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   `${VITE_OVERGROW}/`,
 ];
 for (const page of pages) {
   const text = await (await get(page)).text();
   assert(!text.includes("localhost") || page.includes("localhost") || /docs|skill/.test(page), `${page} names localhost`);
   const image = text.match(/og:image" content="([^"]+)"/)?.[1];
-  if (image) assert.match((await get(image)).headers.get("content-type")!, /^image/, image);
-  console.log("ok", page, image ? "with a preview" : "");
+  if (!page.endsWith(".md")) {
+    assert(image, `${page} has no preview picture`);
+    assert.match((await get(image)).headers.get("content-type")!, /^image/, image);
+  }
+  console.log("ok", page);
 }
 
 const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as { block: number; hub: string };
