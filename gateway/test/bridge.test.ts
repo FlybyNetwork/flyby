@@ -35,6 +35,9 @@ class PretendHub {
   /** The ledger its answers are from. */
   ledger = 1;
   behind = false;
+  /** Rollbacks its events are still to tell of, and whether they lag its records. */
+  rollbacks: bigint[] = [];
+  silent = false;
   /** How long a call takes. */
   delay = 1;
 
@@ -55,6 +58,7 @@ class PretendHub {
       paid: async ({ to }: any) => ({ result: this.paid.get(to) ?? 0n }),
       spec: { eventTopicFilter: () => [] },
       options: { contractId: "hub" },
+      parseEvent: (_: unknown, delegation: bigint) => ({ name: "RolledBack", data: { delegation } }),
     } as unknown as HubCalls["hub"],
     commit: (b) =>
       this.land(() => {
@@ -69,7 +73,8 @@ class PretendHub {
         const why = this.refuses(b);
         if (why) throw new Refused(why);
         for (const c of b.commits) {
-          this.records.get(`${b.app}/${c.key[0]}`)!.commits = c.number;
+          if (c.release) this.records.delete(`${b.app}/${c.key[0]}`);
+          else this.records.get(`${b.app}/${c.key[0]}`)!.commits = c.number;
         }
         for (const a of b.actions) {
           if (a.number <= (this.last.get(b.app) ?? 0n)) continue;
@@ -83,6 +88,18 @@ class PretendHub {
         if (out.total <= (this.paid.get(out.to) ?? 0n)) throw new Refused("NothingDue");
         this.paid.set(out.to, out.total);
       }),
+  };
+
+  /** The app takes its record back, at the last state Stellar has. */
+  rollBack(app: string, delegation: bigint) {
+    this.records.delete(`${app}/${delegation}`);
+    this.rollbacks.push(delegation);
+  }
+
+  getEvents = async () => {
+    if (this.silent) return { events: [], cursor: "0" };
+    const events = this.rollbacks.splice(0).map((value) => ({ value, ledger: this.ledger }));
+    return { events, cursor: `${(BigInt(this.ledger + 1) << 32n) - 1n}-4294967295` };
   };
 
   private async land(change: () => void) {
@@ -184,10 +201,11 @@ function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngi
     cashOuts: [],
     offers: [],
     releases: [],
+    takenBack: [],
     ...work,
   };
   const stop = startBridge({
-    stellar: { getEvents: async () => ({ events: [], cursor: "c" }) },
+    stellar: { getEvents: hub.getEvents },
     client: engine,
     calls: hub.calls,
     wallet,
@@ -258,6 +276,7 @@ test("an action too heavy for Stellar holds back neither the state nor other act
 test("an action goes with its own record when that was taken back", async () => {
   const hub = new PretendHub();
   hub.give("a", 2n);
+  hub.rollBack("a", 1n);
   const both = together(bundle("a", 1n, 1n, "prize"), bundle("a", 2n, 1n, "other"));
   const b = open(hub, { bundles: [both, bundle("a", 2n, 2n, "last")] });
   await until("the others", () => hub.ran.length === 2);
@@ -603,11 +622,50 @@ test("an action never runs for a record Stellar did not take", async () => {
   await until("a second try", () => b.events.filter((e) => e.kind === "stuck").length > 1, 20);
   assert.deepEqual(hub.ran, []);
   // The app takes its record back to the state before the prize.
-  hub.records.delete("a/1");
+  hub.rollBack("a", 1n);
   await until("the drop", () => b.events.some((e) => e.kind === "stuck" && e.what.startsWith("action")), 20);
   await b.stop();
   assert.deepEqual(hub.ran, []);
   assert.deepEqual(b.saved.current?.bundles, []);
+});
+
+const release = (b: Queued): Queued => ({
+  ...b,
+  commits: b.commits.map((c) => ({ ...c, release: true })),
+});
+
+test("an action still runs when the reply to its record's release is lost", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  hub.give("a", 2n);
+  hub.refuses = (b) => b.commits.length > 0 && b.actions.length > 0 && "too heavy together";
+  hub.trouble = () => (hub.records.has("a/1") ? "after" : undefined);
+  const b = open(hub, { bundles: [release(bundle("a", 1n, 1n, "prize"))] });
+  await until("the prize", () => hub.ran.length > 0, 20);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["prize"]);
+  assert(!hub.records.has("a/1"));
+});
+
+test("a rollback read late, or before a restart, still stops its record's actions", async () => {
+  const work = { bundles: [release(bundle("a", 1n, 1n, "prize"))] };
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  hub.give("a", 2n);
+  hub.silent = true;
+  hub.rollBack("a", 1n);
+  const b = open(hub, work);
+  await until("the wait", () => b.events.some((e) => e.kind === "retrying"));
+  assert.deepEqual(hub.ran, []);
+  hub.silent = false;
+  const dropped = (e: BridgeEvent) => e.kind === "stuck" && e.why === "its record was taken back";
+  await until("the drop", () => b.events.some(dropped), 20);
+  await b.stop();
+  const again = open(hub, { ...work, takenBack: [1n] });
+  await until("the drop", () => again.events.some(dropped), 20);
+  await again.stop();
+  assert.deepEqual(hub.ran, []);
+  assert.deepEqual(again.saved.current?.takenBack, []);
 });
 
 test("an action that waited with its record is dropped aloud once a later one has run", async () => {

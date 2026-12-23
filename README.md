@@ -139,7 +139,9 @@ This is a prototype on testnet. It has not been audited.
   has left before it is sent. Keep nothing only in an action.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
-  older before it is sent; numbers may be skipped, never repeated.
+  older before it is sent; numbers may be skipped, never repeated. Apps take turns, so
+  with more than about 700 busy at once a record asked for may still be waiting when
+  the hour is up and its app can take it back, at its last committed state.
 - **When an app outruns Stellar**, records it changed together may reach Stellar
   apart once 200 of its transactions wait, and new actions are dropped once 1,000
   transactions with actions do. A megabyte of waiting state has the same effect.

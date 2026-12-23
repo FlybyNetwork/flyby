@@ -115,7 +115,7 @@ async function lookUp() {
     title,
     away.map((r) => [
       `Record ${r.delegation}`,
-      `On operator ${r.operator}'s session, ${r.commits} commit${r.commits === 1n ? "" : "s"} so far, ${r.state.length} bytes${r.rollback_from == null ? "" : `, asked for back, way out open from ledger ${r.rollback_from}`}`,
+      `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, asked for back, way out open from ledger ${r.rollback_from}`}`,
     ]),
     some.length === 0
       ? "The hub has no events for this contract in the last hour."

@@ -102,8 +102,7 @@ export async function startSession(options: SessionOptions) {
       wallet,
       tasks,
       random,
-      secret: keys.secret,
-      commitment: keys.commitment,
+      ...keys.draws(random),
       blockMs: options.blockMs,
       owed: saved.owed,
       save: (owed) => {
@@ -177,7 +176,7 @@ type Keys = ReturnType<typeof loadKeys>;
 
 async function setUp(
   { stellar: net, hub: given }: SessionOptions,
-  { owner, payer, signer, commitment }: Keys,
+  { owner, payer, signer, draws }: Keys,
   wallet: ReturnType<typeof openWallet>,
 ): Promise<Saved> {
   await Promise.all([owner, payer].map((k) => friendbot(net, k.publicKey())));
@@ -205,7 +204,7 @@ async function setUp(
   );
   const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
-    FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: commitment(1n) }),
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: draws(at).commitment(1n) }),
   );
   await run(
     wallet,
@@ -222,7 +221,7 @@ async function setUp(
     tasks: toBase58(tasks),
     random: toBase58(random),
     tokens: [{ stellar: xlm, engine: toBase58(token) }],
-    progress: { ledger, block: 0n, bundles: [], cashOuts: [], offers: [], releases: [] },
+    progress: { ledger, block: 0n, bundles: [], cashOuts: [], offers: [], releases: [], takenBack: [] },
     owed: { block: "0", tasks: [], requests: [] },
   };
 }
@@ -240,13 +239,18 @@ function loadKeys(file: string) {
   }
   const seeds: Record<"owner" | "payer" | "signer" | "engine", string> = load(file);
   const stellar = (seed: string) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex"));
-  const secret = (round: bigint) =>
-    createHmac("sha256", Buffer.from(seeds.engine, "hex"))
-      .update(`flyby_random/${round}`)
-      .digest() as Uint8Array as FixedBytes<32>;
+  /** Bound to the contract: a new session with old keys must not repeat secrets already told. */
+  const draws = (contract: ContractAddress) => {
+    const secret = (round: bigint) =>
+      createHmac("sha256", Buffer.from(seeds.engine, "hex"))
+        .update(`flyby_random/${toBase58(contract)}/${round}`)
+        .digest() as Uint8Array as FixedBytes<32>;
+    const commitment = (round: bigint) =>
+      createHash("sha256").update(secret(round)).digest() as Uint8Array as FixedBytes<32>;
+    return { secret, commitment };
+  };
   return {
-    secret,
-    commitment: (round: bigint) => createHash("sha256").update(secret(round)).digest() as Uint8Array as FixedBytes<32>,
+    draws,
     owner: stellar(seeds.owner),
     payer: stellar(seeds.payer),
     signer: stellar(seeds.signer),

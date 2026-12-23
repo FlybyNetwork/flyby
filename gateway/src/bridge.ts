@@ -65,6 +65,8 @@ export interface Progress {
   offers: Offer[];
   /** Delegations Stellar wants back. */
   releases: bigint[];
+  /** Delegations their apps took back without us, until the engine lets go of them. */
+  takenBack: bigint[];
 }
 
 export type BridgeEvent =
@@ -157,6 +159,7 @@ class Bridge {
   private readonly queues = new Map<string, Queue>();
   private readonly payments = new Map<string, Payment>();
   private readonly releases = new Map<bigint, Release>();
+  private readonly takenBack: Set<bigint>;
   /** By app on the engine, so that one that does not answer holds up only itself. */
   private readonly offers = new Map<string, Offer[]>();
   private changed = false;
@@ -164,12 +167,13 @@ class Bridge {
 
   constructor(options: BridgeOptions) {
     this.o = options;
-    const { bundles, cashOuts, offers, releases, ...read } = options.progress;
+    const { bundles, cashOuts, offers, releases, takenBack, ...read } = options.progress;
     this.read = read;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
     for (const out of cashOuts) this.owe(out);
     for (const offer of offers) this.expect(offer);
     for (const d of releases) this.wantBack(d);
+    this.takenBack = new Set(takenBack);
   }
 
   async loop(what: string, everyMs: number, step: () => Promise<void>) {
@@ -196,6 +200,7 @@ class Bridge {
       cashOuts: [...this.payments.values()].map((p) => p.out),
       offers: [...this.offers.values()].flat(),
       releases: [...this.releases.keys()],
+      takenBack: [...this.takenBack],
     });
     this.changed = false;
   }
@@ -229,6 +234,12 @@ class Bridge {
     this.changed = true;
   }
 
+  /** The last Stellar ledger whose events have all been read. */
+  private heardUpTo() {
+    const position = /^\d+/.exec(this.read.cursor ?? "")?.[0] ?? "0";
+    return Number((BigInt(position) + 1n) >> 32n) - 1;
+  }
+
   private async take({ name, data }: ContractEvent) {
     const { port, tokens, report } = this.o;
     if (name === "Delegated") {
@@ -260,6 +271,7 @@ class Bridge {
         report({ kind: "credited", arrival, player: toBase58(player!), token, amount: amount! });
       });
     } else if (name === "UndelegationRequested" || name === "RolledBack") {
+      if (name === "RolledBack") this.takenBack.add(data.delegation!);
       this.wantBack(data.delegation!);
     }
   }
@@ -599,6 +611,7 @@ class Bridge {
   /** Asks Stellar where these records are, and drops what it already has. */
   private async look(app: string, q: Queue, commits: Queued["commits"]) {
     const { hub, operator } = this.o.calls;
+    let asOf = 0;
     for (const some of groups(commits, 10)) {
       const ask = some.map(async ({ key, delegation }) => {
         const { result: record, simulation } = await hub.record({ app, key });
@@ -606,23 +619,27 @@ class Bridge {
         if (simulation && simulation.latestLedger < this.read.ledger) {
           throw new Error("Stellar's server is behind");
         }
+        asOf = Math.max(asOf, simulation?.latestLedger ?? 0);
         const ours = record?.delegation === delegation && record.operator === operator;
         q.landed.set(delegation, ours ? record.commits : GONE);
       });
       await Promise.all(ask);
     }
+    // Our release and the app's rollback look the same here, but only a rollback is
+    // announced, and only after a rollback must the record's actions not run.
+    const acting = new Set(q.bundles.flatMap((b) => b.actions.map((a) => a.delegation)));
+    const left = commits.some((c) => acting.has(c.delegation) && q.landed.get(c.delegation) === GONE);
+    if (left && this.heardUpTo() < asOf) throw new Error("Not told yet why a record left");
     this.settle(q);
   }
 
   private settle(q: Queue) {
     const due = (c: { delegation: bigint; number: bigint }) =>
       c.number > (q.landed.get(c.delegation) ?? 0n);
-    const gone = new Set(
-      q.bundles
-        .flatMap((b) => b.commits.map((c) => c.delegation))
-        .filter((d) => q.landed.get(d) === GONE),
-    );
-    this.dropActions(q, (a) => gone.has(a.delegation), "its record has left the session");
+    this.dropActions(q, (a) => this.takenBack.has(a.delegation), "its record was taken back");
+    for (const { commits } of q.bundles) {
+      for (const c of commits) if (c.release && !due(c)) this.takenBack.delete(c.delegation);
+    }
     q.bundles = q.bundles
       .map((b) => (b.commits.every(due) ? b : { ...b, commits: b.commits.filter(due) }))
       .filter(isWork);
