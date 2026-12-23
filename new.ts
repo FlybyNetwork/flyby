@@ -10,7 +10,8 @@ const name = process.argv[2] ?? "";
 const app = join(root, "apps", name);
 if (!/^[a-z][a-z0-9]*$/.test(name)) fail("Give it a name in small letters and digits: npm run new -- garden");
 if (existsSync(app)) fail(`apps/${name} is there already`);
-if (existsSync(join(root, "stellar", name))) fail(`"${name}" is one of Flyby's own contracts. Choose another name`);
+// Its Stellar package is flyby-<name>, and the kit in stellar/sdk is flyby-stellar.
+if (name === "stellar" || existsSync(join(root, "stellar", name))) fail(`"${name}" is one of Flyby's own contracts. Choose another name`);
 
 const copy = (from: string, to: string) =>
   cpSync(join(root, from), join(app, to), {
