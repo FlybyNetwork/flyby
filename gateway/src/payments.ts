@@ -1,0 +1,96 @@
+import { DatabaseSync } from "node:sqlite";
+import { type ContractAddress } from "@thruputchain/client";
+import type { CashOut } from "./stellar.ts";
+
+type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number };
+
+const WHICH = "WHERE token = ? AND player = ? AND recipient = ?";
+const which = ({ token, player, to }: CashOut) => [token, player, to] as const;
+const read = (r: Row): CashOut => ({
+  token: r.token,
+  player: new Uint8Array(r.player) as ContractAddress,
+  to: r.recipient,
+  total: BigInt(r.total),
+  amount: BigInt(r.amount),
+});
+
+/** Cash-outs Stellar has not paid yet, on disk: their tokens are gone from the engine, so
+ * none may be lost, and anyone can make a million small ones.
+ *
+ * Reading the engine's events again changes nothing here: totals only grow, and one that
+ * comes back after it was paid is found to be paid. */
+export class Payments {
+  readonly #db: DatabaseSync;
+
+  constructor(file: string) {
+    this.#db = new DatabaseSync(file);
+    this.#db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
+      CREATE TABLE IF NOT EXISTS payment (
+        token TEXT NOT NULL, player BLOB NOT NULL, recipient TEXT NOT NULL,
+        total TEXT NOT NULL, amount TEXT NOT NULL, size REAL NOT NULL,
+        due INTEGER NOT NULL, refusals INTEGER NOT NULL,
+        PRIMARY KEY (token, player, recipient)
+      );
+      CREATE INDEX IF NOT EXISTS by_due ON payment (due);
+      CREATE INDEX IF NOT EXISTS by_size ON payment (size);
+      UPDATE payment SET due = 0, refusals = 0 WHERE refusals > 0;
+    `);
+  }
+
+  owe(outs: CashOut[]) {
+    if (!outs.length) return;
+    const put = this.#db.prepare(`
+      INSERT INTO payment VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+      ON CONFLICT DO UPDATE SET total = excluded.total, amount = excluded.amount, size = excluded.size`);
+    this.#db.exec("BEGIN");
+    try {
+      for (const out of outs) {
+        const old = this.#find(out);
+        // Totals only grow, so the last one covers every exit before it.
+        if (old && BigInt(old.total) >= out.total) continue;
+        const amount = BigInt(old?.amount ?? 0) + out.amount;
+        put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), Date.now());
+      }
+      this.#db.exec("COMMIT");
+    } catch (e) {
+      if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  /** The one that has waited longest, or the largest, of those that may be tried now. */
+  next(largest: boolean) {
+    const order = largest ? "size DESC" : "due, rowid";
+    const row = this.#db.prepare(`SELECT * FROM payment WHERE due <= ? ORDER BY ${order} LIMIT 1`).get(Date.now());
+    return row && read(row as Row);
+  }
+
+  paid(out: CashOut) {
+    const now = this.#find(out);
+    if (!now) return;
+    if (BigInt(now.total) <= out.total) {
+      this.#db.prepare(`DELETE FROM payment ${WHICH}`).run(...which(out));
+      return;
+    }
+    const amount = BigInt(now.amount) - out.amount;
+    this.#db.prepare(`UPDATE payment SET amount = ?, size = ? ${WHICH}`).run(`${amount}`, Number(amount), ...which(out));
+  }
+
+  /** Waits longer after each refusal in a row, up to ten minutes. */
+  refused(out: CashOut) {
+    const wait = Math.min(2000 * 2 ** (this.#find(out)?.refusals ?? 0), 600_000);
+    this.#db
+      .prepare(`UPDATE payment SET refusals = refusals + 1, due = ? ${WHICH}`)
+      .run(Date.now() + wait, ...which(out));
+  }
+
+  close() {
+    this.#db.close();
+  }
+
+  #find(out: CashOut) {
+    return this.#db.prepare(`SELECT * FROM payment ${WHICH}`).get(...which(out)) as Row | undefined;
+  }
+}

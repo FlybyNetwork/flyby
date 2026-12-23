@@ -6,6 +6,7 @@
 //
 // What the engine sent and Stellar has not taken yet waits in `Progress`, saved
 // together with how far the engine was read. Each app has its own queue there.
+// Cash-outs wait in `Payments`.
 
 import { setTimeout as sleep } from "node:timers/promises";
 import type { rpc } from "@stellar/stellar-sdk";
@@ -15,6 +16,7 @@ import { flyby_engine, FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, fromEngine, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
+import type { Payments } from "./payments.ts";
 import { type Bundle, type CashOut, type HubCalls, type Queued, Refused } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 
@@ -32,8 +34,6 @@ const MOST_WAITING = 200;
 const MOST_ACTING = 1000;
 /** The same two limits by size: all that waits is written to disk each second. */
 const MOST_BYTES = 1_000_000;
-/** Payments that wait at once, about seven hours of them. */
-const MOST_PAYING = 5000;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
 /** Newer than any commit: for a record that is no longer ours. */
@@ -62,7 +62,6 @@ export interface Progress {
   block: bigint;
   /** One per engine transaction and app, oldest first. */
   bundles: Queued[];
-  cashOuts: CashOut[];
   /** Records that arrived and are still to be offered to their apps. */
   offers: Offer[];
   /** Delegations Stellar wants back. */
@@ -87,6 +86,7 @@ export interface BridgeOptions {
   port: ContractAddress;
   tokens: Token[];
   progress: Progress;
+  payments: Payments;
   save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
 }
@@ -122,11 +122,6 @@ interface Queue {
   held: Map<bigint, Patience>;
 }
 
-interface Payment {
-  out: CashOut;
-  patience: Patience;
-}
-
 interface Release {
   patience: Patience;
   asking: boolean;
@@ -159,21 +154,18 @@ class Bridge {
   private readonly o: BridgeOptions;
   private read: Pick<Progress, "ledger" | "cursor" | "block">;
   private readonly queues = new Map<string, Queue>();
-  private readonly payments = new Map<string, Payment>();
   private readonly releases = new Map<bigint, Release>();
   private readonly takenBack: Set<bigint>;
   /** By app on the engine, so that one that does not answer holds up only itself. */
   private readonly offers = new Map<string, Offer[]>();
   private changed = false;
   private largest = false;
-  private paying?: string;
 
   constructor(options: BridgeOptions) {
     this.o = options;
-    const { bundles, cashOuts, offers, releases, takenBack, ...read } = options.progress;
+    const { bundles, offers, releases, takenBack, ...read } = options.progress;
     this.read = read;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
-    for (const out of cashOuts) this.owe(out);
     for (const offer of offers) this.expect(offer);
     for (const d of releases) this.wantBack(d);
     this.takenBack = new Set(takenBack);
@@ -200,7 +192,6 @@ class Bridge {
     this.o.save({
       ...this.read,
       bundles: [...this.queues.values()].flatMap((q) => q.bundles),
-      cashOuts: [...this.payments.values()].map((p) => p.out),
       offers: [...this.offers.values()].flat(),
       releases: [...this.releases.keys()],
       takenBack: [...this.takenBack],
@@ -414,22 +405,6 @@ class Bridge {
     return q;
   }
 
-  private owe(out: CashOut) {
-    const id = `${out.token} ${toBase58(out.player)} ${out.to}`;
-    const old = this.payments.get(id);
-    // Totals only grow, so the last one covers every exit before it.
-    if (old && old.out.total >= out.total) return;
-    const amount = (old?.out.amount ?? 0n) + out.amount;
-    this.payments.set(id, { patience: longPatience(), ...old, out: { ...out, amount } });
-    if (this.payments.size <= MOST_PAYING) return;
-    // Nothing is lost: the player's next exit to there has a total that covers this one.
-    const [least, { out: small }] = [...this.payments]
-      .filter(([other]) => other !== this.paying)
-      .reduce((a, b) => (b[1].out.amount <= a[1].out.amount ? b : a));
-    this.payments.delete(least);
-    this.o.report({ kind: "stuck", what: `cash-out to ${small.to}`, why: "too many are waiting" });
-  }
-
   /** Reads what the engine sent and puts it in the queues. */
   async collect() {
     const { client, port, tokens, report } = this.o;
@@ -442,6 +417,7 @@ class Bridge {
     const bundles = new Map<string, Queued>();
     const parts = new Map<string, Uint8Array[]>();
     const turns = new Map<string, bigint>();
+    const exits: CashOut[] = [];
     for (const e of events) {
       const token = tokens.find((t) => toBase58(t.engine) === toBase58(e.event.address));
       if (token) {
@@ -449,11 +425,13 @@ class Bridge {
         if (!exit) continue;
         const { to, total, amount } = exit.fields;
         const { player } = exit.topics;
-        this.owe({ token: token.stellar, player, to: fromEngine(to), total, amount });
+        exits.push({ token: token.stellar, player, to: fromEngine(to), total, amount });
       } else {
         addToBundle(bundles, parts, turns, e);
       }
     }
+    // First, since it may fail, and then all of these are read again.
+    this.o.payments.owe(exits);
     for (const bundle of bundles.values()) {
       const { app, commits, actions } = bundle;
       if (!commits.length) {
@@ -675,33 +653,24 @@ class Bridge {
   /** One at a time. Every other one is the largest, so that a flood of tiny ones
    * cannot hold up the rest. A refused one goes to the back. */
   async sendCashOuts() {
+    const { payments } = this.o;
     while (!this.stop.signal.aborted) {
-      const due = [...this.payments].filter(([, p]) => !p.patience.waiting);
-      if (!due.length) return;
-      const [id, p] = this.largest
-        ? due.reduce((a, b) => (b[1].out.amount > a[1].out.amount ? b : a))
-        : due[0]!;
+      const out = payments.next(this.largest);
+      if (!out) return;
       this.largest = !this.largest;
-      const { out } = p;
-      this.paying = id;
       try {
-        await this.pay(p);
-        const now = this.payments.get(id)!.out;
-        if (now === out) this.payments.delete(id);
-        else now.amount -= out.amount;
-        this.changed = true;
+        await this.pay(out);
       } catch (e) {
         if (this.stop.signal.aborted) return;
-        p.patience.failed();
-        const now = this.payments.get(id)!;
-        this.payments.delete(id);
-        this.payments.set(id, now);
+        payments.refused(out);
         this.o.report({ kind: "stuck", what: `cash-out to ${out.to}`, why: message(e) });
+        continue;
       }
+      payments.paid(out);
     }
   }
 
-  private async pay({ out }: Payment) {
+  private async pay(out: CashOut) {
     const { calls, report } = this.o;
     const { token, player, to, total } = out;
     try {

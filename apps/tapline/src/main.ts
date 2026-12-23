@@ -208,11 +208,11 @@ async function open() {
     openFlyby(GATEWAY),
     fetch("/market.json").then((r) => r.json() as Promise<{ app: string }>),
   ]);
-  whenMoved("/market.json", () => location.reload(), market.app);
   const app = engineAddress(market.app);
   const feed = engineAddress(flyby.status.feeds[0]!.engine);
   const { client } = flyby;
   player = new Player(flyby, app);
+  whenMoved("/market.json", () => location.reload(), market.app);
   const me = player.address.join();
   void showBalance();
   $("play").onclick = () => void begin(flyby);
@@ -305,7 +305,10 @@ async function open() {
   }, 200);
 }
 
-while (!(await open().then(() => true, (e) => console.warn(e)))) {
-  $("closed").textContent = SILENT;
+let failure: unknown;
+while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
+  $("closed").textContent = failure instanceof DOMException && failure.name === "SecurityError"
+    ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
+    : SILENT;
   await new Promise((done) => setTimeout(done, 3000));
 }

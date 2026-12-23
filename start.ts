@@ -92,15 +92,21 @@ function start(name: string, cwd: string, args: string[], ready: string, again =
   });
 }
 
-/** Runs a part that finishes by itself. */
+/** Runs a part that finishes by itself. If it fails, everything stops, unless it is `live`: then it is tried again. */
 function finish(name: string, cwd: string, args: string[]) {
   return new Promise<void>((done) => {
-    const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
-    child.once("exit", (code) => {
-      if (code === 0) return done();
-      if (!stopping) console.error(`${name} failed (${code})`);
-      void stop(1);
-    });
+    const run = () => {
+      const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
+      child.once("exit", async (code) => {
+        if (code === 0) return done();
+        if (stopping) return;
+        console.error(`${name} failed (${code})`);
+        if (!live) return void stop(1);
+        await sleep(30_000);
+        if (!stopping) run();
+      });
+    };
+    run();
   });
 }
 
@@ -133,7 +139,8 @@ if (network === "local") {
 }
 
 say(`Opening a session on ${network}`);
-const gateway = ["src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
+// Its database of cash-outs is a part of Node that still warns that it is new.
+const gateway = ["--disable-warning=ExperimentalWarning", "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
 await start("flyby", "gateway", gateway, '"kind":"ready"');
 // The public gateway serves other apps too, so ours must not take it down.
 await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"', live);

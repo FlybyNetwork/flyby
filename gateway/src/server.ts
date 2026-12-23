@@ -1,6 +1,7 @@
 // The public side of a session: engine calls, live events, status and faucet.
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { isIPv6 } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Client, engineAddress, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -263,7 +264,12 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 function caller(request: IncomingMessage, behindProxy: boolean) {
   // The last entry is the one our own proxy added; earlier ones can be made up.
   const forwarded = behindProxy && String(request.headers["x-forwarded-for"] ?? "").split(",");
-  return (forwarded && forwarded.at(-1)?.trim()) || request.socket.remoteAddress || "";
+  const address = (forwarded && forwarded.at(-1)?.trim()) || request.socket.remoteAddress || "";
+  if (!isIPv6(address) || address.includes(".")) return address;
+  // A home or a server is given a whole range that shares the first four parts.
+  const [start = [], end] = address.split("::").map((side) => side.split(":").filter(Boolean));
+  const zeros = end ? Array(8 - start.length - end.length).fill("0") : [];
+  return [...start, ...zeros, ...(end ?? [])].slice(0, 4).join(":").toLowerCase();
 }
 
 /** Lets each caller do `perSecond` things on average and `most` at once. */

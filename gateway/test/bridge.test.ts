@@ -2,13 +2,18 @@
 // fails and loses replies. Needs nothing running.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, startBridge } from "../src/bridge.ts";
+import { Payments } from "../src/payments.ts";
 import {
   type Bundle,
   type CashOut,
@@ -191,20 +196,46 @@ StateEvent.decode = () => null;
 CommitEvent.decode = (e: any) => e.commit ?? null;
 ActionEvent.decode = (e: any) => e.action ?? null;
 
-function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngine(), wallet = {}) {
+const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+after(() => rmSync(dir, { recursive: true }));
+let files = 0;
+
+/** A file with these payments in it. */
+function owing(outs: CashOut[]) {
+  const file = join(dir, `${files++}.db`);
+  const payments = new Payments(file);
+  payments.owe(outs);
+  payments.close();
+  return file;
+}
+
+function waiting(file: string) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  const rows = db.prepare("SELECT recipient FROM payment").all();
+  db.close();
+  return rows.map((r) => r.recipient);
+}
+
+function open(
+  hub: PretendHub,
+  work: Partial<Progress>,
+  engine = new PretendEngine(),
+  wallet = {},
+  file = owing([]),
+) {
+  const payments = new Payments(file);
   const events: BridgeEvent[] = [];
   const saved = { current: undefined as Progress | undefined, times: 0, fails: false };
   const progress: Progress = {
     ledger: 1,
     block: 1n,
     bundles: [],
-    cashOuts: [],
     offers: [],
     releases: [],
     takenBack: [],
     ...work,
   };
-  const stop = startBridge({
+  const stopBridge = startBridge({
     stellar: { getEvents: hub.getEvents },
     client: engine,
     calls: hub.calls,
@@ -212,6 +243,7 @@ function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngi
     port: new Uint8Array(32) as ContractAddress,
     tokens: [],
     progress,
+    payments,
     save: (p: Progress) => {
       if (saved.fails) throw new Error("disk full");
       saved.current = structuredClone(p);
@@ -219,6 +251,10 @@ function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngi
     },
     report: (e: BridgeEvent) => events.push(e),
   } as unknown as BridgeOptions);
+  const stop = async () => {
+    await stopBridge();
+    payments.close();
+  };
   return { events, saved, stop };
 }
 
@@ -337,18 +373,16 @@ test("commits of a record taken back are dropped, and the rest go through", asyn
 test("a refused payment waits, is not forgotten, and stops no other", async () => {
   const hub = new PretendHub();
   hub.refusesPayment = (out) => out.to === "closed";
-  const first = open(hub, { cashOuts: [cashOut("closed", 5n), cashOut("open", 7n)] });
+  const file = owing([cashOut("closed", 5n), cashOut("open", 7n)]);
+  const first = open(hub, {}, undefined, {}, file);
   await until("the open one", () => hub.paid.get("open") === 7n);
   await first.stop();
-  assert.deepEqual(
-    first.saved.current?.cashOuts.map((c) => c.to),
-    ["closed"],
-  );
+  assert.deepEqual(waiting(file), ["closed"]);
   hub.refusesPayment = () => false;
-  const second = open(hub, first.saved.current!);
+  const second = open(hub, {}, undefined, {}, file);
   await until("the one that was closed", () => hub.paid.get("closed") === 5n);
   await second.stop();
-  assert.deepEqual(second.saved.current?.cashOuts, []);
+  assert.deepEqual(waiting(file), []);
 });
 
 test("lost replies and restarts repeat nothing and lose nothing", async () => {
@@ -364,14 +398,15 @@ test("lost replies and restarts repeat nothing and lose nothing", async () => {
   }
   let i = 0;
   hub.trouble = () => (["before", undefined, "after", undefined, "after"] as const)[i++ % 5];
-  let progress: Partial<Progress> = { bundles, cashOuts: [cashOut("x", 3n), cashOut("y", 4n)] };
+  let progress: Partial<Progress> = { bundles };
+  const file = owing([cashOut("x", 3n), cashOut("y", 4n)]);
   for (let left = 1, runs = 0; left > 0; runs++) {
     assert(runs < 60, "it does not get done");
-    const b = open(hub, progress);
+    const b = open(hub, progress, undefined, {}, file);
     await sleep(400);
     await b.stop();
     progress = b.saved.current ?? progress;
-    left = progress.bundles!.length + progress.cashOuts!.length;
+    left = progress.bundles!.length + waiting(file).length;
   }
   assert.deepEqual([...hub.ran].sort(), wanted.sort());
   for (const { commits } of hub.records.values()) assert(commits >= 196n);
@@ -456,7 +491,7 @@ test("payments nobody can take do not keep a small one from its turn", async (t)
     return to !== "real";
   };
   const cashOuts = Array.from({ length: 5 }, (_, i) => cashOut(`closed${i}`, 9n));
-  const b = open(hub, { cashOuts: [...cashOuts, cashOut("real", 1n)] });
+  const b = open(hub, {}, undefined, {}, owing([...cashOuts, cashOut("real", 1n)]));
   while (tried.length < 20 && !tried.includes("real")) await sleep(10);
   await b.stop();
   assert.equal(hub.paid.get("real"), 1n);
@@ -468,27 +503,48 @@ test("a flood of tiny payments does not hold up a real one", async () => {
   hub.refusesPayment = (out) => (paid.push(out.to), false);
   const cashOuts = Array.from({ length: 100 }, (_, i) => cashOut(`tiny${i}`, 1n));
   cashOuts.push(cashOut("real", 900n, 500n));
-  const b = open(hub, { cashOuts });
+  const b = open(hub, {}, undefined, {}, owing(cashOuts));
   await until("all of them", () => paid.length === 101);
   await b.stop();
   assert(paid.indexOf("real") < 3);
   assert.equal(paid[0], "tiny0");
 });
 
-test("a stranger's thousands of tiny payments do not pile up, and a dropped one is paid with the next", async () => {
+test("ten thousands of tiny payments are all kept, and hold up neither a real one nor the gateway", async () => {
   const hub = new PretendHub();
-  hub.refusesPayment = () => true;
-  const tiny = Array.from({ length: 5100 }, (_, i) => cashOut(`tiny${i}`, 2n));
-  const first = open(hub, { cashOuts: [cashOut("small", 1n), cashOut("real", 900n), ...tiny] });
+  const paid: string[] = [];
+  hub.refusesPayment = (out) => (paid.push(out.to), paid.length > 50);
+  const tiny = Array.from({ length: 50_000 }, (_, i) => cashOut(`tiny${i}`, 2n));
+  const file = owing([cashOut("small", 1n), ...tiny, cashOut("real", 900n)]);
+  const first = open(hub, {}, undefined, {}, file);
+  const begun = performance.now();
+  await until("fifty of them", () => paid.length > 50);
+  assert(performance.now() - begun < 5000);
   await first.stop();
-  const left = first.saved.current!.cashOuts.map((c) => c.to);
-  assert.equal(left.length, 5000);
-  assert(left.includes("real") && left.includes("tiny0") && !left.includes("small"));
-  assert.equal(first.events.filter((e) => e.kind === "stuck" && e.why.startsWith("too many")).length, 102);
-  hub.refusesPayment = () => false;
-  const second = open(hub, { cashOuts: [cashOut("small", 2n, 1n)] });
-  await until("both", () => hub.paid.get("small") === 2n);
-  await second.stop();
+  assert(paid.indexOf("real") < 3);
+  assert.equal(waiting(file).length, 50_002 - 50);
+  assert(first.saved.times < 10);
+});
+
+test("an exit during a payment, read twice, and read again after it was paid, is paid once", async () => {
+  const file = owing([cashOut("a", 5n)]);
+  const payments = new Payments(file);
+  const first = payments.next(false)!;
+  for (let i = 0; i < 2; i++) payments.owe([cashOut("a", 5n), cashOut("a", 8n, 3n)]);
+  payments.paid(first);
+  assert.deepEqual(payments.next(true), cashOut("a", 8n, 3n));
+  payments.paid(payments.next(true)!);
+  assert.equal(payments.next(true), undefined);
+  const huge = 2n ** 100n;
+  payments.owe([cashOut("a", 5n), cashOut("b", huge)]);
+  assert.equal(payments.next(true)!.total, huge);
+  payments.close();
+  const hub = new PretendHub();
+  hub.paid.set("a", 8n);
+  const b = open(hub, {}, undefined, {}, file);
+  await until("both", () => !waiting(file).length);
+  await b.stop();
+  assert.deepEqual([...hub.paid], [["a", 8n], ["b", huge]]);
 });
 
 test("past a thousand waiting actions the rest are reported, and every state lands", async () => {

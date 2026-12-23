@@ -30,6 +30,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode } from "./artifacts.ts";
 import { startNode } from "./node.ts";
+import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { hubCalls, nativeToken, uploadCode } from "./stellar.ts";
@@ -111,7 +112,10 @@ export async function startSession(options: SessionOptions) {
       },
       onError: options.onError,
     });
+    // Named after the port: a new session in this folder does not owe what an old one did.
+    const payments = new Payments(join(dir, `payments-${saved.port}.db`));
     const stopBridge = startBridge({
+      payments,
       stellar,
       calls: hubCalls({ stellar, hub, operator: saved.operator, ...keys }),
       client,
@@ -132,6 +136,7 @@ export async function startSession(options: SessionOptions) {
     const stop = async () => {
       clearInterval(refill);
       await Promise.all([stopBridge(), stopServices(), saver.stop()]);
+      payments.close();
       await node.stop();
     };
     return {
@@ -221,7 +226,7 @@ async function setUp(
     tasks: toBase58(tasks),
     random: toBase58(random),
     tokens: [{ stellar: xlm, engine: toBase58(token) }],
-    progress: { ledger, block: 0n, bundles: [], cashOuts: [], offers: [], releases: [], takenBack: [] },
+    progress: { ledger, block: 0n, bundles: [], offers: [], releases: [], takenBack: [] },
     owed: { block: "0", tasks: [], requests: [] },
   };
 }

@@ -190,7 +190,35 @@ test("one caller cannot take every stream", async () => {
   assert.equal(mine.filter((r) => r.status === 200).length, 50);
   assert.equal(mine.filter((r) => r.status === 429).length, 1);
   assert.equal((await open("5.5.5.5")).status, 200);
+  // One home has all the addresses that share the first half.
+  const home = await Promise.all(Array.from({ length: 51 }, (_, i) => open(`2001:db8:0:1::${i + 1}`)));
+  assert.equal(home.filter((r) => r.status === 429).length, 1);
+  assert.equal((await open("2001:db8::1:0:0:0:1")).status, 429);
+  assert.equal((await open("2001:db8:0:2::1")).status, 200);
+  for (const from of ["::ffff:6.6.6.6", "::ffff:7.7.7.7"]) {
+    const mapped = await Promise.all(Array.from({ length: 30 }, () => open(from)));
+    assert(mapped.every((r) => r.status === 200));
+  }
   stop.abort();
+});
+
+test("an engine that slowed down without saying so is sped up by the next call", async (t) => {
+  let ms = 10;
+  const engine = createServer(async (req, res) => {
+    const body = JSON.parse(Buffer.concat(await req.toArray()).toString());
+    ms = Number(body.params.intervalMilliseconds);
+    if (ms !== 10) return res.destroy();
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: null }));
+  }).listen(9624, "127.0.0.1");
+  const pace = startPace("http://127.0.0.1:9624", 10, () => {}, 50);
+  t.after(async () => {
+    await pace.stop();
+    engine.close();
+  });
+  for (let i = 0; i < 100 && ms === 10; i++) await sleep(50);
+  assert.equal(ms, 500);
+  await pace.called();
+  assert.equal(ms, 10);
 });
 
 test("streams are bounded in contracts, in number, and in what a slow reader leaves unread", async (t) => {

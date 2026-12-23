@@ -20,12 +20,15 @@ export function startPace(
   const stop = new AbortController();
   let until = Date.now() + lingerMs;
   let blockMs = fastMs;
+  /** A change without an answer may have been made. */
+  let unsure = false;
   let change = Promise.resolve();
 
   function set(ms: number) {
     change = change.then(async () => {
-      if (blockMs === ms) return;
+      if (blockMs === ms && !unsure) return;
       const params = { mode: "interval", intervalMilliseconds: String(ms) };
+      unsure = true;
       const answer = await fetch(node, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -34,6 +37,7 @@ export function startPace(
       const { error } = await answer.json();
       if (error) throw new Error(`The engine kept its speed: ${error.message}`);
       blockMs = ms;
+      unsure = false;
     }).catch(onError);
     return change;
   }
@@ -50,7 +54,7 @@ export function startPace(
     /** Someone made a call or began to follow events. */
     async called() {
       until = Date.now() + lingerMs;
-      if (blockMs !== fastMs) await set(fastMs);
+      if (blockMs !== fastMs || unsure) await set(fastMs);
     },
     async stop() {
       stop.abort();

@@ -166,9 +166,9 @@ async function open() {
     openFlyby(GATEWAY),
     fetch("/game.json").then((r) => r.json() as Promise<{ app: string; home: string; bots: string[] }>),
   ]);
-  whenMoved("/game.json", () => location.reload(), game.app);
   bots = game.bots;
   const player = new Gardener(flyby, game.app, key());
+  whenMoved("/game.json", () => location.reload(), game.app);
   me = player;
   const { network } = flyby.status;
   const home = new StellarOvergrow({
@@ -284,7 +284,10 @@ async function open() {
   };
 }
 
-while (!(await open().then(() => true, (e) => console.warn(e)))) {
-  $("phase").textContent = "The garden cannot be reached. Trying again.";
+let failure: unknown;
+while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
+  $("phase").textContent = failure instanceof DOMException && failure.name === "SecurityError"
+    ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
+    : "The garden cannot be reached. Trying again.";
   await new Promise((done) => setTimeout(done, 3000));
 }

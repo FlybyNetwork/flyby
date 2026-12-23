@@ -152,9 +152,7 @@ This is a prototype on testnet. It has not been audited.
   at a bad moment adds the time to index the last minute again, about as long as that
   minute was.
 - **Cash-outs go one a ledger**, by turns the longest waiting and the largest. One
-  that Stellar refuses is tried again, never more than ten minutes apart. At most
-  5,000 wait at once; past that the smallest is dropped until its player cashes out to
-  the same account again, which pays both.
+  that Stellar refuses is tried again, never more than ten minutes apart.
 - **An app that gives no answer** for a record within nine seconds gets that one and
   those behind it sent home. Other apps' records do not wait for it.
 - **A timer or random value your app keeps refusing** is given up: a timer after ten
