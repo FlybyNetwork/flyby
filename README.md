@@ -86,7 +86,8 @@ npm run contracts -- garden        # builds the contracts, and again after you c
 npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page
 ```
 
-It starts out as a working counter, which is yours to change. Building contracts needs
+It starts out as a working counter, which is yours to change; `/docs/first-app/` on the
+session's page goes through it step by step. Building contracts needs
 the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30,
 and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
 
@@ -150,8 +151,9 @@ This is a prototype on testnet. It has not been audited.
 - **An action runs once, or not at all.** An app's actions carry rising numbers and
   the hub runs each number once, in order. One is dropped if Stellar cannot run it by
   itself, if your contract refuses it, if too many wait (see below), if a later one ran
-  while it waited for its record, or if its record was taken back or the app's last one
-  has left before it is sent. Keep nothing only in an action.
+  while it waited for its record, if its record was taken back while a commit of it
+  waited, or if the app's last one has left before it is sent. Keep nothing only in an
+  action.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
   older before it is sent; numbers may be skipped, never repeated. Apps take turns, so
@@ -189,7 +191,9 @@ This is a prototype on testnet. It has not been audited.
 - **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
   price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
   which averages other exchanges, is over 1% away. If Stellar Index is silent, nothing
-  checks it. XLM/USD is Stellar Index's own five-second average.
+  checks it. XLM/USD is Stellar Index's own five-second average. Either stops while it
+  is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
+  behind; the check is skipped while that has no price from the last 15 minutes.
 - **Stellar keeps events for about seven days.** A gateway that is off for longer
   cannot catch up.
 - **Tapline is for test money.** Its odds aim to keep 5% for the house. On
@@ -199,11 +203,15 @@ This is a prototype on testnet. It has not been audited.
   worth nothing. Offers trade by best price, then age, up to 32 a side; a better one
   pushes out the worst, whose tokens go back. If the market maker stops at a bad
   moment, its offers stay at old prices until it runs again.
+  Anyone can run another on the same book. It makes its own keys and gets its own test money:
+  `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
+  the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.
 - **Not built:** private sessions, sessions in several regions, disputes.
 
 ## Tests
 
 ```sh
+npm run check:tutorial                        # follows the first-app page in a copy, word for word
 (cd stellar && cargo test)                    # the hub, the counter and Overgrow's standings
 (cd engine && cargo test)                     # session contracts, the apps' rules
 npm test                                      # gateway; needs `npm start -- --network local` once

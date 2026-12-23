@@ -17,9 +17,8 @@ export default defineConfig(({ mode }) => ({
   ],
   build: {
     rollupOptions: {
-      input: ["index", "docs/index", "explorer/index", "security/index", "404"].map(
-        (name) => page(`${name}.html`),
-      ),
+      input: ["index", "docs/index", "docs/first-app/index", "explorer/index", "security/index", "404"]
+        .map((name) => page(`${name}.html`)),
     },
   },
 }));

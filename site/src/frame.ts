@@ -24,6 +24,7 @@ export const FOOTER = `<footer class="ground">
     <nav aria-label="Build">
       <h2>Build</h2>
       <a href="/docs/#quickstart">Quickstart</a>
+      <a href="/docs/first-app/">Your first app</a>
       <a href="/docs/#stellar">On Stellar</a>
       <a href="/docs/#session">On the session</a>
       <a href="/docs/#typescript">TypeScript SDK</a>

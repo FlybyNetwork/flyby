@@ -11,7 +11,7 @@ const get = async (url: string) => {
 };
 
 const pages = [
-  ...["/", "/docs/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
+  ...["/", "/docs/", "/docs/first-app/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
   ...["/", "/play/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   `${VITE_OVERGROW}/`,
   `${VITE_EXCHANGE}/`,

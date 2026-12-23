@@ -104,5 +104,6 @@ Read addresses from `flyby.status`; never write them into the code.
 ## More
 
 - [Docs](/docs/): interfaces, limits and errors
+- [Your first app](/docs/first-app/): add a rule, a test and a button to a new app
 - [What you trust](/security/)
 - [Explorer](/explorer/): events read from Stellar

@@ -105,7 +105,8 @@ await (await counter.request_undelegation({ user: user.publicKey() })).signAndSe
           <pre data-name="Run it"><code>node examples/first.ts</code></pre>
           <p>
             It prints <code>10n</code>, read from Stellar. For an app of your own, let Flyby make one. It starts
-            out as a working counter, with both contracts, their deployment and a page:
+            out as a working counter, with both contracts, their deployment and a page.
+            <a href="/docs/first-app/">Your first app</a> goes through it step by step:
           </p>
           <pre data-name="Your own app"><code>npm run new -- garden
 npm run contracts -- garden      # again after you change a contract
@@ -376,7 +377,8 @@ pub trait FlybyRandomApp {
           </p>
           <ul>
             <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops posting it while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, nothing checks it.</li>
-            <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, posted each second. The gateway stops when Stellar Index flags the price or is silent for 15 seconds.</li>
+            <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, posted each second. The gateway stops when Stellar Index flags the price or is silent for eight seconds.</li>
+            <li><b>Both</b> also stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is up to a few minutes behind. That check is skipped while Reflector has no price from the last 15 minutes.</li>
           </ul>
           <p>
             A feed that stops keeps its last price, so check <code>at</code> before you use one.
@@ -483,7 +485,10 @@ export function fund(wallet: Wallet, receiver: ContractAddress, amount: bigint)<
           </p>
           <h3>Stellar helpers</h3>
           <pre data-src="sdk/src/stellar.ts"><code>/** Signs for a Stellar account whose key the app never sees, such as a browser wallet. */
-export interface StellarSigner { address: string; signTransaction: contract.SignTransaction }
+export interface StellarSigner {
+  address: string;
+  signTransaction: contract.SignTransaction;
+}
 
 /** Options for any generated contract client, with `key` paying and signing. */
 export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
@@ -495,8 +500,9 @@ export function openHub(net: StellarNetwork, contractId: string, key: Keypair | 
 /** Creates and funds a test account, unless it already exists. */
 export async function friendbot(net: StellarNetwork, address: string)
 
-/** Tops up a test account that is low. */
-export async function refill(net: StellarNetwork, address: string, below?: bigint)
+/** Tops up a test account that is low from a new one, which signs by itself: a
+ * payment signed by the account would clash with whatever else it is sending. */
+export async function refill(net: StellarNetwork, address: string, below = 1000n * 10_000_000n)
 
 /** An address as the engine's contracts hold it. */
 export function toEngine(address: string): EngineStellarAddress
