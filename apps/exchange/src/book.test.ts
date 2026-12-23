@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { past } from "../../past.ts";
-import { inTheWay, meet, type Offer, rejoin } from "./book.ts";
+import { readFileSync } from "node:fs";
+import { inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 
 const own = (price: number, lots: number, buy = true): Offer => ({ id: 1n, buy, price, lots });
 
@@ -10,6 +11,12 @@ test("a quote leaves out the player's own offers", () => {
   assert.deepEqual(meet(bids, 12), { lots: 12, cost: 1198, worst: 99 });
   assert.deepEqual(meet(bids, 12, [own(100, 10), own(99, 4)]), { lots: 12, cost: 1182, worst: 98 });
   assert.deepEqual(meet([bids[0]!], 5, [own(100, 10)]), { lots: 0, cost: 0, worst: 0 });
+});
+
+test("an order goes no further past the offers shown than the page says", () => {
+  assert.equal(limit(true, 5000), 5010);
+  assert.equal(limit(false, 5000), 4990);
+  assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /up to 0\.2% past the worst price in the quote/);
 });
 
 test("an order meets the player's offers on the other side, at its price or better", () => {

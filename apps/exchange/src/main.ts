@@ -6,7 +6,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { type How, TooLittle } from "../../account.ts";
 import { past } from "../../past.ts";
-import { inTheWay, meet, type Offer, rejoin } from "./book.ts";
+import { inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 import { clockGap } from "../../clock.ts";
 import { whenMoved } from "../../moved.ts";
 import { passkey } from "../../passkey.ts";
@@ -18,8 +18,6 @@ import { type NewOrder, START, steps as setUp, Trader } from "./trader.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const AMOUNTS = [10, 100, 500];
-/** How much worse than shown an immediate order may trade. */
-const SLIP = 0.002;
 const COUNTED = 200;
 const WALLET_LOOK = {
   background: "#f4f6fc",
@@ -123,20 +121,19 @@ function showNow() {
 
 for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
   $(id).onclick = () => {
-    const { lots: found, worst } = quote(buy);
-    if (!worst) return;
-    const price = buy ? Math.ceil(worst * (1 + SLIP)) : Math.floor(worst * (1 - SLIP));
-    void place({ buy, price, lots: found, rest: false });
+    const { lots: found, cost, worst } = quote(buy);
+    if (worst) void place({ buy, price: limit(buy, worst), lots: found, rest: false }, cost);
   };
 }
 
 let placedAt = -Infinity;
 
-async function place(order: NewOrder) {
+/** `cost` is what the order trades for at the prices on screen. */
+async function place(order: NewOrder, cost = order.price * order.lots) {
   // A double click means one order.
   if (performance.now() - placedAt < 400) return;
   const short = order.buy
-    ? money.dollars < BigInt(order.price) * BigInt(order.lots)
+    ? money.dollars < BigInt(cost)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
   if (short) return notice(`You have too little ${order.buy ? "TESTUSD" : "XLM"} for that`);
   const mineBefore = inTheWay(mine, order);

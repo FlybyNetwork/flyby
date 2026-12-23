@@ -21,6 +21,10 @@ export function meet(levels: Level[], wanted: number, own: Offer[] = []) {
   return { lots: wanted - left, cost, worst };
 }
 
+/** The furthest an order that trades at once may go when the offers move before it
+ * lands: 0.2% past the `worst` one shown. The page says so. */
+export const limit = (buy: boolean, worst: number) => (buy ? Math.ceil(worst * 1.002) : Math.floor(worst * 0.998));
+
 /** The player's offers in the way of an order, which the exchange takes back. */
 export const inTheWay = (own: Offer[], { buy, price }: { buy: boolean; price: number }) =>
   own.filter((o) => o.buy !== buy && (buy ? o.price <= price : o.price >= price));
