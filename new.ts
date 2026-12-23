@@ -1,6 +1,6 @@
 // Makes a new app in apps/<name>: a contract for each side, a program that deploys them, and a page.
 // It starts out as a working counter, or as one of the templates.
-// Usage: npm run new -- <name> [--from dice|auction|predict]
+// Usage: npm run new -- <name> [--from dice|auction|predict|budget]
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
 const root = import.meta.dirname;
-const TEMPLATES = ["dice", "auction", "predict"];
+const TEMPLATES = ["dice", "auction", "predict", "budget"];
 const { values: { from }, positionals: [name = ""] } = parseArgs({ allowPositionals: true, options: { from: { type: "string" } } });
 const app = join(root, "apps", name);
 if (!/^[a-z][a-z0-9]*$/.test(name)) fail("Give it a name in small letters and digits: npm run new -- garden");
@@ -81,7 +81,7 @@ function template(from: string) {
   // Where the template's name stands for the package, and not for a word in its code.
   const names = new RegExp(
     [
-      `(?<=@flyby/|flyby[-_]|apps/|bindings/stellar/|\\./|\\./src/|extern crate |name = "|name: "|\\btype |, )${from}(?=["/]|\\.ts"|;| \\} from)`,
+      `(?<=@flyby/|flyby[-_]|apps/|bindings/stellar/|\\./|\\./src/|extern crate |name = "|name: "|\\btype |, |\\{ )${from}(?=["/]|\\.ts"|;| \\} from)`,
       `\\b${from}(?=\\.rv32a|::|\\.v0_1| = \\{ path)`,
     ].join("|"),
     "g",

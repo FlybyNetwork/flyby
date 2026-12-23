@@ -1,0 +1,261 @@
+//! Budget: lets a program spend, within limits its owner signed on Stellar. It
+//! has a key of its own, may spend so much a minute, and must stop at a set
+//! time. What it did not spend then goes to the owner on Stellar. Its Stellar
+//! half is `apps/budget/stellar`.
+//!
+//! The tokens held are always exactly what is left in the budgets not yet over.
+#![cfg_attr(not(feature = "dev"), no_std)]
+
+use flyby_engine::*;
+use thruput_erc20_if::ERC20Client;
+use thruput_sdk::storage::{Map, Value};
+use thruput_sdk::*;
+
+thruput_sdk::declare_mock_contract!();
+
+const MS: u64 = 1_000_000;
+const SECOND: u64 = 1000 * MS;
+const MINUTE: u64 = 60 * SECOND;
+/// The soonest a timer can call.
+const SOON_MS: u64 = 50;
+/// Small enough that no sum here can overflow.
+pub const MOST: i128 = 1 << 50;
+
+#[contract_exception]
+pub enum BudgetError {
+    AlreadyInitialized = 1,
+    NotAllowed = 2,
+    /// The record came from a contract other than this one's on Stellar.
+    Stranger = 3,
+    /// There is no such budget, or it is over.
+    NotHere = 4,
+    BadTerms = 5,
+    BadAmount = 6,
+    /// Its time is up.
+    TooLate = 7,
+    /// More than the budget allows for now. Waiting helps.
+    TooFast = 8,
+    /// Less than that is left.
+    NotEnough = 9,
+    NotOver = 10,
+}
+
+#[contract_type]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Config {
+    pub port: Address<FlybyPortClient>,
+    /// The budgets' contract on Stellar.
+    pub home: StellarAddress,
+    pub tasks: Address<FlybyTasksClient>,
+    pub token: Address<ERC20Client>,
+}
+
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Budget {
+    /// Gets what is left, on Stellar.
+    pub owner: StellarAddress,
+    /// The program's key, the only one that can spend.
+    pub agent: ContractAddress,
+    /// The most it can spend at once. That much comes back over a minute.
+    pub per_minute: i128,
+    pub ends: TimePoint,
+    pub left: i128,
+    pub spent: i128,
+    /// When it can spend `per_minute` at once again.
+    pub full_at: TimePoint,
+    pub over: bool,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct FundEvent {
+    #[topic]
+    pub budget: u64,
+    pub amount: i128,
+}
+
+/// `order` is the payer's own number for what this pays for.
+#[derive(Event, Clone, Debug)]
+pub struct PayEvent {
+    #[topic]
+    pub budget: u64,
+    #[topic]
+    pub to: ContractAddress,
+    pub amount: i128,
+    pub order: u64,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct OverEvent {
+    #[topic]
+    pub budget: u64,
+    pub spent: i128,
+    pub returned: i128,
+}
+
+#[thruput_sdk::storage]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Budgets {
+    config: Value<Config>,
+    /// By delegation.
+    budgets: Map<u64, Value<Budget>>,
+}
+
+impl Budgets {
+    fn running(&self, id: u64) -> Budget {
+        let budget = self.budget(id).or_throw(BudgetError::NotHere);
+        ensure(!budget.over, BudgetError::NotHere);
+        budget
+    }
+
+    fn finish(&mut self, id: u64, mut budget: Budget) {
+        let Budget { owner, spent, .. } = budget;
+        let returned = core::mem::take(&mut budget.left);
+        budget.over = true;
+        self.budgets.at_mut(&id).set_exclusive(&budget);
+        let Config { port, token, .. } = self.config.get();
+        if returned > 0 {
+            FlybyTokenClient::new(&token).exit(&owner, returned);
+        }
+        let state = spent.to_be_bytes()[..].try_into().ok();
+        port.client()
+            .release(id, state.or_throw(BudgetError::BadTerms));
+        log_event(&OverEvent {
+            budget: id,
+            spent,
+            returned,
+        });
+    }
+}
+
+#[contract(throws = BudgetError, emits(FundEvent, PayEvent, OverEvent))]
+impl Budgets {
+    pub fn initialize(&mut self, config: &Config) {
+        ensure(
+            self.config.try_get().none_if_missing().is_none(),
+            BudgetError::AlreadyInitialized,
+        );
+        self.config.set_exclusive(config);
+    }
+
+    pub fn budget(&self, id: u64) -> Option<Budget> {
+        self.budgets.at(&id).try_get().none_if_missing()
+    }
+
+    /// Adds to a budget. Anyone may, but what is left goes to its owner.
+    pub fn fund(&mut self, id: u64, amount: i128) {
+        let mut budget = self.running(id);
+        ensure(get_block_timepoint() < budget.ends, BudgetError::TooLate);
+        ensure(amount > 0 && amount <= MOST, BudgetError::BadAmount);
+        budget.left += amount;
+        ensure(budget.left <= MOST, BudgetError::BadAmount);
+        self.budgets.at_mut(&id).set_exclusive(&budget);
+        let token = self.config.get().token;
+        token
+            .client()
+            .transfer_from(&get_caller(), &get_current_address(), amount);
+        log_event(&FundEvent { budget: id, amount });
+    }
+
+    /// Pays `to` out of the budget, if its limits allow.
+    pub fn pay(&mut self, id: u64, to: &ContractAddress, amount: i128, order: u64) {
+        let mut budget = self.running(id);
+        ensure(get_caller() == budget.agent, BudgetError::NotAllowed);
+        let now = get_block_timepoint();
+        ensure(now < budget.ends, BudgetError::TooLate);
+        // A payment to this contract would belong to no budget.
+        ensure(*to != get_current_address(), BudgetError::NotAllowed);
+        ensure(amount > 0, BudgetError::BadAmount);
+        ensure(amount <= budget.per_minute, BudgetError::TooFast);
+        // How long this much takes to come back, rounded up in the owner's favour.
+        let time = (amount * MINUTE as i128 + budget.per_minute - 1) / budget.per_minute;
+        let full_at = *budget.full_at.max(now) + time as u64;
+        ensure(full_at <= *now + MINUTE, BudgetError::TooFast);
+        ensure(amount <= budget.left, BudgetError::NotEnough);
+        budget.full_at = TimePoint::new(full_at);
+        budget.left -= amount;
+        budget.spent += amount;
+        // Exclusive, so two payments in one block cannot both spend the same money.
+        self.budgets.at_mut(&id).set_exclusive(&budget);
+        self.config.get().token.client().transfer(to, amount);
+        log_event(&PayEvent {
+            budget: id,
+            to: *to,
+            amount,
+            order,
+        });
+    }
+
+    /// Sends what is left to the owner, once the time is up. The timer does
+    /// this; anyone may, so that no money hangs on it.
+    pub fn close(&mut self, id: u64) {
+        let budget = self.running(id);
+        ensure(get_block_timepoint() >= budget.ends, BudgetError::NotOver);
+        self.finish(id, budget);
+    }
+}
+
+#[contract]
+impl FlybyApp for Budgets {
+    fn flyby_receive(
+        &mut self,
+        delegation: u64,
+        app: &StellarAddress,
+        _key: Key,
+        _state: State,
+        data: Data,
+    ) {
+        let config = self.config.get();
+        ensure(config.port == get_caller(), BudgetError::NotAllowed);
+        ensure(*app == config.home, BudgetError::Stranger);
+        // The program's key, its limit, the last second in Unix time, and the owner.
+        let terms = data.as_slice().split_first_chunk::<32>();
+        let (agent, rest) = terms.or_throw(BudgetError::BadTerms);
+        let (per_minute, rest) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
+        let (ends, owner) = rest.split_first_chunk().or_throw(BudgetError::BadTerms);
+        let per_minute = i128::from_be_bytes(*per_minute);
+        ensure(per_minute > 0 && per_minute <= MOST, BudgetError::BadTerms);
+        let ends = u64::from_be_bytes(*ends).checked_mul(SECOND);
+        let ends = ends.or_throw(BudgetError::BadTerms);
+        let now = get_block_timepoint();
+        let wait = (ends.saturating_sub(*now) / MS + 1).max(SOON_MS);
+        let wait = u32::try_from(wait).ok().or_throw(BudgetError::BadTerms);
+        self.budgets.at_mut(&delegation).set_exclusive(&Budget {
+            owner: StellarAddress::from_stellar(owner).or_throw(BudgetError::BadTerms),
+            agent: ContractAddress::from(*agent),
+            per_minute,
+            ends: TimePoint::new(ends),
+            left: 0,
+            spent: 0,
+            full_at: now,
+            over: false,
+        });
+        config.tasks.client().schedule(delegation, wait, 1);
+    }
+
+    /// The owner ended it early, on Stellar.
+    fn flyby_release(&mut self, delegation: u64) {
+        let port = self.config.get().port;
+        ensure(
+            get_caller() == port.client().operator(),
+            BudgetError::NotAllowed,
+        );
+        let budget = self.running(delegation);
+        self.finish(delegation, budget);
+    }
+}
+
+#[contract]
+impl FlybyTick for Budgets {
+    fn flyby_tick(&mut self, id: u64) -> bool {
+        ensure(
+            self.config.get().tasks == get_caller(),
+            BudgetError::NotAllowed,
+        );
+        // Someone may have closed it, or the owner ended it.
+        if self.budget(id).is_some_and(|budget| !budget.over) {
+            self.close(id);
+        }
+        false
+    }
+}

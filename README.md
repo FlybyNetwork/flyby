@@ -89,8 +89,8 @@ npm run contracts -- garden        # builds the contracts, and again after you c
 npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page
 ```
 
-It starts out as a working counter, which is yours to change, or as a game with money in it:
-add `--from dice`, `--from auction` or `--from predict` to the first line. Each comes with tests;
+It starts out as a working counter, which is yours to change, or as something closer to
+your idea: add `--from dice`, `--from auction`, `--from predict` or `--from budget` to the first line. Each comes with tests;
 `/docs/templates/` explains them. For the counter, `/docs/first-app/` on the
 session's page goes through it step by step. Building contracts needs
 the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30,

@@ -33,9 +33,10 @@ npm run dev -w @flyby/garden     # while `npm start` runs
 
 Or start from something closer to your idea, tests included:
 
-- `npm run new -- garden --from dice`: bets against the house, settled by a random value
+- `npm run new -- garden --from dice`: a dice game on random values, with each player's score kept on Stellar
 - `npm run new -- garden --from auction`: sealed bids that nobody sees until the end
 - `npm run new -- garden --from predict`: rounds on the price of bitcoin, where winners share the pot
+- `npm run new -- garden --from budget`: a program that spends money by itself, within a limit and an end time
 
 [What each one does](/docs/templates/). The counter itself is also in the repository:
 
@@ -95,6 +96,9 @@ const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
 await flyby.faucet(player.account.address, stellarAddress); // test networks only
 await run(player, invocation);                              // signs, sends, waits
 ```
+
+To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call its `again()`
+after your own calls. It reads again after each event, never overlaps reads and retries failed ones.
 
 Read addresses from `flyby.status`; never write them into the code. When a record may be on
 one of several sessions, `await findSession([url, …], app, key)` opens the one that holds it.

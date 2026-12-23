@@ -49,10 +49,11 @@ pub fn increment(&amp;mut self, delegation: u64) {
 <section id="limit-it">
 <h2>Limit what it can do</h2>
 <ul>
-<li>The key reaches only your contract's functions. It cannot sign anything on Stellar, bring the record home or move what the player holds there.</li>
+<li>The key reaches only your contract's functions. It cannot sign anything on Stellar or move what the player holds there.</li>
 <li>It can spend the session tokens it was given. Deposit what one sitting needs, and have your contract take only what the player allowed with <code>flyby.approve</code>.</li>
+<li>Your contract decides whether it can send the record home. The counter and the dice game let it, so a stolen key can end a game early. To rule that out, let only the operator call <code>flyby_release</code>.</li>
 <li>To end a key, bring the record home. The next hand-over names a new one.</li>
-<li>For a time limit, send an end time in <code>data</code> next to the key and refuse moves after it.</li>
+<li>For a time limit, send an end time in <code>data</code> next to the key and refuse moves after it. The <a href="/docs/templates/budget/">budget template</a> does this, and limits what the key can spend in a minute.</li>
 <li>Cash-outs go to an address the call names, so a stolen key can take what is left on the session. Cash out when the player is done.</li>
 </ul>
 </section>

@@ -1,0 +1,170 @@
+import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { $, buttons } from "../../buttons.ts";
+import { sessionClock } from "../../clock.ts";
+import { typed, xlm } from "../../money.ts";
+import { budget } from "./budget.ts";
+import { Owner } from "./owner.ts";
+import { Program } from "./program.ts";
+
+/** What the shop asks for one look at the price. */
+const PRICE = TOKEN / 20n;
+const SHOWN = 8;
+
+const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
+const contracts = await (await fetch("/app.json")).json();
+const app = engineAddress(contracts.app);
+const me = new Owner(flyby, contracts);
+const program = new Program(flyby, app, key("program"));
+const shop = flyby.wallet(key("shop")).account.address;
+const clock = sessionClock();
+const { PriceEvent } = flyby_engine.v0_1;
+const { PayEvent } = budget.v0_1;
+
+let balance = 0n;
+/** The deposit and the approval are both done: a reload can come between them. */
+let ready = false;
+let earned = 0n;
+let now: Awaited<ReturnType<Owner["look"]>>;
+let price: bigint | undefined;
+let running = false;
+const served = new Set<bigint>();
+
+/** Seconds until the program has to stop. */
+const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
+
+const { on, say, draw } = buttons(() => [
+  ...(ready ? [] : ["start"]),
+  ...(balance >= TOKEN ? ["out"] : []),
+  ...(ready && (!now || now.over) ? ["open"] : []),
+  ...(ready && left() > 0 ? ["add"] : []),
+  ...(running || (left() > 0 && now!.left >= PRICE) ? ["run"] : []),
+  ...(left() > 0 ? ["end"] : []),
+], () => {
+  $("balance").textContent = xlm(balance);
+  $("run").textContent = running ? "Stop the program" : "Start the program";
+  $("state").textContent = !now
+    ? "No budget yet."
+    : now.over ? "It is over. What was left went back to you on Stellar."
+    : left() > 0 ? `It runs for another ${left()} s.` : "Its time is up.";
+  $("left").textContent = xlm(now?.left ?? 0n);
+  $("spent").textContent = xlm(now?.spent ?? 0n);
+  $("earned").textContent = xlm(earned);
+});
+
+/** A key of its own, kept in this browser. */
+function key(name: string) {
+  const place = `budget-key-${name}`;
+  const saved = localStorage.getItem(place);
+  if (saved) return Uint8Array.from(JSON.parse(saved));
+  const fresh = crypto.getRandomValues(new Uint8Array(32));
+  localStorage.setItem(place, JSON.stringify([...fresh]));
+  return fresh;
+}
+
+async function read() {
+  const place = me.place;
+  const [mine, approved, shops, found] = await Promise.all([
+    me.balance(),
+    me.approved(),
+    flyby.balance(engineAddress(flyby.status.tokens[0]!.engine), shop),
+    place && me.look(place.session),
+  ]);
+  return { mine, approved, shops, found };
+}
+
+function show({ mine, approved, shops, found }: Awaited<ReturnType<typeof read>>) {
+  [balance, ready, earned, now] = [mine, approved && mine >= TOKEN, shops, found];
+  draw();
+}
+
+/** Buys as fast as it is let, until it is stopped or its budget is done. */
+async function work(id: bigint) {
+  while (running) {
+    const order = BigInt(Date.now());
+    try {
+      await program.pay(id, shop, PRICE, order);
+      $("pace").textContent = "Buying as fast as it can.";
+    } catch (e) {
+      const why = (e as Error).message;
+      if (why !== "TooFast") {
+        running = false;
+        $("pace").textContent = `It stopped: ${{ NotEnough: "the budget is spent", TooLate: "its time is up", NotHere: "the budget is over" }[why] ?? why}.`;
+        break;
+      }
+      $("pace").textContent = "It reached its limit, and waits for more.";
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  await again();
+}
+
+/** The shop answers an order once it sees the money, which needs no account or API key. */
+function serve({ topics, fields }: { topics: { to: Uint8Array }; fields: { amount: bigint; order: bigint } }) {
+  if (String(topics.to) !== String(shop) || fields.amount < PRICE || served.has(fields.order) || price === undefined) return;
+  served.add(fields.order);
+  const row = document.createElement("li");
+  const dollars = (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
+  row.textContent = `Paid ${xlm(fields.amount)} XLM, was told bitcoin is at ${dollars}`;
+  $("orders").prepend(row);
+  while ($("orders").children.length > SHOWN) $("orders").lastElementChild!.remove();
+}
+
+const value = (id: string) => $<HTMLInputElement>(id).value;
+
+on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
+  await me.start(() => {}, () => {});
+  await again();
+});
+on("out", "Cashing out", async () => {
+  const amount = await me.cashOut(me.account);
+  await again();
+  return `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
+});
+on("open", "Signing the limits on Stellar", async () => {
+  const [amount, perMinute] = [typed(value("amount")), typed(value("limit"))];
+  if (amount > balance) throw new Error("You do not have that much");
+  await program.ready();
+  const id = await me.open(program.address, perMinute, Math.floor(clock.now() / 1000) + Number(value("time")));
+  await me.fund(id, amount);
+  await again();
+  return "The program can spend now, within your limits.";
+});
+on("add", "Adding to the budget", async () => {
+  await me.fund(me.place!.session, typed(value("amount")));
+  await again();
+});
+on("run", "", async () => {
+  running = !running;
+  if (running) work(me.place!.session).catch((e) => { running = false; say(e.message); });
+  else $("pace").textContent = "";
+});
+on("end", "Ending it on Stellar", async () => {
+  await me.end(me.place!.id);
+  return "Ended. What is left is on its way to you on Stellar.";
+});
+
+const { again } = flyby.watch({
+  contracts: [app, engineAddress(flyby.status.feeds[0]!.engine)],
+  read,
+  show,
+  take: (events) => {
+    let ours = false;
+    for (const e of events) {
+      const quote = PriceEvent.decode(e);
+      if (quote) {
+        clock.heard(quote.fields.at);
+        price = quote.fields.price;
+        continue;
+      }
+      ours = true;
+      const paid = PayEvent.decode(e);
+      if (paid) serve(paid);
+    }
+    return ours;
+  },
+});
+
+setInterval(draw, 250);
+$("notice").textContent = "";
+draw();

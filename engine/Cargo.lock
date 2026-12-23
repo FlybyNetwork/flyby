@@ -60,6 +60,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf88ba1141d185c399bee5288d850d63b8369520c1eafc32a0430b5b6c287bf4"
 
 [[package]]
+name = "budget"
+version = "0.1.0"
+dependencies = [
+ "budget",
+ "flyby-engine",
+ "flyby-port",
+ "flyby-tasks",
+ "flyby-token",
+ "thruput-erc20-if",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "byteorder"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

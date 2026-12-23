@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A budget for a program</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>A budget for a program</h1>
+      <p>Let a program spend for you, but only so much, only so fast, and only until a time you set. Test money only.</p>
+      <p>You have <strong id="balance">0</strong> test XLM on the session.</p>
+      <div class="row">
+        <button id="start" disabled>Get 100 test XLM</button>
+        <button id="out" disabled>Cash out to Stellar</button>
+      </div>
+      <p id="notice" role="status">Looking for the session</p>
+
+      <h2>The budget</h2>
+      <div class="row">
+        <label>Amount, in XLM <input id="amount" type="number" min="0" step="any" value="5" /></label>
+        <label>Most per minute, in XLM <input id="limit" type="number" min="0" step="any" value="1" /></label>
+        <label>Time
+          <select id="time">
+            <option value="30">30 seconds</option>
+            <option value="300" selected>5 minutes</option>
+            <option value="3600">1 hour</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <button id="open" disabled>Open the budget</button>
+        <button id="add" disabled>Add the amount</button>
+        <button id="end" disabled>End it now</button>
+      </div>
+      <p id="state">No budget yet.</p>
+      <dl>
+        <div><dt>Left</dt><dd id="left">0</dd></div>
+        <div><dt>Spent</dt><dd id="spent">0</dd></div>
+      </dl>
+
+      <h2>The program</h2>
+      <p>It buys bitcoin's price from a shop, for 0.05 XLM a look. The shop has earned <strong id="earned">0</strong> XLM.</p>
+      <button id="run" disabled>Start the program</button>
+      <p id="pace"></p>
+      <ol id="orders"></ol>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

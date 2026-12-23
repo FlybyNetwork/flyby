@@ -1,0 +1,309 @@
+use budget::*;
+use flyby_engine::*;
+use flyby_token::ERC20Client;
+use thruput_sdk::*;
+
+const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
+const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
+const OWNER: StellarAddress = StellarAddress::Account([2; 32]);
+/// Deliveries number everything that arrives, so the budget is the second.
+const ID: u64 = 2;
+const PER_MINUTE: i128 = 600;
+const MINUTE: u64 = 60_000;
+const ENDS: u64 = 3 * MINUTE;
+
+fn who(name: &str) -> ContractAddress {
+    ContractAddress::named(name)
+}
+
+fn port() -> FlybyPortClient {
+    FlybyPortClient::new(&who("port"))
+}
+
+fn token() -> ERC20Client {
+    ERC20Client::new(&who("token"))
+}
+
+fn budgets() -> BudgetsClient {
+    BudgetsClient::new(&who("budgets"))
+}
+
+fn bytes<const N: u32>(bytes: &[u8]) -> types::BytesM<N> {
+    bytes.try_into().unwrap()
+}
+
+struct World {
+    env: TestEnvironmentHandle,
+    /// In milliseconds, on a whole second.
+    start: u64,
+}
+
+impl World {
+    /// Budget 2 opened at 0 ms with 1,000 of the owner's 5,000 in it.
+    fn new() -> Self {
+        let env = TestEnvironment::no_cost();
+        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
+        budget::register_mock_contract(&env).deploy_contract_to(&who("budgets"));
+        let mut w = World { env, start: 0 };
+        w.run("operator", || {
+            port().initialize(&who("operator"));
+            token().initialize(&who("port"));
+            budgets().initialize(&Config {
+                port: Address::new(who("port")),
+                home: HOME,
+                tasks: Address::new(who("tasks")),
+                token: Address::new(who("token")),
+            });
+        })
+        .assert_success();
+        w.env.advance_block();
+        w.run("operator", || port().add_token(&XLM, &who("token")))
+            .assert_success();
+        w.env.advance_block();
+        w.run("operator", || port().credit(1, &XLM, &who("owner"), 5000))
+            .assert_success();
+        w.env.advance_block();
+        w.run("owner", || token().adjust_allowance(&who("budgets"), 5000))
+            .assert_success();
+        let now = w
+            .run("operator", get_block_timepoint)
+            .assert_return_as::<TimePoint>();
+        w.start = (*now / 1_000_000_000 + 2) * 1000;
+        w.at(0);
+        w.receive(ID, HOME, PER_MINUTE, w.start + ENDS)
+            .assert_success();
+        w.at(1);
+        w.fund(1000).assert_success();
+        w.at(2);
+        w
+    }
+
+    fn run<R: xdr::WriteXDR + 'static>(
+        &self,
+        caller: &str,
+        f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
+    ) -> TransactResult {
+        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+    }
+
+    fn at(&self, ms: u64) {
+        self.env
+            .advance_block_at(TimePoint::new((self.start + ms) * 1_000_000));
+    }
+
+    fn balance(&self, name: &'static str) -> i128 {
+        self.run("operator", move || token().get_balance_of(&who(name)))
+            .assert_return_as()
+    }
+
+    fn receive(
+        &self,
+        arrival: u64,
+        app: StellarAddress,
+        per_minute: i128,
+        ends_ms: u64,
+    ) -> TransactResult {
+        self.run("operator", move || {
+            let data = [
+                who("agent").as_slice(),
+                &per_minute.to_be_bytes(),
+                &(ends_ms / 1000).to_be_bytes(),
+                OWNER.to_stellar().as_slice(),
+            ]
+            .concat();
+            let (key, state) = (bytes(&[0; 8]), bytes(&[]));
+            port().receive(arrival, &who("budgets"), &app, key, state, bytes(&data))
+        })
+    }
+
+    fn fund(&self, amount: i128) -> TransactResult {
+        self.run("owner", move || budgets().fund(ID, amount))
+    }
+
+    fn pay(&self, amount: i128) -> TransactResult {
+        self.run("agent", move || budgets().pay(ID, &who("shop"), amount, 1))
+    }
+
+    fn tick(&self) -> TransactResult {
+        self.run("operator", || {
+            FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), ID)
+        })
+    }
+
+    fn budget(&self) -> Budget {
+        self.run("operator", || budgets().budget(ID))
+            .assert_return_as::<Option<Budget>>()
+            .unwrap()
+    }
+}
+
+fn fails(result: TransactResult, with: BudgetError) {
+    assert_eq!(result.assert_abort_as::<BudgetError>(), with);
+}
+
+/// The budget went home with `spent`, and `returned` went to its owner.
+fn ended(result: &TransactResult, spent: i128, returned: i128) {
+    let commits = result.filter_events::<CommitEvent>(&who("port"));
+    assert_eq!(commits.len(), 1);
+    assert!(commits[0].payload().release);
+    assert_eq!(commits[0].payload().state.as_slice(), spent.to_be_bytes());
+    let exits = result.filter_events::<ExitEvent>(&who("token"));
+    let exits: Vec<_> = exits
+        .iter()
+        .map(|e| (e.payload().to, e.payload().amount))
+        .collect();
+    let expected = if returned > 0 {
+        vec![(OWNER, returned)]
+    } else {
+        vec![]
+    };
+    assert_eq!(exits, expected);
+}
+
+#[test]
+fn what_is_not_spent_goes_back_to_the_owner() {
+    let w = World::new();
+    w.pay(250).assert_success();
+    w.at(3);
+    w.pay(50).assert_success();
+    w.at(4);
+    assert_eq!((w.balance("shop"), w.balance("budgets")), (300, 700));
+    w.at(ENDS + 1);
+    let end = w.tick();
+    end.assert_success();
+    ended(&end, 300, 700);
+    w.at(ENDS + 2);
+    assert_eq!(w.balance("budgets"), 0);
+    assert!(w.budget().over);
+}
+
+#[test]
+fn only_the_program_spends_and_only_from_its_budget() {
+    let w = World::new();
+    for name in ["owner", "operator", "shop"] {
+        let pay = w.run(name, || budgets().pay(ID, &who("shop"), 1, 1));
+        fails(pay, BudgetError::NotAllowed);
+    }
+    let elsewhere = w.run("agent", || budgets().pay(ID + 1, &who("shop"), 1, 1));
+    fails(elsewhere, BudgetError::NotHere);
+    let itself = w.run("agent", || budgets().pay(ID, &who("budgets"), 1, 1));
+    fails(itself, BudgetError::NotAllowed);
+    fails(w.pay(0), BudgetError::BadAmount);
+    fails(w.pay(-5), BudgetError::BadAmount);
+    assert_eq!(w.balance("budgets"), 1000);
+}
+
+#[test]
+fn a_program_cannot_spend_faster_than_its_limit() {
+    let w = World::new();
+    fails(w.pay(PER_MINUTE + 1), BudgetError::TooFast);
+    fails(w.pay(i128::MAX), BudgetError::TooFast);
+    w.pay(PER_MINUTE).assert_success();
+    w.at(3);
+    fails(w.pay(1), BudgetError::TooFast);
+    // A tenth of a minute brings back a tenth of the limit.
+    w.at(2 + MINUTE / 10);
+    fails(w.pay(61), BudgetError::TooFast);
+    w.pay(60).assert_success();
+    w.at(3 + MINUTE / 10);
+    fails(w.pay(1), BudgetError::TooFast);
+    // Waiting longer than a minute does not save up more than the limit.
+    w.at(ENDS - 1);
+    fails(w.pay(PER_MINUTE + 1), BudgetError::TooFast);
+    assert_eq!(w.balance("shop"), 660);
+}
+
+#[test]
+fn a_program_cannot_spend_more_than_is_left() {
+    let w = World::new();
+    w.pay(600).assert_success();
+    w.at(2 + MINUTE);
+    fails(w.pay(401), BudgetError::NotEnough);
+    w.pay(400).assert_success();
+    w.at(2 + 2 * MINUTE);
+    fails(w.pay(1), BudgetError::NotEnough);
+    // The owner can add more while it runs.
+    w.fund(100).assert_success();
+    w.at(3 + 2 * MINUTE);
+    w.pay(100).assert_success();
+    w.at(ENDS + 1);
+    let end = w.tick();
+    end.assert_success();
+    ended(&end, 1100, 0);
+}
+
+#[test]
+fn two_payments_in_one_block_do_not_spend_the_same_money() {
+    let w = World::new();
+    w.pay(500).assert_success();
+    // The session sends it again in a later block, where the limit stops it.
+    assert!(!w.pay(500).is_success());
+    w.at(3);
+    fails(w.pay(500), BudgetError::TooFast);
+    assert_eq!((w.balance("shop"), w.balance("budgets")), (500, 500));
+}
+
+#[test]
+fn nothing_is_spent_after_its_time() {
+    let w = World::new();
+    w.at(ENDS - 1);
+    let close = || budgets().close(ID);
+    fails(w.run("shop", close), BudgetError::NotOver);
+    w.at(ENDS);
+    fails(w.pay(1), BudgetError::TooLate);
+    fails(w.fund(1), BudgetError::TooLate);
+    // Anyone can close it if the timer does not.
+    let end = w.run("shop", close);
+    end.assert_success();
+    ended(&end, 0, 1000);
+    w.at(ENDS + 1);
+    fails(w.run("shop", close), BudgetError::NotHere);
+    fails(w.fund(1), BudgetError::NotHere);
+    w.tick().assert_success();
+}
+
+#[test]
+fn an_owner_can_end_it_early() {
+    let w = World::new();
+    w.pay(10).assert_success();
+    w.at(3);
+    let release = || FlybyAppClient::new(&who("budgets")).flyby_release(ID);
+    fails(w.run("agent", release), BudgetError::NotAllowed);
+    let end = w.run("operator", release);
+    end.assert_success();
+    ended(&end, 10, 990);
+    w.at(4);
+    fails(w.pay(1), BudgetError::NotHere);
+    // The timer comes later, and pays nothing twice.
+    w.at(ENDS + 1);
+    w.tick().assert_success();
+    w.at(ENDS + 2);
+    assert_eq!(w.balance("budgets"), 0);
+}
+
+#[test]
+fn one_budget_never_pays_for_another() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, PER_MINUTE, w.start + ENDS)
+        .assert_success();
+    w.at(3);
+    let pay = w.run("agent", || budgets().pay(ID + 1, &who("shop"), 1, 1));
+    fails(pay, BudgetError::NotEnough);
+}
+
+#[test]
+fn records_that_make_no_sense_are_refused() {
+    let w = World::new();
+    let (next, ends) = (ID + 1, w.start + ENDS);
+    let elsewhere = w.receive(next, StellarAddress::Contract([9; 32]), 1, ends);
+    fails(elsewhere, BudgetError::Stranger);
+    fails(w.receive(next, HOME, 0, ends), BudgetError::BadTerms);
+    fails(w.receive(next, HOME, MOST + 1, ends), BudgetError::BadTerms);
+    fails(w.receive(next, HOME, 1, u64::MAX), BudgetError::BadTerms);
+    let tick = || FlybyTickClient::new(&who("budgets")).flyby_tick(ID);
+    fails(w.run("agent", tick), BudgetError::NotAllowed);
+    // One that arrives after its time still ends.
+    w.receive(next, HOME, 1, w.start - 5000).assert_success();
+}

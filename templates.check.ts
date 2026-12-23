@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { repositoryCopy } from "./copy.ts";
 
 const { copy, run, done } = repositoryCopy("templates");
-const apps = { dice: "yahtzee", auction: "gavel", predict: "oracle8" };
+const apps = { dice: "yahtzee", auction: "gavel", predict: "oracle8", budget: "purse" };
 for (const [from, name] of Object.entries(apps)) {
   run("npm", ["run", "new", "--", name, "--from", from]);
   run("npm", ["run", "contracts", "--", name]);

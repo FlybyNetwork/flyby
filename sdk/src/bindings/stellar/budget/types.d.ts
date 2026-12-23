@@ -1,0 +1,50 @@
+/**
+* Error Enum: Error
+*/
+export declare const Error: {
+    1: {
+        message: string;
+    };
+    /**
+     * The contract's owner has not chosen a session yet.
+     */
+    2: {
+        message: string;
+    };
+    3: {
+        message: string;
+    };
+    4: {
+        message: string;
+    };
+    5: {
+        message: string;
+    };
+};
+/**
+ * Struct: Budget
+ */
+export interface Budget {
+    /**
+     * The program's key on the session.
+     */
+    agent: Uint8Array;
+    /**
+     * The second it ends, in Unix time.
+     */
+    ends: bigint;
+    over: boolean;
+    owner: string;
+    /**
+     * The most it can spend at once. That much comes back over a minute.
+     */
+    per_minute: bigint;
+    /**
+     * The budget's number on the session.
+     */
+    session: bigint;
+    /**
+     * None while it runs, and if the session never said.
+     */
+    spent: bigint | null;
+}
