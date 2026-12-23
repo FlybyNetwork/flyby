@@ -30,6 +30,7 @@ for (const copied of [true, false])
   await start(first);
   for (let i = 0; i < 2; i++) {
     await sleep(1000);
+    for (let n = 0; !existsSync(join(first, "chain/indexer/indexer-db")) && n < 300; n++) await sleep(100);
     if (copied) await keepIndex(first);
   }
   await node!.stop();

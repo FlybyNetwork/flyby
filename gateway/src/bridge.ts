@@ -724,15 +724,20 @@ function weight(bundles: Queued[]) {
   return bytes;
 }
 
-/** Without the states that newer ones further back replace. */
+/** Without the states that newer ones further back replace, but with those that an
+ * action in between has to wait for. */
 function newestStates(bundles: Queued[]) {
-  const newest = new Map(merge(bundles).commits.map((c) => [c.delegation, c.number]));
+  const newer = new Map<bigint, bigint>();
   return bundles
+    .toReversed()
     .map((b) => {
-      if (b.actions.length) return b;
-      return { ...b, commits: b.commits.filter((c) => c.number === newest.get(c.delegation)) };
+      for (const a of b.actions) newer.delete(a.delegation);
+      const kept = b.commits.filter((c) => c.number >= (newer.get(c.delegation) ?? 0n));
+      for (const c of kept) newer.set(c.delegation, c.number);
+      return b.actions.length || kept.length === b.commits.length ? b : { ...b, commits: kept };
     })
-    .filter(isWork);
+    .filter(isWork)
+    .toReversed();
 }
 
 /** The records that a bundle's commits and actions belong to. */

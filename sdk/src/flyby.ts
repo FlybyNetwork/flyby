@@ -2,7 +2,7 @@ import type { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
 import { ERC20, FlybyToken } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
-import { checkHub, clientOptions, type Kept, openHub, sendOnce, type StellarNetwork, toEngine } from "./stellar.ts";
+import { checkHub, clientOptions, isCall, type Kept, openHub, sendOnce, type StellarNetwork, toEngine } from "./stellar.ts";
 
 /** What a gateway says about the session it runs. Engine addresses are base58. */
 export interface Status {
@@ -92,14 +92,18 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
     },
 
     /** Moves tokens from a Stellar account to a player on the engine. With `kept`,
-     * a retry finishes an earlier deposit instead of making a second one. */
+     * a retry finishes an earlier deposit instead of making a second one. It stands
+     * for one deposit: clear it once that is done, before you make another. */
     async deposit(from: Keypair, token: string, player: ContractAddress, amount: bigint, kept?: Kept) {
-      const { network, hub, operator } = status;
+      const { network, operator } = status;
+      const hub = openHub(network, status.hub, from);
+      const args = { from: from.publicKey(), operator, token, player, amount };
+      const earlier = kept?.get();
+      if (earlier && !isCall(network, earlier, hub, "deposit", args)) {
+        throw new Error("`kept` holds a different deposit. Clear it once that one is done");
+      }
       const sign = async () => {
-        const tx = await openHub(network, hub, from).deposit(
-          { from: from.publicKey(), operator, token, player, amount },
-          { ...clientOptions(network, from), timeoutInSeconds: 60 },
-        );
+        const tx = await hub.deposit(args, { ...clientOptions(network, from), timeoutInSeconds: 60 });
         checkHub(tx);
         await tx.sign();
         return tx.signed!;

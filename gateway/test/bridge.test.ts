@@ -629,6 +629,33 @@ test("an action never runs for a record Stellar did not take", async () => {
   assert.deepEqual(b.saved.current?.bundles, []);
 });
 
+test("with hundreds waiting, a split-off action still waits for its state", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.delay = 10;
+  const early: string[] = [];
+  hub.refuses = (b) => {
+    if (b.commits.length && b.actions.length) return "too heavy together";
+    const landed = hub.records.get(`${app}/1`)!.commits;
+    const due = b.actions.map((a) => Buffer.from(a.data).toString());
+    early.push(...due.filter((n) => BigInt(n) > landed));
+    return false;
+  };
+  const engine = new PretendEngine();
+  let n = 0n;
+  const commit = () => engine.commit([1n], ++n, [`${n}`]);
+  while (n < 250n) commit();
+  const b = open(hub, {}, engine);
+  const play = setInterval(commit, 20);
+  try {
+    await until("an action", () => hub.ran.length > 0, 30);
+  } finally {
+    clearInterval(play);
+    await b.stop();
+  }
+  assert.deepEqual(early, []);
+});
+
 const release = (b: Queued): Queued => ({
   ...b,
   commits: b.commits.map((c) => ({ ...c, release: true })),

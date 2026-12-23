@@ -206,7 +206,10 @@ test("tokens go in, move at engine speed, and come out once", async () => {
 test("what an approval or a cash-out changed can be read at once", async (t) => {
   // Only what the SDK asks of a gateway here: its status, and the engine behind it.
   const gateway = createServer(async (req, res) => {
-    if (req.url === "/status") return res.end("{}");
+    if (req.url === "/status") {
+      const { hub, operator } = session;
+      return res.end(JSON.stringify({ network: NETWORKS.local, hub: hub.options.contractId, operator }));
+    }
     const body = await new Response(req as never).text();
     const answer = await fetch("http://127.0.0.1:9613", {
       method: "POST",
@@ -239,6 +242,16 @@ test("what an approval or a cash-out changed can be read at once", async (t) => 
   behind = 3;
   await flyby.balance(token, wallet.account.address, 1n);
   assert(behind < 0, "The balance is from before the block asked for");
+
+  let xdr: string | undefined;
+  const kept = { get: () => xdr, set: (now?: string) => void (xdr = now) };
+  const to = wallet.account.address;
+  const deposit = (amount: bigint) => flyby.deposit(alice, session.tokens[0]!.stellar, to, amount, kept);
+  const hash = await deposit(3n);
+  assert.equal(await deposit(3n), hash);
+  await assert.rejects(deposit(4n), /a different deposit/);
+  kept.set();
+  assert.notEqual(await deposit(4n), hash);
 });
 
 test("a restart loses nothing and repeats nothing", async () => {

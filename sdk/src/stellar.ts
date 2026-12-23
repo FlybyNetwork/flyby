@@ -1,4 +1,4 @@
-import { contract, type Keypair, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, contract, type Keypair, type Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
@@ -100,6 +100,20 @@ export async function sendOnce(
     if (BigInt(now) >= BigInt(tx.sequence)) throw new Error(`Stellar cannot say whether the transaction ${hash} landed`);
     if (!earlier) throw new Error(`The transaction ${hash} did not land in time`);
   }
+}
+
+/** Whether a kept transaction is this very call. */
+export function isCall(net: StellarNetwork, kept: string, { spec, options }: contract.Client, name: string, args: object) {
+  const { operations } = TransactionBuilder.fromXdr(kept, net.passphrase) as Transaction;
+  const { func } = operations[0] as Operation.InvokeHostFunction;
+  if (func.type !== "hostFunctionTypeInvokeContract") return false;
+  const { contractAddress, functionName, args: sent } = func.invokeContract;
+  const plain = (values: typeof sent) => values.map((v) => v.toXdr("base64")).join(" ");
+  return (
+    Address.fromScAddress(contractAddress).toString() === options.contractId &&
+    functionName.toString() === name &&
+    plain(sent) === plain(spec.funcArgsToScVals(name, args))
+  );
 }
 
 /** Creates and funds a test account, unless it already exists. */
