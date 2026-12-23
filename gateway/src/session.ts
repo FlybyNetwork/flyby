@@ -88,20 +88,6 @@ export async function startSession(options: SessionOptions) {
     const feed = engineAddress(saved.feed);
     const tokens = saved.tokens.map((t) => ({ stellar: t.stellar, engine: engineAddress(t.engine) }));
     const stellar = openRpc(net);
-    const stopBridge = startBridge({
-      stellar,
-      calls: hubCalls({ stellar, hub, operator: saved.operator, ...keys }),
-      client,
-      wallet,
-      port,
-      tokens,
-      progress: saved.progress,
-      save: (p: Progress) => {
-        saved.progress = p;
-        save(file, saved);
-      },
-      report: options.report,
-    });
     const tasks = engineAddress(saved.tasks);
     const random = engineAddress(saved.random);
     const stopServices = await startServices({
@@ -118,6 +104,20 @@ export async function startSession(options: SessionOptions) {
         save(file, saved);
       },
       onError: options.onError,
+    });
+    const stopBridge = startBridge({
+      stellar,
+      calls: hubCalls({ stellar, hub, operator: saved.operator, ...keys }),
+      client,
+      wallet,
+      port,
+      tokens,
+      progress: saved.progress,
+      save: (p: Progress) => {
+        saved.progress = p;
+        save(file, saved);
+      },
+      report: options.report,
     });
     const ours = [port, feed, tasks, random, ...tokens.map((t) => t.engine)];
     const fill = () => void topUp(client, wallet, ours).catch(options.onError);

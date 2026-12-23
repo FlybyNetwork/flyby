@@ -26,15 +26,20 @@ export const NETWORKS = {
 export function clientOptions(net: StellarNetwork, key: Keypair) {
   return {
     rpcUrl: net.rpcUrl,
-    networkPassphrase: net.passphrase,
+    server: openRpc(net),
     allowHttp: net.rpcUrl.startsWith("http://"),
+    networkPassphrase: net.passphrase,
     publicKey: key.publicKey(),
     ...contract.basicNodeSigner(key, net.passphrase),
   };
 }
 
 export function openRpc(net: StellarNetwork) {
-  return new rpc.Server(net.rpcUrl, { allowHttp: net.rpcUrl.startsWith("http://") });
+  // One silent server must not hold up every app.
+  return new rpc.Server(net.rpcUrl, {
+    allowHttp: net.rpcUrl.startsWith("http://"),
+    timeout: 30_000,
+  });
 }
 
 export function openHub(net: StellarNetwork, contractId: string, key: Keypair) {

@@ -48,13 +48,15 @@ interface Job {
   refusals: number;
   /** How much news of it there has been. */
   news: number;
+  /** The block of the last of it. */
+  seen: bigint;
   /** Not before this time, in milliseconds. */
   due: number;
 }
 type Ticking = Job & { every: number };
 type Request = Job & { round: bigint };
 
-const idle = { sending: false, failures: 0, refusals: 0, news: 0, due: 0 };
+const idle = { sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: 0 };
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
 
 export async function startServices(o: ServiceOptions) {
@@ -72,7 +74,9 @@ export async function startServices(o: ServiceOptions) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
     const news = () => tasks.get(keyOf(app, tag))?.news;
     const before = news();
-    const { value } = await FlybyTasks.v0_1.task.view(call);
+    const { value, stateBlockHeight: at } = await FlybyTasks.v0_1.task.view(call);
+    // A view from before the last news knows less than we do.
+    if (at < (tasks.get(keyOf(app, tag))?.seen ?? 0n)) return;
     if (news() === before) setTask(app, tag, value);
   }
 
@@ -103,6 +107,8 @@ export async function startServices(o: ServiceOptions) {
         if (job?.failures) Object.assign(job, { failures: 0, refusals: 0, due: 0 });
         if (job) job.news++;
         setTask(task.topics.app, tag, now);
+        const kept = tasks.get(keyOf(task.topics.app, tag));
+        if (kept) kept.seen = e.blockHeight;
       }
       const random = randomEvent(e.event);
       if (random?.name === "RandomRequestEvent") {
@@ -189,6 +195,24 @@ export async function startServices(o: ServiceOptions) {
     if (!ok) o.onError(new Error(`Dropped the random value ${key}: its app keeps refusing`));
   }
 
+  let dirty = false;
+  const save = () => {
+    if (!dirty) return;
+    dirty = false;
+    const name = ({ app, tag }: Job) => ({ app: toBase58(app), tag: String(tag) });
+    o.save({
+      block: String(block),
+      tasks: [...tasks.values()].map(name),
+      requests: [...requests.values()].map((r) => ({ ...name(r), round: String(r.round) })),
+    });
+  };
+  for (const { app, tag, round: asked } of o.owed.requests) {
+    const at = engineAddress(app);
+    requests.set(`${app}/${tag}`, { app: at, tag: BigInt(tag), round: BigInt(asked), ...idle });
+  }
+  await Promise.all(
+    o.owed.tasks.map((t) => patiently(() => reload(engineAddress(t.app), BigInt(t.tag)))),
+  );
   const timer = setInterval(() => {
     const now = Date.now();
     for (const job of tasks.values()) {
@@ -206,27 +230,9 @@ export async function startServices(o: ServiceOptions) {
     }
   }, o.blockMs);
 
-  let dirty = false;
-  const save = () => {
-    if (!dirty) return;
-    dirty = false;
-    const name = ({ app, tag }: Job) => ({ app: toBase58(app), tag: String(tag) });
-    o.save({
-      block: String(block),
-      tasks: [...tasks.values()].map(name),
-      requests: [...requests.values()].map((r) => ({ ...name(r), round: String(r.round) })),
-    });
-  };
+  // Only now: a save before all that is owed was read back would forget the rest.
   // Behind by a second at most, and reading an event twice does no harm.
   const saver = setInterval(save, 1000);
-
-  for (const { app, tag, round: asked } of o.owed.requests) {
-    const at = engineAddress(app);
-    requests.set(`${app}/${tag}`, { app: at, tag: BigInt(tag), round: BigInt(asked), ...idle });
-  }
-  await Promise.all(
-    o.owed.tasks.map((t) => patiently(() => reload(engineAddress(t.app), BigInt(t.tag)))),
-  );
   const stopTail = tail(o.client, () => [o.tasks, o.random], o.blockMs, take, o.onError, block);
 
   return async () => {

@@ -42,7 +42,7 @@ async function stop(code: number) {
   stopping = true;
   // In reverse, so nothing loses what it depends on.
   for (const child of children.reverse()) {
-    if (child.exitCode !== null) continue;
+    if (child.exitCode !== null || child.signalCode !== null) continue;
     const gone = new Promise((done) => child.once("exit", done));
     child.kill("SIGTERM");
     await Promise.race([gone, sleep(25_000)]);

@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import { clientOptions, deploy, engineAddress, type Flyby, gas, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, gas, openHub, toEngine, TOKEN } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
@@ -143,8 +143,13 @@ async function setUp(
   }
   if (!saved.open) {
     const home = new StellarOvergrow({ ...options, contractId: saved.home });
-    const tx = await home.open({ operator, engine_app: Buffer.from(engineAddress(saved.app)) });
-    const delegation = (await tx.signAndSend()).result.unwrap();
+    const engine_app = Buffer.from(engineAddress(saved.app));
+    // An earlier start may have opened it and stopped before it could say so.
+    const key = Buffer.from("room");
+    const record = await openHub(network, hub, owner).record({ app: saved.home, key });
+    const delegation =
+      record.result?.delegation ??
+      (await (await home.open({ operator, engine_app })).signAndSend()).result.unwrap();
     const ask = { client: flyby.client, address: engineAddress(port), args: { delegation } };
     for (let i = 0; !(await FlybyPort.v0_1.delegation.view(ask)).value; i++) {
       if (i > 600) throw new Error("The room did not reach the session");
