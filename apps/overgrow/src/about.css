@@ -1,0 +1,37 @@
+@import "@fontsource/caprasimo";
+@import "@fontsource-variable/figtree";
+
+:root { font-family: "Figtree Variable", system-ui, sans-serif; color: #2a1c17; background: #f6c445; line-height: 1.55; font-size: 1.1rem; }
+* { box-sizing: border-box; margin: 0; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid #2a1c17; outline-offset: 3px; }
+header, main, footer { width: min(68rem, 100% - 2.4rem); margin-inline: auto; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 1.3rem 0; }
+.name { font: 400 1.7rem "Caprasimo", serif; text-decoration: none; }
+.go { font: 400 1.2rem "Caprasimo", serif; background: #2a1c17; color: #fff6dc; text-decoration: none; padding: 0.55rem 1.5rem; border-radius: 0.9rem; }
+.go:hover { background: #45302a; }
+h1, h2 { font-family: "Caprasimo", serif; font-weight: 400; letter-spacing: -0.02em; line-height: 1; text-wrap: balance; }
+h1 { font-size: clamp(3rem, 9vw, 6.2rem); max-width: 11ch; margin-top: clamp(2rem, 6vw, 4.5rem); }
+h2 { font-size: clamp(2rem, 4.5vw, 3rem); margin-bottom: 1.1rem; }
+.lede { font-size: 1.35rem; line-height: 1.4; max-width: 34rem; margin-top: 1.4rem; }
+section { margin-top: clamp(3.5rem, 8vw, 6.5rem); }
+section > p { max-width: 40rem; }
+section > p + p { margin-top: 0.8rem; }
+.rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.8rem clamp(1rem, 3vw, 2.4rem); }
+.rules h2, .rules > p { grid-column: 1 / -1; margin: 0; }
+figure svg { display: block; width: 100%; background: #2a1c17; border-radius: 1.4rem; padding: 6%; margin-bottom: 0.9rem; }
+.a { fill: #ff6f91; stroke: #ff6f91; stroke-width: 0.25; }
+.b { fill: #2ec4b0; stroke: #2ec4b0; stroke-width: 0.25; }
+.bed { background: #2a1c17; color: #fff6dc; border-radius: 1.8rem; padding: clamp(1.5rem, 5vw, 3.5rem); }
+.bed div { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); gap: 0.2rem 2rem; padding: 1rem 0; border-top: 1px solid #5b4238; }
+dt { font: 400 1.35rem/1.2 "Caprasimo", serif; color: #f6c445; }
+dd { max-width: 36rem; }
+footer { display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; padding: 2.5rem 0; margin-top: clamp(3.5rem, 8vw, 6rem); border-top: 3px solid #2a1c17; font-weight: 600; }
+footer span { margin-left: auto; font-weight: 500; }
+@media (max-width: 44rem) {
+  .rules { grid-template-columns: minmax(0, 1fr); }
+  figure { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 1.1rem; align-items: center; }
+  figure svg { margin: 0; }
+  .bed div { grid-template-columns: minmax(0, 1fr); }
+  footer span { margin-left: 0; }
+}

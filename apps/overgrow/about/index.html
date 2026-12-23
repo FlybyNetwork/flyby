@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>How Overgrow works</title>
+    <meta name="description" content="The rules of the garden, what a contract does by itself four times a second, and what ends up on Stellar." />
+    <meta name="theme-color" content="#f6c445" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Overgrow" />
+    <meta property="og:title" content="How Overgrow works" />
+    <meta property="og:description" content="The rules of the garden, what a contract does by itself four times a second, and what ends up on Stellar." />
+    <meta property="og:image" content="/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A garden split between four players, each patch in its own colour" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232a1c17'/><g fill='%23ff6f91'><circle cx='16' cy='9' r='5'/><circle cx='23' cy='16' r='5'/><circle cx='16' cy='23' r='5'/><circle cx='9' cy='16' r='5'/></g><circle cx='16' cy='16' r='4' fill='%23f6c445'/></svg>" />
+    <link rel="stylesheet" href="/src/about.css" />
+  </head>
+  <body>
+    <header>
+      <a class="name" href="/">Overgrow</a>
+      <a class="go" href="/">Play</a>
+    </header>
+    <main>
+      <h1>A garden that grows by itself</h1>
+      <p class="lede">Eight seats, one bed, one minute. You decide where to plant. The rest is up to a contract that nobody has to press.</p>
+
+      <section class="rules">
+        <h2>Three rules</h2>
+        <figure><svg viewBox="0 0 7 7" role="img" aria-label="One seed fills nine cells"><circle class="a" cx="1.5" cy="1.5" r="0.47" /><circle class="a" cx="2.5" cy="1.5" r="0.47" /><circle class="a" cx="3.5" cy="1.5" r="0.47" /><circle class="a" cx="1.5" cy="2.5" r="0.47" /><circle class="a" cx="2.5" cy="2.5" r="0.47" /><circle class="a" cx="3.5" cy="2.5" r="0.47" /><circle class="a" cx="1.5" cy="3.5" r="0.47" /><circle class="a" cx="2.5" cy="3.5" r="0.47" /><circle class="a" cx="3.5" cy="3.5" r="0.47" /></svg><figcaption><b>Plant.</b> A seed takes its cell and the eight around it, whoever had them. You get one every two seconds.</figcaption></figure>
+        <figure><svg viewBox="0 0 7 7" role="img" aria-label="The patch has grown onto bare ground"><circle class="a" cx="1.5" cy="0.5" r="0.47" /><circle class="a" cx="2.5" cy="0.5" r="0.47" /><circle class="a" cx="4.5" cy="0.5" r="0.47" /><circle class="a" cx="0.5" cy="1.5" r="0.47" /><circle class="a" cx="1.5" cy="1.5" r="0.47" /><circle class="a" cx="2.5" cy="1.5" r="0.47" /><circle class="a" cx="3.5" cy="1.5" r="0.47" /><circle class="a" cx="4.5" cy="1.5" r="0.47" /><circle class="a" cx="0.5" cy="2.5" r="0.47" /><circle class="a" cx="1.5" cy="2.5" r="0.47" /><circle class="a" cx="2.5" cy="2.5" r="0.47" /><circle class="a" cx="3.5" cy="2.5" r="0.47" /><circle class="a" cx="4.5" cy="2.5" r="0.47" /><circle class="a" cx="5.5" cy="2.5" r="0.47" /><circle class="a" cx="1.5" cy="3.5" r="0.47" /><circle class="a" cx="2.5" cy="3.5" r="0.47" /><circle class="a" cx="3.5" cy="3.5" r="0.47" /><circle class="a" cx="4.5" cy="3.5" r="0.47" /><circle class="a" cx="1.5" cy="4.5" r="0.47" /><circle class="a" cx="2.5" cy="4.5" r="0.47" /><circle class="a" cx="3.5" cy="4.5" r="0.47" /><circle class="a" cx="2.5" cy="5.5" r="0.47" /></svg><figcaption><b>Spread.</b> Four times a second every cell looks at one random neighbour. A plant there moves onto bare ground.</figcaption></figure>
+        <figure><svg viewBox="0 0 7 7" role="img" aria-label="The larger patch pushes into the smaller one"><circle class="a" cx="0.5" cy="0.5" r="0.47" /><circle class="a" cx="1.5" cy="0.5" r="0.47" /><circle class="a" cx="2.5" cy="0.5" r="0.47" /><circle class="a" cx="3.5" cy="0.5" r="0.47" /><circle class="a" cx="4.5" cy="0.5" r="0.47" /><circle class="b" cx="5.5" cy="0.5" r="0.47" /><circle class="b" cx="6.5" cy="0.5" r="0.47" /><circle class="a" cx="0.5" cy="1.5" r="0.47" /><circle class="a" cx="1.5" cy="1.5" r="0.47" /><circle class="a" cx="2.5" cy="1.5" r="0.47" /><circle class="a" cx="3.5" cy="1.5" r="0.47" /><circle class="a" cx="4.5" cy="1.5" r="0.47" /><circle class="b" cx="5.5" cy="1.5" r="0.47" /><circle class="b" cx="6.5" cy="1.5" r="0.47" /><circle class="a" cx="0.5" cy="2.5" r="0.47" /><circle class="a" cx="1.5" cy="2.5" r="0.47" /><circle class="a" cx="2.5" cy="2.5" r="0.47" /><circle class="a" cx="3.5" cy="2.5" r="0.47" /><circle class="a" cx="4.5" cy="2.5" r="0.47" /><circle class="a" cx="5.5" cy="2.5" r="0.47" /><circle class="b" cx="6.5" cy="2.5" r="0.47" /><circle class="a" cx="0.5" cy="3.5" r="0.47" /><circle class="a" cx="1.5" cy="3.5" r="0.47" /><circle class="a" cx="2.5" cy="3.5" r="0.47" /><circle class="a" cx="3.5" cy="3.5" r="0.47" /><circle class="a" cx="4.5" cy="3.5" r="0.47" /><circle class="b" cx="5.5" cy="3.5" r="0.47" /><circle class="b" cx="6.5" cy="3.5" r="0.47" /><circle class="a" cx="0.5" cy="4.5" r="0.47" /><circle class="a" cx="1.5" cy="4.5" r="0.47" /><circle class="a" cx="2.5" cy="4.5" r="0.47" /><circle class="a" cx="3.5" cy="4.5" r="0.47" /><circle class="b" cx="4.5" cy="4.5" r="0.47" /><circle class="b" cx="5.5" cy="4.5" r="0.47" /><circle class="b" cx="6.5" cy="4.5" r="0.47" /><circle class="a" cx="0.5" cy="5.5" r="0.47" /><circle class="a" cx="1.5" cy="5.5" r="0.47" /><circle class="a" cx="2.5" cy="5.5" r="0.47" /><circle class="a" cx="3.5" cy="5.5" r="0.47" /><circle class="a" cx="4.5" cy="5.5" r="0.47" /><circle class="b" cx="5.5" cy="5.5" r="0.47" /><circle class="b" cx="6.5" cy="5.5" r="0.47" /><circle class="a" cx="0.5" cy="6.5" r="0.47" /><circle class="a" cx="1.5" cy="6.5" r="0.47" /><circle class="a" cx="2.5" cy="6.5" r="0.47" /><circle class="a" cx="3.5" cy="6.5" r="0.47" /><circle class="b" cx="4.5" cy="6.5" r="0.47" /><circle class="b" cx="5.5" cy="6.5" r="0.47" /><circle class="b" cx="6.5" cy="6.5" r="0.47" /></svg><figcaption><b>Crowd.</b> It takes a cell from another plant only if it has more neighbours around it. Big patches push small ones out.</figcaption></figure>
+        <p>Whoever holds the most cells after sixty seconds wins. If two share the lead, nobody does. Six seconds later a new round starts.</p>
+      </section>
+
+      <section class="bed">
+        <h2>Who does what</h2>
+        <dl>
+          <div><dt>You</dt><dd>Plant seeds. Your browser signs each one with a key it made for this game. There is no wallet, and nothing to pay.</dd></div>
+          <div><dt>A timer</dt><dd>Calls the contract every quarter of a second. Each call is one step of growth.</dd></div>
+          <div><dt>Random values</dt><dd>Decide which neighbour each cell looks at. The operator is bound to every value before it is asked for.</dd></div>
+          <div><dt>Computer players</dt><dd>Keep you company when fewer than four people play. They are labelled, and they use the same calls as you.</dd></div>
+          <div><dt>Stellar</dt><dd>Keeps the best twenty players and their wins. The table is written after every round someone won.</dd></div>
+        </dl>
+      </section>
+
+      <section>
+        <h2>What you have to trust</h2>
+        <p>The garden runs on a session with one operator, who puts the calls in order and could hold yours back. The contracts have not been audited. No money is involved, so the most you can lose is a round.</p>
+        <p>Clear this site's data and you are a new player: your key lives only in your browser.</p>
+      </section>
+
+      <section>
+        <h2>Make a game like this</h2>
+        <p>Overgrow is two contracts and a page, on the same platform any Stellar contract can use. Start with <a href="http://localhost:5172/docs/first-app/">your first app</a>, then read about <a href="http://localhost:5172/docs/timers/">timers</a> and <a href="http://localhost:5172/docs/random/">random values</a>.</p>
+      </section>
+    </main>
+    <footer>
+      <a href="http://localhost:5172">Built on Flyby</a>
+      <a href="http://localhost:5172/apps/">More apps</a>
+      <span>Runs on a test network</span>
+    </footer>
+  </body>
+</html>
