@@ -51,6 +51,18 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
   const status: Status = await answer.json();
   const client = await connect(`${url}/rpc${background ? "?background" : ""}`);
+
+  /** Waits until reads show a call's block: a busy engine confirms a block some
+   * milliseconds before that. The call has landed, so nothing here may fail it. */
+  async function shown(token: ContractAddress, sent: Awaited<ReturnType<typeof run>>) {
+    const call = { client, address: token, args: { addr: token } };
+    for (const end = Date.now() + 2000; Date.now() < end; await new Promise((done) => setTimeout(done, 10))) {
+      const read = await ERC20.v0_1.getBalanceOf.view(call).catch(() => undefined);
+      if (read && read.stateBlockHeight >= sent.receipt.blockHeight) break;
+    }
+    return sent;
+  }
+
   return {
     url,
     status,
@@ -88,19 +100,15 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
     },
 
     /** Sends a player's tokens back out to any Stellar address. */
-    withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint) {
-      return run(
-        wallet,
-        FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount }),
-      );
+    async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint) {
+      const exit = FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount });
+      return shown(token, await run(wallet, exit));
     },
 
     /** Lets a contract take up to `amount` more of the wallet's tokens. */
-    approve(wallet: Wallet, token: ContractAddress, spender: ContractAddress, amount: bigint) {
-      return run(
-        wallet,
-        ERC20.v0_1.adjustAllowance.invocation(token, gas(), { spender, difference: amount }),
-      );
+    async approve(wallet: Wallet, token: ContractAddress, spender: ContractAddress, amount: bigint) {
+      const allow = ERC20.v0_1.adjustAllowance.invocation(token, gas(), { spender, difference: amount });
+      return shown(token, await run(wallet, allow));
     },
 
     async balance(token: ContractAddress, addr: ContractAddress) {

@@ -115,13 +115,12 @@ let balanceReads = 0;
 async function showBalance() {
   if (!player) return;
   const read = ++balanceReads;
-  const now = await player.balance();
+  const [now, allowed] = await Promise.all([player.balance(), player.allowed()]);
   // Answers can overtake each other.
   if (read !== balanceReads) return;
   money = now;
   $("balance").querySelector("b")!.textContent = `${xlm(money).toFixed(2)} XLM`;
   $("cash").hidden = !money;
-  const allowed = await player.allowed();
   const waiting = [...marks.values()].some((m) => !m.ended);
   if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= BigInt(Math.max(...STAKES)) * XLM);
 }

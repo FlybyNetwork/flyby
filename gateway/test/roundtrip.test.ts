@@ -3,10 +3,12 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Address, contract, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
@@ -22,6 +24,7 @@ import {
   fund,
   gas,
   NETWORKS,
+  openFlyby,
   openWallet,
   run,
   toEngine,
@@ -198,6 +201,41 @@ test("tokens go in, move at engine speed, and come out once", async () => {
     clientOptions(net, alice),
   );
   assert.throws(() => checkHub(over), /OverCap/);
+});
+
+test("what an approval or a cash-out changed can be read at once", async (t) => {
+  // Only what the SDK asks of a gateway here: its status, and the engine behind it.
+  const gateway = createServer(async (req, res) => {
+    if (req.url === "/status") return res.end("{}");
+    const body = await new Response(req as never).text();
+    const answer = await fetch("http://127.0.0.1:9613", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    res.setHeader("content-type", "application/json").end(await answer.text());
+  }).listen(0, "127.0.0.1");
+  t.after(() => gateway.close());
+  await new Promise((done) => gateway.once("listening", done));
+  const flyby = await openFlyby(`http://127.0.0.1:${(gateway.address() as AddressInfo).port}`);
+  const token = session.tokens[0]!.engine;
+
+  // A busy engine shows a block to readers some time after it confirmed it.
+  const view = ERC20.v0_1.getBalanceOf.view;
+  let behind = 0;
+  mock.method(ERC20.v0_1.getBalanceOf, "view", async (call: Parameters<typeof view>[0]) => {
+    const now = await view(call);
+    return behind-- > 0 ? { ...now, stateBlockHeight: 0n } : now;
+  });
+  t.after(() => mock.restoreAll());
+  for (const send of [
+    () => flyby.approve(wallet, token, game, 5n),
+    () => flyby.withdraw(wallet, token, user, TOKEN),
+  ]) {
+    behind = 3;
+    await send();
+    assert(behind < 0, "It came back while readers could not see it yet");
+  }
 });
 
 test("a restart loses nothing and repeats nothing", async () => {
