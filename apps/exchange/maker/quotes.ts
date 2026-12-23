@@ -27,7 +27,7 @@ export interface Settings {
   use: number;
   /** Most of its worth it holds in either token before it stops getting more of it. */
   most: number;
-  /** The part of its worth it may lose in a day. */
+  /** Stop for the day once trades since midnight UTC have lost this part of its funds. A fall in what it held before is not counted. */
   loss: number;
 }
 
