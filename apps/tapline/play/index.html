@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>The board: Tapline</title>
+    <meta name="description" content="Tap a square on Bitcoin's chart. If the line touches it, you win." />
+    <meta name="theme-color" content="#f3f0e6" />
+    <link rel="icon" href="/favicon.svg" />
+    <meta property="og:title" content="Tapline: tap where the line goes next" />
+    <meta property="og:description" content="The real board, with test money on a test network." />
+    <meta property="og:image" content="/social.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <header>
+      <h1><a href="/" title="Back to the site">Tapline</a></h1>
+      <p id="price" aria-live="off"></p>
+      <div id="stakes" role="radiogroup" aria-label="Stake per tap"></div>
+      <p id="balance"><span>Balance</span> <b>–</b></p>
+      <button id="cash" type="button" hidden>Cash out</button>
+    </header>
+    <main>
+      <canvas id="chart" aria-label="Bitcoin's price with squares you can tap"></canvas>
+      <section id="start">
+        <h2>Tap a square. If the line touches it, you win.</h2>
+        <p>Each square is five seconds and five dollars of Bitcoin's price. The number is what it pays.</p>
+        <button id="play" type="button">Play with test money</button>
+        <ol id="steps" hidden></ol>
+        <p>The odds aim to keep 5% for the house. <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
+      </section>
+      <p id="notice" role="status"></p>
+      <p id="closed" role="status"></p>
+    </main>
+    <footer>
+      <p id="speed"></p>
+      <ul id="log"></ul>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

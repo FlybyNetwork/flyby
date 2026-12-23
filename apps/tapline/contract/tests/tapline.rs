@@ -401,39 +401,55 @@ fn the_books_always_balance_3() {
     play(3);
 }
 
-/// Expected values come from `chance` in `backtest/backtest.py`.
+/// Expected values come from `chance` and `corners` in `backtest/backtest.py`.
 #[test]
 fn odds_match_the_backtest() {
-    let market = Market {
-        price: 6_000_250_000_000,
-        level: 700_000_000,
-    };
     let row = 500_000_000;
-    for (wait, away, expected) in VECTORS {
+    for (level, wait, away, expected) in VECTORS {
+        let market = Market {
+            price: 6_000_250_000_000,
+            level: level * 100_000_000,
+        };
         let low = (12_000 + away) as u64 * row;
         let pays = multiplier(&market, wait, low, row).unwrap_or(0) as i64;
         assert!(
             (pays - expected).abs() <= 2,
-            "{wait} {away}: {pays} {expected}"
+            "{level} {wait} {away}: {pays} {expected}"
         );
     }
 }
 
-/// Milliseconds to wait, rows away, hundredths paid.
-const VECTORS: [(u64, i64, i64); 15] = [
-    (1000, 0, 112),
-    (1000, 1, 185),
-    (1000, -2, 361),
-    (1000, 4, 1804),
-    (1000, -7, 0),
-    (7300, 0, 257),
-    (7300, 1, 281),
-    (7300, -2, 363),
-    (7300, 4, 895),
-    (7300, -7, 0),
-    (33000, 0, 494),
-    (33000, 1, 502),
-    (33000, -2, 534),
-    (33000, 4, 700),
-    (33000, -7, 1361),
+/// Dollars in an average five-second move, milliseconds to wait, rows away,
+/// hundredths paid.
+const VECTORS: [(u64, u64, i64, i64); 30] = [
+    (7, 1000, 0, 115),
+    (7, 1000, 1, 184),
+    (7, 1000, -2, 359),
+    (7, 1000, 4, 1867),
+    (7, 1000, -7, 0),
+    (7, 7300, 0, 254),
+    (7, 7300, 1, 279),
+    (7, 7300, -2, 361),
+    (7, 7300, 4, 848),
+    (7, 7300, -7, 0),
+    (7, 33000, 0, 502),
+    (7, 33000, 1, 511),
+    (7, 33000, -2, 543),
+    (7, 33000, 4, 687),
+    (7, 33000, -7, 1299),
+    (2, 1000, 1, 437),
+    (2, 7300, -3, 0),
+    (2, 18900, 5, 0),
+    (4, 1000, 1, 243),
+    (4, 7300, -3, 1030),
+    (4, 18900, 5, 1773),
+    (17, 1000, 1, 154),
+    (17, 7300, -3, 300),
+    (17, 18900, 5, 459),
+    (34, 1000, 1, 146),
+    (34, 7300, -3, 260),
+    (34, 18900, 5, 382),
+    (90, 1000, 1, 142),
+    (90, 7300, -3, 247),
+    (90, 18900, 5, 353),
 ];

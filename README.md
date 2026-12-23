@@ -151,8 +151,9 @@ This is a prototype on testnet. It has not been audited.
   shown as BTC/USD.
 - **Stellar keeps events for about seven days.** A gateway that is off for longer
   cannot catch up.
-- **Tapline is for test money.** Its odds carry a 5% house edge, tested on seven
-  days of real prices in `apps/tapline/backtest`.
+- **Tapline is for test money.** Its odds aim to keep 5% for the house. On
+  thirty days of real prices they kept 5% when fitted on every other day, but 1%
+  when fitted on the first half and judged on the second. See `apps/tapline/backtest`.
 - **Not built:** private sessions, sessions in several regions, disputes.
 
 ## Tests

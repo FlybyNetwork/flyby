@@ -1,0 +1,13 @@
+:root {
+  --paper: #f3f0e6;
+  --ink: #1a2b34;
+  --faint: #5d6f73;
+  --rule: #c6d2cf;
+  --mark: #ffdc3d;
+  --win: #14804c;
+  --loss: #b8402a;
+  --dim: #6f868c;
+  font-family: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}

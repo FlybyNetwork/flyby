@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Odds: how Tapline prices a square</title>
+    <meta name="description" content="How each square's payout is set, with a board to play with. The odds aim to keep 5% for the house. Here is how that held up on real prices." />
+    <meta name="theme-color" content="#f3f0e6" />
+    <link rel="icon" href="/favicon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tapline" />
+    <meta property="og:title" content="Odds: how Tapline prices a square" />
+    <meta property="og:description" content="How each square's payout is set, with a board to play with. The odds aim to keep 5% for the house. Here is how that held up on real prices." />
+    <meta property="og:image" content="/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A price line crossing a grid of squares, with one square marked in yellow" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header class="top">
+      <a class="logo" href="/">Tapline</a>
+      <nav aria-label="Site">
+        <a href="/odds/" aria-current="page">Odds</a>
+        <a href="/fair-play/">Fair play</a>
+        <a class="far" data-flyby href="http://localhost:5172">Flyby</a>
+      </nav>
+      <a class="button" href="/play/">Open the board</a>
+    </header>
+
+    <main id="main">
+      <section class="opening">
+        <h1>What a square pays, and why</h1>
+        <p>
+          The likelier the line is to touch a square, the less it pays. Then <strong class="hl">5% comes off for the house</strong>.
+          Expect to get back less than you stake. That edge is an aim, and <a href="#month">some days miss it</a>.
+        </p>
+      </section>
+
+      <section class="lab" aria-label="Try the prices">
+        <div>
+          <div class="knobs">
+            <div>
+              <label for="calm">Move the price <output id="calm-now" for="calm">$48,000.00</output></label>
+              <input id="calm" type="range" min="-15" max="15" step="0.25" value="1.5" />
+            </div>
+            <div>
+              <label for="level">Average move <output id="level-now" for="level">$6.00 in five seconds</output></label>
+              <input id="level" type="range" min="2.25" max="30" step="0.25" value="6" />
+              <div class="presets">
+                <button type="button" data-level="2.25">Sleepy</button>
+                <button type="button" data-level="6">Steady</button>
+                <button type="button" data-level="25">Wild</button>
+              </div>
+            </div>
+          </div>
+          <div class="sheet">
+            <div id="lab-path">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path id="lab-line" /></svg>
+              <span id="lab-tip"></span>
+            </div>
+            <div id="lab-grid" role="group" aria-label="Squares, by price and by time. Arrow keys move between them."></div>
+          </div>
+        </div>
+        <div class="price">
+          <h2>How the chosen square is priced</h2>
+          <dl>
+            <div><dt>Chance of a touch, by the random-walk formula</dt><dd id="formula">–</dd></div>
+            <div><dt>Chance after correcting it with real prices</dt><dd id="real">–</dd></div>
+            <div><dt>Payout with no house edge</dt><dd id="fair">–</dd></div>
+            <div class="final"><dt>Payout after the 5%</dt><dd id="pays">–</dd></div>
+          </dl>
+          <p id="verdict" role="status"></p>
+        </div>
+      </section>
+      <p class="caption">
+        Runs on the contract's pricing rules, at an example price. Yellower means likelier. The line is a recorded half minute,
+        stretched to match your setting.
+      </p>
+
+      <section class="part">
+        <h2>Three things set the price</h2>
+        <div>
+          <p><strong>How far away it is.</strong> A square level with the line is easier to touch than one $30 above it.</p>
+          <p><strong>How soon it starts.</strong> A later square gives the price more time to wander, so the odds spread out and flatten.</p>
+          <p>
+            <strong>How restless the price is.</strong> The feed contract tracks the average size of a five-second move, once over
+            about half a minute and once over about four minutes. The odds use the larger. They never assume less than about $2.23.
+          </p>
+          <p>Your payout is fixed when your tap lands. Later moves change the board, not your square.</p>
+        </div>
+      </section>
+
+      <section class="band part mark">
+        <svg class="edge" data-to="mark" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <h2>The textbook formula is wrong, so it is&nbsp;corrected</h2>
+        <div>
+          <p>
+            A random walk moves all the time. Real prices rest, then jump. So the formula says most squares are
+            touched more often than they are. The faster the price moves, the smaller the error. The contract bends its answer along this curve, fitted on a month of real prices. Set the average move above, and the curve follows.
+          </p>
+          <div class="curve">
+            <span class="up">What real prices did</span>
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="The curve runs below the diagonal: at an average move of $6, a formula chance of 50% was really about 31%.">
+              <path class="even" d="M0 100L100 0" /><path id="curve" /><circle id="dot" r="2.4" />
+            </svg>
+            <span class="across"><span>0%</span><span>What the formula says</span><span>100%</span></span>
+          </div>
+          <p>The dotted line is where the formula would be right. The dot is the square you chose above.</p>
+        </div>
+      </section>
+
+      <section class="part">
+        <h2>Tested on days it had not&nbsp;seen</h2>
+        <div>
+          <p>
+            The test took one-second BTC/USDT prices from Binance for the thirty days from 22 November to 21 December 2026.
+            Every 63 seconds it tapped every square on sale and settled each one. The curve was fitted on some of the days, then judged on the rest.
+          </p>
+          <div class="table" tabindex="0" role="region" aria-label="Results on days held back">
+            <table>
+              <thead><tr><th>Kept by the pool, per 100 staked</th><th>Result</th></tr></thead>
+              <tbody>
+                <tr><th>What the odds aim for</th><td class="n">5.0</td></tr>
+                <tr><th>Fitted on even days, judged on odd ones</th><td class="n">5.1</td></tr>
+                <tr><th>Fitted on odd days, judged on even ones</th><td class="n">5.2</td></tr>
+                <tr><th>Fitted on the first half, judged on the second</th><td class="n">0.8</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>The last line is the hardest test, and the closest to real use: the curve knows only the past. There the pool barely broke even. The curve in the contract is fitted on all thirty days.</p>
+        </div>
+      </section>
+
+      <section class="month" id="month">
+        <div class="part">
+          <h2>Some days the pool still&nbsp;loses</h2>
+          <div>
+            <p>
+              Each day of the month, priced by a curve fitted on every other day. From 3 to 5 December Bitcoin fell from about
+              $59,000 to $43,000. An earlier curve, the same at every speed, paid out 14 to 23 more than it took on those days, for every 100 staked.
+            </p>
+            <p><strong>With a curve for each speed, the worst day paid out 4 more than it took.</strong> The 5% is what the odds aim for. It is not what every day delivers.</p>
+          </div>
+        </div>
+        <figure>
+          <svg viewBox="0 0 300 250" preserveAspectRatio="none" role="img" aria-label="Thirty bars, one a day. The pool kept something on 24 days, at most 17 per 100 staked. It lost 4 or less on six: 4 to 8 December and 16 December."><rect class="up" x="1" y="83" width="8" height="117.0" /><rect class="up" x="11" y="115" width="8" height="85.0" /><rect class="up" x="21" y="124" width="8" height="76.0" /><rect class="up" x="31" y="132" width="8" height="68.0" /><rect class="up" x="41" y="73" width="8" height="127.0" /><rect class="up" x="51" y="111" width="8" height="89.0" /><rect class="up" x="61" y="34" width="8" height="166.0" /><rect class="up" x="71" y="47" width="8" height="153.0" /><rect class="up" x="81" y="100" width="8" height="100.0" /><rect class="up" x="91" y="108" width="8" height="92.0" /><rect class="up" x="101" y="89" width="8" height="111.0" /><rect class="up" x="111" y="144" width="8" height="56.0" /><rect class="down" x="121" y="200" width="8" height="1.5" /><rect class="down" x="131" y="200" width="8" height="11.0" /><rect class="down" x="141" y="200" width="8" height="20.0" /><rect class="down" x="151" y="200" width="8" height="39.0" /><rect class="down" x="161" y="200" width="8" height="17.0" /><rect class="up" x="171" y="168" width="8" height="32.0" /><rect class="up" x="181" y="182" width="8" height="18.0" /><rect class="up" x="191" y="169" width="8" height="31.0" /><rect class="up" x="201" y="98" width="8" height="102.0" /><rect class="up" x="211" y="92" width="8" height="108.0" /><rect class="up" x="221" y="180" width="8" height="20.0" /><rect class="up" x="231" y="195" width="8" height="5.0" /><rect class="down" x="241" y="200" width="8" height="18.0" /><rect class="up" x="251" y="169" width="8" height="31.0" /><rect class="up" x="261" y="165" width="8" height="35.0" /><rect class="up" x="271" y="87" width="8" height="113.0" /><rect class="up" x="281" y="99" width="8" height="101.0" /><rect class="up" x="291" y="143" width="8" height="57.0" /><path d="M0 200H300" /></svg>
+          <figcaption><span>22 Nov</span><span class="mid">7 Dec, the worst: 4 paid out</span><span>21 Dec</span></figcaption>
+          <p>Each bar is a day. Up: kept by the pool, per 100 staked. Down: paid out beyond what was staked.</p>
+        </figure>
+      </section>
+
+      <section class="part last">
+        <h2>What this does not&nbsp;show</h2>
+        <div>
+          <ul>
+            <li>Which kind of day comes next. Nobody knows that beforehand, and a few taps can go anywhere on any day.</li>
+            <li>What would happen with real money. Odds tested on one month are not fit for it.</li>
+            <li>The live price. The test used one-second bars of trades. The board uses the middle of the best bid and offer, posted many times a second.</li>
+            <li>A player who sees prices sooner than the board does. The test tapped everything blindly.</li>
+          </ul>
+          <p>The backtest is in the project's code, in <code>apps/tapline/backtest</code>, with the source of its data.</p>
+          <p><a class="button big" href="/play/">Try it with test money</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <svg class="edge" data-to="ink" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="columns">
+        <p class="about">
+          <strong>Tapline</strong>
+          The example app for Flyby, a fast session for Stellar contracts. An unaudited prototype,
+          with test money on a test network.
+        </p>
+        <nav aria-label="Tapline">
+          <h2>Tapline</h2>
+          <a href="/play/">Open the board</a>
+          <a href="/#practice">Practice round</a>
+          <a href="/odds/">How squares are priced</a>
+          <a href="/fair-play/">Fair play</a>
+        </nav>
+        <nav aria-label="Fair play">
+          <h2>Know the risks</h2>
+          <a href="/fair-play/#operator">What the operator could do</a>
+          <a href="/fair-play/#prices">Where prices come from</a>
+          <a href="/fair-play/#closing">When squares close</a>
+          <a href="/fair-play/#stops">If the session stops</a>
+        </nav>
+        <nav aria-label="Underneath">
+          <h2>Underneath</h2>
+          <a data-flyby href="http://localhost:5172">Flyby</a>
+          <a href="https://stellar.org" target="_blank" rel="noreferrer">Stellar</a>
+          <p>Hub contract: <span id="hub">looking for the session</span></p>
+        </nav>
+      </div>
+    </footer>
+    <script type="module" src="/src/odds-page.ts"></script>
+  </body>
+</html>

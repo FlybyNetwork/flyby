@@ -1,4 +1,4 @@
-import { COLUMN, COLUMNS } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt } from "./market.ts";
 
 /** Row height in dollars. */
 const STEP = 5;
@@ -42,10 +42,16 @@ export class Chart {
   private pen: CanvasRenderingContext2D;
   private middle = 0;
   private hover?: { x: number; y: number };
+  private aim?: { column: number; row: number };
   private now = 0;
   private colours: Record<"paper" | "ink" | "faint" | "rule" | "mark" | "win" | "loss", string>;
 
-  constructor(canvas: HTMLCanvasElement, tapped: (column: number, row: number) => void) {
+  /** On a page that scrolls, listen for "click", so a swipe across the board is not a tap. */
+  constructor(
+    canvas: HTMLCanvasElement,
+    tapped: (column: number, row: number) => void,
+    press: "pointerdown" | "click" = "pointerdown",
+  ) {
     this.canvas = canvas;
     this.pen = canvas.getContext("2d")!;
     const style = getComputedStyle(document.documentElement);
@@ -59,7 +65,7 @@ export class Chart {
       win: colour("win"),
       loss: colour("loss"),
     };
-    canvas.addEventListener("pointerdown", (e) => {
+    canvas.addEventListener(press, (e) => {
       const { column, row } = this.boxAt(e.offsetX, e.offsetY);
       tapped(column, row);
     });
@@ -69,6 +75,29 @@ export class Chart {
     canvas.addEventListener("pointerleave", () => {
       this.hover = undefined;
     });
+    // Reached only where the canvas can take focus.
+    canvas.addEventListener("keydown", (e) => {
+      const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+      const at = this.aimed ?? { column: columnAt(this.now) + 2, row: Math.floor(this.middle / STEP) };
+      if (move) {
+        const next = columnAt(this.now) + 1;
+        this.aim = {
+          column: Math.min(next + COLUMNS - 1, Math.max(next, at.column + move[0]!)),
+          row: Math.min(this.bottom + ROWS - 1, Math.max(this.bottom, at.row + move[1]!)),
+        };
+      } else if (this.aim && (e.key === "Enter" || e.key === " ")) {
+        tapped(at.column, at.row);
+      } else return;
+      e.preventDefault();
+    });
+    canvas.addEventListener("blur", () => {
+      this.aim = undefined;
+    });
+  }
+
+  /** The square picked with the arrow keys; it stays ahead of now. */
+  get aimed() {
+    return this.aim && { ...this.aim, column: Math.max(this.aim.column, columnAt(this.now) + 1) };
   }
 
   private get size() {
@@ -122,7 +151,7 @@ export class Chart {
     const columnWidth = this.size.second * COLUMN;
     const first = this.boxAt(0, height);
     const end = this.boxAt(width, 0);
-    const over = this.hover && this.boxAt(this.hover.x, this.hover.y);
+    const over = this.aimed ?? (this.hover && this.boxAt(this.hover.x, this.hover.y));
     const font = (size: number, weight = 400) => {
       pen.font = `${weight} ${size}px "Martian Mono Variable", monospace`;
     };

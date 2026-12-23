@@ -11,3 +11,4 @@ test_snapshots/
 apps/tapline/public/market.json
 apps/overgrow/public/game.json
 site/public/counter.json
+__pycache__/

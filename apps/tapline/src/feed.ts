@@ -1,0 +1,199 @@
+// Bitcoin's price for the site's own boards: from the session's feed when one is
+// running, else from a recording. It never sends a transaction.
+
+import type { Market } from "./odds.ts";
+
+/** Prices are kept as the feed posts them, with 8 decimals. */
+export const UNIT = 100_000_000;
+const PATIENCE = 3;
+const WARM_UP = 60;
+/** A live price older than this is not live any more. */
+const SILENT_MS = 3000;
+const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
+
+/** The averages and one-second bars the feed contract keeps; see `engine/feed`. */
+class Book {
+  price = 0;
+  at = 0;
+  since = 0;
+  fast = 0;
+  slow = 0;
+  private bars = new Map<number, { low: number; high: number; close: number }>();
+
+  push(price: number, at: number) {
+    const second = Math.floor(at / 1000);
+    const before = Math.floor(this.at / 1000);
+    if (!this.at || second - before > PATIENCE) {
+      Object.assign(this, { since: second, fast: 0, slow: 0 });
+    } else if (second > before) this.close(before);
+    const carried = second - before <= 1 ? this.price : price;
+    const bar = this.bars.get(second);
+    this.bars.set(second, {
+      low: Math.min(price, carried, bar?.low ?? price),
+      high: Math.max(price, carried, bar?.high ?? price),
+      close: price,
+    });
+    this.bars.delete(second - 60);
+    this.price = price;
+    this.at = at;
+  }
+
+  private close(second: number) {
+    const past = this.bars.get(second - 5);
+    const seen = second - this.since - 4;
+    if (!past || seen <= 0) return;
+    const size = Math.abs(this.price - past.close);
+    this.fast += (size - this.fast) / Math.min(seen, 32);
+    this.slow += (size - this.slow) / Math.min(seen, 256);
+  }
+
+  range(from: number, seconds: number) {
+    const bars = Array.from({ length: seconds }, (_, i) => this.bars.get(from + i)).filter((b) => !!b);
+    return {
+      low: Math.min(...bars.map((b) => b.low)),
+      high: Math.max(...bars.map((b) => b.high)),
+      complete: bars.length === seconds,
+    };
+  }
+}
+
+export interface Tape {
+  /** When the recording began, and its prices: hundredths of a second, cents. */
+  from: number;
+  points: [number, number][];
+}
+
+let tape: Promise<Tape> | undefined;
+export const loadTape = () => (tape ??= fetch("/tape.json").then((r) => r.json() as Promise<Tape>));
+
+export type Source = "finding" | "live" | "recorded";
+
+export class Prices {
+  source: Source = "finding";
+  /** The day the recording was made, once it plays. */
+  recordedAt = 0;
+  readings: { at: number; price: number }[] = [];
+  private live = new Book();
+  private replay = new Book();
+  private ahead = Number.NEGATIVE_INFINITY;
+  private recording?: { tape: Tape; next: number; start: number; from: number };
+  private switched: () => void;
+
+  /** `switched` is called when the price starts coming from somewhere else. */
+  constructor(switched: () => void) {
+    this.switched = switched;
+    this.follow().catch(() => this.play());
+    // Long enough for a session that is there, short enough not to leave the board empty.
+    setTimeout(() => this.play(), 2500);
+  }
+
+  private get book() {
+    return this.source === "live" ? this.live : this.replay;
+  }
+
+  now() {
+    return Date.now() + (this.source === "live" ? this.ahead : 0);
+  }
+
+  market(): Market | undefined {
+    const { price, fast, slow } = this.book;
+    return price ? { price, level: Math.round(Math.max(fast, slow)) } : undefined;
+  }
+
+  range(from: number, seconds: number) {
+    return this.book.range(from, seconds);
+  }
+
+  /** Call once a frame. */
+  step() {
+    const { live } = this;
+    const heard = Date.now() + this.ahead - live.at < SILENT_MS;
+    const steady = heard && live.at / 1000 >= live.since + WARM_UP;
+    if (steady && this.source !== "live") this.use("live");
+    if (!heard && this.source === "live") {
+      this.recording = undefined;
+      this.use("finding");
+      void this.play();
+    }
+    this.playOn();
+    const oldest = this.now() - 30_000;
+    while (this.readings.length && this.readings[0]!.at < oldest) this.readings.shift();
+  }
+
+  private use(source: Source) {
+    this.source = source;
+    this.readings = [];
+    this.switched();
+  }
+
+  private async follow() {
+    const [{ openFlyby, engineAddress }, { flyby_engine, FlybyFeed }] = await Promise.all([
+      import("@flyby/sdk"),
+      import("@flyby/sdk/bindings/flyby_feed.ts"),
+    ]);
+    const flyby = await openFlyby(GATEWAY);
+    const feed = engineAddress(flyby.status.feeds[0]!.engine);
+    flyby.follow({
+      contracts: [feed],
+      connected: async () => {
+        const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address: feed, args: undefined });
+        if (!value) return;
+        const { since, fast, slow } = value;
+        Object.assign(this.live, { since: Number(since), fast: Number(fast), slow: Number(slow) });
+        if (!this.live.at) {
+          Object.assign(this.live, { price: Number(value.price), at: Number(value.at / 1_000_000n) });
+        }
+      },
+      take: (events) => {
+        for (const event of events) {
+          const quote = flyby_engine.v0_1.PriceEvent.decode(event);
+          if (!quote) continue;
+          const at = Number(quote.fields.at / 1_000_000n);
+          this.ahead = Math.max(this.ahead, at - Date.now());
+          this.live.push(Number(quote.fields.price), at);
+          if (this.source === "live") this.readings.push({ at, price: this.live.price / UNIT });
+        }
+      },
+    });
+  }
+
+  private async play() {
+    if (this.source !== "finding" || this.recording) return;
+    const tape = await loadTape().catch(() => undefined);
+    if (!tape || this.source !== "finding" || this.recording) return;
+    this.recordedAt = tape.from;
+    this.rewind(tape);
+    this.use("recorded");
+  }
+
+  /** Starts five minutes in, so the averages have settled as they would live. */
+  private rewind(tape: Tape) {
+    const from = Date.now() - 300_000;
+    this.replay = new Book();
+    this.recording = { tape, next: 0, start: from, from };
+  }
+
+  private playOn() {
+    if (this.source !== "recorded" || !this.recording) return;
+    const { tape, start } = this.recording;
+    const now = Date.now();
+    if (now - start >= tape.points.at(-1)![0] * 10) {
+      this.rewind(tape);
+      this.use("recorded");
+      return;
+    }
+    // An unchanged price counts again every 100 ms, as the operator posts it.
+    for (; this.recording.from <= now; this.recording.from += 50) {
+      const { from } = this.recording;
+      let moved = false;
+      while (this.recording.next < tape.points.length && start + tape.points[this.recording.next]![0] * 10 <= from) {
+        this.recording.next++;
+        moved = true;
+      }
+      const point = tape.points[this.recording.next - 1];
+      if (!point || (!moved && from - this.replay.at < 100)) continue;
+      this.replay.push(point[1] * (UNIT / 100), from);
+      if (from > now - 30_000) this.readings.push({ at: from, price: point[1] / 100 });
+    }
+  }
+}

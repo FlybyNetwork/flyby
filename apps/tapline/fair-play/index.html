@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Fair play: what Tapline does and who you trust</title>
+    <meta name="description" content="What is on Stellar, what the operator could do wrong, where prices come from, when squares close, and what happens if the session stops." />
+    <meta name="theme-color" content="#f3f0e6" />
+    <link rel="icon" href="/favicon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tapline" />
+    <meta property="og:title" content="Fair play: what Tapline does and who you trust" />
+    <meta property="og:description" content="What is on Stellar, what the operator could do wrong, where prices come from, when squares close, and what happens if the session stops." />
+    <meta property="og:image" content="/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A price line crossing a grid of squares, with one square marked in yellow" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header class="top">
+      <a class="logo" href="/">Tapline</a>
+      <nav aria-label="Site">
+        <a href="/odds/">Odds</a>
+        <a href="/fair-play/" aria-current="page">Fair play</a>
+        <a class="far" data-flyby href="http://localhost:5172">Flyby</a>
+      </nav>
+      <a class="button" href="/play/">Open the board</a>
+    </header>
+
+    <main id="main">
+      <section class="opening">
+        <h1>What is fixed, and who you&nbsp;trust</h1>
+        <p>
+          Tapline is an unaudited prototype for test money. Some of it is held in place by a contract. Some of it rests on one
+          operator. This page says which is which.
+        </p>
+      </section>
+
+      <section class="two" id="operator">
+        <div>
+          <h2>The contract sees to this</h2>
+          <ul>
+            <li>Your payout is fixed when your tap lands, and set aside in full.</li>
+            <li>A touch is judged by the price feed's own record of each second, not by whoever asks for the payout.</li>
+            <li>Anyone may ask for any tap to be settled. It does not have to be us.</li>
+            <li>The pool's owner can withdraw only what is not set aside for open columns and taps.</li>
+            <li>If prices went missing and no touch was seen, your stake comes back.</li>
+            <li>On Stellar, Flyby's hub caps what this operator can pay out, and keeps other operators' tokens out of its reach.</li>
+          </ul>
+        </div>
+        <div>
+          <h2>You trust the operator for this</h2>
+          <ul>
+            <li>It runs the session. Stellar does not check its work, and there are no fraud proofs. It could record a wrong result.</li>
+            <li>We set the odds. They aim to keep 5% for the house, and <a href="/odds/#month">on some days they missed</a>.</li>
+            <li>It posts the price. It could post a wrong one, or a late one.</li>
+            <li>It puts calls in order. It could hold back a tap, a settlement or a cash-out.</li>
+            <li>It signs every cash-out on Stellar. It could refuse, or pay deposits out wrongly, up to its cap.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="part" id="stellar">
+        <h2>What is on Stellar</h2>
+        <div>
+          <div class="table" tabindex="0" role="region" aria-label="Where each thing lives">
+            <table>
+              <thead><tr><th>What</th><th>Where</th></tr></thead>
+              <tbody>
+                <tr><th>Your deposit</th><td>A Stellar transaction. The tokens sit in Flyby's hub contract.</td></tr>
+                <tr><th>Your balance while you play</th><td>The session</td></tr>
+                <tr><th>Taps, odds, wins and losses</th><td>The session, in Tapline's contract. They are not written to Stellar.</td></tr>
+                <tr><th>The price</th><td>The session, in a feed contract</td></tr>
+                <tr><th>Your cash-out</th><td>A Stellar transaction, paid from the hub to your account</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>So Stellar can show you what went in and what came out. For what happened between, you rely on the session.</p>
+          <p>The app makes your account and your session key in this browser and keeps them here. Clear the browser's data and they are gone, with whatever test money they held.</p>
+        </div>
+      </section>
+
+      <section class="part" id="prices">
+        <h2>Where prices come from</h2>
+        <div>
+          <p>
+            The operator reads Binance's public BTC/USDT market and takes the middle of the best bid and best offer. It posts that to
+            the feed as often as every block. The board shows it as a dollar price, though it is really priced in USDT.
+          </p>
+          <p>
+            The feed keeps the lowest and highest price of each second. A square is touched if that range reaches it, including the price
+            already in force as the second began. It is Binance's price that counts, not the one on another exchange.
+          </p>
+        </div>
+      </section>
+
+      <section class="part" id="closing">
+        <h2>When squares close</h2>
+        <div>
+          <div class="life">
+            <ol aria-label="The life of a column">
+              <li class="sale"><b>On sale</b>Up to 8 columns ahead</li>
+              <li class="shut"><b>Closed</b>Last 1 s</li>
+              <li><b>Live</b>5 s, paid on touch</li>
+              <li><b>Over</b>The rest settle</li>
+            </ol>
+          </div>
+          <p>The contract also turns taps away when:</p>
+          <ul>
+            <li>the last price is more than half a second old, or prices have not run unbroken for a minute;</li>
+            <li>the square would pay under 1.05× or over 25×;</li>
+            <li>the payout fell by more than a tenth between what you saw and what the contract would give;</li>
+            <li>the win would be more than the column has set aside, or more than an eighth of what it started with;</li>
+            <li>you already have a tap on that square.</li>
+          </ul>
+          <p>A refused tap costs you nothing from your balance.</p>
+        </div>
+      </section>
+
+      <section class="part" id="stops">
+        <h2>If the session stops</h2>
+        <div>
+          <h3>It stops and comes back</h3>
+          <p>
+            The gateway is built to stop and restart without losing or repeating anything. Taps on a column with missing prices are
+            settled then: paid if a touch was recorded, and returned if none was.
+          </p>
+          <h3>It never comes back</h3>
+          <p>
+            Then your balance is stuck. Flyby lets an app take its records back from a silent operator, but that does not cover tokens:
+            a deposit needs the operator's signature to leave. This is one reason Tapline is for test money only.
+          </p>
+        </div>
+      </section>
+
+      <section class="part last" id="live">
+        <h2>The session you are&nbsp;on</h2>
+        <div>
+          <p id="s-state">Looking for the session.</p>
+          <table id="session" hidden>
+            <tbody>
+              <tr><th>Network</th><td id="s-network"></td></tr>
+              <tr><th>Hub on Stellar</th><td id="s-hub"></td></tr>
+              <tr><th>Tapline, on the session</th><td id="s-app"></td></tr>
+              <tr><th>Price feed, on the session</th><td id="s-feed"></td></tr>
+              <tr><th>Block target</th><td id="s-target"></td></tr>
+              <tr><th>Blocks right now</th><td id="s-speed">Measuring</td></tr>
+            </tbody>
+          </table>
+          <p>Not done yet: an audit, fraud proofs, a way to dispute a result, and a way to take deposits back without the operator.</p>
+          <p><a class="button big" href="/odds/">See how the odds are set</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <svg class="edge" data-to="ink" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="columns">
+        <p class="about">
+          <strong>Tapline</strong>
+          The example app for Flyby, a fast session for Stellar contracts. An unaudited prototype,
+          with test money on a test network.
+        </p>
+        <nav aria-label="Tapline">
+          <h2>Tapline</h2>
+          <a href="/play/">Open the board</a>
+          <a href="/#practice">Practice round</a>
+          <a href="/odds/">How squares are priced</a>
+          <a href="/fair-play/">Fair play</a>
+        </nav>
+        <nav aria-label="Fair play">
+          <h2>Know the risks</h2>
+          <a href="/fair-play/#operator">What the operator could do</a>
+          <a href="/fair-play/#prices">Where prices come from</a>
+          <a href="/fair-play/#closing">When squares close</a>
+          <a href="/fair-play/#stops">If the session stops</a>
+        </nav>
+        <nav aria-label="Underneath">
+          <h2>Underneath</h2>
+          <a data-flyby href="http://localhost:5172">Flyby</a>
+          <a href="https://stellar.org" target="_blank" rel="noreferrer">Stellar</a>
+          <p>Hub contract: <span id="hub">looking for the session</span></p>
+        </nav>
+      </div>
+    </footer>
+    <script type="module" src="/src/fair-page.ts"></script>
+  </body>
+</html>

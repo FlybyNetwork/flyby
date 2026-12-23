@@ -2,8 +2,8 @@
 //!
 //! A random-walk formula gives the chance that the price is inside the box at
 //! some moment of its column. Real prices rest and then jump, so the formula
-//! overstates most chances; `CURVE` corrects it with what a week of real
-//! prices did. See `backtest/backtest.py`, which prints the curve.
+//! overstates most chances, by more when the price is calm; `CURVE` corrects it
+//! with what a month of real prices did. See `backtest/backtest.py`, which prints the curve.
 
 /// Fractions here have 20 binary places.
 const ONE: u64 = 1 << 20;
@@ -26,24 +26,27 @@ const WEIGHTS: [u64; 33] = [
     1162, 532, 229, 92, 35,
 ];
 
-/// Formula's chance in percent, and the real one.
-const CURVE: [(u64, u64); 16] = [
-    (0, 8111),
-    (1, 26329),
-    (2, 29230),
-    (4, 41815),
-    (7, 55706),
-    (10, 69432),
-    (15, 93128),
-    (20, 122430),
-    (30, 193806),
-    (40, 252186),
-    (50, 324825),
-    (60, 404387),
-    (70, 490695),
-    (80, 614641),
-    (90, 913872),
-    (100, 984335),
+/// Speeds the curve was fitted at: the average five-second move, in fifths of a row.
+const LEVELS: [u64; 5] = [3, 6, 12, 24, 48];
+
+/// Formula's chance in percent, and the real one at each of `LEVELS`.
+const CURVE: [(u64, [u64; 5]); 16] = [
+    (0, [8068, 5722, 6222, 8299, 8886]),
+    (1, [52451, 19817, 17048, 16978, 21851]),
+    (2, [52451, 25327, 20273, 29480, 31247]),
+    (4, [71397, 38981, 27315, 40038, 41615]),
+    (7, [89046, 56438, 41561, 49697, 54986]),
+    (10, [103299, 75600, 55194, 68656, 74738]),
+    (15, [125644, 102970, 87509, 92335, 96315]),
+    (20, [148362, 128065, 126701, 150753, 177495]),
+    (30, [178478, 185082, 213514, 230348, 276852]),
+    (40, [219788, 247521, 283922, 314040, 363731]),
+    (50, [284793, 320024, 360201, 399351, 445445]),
+    (60, [371674, 402505, 438685, 491479, 576187]),
+    (70, [495355, 476535, 540777, 610840, 677742]),
+    (80, [657667, 621869, 652256, 689993, 723899]),
+    (90, [892838, 887732, 897241, 836085, 826927]),
+    (100, [977090, 951490, 946404, 946389, 946389]),
 ];
 
 /// The market at the moment of a tap. `level` is the average size of a
@@ -68,7 +71,7 @@ pub fn multiplier(market: &Market, wait: u64, low: u64, row: u64) -> Option<u32>
         let gap = (bottom - at).max(at - top).max(0);
         chance += weight * touch(gap, spread);
     }
-    let pays = FAIR * ONE / real(chance / ONE);
+    let pays = FAIR * ONE / real(chance / ONE, level, row);
     (LEAST..=MOST).contains(&pays).then_some(pays as u32)
 }
 
@@ -89,13 +92,23 @@ fn touch(gap: i128, spread: i128) -> u64 {
     TOUCH[i] - (TOUCH[i] - TOUCH[i + 1]) * part / ONE
 }
 
-fn real(chance: u64) -> u64 {
+fn real(chance: u64, level: u64, row: u64) -> u64 {
     let chance = chance.min(ONE) * 100;
-    for pair in CURVE.windows(2) {
-        let ((from, low), (to, high)) = (pair[0], pair[1]);
-        if chance <= to * ONE {
-            return low + (high - low) * (chance - from * ONE) / ((to - from) * ONE);
-        }
-    }
-    CURVE[CURVE.len() - 1].1
+    let above = CURVE
+        .partition_point(|(percent, _)| percent * ONE < chance)
+        .max(1);
+    let ((from, low), (to, high)) = (CURVE[above - 1], CURVE[above]);
+    let at = |speed: usize| {
+        let (low, high) = (low[speed], high[speed]);
+        low + (high - low) * (chance - from * ONE) / ((to - from) * ONE)
+    };
+
+    let ends = [LEVELS[0], LEVELS[LEVELS.len() - 1]].map(|l| l as u128 * row as u128);
+    let level = (level as u128 * 5).clamp(ends[0], ends[1]);
+    let next = LEVELS
+        .partition_point(|l| (*l as u128 * row as u128) < level)
+        .max(1);
+    let [slow, fast] = [LEVELS[next - 1], LEVELS[next]].map(|l| l as u128 * row as u128);
+    ((at(next - 1) as u128 * (fast - level) + at(next) as u128 * (level - slow)) / (fast - slow))
+        as u64
 }

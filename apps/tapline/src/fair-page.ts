@@ -1,0 +1,32 @@
+import "@fontsource-variable/bricolage-grotesque/wdth.css";
+import "@fontsource-variable/martian-mono";
+import "./site.css";
+import "./reading.css";
+import { hubLink, loadStatus, startChrome } from "./chrome.ts";
+
+startChrome();
+
+const $ = (id: string) => document.getElementById(id)!;
+const short = (address: string) => `${address.slice(0, 8)}…${address.slice(-4)}`;
+
+async function session() {
+  const status = await loadStatus();
+  const from = performance.now();
+  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ app: string }>, () => undefined);
+  const test = status.network.passphrase.startsWith("Test");
+  $("s-network").textContent = test ? "Stellar testnet" : "A private Stellar network";
+  $("s-hub").replaceChildren(hubLink(status));
+  $("s-app").textContent = market ? short(market.app) : "not known";
+  $("s-feed").textContent = status.feeds[0] ? short(status.feeds[0].engine) : "none";
+  $("s-target").textContent = `one every ${status.blockMs} ms`;
+  $("s-state").textContent = "Read from the running session when you opened this page.";
+  $("session").hidden = false;
+  setTimeout(async () => {
+    const { block } = await loadStatus();
+    const each = (performance.now() - from) / (block - status.block);
+    $("s-speed").textContent = Number.isFinite(each) ? `one every ${Math.round(each)} ms, measured over 4 s` : "no new block in 4 s";
+  }, 4000);
+}
+session().catch(() => {
+  $("s-state").textContent = "No session is running where this page looks for one, so there are no addresses to show.";
+});
