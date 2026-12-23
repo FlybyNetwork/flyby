@@ -5,11 +5,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { openFlyby, TOKEN } from "@flyby/sdk";
+import { openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { topUp } from "../../saved.ts";
 import { startMaker } from "./maker.ts";
-import { DEFAULTS } from "./quotes.ts";
+import { DEFAULTS, STOCK } from "./quotes.ts";
 
 const { values } = parseArgs({
   options: {
@@ -31,7 +31,7 @@ const maker = await startMaker(flyby, {
   file: join(values.dir, `maker-${flyby.status.port}.json`),
   app: values.app,
   settings,
-  stock: { base: 50_000n * TOKEN, quote: 6000n * TOKEN },
+  stock: STOCK,
   report: log,
 });
 if (!values.app) {

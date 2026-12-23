@@ -11,7 +11,7 @@ import { toBase58 } from "@thruputchain/client";
 import { gather, lasting, load, save } from "../../saved.ts";
 import { Exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
-import { close, edgeAt, type Funds, type Offer, quotes, result, type Settings, worth } from "./quotes.ts";
+import { close, edgeAt, type Funds, type Offer, quotes, refillAt, result, type Settings, worth } from "./quotes.ts";
 
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
@@ -119,7 +119,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     await put([]);
     const low = async () => {
       const [b, q] = await Promise.all([flyby.balance(base, me), flyby.balance(quote, me)]);
-      return { base: b < stock.base / 10n, quote: q < stock.quote / 10n };
+      return { base: b < refillAt(stock.base), quote: q < refillAt(stock.quote) };
     };
     const { base: needsBase, quote: needsQuote } = await low();
     if (needsBase || saved.deposit) {
@@ -171,13 +171,15 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const { day } = saved;
     if (day.stopped) return now("stopped for today");
     const low =
-      saved.deposit || funds.base * LOT < Number(stock.base) / 10 || funds.quote < Number(stock.quote) / 10;
+      saved.deposit || funds.base * LOT < refillAt(stock.base) || funds.quote < refillAt(stock.quote);
     if (low && Date.now() - restocked > RESTOCK_MS) {
       // The new funds are not a gain.
       if (day.began) day.earlier += result(day.began, funds, price);
       day.began = undefined;
       store();
       now("restocking");
+      // If this fails it trades on with what it has and asks again in a minute.
+      restocked = Date.now() - RESTOCK_MS + 60_000;
       await restock();
       restocked = Date.now();
       return;

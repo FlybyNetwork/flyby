@@ -33,6 +33,12 @@ export interface Settings {
 
 export const DEFAULTS: Settings = { edge: 0.0005, caution: 2, levels: 5, use: 0.5, most: 0.85, loss: 0.05 };
 
+/** Test tokens it starts with, in their smallest units: XLM and test dollars. */
+export const STOCK = { base: 500_000_000_000n, quote: 60_000_000_000n };
+
+/** Below this it fetches more. */
+export const refillAt = (full: bigint) => full / 4n;
+
 export const worth = ({ base, quote }: Funds, price: number) => base * price + quote;
 
 export const edgeAt = (price: number, move: number, { edge, caution }: Settings) =>

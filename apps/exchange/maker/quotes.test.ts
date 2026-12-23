@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { close, DEFAULTS, edgeAt, type Funds, quotes, result, worth } from "./quotes.ts";
+import { close, DEFAULTS, edgeAt, type Funds, quotes, refillAt, result, STOCK, worth } from "./quotes.ts";
+import { LOT } from "../src/market.ts";
 
 const PRICE = 11_360;
 const even: Funds = { base: 1_000_000, quote: 1_000_000 * PRICE };
@@ -49,6 +50,17 @@ test("with too much of one token it only offers that one, and nearer the fair pr
   const [bids, asks] = sides({ base: 2_000_000, quote: 100 * PRICE });
   assert.equal(bids.length, 0);
   assert.ok(asks[0]!.price < sides(even)[1][0]!.price);
+});
+
+test("running down one token brings a refill before that side of the book goes empty", () => {
+  const lots = (amount: bigint) => Number(amount) / LOT;
+  for (const funds of [
+    { base: lots(STOCK.base), quote: Number(refillAt(STOCK.quote)) },
+    { base: lots(refillAt(STOCK.base)), quote: Number(STOCK.quote) },
+  ]) {
+    const [bids, asks] = sides(funds);
+    assert.deepEqual([bids.length, asks.length], [5, 5]);
+  }
 });
 
 test("no price and no funds mean no offers", () => {
