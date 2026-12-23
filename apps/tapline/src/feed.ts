@@ -1,7 +1,8 @@
 // Bitcoin's price for the site's own boards: from the session's feed when one is
 // running, else from a recording. It never sends a transaction.
 
-import { clockGap, COLUMN, outcome, remember } from "./market.ts";
+import { clockGap } from "../../clock.ts";
+import { COLUMN, outcome, remember } from "./market.ts";
 import type { Market } from "./odds.ts";
 
 /** Prices are kept as the feed posts them, with 8 decimals. */

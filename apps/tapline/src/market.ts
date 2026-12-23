@@ -33,12 +33,6 @@ export function outcome(range: (from: number, seconds: number) => Range, column:
   return Array.from({ length: COLUMN }, (_, i) => range(from + i, 1)).some(touched) ? "won" : "back";
 }
 
-/** How far the engine's clock is ahead of ours. The price that travelled fastest
- * tells best, unless our clock was set since. */
-export function clockGap(known: number, seen: number) {
-  return seen < known - 5000 ? seen : Math.max(known, seen);
-}
-
 /** Adds a price to those the chart draws. Hidden pages draw nothing, so old ones go here. */
 export function remember(prices: { at: number; price: number }[], at: number, price: number) {
   prices.push({ at, price });

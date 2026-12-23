@@ -1,0 +1,174 @@
+import { Keypair } from "@stellar/stellar-sdk";
+import { addressOf, engineAddress, type Flyby, openRpc, refill, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import type { ContractAddress } from "@thruputchain/client";
+
+/** Beside its own reserve, an account pays the fee of its deposit. */
+const FEES = TOKEN;
+const RESERVE = TOKEN / 2n;
+
+/** The wallet's account has too little for a deposit. */
+export class TooLittle extends Error {}
+
+export interface AccountOptions {
+  /** Names what is kept in the browser. */
+  name: string;
+  /** XLM a player starts with, in its smallest unit. */
+  start: bigint;
+  /** Tokens the app takes from the player. */
+  spends: ContractAddress[];
+}
+
+/** A player with a session key and a throwaway Stellar account, both kept in this
+ * browser. A wallet's account can take the place of the throwaway one. */
+export class Account {
+  readonly address: ContractAddress;
+  private stellar: Keypair;
+  protected flyby: Flyby;
+  protected wallet: ReturnType<Flyby["wallet"]>;
+  protected app: ContractAddress;
+  private options: AccountOptions;
+  private coin: ContractAddress;
+  private deposits: string;
+  private chosenAt: string;
+  private queue: Promise<unknown> = Promise.resolve();
+  protected since = 0n;
+
+  constructor(flyby: Flyby, app: ContractAddress, options: AccountOptions) {
+    const { name } = options;
+    const { stellar, engine } = keys(`${name}-test-keys`);
+    this.options = options;
+    this.flyby = flyby;
+    this.app = app;
+    this.coin = engineAddress(flyby.status.tokens[0]!.engine);
+    this.deposits = `${name}-deposit-${flyby.status.hub}-${flyby.status.operator}`;
+    this.chosenAt = `${name}-account-${flyby.status.hub}`;
+    this.stellar = Keypair.fromRawEd25519Seed(stellar);
+    this.wallet = flyby.wallet(engine);
+    this.address = this.wallet.account.address;
+  }
+
+  /** The wallet's account, if the player chose one. */
+  get chosen() {
+    return localStorage.getItem(this.chosenAt) ?? undefined;
+  }
+
+  /** Where the tokens go when the player cashes out. */
+  get account() {
+    return this.chosen ?? this.stellar.publicKey();
+  }
+
+  private kept(account: string) {
+    const place = `${this.deposits}-${account}`;
+    return {
+      get: () => localStorage.getItem(place),
+      set: (xdr?: string) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
+    };
+  }
+
+  /** The balance changed in this block, so no older one will do from now on. */
+  changed(block: bigint) {
+    if (block > this.since) this.since = block;
+  }
+
+  async balance() {
+    const now = await this.flyby.balance(this.coin, this.address, this.since);
+    // The deposit is here, so the next one is a new one, whichever account it is from.
+    if (now >= TOKEN) {
+      for (const key of Object.keys(localStorage)) if (key.startsWith(this.deposits)) localStorage.removeItem(key);
+    }
+    return now;
+  }
+
+  /** What the app may still take of a token. */
+  async allowed(token = this.coin) {
+    const args = { owner: this.address, spender: this.app };
+    return (await ERC20.v0_1.allowance.view({ client: this.flyby.client, address: token, args })).value;
+  }
+
+  /** Puts test money in play, from a wallet if there is one; `at` is told each step
+   * as it starts, `sent` the deposit's transaction. A step an earlier try finished is
+   * not done again. */
+  async start(at: (step: number) => void, sent: (hash: string) => void, wallet?: StellarSigner) {
+    const { start } = this.options;
+    const from = wallet ?? this.stellar;
+    const account = addressOf(from);
+    at(0);
+    const stellar = openRpc(this.flyby.status.network);
+    const exists = await stellar.getAccount(account).then(() => true, () => false);
+    await this.flyby.faucet(this.address, exists ? undefined : account).catch((e) => {
+      // One who was here before may need nothing more, and the next steps tell if not.
+      if (!exists) throw e;
+      console.warn("No new funds:", e);
+    });
+    // Only now, as a cash-out to an account that does not exist would fail.
+    if (wallet) localStorage.setItem(this.chosenAt, account);
+    else localStorage.removeItem(this.chosenAt);
+    const kept = this.kept(account);
+    at(1);
+    if ((await this.balance()) < TOKEN) {
+      const token = this.flyby.status.tokens[0]!.stellar;
+      if (wallet && !kept.get()) {
+        const { balance, numSubEntries } = await stellar.getAccountEntry(account);
+        if (balance < start + FEES + RESERVE * BigInt(2 + numSubEntries)) throw new TooLittle();
+      }
+      // The page's own account is used up after some hundred lost deposits.
+      if (!wallet && !kept.get()) await refill(this.flyby.status.network, account, start + FEES + RESERVE * 2n);
+      let end = Number.POSITIVE_INFINITY;
+      let arrived = false;
+      const deposit = this.flyby.deposit(from, token, this.address, start, kept).then((hash) => {
+        sent(hash);
+        if (!arrived) at(2);
+        end = Date.now() + 90_000;
+      });
+      deposit.catch(() => (end = 0));
+      const arrival = (async () => {
+        while ((await this.balance()) < TOKEN) {
+          if (Date.now() > end) throw new Error("The deposit has not arrived");
+          await new Promise((done) => setTimeout(done, 200));
+        }
+        arrived = true;
+      })();
+      // Stellar's servers can be slow to show a deposit the session has already.
+      await Promise.race([arrival, deposit.then(() => arrival)]);
+    }
+    at(3);
+    for (const token of this.options.spends) {
+      if ((await this.allowed(token)) < start) await this.flyby.approve(this.wallet, token, this.app, start * 1000n);
+    }
+  }
+
+  /** Sends everything to the account the player sees now, whatever they choose meanwhile. */
+  cashOut(to = this.account) {
+    return this.inTurn(async () => {
+      const amount = await this.balance();
+      const { receipt } = await this.flyby.withdraw(this.wallet, this.coin, to, amount);
+      this.changed(receipt.blockHeight);
+      return amount;
+    });
+  }
+
+  /** One after another: two in one block would clash over the balance. */
+  protected inTurn<T>(send: () => Promise<T>) {
+    const sent = this.queue.then(send);
+    this.queue = sent.catch(() => {});
+    return sent;
+  }
+}
+
+function keys(place: string) {
+  const saved = localStorage.getItem(place);
+  if (saved) {
+    const { stellar, engine } = JSON.parse(saved);
+    return { stellar: Uint8Array.from(stellar), engine: Uint8Array.from(engine) };
+  }
+  const fresh = {
+    stellar: crypto.getRandomValues(new Uint8Array(32)),
+    engine: crypto.getRandomValues(new Uint8Array(32)),
+  };
+  localStorage.setItem(
+    place,
+    JSON.stringify({ stellar: [...fresh.stellar], engine: [...fresh.engine] }),
+  );
+  return fresh;
+}

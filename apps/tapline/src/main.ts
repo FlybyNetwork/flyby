@@ -3,16 +3,30 @@ import "@fontsource-variable/martian-mono";
 import "./style.css";
 import { engineAddress, type Flyby, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { TooLittle } from "../../account.ts";
+import { clockGap } from "../../clock.ts";
 import { whenMoved } from "../../moved.ts";
+import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
-import { clockGap, COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
-import { Player, steps as setUp, TooLittle } from "./player.ts";
+import { COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
+import { Player, steps as setUp } from "./player.ts";
 import { Tapline } from "./tapline.ts";
 import { decodeTap } from "./taps.ts";
-import { connect, WalletError } from "./wallet.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const STAKES = [1, 2, 5];
+const WALLET_LOOK = {
+  background: "#f3f0e6",
+  "background-secondary": "#e6e1d1",
+  "foreground-strong": "#1a2b34",
+  foreground: "#1a2b34",
+  "foreground-secondary": "#4c5a61",
+  primary: "#1a2b34",
+  "primary-foreground": "#f3f0e6",
+  border: "#1a2b34",
+  "border-radius": "0",
+  "font-family": '"Bricolage Grotesque Variable", sans-serif',
+};
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const xlm = (amount: bigint) => Number(amount) / Number(XLM);
@@ -242,7 +256,7 @@ async function open() {
   void showBalance();
   $("play").onclick = () => void begin(flyby);
   $<HTMLButtonElement>("play").disabled = false;
-  $("connect").onclick = () => void begin(flyby, connect);
+  $("connect").onclick = () => void begin(flyby, () => connect(WALLET_LOOK));
   $("connect").hidden = !onTestnet(flyby);
   $("closed").textContent = "";
   $("cash").onclick = async () => {

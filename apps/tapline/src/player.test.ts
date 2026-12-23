@@ -5,8 +5,9 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
+import { TooLittle } from "../../account.ts";
 import { XLM } from "./market.ts";
-import { Player, TooLittle } from "./player.ts";
+import { Player } from "./player.ts";
 import { tapline } from "./tapline.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
