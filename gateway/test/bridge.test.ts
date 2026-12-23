@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
@@ -70,7 +70,7 @@ class PretendHub {
       parseEvent: ([name]: string[], delegation: bigint) =>
         name === "Delegated"
           ? { name, data: { arrival: delegation, engine_app: new Uint8Array(32), app: "a", key: Buffer.from([Number(delegation)]), state: Buffer.alloc(8), data: Buffer.alloc(0) } }
-          : { name, data: { delegation } },
+          : { name, data: { delegation, app: "a", key: Buffer.from([Number(delegation)]) } },
     } as unknown as HubCalls["hub"],
     commit: (b) =>
       this.land(() => {
@@ -883,6 +883,83 @@ test("a hand-back asked for before a restart is still asked for after it", async
   await until("the asking", () => b.events.some((e) => e.kind === "stuck" && e.what === "release of 5"));
   await b.stop();
   assert.deepEqual(b.saved.current!.releases, [5n]);
+});
+
+test("more Stellar events than one read holds are all taken in, across a restart", async () => {
+  const wanted = Array.from({ length: 250 }, (_, i) => BigInt(i + 1));
+  const hub = new PretendHub();
+  const asked: unknown[] = [];
+  let restarted = false;
+  // All in one ledger; a full page's cursor is its last event.
+  hub.getEvents = (async ({ cursor, startLedger, limit }: { cursor?: string; startLedger?: number; limit: number }) => {
+    if (cursor && !restarted) throw new Error("down");
+    asked.push(cursor ?? startLedger);
+    const from = Number(cursor?.split("-")[1] ?? 0);
+    const events = wanted.slice(from, from + limit).map((value) => ({ topic: ["RolledBack"], value, ledger: 1 }));
+    return { events, cursor: `${1n << 32n}-${from + events.length}` };
+  }) as never;
+  const first = open(hub, {});
+  await until("the first page", () => first.saved.current?.takenBack.length === 100);
+  await first.stop();
+  restarted = true;
+  const second = open(hub, first.saved.current!);
+  await until("the last page", () => asked.at(-1) === `${1n << 32n}-250`);
+  await second.stop();
+  assert.deepEqual(second.saved.current!.takenBack, wanted);
+  assert.deepEqual(asked.slice(0, 2), [1, `${1n << 32n}-100`]);
+});
+
+/** An app with room for one record, which takes a while to let go of it. */
+function oneRoom(holds: bigint, lets = true) {
+  let next = holds + 1n;
+  let held: bigint | undefined = holds;
+  const { receive, defer, refuse } = FlybyPort.v0_1;
+  mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next }));
+  mock.method(FlybyPort.v0_1.delegation, "view", async ({ args }: any) => ({
+    value: args.delegation === held ? { engine_app: new Uint8Array(32) } : null,
+  }));
+  const is = (call: { entrypoint: Uint8Array }, { entrypoint }: any) => Buffer.from(entrypoint).equals(Buffer.from(call.entrypoint));
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      await sleep(30);
+      if (is(invocation, defer)) next++;
+      else if (is(invocation, receive)) {
+        if (held) throw no(2);
+        held = BigInt(invocation.calldata[0]);
+      } else if (!is(invocation, refuse) && lets) held = undefined;
+    },
+  };
+  return { wallet, held: () => held };
+}
+
+test("a record taken back and handed over again in our absence is taken by an app with one room", async (t) => {
+  t.after(() => mock.restoreAll());
+  for (const lets of [true, false]) {
+    const room = oneRoom(1n, lets);
+    const hub = new PretendHub();
+    hub.records.set(`${app}/2`, { delegation: 2n, commits: 0n });
+    const told = [["RolledBack", 1n], ["Delegated", 2n]] as const;
+    let page: readonly (readonly [string, bigint])[] = told;
+    hub.getEvents = (async () => {
+      const events = page.map(([name, value]) => ({ topic: [name], value, ledger: 1 }));
+      page = [];
+      return { events, cursor: "1-1" };
+    }) as never;
+    const parse = hub.calls.hub.parseEvent;
+    // The same record both times.
+    hub.calls.hub.parseEvent = ((topic: never, value: never) => {
+      const event: any = parse.call(hub.calls.hub, topic, value);
+      Object.assign(event.data, { app, key: Buffer.from([9]) });
+      return event;
+    }) as never;
+    const b = open(hub, {}, undefined, room.wallet);
+    const arrived = () => b.events.find((e) => e.kind === "arrived");
+    await until("the record", () => !!arrived(), 20);
+    await b.stop();
+    // One that never lets go does not keep it waiting for ever.
+    assert.equal(!arrived()!.refused, lets);
+    assert.equal(room.held(), lets ? 2n : 1n);
+  }
 });
 
 /** The port's refusal with one of its errors, as the engine reports it. */

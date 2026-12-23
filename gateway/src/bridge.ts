@@ -23,6 +23,8 @@ import { type EngineEvent, groups, readEvents } from "./tail.ts";
 /** How long an app may take over a record, and how often it is asked. */
 const RECEIVE_MS = 3000;
 const RECEIVE_TRIES = 3;
+/** How long a record handed over again waits for its app to let go of it from before. */
+const LET_GO_MS = 10_000;
 /** Most engine transactions of one app that go into one on Stellar. */
 const MOST_AT_ONCE = 64;
 /** Waiting commits without actions are joined, up to this many records or as many
@@ -53,6 +55,8 @@ export interface Offer {
   key: Uint8Array;
   state: Uint8Array;
   data: Uint8Array;
+  /** The same record's delegation from before, which its app may still have. */
+  before?: bigint;
 }
 
 /** How far each side has been read, and what was read but not done yet. */
@@ -127,6 +131,8 @@ interface Queue {
 }
 
 interface Release {
+  /** Of a record that was taken back without us. */
+  record?: string;
   patience: Patience;
   asking: boolean;
   /** When the engine first said it does not hold the record. */
@@ -135,6 +141,7 @@ interface Release {
 
 const patience = () => new Patience(1000, 60_000);
 const longPatience = () => new Patience(2000, 600_000);
+const recordId = (app: string, key: Uint8Array) => `${app}/${Buffer.from(key).toString("hex")}`;
 
 export function startBridge(options: BridgeOptions) {
   const bridge = new Bridge(options);
@@ -254,6 +261,7 @@ class Bridge {
         key: data.key!,
         state: data.state!,
         data: data.data!,
+        before: this.takenFrom(recordId(data.app!, data.key!)),
       });
     } else if (name === "Deposited") {
       const arrival = data.arrival!;
@@ -270,9 +278,17 @@ class Bridge {
         report({ kind: "credited", arrival, player: toBase58(player!), token, amount: amount! });
       });
     } else if (name === "UndelegationRequested" || name === "RolledBack") {
-      if (name === "RolledBack") this.takenBack.add(data.delegation!);
       this.wantBack(data.delegation!);
+      if (name === "RolledBack") {
+        this.takenBack.add(data.delegation!);
+        this.releases.get(data.delegation!)!.record = recordId(data.app!, data.key!);
+      }
     }
+  }
+
+  /** The last delegation of a record that was taken back and that the engine may still hold. */
+  private takenFrom(record: string) {
+    return [...this.releases].findLast(([, r]) => r.record === record)?.[0];
   }
 
   /** Runs `step` only when `arrival` is the next one due, and never skips one. */
@@ -326,8 +342,9 @@ class Bridge {
   }
 
   /** Hands a record to its app, or sends it back. Returns whether the app gave no answer. */
-  private async offer({ arrival, engineApp, app, key, state, data }: Offer, back: boolean) {
+  private async offer({ arrival, engineApp, app, key, state, data, before }: Offer, back: boolean) {
     const { client, wallet, port, report } = this.o;
+    if (before) await this.letGo(before);
     const { receive, refuse } = FlybyPort.v0_1;
     const args = { arrival, app: toEngine(app), key, state };
     const to = engineApp as ContractAddress;
@@ -354,6 +371,15 @@ class Bridge {
       return false;
     }
     return !back && !refused;
+  }
+
+  /** An app with room for one record would refuse it while it has the old one. */
+  private async letGo(delegation: bigint) {
+    const { client, port } = this.o;
+    const held = () => FlybyPort.v0_1.delegation.view({ client, address: port, args: { delegation } });
+    for (const end = Date.now() + LET_GO_MS; Date.now() < end && (await held()).value; ) {
+      await sleep(100, undefined, { signal: this.stop.signal });
+    }
   }
 
   private async must(invocation: Invocation) {
