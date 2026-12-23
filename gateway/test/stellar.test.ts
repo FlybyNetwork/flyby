@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { before, test } from "node:test";
 import { Address, contract, Keypair } from "@stellar/stellar-sdk";
-import { clientOptions, friendbot, NETWORKS, openHub, openRpc, signCall, type StellarSigner } from "@flyby/sdk";
+import { clientOptions, friendbot, NETWORKS, openHub, openRpc, refill, signCall, type StellarSigner } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
 import { hubCalls, nativeToken, Refused, signBundle, uploadCode } from "../src/stellar.ts";
 
@@ -155,4 +155,23 @@ test("only what the chosen account signed for this network is taken from a walle
   await assert.rejects(transfer((xdr) => mine(xdr, elsewhere)), notOurs);
   await assert.rejects(transfer(async (xdr) => ({ signedTxXdr: xdr })), notOurs);
   await assert.rejects(transfer(async () => Promise.reject(new Error("declined"))), /declined/);
+});
+
+test("an account that runs low is filled up, and only then", async () => {
+  const account = Keypair.random();
+  await friendbot(net, account.publicKey());
+  const held = async () => (await openRpc(net).getAccountEntry(account.publicKey())).balance;
+  const full = await held();
+  await refill(net, account.publicKey());
+  assert.equal(await held(), full);
+
+  const xlm = await nativeToken(net, app);
+  const token: any = await contract.Client.from({ ...clientOptions(net, account), contractId: xlm });
+  const args = { from: account.publicKey(), to: owner!.publicKey(), amount: full - 50_000_000n };
+  await (await token.transfer(args)).signAndSend();
+  assert(await held() < 50_000_000n);
+  // It is still sending while it is filled.
+  const pay = await token.transfer({ ...args, amount: 1n });
+  await Promise.all([refill(net, account.publicKey()), pay.signAndSend()]);
+  assert(await held() > full - 1_000_000n);
 });

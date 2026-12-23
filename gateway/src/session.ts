@@ -20,6 +20,7 @@ import {
   openHub,
   openRpc,
   openWallet,
+  refill,
   run,
   type StellarNetwork,
   toEngine,
@@ -130,11 +131,15 @@ export async function startSession(options: SessionOptions) {
       report: options.report,
     });
     const ours = [port, feed, tasks, random, ...tokens.map((t) => t.engine)];
-    const fill = () => void topUp(client, wallet, ours).catch(options.onError);
+    const accounts = [keys.owner, keys.payer].map((key) => key.publicKey());
+    const fill = () => {
+      void topUp(client, wallet, ours).catch(options.onError);
+      for (const account of accounts) void refill(options.stellar, account).catch(options.onError);
+    };
     fill();
-    const refill = setInterval(fill, 600_000);
+    const filling = setInterval(fill, 600_000);
     const stop = async () => {
-      clearInterval(refill);
+      clearInterval(filling);
       await Promise.all([stopBridge(), stopServices(), saver.stop()]);
       payments.close();
       await node.stop();

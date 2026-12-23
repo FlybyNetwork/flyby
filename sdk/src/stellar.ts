@@ -1,4 +1,4 @@
-import { Address, contract, Keypair, type Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
@@ -145,6 +145,27 @@ export async function friendbot(net: StellarNetwork, address: string) {
   if (answer.ok) return;
   const exists = await openRpc(net).getAccount(address).then(() => true, () => false);
   if (!exists) throw new Error(`Friendbot refused: ${answer.status}`);
+}
+
+/** Tops up a test account that is low from a new one, which signs by itself: a
+ * payment signed by the account would clash with whatever else it is sending. */
+export async function refill(net: StellarNetwork, address: string, below = 1000n * 10_000_000n) {
+  const server = openRpc(net);
+  if ((await server.getAccountEntry(address)).balance >= below) return;
+  const spare = Keypair.random();
+  await friendbot(net, spare.publicKey());
+  const sign = async () => {
+    const tx = new TransactionBuilder(await server.getAccount(spare.publicKey()), {
+      fee: "10000",
+      networkPassphrase: net.passphrase,
+    })
+      .addOperation(Operation.accountMerge({ destination: address }))
+      .setTimeout(60)
+      .build();
+    tx.sign(spare);
+    return tx;
+  };
+  await sendOnce(net, sign, { get: () => undefined, set: () => {} });
 }
 
 type EngineStellarAddress = flyby_engine.v0_1.StellarAddress;
