@@ -94,6 +94,12 @@ export class Account {
     return (await ERC20.v0_1.allowance.view({ client: this.flyby.client, address: token, args })).value;
   }
 
+  /** Whether the app may take what a player starts with. If not, `start` lets it. */
+  async approved() {
+    const allowed = await Promise.all(this.options.spends.map((token) => this.allowed(token)));
+    return allowed.every((amount) => amount >= this.options.start);
+  }
+
   /** Puts test money in play, from a wallet or a passkey's account if there is one; `at` is told each step
    * as it starts, `sent` the deposit's transaction. A step an earlier try finished is
    * not done again. */
@@ -178,7 +184,8 @@ export class Account {
   }
 }
 
-function keys(place: string) {
+/** Two secret keys, made on the first visit and kept in this browser. */
+export function keys(place: string) {
   const saved = localStorage.getItem(place);
   if (saved) {
     const { stellar, engine } = JSON.parse(saved);

@@ -1,9 +1,10 @@
 import { openFlyby } from "@flyby/sdk";
 import { $, buttons } from "../../buttons.ts";
+import { keys } from "../../account.ts";
 import { Game } from "./game.ts";
 
 const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
-const game = new Game(flyby, await (await fetch("/app.json")).json());
+const game = new Game(flyby, await (await fetch("/app.json")).json(), keys("dice-test-keys"));
 
 const FACES = "⚀⚁⚂⚃⚄⚅";
 let now: Awaited<ReturnType<Game["now"]>>;

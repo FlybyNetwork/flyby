@@ -12,6 +12,8 @@ await launch({
   Home,
   initialize: (at, { port, home, tasks, xlm, feed }) =>
     Predict.v0_1.initialize.invocation(at, gas(), { config: { port, home, tasks, token: xlm, feed } }),
+  // The only record of its contract, so it is open or it is home.
+  joined: async (flyby, home) => !!(await flyby.record(home, new TextEncoder().encode("market"))),
   // The rounds start as soon as the market is on the session.
   join: (home, session) => home.open(session),
 });

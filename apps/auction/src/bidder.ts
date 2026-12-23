@@ -23,13 +23,16 @@ export class Bidder extends Account {
     this.#home = contracts.home;
   }
 
-  /** The newest twenty, newest first. */
+  /** The newest twenty and every one this browser bid on, newest first. */
   async lots() {
     const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#home });
     const count = (await home.lots()).result;
     const from = count > 20n ? count - 20n : 0n;
     const lots = (await home.page({ from })).result.unwrap();
-    return lots.map((lot, i) => ({ ...lot, id: from + BigInt(i) })).reverse();
+    const older = await Promise.all(
+      this.#mine.filter((id) => id < from).map(async (id) => ({ ...(await home.lot({ id })).result.unwrap(), id })),
+    );
+    return [...lots.map((lot, i) => ({ ...lot, id: from + BigInt(i) })).reverse(), ...older.reverse()];
   }
 
   /** The auction and this player's bid, as they stand on the session. */
@@ -53,8 +56,9 @@ export class Bidder extends Account {
 
   isSeller = (lot: { seller: string }) => lot.seller === this.stellar.publicKey();
 
-  async bid(auction: bigint, amount: bigint, deposit: bigint) {
+  async bid({ id, auction }: { id: bigint; auction: bigint }, amount: bigint, deposit: bigint) {
     if (deposit < amount) throw new Error("The deposit has to cover the bid");
+    if (!this.#mine.includes(id)) localStorage.setItem(this.#lots, JSON.stringify([...this.#mine, id].map(String)));
     const secret = { amount, salt: crypto.getRandomValues(new Uint8Array(32)) };
     this.#keep(auction, [...this.#secrets(auction), secret]);
     const seal = await this.#seal(auction, secret);
@@ -86,6 +90,14 @@ export class Bidder extends Account {
     numbers.setBigUint64(48, BigInt.asUintN(64, amount));
     sealed.set(salt, 56);
     return bytes32(new Uint8Array(await crypto.subtle.digest("SHA-256", sealed)));
+  }
+
+  get #lots() {
+    return `auction-lots-${this.#home}`;
+  }
+
+  get #mine(): bigint[] {
+    return JSON.parse(localStorage.getItem(this.#lots) ?? "[]").map(BigInt);
   }
 
   #place = (auction: bigint) => `auction-bids-${this.#home}-${auction}`;

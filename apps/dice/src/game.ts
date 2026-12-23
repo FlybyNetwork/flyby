@@ -20,12 +20,13 @@ export class Game {
   constructor(
     flyby: Flyby,
     readonly contracts: { home: string; app: string },
-    /** A throwaway test account. */
-    owner = Keypair.random(),
+    /** Of a throwaway test account, and of the player on the session. */
+    keys: { stellar: Uint8Array; engine: Uint8Array },
   ) {
+    const owner = Keypair.fromRawEd25519Seed(keys.stellar);
     this.#flyby = flyby;
     this.user = owner.publicKey();
-    this.#player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
+    this.#player = flyby.wallet(keys.engine);
     this.#app = engineAddress(contracts.app);
     this.#home = new Home({ ...clientOptions(flyby.status.network, owner), contractId: contracts.home });
   }

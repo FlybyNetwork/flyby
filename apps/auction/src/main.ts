@@ -16,6 +16,8 @@ let lots: Lot[] = [];
 let chosen: bigint | undefined;
 let seen: Awaited<ReturnType<Bidder["look"]>> = { sale: undefined, bid: undefined };
 let balance = 0n;
+/** The deposit and the approval are both done: a reload can come between them. */
+let ready = false;
 
 const lot = () => lots.find((l) => l.id === chosen);
 /** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
@@ -31,8 +33,9 @@ const { on, draw } = buttons(() => {
   const now = lot() && phase();
   const { bid } = seen;
   return [
-    ...(balance < TOKEN ? ["start"] : ["out", "sell"]),
-    ...(now === "bidding" && !bid && balance >= TOKEN ? ["bid"] : []),
+    ...(ready ? [] : ["start"]),
+    ...(balance >= TOKEN ? ["out", "sell"] : []),
+    ...(now === "bidding" && !bid && ready ? ["bid"] : []),
     ...(now === "showing" && bid && !bid.shown ? ["show"] : []),
     ...(now === "over" && bid ? ["refund"] : []),
     ...(now && !lot()!.over && ["bidding", "showing"].includes(now) && me.isSeller(lot()!) ? ["cancel"] : []),
@@ -86,8 +89,8 @@ function choose(id: bigint) {
 /** Reads what the session says: the balance and the chosen auction. */
 async function look() {
   const auction = lot()?.auction;
-  const [held, found] = await Promise.all([me.balance(), auction === undefined ? undefined : me.look(auction)]);
-  balance = held;
+  const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : me.look(auction)]);
+  [balance, ready] = [held, approved && held >= TOKEN];
   if (found && lot()?.auction === auction) seen = found;
   draw();
 }
@@ -119,7 +122,7 @@ on("sell", "Putting it up for sale on Stellar", async () => {
   return "It is for sale. You are paid on Stellar if someone buys it.";
 });
 on("bid", "Sealing your bid", async () => {
-  await me.bid(lot()!.auction, typed(value("amount")), typed(value("deposit")));
+  await me.bid(lot()!, typed(value("amount")), typed(value("deposit")));
   await look();
   return "Sealed. Come back to show it when bidding is over, or it does not count.";
 });

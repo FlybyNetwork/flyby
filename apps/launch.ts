@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, openFlyby, type run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, openFlyby, type run, toEngine, TOKEN } from "@flyby/sdk";
 import { type contract, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { uploadCode } from "../gateway/src/stellar.ts";
@@ -46,13 +46,15 @@ export interface App<Home> {
     ): Promise<contract.AssembledTransaction<unknown>>;
   };
   initialize: (at: ContractAddress, place: Place) => Parameters<typeof run>[1];
+  /** Whether `join` was done, for one that can be done only once. */
+  joined?: (flyby: Flyby, home: string) => Promise<boolean>;
   /** Tells the contract on Stellar where its records go. */
   join: (home: Home, session: { operator: number; engine_app: Buffer }) => Promise<contract.AssembledTransaction<unknown>>;
 }
 
 const seed = () => randomBytes(32).toString("hex");
 
-export async function launch<Home>({ stellar, engine, Home, initialize, join: joinSession }: App<Home>) {
+export async function launch<Home>({ stellar, engine, Home, initialize, joined, join: joinSession }: App<Home>) {
   const { values } = parseArgs({
     options: {
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
@@ -102,8 +104,8 @@ export async function launch<Home>({ stellar, engine, Home, initialize, join: jo
     save(file, saved);
   }
   await topUp(flyby, engineAddress(saved.app));
-  if (!saved.joined) {
-    const home = new Home({ ...clientOptions(network, owner), contractId: saved.home });
+  const home = new Home({ ...clientOptions(network, owner), contractId: saved.home });
+  if (!(joined ? await joined(flyby, saved.home) : saved.joined)) {
     const tx = await joinSession(home, { operator, engine_app: Buffer.from(engineAddress(saved.app)) });
     await tx.signAndSend();
     saved.joined = true;
