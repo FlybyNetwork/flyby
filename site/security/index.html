@@ -30,7 +30,7 @@
           <thead><tr><th>Could a bad operator</th><th></th><th>Why</th></tr></thead>
           <tbody>
             <tr><td>Commit a wrong state for a record you handed to it</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not whether your rules were followed</td></tr>
-            <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, up to its cap</b></td><td>The hub holds no more of a token for an operator than its cap. The gateway sets 1,000,000 XLM of test money</td></tr>
+            <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>The hub never pays out more for an operator than was deposited with it. A cap limits what it can hold, 1,000,000 XLM of test money here, but the operator sets that cap itself</td></tr>
             <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It knows each one first. The request stays visibly open</td></tr>
             <tr><td>Change a random value</td><td><b>No</b></td><td>Its hash is public before anyone asks</td></tr>
             <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>It posts Binance's public BTC/USDT mid price, shown as BTC/USD. Nothing checks it</td></tr>

@@ -121,8 +121,8 @@ This is a prototype on testnet. It has not been audited.
 
 - **You trust the operator.** Each session has one. It orders the calls and signs
   the commits, and Stellar does not check its work: there are no fraud proofs. A
-  bad operator could commit a wrong state or pay out deposits wrongly, up to its
-  cap. It cannot touch another operator's records or tokens.
+  bad operator could commit a wrong state or pay out wrongly what was
+  deposited with it. It cannot touch another operator's records or tokens.
 - **The way out covers records, not tokens.** A silent operator costs an app what
   happened since the last commit. Deposits need the operator's signature to leave.
 - **The hub supports several signers per operator; the gateway uses one.**
