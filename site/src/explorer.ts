@@ -6,6 +6,7 @@ import { whenMoved } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, tokens, txLink } from "./entries.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
 import { onLedger, onSession } from "./pulse.ts";
+import { showDraws } from "./draws.ts";
 import { showReadings } from "./readings.ts";
 
 const BARS = 120;
@@ -170,6 +171,10 @@ function take(entries: Entry[], latest: number, done: boolean) {
 }
 
 showReadings(1000);
+showDraws($("draws")).catch((e) => {
+  console.error(e);
+  $("draws").querySelector("td")!.textContent = "The session is not answering. Reload the page to try again.";
+});
 whenMoved("/counter.json", () => location.reload());
 onLedger((l) => {
   if (!l) return;

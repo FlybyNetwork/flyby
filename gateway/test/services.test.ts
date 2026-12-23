@@ -2,10 +2,12 @@
 // Needs nothing running.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
-import type { Client, Wallet } from "@flyby/sdk";
+import type { FixedBytes } from "@thruputchain/client/contract";
+import { checkRandom, type Client, type Wallet } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { type Owed, startServices } from "../src/services.ts";
@@ -184,4 +186,23 @@ test("a random request survives lost calls and is dropped at its thousandth refu
   await stop();
   assert.equal(engine.calls, 1020);
   assert.deepEqual(saves.at(-1)?.requests, []);
+});
+
+test("anyone can check a random value, and a wrong one is caught", async () => {
+  const sha = (...parts: Uint8Array[]) => new Uint8Array(createHash("sha256").update(Buffer.concat(parts)).digest()) as FixedBytes<32>;
+  const app = new Uint8Array(32).fill(3) as ContractAddress;
+  const secret = new Uint8Array(32).fill(7) as FixedBytes<32>;
+  const asked = { topics: { app }, fields: { tag: 258n, round: { number: 4n, commitment: sha(secret) } } };
+  const value = sha(secret, app, Uint8Array.of(0, 0, 0, 0, 0, 0, 1, 2));
+  const answered = { topics: { app }, fields: { tag: 258n, round: 4n, secret, value } };
+  assert.equal(await checkRandom(asked, answered), true);
+  const other = new Uint8Array(32).fill(8) as FixedBytes<32>;
+  for (const wrong of [
+    { ...answered, topics: { app: other as Uint8Array as ContractAddress } },
+    { ...answered, fields: { ...answered.fields, tag: 259n } },
+    { ...answered, fields: { ...answered.fields, round: 5n } },
+    { ...answered, fields: { ...answered.fields, value: other } },
+    // A secret the operator was not bound to, with the value that follows from it.
+    { ...answered, fields: { ...answered.fields, secret: other, value: sha(other, app, Uint8Array.of(0, 0, 0, 0, 0, 0, 1, 2)) } },
+  ]) assert.equal(await checkRandom(asked, wrong), false);
 });

@@ -49,4 +49,10 @@ fn flyby_random(&amp;mut self, delegation: u64, value: [u8; 32]) {
 </ol>
 <p>A contract that still takes bets after asking can be beaten by someone who works the value out early.</p>
 </section>
+<section id="check-a-value">
+<h2>Check a value</h2>
+<p>The random contract logs two events: the request, which carries the hash the operator had already published, and the answer, which carries the secret. Give both to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom } from "@flyby/sdk";
+
+if (!(await checkRandom(asked, answered))) warn("This value is not the one that was promised");</code></pre><p>It works the value out again from the secret, and the secret's hash, in the player's own browser. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
+</section>
 </article>
