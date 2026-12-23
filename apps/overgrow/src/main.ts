@@ -1,7 +1,7 @@
 import "@fontsource-variable/figtree";
 import "@fontsource/caprasimo";
 import "./style.css";
-import { engineAddress, openFlyby } from "@flyby/sdk";
+import { engineAddress, openFlyby, openRpc } from "@flyby/sdk";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
 import {
@@ -173,6 +173,7 @@ async function open() {
     contractId: game.home,
     networkPassphrase: network.passphrase,
     rpcUrl: network.rpcUrl,
+    server: openRpc(network),
     allowHttp: network.rpcUrl.startsWith("http:"),
   });
   const link = $<HTMLAnchorElement>("contract");
@@ -202,8 +203,13 @@ async function open() {
     );
     return now;
   }
-  await standings().catch((e) => console.warn("Could not read the standings:", e));
-  $("saved").textContent = !shown ? "Stellar did not answer, so past wins are missing." : shown === "[]" ? "Nobody has won a round yet." : "";
+  let rounds = 0;
+  void standings()
+    .catch((e) => console.warn("Could not read the standings:", e))
+    .then(() => {
+      if (rounds) return;
+      $("saved").textContent = !shown ? "Stellar did not answer, so past wins are missing." : shown === "[]" ? "Nobody has won a round yet." : "";
+    });
 
   watch(flyby, engineAddress(game.app), {
     grow: (next) => {
@@ -221,28 +227,27 @@ async function open() {
     seed: (seat, cell) => painter.seed(seat, cell),
     round: async (winner, block) => {
       if (!winner) return notice("A draw. Nobody wins.", 4000);
+      const now = ++rounds;
+      const say = (text: string) => {
+        if (now === rounds) $("saved").textContent = text;
+      };
       notice(winner === player.name ? "You win the round" : `${called(winner)} wins the round`, 4000);
-      $("saved").textContent = "Writing the win to Stellar…";
+      say("Writing the win to Stellar…");
       const from = performance.now();
       let wanted: string | undefined;
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 60 && now === rounds; i++) {
         // The session's own standings count this win already.
         if (!wanted) {
           const read = await Overgrow.v0_1.standings.view(session).catch(() => undefined);
           if (read && Number(read.stateBlockHeight) >= block) wanted = listed(read.value);
-          if (wanted && !wanted.includes(winner)) {
-            $("saved").textContent = "That win is not enough for the standings yet.";
-            return;
-          }
+          if (wanted && !wanted.includes(winner)) return say("That win is not enough for the standings yet.");
         }
         if (wanted && (await standings().catch(() => "")) === wanted) {
-          const took = ((performance.now() - from) / 1000).toFixed(1);
-          $("saved").textContent = `Last win on Stellar in ${took} s`;
-          return;
+          return say(`Last win on Stellar in ${((performance.now() - from) / 1000).toFixed(1)} s`);
         }
         await new Promise((done) => setTimeout(done, 500));
       }
-      $("saved").textContent = "The last win has not reached Stellar yet.";
+      say("The last win has not reached Stellar yet.");
     },
   });
 
@@ -259,8 +264,10 @@ async function open() {
     play.disabled = true;
     try {
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
+      if (!players.length) return notice("The garden is not here yet. Try again in a moment.");
       if (!free.length) return notice("All eight seats are taken. Try again next round.");
-      await player.fund();
+      // One who was here before has funds, and `join` tells if not.
+      await player.fund().catch((e) => console.warn("No new funds:", e));
       await player.join(free[Math.floor((Math.random() * free.length) / 2)]!);
       grownAt = Number.NEGATIVE_INFINITY;
     } catch (e) {
@@ -272,7 +279,7 @@ async function open() {
   };
 }
 
-open().catch((e) => {
-  console.error(e);
-  $("phase").textContent = "The garden cannot be reached. Reload to try again.";
-});
+while (!(await open().then(() => true, (e) => console.warn(e)))) {
+  $("phase").textContent = "The garden cannot be reached. Trying again.";
+  await new Promise((done) => setTimeout(done, 3000));
+}

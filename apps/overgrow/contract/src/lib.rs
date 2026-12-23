@@ -1,6 +1,6 @@
 //! Overgrow: up to eight players plant seeds in one garden and whoever holds
 //! the most of it after a minute wins. A timer drives it, random values grow
-//! it, and every finished round's standings are committed to Stellar.
+//! it, and the standings are committed to Stellar after every round someone won.
 //!
 //! Its Stellar half is `apps/overgrow/stellar`.
 #![cfg_attr(not(feature = "dev"), no_std)]

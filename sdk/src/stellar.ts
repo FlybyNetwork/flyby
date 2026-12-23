@@ -54,7 +54,8 @@ export interface Kept {
 
 /** Sends a transaction and returns its hash once it is on the ledger. Called
  * again with the same `kept`, it finishes the earlier one, and signs a new one
- * only when that failed or can no longer land. */
+ * only when that failed or can no longer land. When Stellar cannot say, it throws
+ * and forgets it: look at what the transaction was for before trying again. */
 export async function sendOnce(
   net: StellarNetwork,
   sign: () => Promise<Transaction>,
@@ -84,11 +85,10 @@ export async function sendOnce(
       }
       await new Promise((done) => setTimeout(done, 1000));
     }
-    // Servers forget old transactions, but the account's number stays used.
-    const { sequence } = tx;
+    // An unused account number proves that it never landed. A used one proves nothing.
     const now = (await server.getAccount(tx.source)).sequenceNumber();
-    if (BigInt(now) >= BigInt(sequence)) return hash;
     kept.set();
+    if (BigInt(now) >= BigInt(tx.sequence)) throw new Error(`Stellar cannot say whether the transaction ${hash} landed`);
     if (!earlier) throw new Error(`The transaction ${hash} did not land in time`);
   }
 }

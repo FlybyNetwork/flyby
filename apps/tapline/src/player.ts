@@ -31,7 +31,7 @@ export class Player {
     this.flyby = flyby;
     this.app = app;
     this.coin = engineAddress(flyby.status.tokens[0]!.engine);
-    const place = `tapline-deposit-${flyby.status.hub}`;
+    const place = `tapline-deposit-${flyby.status.hub}-${flyby.status.operator}`;
     this.deposit = {
       get: () => localStorage.getItem(place),
       set: (xdr) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
@@ -88,31 +88,39 @@ export class Player {
     return [recent, settlements].map((seen) => seen.map(({ event }) => event));
   }
 
-  /** Puts test money in play; `at` is told each step as it starts. A step an
-   * earlier try finished is not done again. */
-  async start(at: (step: number) => void) {
+  /** Puts test money in play; `at` is told each step as it starts, `sent` the
+   * deposit's transaction. A step an earlier try finished is not done again. */
+  async start(at: (step: number) => void, sent: (hash: string) => void) {
     at(0);
     const exists = await openRpc(this.flyby.status.network)
       .getAccount(this.stellar.publicKey())
       .then(() => true, () => false);
     await this.flyby.faucet(this.address, exists ? undefined : this.stellar.publicKey());
     at(1);
-    let hash: string | undefined;
     if ((await this.balance()) < XLM) {
       const token = this.flyby.status.tokens[0]!.stellar;
-      hash = await this.flyby.deposit(this.stellar, token, this.address, START, this.deposit);
-      at(2);
-      const end = Date.now() + 90_000;
-      while ((await this.balance()) < XLM) {
-        if (Date.now() > end) throw new Error("The deposit has not arrived");
-        await new Promise((done) => setTimeout(done, 100));
-      }
+      let end = Number.POSITIVE_INFINITY;
+      let arrived = false;
+      const deposit = this.flyby.deposit(this.stellar, token, this.address, START, this.deposit).then((hash) => {
+        sent(hash);
+        if (!arrived) at(2);
+        end = Date.now() + 90_000;
+      });
+      deposit.catch(() => (end = 0));
+      const arrival = (async () => {
+        while ((await this.balance()) < XLM) {
+          if (Date.now() > end) throw new Error("The deposit has not arrived");
+          await new Promise((done) => setTimeout(done, 200));
+        }
+        arrived = true;
+      })();
+      // Stellar's servers can be slow to show a deposit the session has already.
+      await Promise.race([arrival, deposit.then(() => arrival)]);
     }
     at(3);
     if ((await this.allowed()) < START) {
       await this.flyby.approve(this.wallet, this.coin, this.app, START * 1000n);
     }
-    return hash;
   }
 
   tap(column: number, row: number, stake: bigint, least: bigint) {

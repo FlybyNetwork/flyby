@@ -12,14 +12,14 @@ const key = Keypair.random();
 function ledger() {
   let number = 5n;
   const taken = new Map<string, "SUCCESS" | "FAILED">();
-  const state = { late: 0, refuse: false, lose: false, deaf: false, forget: false, landed: 0 };
+  const state = { late: 0, others: 0, refuse: false, lose: false, deaf: false, forget: false, landed: 0 };
   const time = () => Math.floor(Date.now() / 1000) + state.late;
   const server = {
     getTransaction: async (hash: string) => ({
       status: (!state.forget && taken.get(hash)) || "NOT_FOUND",
       latestLedgerCloseTime: time(),
     }),
-    getAccount: async () => new Account(key.publicKey(), String(number)),
+    getAccount: async () => new Account(key.publicKey(), String(number + BigInt(state.others))),
     sendTransaction: async (tx: Transaction) => {
       if (state.deaf) throw new Error("not reached");
       if (BigInt(tx.sequence) !== number + 1n) return { status: "ERROR" };
@@ -55,10 +55,27 @@ test("a lost answer is looked up, not sent again", async () => {
   assert.equal(state.landed, 1);
 });
 
-test("one that landed counts even after the server forgot it", async () => {
+test("one the server forgot is never called landed, nor sent again unasked", async () => {
+  for (const refuse of [false, true]) {
+    const { state, send } = ledger();
+    Object.assign(state, { refuse, lose: true });
+    await assert.rejects(send(), /answer was lost/);
+    Object.assign(state, { refuse: false, lose: false, forget: true, late: 1_000_000 });
+    await assert.rejects(send(), /cannot say/);
+    assert.equal(state.landed, refuse ? 0 : 1);
+    state.forget = false;
+    await send();
+    assert.equal(state.landed, refuse ? 1 : 2);
+  }
+});
+
+test("another transaction on the same account number does not count as this one", async () => {
   const { state, send } = ledger();
-  await send();
-  Object.assign(state, { forget: true, late: 1_000_000 });
+  state.deaf = true;
+  await assert.rejects(send(), /not reached/);
+  Object.assign(state, { deaf: false, others: 1, late: 1000 });
+  await assert.rejects(send(), /cannot say/);
+  assert.equal(state.landed, 0);
   await send();
   assert.equal(state.landed, 1);
 });

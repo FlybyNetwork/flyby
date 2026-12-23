@@ -15,6 +15,10 @@ class Session extends Prices {
   say(price: number) {
     this.hear(price, Date.now());
   }
+  reconnect() {
+    const now = Date.now();
+    this.restore({ since: Math.floor(now / 1000) - 600, fast: UNIT, slow: UNIT }, PRICE, now - 100);
+  }
 }
 
 test("a feed that went silent gives way to the recording", async (t) => {
@@ -43,4 +47,17 @@ test("a feed that went silent gives way to the recording", async (t) => {
   talking.step();
   await settle();
   assert.equal(talking.source, "recorded");
+});
+
+test("a page that lost its connection goes back to the live price at once", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-20") });
+  for (const quoteFirst of [true, false]) {
+    const page = new Session(20_000);
+    if (quoteFirst) page.reconnect();
+    page.say(PRICE + UNIT);
+    if (!quoteFirst) page.reconnect();
+    page.step();
+    assert.equal(page.source, "live");
+    assert.equal(page.market()?.level, UNIT);
+  }
 });

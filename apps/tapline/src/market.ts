@@ -17,6 +17,12 @@ export function tapKey({ column, row, player }: OpenTap) {
   return `${column}/${row}/${toBase58(player)}`;
 }
 
+/** How far the engine's clock is ahead of ours. The price that travelled fastest
+ * tells best, unless our clock was set since. */
+export function clockGap(known: number, seen: number) {
+  return seen < known - 5000 ? seen : Math.max(known, seen);
+}
+
 export function columnAt(ms: number) {
   return Math.floor(ms / 1000 / COLUMN);
 }

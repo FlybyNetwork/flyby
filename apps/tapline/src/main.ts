@@ -4,7 +4,7 @@ import "./style.css";
 import { engineAddress, type Flyby, openFlyby, refusal } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, XLM } from "./market.ts";
+import { clockGap, COLUMN, COLUMNS, columnAt, XLM } from "./market.ts";
 import { Player, STEPS } from "./player.ts";
 import { decodeEvent, Tapline } from "./tapline.ts";
 
@@ -152,12 +152,14 @@ async function begin(flyby: Flyby) {
     ...STEPS.map((text) => Object.assign(document.createElement("li"), { textContent: text })),
   );
   try {
-    const hash = await player!.start((step) => {
-      [...steps.children].forEach((li, i) => {
-        li.className = i < step ? "" : i === step ? "now" : "todo";
-      });
-    });
-    if (hash) log("Deposited 100 XLM on Stellar", explorer(flyby, "tx", hash));
+    await player!.start(
+      (step) => {
+        [...steps.children].forEach((li, i) => {
+          li.className = i < step ? "" : i === step ? "now" : "todo";
+        });
+      },
+      (hash) => log("Deposited 100 XLM on Stellar", explorer(flyby, "tx", hash)),
+    );
     settingUp = false;
     await showBalance();
   } catch (e) {
@@ -187,6 +189,8 @@ async function open() {
   const me = player.address.join();
   await showBalance().catch(console.warn);
   $("play").onclick = () => void begin(flyby);
+  $<HTMLButtonElement>("play").disabled = false;
+  $("closed").textContent = "";
   $("cash").onclick = async () => {
     const button = $<HTMLButtonElement>("cash");
     button.disabled = true;
@@ -216,7 +220,7 @@ async function open() {
         const quote = flyby_engine.v0_1.PriceEvent.decode(e);
         if (quote) {
           const at = Number(quote.fields.at / 1_000_000n);
-          ahead = Math.max(ahead, at - Date.now());
+          ahead = clockGap(ahead, at - Date.now());
           prices.push({ at, price: Number(quote.fields.price) / 1e8 });
           continue;
         }
@@ -261,7 +265,7 @@ async function open() {
   }, 200);
 }
 
-open().catch((e) => {
-  console.error(e);
-  notice("The game is not running right now.");
-});
+while (!(await open().then(() => true, (e) => console.warn(e)))) {
+  $("closed").textContent = "The game is not running right now. Trying again.";
+  await new Promise((done) => setTimeout(done, 3000));
+}

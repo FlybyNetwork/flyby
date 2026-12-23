@@ -6,7 +6,8 @@
   "scripts": {
     "setup": "node setup.ts",
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --test src/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.0.0",

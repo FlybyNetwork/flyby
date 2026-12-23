@@ -1,5 +1,5 @@
 import "./shell.ts";
-import { type Status, NETWORKS } from "@flyby/sdk";
+import { openRpc, type Status, NETWORKS } from "@flyby/sdk";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, txLink } from "./entries.ts";
@@ -120,7 +120,7 @@ async function lookUp() {
     ]),
     some.length === 0
       ? "The hub has no events for this contract in the last hour."
-      : `${away.length} of the ${some.length} record${some.length === 1 ? "" : "s"} it used in the last hour ${away.length === 1 ? "is" : "are"} on a session now.`,
+      : `${away.length} of the ${keys.size > some.length ? "latest " : ""}${some.length} record${some.length === 1 ? "" : "s"} it used in the last hour ${away.length === 1 ? "is" : "are"} on a session now.`,
   );
 }
 
@@ -183,6 +183,7 @@ onSession((s) => {
   hub = new Hub({
     contractId: status.hub,
     rpcUrl,
+    server: openRpc(status.network),
     networkPassphrase: passphrase,
     allowHttp: passphrase === NETWORKS.local.passphrase,
   });

@@ -23,8 +23,8 @@ const PAGE = 200;
 export async function readHub(
   { network, hub, operator }: { network: StellarNetwork; hub: string; operator: number },
   take: (entries: Entry[], ledger: number, all: boolean) => void,
+  rpc: Pick<ReturnType<typeof openRpc>, "getHealth" | "getEvents"> = openRpc(network),
 ) {
-  const rpc = openRpc(network);
   const filters = [{ type: "contract" as const, contractIds: [hub] }];
   let cursor: string | undefined;
   let last = "";
@@ -55,7 +55,9 @@ export async function readHub(
           fields: scValToNative(e.value) ?? {},
         }];
       });
-      last = page.events.at(-1)?.id ?? last;
+      const end = page.events.at(-1)?.id ?? last;
+      // Reading again from the start must not move it back.
+      if (end > last) last = end;
       take(entries, page.latestLedger, !full);
     } catch (e) {
       console.warn("Could not read Stellar, trying again:", e);

@@ -242,7 +242,7 @@ async function start() {
   $("roll").onclick = () => trip && void play(trip.roll, (ms) => log("Asked for a dice roll", spent(ms)));
   $("commit").onclick = () => trip && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
-  document.getElementById("session")!.onclick = () => $("aboard").hidden || $("add").click();
+  document.getElementById("session")!.onclick = () => $("aboard").hidden || $("aboard").inert || $("add").click();
   $<HTMLButtonElement>("go").disabled = false;
 }
 

@@ -1,6 +1,7 @@
 // Bitcoin's price for the site's own boards: from the session's feed when one is
 // running, else from a recording. It never sends a transaction.
 
+import { clockGap } from "./market.ts";
 import type { Market } from "./odds.ts";
 
 /** Prices are kept as the feed posts them, with 8 decimals. */
@@ -144,11 +145,8 @@ export class Prices {
       connected: async () => {
         const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address: feed, args: undefined });
         if (!value) return;
-        const { since, fast, slow } = value;
-        Object.assign(this.live, { since: Number(since), fast: Number(fast), slow: Number(slow) });
-        if (!this.live.at) {
-          Object.assign(this.live, { price: Number(value.price), at: Number(value.at / 1_000_000n) });
-        }
+        const { since, fast, slow, price, at } = value;
+        this.restore({ since: Number(since), fast: Number(fast), slow: Number(slow) }, Number(price), Number(at / 1_000_000n));
       },
       take: (events) => {
         for (const event of events) {
@@ -160,8 +158,15 @@ export class Prices {
     });
   }
 
+  /** Takes over what the contract kept while this page was not listening. */
+  protected restore(kept: { since: number; fast: number; slow: number }, price: number, at: number) {
+    Object.assign(this.live, kept);
+    // The next price would otherwise look like the first after a silence.
+    if (at > this.live.at) Object.assign(this.live, { price, at });
+  }
+
   protected hear(price: number, at: number) {
-    this.ahead = Math.max(this.ahead, at - Date.now());
+    this.ahead = clockGap(this.ahead, at - Date.now());
     this.live.push(price, at);
     if (this.source === "live") this.readings.push({ at, price: price / UNIT });
   }
