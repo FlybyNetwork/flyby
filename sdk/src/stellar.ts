@@ -1,4 +1,4 @@
-import { Address, contract, type Keypair, type Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, contract, Keypair, type Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
@@ -22,15 +22,25 @@ export const NETWORKS = {
   },
 } satisfies Record<string, StellarNetwork>;
 
+/** Signs for a Stellar account whose key the app never sees, such as a browser wallet. */
+export interface StellarSigner {
+  address: string;
+  signTransaction: contract.SignTransaction;
+}
+
+export const addressOf = (key: Keypair | StellarSigner) => ("address" in key ? key.address : key.publicKey());
+
 /** Options for any generated contract client, with `key` paying and signing. */
-export function clientOptions(net: StellarNetwork, key: Keypair) {
+export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
+  const { signTransaction } = "address" in key ? key : contract.basicNodeSigner(key, net.passphrase);
+  const address = addressOf(key);
   return {
     rpcUrl: net.rpcUrl,
     server: openRpc(net),
     allowHttp: net.rpcUrl.startsWith("http://"),
     networkPassphrase: net.passphrase,
-    publicKey: key.publicKey(),
-    ...contract.basicNodeSigner(key, net.passphrase),
+    publicKey: address,
+    signTransaction: ((xdr, options) => signTransaction(xdr, { ...options, address })) as contract.SignTransaction,
   };
 }
 
@@ -42,7 +52,7 @@ export function openRpc(net: StellarNetwork) {
   });
 }
 
-export function openHub(net: StellarNetwork, contractId: string, key: Keypair) {
+export function openHub(net: StellarNetwork, contractId: string, key: Keypair | StellarSigner) {
   return new Hub({ ...clientOptions(net, key), contractId });
 }
 
@@ -53,6 +63,19 @@ export function checkHub({ simulation, result }: contract.AssembledTransaction<c
   const known = code && HUB_ERRORS[Number(code) as keyof typeof HUB_ERRORS];
   if (known) throw new Error(`The hub refused: ${known.message}`);
   result.unwrap();
+}
+
+/** Has a call signed and returns it. A wallet may be on another account or network,
+ * and Stellar would refuse what it signs there again on every retry. */
+export async function signCall<T>(tx: contract.AssembledTransaction<T>, address: string) {
+  await tx.sign();
+  const signed = tx.signed!;
+  const key = Keypair.fromPublicKey(address);
+  const hash = tx.built!.hash();
+  if (!signed.signatures.some(({ signature }) => key.verify(hash, signature))) {
+    throw new Error(`The wallet did not sign this transaction for ${address} on this network`);
+  }
+  return signed;
 }
 
 /** Remembers a signed transaction for a caller that may stop before its answer. */

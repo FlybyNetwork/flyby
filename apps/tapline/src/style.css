@@ -1,11 +1,11 @@
 @import "./tokens.css";
 * { box-sizing: border-box; margin: 0; }
 body { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
-header, footer {
+body > header, body > footer {
   display: flex; align-items: center; gap: 0.5rem 1.5rem; flex-wrap: wrap;
   padding: 0.7rem max(1rem, env(safe-area-inset-left));
 }
-header { border-bottom: 2px solid var(--ink); }
+body > header { border-bottom: 2px solid var(--ink); }
 h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.03em; }
 h1 a { color: inherit; text-decoration: none; }
 b, #price, #speed, #log, canvas { font-family: "Martian Mono Variable", ui-monospace, monospace; }
@@ -36,6 +36,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 #start h2 { font-size: 1.65rem; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
 #start p { color: var(--faint); line-height: 1.45; }
 #play { font-size: 1.05rem; min-height: 3.1rem; }
+#connect { background: none; border: 2px solid var(--ink); font-weight: 650; min-height: 2.75rem; padding: 0 1.1rem; }
+#connect:disabled { opacity: 0.55; cursor: progress; }
 #steps { padding-left: 1.3rem; line-height: 1.7; }
 #steps .now { font-weight: 700; }
 #steps .todo { color: var(--faint); }
@@ -45,16 +47,16 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 }
 #closed { top: 3.6rem; width: max-content; max-width: calc(100% - 2rem); }
 #closed:not(:empty), #notice.on { opacity: 1; }
-footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-height: 2.8rem; color: var(--faint); }
+body > footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-height: 2.8rem; color: var(--faint); }
 #log { list-style: none; padding: 0; margin-left: auto; display: flex; gap: 1.2rem; overflow: hidden; white-space: nowrap; }
 #log a { color: var(--ink); text-underline-offset: 3px; }
 [hidden] { display: none !important; }
 @media (max-width: 640px) {
-  header { gap: 0.5rem 0.9rem; }
+  body > header { gap: 0.5rem 0.9rem; }
   #price { margin-left: auto; min-width: 0; }
   #stakes { margin-left: 0; order: 1; }
   #balance { order: 2; margin-left: auto; }
   #cash { order: 3; }
-  footer { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+  body > footer { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
   #log { margin-left: 0; width: 100%; }
 }

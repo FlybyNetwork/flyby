@@ -10,6 +10,7 @@
     "test": "node --test src/*.test.ts keeper/*.test.ts"
   },
   "dependencies": {
+    "@creit.tech/stellar-wallets-kit": "2.8.0",
     "@fontsource-variable/bricolage-grotesque": "^5.0.0",
     "@fontsource-variable/martian-mono": "^5.0.0",
     "@flyby/sdk": "*",

@@ -252,6 +252,10 @@ test("what an approval or a cash-out changed can be read at once", async (t) => 
   await assert.rejects(deposit(4n), /a different deposit/);
   kept.set();
   assert.notEqual(await deposit(4n), hash);
+  const { signTransaction } = contract.basicNodeSigner(alice, net.passphrase);
+  const before = await flyby.balance(token, to);
+  await flyby.deposit({ address: user, signTransaction }, session.tokens[0]!.stellar, to, 5n);
+  await until("the wallet's deposit", async () => (await flyby.balance(token, to)) >= before + 5n);
 });
 
 test("a restart loses nothing and repeats nothing", async () => {

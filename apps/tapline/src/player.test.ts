@@ -1,19 +1,73 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import type { Flyby } from "@flyby/sdk";
+import { afterEach, mock, test } from "node:test";
+import { addressOf, type Flyby, type Kept, type StellarSigner } from "@flyby/sdk";
+import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
-import { Player } from "./player.ts";
+import { XLM } from "./market.ts";
+import { Player, TooLittle } from "./player.ts";
 import { tapline } from "./tapline.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
-const store = new Map<string, string>();
-const localStorage = {
-  getItem: (key: string) => store.get(key) ?? null,
-  setItem: (key: string, value: string) => void store.set(key, value),
-};
+/** As in a browser, what is stored shows as the object's own keys. */
+class Store {
+  [key: string]: unknown;
+  getItem(key: string) {
+    return (this[key] as string) ?? null;
+  }
+  setItem(key: string, value: string) {
+    this[key] = value;
+  }
+  removeItem(key: string) {
+    delete this[key];
+  }
+}
+const localStorage = new Store();
 Object.assign(globalThis, { localStorage });
+
+const signer = (account: string) => ({
+  address: account,
+  signTransaction: async () => ({ signedTxXdr: "" }),
+});
+
+/** A session where a deposit arrives at once, and what was asked of it. */
+function session(entry = { balance: 10_000n * XLM, numSubEntries: 0 }) {
+  const asked = { deposits: [] as string[], exits: [] as string[], funded: [] as (string | undefined)[] };
+  let balance = 0n;
+  let fail: Error | undefined;
+  mock.method(rpc.Server.prototype, "getAccount", async () => ({}));
+  mock.method(rpc.Server.prototype, "getAccountEntry", async () => entry);
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 10n ** 20n }));
+  const flyby = {
+    status: {
+      hub: "hub", operator: 1, network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" },
+      tokens: [{ engine: toBase58(address(8)), stellar: "XLM" }],
+    },
+    wallet: () => ({ account: { address: address(2) } }),
+    faucet: async (_player: unknown, account?: string) => void asked.funded.push(account),
+    balance: async () => balance,
+    deposit: async (from: Keypair | StellarSigner, _token: string, _player: unknown, amount: bigint, kept: Kept) => {
+      if (fail) throw fail;
+      kept.set("signed");
+      asked.deposits.push(addressOf(from));
+      balance += amount;
+      return "hash";
+    },
+    withdraw: async (_wallet: unknown, _token: unknown, to: string, amount: bigint) => {
+      asked.exits.push(to);
+      balance -= amount;
+      return { receipt: { blockHeight: 1n } };
+    },
+  } as unknown as Flyby;
+  return { flyby, asked, failing: (e?: Error) => (fail = e) };
+}
+const none = () => {};
+afterEach(() => {
+  mock.restoreAll();
+  for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+});
 
 test("bets settled more than a page ago do not come back as open", async () => {
   // 120 taps, 20 to a column. All but the last three are settled, latest first.
@@ -60,4 +114,55 @@ test("a balance read after a change is never from before it", async () => {
   player.changed(7n);
   await player.balance();
   assert.deepEqual(asked, [9n]);
+});
+
+test("a cash-out goes to the account the player last put money in from", async () => {
+  const { flyby, asked } = session();
+  const [mine, other] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
+  const player = new Player(flyby, address(1));
+  const throwaway = player.account;
+  await player.start(none, none, signer(mine));
+  assert.equal(await new Player(flyby, address(1)).cashOut(), 100n * XLM);
+
+  // Chosen while the cash-out waits its turn, so too late for that one.
+  await player.start(none, none, signer(mine));
+  const leaving = player.cashOut();
+  await player.start(none, none, signer(other));
+  await leaving;
+  await player.start(none, none);
+  await player.cashOut();
+  assert.deepEqual(asked.exits, [mine, mine, throwaway]);
+});
+
+test("a wallet that refuses leaves nothing behind and can try again", async () => {
+  const { flyby, asked, failing } = session();
+  const wallet = signer(Keypair.random().publicKey());
+  const player = new Player(flyby, address(1));
+  failing(new Error("declined"));
+  await assert.rejects(player.start(none, none, wallet), /declined/);
+  assert(!Object.values(localStorage).includes("signed"));
+  failing();
+  await player.start(none, none, wallet);
+  assert.deepEqual(asked.deposits, [wallet.address]);
+});
+
+test("an account that cannot afford the deposit is told before it signs", async () => {
+  const wallet = signer(Keypair.random().publicKey());
+  // Two trustlines hold back half an XLM each.
+  const short = session({ balance: 103n * XLM - 1n, numSubEntries: 2 });
+  await assert.rejects(new Player(short.flyby, address(1)).start(none, none, wallet), TooLittle);
+  assert.deepEqual(short.asked.deposits, []);
+  const enough = session({ balance: 103n * XLM, numSubEntries: 2 });
+  await new Player(enough.flyby, address(1)).start(none, none, wallet);
+  assert.deepEqual(enough.asked.deposits, [wallet.address]);
+});
+
+test("a deposit that lands after another account was chosen is not taken for the next one", async () => {
+  const { flyby } = session();
+  const player = new Player(flyby, address(1));
+  const earlier = `tapline-deposit-hub-1-${Keypair.random().publicKey()}`;
+  localStorage.setItem(earlier, "signed");
+  await player.start(none, none);
+  await player.balance();
+  assert.equal(localStorage.getItem(earlier), null);
 });

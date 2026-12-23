@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { before, test } from "node:test";
 import { Address, contract, Keypair } from "@stellar/stellar-sdk";
-import { clientOptions, friendbot, NETWORKS, openHub, openRpc } from "@flyby/sdk";
+import { clientOptions, friendbot, NETWORKS, openHub, openRpc, signCall, type StellarSigner } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
 import { hubCalls, nativeToken, Refused, signBundle, uploadCode } from "../src/stellar.ts";
 
@@ -133,4 +133,26 @@ test("a call Stellar refuses is told apart from one that did not get through", a
 test("a hub that keeps no count of actions is not joined", async () => {
   await checkVersion(openHub(net, calls.hub.options.contractId, app));
   await assert.rejects(checkVersion(openHub(net, probe.options.contractId, app)), /not a hub this version can use/);
+});
+
+test("only what the chosen account signed for this network is taken from a wallet", async () => {
+  const xlm = await nativeToken(net, app);
+  const transfer = async (signTransaction: StellarSigner["signTransaction"]) => {
+    const wallet = { address: app.publicKey(), signTransaction };
+    const token: any = await contract.Client.from({ ...clientOptions(net, wallet), contractId: xlm });
+    const args = { from: app.publicKey(), to: owner!.publicKey(), amount: 1n };
+    return signCall(await token.transfer(args), wallet.address);
+  };
+  const mine = contract.basicNodeSigner(app, net.passphrase).signTransaction;
+  const asked: unknown[] = [];
+  const signed = await transfer((xdr, options) => (asked.push(options?.address), mine(xdr, options)));
+  assert.equal(signed.signatures.length, 1);
+  assert.deepEqual(asked, [app.publicKey()]);
+
+  const notOurs = /did not sign this transaction for/;
+  await assert.rejects(transfer(contract.basicNodeSigner(stranger!, net.passphrase).signTransaction), notOurs);
+  const elsewhere = { networkPassphrase: NETWORKS.testnet.passphrase };
+  await assert.rejects(transfer((xdr) => mine(xdr, elsewhere)), notOurs);
+  await assert.rejects(transfer(async (xdr) => ({ signedTxXdr: xdr })), notOurs);
+  await assert.rejects(transfer(async () => Promise.reject(new Error("declined"))), /declined/);
 });

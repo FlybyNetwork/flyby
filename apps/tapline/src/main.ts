@@ -1,14 +1,15 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/martian-mono";
 import "./style.css";
-import { engineAddress, type Flyby, openFlyby, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { whenMoved } from "../../moved.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { clockGap, COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
-import { Player, STEPS } from "./player.ts";
+import { Player, steps as setUp, TooLittle } from "./player.ts";
 import { Tapline } from "./tapline.ts";
 import { decodeTap } from "./taps.ts";
+import { connect, WalletError } from "./wallet.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const STAKES = [1, 2, 5];
@@ -111,6 +112,8 @@ function log(text: string, link?: string) {
   while ($("log").children.length > 3) $("log").lastChild!.remove();
 }
 
+const short = (account: string) => `${account.slice(0, 4)}…${account.slice(-4)}`;
+
 let balanceReads = 0;
 /** Keeps asking until it knows, or until a later call does. */
 async function showBalance() {
@@ -129,6 +132,7 @@ async function showBalance() {
   money = now;
   $("balance").querySelector("b")!.textContent = `${xlm(money).toFixed(2)} XLM`;
   $("cash").hidden = !money;
+  $("cash").textContent = player!.chosen ? `Cash out to ${short(player!.chosen)}` : "Cash out";
   const waiting = [...marks.values()].some((m) => !m.ended);
   if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= BigInt(Math.max(...STAKES)) * XLM);
 }
@@ -161,14 +165,23 @@ async function resync() {
   void showBalance();
 }
 
-async function begin(flyby: Flyby) {
-  const play = $<HTMLButtonElement>("play");
+async function begin(flyby: Flyby, choose?: () => Promise<StellarSigner>) {
+  const buttons = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("connect")];
   const steps = $("steps");
-  play.disabled = true;
+  for (const button of buttons) button.disabled = true;
+  let wallet: StellarSigner | undefined;
+  try {
+    wallet = await choose?.();
+  } catch (e) {
+    console.warn(e);
+    notice(e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again.");
+    for (const button of buttons) button.disabled = false;
+    return;
+  }
   settingUp = true;
   steps.hidden = false;
   steps.replaceChildren(
-    ...STEPS.map((text) => Object.assign(document.createElement("li"), { textContent: text })),
+    ...setUp(!!wallet).map((text) => Object.assign(document.createElement("li"), { textContent: text })),
   );
   try {
     await player!.start(
@@ -178,26 +191,38 @@ async function begin(flyby: Flyby) {
         });
       },
       (hash) => log("Deposited 100 XLM on Stellar", explorer(flyby, "tx", hash)),
+      wallet,
     );
     settingUp = false;
     await showBalance();
     $("chart").focus();
   } catch (e) {
     console.error(e);
-    notice(
-      String(e).includes("OverCap")
-        ? "This session holds all the XLM it may, so it cannot take your deposit. The practice board on the front page still works."
-        : "Setting up did not finish. Press the button to try again.",
-    );
+    notice(whyNot(e));
   } finally {
     settingUp = false;
-    play.disabled = false;
+    for (const button of buttons) button.disabled = false;
     steps.hidden = true;
   }
 }
 
-function explorer({ status }: Flyby, kind: string, id: string) {
-  if (!status.network.passphrase.startsWith("Test")) return;
+function whyNot(e: unknown) {
+  const text = String(e);
+  if (e instanceof TooLittle) return "That account has too little test XLM for a deposit of 100. Add some, or play with test money.";
+  if (e instanceof WalletError) return "Your wallet did not sign the deposit, so nothing was sent.";
+  if (text.includes("did not sign this transaction")) {
+    return "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you chose.";
+  }
+  if (text.includes("OverCap")) {
+    return "This session holds all the XLM it may, so it cannot take your deposit. The practice board on the front page still works.";
+  }
+  return "Setting up did not finish. Press the button to try again.";
+}
+
+const onTestnet = ({ status }: Flyby) => status.network.passphrase.startsWith("Test");
+
+function explorer(flyby: Flyby, kind: string, id: string) {
+  if (!onTestnet(flyby)) return;
   return `https://stellar.expert/explorer/testnet/${kind}/${id}`;
 }
 
@@ -217,13 +242,16 @@ async function open() {
   void showBalance();
   $("play").onclick = () => void begin(flyby);
   $<HTMLButtonElement>("play").disabled = false;
+  $("connect").onclick = () => void begin(flyby, connect);
+  $("connect").hidden = !onTestnet(flyby);
   $("closed").textContent = "";
   $("cash").onclick = async () => {
     const button = $<HTMLButtonElement>("cash");
     button.disabled = true;
     try {
-      const amount = await player!.cashOut();
-      const account = explorer(flyby, "account", player!.stellar.publicKey());
+      const to = player!.account;
+      const amount = await player!.cashOut(to);
+      const account = explorer(flyby, "account", to);
       log(`${xlm(amount).toFixed(2)} XLM on its way back to Stellar`, account);
       await showBalance();
     } catch (e) {
