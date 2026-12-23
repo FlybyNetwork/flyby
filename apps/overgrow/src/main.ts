@@ -128,7 +128,8 @@ async function plant(cell: number) {
     $("speed").textContent = `Last seed confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
-    if (!refusal(e)) notice("No answer. If your seed took, it will show in the garden.");
+    if (e instanceof Error && e.message === "TooSoon") notice("Your next seed is not ready yet.");
+    else if (!refusal(e)) notice("No answer. If your seed took, it will show in the garden.");
   } finally {
     planting = false;
   }

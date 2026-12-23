@@ -68,6 +68,34 @@ test("a keeper closes a column it never heard was opened, and remembers it until
   assert.equal(JSON.parse(readFileSync(file, "utf8")).block, 5, "a restart reads from the open column on");
 });
 
+test("a close in the engine's newest block is not relied on until there is a later one", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const old = Math.floor(Date.now() / 5000) - 100;
+  for (const [later, block] of [[false, 10], [true, 30]] as const) {
+    writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true, block: 10 }));
+    let stream: { connected: () => void; take: (events: unknown[]) => void } | undefined;
+    const events = [{ ...change("OpenEvent", old), blockHeight: 10n }, { ...change("OpenEvent", old + 1), blockHeight: 30n }];
+    const flyby = {
+      status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ engine: toBase58(address(8)) }] },
+      wallet: () => ({ account: { address: address(7) } }),
+      client: { getEvents: async () => ({ events, nextCursor: null }) },
+      follow: (options: typeof stream) => ((stream = options), () => {}),
+    } as unknown as Flyby;
+    const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 1n, report: () => {} });
+    stream!.connected();
+    await new Promise((done) => setTimeout(done, 300));
+    stream!.take([{ contract: app, ...change("CloseEvent", old).event, block: 900 }]);
+    await new Promise((done) => setTimeout(done, 600));
+    if (later) stream!.take([{ contract: app, topics: [], data: new Uint8Array(), block: 901 }]);
+    await new Promise((done) => setTimeout(done, 600));
+    await keeper.stop();
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).block, block);
+  }
+});
+
 test("a keeper that starts late finds every open tap, page by page, after a failed read", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "keeper.json");

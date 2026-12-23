@@ -11,7 +11,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { uploadCode } from "../../../gateway/src/stellar.ts";
-import { load, save } from "../../saved.ts";
+import { lasting, load, save } from "../../saved.ts";
 import { around, type Board, Gardener, type Players, ROUND, SEED_MS, SIDE, watch } from "../src/garden.ts";
 import { Overgrow } from "../src/overgrow.ts";
 
@@ -114,6 +114,7 @@ async function setUp(
     for (const key of saved.bots) {
       await flyby.faucet(flyby.wallet(Buffer.from(key, "hex")).account.address);
     }
+    await lasting(flyby);
     saved.funded = true;
     store();
   }
@@ -137,6 +138,7 @@ async function setUp(
     const app = await deploy(wallet, readFileSync(CODE), 50n * TOKEN, (at) =>
       Overgrow.v0_1.initialize.invocation(at, gas(), { config }),
     );
+    await lasting(flyby);
     saved.app = toBase58(app);
     store();
     report({ kind: "deployed", app: saved.app });

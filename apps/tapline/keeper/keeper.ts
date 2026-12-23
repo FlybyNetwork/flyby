@@ -9,7 +9,7 @@ import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { deploy, engineAddress, type Flyby, friendbot, gas, openRpc, run, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
-import { load, save } from "../../saved.ts";
+import { lasting, load, save } from "../../saved.ts";
 import { COLUMNS, columnAt, type OpenTap, ROW, tapKey, XLM } from "../src/market.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
@@ -57,7 +57,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     if (busy.has(job)) return false;
     busy.add(job);
     try {
-      await run(wallet, invocation, Tapline.v0_1.close);
+      const { receipt } = await run(wallet, invocation, Tapline.v0_1.close);
+      reached(receipt.blockHeight);
       done();
       return false;
     } catch (e) {
@@ -77,6 +78,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       // Someone else may have settled it first.
       if (!failed || !taps.has(key)) return;
       const left = await Tapline.v0_1.tapOf.view({ ...view, args: { column, row, player } });
+      reached(left.stateBlockHeight);
       if (!left.value) taps.delete(key);
     }).catch(() => {});
   }
@@ -106,19 +108,29 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
               },
             },
       );
-      for (const { event, blockHeight } of page.events) take(decodeEvent(event), Number(blockHeight));
+      for (const { event, blockHeight } of page.events) {
+        reached(blockHeight);
+        take(decodeEvent(event), Number(blockHeight));
+      }
       cursor = page.nextCursor;
     } while (cursor);
   }
 
   let last = 0n;
+  /** The newest block that anything here came from. A kill can undo that one, but
+   * none before it, so `next` is written only once the stream is past it: after a
+   * kill, answers can come before the stream is back and all is read again. */
   let newest = 0;
+  let heard = 0;
+  let next: { block: number; seen: number } | undefined;
+  const reached = (block: number | bigint) => (newest = Math.max(newest, Number(block)));
   let caughtUp = false;
   let streams = 0;
   const unfollow = flyby.follow({
     contracts: [app, feed],
     connected: async () => {
       caughtUp = false;
+      next = undefined;
       for (const stream = ++streams; stream === streams; ) {
         try {
           await catchUp();
@@ -132,7 +144,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     },
     take: (events) => {
       for (const { contract, topics, data, block } of events) {
-        newest = Math.max(newest, block);
+        heard = Math.max(heard, block);
+        reached(block);
         if (contract === toBase58(app)) {
           take(decodeEvent({ topics, data }), block);
           continue;
@@ -168,7 +181,12 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     }
     for (const tap of taps.values()) if (tap.column < now) settle(tap);
     if (caughtUp && newest) {
-      saved.block = Math.min(newest, ...[...taps.values()].map((t) => t.block), ...columns.values());
+      if (next && heard > next.seen) {
+        saved.block = next.block;
+        next = undefined;
+      }
+      const open = [...[...taps.values()].map((t) => t.block), ...columns.values()];
+      next ??= { block: Math.min(newest, ...open), seen: newest };
     }
   }, 250);
   const saver = setInterval(store, 5000);
@@ -177,6 +195,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   async function reconcile(column: number) {
     const args = { column: BigInt(column) };
     const answer = await Tapline.v0_1.room.view({ ...view, args }).catch(() => undefined);
+    if (answer) reached(answer.stateBlockHeight);
     if (answer?.value === null) columns.delete(column);
     else if (answer && !columns.has(column)) columns.set(column, newest);
   }
@@ -218,6 +237,7 @@ async function setUp(
         leastStake,
       }),
     );
+    await lasting(flyby);
     saved.app = toBase58(app);
     store();
     report({ kind: "deployed", app: saved.app });
@@ -243,6 +263,7 @@ async function setUp(
     }
     await flyby.approve(wallet, coin, app, pool);
     await run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount: pool }));
+    await lasting(flyby);
     saved.funded = true;
     store();
   }
