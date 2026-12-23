@@ -216,8 +216,16 @@ test("timers run and dice are rolled, also across a restart", async () => {
   const delegation = await delegate(game);
   await arrived(delegation);
   const { count, countEvery, roll } = EngineCounter.v0_1;
-  const read = async () =>
-    (await count.view({ client: session.client, address: game, args: { delegation } })).value;
+  const read = async (tries = 20): Promise<bigint> => {
+    try {
+      const ask = { client: session.client, address: game, args: { delegation } };
+      return (await count.view(ask)).value;
+    } catch (e) {
+      // A block landed while the view ran.
+      if (tries === 0 || !String(e).includes("retry the view")) throw e;
+      return read(tries - 1);
+    }
+  };
   const start = await read();
 
   await run(wallet, countEvery.invocation(game, gas(), { delegation, ms: 50n, times: 25n }));

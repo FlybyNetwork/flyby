@@ -48,7 +48,7 @@ before(async () => {
     operator,
     engine_app: randomBytes(32),
     first: 0,
-    count: 3,
+    count: 4,
     state: Buffer.alloc(8),
   };
   await (await probe.delegate(args)).signAndSend();
@@ -94,6 +94,19 @@ test("an app's code cannot spend the operator's money during a commit", async ()
   const release = { app, commits: [commit(2, third!.delegation, names, true)], actions: [] };
   await assert.rejects(calls.commit(release), Refused);
   assert.equal(await balance(), 1n);
+});
+
+test("an app's code cannot run up the operator's fees", async () => {
+  await (await probe.hoard()).signAndSend();
+  const app = probe.options.contractId;
+  const { hub } = calls;
+  const { delegation } = (await hub.record({ app, key: Buffer.from([0, 0, 0, 3]) })).result!;
+  const state = randomBytes(4096);
+  const actions = [{ contract: app, data: Buffer.alloc(0) }];
+  const commits = [commit(3, delegation, state, false)];
+  await assert.rejects(calls.commit({ app, commits, actions }), Refused);
+  // The largest record pays its own way.
+  await calls.commit({ app, commits, actions: [] });
 });
 
 test("a call Stellar refuses is told apart from one that did not get through", async () => {

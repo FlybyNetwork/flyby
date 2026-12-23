@@ -73,6 +73,8 @@ const PASSING = new Set([
   "txTooLate",
 ]);
 const VALID_SECONDS = 60;
+/** In stroops: 1 XLM. We pay for whatever the apps' code does, storage rent included. */
+const MAX_FEE = 10_000_000n;
 
 /** Sends one operation and waits for it. `key` pays, and its signature stands
  * for nothing beyond what the operation itself says it authorises. */
@@ -82,6 +84,7 @@ async function submit(
   key: Keypair,
   operation: xdr.Operation,
   signal?: AbortSignal,
+  maxFee?: bigint,
 ) {
   const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), {
     fee: "1000000",
@@ -93,6 +96,9 @@ async function submit(
   // "enforce" fails on a missing authorisation; the default would add it for us to sign.
   const simulated = await asked(server.simulateTransaction(tx, undefined, "enforce"));
   if (rpc.Api.isSimulationError(simulated)) throw new Refused(simulated.error);
+  if (maxFee !== undefined && BigInt(simulated.minResourceFee) > maxFee) {
+    throw new Refused(`It would cost ${simulated.minResourceFee} stroops, over the limit`);
+  }
   const ready = rpc.assembleTransaction(tx, simulated).build();
   ready.sign(key);
   signal?.throwIfAborted();
@@ -163,7 +169,7 @@ export function hubCalls(o: {
       func: xdr.HostFunction.hostFunctionTypeInvokeContract(invocation),
       auth: asOwner ? [entry] : [],
     });
-    return submit(o.stellar, networkPassphrase, key, operation, signal);
+    return submit(o.stellar, networkPassphrase, key, operation, signal, MAX_FEE);
   };
   return {
     hub,

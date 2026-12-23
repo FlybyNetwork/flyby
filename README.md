@@ -142,7 +142,10 @@ This is a prototype on testnet. It has not been audited.
 - **Cash-outs go one a ledger**, by turns the oldest and the largest.
 - **An app that gives no answer** for a record within nine seconds gets that one and
   those behind it sent home. Other apps' records do not wait for it.
-- **The operator's Stellar accounts** are funded once and not topped up.
+- **The operator pays Stellar's fees**, for storage too, from accounts that are
+  funded once and not topped up. A call that would cost over 1 XLM is refused. Apps
+  are not charged, so one that means harm can still spend up to that each ledger,
+  and commits stop for everyone when the account is empty.
 - **Sizes:** a record is up to 4 KB, the data sent along with it up to 768 bytes.
 - **Random values:** the operator knows each one first. It cannot change it, but
   could withhold it, which leaves the request visibly open. Others can work it out

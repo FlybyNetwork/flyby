@@ -46,10 +46,23 @@ impl Probe {
         env.storage().persistent().set(&key, &state);
     }
 
+    /// Stores something large for as short a time as Stellar allows.
+    pub fn hoard(env: Env) {
+        let large = Bytes::from_array(&env, &[7; 30_000]);
+        env.storage().persistent().set(&HOARD, &large);
+    }
+
+    /// Without names, it buys the most storage it can with someone else's fee.
     pub fn flyby_action(env: Env, _app: Address, data: Bytes) {
-        take(&env, &data);
+        if data.len() == NAMES {
+            return take(&env, &data);
+        }
+        let most = env.storage().max_ttl();
+        env.storage().persistent().extend_ttl(&HOARD, most, most);
     }
 }
+
+const HOARD: u32 = 0;
 
 /// The length of a contract's address and an account's, one after the other.
 const NAMES: u32 = 40 + 44;
