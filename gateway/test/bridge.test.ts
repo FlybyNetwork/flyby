@@ -167,17 +167,17 @@ class PretendEngine {
   newest = false;
   #events: { blockHeight: bigint }[] = [];
 
-  commit(records: bigint[], number: bigint, actions: string[] = [], state = Buffer.alloc(8), block = this.tip + 1n) {
+  commit(records: bigint[], number: bigint, actions: string[] = [], state = Buffer.alloc(8), block = this.tip + 1n, from = APP) {
     this.tip = block;
     const transactionHash = new Uint8Array(32);
     new DataView(transactionHash.buffer).setBigUint64(0, BigInt(this.#events.length));
     const add = (event: object) =>
       this.#events.push({ blockHeight: this.tip, transactionHash, event } as { blockHeight: bigint });
     for (const d of records) {
-      add({ commit: { topics: { delegation: d }, fields: { ...bundle("", d, number).commits[0], state, app: APP } } });
+      add({ commit: { topics: { delegation: d }, fields: { ...bundle("", d, number).commits[0], state, app: from } } });
     }
     for (const a of actions) {
-      add({ action: { topics: { delegation: records[0] }, fields: { app: APP, contract: APP, data: Buffer.from(a) } } });
+      add({ action: { topics: { delegation: records[0] }, fields: { app: from, contract: APP, data: Buffer.from(a) } } });
     }
   }
 
@@ -636,6 +636,26 @@ test("large states with actions are bounded by size, and written once a second",
   await until("the last", () => hub.records.get(`${app}/1`)!.commits === 400n, 20);
   await b.stop();
   assert.ok(hub.ran.length > 200 && hub.ran.length < 300);
+});
+
+test("what waits for many busy apps together is bounded too", async () => {
+  const hub = new PretendHub();
+  hub.behind = true;
+  const engine = new PretendEngine();
+  const apps = Array.from({ length: 100 }, (_, i) => toEngine(StrKey.encodeContract(Buffer.alloc(32, i + 1))));
+  for (let n = 1n; n <= 8n; n++) {
+    apps.forEach((from, i) => {
+      const actions = Array.from({ length: 10 }, () => "x".repeat(16_000));
+      engine.commit([BigInt(i + 1)], n, actions, undefined, undefined, from);
+    });
+  }
+  const b = open(hub, {}, engine);
+  await until("a save", () => Boolean(b.saved.current?.bundles.length), 60);
+  await b.stop();
+  const { bundles } = b.saved.current!;
+  const bytes = bundles.flatMap((x) => x.actions).reduce((n, a) => n + a.data.length, 0);
+  assert.ok(bytes < 20_000_000, `${bytes} bytes wait`);
+  for (const from of apps) assert.ok(bundles.some((x) => x.app === fromEngine(from) && x.actions.length));
 });
 
 test("a refusal that passes does not cost an action", async () => {

@@ -34,6 +34,8 @@ const MOST_WAITING = 200;
 const MOST_ACTING = 1000;
 /** The same two limits by size: all that waits is written to disk each second. */
 const MOST_BYTES = 1_000_000;
+/** And for all apps together, who share it equally once there are too many for that. */
+const MOST_BYTES_ALL = 16_000_000;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
 /** Newer than any commit: for a record that is no longer ours. */
@@ -435,6 +437,9 @@ class Bridge {
     }
     // First, since it may fail, and then all of these are read again.
     this.o.payments.owe(exits);
+    const busy = new Set([...bundles.values()].map((b) => b.app));
+    for (const [app, q] of this.queues) if (q.bundles.length) busy.add(app);
+    const share = Math.min(MOST_BYTES, MOST_BYTES_ALL / busy.size);
     for (const bundle of bundles.values()) {
       const { app, commits, actions } = bundle;
       if (!commits.length) {
@@ -444,7 +449,7 @@ class Bridge {
       const queue = this.queue(app);
       const { bundles: q, held } = queue;
       const acting = actions.length ? q.filter((b) => b.actions.length) : [];
-      if (acting.length >= MOST_ACTING || weight(acting) >= MOST_BYTES) {
+      if (acting.length >= MOST_ACTING || weight(acting) >= share) {
         report({ kind: "stuck", what: `actions of ${app}`, why: "too many are waiting" });
         bundle.actions = [];
       }
@@ -461,7 +466,7 @@ class Bridge {
     }
     for (const app of new Set([...bundles.values()].map((b) => b.app))) {
       const q = this.queues.get(app);
-      if (q && (q.bundles.length > MOST_WAITING || weight(q.bundles) > MOST_BYTES)) {
+      if (q && (q.bundles.length > MOST_WAITING || weight(q.bundles) > share)) {
         q.bundles = newestStates(q.bundles);
       }
     }
