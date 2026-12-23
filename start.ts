@@ -3,7 +3,7 @@
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -111,7 +111,8 @@ function finish(name: string, cwd: string, args: string[]) {
   });
 }
 
-if (!existsSync(join(root, "node_modules"))) show("npm", "ci");
+const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
 if (!output("thruput", "--version")?.includes(` ${THRUPUT} `)) {
   if (!works("cargo", "--version")) {
     console.error("Install Rust first (https://rustup.rs), or use `docker compose up`.");
