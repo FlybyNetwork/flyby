@@ -5,7 +5,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use flyby_hub::{Bundle, Commit, FlybyHub, FlybyHubClient, Signature};
 use soroban_sdk::{
     symbol_short,
-    testutils::{Address as _, Ledger as _},
+    testutils::{storage::Instance as _, Address as _, Ledger as _},
     xdr::ToXdr,
 };
 
@@ -202,4 +202,18 @@ fn another_contract_reads_a_price() {
     w.chain.ledger().set_timestamp(300);
     let old = reader.try_worth(&w.oracle.address, &btc, &2);
     assert!(old.is_err());
+}
+
+#[test]
+fn reading_a_price_keeps_the_oracle_from_being_archived() {
+    let w = world();
+    let left = || {
+        w.chain
+            .as_contract(&w.oracle.address, || w.chain.storage().instance().get_ttl())
+    };
+    let days = left();
+    w.chain.ledger().with_mut(|l| l.sequence_number += days);
+    assert_eq!(left(), 0);
+    w.last("BTC");
+    assert_eq!(left(), 518_400);
 }

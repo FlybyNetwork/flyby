@@ -58,6 +58,9 @@ While a record is away, your contract must refuse to change it.
 If the operator goes quiet: `request_undelegation`, wait 720 ledgers (about an hour),
 then `rollback` gives you the last committed state.
 
+Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in
+the functions people use, as the counter does.
+
 ## On the session
 
 Implement `FlybyApp`:

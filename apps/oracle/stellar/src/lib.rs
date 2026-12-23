@@ -156,7 +156,10 @@ fn record(env: &Env) -> Bytes {
 }
 
 fn hub(env: &Env) -> HubClient<'_> {
-    let address: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    let storage = env.storage().instance();
+    // Stellar archives a contract nobody renews: this gives it 30 more days.
+    storage.extend_ttl(518_400 / 2, 518_400);
+    let address: Address = storage.get(&Key::Hub).unwrap();
     HubClient::new(env, &address)
 }
 

@@ -219,6 +219,10 @@ pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
     env.storage().persistent().set(&amp;Key::Count(user), &amp;count);
     Ok(count)
 }</code></pre>
+          <p>
+            Stellar archives a contract that nobody renews. The counter gives itself 30 more days whenever it
+            talks to the hub; do the same with <code>extend_ttl</code>.
+          </p>
         </section>
 
         <section id="session">
@@ -377,7 +381,7 @@ pub trait FlybyRandomApp {
           </p>
           <ul>
             <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops posting it while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left.</li>
-            <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, posted each second. The gateway stops when Stellar Index flags the price or is silent for eight seconds.</li>
+            <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, posted each second. The gateway stops when Stellar Index flags the price or is silent for eight seconds. Until then it posts the last price again, with a new time.</li>
             <li><b>Both</b> also stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is up to a few minutes behind. That check is skipped while Reflector has no price from the last 15 minutes.</li>
           </ul>
           <p>
