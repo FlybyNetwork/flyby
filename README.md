@@ -76,8 +76,19 @@ pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) { /* it is yours aga
 ```
 
 The contract on the session receives it, changes it, and calls `commit` or
-`release`. `stellar/counter`, `engine/counter` and `examples/counter.ts` are a
-complete small app: both contracts and a client.
+`release`.
+
+### Start your own
+
+```sh
+npm run new -- garden              # makes apps/garden: both contracts, their deployment and a page
+npm run contracts -- garden        # builds the contracts, and again after you change them
+npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page
+```
+
+It starts out as a working counter, which is yours to change. Building contracts needs
+the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30,
+and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
 
 ## How it works
 
@@ -200,7 +211,7 @@ npm run latency --workspace gateway           # tap and timer speeds on your mac
 ```
 
 `contracts/` holds the built contracts, so running Flyby needs no contract build.
-`npm run contracts` rebuilds them.
+`npm run contracts` rebuilds them, with the `stellar` command-line tool.
 
 ## Licence
 

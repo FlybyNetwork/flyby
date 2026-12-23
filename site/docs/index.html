@@ -104,9 +104,16 @@ console.log(await onStellar());
 await (await counter.request_undelegation({ user: user.publicKey() })).signAndSend();</code></pre>
           <pre data-name="Run it"><code>node examples/first.ts</code></pre>
           <p>
-            It prints <code>10n</code>, read from Stellar. For your own contracts, start from
-            <code>stellar/counter</code>, <code>engine/counter</code> and <code>examples/counter.ts</code>: a
-            complete small app, with its deployment.
+            It prints <code>10n</code>, read from Stellar. For an app of your own, let Flyby make one. It starts
+            out as a working counter, with both contracts, their deployment and a page:
+          </p>
+          <pre data-name="Your own app"><code>npm run new -- garden
+npm run contracts -- garden      # again after you change a contract
+npm run dev -w @flyby/garden     # while npm start runs</code></pre>
+          <p>
+            Building contracts needs the
+            <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> command-line tool</a>,
+            version 30, and <code>rustup target add wasm32v1-none</code>.
           </p>
         </section>
 

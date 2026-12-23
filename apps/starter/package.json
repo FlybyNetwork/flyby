@@ -1,0 +1,16 @@
+{
+  "name": "@flyby/starter",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "node deploy.ts && vite --host 127.0.0.1 --port 5180",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@flyby/sdk": "*",
+    "@stellar/stellar-sdk": "17.4.0",
+    "@thruputchain/client": "0.32.0"
+  },
+  "devDependencies": { "vite": "8.4.5" }
+}

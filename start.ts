@@ -3,7 +3,7 @@
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, renameSync, rmSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -149,6 +149,8 @@ async function build(name: string, cwd: string) {
   const served = join(root, "dist", basename(cwd));
   const made = `${served}.new`;
   await finish(name, cwd, [vite, "build", "--logLevel", "warn", "--outDir", made, "--emptyOutDir"]);
+  // A page opened before still asks for the old parts it loads later.
+  if (existsSync(served)) cpSync(join(served, "assets"), join(made, "assets"), { recursive: true, force: false });
   const old = `${served}.old`;
   rmSync(old, { recursive: true, force: true });
   if (existsSync(served)) renameSync(served, old);
@@ -162,7 +164,7 @@ const page = (name: string, cwd: string, port: string) =>
 const at = ["--dir", `data/${network}`];
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 await Promise.all([
-  finish("site setup", "site", ["setup.ts", ...at]).then(() => page("flyby", "site", "5172")),
+  finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]).then(() => page("flyby", "site", "5172")),
   start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
     .then(() => page("tapline", "apps/tapline", "5173")),
   start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)

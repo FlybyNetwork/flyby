@@ -4,7 +4,6 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "setup": "node setup.ts",
     "dev": "vite",
     "build": "vite build",
     "test": "node --test src/*.test.ts"

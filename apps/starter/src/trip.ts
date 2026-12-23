@@ -1,4 +1,4 @@
-// One visitor's counter: its owner on Stellar, its player on the session.
+// One counter's trip: its owner on Stellar, its player on the session.
 
 import { type Flyby, clientOptions, engineAddress, gas, openHub, run } from "@flyby/sdk";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";

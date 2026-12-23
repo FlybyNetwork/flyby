@@ -8,7 +8,7 @@ import { type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
 import { showReadings } from "./readings.ts";
 import { showStep } from "./steps.ts";
-import { TIMER, Trip } from "./trip.ts";
+import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
 const SHOWN = 8;
 

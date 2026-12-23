@@ -4,9 +4,10 @@
   "type": "module",
   "license": "Apache-2.0",
   "engines": { "node": ">=22.18" },
-  "workspaces": ["sdk", "gateway", "apps/tapline", "apps/overgrow", "apps/exchange", "site"],
+  "workspaces": ["sdk", "gateway", "apps/*", "site"],
   "scripts": {
     "start": "node start.ts",
+    "new": "node new.ts",
     "example": "node examples/counter.ts",
     "contracts": "contracts/build.sh",
     "check": "tsc",

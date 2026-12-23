@@ -10,6 +10,7 @@ USER node
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node sdk/package.json sdk/
 COPY --chown=node:node gateway/package.json gateway/
+COPY --chown=node:node apps/starter/package.json apps/starter/
 COPY --chown=node:node apps/tapline/package.json apps/tapline/
 COPY --chown=node:node apps/overgrow/package.json apps/overgrow/
 COPY --chown=node:node apps/exchange/package.json apps/exchange/

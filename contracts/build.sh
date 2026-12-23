@@ -1,24 +1,45 @@
 #!/bin/sh
-# Builds every contract, keeps the results here, and regenerates the bindings.
+# Builds every contract, or one app's, keeps the results here, and regenerates the bindings.
+# Usage: npm run contracts [-- <app>]
 # Needs Rust, and the `stellar` and `thruput` command-line tools.
 set -eu
 cd "$(dirname "$0")/.."
+export PATH="$PWD/.tools/bin:$PATH"
 
-(cd stellar && stellar contract build)
-for name in flyby-port flyby-token flyby-counter flyby-feed flyby-tasks flyby-random tapline overgrow exchange; do
-  (cd engine && thruput build --package "$name" --bindings ts)
+if [ $# -gt 0 ]; then
+  [ -d "apps/$1/contract" ] || { echo "apps/$1 has no contract" >&2; exit 1; }
+  engine="" apps=$1 stellar=""
+else
+  engine="port token counter feed tasks random"
+  apps=$(cd apps && ls -d */contract | cut -d/ -f1)
+  stellar="hub counter"
+fi
+for app in $apps; do
+  if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi
 done
-cp engine/target/thruput/*.rv32a contracts/engine/
-cp stellar/target/wasm32v1-none/release/flyby_*.wasm contracts/stellar/
-cp engine/target/thruput/flyby_*.ts sdk/src/bindings/
-for app in tapline overgrow exchange; do
-  cp engine/target/thruput/$app.ts apps/$app/src/
+
+if [ $# -eq 0 ]; then
+  (cd stellar && stellar contract build)
+elif [ -n "$stellar" ]; then
+  (cd stellar && stellar contract build --package "flyby-$1")
+fi
+for name in $engine; do
+  (cd engine && thruput build --package "flyby-$name" --bindings ts)
+  cp "engine/target/thruput/flyby_$name.rv32a" contracts/engine/
+  cp "engine/target/thruput/flyby_$name.ts" sdk/src/bindings/
 done
+for app in $apps; do
+  (cd engine && thruput build --package "$app" --bindings ts)
+  cp "engine/target/thruput/$app.rv32a" contracts/engine/
+  cp "engine/target/thruput/$app.ts" "apps/$app/src/"
+done
+if [ $# -eq 0 ]; then cp stellar/target/wasm32v1-none/release/flyby_probe.wasm contracts/stellar/; fi
 
 # The Stellar generator writes a package; only its compiled module is kept.
 tmp=sdk/src/bindings/tmp
 trap 'rm -rf "$tmp"' EXIT
-for name in hub counter overgrow; do
+for name in $stellar; do
+  cp "stellar/target/wasm32v1-none/release/flyby_$name.wasm" contracts/stellar/
   npx --no-install stellar-js generate --overwrite --output-dir "$tmp" \
     --contract-name "$name" --wasm "contracts/stellar/flyby_$name.wasm" >/dev/null
   npx --no-install tsc --ignoreConfig --target es2024 --module nodenext --declaration \

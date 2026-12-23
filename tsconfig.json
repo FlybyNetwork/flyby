@@ -11,5 +11,6 @@
     "erasableSyntaxOnly": false,
     "skipLibCheck": true
   },
-  "include": ["start.ts", "examples", "sdk/src", "gateway/src", "gateway/scripts", "gateway/test", "apps/tapline/src", "apps/tapline/keeper", "apps/overgrow/src", "apps/overgrow/host", "apps/exchange/src", "apps/exchange/maker", "site/setup.ts", "site/src"]
+  "include": ["start.ts", "new.ts", "examples", "sdk/src", "gateway/src", "gateway/scripts", "gateway/test", "apps", "site/src"],
+  "exclude": ["**/node_modules", "**/dist", "apps/*/vite.config.ts"]
 }

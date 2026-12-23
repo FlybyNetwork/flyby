@@ -21,7 +21,17 @@ npm start          # a session on Stellar testnet, its page and three apps
 npm run example    # in a second terminal: one record and one token, all the way through
 ```
 
-The gateway listens on `http://127.0.0.1:8787`. Copy the counter; it is a complete app:
+The gateway listens on `http://127.0.0.1:8787`. Make an app of your own. It starts out
+as a working counter, with both contracts, their deployment and a page:
+
+```sh
+npm run new -- garden
+npm run contracts -- garden      # again after you change a contract; needs the stellar CLI 30
+                                 # and `rustup target add wasm32v1-none`
+npm run dev -w @flyby/garden     # while `npm start` runs
+```
+
+The counter itself is also in the repository:
 
 - `stellar/counter/src/lib.rs`: the contract on Stellar
 - `engine/counter/src/lib.rs`: the contract on the session
@@ -63,7 +73,7 @@ Then call the port: `commit(delegation, state)` saves and carries on,
 `act(delegation, contract, data)` asks for a Stellar contract to be called with the commit.
 
 Also there: timers (`schedule`, every 50 ms or slower), random values (`request`),
-a BTC/USD price (`quote`, `range`) and tokens (`exit` to cash out). Others can work out
+BTC/USD and XLM/USD prices (`quote`, `range`) and tokens (`exit` to cash out). Others can work out
 a random value shortly before it is delivered, so take no more bets once you have asked.
 
 ## Client
