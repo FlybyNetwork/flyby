@@ -33,7 +33,8 @@ npm start
 ```
 
 The first run installs the session engine, which takes a few minutes. A built-in
-faucet pays for everything; no wallet is needed.
+faucet pays for everything; no wallet is needed, though the page, Tapline and the
+exchange take one, and the last two a passkey.
 
 Start at <http://localhost:5172>. It flies a counter from Stellar to the session
 and back, with a link to each transaction. Tapline is at <http://localhost:5173>:
