@@ -16,7 +16,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test -w site -w apps/tapline -w apps/overgrow -w apps/exchange
-      - run: node --test --test-force-exit test/bridge.test.ts test/once.test.ts test/saver.test.ts test/index-price.test.ts test/stock.test.ts
+      - run: node --test --test-force-exit test/bridge.test.ts test/once.test.ts test/services.test.ts test/saver.test.ts test/index-price.test.ts test/stock.test.ts
         working-directory: gateway
   contracts:
     runs-on: ubuntu-latest
