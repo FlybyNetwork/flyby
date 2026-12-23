@@ -3,7 +3,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { openFlyby } from "@flyby/sdk";
+import { engineAddress, openFlyby } from "@flyby/sdk";
+import { topUp } from "../../saved.ts";
 import { startHost } from "./host.ts";
 
 const { values } = parseArgs({
@@ -21,6 +22,9 @@ const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 writeFileSync(new URL("game.json", page), JSON.stringify(game));
 log({ kind: "ready", ...game });
+const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
+fill();
+setInterval(fill, 600_000);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {

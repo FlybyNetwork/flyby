@@ -530,7 +530,9 @@ test("an exit during a payment, read twice, and read again after it was paid, is
   const file = owing([cashOut("a", 5n)]);
   const payments = new Payments(file);
   const first = payments.next(false)!;
+  payments.refused(first);
   for (let i = 0; i < 2; i++) payments.owe([cashOut("a", 5n), cashOut("a", 8n, 3n)]);
+  // Its earlier refusals are over, so the rest is due at once.
   payments.paid(first);
   assert.deepEqual(payments.next(true), cashOut("a", 8n, 3n));
   payments.paid(payments.next(true)!);
@@ -839,5 +841,30 @@ test("an app that took a record late is still offered the next one", async () =>
   await until("both", () => b.events.filter((e) => e.kind === "arrived").length === 2, 15);
   await b.stop();
   assert.deepEqual(taken, [2]);
+  assert(b.events.every((e) => e.kind !== "arrived" || !e.refused));
+});
+
+test("a passing fault does not cost a record its place in the app", async () => {
+  const sent: string[] = [];
+  const receive = Buffer.from(FlybyPort.v0_1.receive.entrypoint);
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      const offered = receive.equals(Buffer.from(invocation.entrypoint));
+      sent.push(offered ? "offered" : "handed back");
+      if (sent.length < 3) throw new Error("lost on the way");
+    },
+  };
+  const offer = {
+    arrival: 1n,
+    engineApp: new Uint8Array(32).fill(1),
+    app,
+    key: new Uint8Array(1),
+    state: new Uint8Array(1),
+    data: new Uint8Array(0),
+  };
+  const b = open(new PretendHub(), { offers: [offer] }, undefined, wallet);
+  await until("it", () => b.events.some((e) => e.kind === "arrived"));
+  await b.stop();
+  assert.deepEqual(sent, ["offered", "offered", "offered"]);
   assert(b.events.every((e) => e.kind !== "arrived" || !e.refused));
 });

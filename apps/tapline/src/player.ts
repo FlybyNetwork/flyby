@@ -1,5 +1,5 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { addressOf, engineAddress, type Flyby, gas, openRpc, run, type StellarSigner } from "@flyby/sdk";
+import { addressOf, engineAddress, type Flyby, gas, openRpc, refill, run, type StellarSigner } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { COLUMNS, XLM } from "./market.ts";
@@ -145,6 +145,8 @@ export class Player {
         const { balance, numSubEntries } = await stellar.getAccountEntry(account);
         if (balance < START + FEES + RESERVE * BigInt(2 + numSubEntries)) throw new TooLittle();
       }
+      // The page's own account is used up after some hundred lost deposits.
+      if (!wallet && !kept.get()) await refill(this.flyby.status.network, account, START + FEES + RESERVE * 2n);
       let end = Number.POSITIVE_INFINITY;
       let arrived = false;
       const deposit = this.flyby.deposit(from, token, this.address, START, kept).then((hash) => {

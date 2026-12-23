@@ -28,6 +28,7 @@ import { decodeEvent, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
+import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
 import { type ServerOptions, startServer } from "../src/server.ts";
 
@@ -94,6 +95,19 @@ function feedOf(wallet: Wallet) {
 
 const push = (feed: ContractAddress, price: bigint) =>
   FlybyFeed.v0_1.push.invocation(feed, gas(), { price });
+
+test("an app that runs low on storage is given more, and only then", async () => {
+  const app = await deploy(operator, engineCode("flyby_feed"), 99n * TOKEN, (at) =>
+    FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: operator.account.address }),
+  );
+  const held = async () => (await options.client.getBalance({ address: app })).rawBalance;
+  const gateway = { client: options.client, faucet: (to: ContractAddress) => fund(operator, to, 200n * TOKEN).then(() => {}) };
+  await topUp(gateway, app);
+  const filled = await held();
+  assert(filled > 200n * TOKEN);
+  await topUp(gateway, app);
+  assert.equal(await held(), filled);
+});
 
 test("the node's developer calls cannot be reached", async () => {
   const names = ["dev_fundAccount", "dev_increaseTime", "dev_setBlockDriver", "faucet_requestAirdrop"];

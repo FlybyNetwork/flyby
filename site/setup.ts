@@ -10,7 +10,7 @@ import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { lasting, load, save } from "../apps/saved.ts";
+import { lasting, load, save, topUp } from "../apps/saved.ts";
 import { uploadCode } from "../gateway/src/stellar.ts";
 
 const CODE = new URL("../contracts/engine/flyby_counter.rv32a", import.meta.url);
@@ -68,6 +68,7 @@ if (!saved.app) {
   saved.app = toBase58(app);
   save(file, saved);
 }
+await topUp(flyby, engineAddress(saved.app));
 if (!saved.joined) {
   const home = new StellarCounter({ ...clientOptions(network, owner), contractId: saved.home });
   const tx = await home.set_session({ operator, engine_app: engineAddress(saved.app) });

@@ -75,7 +75,7 @@ export class Payments {
       return;
     }
     const amount = BigInt(now.amount) - out.amount;
-    this.#db.prepare(`UPDATE payment SET amount = ?, size = ? ${WHICH}`).run(`${amount}`, Number(amount), ...which(out));
+    this.#db.prepare(`UPDATE payment SET amount = ?, size = ?, due = 0, refusals = 0 ${WHICH}`).run(`${amount}`, Number(amount), ...which(out));
   }
 
   /** Waits longer after each refusal in a row, up to ten minutes. */

@@ -97,6 +97,7 @@ function finish(name: string, cwd: string, args: string[]) {
   return new Promise<void>((done) => {
     const run = () => {
       const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
+      children.push(child);
       child.once("exit", async (code) => {
         if (code === 0) return done();
         if (stopping) return;
@@ -142,10 +143,6 @@ say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
 const gateway = ["--disable-warning=ExperimentalWarning", "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
 await start("flyby", "gateway", gateway, '"kind":"ready"');
-// The public gateway serves other apps too, so ours must not take it down.
-await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${network}`], '"kind":"ready"', live);
-await start("overgrow", "apps/overgrow", ["host/main.ts", "--dir", `data/${network}`], '"kind":"ready"', live);
-await finish("site setup", "site", ["setup.ts", "--dir", `data/${network}`]);
 const vite = join(root, "node_modules/vite/bin/vite.js");
 /** Builds beside the pages being served, which stay up until the new ones take their place. */
 async function build(name: string, cwd: string) {
@@ -162,10 +159,14 @@ const page = (name: string, cwd: string, port: string) =>
   live
     ? build(`${name} page`, cwd)
     : start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
+const at = ["--dir", `data/${network}`];
+// The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 await Promise.all([
-  page("flyby", "site", "5172"),
-  page("tapline", "apps/tapline", "5173"),
-  page("overgrow", "apps/overgrow", "5174"),
+  finish("site setup", "site", ["setup.ts", ...at]).then(() => page("flyby", "site", "5172")),
+  start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
+    .then(() => page("tapline", "apps/tapline", "5173")),
+  start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
+    .then(() => page("overgrow", "apps/overgrow", "5174")),
 ]);
 say(live ? "Live: the pages are in dist/" : `
 Flyby     http://localhost:5172

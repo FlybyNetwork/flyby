@@ -3,7 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Flyby } from "@flyby/sdk";
+import { type Flyby, TOKEN } from "@flyby/sdk";
+import type { ContractAddress } from "@thruputchain/client";
 
 export function load<T>(file: string, fresh: () => T): T {
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
@@ -21,6 +22,12 @@ export async function lasting({ client }: Pick<Flyby, "client">) {
     if (i > 600) throw new Error("The engine makes no new blocks");
     await sleep(100);
   }
+}
+
+/** What an app's players store is paid for from its own tokens, which run out. */
+export async function topUp({ client, faucet }: Pick<Flyby, "client" | "faucet">, app: ContractAddress) {
+  const { rawBalance } = await client.getBalance({ address: app });
+  if (rawBalance < 100n * TOKEN) await faucet(app);
 }
 
 export function save(file: string, value: unknown) {

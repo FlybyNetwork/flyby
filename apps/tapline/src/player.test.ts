@@ -157,6 +157,16 @@ test("an account that cannot afford the deposit is told before it signs", async 
   assert.deepEqual(enough.asked.deposits, [wallet.address]);
 });
 
+test("the page's own account is filled up before it cannot pay for a deposit", async () => {
+  const { flyby, asked } = session({ balance: 102n * XLM - 1n, numSubEntries: 0 });
+  const refilling = mock.method(globalThis, "fetch", async () => {
+    throw new Error("asked for a new account");
+  });
+  await assert.rejects(new Player(flyby, address(1)).start(none, none), /asked for a new account/);
+  assert.equal(refilling.mock.callCount(), 1);
+  assert.deepEqual(asked.deposits, []);
+});
+
 test("a deposit that lands after another account was chosen is not taken for the next one", async () => {
   const { flyby } = session();
   const player = new Player(flyby, address(1));

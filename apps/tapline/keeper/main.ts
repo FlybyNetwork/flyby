@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { XLM } from "../src/market.ts";
+import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
 
 const { values } = parseArgs({
@@ -29,6 +30,9 @@ const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 writeFileSync(new URL("market.json", page), JSON.stringify({ app: toBase58(keeper.app) }));
 log({ kind: "ready", app: toBase58(keeper.app) });
+const fill = () => void topUp(flyby, keeper.app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
+fill();
+setInterval(fill, 600_000);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
