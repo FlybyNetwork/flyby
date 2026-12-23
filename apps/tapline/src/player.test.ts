@@ -8,14 +8,14 @@ import { tapline } from "./tapline.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
-test("bets settled more than a page ago do not come back as open", async () => {
-  const store = new Map<string, string>();
-  const localStorage = {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => void store.set(key, value),
-  };
-  Object.assign(globalThis, { localStorage });
+const store = new Map<string, string>();
+const localStorage = {
+  getItem: (key: string) => store.get(key) ?? null,
+  setItem: (key: string, value: string) => void store.set(key, value),
+};
+Object.assign(globalThis, { localStorage });
 
+test("bets settled more than a page ago do not come back as open", async () => {
   // 120 taps, 20 to a column. All but the last three are settled, latest first.
   const made = (kind: "TapEvent" | "SettleEvent", rows: number[], from: number) =>
     rows.map((i, n) => {
@@ -46,4 +46,18 @@ test("bets settled more than a page ago do not come back as open", async () => {
   const [taps, settlements] = await new Player(flyby, address(1)).history();
   const done = new Set(settlements!.map((e) => e.fields.row));
   assert.deepEqual(taps!.map((e) => e.fields.row).filter((row) => !done.has(row)), [117n, 118n, 119n]);
+});
+
+test("a balance read after a change is never from before it", async () => {
+  const asked: (bigint | undefined)[] = [];
+  const flyby = {
+    status: { hub: "hub", tokens: [{ engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(2) } }),
+    balance: async (_token: unknown, _player: unknown, since?: bigint) => (asked.push(since), 0n),
+  } as unknown as Flyby;
+  const player = new Player(flyby, address(1));
+  player.changed(9n);
+  player.changed(7n);
+  await player.balance();
+  assert.deepEqual(asked, [9n]);
 });

@@ -179,12 +179,14 @@ fn a_hit_pays_at_once_and_a_miss_pays_nothing() {
     g.open(2);
     let above = ROW_NOW + 2;
     let below = ROW_NOW - 3;
-    g.tap("alice", 2, above, 100, 0).assert_success();
+    let pays = g.board(2)[8] as i128;
+    assert!(pays > 100 && pays * 101 % 100 != 0);
+    g.tap("alice", 2, above, 101, 0).assert_success();
     g.tap("bob", 2, below, 100, 0).assert_success();
     g.next_block();
     let payout = g.tap_of("alice", 2, above).unwrap().payout;
-    assert!(payout > 100);
-    assert_eq!(g.balance("alice"), FUND - 100);
+    assert_eq!(payout, 101 * pays / 100);
+    assert_eq!(g.balance("alice"), FUND - 101);
 
     g.settle("alice", 2, above).fails(TaplineError::TooEarly);
     g.price(9_500, PRICE);
@@ -192,7 +194,7 @@ fn a_hit_pays_at_once_and_a_miss_pays_nothing() {
     g.settle("bob", 2, below).fails(TaplineError::TooEarly);
     g.settle("alice", 2, above).assert_success();
     g.next_block();
-    assert_eq!(g.balance("alice"), FUND - 100 + payout);
+    assert_eq!(g.balance("alice"), FUND - 101 + payout);
     g.settle("alice", 2, above).fails(TaplineError::NoTap);
 
     g.hold(2, PRICE);
@@ -200,7 +202,7 @@ fn a_hit_pays_at_once_and_a_miss_pays_nothing() {
     g.close(2).assert_success();
     g.next_block();
     assert_eq!(g.balance("bob"), FUND - 100);
-    assert_eq!(g.free(), FUND + 200 - payout);
+    assert_eq!(g.free(), FUND + 201 - payout);
     assert_eq!(g.balance("tapline"), g.free());
 }
 
@@ -361,6 +363,27 @@ fn columns_open_and_close_once() {
     g.next_block();
     g.close(1).fails(TaplineError::ColumnClosed);
     assert_eq!(g.free(), FUND);
+    g.price(5_000, PRICE);
+    g.run("anyone", move || app().open(column + 1 + COLUMNS))
+        .assert_success();
+}
+
+#[test]
+fn a_win_may_be_an_eighth_of_a_columns_room_and_no_more() {
+    let g = Game::new();
+    g.open(2);
+    let limit = FUND / 20 / 8;
+    let win = |pays: u32, stake: i128| stake * pays as i128 / 100 - stake;
+    let (row, most) = (ROW_NOW - 6..)
+        .zip(g.board(2))
+        .find_map(|(row, pays)| {
+            let most = (1..=limit).rfind(|&stake| win(pays, stake) == limit)?;
+            (win(pays, most + 1) > limit).then_some((row, most))
+        })
+        .unwrap();
+    g.tap("alice", 2, row, most + 1, 0)
+        .fails(TaplineError::StakeTooLarge);
+    g.tap("alice", 2, row, most, 0).assert_success();
 }
 
 #[test]

@@ -95,7 +95,7 @@ function why(e: unknown) {
   const text = e instanceof Error ? e.message : "";
   if (text.includes("OddsMoved")) return "The odds moved first. Your stake is untouched.";
   if (text.includes("ColumnFull") || text.includes("StakeTooLarge")) {
-    return "The pool cannot cover that much on that square. Try a smaller stake or another square.";
+    return `The pool cannot cover that much on that square. Try ${stake > Math.min(...STAKES) ? "a smaller stake or " : ""}another square.`;
   }
   if (text.includes("AlreadyTapped")) return "You already have a bet on that square.";
   if (text.includes("Paused")) return "Paused until the price is steady again.";
@@ -112,12 +112,20 @@ function log(text: string, link?: string) {
 }
 
 let balanceReads = 0;
+/** Keeps asking until it knows, or until a later call does. */
 async function showBalance() {
-  if (!player) return;
   const read = ++balanceReads;
-  const [now, allowed] = await Promise.all([player.balance(), player.allowed()]);
-  // Answers can overtake each other.
-  if (read !== balanceReads) return;
+  let answer: [bigint, bigint] | undefined;
+  while (!answer) {
+    try {
+      answer = await Promise.all([player!.balance(), player!.allowed()]);
+    } catch (e) {
+      console.warn(e);
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+    if (read !== balanceReads) return;
+  }
+  const [now, allowed] = answer;
   money = now;
   $("balance").querySelector("b")!.textContent = `${xlm(money).toFixed(2)} XLM`;
   $("cash").hidden = !money;
@@ -150,7 +158,7 @@ async function resync() {
   const [taps, settlements] = await player!.history();
   for (const event of settlements!) take(event);
   for (const event of taps!) take(event);
-  await showBalance();
+  void showBalance();
 }
 
 async function begin(flyby: Flyby) {
@@ -206,7 +214,7 @@ async function open() {
   const { client } = flyby;
   player = new Player(flyby, app);
   const me = player.address.join();
-  await showBalance().catch(console.warn);
+  void showBalance();
   $("play").onclick = () => void begin(flyby);
   $<HTMLButtonElement>("play").disabled = false;
   $("closed").textContent = "";
@@ -235,6 +243,7 @@ async function open() {
     contracts: [feed, app],
     connected: resync,
     take: (events) => {
+      let mine = false;
       for (const e of events) {
         const quote = flyby_engine.v0_1.PriceEvent.decode(e);
         if (quote) {
@@ -246,8 +255,10 @@ async function open() {
         const event = decodeTap(e);
         if (event?.topics.player.join() !== me) continue;
         take(event);
-        void showBalance();
+        player!.changed(BigInt(e.block));
+        mine = true;
       }
+      if (mine) void showBalance();
       const last = prices.at(-1);
       if (last) $("price").textContent = `$${last.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     },

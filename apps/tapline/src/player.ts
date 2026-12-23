@@ -26,6 +26,7 @@ export class Player {
   private coin: ContractAddress;
   private deposit: Kept;
   private queue: Promise<unknown> = Promise.resolve();
+  private since = 0n;
 
   constructor(flyby: Flyby, app: ContractAddress) {
     const { stellar, engine } = keys();
@@ -42,8 +43,13 @@ export class Player {
     this.address = this.wallet.account.address;
   }
 
+  /** The balance changed in this block, so no older one will do from now on. */
+  changed(block: bigint) {
+    if (block > this.since) this.since = block;
+  }
+
   async balance() {
-    const now = await this.flyby.balance(this.coin, this.address);
+    const now = await this.flyby.balance(this.coin, this.address, this.since);
     // The deposit is here, so the next one is a new one.
     if (now >= XLM) this.deposit.set();
     return now;
@@ -131,13 +137,17 @@ export class Player {
   tap(column: number, row: number, stake: bigint, least: bigint) {
     const args = { column: BigInt(column), row: BigInt(row), stake, least };
     const { tap } = Tapline.v0_1;
-    return this.inTurn(() => run(this.wallet, tap.invocation(this.app, gas(), args), tap));
+    return this.inTurn(async () => {
+      const { receipt } = await run(this.wallet, tap.invocation(this.app, gas(), args), tap);
+      this.changed(receipt.blockHeight);
+    });
   }
 
   cashOut() {
     return this.inTurn(async () => {
       const amount = await this.balance();
-      await this.flyby.withdraw(this.wallet, this.coin, this.stellar.publicKey(), amount);
+      const { receipt } = await this.flyby.withdraw(this.wallet, this.coin, this.stellar.publicKey(), amount);
+      this.changed(receipt.blockHeight);
       return amount;
     });
   }

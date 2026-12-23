@@ -1,4 +1,4 @@
-// Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 5000]
+// Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 40000]
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ const { values } = parseArgs({
   options: {
     gateway: { type: "string", default: "http://127.0.0.1:8787" },
     dir: { type: "string", default: "data/local" },
-    pool: { type: "string", default: "5000" },
+    pool: { type: "string", default: "40000" },
   },
 });
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));

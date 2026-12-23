@@ -5,8 +5,8 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair } from "@stellar/stellar-sdk";
-import { deploy, engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
+import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { deploy, engineAddress, type Flyby, friendbot, gas, openRpc, run, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
@@ -227,6 +227,7 @@ async function setUp(
   // A stop right after funding leaves it done but not written down.
   if (!saved.funded && !(await free())) {
     if ((await flyby.balance(coin, me)) < pool) {
+      if (!saved.deposit) await gather(flyby.status.network, owner, pool);
       const hash = await flyby.deposit(owner, token.stellar, me, pool, {
         get: () => saved.deposit,
         set: (xdr) => {
@@ -246,6 +247,23 @@ async function setUp(
     store();
   }
   return app;
+}
+
+/** Friendbot gives one account 10,000 XLM, so more takes more accounts. */
+async function gather(net: StellarNetwork, owner: Keypair, wanted: bigint) {
+  const others = Array.from({ length: Number(wanted / (10_000n * XLM)) }, () => Keypair.random());
+  await Promise.all(others.map(async (other) => {
+    await friendbot(net, other.publicKey());
+    await sendOnce(net, async () => {
+      const account = await openRpc(net).getAccount(other.publicKey());
+      const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: net.passphrase })
+        .addOperation(Operation.accountMerge({ destination: owner.publicKey() }))
+        .setTimeout(60)
+        .build();
+      tx.sign(other);
+      return tx;
+    }, { get: () => undefined, set: () => {} });
+  }));
 }
 
 function fresh(): Saved {

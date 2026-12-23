@@ -52,9 +52,11 @@ export function aboutLink(e: Entry) {
   return a;
 }
 
+export const tokens = (n: bigint) => (Number(n) / UNIT).toLocaleString("en", { maximumFractionDigits: 7 });
+
 export function detail(e: Entry) {
   const { fields: f } = e;
-  const amount = () => `${(Number(f.amount) / UNIT).toLocaleString("en")} ${known.get(e.about ?? "") ?? ""}`;
+  const amount = () => `${tokens(f.amount as bigint)} ${known.get(e.about ?? "") ?? ""}`;
   switch (e.name) {
     case "delegated":
       return `Record ${f.arrival}`;

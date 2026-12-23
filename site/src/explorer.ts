@@ -3,7 +3,7 @@ import { openRpc, type Status, NETWORKS } from "@flyby/sdk";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { whenMoved } from "../../apps/moved.ts";
-import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, txLink } from "./entries.ts";
+import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, tokens, txLink } from "./entries.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
 import { onLedger, onSession } from "./pulse.ts";
 import { showReadings } from "./readings.ts";
@@ -11,7 +11,6 @@ import { showReadings } from "./readings.ts";
 const BARS = 120;
 const PAGE = 25;
 const MOST_RECORDS = 20;
-const UNIT = 10_000_000;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const all: Entry[] = [];
@@ -89,8 +88,6 @@ function facts(title: string, rows: [string, string][], note = "") {
   $("found").replaceChildren(h, ...(rows.length ? [dl] : []), ...(note ? [p] : []));
 }
 
-const amount = (n: bigint) => (Number(n) / UNIT).toLocaleString("en");
-
 /** Asks the hub what it holds for a token, or for the records seen in the last hour. */
 async function lookUp() {
   if (!contract || !hub || !status) return;
@@ -100,14 +97,15 @@ async function lookUp() {
     const pool = (await hub.pool({ operator: status.operator, token: asked })).result;
     if (asked !== contract) return;
     return facts(`${title}, held by the hub for this operator`, [
-      ["Deposited", amount(pool.deposited)],
-      ["Paid out", amount(pool.paid)],
-      ["Most it may hold", amount(pool.cap)],
+      ["Deposited", tokens(pool.deposited)],
+      ["Paid out", tokens(pool.paid)],
+      ["Most it may hold", tokens(pool.cap)],
     ]);
   }
   const keys = new Map<string, Uint8Array>();
   for (const e of all.filter((e) => e.about === asked).reverse()) {
-    if (e.fields.key instanceof Uint8Array) keys.set(String(e.fields.key), e.fields.key);
+    // Not as text: different bytes can read the same.
+    if (e.fields.key instanceof Uint8Array) keys.set([...e.fields.key].join(), e.fields.key);
   }
   const some = [...keys.values()].slice(0, MOST_RECORDS);
   const records = await Promise.all(some.map(async (key) => (await hub!.record({ app: asked, key: key as Buffer })).result));

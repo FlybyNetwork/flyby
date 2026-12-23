@@ -52,14 +52,23 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
   const status: Status = await answer.json();
   const client = await connect(`${url}/rpc${background ? "?background" : ""}`);
 
-  /** Waits until reads show a call's block: a busy engine confirms a block some
-   * milliseconds before that. The call has landed, so nothing here may fail it. */
-  async function shown(token: ContractAddress, sent: Awaited<ReturnType<typeof run>>) {
-    const call = { client, address: token, args: { addr: token } };
-    for (const end = Date.now() + 2000; Date.now() < end; await new Promise((done) => setTimeout(done, 10))) {
-      const read = await ERC20.v0_1.getBalanceOf.view(call).catch(() => undefined);
-      if (read && read.stateBlockHeight >= sent.receipt.blockHeight) break;
+  /** A balance as of a block or later: a busy engine confirms a block, and streams
+   * its events, some milliseconds before reads show it. */
+  async function balance(token: ContractAddress, addr: ContractAddress, since = 0n) {
+    const call = { client, address: token, args: { addr } };
+    for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
+      const late = Date.now() > end;
+      const read = await ERC20.v0_1.getBalanceOf.view(call).catch((e) => {
+        if (late) throw e;
+      });
+      if (read && read.stateBlockHeight >= since) return read.value;
+      if (late) throw new Error(`The session does not show block ${since} yet`);
     }
+  }
+
+  /** Waits until reads show a call. It has landed, so nothing here may fail it. */
+  async function shown(token: ContractAddress, sent: Awaited<ReturnType<typeof run>>) {
+    await balance(token, token, sent.receipt.blockHeight).catch(() => {});
     return sent;
   }
 
@@ -111,10 +120,8 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       return shown(token, await run(wallet, allow));
     },
 
-    async balance(token: ContractAddress, addr: ContractAddress) {
-      const call = { client, address: token, args: { addr } };
-      return (await ERC20.v0_1.getBalanceOf.view(call)).value;
-    },
+    /** What a player holds. After a call or an event, pass its block as `since`. */
+    balance,
 
     /** Streams new events of some contracts until the returned function is called. */
     follow: (options: FollowOptions) => follow(url, options, background),

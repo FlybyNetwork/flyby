@@ -192,7 +192,7 @@ export class Chart {
         }
         font(text, pays >= 5 ? 600 : 400);
         pen.fillStyle = pays >= 2 ? colours.ink : colours.faint;
-        pen.fillText(`${pays.toFixed(pays < 10 ? 2 : 1)}×`, x + columnWidth / 2, y + rowHeight / 2);
+        pen.fillText(`${pays.toFixed(2)}×`, x + columnWidth / 2, y + rowHeight / 2);
       }
     }
 

@@ -12,7 +12,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const dollars = (n: number, digits = 0) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 
-/** The board on the front page. It plays by the contract's rules and calls no contract. */
+/** The board on the front page. It has the contract's odds and calls no contract. */
 export function startPractice() {
   const canvas = $<HTMLCanvasElement>("board");
   const marks = new Map<string, Mark>();
