@@ -75,7 +75,7 @@ async function until(what: string, met: () => Promise<boolean>, seconds = 60) {
   }
 }
 
-test("kills at any moment lose nothing and repeat nothing", async () => {
+test("kills at any moment lose nothing and repeat nothing", async (t) => {
   const alice = Keypair.random();
   const user = alice.publicKey();
   await friendbot(net, user);
@@ -107,6 +107,7 @@ test("kills at any moment lose nothing and repeat nothing", async () => {
   const hub = openHub(net, hubId, alice);
   let deposited = 0n;
   let playing = true;
+  t.after(() => (playing = false));
   const { increment, commit, count } = EngineCounter.v0_1;
   const deposits = (async () => {
     for (let i = 1n; playing; i++) {

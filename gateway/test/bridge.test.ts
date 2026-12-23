@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -165,7 +165,7 @@ ActionEvent.decode = (e: any) => e.action ?? null;
 
 function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngine(), wallet = {}) {
   const events: BridgeEvent[] = [];
-  const saved = { current: undefined as Progress | undefined, times: 0 };
+  const saved = { current: undefined as Progress | undefined, times: 0, fails: false };
   const progress: Progress = {
     ledger: 1,
     block: 1n,
@@ -184,6 +184,7 @@ function open(hub: PretendHub, work: Partial<Progress>, engine = new PretendEngi
     tokens: [],
     progress,
     save: (p: Progress) => {
+      if (saved.fails) throw new Error("disk full");
       saved.current = structuredClone(p);
       saved.times++;
     },
@@ -486,4 +487,117 @@ test("a record Stellar will not take holds up nobody while they keep committing"
   clearInterval(play);
   await b.stop();
   assert(b.events.some((e) => e.kind === "stuck" && e.what.endsWith(" of 1")));
+});
+
+test("a refused bundle with an action is split while others keep committing", async () => {
+  const hub = new PretendHub();
+  for (const d of [1n, 2n, 3n, 4n, 5n]) hub.give(app, d);
+  hub.delay = 100;
+  hub.refuses = (b) => b.commits.some((c) => c.delegation <= 2n) && "app trapped";
+  const engine = new PretendEngine();
+  const b = open(hub, {}, engine);
+  engine.commit([1n], 1n);
+  await until("the hold", () => b.events.some((e) => e.kind === "stuck"));
+  engine.commit([2n, 3n], 1n, ["act"]);
+  engine.commit([4n], 1n);
+  let n = 0n;
+  const play = setInterval(() => engine.commit([5n], ++n, ["tap"]), 60);
+  try {
+    const landed = (d: bigint) => hub.records.get(`${app}/${d}`)!.commits;
+    await until("the rest", () => landed(3n) === 1n && landed(4n) === 1n && landed(5n) > 0n, 25);
+  } finally {
+    clearInterval(play);
+    await b.stop();
+  }
+});
+
+test("a parted bundle is not sent until a save works", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.give(app, 2n);
+  hub.refuses = (sent) => sent.commits.some((c) => c.delegation === 1n) && "bad";
+  const engine = new PretendEngine();
+  const b = open(hub, {}, engine);
+  engine.commit([1n], 1n);
+  await until("the hold", () => b.events.some((e) => e.kind === "stuck"));
+  b.saved.fails = true;
+  engine.commit([1n, 2n], 2n, ["once"]);
+  await sleep(4000);
+  assert.equal(hub.records.get(`${app}/2`)!.commits, 0n);
+  b.saved.fails = false;
+  await until("the good one", () => hub.records.get(`${app}/2`)!.commits === 2n);
+  await b.stop();
+});
+
+test("an action outlives a refusal it did not cause", async () => {
+  for (const bad of [1n, 2n]) {
+    const hub = new PretendHub();
+    hub.give("a", 1n);
+    hub.give("a", 2n);
+    let trapped = true;
+    hub.refuses = (b) => trapped && b.commits.some((c) => c.delegation === bad) && "app trapped";
+    const b = open(hub, { bundles: [together(bundle("a", 1n, 1n, "win"), bundle("a", 2n, 1n))] });
+    await until("the good one", () => hub.records.get(`a/${3n - bad}`)!.commits === 1n, 20);
+    await until("the hold", () => b.events.some((e) => e.kind === "stuck"), 20);
+    trapped = false;
+    await until("the bad one", () => hub.records.get(`a/${bad}`)!.commits === 1n, 20);
+    await b.stop();
+    assert.deepEqual(hub.ran, ["win"]);
+  }
+});
+
+test("a bundle too large for Stellar keeps its action for the last part", async () => {
+  const hub = new PretendHub();
+  const all = [1n, 2n, 3n, 4n];
+  for (const d of all) hub.give("a", d);
+  hub.refuses = (b) => {
+    if (b.actions.length && b.commits.length <= 2) {
+      assert.deepEqual(all.slice(0, 2).map((d) => hub.records.get(`a/${d}`)!.commits), [1n, 1n]);
+    }
+    return b.commits.length > 2 && "too large";
+  };
+  const [first, ...rest] = all.map((d) => bundle("a", d, 1n, d === 1n ? "win" : undefined));
+  const b = open(hub, { bundles: [together(first!, ...rest)] });
+  await until("every record", () => all.every((d) => hub.records.get(`a/${d}`)!.commits === 1n), 20);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["win"]);
+});
+
+test("a hand-back asked for before a restart is still asked for after it", async () => {
+  const b = open(new PretendHub(), { releases: [5n] });
+  await until("the asking", () => b.events.some((e) => e.kind === "stuck" && e.what === "release of 5"));
+  await b.stop();
+  assert.deepEqual(b.saved.current!.releases, [5n]);
+});
+
+test("an app that took a record late is still offered the next one", async () => {
+  const taken: number[] = [];
+  const receive = Buffer.from(FlybyPort.v0_1.receive.entrypoint);
+  const wallet = {
+    executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
+      const arrival = invocation.calldata[0];
+      if (!receive.equals(Buffer.from(invocation.entrypoint))) {
+        const transaction = { outcome: "failed", hash: new Uint8Array(32) };
+        throw new ThruputError("transactionFailed", "taken already", { transaction } as any);
+      }
+      if (arrival === 1) {
+        await sleep(timeoutMs);
+        throw new Error("no answer");
+      }
+      taken.push(arrival);
+    },
+  };
+  const offers = [1n, 2n].map((arrival) => ({
+    arrival,
+    engineApp: new Uint8Array(32).fill(1),
+    app,
+    key: new Uint8Array(1),
+    state: new Uint8Array(1),
+    data: new Uint8Array(0),
+  }));
+  const b = open(new PretendHub(), { offers }, undefined, wallet);
+  await until("both", () => b.events.filter((e) => e.kind === "arrived").length === 2, 15);
+  await b.stop();
+  assert.deepEqual(taken, [2]);
+  assert(b.events.every((e) => e.kind !== "arrived" || !e.refused));
 });

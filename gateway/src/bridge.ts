@@ -192,8 +192,6 @@ class Bridge {
   // Losing the last second does no harm: what was sent is found to be done, and
   // what was read is read again, since the position is saved with what it led to.
   private save() {
-    this.changed = false;
-    this.parted = false;
     this.o.save({
       ...this.read,
       bundles: [...this.queues.values()].flatMap((q) => q.bundles),
@@ -201,6 +199,8 @@ class Bridge {
       offers: [...this.offers.values()].flat(),
       releases: [...this.releases.keys()],
     });
+    this.changed = false;
+    this.parted = false;
   }
 
   saveChanges() {
@@ -343,6 +343,7 @@ class Bridge {
       // The port refuses only what is done: an offer landed after all.
       if (!refusal(e)) throw e;
       report({ kind: "arrived", arrival });
+      return false;
     }
     return !back && !refused;
   }
@@ -529,11 +530,12 @@ class Bridge {
       const same = q.bundles.indexOf(bundle);
       const at = same < 0 ? q.bundles.findIndex(joined) : same;
       if (at < 0) return;
-      const now = q.bundles[at]!.commits;
-      const halves = groups(now, Math.ceil(now.length / 2));
-      q.bundles.splice(at, 1, ...halves.map((c) => ({ app, commits: c, actions: [] })));
+      const now = q.bundles[at]!;
+      const halves = groups(now.commits, Math.ceil(now.commits.length / 2));
+      // It was refused without its actions too, so they are not to blame. They go last.
+      const parts = halves.map((c, i) => ({ app, commits: c, actions: i ? now.actions : [] }));
+      q.bundles.splice(at, 1, ...parts);
       this.parted = true;
-      if (actions.length) report({ kind: "stuck", what: `actions of ${app}`, why });
       return;
     }
     const hold = q.held.get(delegation) ?? longPatience();
@@ -544,16 +546,23 @@ class Bridge {
   }
 
   /** Frees other records from held ones they share a bundle with, and puts the held
-   * ones at the back. The bundle's actions wait with the first of those. */
+   * ones at the back. The bundle's actions wait with the first of those. Bundles that
+   * need no change stay the same objects, which is how one being sent is found again. */
   private setAside(q: Queue) {
     if (!q.held.size) return;
     const aside: Queued[] = [];
-    const free = q.bundles.map(({ app, commits, actions }) => {
+    const free = q.bundles.flatMap((b) => {
+      const { app, commits, actions } = b;
       const held = commits.filter((c) => q.held.has(c.delegation));
+      if (!held.length) return b;
+      if (commits.length === 1) {
+        aside.push(b);
+        return [];
+      }
       aside.push(...held.map((c, i) => ({ app, commits: [c], actions: i ? [] : actions })));
       const others = commits.filter((c) => !held.includes(c));
-      if (actions.length && held.length && commits.length > 1) this.parted = true;
-      return { app, commits: others, actions: held.length ? [] : actions };
+      if (actions.length) this.parted = true;
+      return { app, commits: others, actions: [] };
     });
     q.bundles = [...free.filter((b) => b.commits.length), ...aside];
   }
