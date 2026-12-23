@@ -1,6 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join, relative } from "node:path";
+import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, type Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
@@ -20,28 +21,28 @@ export interface NodeOptions {
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
 export async function startNode(options: NodeOptions) {
-  const index = join(options.dir, INDEX);
-  const before = join(options.dir, INDEX_BEFORE);
+  const { dir } = options;
+  const index = join(dir, INDEX);
+  const before = join(dir, INDEX_BEFORE);
   // Killed in the middle of the repair below.
-  if (existsSync(before) && !existsSync(index)) renameSync(before, index);
+  if (existsSync(before) && !existsSync(index)) await copyIndex(before, index);
   try {
     return await launch(options);
   } catch (e) {
     if (!strayed(e)) throw e;
   }
+  dropOrphan(dir);
+  rmSync(index, { recursive: true, force: true });
   if (existsSync(before)) {
-    rmSync(index, { recursive: true, force: true });
-    renameSync(before, index);
-    dropOrphan(options.dir);
+    await copyIndex(before, index);
     try {
       return await launch(options);
     } catch (e) {
       if (!strayed(e)) throw e;
       console.warn("The event index has to be made again, which can take hours:", e);
     }
+    for (const old of [index, before]) rmSync(old, { recursive: true, force: true });
   }
-  for (const old of [index, before]) rmSync(old, { recursive: true, force: true });
-  dropOrphan(options.dir);
   return await launch(options);
 }
 
@@ -51,12 +52,17 @@ const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with 
 const OUTBOX = "chain/events/indexer-outbox";
 /** The engine's index of all events, made from its records at about 80 blocks a second. */
 const INDEX = "chain/indexer";
-/** The index as it was before the last start that did not go well. */
+const DB = "indexer-db";
+/** Copies of it made while the engine runs. A kill can spoil what was indexed last, and
+ * with it the newest copy, so the one before that is what a repair starts from. */
 const INDEX_BEFORE = "index-before";
+const INDEX_NEXT = "index-next";
+const KEEP_MS = 30_000;
+
 function lastRecord(dir: string) {
   const outbox = join(dir, OUTBOX);
   if (!existsSync(outbox)) return;
-  return readdirSync(outbox).filter((f) => f.startsWith("committed-")).sort().at(-1);
+  return readdirSync(outbox).filter((f) => /^committed-\d+\.outbox$/.test(f)).sort().at(-1);
 }
 
 /** The engine saves a block's events and its state side by side. A kill between the two
@@ -66,32 +72,57 @@ function lastRecord(dir: string) {
 function dropOrphan(dir: string) {
   const outbox = join(dir, OUTBOX);
   const last = lastRecord(dir);
-  if (last) renameSync(join(outbox, last), join(dir, `orphan-${last}`));
+  if (!last) return;
+  // The engine writes a record under a second name first, which a kill can leave too.
+  for (const file of readdirSync(outbox).filter((f) => f.startsWith(last))) {
+    renameSync(join(outbox, file), join(dir, `orphan-${file}`));
+  }
+}
+
+export async function keepIndex(dir: string) {
+  const [before, next, old] = [INDEX_BEFORE, INDEX_NEXT, "index-old"].map((name) => join(dir, name));
+  await copyIndex(join(dir, INDEX), `${next}.made`);
+  await rm(old!, { recursive: true, force: true });
+  if (existsSync(next!)) {
+    if (existsSync(before!)) await rename(before!, old!);
+    await rename(next!, before!);
+  }
+  await rename(`${next}.made`, next!);
+  await rm(old!, { recursive: true, force: true });
 }
 
 /** Its large files never change once written, so those are linked. */
-function keepIndex(dir: string) {
-  const index = join(dir, INDEX);
-  const before = join(dir, INDEX_BEFORE);
-  if (existsSync(before) || !existsSync(index)) return;
-  const made = `${before}.new`;
-  rmSync(made, { recursive: true, force: true });
-  mkdirSync(made);
-  for (const file of readdirSync(index, { recursive: true, withFileTypes: true })) {
-    const from = join(file.parentPath, file.name);
-    const to = join(made, relative(index, from));
-    if (file.isDirectory()) mkdirSync(to, { recursive: true });
-    else if (file.name.endsWith(".sst")) linkSync(from, to);
-    else copyFileSync(from, to);
+async function copyIndex(index: string, to: string) {
+  const files = async () =>
+    (await readdir(join(index, DB))).filter((f) => !/^LO(G|CK)/.test(f)).sort();
+  const made = `${to}.new`;
+  for (let tries = 10; tries > 0; tries--) {
+    await rm(made, { recursive: true, force: true });
+    await mkdir(join(made, DB), { recursive: true });
+    const names = await files();
+    try {
+      for (const name of names) {
+        const [from, at] = [join(index, DB, name), join(made, DB, name)];
+        await (name.endsWith(".sst") ? link(from, at) : copyFile(from, at));
+      }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      continue;
+    }
+    // Files that came or went meanwhile may leave a copy that refers to one it lacks.
+    if (String(await files()) !== String(names)) continue;
+    await rm(to, { recursive: true, force: true });
+    return await rename(made, to);
   }
-  renameSync(made, before);
+  throw new Error(`${index} never stayed the same for long enough to be copied`);
 }
 
 async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
   const url = `http://127.0.0.1:${port}`;
   await stopLeftover(join(dir, "chain"));
   if (await answers(url)) throw new Error(`Port ${port} is taken`);
-  keepIndex(dir);
+  // It may hold the block that a kill undid.
+  rmSync(join(dir, INDEX_NEXT), { recursive: true, force: true });
   const last = BigInt(lastRecord(dir)?.match(/\d+/)?.[0] ?? -1);
   const accounts = join(dir, "accounts.json");
   writeFileSync(
@@ -149,12 +180,20 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
     // Until it has indexed a block of its own, its last events may be of a block that never was.
     if ((await indexedTo(url)) > last) {
       started = true;
-      rmSync(join(dir, INDEX_BEFORE), { recursive: true, force: true });
+      let keeping: Promise<void> | undefined;
+      const keeper = setInterval(() => {
+        keeping ??= keepIndex(dir)
+          .catch((e) => console.warn("The event index was not copied:", e))
+          .finally(() => (keeping = undefined));
+      }, KEEP_MS);
+      child.once("exit", () => clearInterval(keeper));
       return {
         url,
-        stop: () => {
+        stop: async () => {
           stopping = true;
-          return stop(child);
+          clearInterval(keeper);
+          await keeping;
+          await stop(child);
         },
       };
     }

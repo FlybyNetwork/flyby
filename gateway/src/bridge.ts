@@ -445,7 +445,7 @@ class Bridge {
         report({ kind: "stuck", what: `actions of ${app}`, why: "too many are waiting" });
         bundle.actions = [];
       }
-      const isHeld = (b: Queued) => b.commits.some((c) => held.has(c.delegation));
+      const isHeld = (b: Queued) => about(b).some((d) => held.has(d));
       const last = isHeld(bundle) ? undefined : q.findLast((b) => !isHeld(b));
       const joined = last && merge([last, bundle]);
       const most = Math.max(MOST_JOINED, last?.commits.length ?? 0, commits.length);
@@ -490,7 +490,7 @@ class Bridge {
     const { report } = this.o;
     const pick = () =>
       q.bundles
-        .filter((b) => !b.commits.some((c) => q.held.get(c.delegation)?.waiting))
+        .filter((b) => !about(b).some((d) => q.held.get(d)?.waiting))
         .slice(0, q.size);
     const unknown = (b: Queued) => b.commits.some((c) => !q.landed.has(c.delegation));
     const news = merge(pick()).commits.filter((c) => !q.landed.has(c.delegation));
@@ -546,25 +546,29 @@ class Bridge {
     report({ kind: "stuck", what: `commit ${number} of ${delegation}`, why });
   }
 
-  /** Frees other records, and all actions, from held records they share a bundle
-   * with, and puts the held ones at the back. An action must not wait there: once a
-   * later one has run, the hub takes it for done. Bundles that need no change stay the
-   * same objects, which is how one being sent is found again. */
+  /** Parts held records, and the actions sent with them, from others they share a
+   * bundle with, and puts them at the back. The actions come last: one must not run for
+   * a state Stellar never took. Bundles that need no change stay the same objects,
+   * which is how one being sent is found again. */
   private setAside(q: Queue) {
     if (!q.held.size) return;
-    const aside: Queued[] = [];
+    const isHeld = (x: { delegation: bigint }) => q.held.has(x.delegation);
+    const commits: Queued[] = [];
+    const actions: Queued[] = [];
     const free = q.bundles.flatMap((b) => {
-      const { app, commits, actions } = b;
-      const held = commits.filter((c) => q.held.has(c.delegation));
-      if (!held.length) return b;
-      if (commits.length === 1 && !actions.length) {
-        aside.push(b);
+      const all = [...b.commits, ...b.actions];
+      if (!all.some(isHeld)) return b;
+      if (all.length === 1) {
+        (b.commits.length ? commits : actions).push(b);
         return [];
       }
-      aside.push(...held.map((c) => ({ app, commits: [c], actions: [] })));
-      return { app, commits: commits.filter((c) => !held.includes(c)), actions };
+      const { app } = b;
+      commits.push(...b.commits.filter(isHeld).map((c) => ({ app, commits: [c], actions: [] })));
+      actions.push(...b.actions.filter(isHeld).map((a) => ({ app, commits: [], actions: [a] })));
+      const rest = <T extends { delegation: bigint }>(of: T[]) => of.filter((x) => !isHeld(x));
+      return { app, commits: rest(b.commits), actions: rest(b.actions) };
     });
-    q.bundles = [...free.filter(isWork), ...aside];
+    q.bundles = [...free.filter(isWork), ...commits, ...actions];
   }
 
   /** Returns why Stellar refused the bundle, or nothing when it landed. */
@@ -578,6 +582,8 @@ class Bridge {
         q.held.delete(c.delegation);
         q.landed.set(c.delegation, c.release ? GONE : c.number);
       }
+      const ran = rest.actions.at(-1)?.number ?? 0n;
+      this.dropActions(q, (a) => a.number < ran, "a later one has run");
       this.settle(q);
       q.refused = undefined;
       q.size = Math.min(Math.max(q.size, sent.length * 2), MOST_AT_ONCE);
@@ -611,23 +617,32 @@ class Bridge {
   private settle(q: Queue) {
     const due = (c: { delegation: bigint; number: bigint }) =>
       c.number > (q.landed.get(c.delegation) ?? 0n);
+    const gone = new Set(
+      q.bundles
+        .flatMap((b) => b.commits.map((c) => c.delegation))
+        .filter((d) => q.landed.get(d) === GONE),
+    );
+    this.dropActions(q, (a) => gone.has(a.delegation), "its record has left the session");
     q.bundles = q.bundles
-      .map((b) => {
-        if (b.commits.every(due)) return b;
-        const gone = new Set(b.commits.map((c) => c.delegation).filter((d) => q.landed.get(d) === GONE));
-        for (const a of b.actions) {
-          if (!gone.has(a.delegation)) continue;
-          const why = "its record has left the session";
-          this.o.report({ kind: "stuck", what: `action ${a.number} of ${b.app}`, why });
-        }
-        const actions = b.actions.filter((a) => !gone.has(a.delegation));
-        return { ...b, commits: b.commits.filter(due), actions };
-      })
+      .map((b) => (b.commits.every(due) ? b : { ...b, commits: b.commits.filter(due) }))
       .filter(isWork);
     const waiting = new Set(q.bundles.flatMap((b) => b.commits.map((c) => c.delegation)));
     for (const d of q.held.keys()) if (!waiting.has(d)) q.held.delete(d);
     for (const [d, n] of q.landed) if (n === GONE && !waiting.has(d)) q.landed.delete(d);
     this.changed = true;
+  }
+
+  private dropActions(q: Queue, which: (a: Queued["actions"][number]) => boolean, why: string) {
+    q.bundles = q.bundles
+      .map((b) => {
+        const dropped = b.actions.filter(which);
+        if (!dropped.length) return b;
+        for (const { number } of dropped) {
+          this.o.report({ kind: "stuck", what: `action ${number} of ${b.app}`, why });
+        }
+        return { ...b, actions: b.actions.filter((a) => !dropped.includes(a)) };
+      })
+      .filter(isWork);
   }
 
   /** One at a time. Every other one is the largest, so that a flood of tiny ones
@@ -672,13 +687,13 @@ class Bridge {
   }
 }
 
-/** The newest commit of each record, and every action. */
+/** The newest commit of each record, and every action in the order they were made. */
 function merge(bundles: Queued[]): Queued {
   const commits = new Map<bigint, Queued["commits"][number]>();
   for (const c of bundles.flatMap((b) => b.commits)) {
     if (c.number > (commits.get(c.delegation)?.number ?? 0n)) commits.set(c.delegation, c);
   }
-  const actions = bundles.flatMap((b) => b.actions);
+  const actions = bundles.flatMap((b) => b.actions).sort((a, b) => Number(a.number - b.number));
   return { app: bundles[0]?.app ?? "", commits: [...commits.values()], actions };
 }
 
@@ -702,6 +717,9 @@ function newestStates(bundles: Queued[]) {
     })
     .filter(isWork);
 }
+
+/** The records that a bundle's commits and actions belong to. */
+const about = (b: Queued) => [...b.commits, ...b.actions].map((x) => x.delegation);
 
 const isWork = (b: Queued) => b.commits.length > 0 || b.actions.length > 0;
 

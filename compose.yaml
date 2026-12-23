@@ -3,6 +3,7 @@ services:
   flyby:
     build: .
     init: true
+    restart: on-failure
     stop_grace_period: 30s
     ports: ["127.0.0.1:5172:5172", "127.0.0.1:5173:5173", "127.0.0.1:5174:5174", "127.0.0.1:8787:8787"]
     volumes:

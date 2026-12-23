@@ -7,10 +7,10 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
 import { connect } from "@flyby/sdk";
-import { startNode } from "../src/node.ts";
+import { keepIndex, startNode } from "../src/node.ts";
 
-for (const indexed of [false, true])
-  test(`an engine killed between saving a block's events and its state runs again${indexed ? ", though it had indexed them" : ""}`, async (t) => {
+for (const copied of [true, false])
+  test(`an engine killed between saving a block's events and its state runs again${copied ? "" : ", with no copy of its index"}`, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-node-"));
   const first = join(root, "first");
   const killed = join(root, "killed");
@@ -24,11 +24,14 @@ for (const indexed of [false, true])
     node = await startNode({ dir, operator, port: 9650, blockMs: 50 });
   };
   const records = (dir: string) =>
-    readdirSync(join(dir, "chain/events/indexer-outbox")).filter((f) => f.startsWith("committed-")).sort();
+    readdirSync(join(dir, "chain/events/indexer-outbox")).filter((f) => f.endsWith(".outbox") && f.startsWith("committed-")).sort();
 
   mkdirSync(first);
   await start(first);
-  await sleep(1000);
+  for (let i = 0; i < 2; i++) {
+    await sleep(1000);
+    if (copied) await keepIndex(first);
+  }
   await node!.stop();
   execFileSync("cp", ["-Rp", first, killed]);
   await start(first);
@@ -39,6 +42,7 @@ for (const indexed of [false, true])
   const orphan = records(first)[records(killed).length]!;
   const events = "chain/events";
   cpSync(join(first, events, "indexer-outbox", orphan), join(killed, events, "indexer-outbox", orphan));
+  cpSync(join(first, events, "indexer-outbox", orphan), join(killed, events, "indexer-outbox", `${orphan}.tmp..1.0`));
   for (const file of readdirSync(join(first, events)).filter((f) => f.endsWith(".events"))) {
     if (!existsSync(join(killed, events, file))) cpSync(join(first, events, file), join(killed, events, file));
   }
@@ -49,13 +53,9 @@ for (const indexed of [false, true])
 
   // Nobody may be served the events of a block that never was.
   await assert.rejects(start(killed));
-  if (indexed) {
-    rmSync(join(killed, "index-before"), { recursive: true });
-    execFileSync("cp", ["-Rp", join(killed, index), join(killed, "index-before")]);
-  }
   await start(killed);
   // Making the index again takes hours on a long history.
-  assert.equal(identity() === old, !indexed);
+  assert.equal(identity() === old, copied);
   await sleep(1000);
   await node!.stop();
   await start(killed);

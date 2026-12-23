@@ -129,13 +129,14 @@ This is a prototype on testnet. It has not been audited.
 - **Your app is two contracts**, one for each chain.
 - **A refusal parts what was sent together.** If Stellar refuses a commit and its
   actions as one, the state goes first and the actions follow. If it refuses one of
-  several records changed together, the others land without it, and their actions may
-  run before it does. A record whose contract refuses to take it back is tried again,
-  never more than ten minutes apart, and holds up no other.
+  several records changed together, the others land without it, with their actions. A
+  record whose contract refuses to take it back is tried again, never more than ten
+  minutes apart, and holds up no other. Its actions wait for it.
 - **An action runs once, or not at all.** An app's actions carry rising numbers and
   the hub runs each number once, in order. One is dropped if Stellar cannot run it by
-  itself, if your contract refuses it, if too many wait (see below), or if its record
-  was taken back or the app's last one has left before it is sent. Keep nothing only in an action.
+  itself, if your contract refuses it, if too many wait (see below), if a later one ran
+  while it waited for its record, or if its record was taken back or the app's last one
+  has left before it is sent. Keep nothing only in an action.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
   older before it is sent; numbers may be skipped, never repeated.
@@ -145,7 +146,9 @@ This is a prototype on testnet. It has not been audited.
 - **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
   some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
   seconds per 40,000 blocks. After three days of full speed that passes the hour in
-  which users can take their records home, so start a new session before then.
+  which users can take their records home, so start a new session before then. A crash
+  at a bad moment adds the time to index the last minute again, about as long as that
+  minute was.
 - **Cash-outs go one a ledger**, by turns the longest waiting and the largest. One
   that Stellar refuses is tried again, never more than ten minutes apart.
 - **An app that gives no answer** for a record within nine seconds gets that one and

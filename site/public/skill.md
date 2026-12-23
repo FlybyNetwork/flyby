@@ -86,8 +86,8 @@ Read addresses from `flyby.status`; never write them into the code.
 - A programme that runs all day should open with `{ background: true }`, so it does not
   keep the session awake.
 - Commits may be skipped once there is a newer one. Send whole state, not differences.
-- An action runs once or not at all: it is dropped when Stellar cannot run it or your
-  contract refuses it. Do not keep the only copy of a fact in one.
+- An action runs once or not at all, and never before its record's commit. It is dropped
+  when Stellar cannot run it, your contract refuses it, or a later one ran first. Do not keep the only copy of a fact in one.
 - The way out covers records, not tokens. Deposits need the operator's signature to leave.
 - The operator is trusted. There are no fraud proofs. Say so to your users.
 

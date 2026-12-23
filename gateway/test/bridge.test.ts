@@ -222,16 +222,18 @@ test("a record Stellar will not take holds up nobody else", async () => {
   const b = open(hub, { bundles });
   const at = (id: string) => hub.records.get(id)!.commits;
   await until("the others", () => at("a/8") === 2n && at("a/9") === 2n && at("b/1") === 1n, 20);
-  const all = ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10"];
+  const all = ["a1", "a2", "a4", "a5", "a6", "a7", "a8", "a9"];
   const ofA = () => hub.ran.filter((name) => name !== "b1");
-  await until("every action", () => ofA().length === all.length && hub.ran.length > all.length, 20);
+  await until("their actions", () => ofA().length === all.length && hub.ran.length > all.length, 20);
   assert.deepEqual(ofA(), all);
   assert.equal(at("a/3"), 0n);
   assert(b.events.some((e) => e.kind === "stuck" && e.what === "commit 1 of 3"));
   hub.refuses = () => false;
   await until("the record once its app takes it", () => at("a/3") === 2n, 20);
   await b.stop();
-  assert.equal(hub.ran.length, 11);
+  // Its first action is older than one that has run by now; its second is not.
+  assert.deepEqual(ofA(), [...all, "a10"]);
+  assert(b.events.some((e) => e.kind === "stuck" && e.why === "a later one has run"));
   assert.deepEqual(b.saved.current?.bundles, []);
 });
 
@@ -589,6 +591,42 @@ test("an action outlives a refusal it did not cause", async () => {
     await b.stop();
     assert.deepEqual(hub.ran, ["win"]);
   }
+});
+
+test("an action never runs for a record Stellar did not take", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  hub.give("a", 2n);
+  hub.refuses = (b) => b.commits.some((c) => c.delegation === 1n) && "app trapped";
+  const b = open(hub, { bundles: [together(bundle("a", 1n, 1n, "prize"), bundle("a", 2n, 1n))] });
+  await until("the good one", () => hub.records.get("a/2")!.commits === 1n, 20);
+  await until("a second try", () => b.events.filter((e) => e.kind === "stuck").length > 1, 20);
+  assert.deepEqual(hub.ran, []);
+  // The app takes its record back to the state before the prize.
+  hub.records.delete("a/1");
+  await until("the drop", () => b.events.some((e) => e.kind === "stuck" && e.what.startsWith("action")), 20);
+  await b.stop();
+  assert.deepEqual(hub.ran, []);
+  assert.deepEqual(b.saved.current?.bundles, []);
+});
+
+test("an action that waited with its record is dropped aloud once a later one has run", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.give(app, 2n);
+  let trapped = true;
+  hub.refuses = (b) => trapped && b.commits.some((c) => c.delegation === 1n) && "app trapped";
+  const engine = new PretendEngine();
+  const b = open(hub, {}, engine);
+  engine.commit([1n], 1n, ["early"]);
+  await until("the hold", () => b.events.some((e) => e.kind === "stuck"), 20);
+  engine.commit([2n], 1n, ["late"]);
+  await until("the late one", () => hub.ran.length === 1, 20);
+  trapped = false;
+  await until("the held record", () => hub.records.get(`${app}/1`)!.commits === 1n, 20);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["late"]);
+  assert(b.events.some((e) => e.kind === "stuck" && e.why === "a later one has run"));
 });
 
 test("a bundle too large for Stellar keeps its action for the last part", async () => {

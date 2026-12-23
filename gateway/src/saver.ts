@@ -1,0 +1,56 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
+export interface SaverOptions {
+  /** The engine's newest block, which may be one behind what callers have seen. */
+  height: () => Promise<bigint>;
+  write: (text: string) => void;
+  onError: (error: unknown) => void;
+}
+
+/** Writes down what the gateway has done only once the engine can no longer lose it.
+ *
+ * A kill can undo the engine's newest block. Had we written that a deposit in it was
+ * credited, nobody would credit it again. What is not written yet when we stop is found
+ * to be done, or done again. */
+export function startSaver({ height, write, onError }: SaverOptions) {
+  const stop = new AbortController();
+  const { signal } = stop;
+  let latest: string | undefined;
+  let held: { text: string; seen: bigint } | undefined;
+
+  async function step() {
+    if (!held) {
+      if (latest === undefined) return;
+      const text = latest;
+      latest = undefined;
+      try {
+        held = { text, seen: (await height()) + 1n };
+      } catch (e) {
+        latest ??= text;
+        throw e;
+      }
+    }
+    if ((await height()) <= held.seen || signal.aborted) return;
+    write(held.text);
+    held = undefined;
+  }
+
+  const running = (async () => {
+    while (!signal.aborted) {
+      let wait = 250;
+      await step().catch((e) => {
+        if (!signal.aborted) onError(e);
+        wait = 1000;
+      });
+      await sleep(wait, undefined, { signal }).catch(() => {});
+    }
+  })();
+
+  return {
+    save: (text: string) => void (latest = text),
+    stop: async () => {
+      stop.abort();
+      await running;
+    },
+  };
+}

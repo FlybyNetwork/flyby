@@ -30,6 +30,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode } from "./artifacts.ts";
 import { startNode } from "./node.ts";
+import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { hubCalls, nativeToken, uploadCode } from "./stellar.ts";
 
@@ -91,6 +92,11 @@ export async function startSession(options: SessionOptions) {
     const stellar = openRpc(net);
     const tasks = engineAddress(saved.tasks);
     const random = engineAddress(saved.random);
+    const saver = startSaver({
+      height: async () => (await client.getChainTip()).blockHeight,
+      write: (text) => replace(file, text),
+      onError: options.onError,
+    });
     const stopServices = await startServices({
       client,
       wallet,
@@ -102,7 +108,7 @@ export async function startSession(options: SessionOptions) {
       owed: saved.owed,
       save: (owed) => {
         saved.owed = owed;
-        save(file, saved);
+        saver.save(toText(saved));
       },
       onError: options.onError,
     });
@@ -116,7 +122,7 @@ export async function startSession(options: SessionOptions) {
       progress: saved.progress,
       save: (p: Progress) => {
         saved.progress = p;
-        save(file, saved);
+        saver.save(toText(saved));
       },
       report: options.report,
     });
@@ -126,7 +132,7 @@ export async function startSession(options: SessionOptions) {
     const refill = setInterval(fill, 600_000);
     const stop = async () => {
       clearInterval(refill);
-      await Promise.all([stopBridge(), stopServices()]);
+      await Promise.all([stopBridge(), stopServices(), saver.stop()]);
       await node.stop();
     };
     return {
@@ -248,14 +254,18 @@ function loadKeys(file: string) {
   };
 }
 
-/** Replaces the file in one step, so a crash leaves the old one or the new one. */
-function save(file: string, value: unknown) {
-  const json = JSON.stringify(value, function (this: Record<string, unknown>, key, plain) {
+const toText = (value: unknown) =>
+  JSON.stringify(value, function (this: Record<string, unknown>, key, plain) {
     const raw = this[key];
     if (typeof raw === "bigint") return { $n: String(raw) };
     return raw instanceof Uint8Array ? { $b: Buffer.from(raw).toString("base64") } : plain;
   });
-  writeFileSync(`${file}.new`, json, { mode: 0o600, flush: true });
+
+const save = (file: string, value: unknown) => replace(file, toText(value));
+
+/** Replaces the file in one step, so a crash leaves the old one or the new one. */
+function replace(file: string, text: string) {
+  writeFileSync(`${file}.new`, text, { mode: 0o600, flush: true });
   renameSync(`${file}.new`, file);
 }
 

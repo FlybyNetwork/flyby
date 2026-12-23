@@ -1,0 +1,31 @@
+// Checks a public deployment from outside. The names are the ones in compose.yaml:
+// VITE_FLYBY=https://… VITE_TAPLINE=… VITE_OVERGROW=… VITE_GATEWAY=… node live/check.ts
+import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const { VITE_FLYBY, VITE_TAPLINE, VITE_OVERGROW, VITE_GATEWAY } = process.env;
+const get = async (url: string) => {
+  const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  assert.equal(response.status, 200, url);
+  return response;
+};
+
+const pages = [
+  ...["/", "/docs/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
+  ...["/", "/play/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
+  `${VITE_OVERGROW}/`,
+];
+for (const page of pages) {
+  const text = await (await get(page)).text();
+  assert(!text.includes("localhost") || page.includes("localhost") || /docs|skill/.test(page), `${page} names localhost`);
+  const image = text.match(/og:image" content="([^"]+)"/)?.[1];
+  if (image) assert.match((await get(image)).headers.get("content-type")!, /^image/, image);
+  console.log("ok", page, image ? "with a preview" : "");
+}
+
+const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as { block: number; hub: string };
+const first = await height();
+await sleep(3000);
+const { block, hub } = await height();
+assert(block > first.block, "The session makes no blocks");
+console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second");
