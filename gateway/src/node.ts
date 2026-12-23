@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { TOKEN } from "@flyby/sdk";
@@ -24,27 +24,64 @@ export async function startNode(options: NodeOptions) {
     return await launch(options);
   } catch (e) {
     if (!String(e).includes("event outbox does not reconcile")) throw e;
-    dropOrphan(options.dir);
-    return await launch(options);
   }
+  const index = join(options.dir, INDEX);
+  const before = join(options.dir, INDEX_BEFORE);
+  if (existsSync(before)) {
+    rmSync(index, { recursive: true, force: true });
+    renameSync(before, index);
+    dropOrphan(options.dir);
+    try {
+      return await launch(options);
+    } catch (e) {
+      console.warn("The event index has to be made again, which can take hours:", e);
+    }
+  }
+  for (const old of [index, before]) rmSync(old, { recursive: true, force: true });
+  dropOrphan(options.dir);
+  return await launch(options);
 }
 
+/** The engine's index of all events, made from its records at about 80 blocks a second. */
+const INDEX = "chain/indexer";
+/** The index as it was before the last start that did not go well. */
+const INDEX_BEFORE = "index-before";
+/** By now a start has made blocks, so it did not begin with a stray record. */
+const WENT_WELL_MS = 30_000;
+
 /** The engine saves a block's events and its state side by side. A kill between the two
- * leaves events of a block that never was, and after making another in its place the
- * engine refuses to start. It writes the right record from the state once this one is
- * gone. The index is a copy of the records; it goes first, so a repair cut short is
- * simply done again. */
+ * leaves events of a block that never was. The next start indexes them, makes another
+ * block in their place and stops, and later starts are refused. The engine writes the
+ * right record from the state once this one is gone. */
 function dropOrphan(dir: string) {
   const outbox = join(dir, "chain/events/indexer-outbox");
   const last = readdirSync(outbox).filter((f) => f.startsWith("committed-")).sort().at(-1);
-  rmSync(join(dir, "chain/indexer"), { recursive: true, force: true });
   if (last) renameSync(join(outbox, last), join(dir, `orphan-${last}`));
+}
+
+/** Its large files never change once written, so those are linked. */
+function keepIndex(dir: string) {
+  const index = join(dir, INDEX);
+  const before = join(dir, INDEX_BEFORE);
+  if (existsSync(before) || !existsSync(index)) return;
+  const made = `${before}.new`;
+  rmSync(made, { recursive: true, force: true });
+  mkdirSync(made);
+  for (const file of readdirSync(index, { recursive: true, withFileTypes: true })) {
+    const from = join(file.parentPath, file.name);
+    const to = join(made, relative(index, from));
+    if (file.isDirectory()) mkdirSync(to, { recursive: true });
+    else if (file.name.endsWith(".sst")) linkSync(from, to);
+    else copyFileSync(from, to);
+  }
+  renameSync(made, before);
 }
 
 async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
   const url = `http://127.0.0.1:${port}`;
   await stopLeftover(join(dir, "chain"));
   if (await answers(url)) throw new Error(`Port ${port} is taken`);
+  keepIndex(dir);
   const accounts = join(dir, "accounts.json");
   writeFileSync(
     accounts,
@@ -88,15 +125,19 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
 
   let started = false;
   let stopping = false;
+  let well: NodeJS.Timeout | undefined;
   const interrupt = () => void child.kill("SIGINT");
   process.once("exit", interrupt);
   child.once("exit", () => {
     process.off("exit", interrupt);
+    clearTimeout(well);
     if (started && !stopping) onExit?.(log);
   });
   while (child.exitCode === null && child.signalCode === null) {
     if (await answers(url)) {
       started = true;
+      well = setTimeout(() => rmSync(join(dir, INDEX_BEFORE), { recursive: true, force: true }), WENT_WELL_MS);
+      well.unref();
       return {
         url,
         stop: () => {

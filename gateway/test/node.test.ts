@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,7 +8,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Ed25519Signer } from "@thruputchain/client";
 import { startNode } from "../src/node.ts";
 
-test("an engine killed between saving a block's events and its state runs again", async (t) => {
+for (const indexed of [false, true])
+  test(`an engine killed between saving a block's events and its state runs again${indexed ? ", though it had indexed them" : ""}`, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-node-"));
   const first = join(root, "first");
   const killed = join(root, "killed");
@@ -44,8 +45,18 @@ test("an engine killed between saving a block's events and its state runs again"
     if (!existsSync(join(killed, events, file))) cpSync(join(first, events, file), join(killed, events, file));
   }
 
+  const index = "chain/indexer";
+  const identity = () => readFileSync(join(killed, index, "indexer-db/IDENTITY"), "utf8");
+  const old = identity();
+
   await start(killed).then(() => stopped).catch(() => {});
+  if (indexed) {
+    rmSync(join(killed, "index-before"), { recursive: true });
+    execFileSync("cp", ["-Rp", join(killed, index), join(killed, "index-before")]);
+  }
   await start(killed);
+  // Making the index again takes hours on a long history.
+  assert.equal(identity() === old, !indexed);
   await sleep(1000);
   await node!.stop();
   await start(killed);
