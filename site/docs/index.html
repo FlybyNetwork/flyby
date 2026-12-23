@@ -104,7 +104,7 @@ console.log(await onStellar());
 await (await counter.request_undelegation({ user: user.publicKey() })).signAndSend();</code></pre>
           <pre data-name="Run it"><code>node examples/first.ts</code></pre>
           <p>
-            It prints <code>10</code>, read from Stellar. For your own contracts, start from
+            It prints <code>10n</code>, read from Stellar. For your own contracts, start from
             <code>stellar/counter</code>, <code>engine/counter</code> and <code>examples/counter.ts</code>: a
             complete small app, with its deployment.
           </p>
@@ -440,7 +440,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
               <tr><td><code>deposit(from, token, player, amount, kept?)</code></td><td>Moves tokens from a Stellar account to a player on the session. Give it a place to keep the signed transaction, and a retry finishes that deposit instead of making a second one</td></tr>
               <tr><td><code>withdraw(wallet, token, to, amount)</code></td><td>Sends a player's tokens out to any Stellar address</td></tr>
               <tr><td><code>approve(wallet, token, spender, amount)</code></td><td>Lets a contract take up to that much more of the wallet's tokens</td></tr>
-              <tr><td><code>balance(token, addr)</code></td><td>A player's balance on the session</td></tr>
+              <tr><td><code>balance(token, addr, since?)</code></td><td>A player's balance on the session. After a call or an event, give its block as <code>since</code> and the answer is never older</td></tr>
               <tr><td><code>follow({ contracts, take, connected })</code></td><td>Streams new events of up to 8 contracts. Returns a function that stops it</td></tr>
             </tbody>
           </table>
