@@ -70,6 +70,26 @@ afterEach(() => {
   for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
 });
 
+test("a wallet's deposit still on its way comes back to the wallet, even if test money is chosen meanwhile", async () => {
+  const { flyby, asked } = session();
+  const wallet = Keypair.random().publicKey();
+  const player = new Player(flyby, address(1));
+  const deposit = flyby.deposit;
+  flyby.deposit = async (_from, _token, _to, _amount, kept) => {
+    kept!.set("signed");
+    throw new Error("Stellar is slow");
+  };
+  await assert.rejects(player.start(none, none, signer(wallet)));
+  flyby.deposit = deposit;
+  await player.start(none, none);
+  await player.cashOut();
+  assert.deepEqual(asked.exits, [wallet]);
+  // That deposit is done with, so the next choice counts.
+  await player.balance();
+  await player.start(none, none);
+  assert.notEqual(player.account, wallet);
+});
+
 test("bets settled more than a page ago do not come back as open", async () => {
   // 120 taps, 20 to a column. All but the last three are settled, latest first.
   const made = (kind: "TapEvent" | "SettleEvent", rows: number[], from: number) =>

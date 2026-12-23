@@ -11,7 +11,7 @@ import { toBase58 } from "@thruputchain/client";
 import { gather, lasting, load, save } from "../../saved.ts";
 import { Exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
-import { close, edgeAt, type Funds, type Offer, quotes, refillAt, result, type Settings, worth } from "./quotes.ts";
+import { close, edgeAt, type Funds, type Offer, quotes, refillAt, restocks, result, type Settings, worth } from "./quotes.ts";
 
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
@@ -169,16 +169,18 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const date = new Date().toISOString().slice(0, 10);
     if (saved.day?.date !== date) saved.day = { date, earlier: 0 };
     const { day } = saved;
-    if (day.stopped) return now("stopped for today");
-    const low =
-      saved.deposit || funds.base * LOT < refillAt(stock.base) || funds.quote < refillAt(stock.quote);
-    if (low && Date.now() - restocked > RESTOCK_MS) {
+    if (day.stopped) {
+      // The engine can lose its newest block, and with it the call that took these away.
+      if (open.length) await put([]);
+      return now("stopped for today");
+    }
+    if (restocks(funds, stock, Boolean(saved.deposit), Date.now() - restocked > RESTOCK_MS)) {
       // The new funds are not a gain.
       if (day.began) day.earlier += result(day.began, funds, price);
       day.began = undefined;
       store();
       now("restocking");
-      // If this fails it trades on with what it has and asks again in a minute.
+      // If this fails with nothing on its way, it trades on and asks again in a minute.
       restocked = Date.now() - RESTOCK_MS + 60_000;
       await restock();
       restocked = Date.now();

@@ -103,7 +103,8 @@ export class Account {
     });
     // Only now, as a cash-out to an account that does not exist would fail.
     if (wallet) localStorage.setItem(this.chosenAt, account);
-    else localStorage.removeItem(this.chosenAt);
+    // Unless a deposit from the wallet may still arrive, which goes back there.
+    else if (!this.chosen || !this.kept(this.chosen).get()) localStorage.removeItem(this.chosenAt);
     const kept = this.kept(account);
     at(1);
     if ((await this.balance()) < TOKEN) {

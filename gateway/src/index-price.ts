@@ -2,7 +2,7 @@ import type { PriceSource } from "./prices.ts";
 
 const API = "https://api.stellarindex.io/v1/price/tip/stream";
 /** It says something every five seconds. */
-const SILENT_MS = 15_000;
+const SILENT_MS = 8000;
 const DEAD_MS = 20_000;
 const RETRY_MS = 5000;
 

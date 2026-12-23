@@ -1,7 +1,7 @@
 // What the market maker offers. Prices are in book units, amounts in lots or in
 // the quote token's smallest unit.
 
-import { LEAST } from "../src/market.ts";
+import { LEAST, LOT } from "../src/market.ts";
 
 export interface Funds {
   /** Lots, those in open asks included. */
@@ -38,6 +38,13 @@ export const STOCK = { base: 500_000_000_000n, quote: 60_000_000_000n };
 
 /** Below this it fetches more. */
 export const refillAt = (full: bigint) => full / 4n;
+
+/** Whether to fetch more instead of trading. While a deposit is `owed` it does not
+ * trade: the deposit would pass for a gain, and its arrival could not be told. */
+export function restocks(funds: Funds, stock: typeof STOCK, owed: boolean, rested: boolean) {
+  const low = funds.base * LOT < refillAt(stock.base) || funds.quote < refillAt(stock.quote);
+  return owed || (low && rested);
+}
 
 export const worth = ({ base, quote }: Funds, price: number) => base * price + quote;
 

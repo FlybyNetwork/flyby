@@ -351,7 +351,8 @@ async function open() {
         if (one) seen.push(one);
       }
       cursor = answer.nextCursor;
-      if (!cursor || enough(seen)) break;
+      // A page can be empty and not the last.
+      if (!cursor || (seen.length && enough(seen))) break;
     }
     return seen;
   }

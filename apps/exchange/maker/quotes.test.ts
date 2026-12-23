@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { close, DEFAULTS, edgeAt, type Funds, quotes, refillAt, result, STOCK, worth } from "./quotes.ts";
+import { close, DEFAULTS, edgeAt, type Funds, quotes, refillAt, restocks, result, STOCK, worth } from "./quotes.ts";
 import { LOT } from "../src/market.ts";
 
 const PRICE = 11_360;
@@ -61,6 +61,18 @@ test("running down one token brings a refill before that side of the book goes e
     const [bids, asks] = sides(funds);
     assert.deepEqual([bids.length, asks.length], [5, 5]);
   }
+});
+
+test("it does not trade while a deposit is on its way, however long that takes", () => {
+  const plenty = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
+  const short = { ...plenty, base: 0 };
+  for (const funds of [plenty, short]) {
+    assert(restocks(funds, STOCK, true, false));
+    assert(restocks(funds, STOCK, true, true));
+  }
+  assert(restocks(short, STOCK, false, true));
+  assert(!restocks(short, STOCK, false, false));
+  assert(!restocks(plenty, STOCK, false, true));
 });
 
 test("no price and no funds mean no offers", () => {
