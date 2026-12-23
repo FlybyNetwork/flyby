@@ -90,7 +90,7 @@ const stopServer = await startServer({
     operator: session.operator,
     port: toBase58(session.port),
     tokens: session.tokens.map((t) => ({
-      symbol: "XLM",
+      symbol: t.symbol,
       stellar: t.stellar,
       engine: toBase58(t.engine),
     })),
@@ -102,6 +102,7 @@ const stopServer = await startServer({
   faucet: async (engine, account) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);
+    await session.giveDollars(engine);
     await fund(session.wallet, engine, 200n * TOKEN);
   },
 });

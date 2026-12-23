@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Keypair } from "@stellar/stellar-sdk";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Asset, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -34,10 +35,15 @@ import { startNode } from "./node.ts";
 import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
-import { hubCalls, nativeToken, uploadCode } from "./stellar.ts";
+import { hubCalls, assetContract, uploadCode } from "./stellar.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 1_000_000n * TOKEN;
+/** A test asset of the operator's own, worth nothing. */
+const DOLLAR = "TESTUSD";
+/** What the faucet keeps, and what it gives each time. */
+const STOCK = 1_000_000n * TOKEN;
+const GIFT = 1000n * TOKEN;
 /** What each of our engine contracts is given to pay for its storage. Strangers can use
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */
@@ -67,7 +73,7 @@ interface Saved {
   feeds: { name: string; engine: string }[];
   tasks: string;
   random: string;
-  tokens: { stellar: string; engine: string }[];
+  tokens: { symbol: string; stellar: string; engine: string }[];
   progress: Progress;
   owed: Owed;
 }
@@ -93,7 +99,7 @@ export async function startSession(options: SessionOptions) {
     await checkVersion(hub);
     const port = engineAddress(saved.port);
     const feeds = saved.feeds.map((f) => ({ name: f.name, engine: engineAddress(f.engine) }));
-    const tokens = saved.tokens.map((t) => ({ stellar: t.stellar, engine: engineAddress(t.engine) }));
+    const tokens = saved.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
     const stellar = openRpc(net);
     const tasks = engineAddress(saved.tasks);
     const random = engineAddress(saved.random);
@@ -140,9 +146,28 @@ export async function startSession(options: SessionOptions) {
       for (const account of accounts) void refill(options.stellar, account).catch(options.onError);
     };
     fill();
+    const dollar = tokens.find((t) => t.symbol === DOLLAR)!;
+    const dollars = () => balanceOf(client, dollar.engine, wallet.account.address);
+    /** The faucet's test dollars come from Stellar like anyone's, so they can go back there. */
+    const stock = async () => {
+      if ((await dollars()) >= STOCK / 2n) return;
+      const [from, player] = [keys.owner.publicKey(), wallet.account.address];
+      const args = { from, operator: saved.operator, token: dollar.stellar, player, amount: STOCK };
+      (await (await hub.deposit(args)).signAndSend()).result.unwrap();
+    };
+    const stocking = setInterval(() => void stock().catch(options.onError), 600_000);
     const filling = setInterval(fill, 600_000);
+    // Whoever asks the faucet first must not find it empty.
+    const stocked = async () => {
+      await stock();
+      for (const end = Date.now() + 60_000; (await dollars()) < GIFT; await sleep(200)) {
+        if (Date.now() > end) throw new Error("The faucet's test dollars did not arrive yet");
+      }
+    };
+    await stocked().catch(options.onError);
     const stop = async () => {
       clearInterval(filling);
+      clearInterval(stocking);
       await Promise.all([stopBridge(), stopServices(), saver.stop()]);
       payments.close();
       await node.stop();
@@ -158,12 +183,18 @@ export async function startSession(options: SessionOptions) {
       tasks,
       random,
       tokens,
+      giveDollars: (receiver: ContractAddress) =>
+        run(wallet, ERC20.v0_1.transfer.invocation(dollar.engine, gas(), { receiver, amount: GIFT })),
       stop,
     };
   } catch (e) {
     await node.stop();
     throw e;
   }
+}
+
+async function balanceOf(client: Client, token: ContractAddress, addr: ContractAddress) {
+  return (await ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } })).value;
 }
 
 /** Everyone's records and timers use up our contracts' storage. */
@@ -208,10 +239,17 @@ async function setUp(
   const port = await deploy(wallet, engineCode("flyby_port"), STORAGE, (at) =>
     FlybyPort.v0_1.initialize.invocation(at, gas(), { operator: me }),
   );
-  const xlm = await nativeToken(net, owner);
-  const token = await deploy(wallet, engineCode("flyby_token"), STORAGE, (at) =>
-    ERC20.v0_1.initialize.invocation(at, gas(), { administrator: port }),
-  );
+  const tokens: Saved["tokens"] = [];
+  for (const [symbol, asset] of [
+    ["XLM", Asset.native()],
+    [DOLLAR, new Asset(DOLLAR, owner.publicKey())],
+  ] as const) {
+    const stellar = await assetContract(net, owner, asset);
+    const engine = await deploy(wallet, engineCode("flyby_token"), STORAGE, (at) =>
+      ERC20.v0_1.initialize.invocation(at, gas(), { administrator: port }),
+    );
+    tokens.push({ symbol, stellar, engine: toBase58(engine) });
+  }
   const feeds: Saved["feeds"] = [];
   for (const name of FEEDS) {
     const feed = await deploy(wallet, engineCode("flyby_feed"), STORAGE, (at) =>
@@ -223,13 +261,13 @@ async function setUp(
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
     FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: draws(at).commitment(1n) }),
   );
-  await run(
-    wallet,
-    FlybyPort.v0_1.addToken.invocation(port, gas(), { stellar: toEngine(xlm), token }),
-  );
-  // Opened last: a deposit is accepted only once the engine can credit it.
-  const opened = await hub.set_cap({ operator, token: xlm, cap: CAP });
-  (await opened.signAndSend()).result.unwrap();
+  for (const { symbol, stellar, engine } of tokens) {
+    const added = { stellar: toEngine(stellar), token: engineAddress(engine) };
+    await run(wallet, FlybyPort.v0_1.addToken.invocation(port, gas(), added));
+    // Opened last: a deposit is accepted only once the engine can credit it.
+    const cap = symbol === DOLLAR ? 1000n * STOCK : CAP;
+    (await (await hub.set_cap({ operator, token: stellar, cap })).signAndSend()).result.unwrap();
+  }
   return {
     hub: contractId,
     operator,
@@ -237,7 +275,7 @@ async function setUp(
     feeds,
     tasks: toBase58(tasks),
     random: toBase58(random),
-    tokens: [{ stellar: xlm, engine: toBase58(token) }],
+    tokens,
     progress: { ledger, block: 0n, bundles: [], offers: [], releases: [], takenBack: [] },
     owed: { block: "0", tasks: [], requests: [] },
   };

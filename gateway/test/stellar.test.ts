@@ -7,7 +7,7 @@ import { before, test } from "node:test";
 import { Address, contract, Keypair } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, NETWORKS, openHub, openRpc, refill, signCall, type StellarSigner } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { hubCalls, nativeToken, Refused, signBundle, uploadCode } from "../src/stellar.ts";
+import { hubCalls, assetContract, Refused, signBundle, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -37,7 +37,7 @@ before(async () => {
   const wasmHash = await uploadCode(net, app, "flyby_probe");
   const made = await contract.Client.deploy(null, { ...clientOptions(net, app), wasmHash });
   probe = (await made.signAndSend()).result;
-  const xlm = await nativeToken(net, app);
+  const xlm = await assetContract(net, app);
   names = Buffer.concat(
     [xlm, owner!.publicKey()].map((a) => Buffer.from(new Address(a).toScVal().toXdr())),
   );
@@ -111,7 +111,7 @@ test("an app's code cannot run up the operator's fees", async () => {
 
 test("a call Stellar refuses is told apart from one that did not get through", async () => {
   const out = {
-    token: await nativeToken(net, app),
+    token: await assetContract(net, app),
     player: randomBytes(32),
     to: stranger!.publicKey(),
     total: 5n,
@@ -136,7 +136,7 @@ test("a hub that keeps no count of actions is not joined", async () => {
 });
 
 test("only what the chosen account signed for this network is taken from a wallet", async () => {
-  const xlm = await nativeToken(net, app);
+  const xlm = await assetContract(net, app);
   const transfer = async (signTransaction: StellarSigner["signTransaction"]) => {
     const wallet = { address: app.publicKey(), signTransaction };
     const token: any = await contract.Client.from({ ...clientOptions(net, wallet), contractId: xlm });
@@ -165,7 +165,7 @@ test("an account that runs low is filled up, and only then", async () => {
   await refill(net, account.publicKey());
   assert.equal(await held(), full);
 
-  const xlm = await nativeToken(net, app);
+  const xlm = await assetContract(net, app);
   const token: any = await contract.Client.from({ ...clientOptions(net, account), contractId: xlm });
   const args = { from: account.publicKey(), to: owner!.publicKey(), amount: full - 50_000_000n };
   await (await token.transfer(args)).signAndSend();

@@ -46,9 +46,8 @@ export async function uploadCode(net: StellarNetwork, key: Keypair, name: string
   return hash(wasm);
 }
 
-/** The contract of Stellar's own XLM, created if this network does not have it yet. */
-export async function nativeToken(net: StellarNetwork, key: Keypair) {
-  const asset = Asset.native();
+/** The contract of a Stellar asset, created if this network does not have it yet. */
+export async function assetContract(net: StellarNetwork, key: Keypair, asset = Asset.native()) {
   const id = asset.contractId(net.passphrase);
   const { entries } = await openRpc(net).getLedgerEntries(new Contract(id).getFootprint());
   if (entries.length === 0) {

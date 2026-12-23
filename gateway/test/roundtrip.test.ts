@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Address, contract, Keypair } from "@stellar/stellar-sdk";
+import { Address, Asset, contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -201,6 +201,32 @@ test("tokens go in, move at engine speed, and come out once", async () => {
     clientOptions(net, alice),
   );
   assert.throws(() => checkHub(over), /OverCap/);
+});
+
+test("the faucet's test dollars go back out to Stellar", async () => {
+  const dollar = session.tokens.find((t) => t.symbol === "TESTUSD")!;
+  await session.giveDollars(wallet.account.address);
+  const args = { addr: wallet.account.address };
+  const read = await ERC20.v0_1.getBalanceOf.view({ client: session.client, address: dollar.engine, args });
+  assert.equal(read.value, 1000n * TOKEN);
+
+  // Stellar accounts choose which assets they take.
+  const issuer = session.hub.options.publicKey!;
+  const asset = new Asset("TESTUSD", issuer);
+  assert.equal(asset.contractId(net.passphrase), dollar.stellar);
+  const server = new rpc.Server(net.rpcUrl, { allowHttp: true });
+  const trust = new TransactionBuilder(await server.getAccount(user), { fee: "10000", networkPassphrase: net.passphrase })
+    .addOperation(Operation.changeTrust({ asset }))
+    .setTimeout(60)
+    .build();
+  trust.sign(alice);
+  const { hash } = await server.sendTransaction(trust);
+  assert.equal((await server.pollTransaction(hash)).status, "SUCCESS");
+
+  const amount = 400n * TOKEN;
+  await run(wallet, FlybyToken.v0_1.exit.invocation(dollar.engine, gas(), { to: toEngine(user), amount }));
+  const paid = { operator: session.operator, token: dollar.stellar, player: wallet.account.address, to: user };
+  await until("the dollars", async () => (await session.hub.paid(paid)).result === amount);
 });
 
 test("what an approval or a cash-out changed can be read at once", async (t) => {
