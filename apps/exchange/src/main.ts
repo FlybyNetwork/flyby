@@ -399,7 +399,7 @@ async function open() {
         if (trade) {
           trades = [...trades, trade].slice(-COUNTED);
           traded = true;
-          if (trade.side && !own) player.changed(BigInt(e.block));
+          if (trade.side) player.changed(BigInt(e.block));
           own ||= trade.mine;
           continue;
         }
