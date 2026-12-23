@@ -1,0 +1,28 @@
+# What needs neither the session engine nor a Stellar network. The gateway's own
+# tests need both: see "Tests" in the README.
+name: check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test -w site -w apps/tapline -w apps/overgrow -w apps/exchange
+      - run: node --test test/once.test.ts test/saver.test.ts test/index-price.test.ts test/stock.test.ts
+        working-directory: gateway
+  contracts:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { chain: [stellar, engine] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked
+        working-directory: ${{ matrix.chain }}
