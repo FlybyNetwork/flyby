@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "start": "node src/main.ts",
-    "test": "node --test test/server.test.ts test/once.test.ts && node --test test/bridge.test.ts test/services.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts",
+    "test": "node --test test/server.test.ts test/once.test.ts test/node.test.ts && node --test test/bridge.test.ts test/services.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts",
     "latency": "node scripts/latency.ts",
     "prices": "node scripts/prices.ts"
   },

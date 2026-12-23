@@ -36,16 +36,21 @@ const URL = "http://127.0.0.1:9640";
 const main = join(import.meta.dirname, "../src/main.ts");
 let gateway: ChildProcess;
 let log = "";
+let ending = false;
 
-async function start(): Promise<Flyby> {
+/** Like Docker, starts the gateway again whenever it stops. */
+function launch() {
   gateway = spawn("node", [main, "--dir", dir, "--port", "9640"], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   for (const out of [gateway.stdout!, gateway.stderr!]) {
     out.on("data", (d) => (log = (log + d).slice(-4000)));
   }
+  gateway.once("exit", () => !ending && launch());
+}
+
+async function start(): Promise<Flyby> {
   for (const end = Date.now() + 90_000; Date.now() < end; await sleep(100)) {
-    if (gateway.exitCode !== null) break;
     try {
       return await openFlyby(URL);
     } catch {}
@@ -61,6 +66,7 @@ async function kill(engineToo: boolean) {
 }
 
 after(async () => {
+  ending = true;
   if (gateway.exitCode === null && gateway.signalCode === null) {
     const gone = new Promise((done) => gateway.once("exit", done));
     gateway.kill("SIGINT");
@@ -80,6 +86,7 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   const user = alice.publicKey();
   await friendbot(net, user);
   const seed = randomBytes(32);
+  launch();
   let flyby = await start();
   const { hub: hubId, operator, port, tasks, random, tokens } = flyby.status;
   const token = tokens[0]!;

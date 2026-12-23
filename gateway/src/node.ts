@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -19,7 +19,29 @@ export interface NodeOptions {
 }
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
-export async function startNode({ dir, operator, port, blockMs, onExit }: NodeOptions) {
+export async function startNode(options: NodeOptions) {
+  try {
+    return await launch(options);
+  } catch (e) {
+    if (!String(e).includes("event outbox does not reconcile")) throw e;
+    dropOrphan(options.dir);
+    return await launch(options);
+  }
+}
+
+/** The engine saves a block's events and its state side by side. A kill between the two
+ * leaves events of a block that never was, and after making another in its place the
+ * engine refuses to start. It writes the right record from the state once this one is
+ * gone. The index is a copy of the records; it goes first, so a repair cut short is
+ * simply done again. */
+function dropOrphan(dir: string) {
+  const outbox = join(dir, "chain/events/indexer-outbox");
+  const last = readdirSync(outbox).filter((f) => f.startsWith("committed-")).sort().at(-1);
+  rmSync(join(dir, "chain/indexer"), { recursive: true, force: true });
+  if (last) renameSync(join(outbox, last), join(dir, `orphan-${last}`));
+}
+
+async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
   const url = `http://127.0.0.1:${port}`;
   await stopLeftover(join(dir, "chain"));
   if (await answers(url)) throw new Error(`Port ${port} is taken`);

@@ -8,7 +8,7 @@ Stellar closes a ledger about every five seconds. A session is a fast chain run 
 
 - [Home](/): fly a real counter from Stellar to a session and back
 - [Docs](/docs/): quickstart, concepts, interfaces, TypeScript SDK, limits, errors, running an operator
-- [Explorer](/explorer/): the session's pace, and every hub event of the last hour
+- [Explorer](/explorer/): the session's pace, and every hub event it had in the last hour
 - [Security](/security/): what an operator could do, the way out, and what is unfinished
 
 ## For coding agents

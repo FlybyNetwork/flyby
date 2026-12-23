@@ -71,7 +71,7 @@ function drawBars() {
   });
   const total = counts.reduce((sum, n) => sum + n, 0);
   $("ledgers-note").textContent =
-    `Each bar is a ledger. Its height is how many events this hub had in it: ${total} so far, ${Math.max(...counts)} at most in one.`;
+    `Each bar is a ledger. Its height is how many events this session had in it: ${total} so far, ${Math.max(...counts)} at most in one.`;
 }
 
 function facts(title: string, rows: [string, string][], note = "") {
