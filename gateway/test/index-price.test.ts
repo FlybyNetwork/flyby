@@ -5,6 +5,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { checked, stellarIndex } from "../src/index-price.ts";
 import type { PriceSource } from "../src/prices.ts";
+import { reflector } from "../src/reflector.ts";
 
 let stream: ServerResponse | undefined;
 let asked = "";
@@ -72,4 +73,28 @@ test("a price is held back when the second opinion is too far off, not when ther
   assert.equal(seen(100, 98), undefined);
   assert.equal(seen(100), 100);
   assert.equal(seen(undefined, 100), undefined);
+});
+
+test("Reflector's last answer holds through a failure, until it is too old", async (t) => {
+  const seconds = (ago: number) => BigInt(Math.floor(Date.now() / 1000) - ago);
+  let answer = async () => ({ price: 11_392_143_654_577n, timestamp: seconds(300) });
+  let asks = 0;
+  const source = reflector("XLM", (symbol) => (asks++, assert.equal(symbol, "XLM"), answer()), 5);
+  t.after(source.stop);
+  await until(() => source.latest()?.price === 0.11392143654577);
+
+  answer = async () => {
+    throw new Error("away");
+  };
+  let from = asks;
+  await until(() => asks > from + 2);
+  assert.equal(source.latest()?.price, 0.11392143654577);
+
+  answer = async () => ({ price: 0n, timestamp: seconds(0) });
+  from = asks;
+  await until(() => asks > from + 2);
+  assert.equal(source.latest()?.price, 0.11392143654577);
+
+  answer = async () => ({ price: 11_392_143_654_577n, timestamp: seconds(901) });
+  await until(() => !source.latest());
 });

@@ -9,6 +9,7 @@ import { toBase58 } from "@thruputchain/client";
 import { startPace } from "./pace.ts";
 import { checked, stellarIndex } from "./index-price.ts";
 import { binance, postPrices, type PriceSource } from "./prices.ts";
+import { reflector } from "./reflector.ts";
 import { startServer } from "./server.ts";
 import { startSession } from "./session.ts";
 
@@ -88,9 +89,12 @@ const post = (name: string, source: PriceSource, repeatMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
   parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs));
 };
-post("BTC/USD", checked(binance("btcusdt"), stellarIndex("crypto:BTC"), 0.01));
+// Reflector is minutes old, so an honest price can be some way from it.
+const FAR = 0.1;
+const btc = checked(binance("btcusdt"), stellarIndex("crypto:BTC"), 0.01);
+post("BTC/USD", checked(btc, reflector("BTC"), FAR));
 // Its source speaks every five seconds, and the feed's averages want a price each second.
-post("XLM/USD", stellarIndex("native"), 1000);
+post("XLM/USD", checked(stellarIndex("native"), reflector("XLM"), FAR), 1000);
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
