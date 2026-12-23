@@ -38,15 +38,22 @@ export interface ContractSigner {
 
 export const addressOf = (key: Keypair | StellarSigner | ContractSigner) => ("address" in key ? key.address : key.publicKey());
 
-/** Options for any generated contract client, with `key` paying and signing. */
-export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
-  const { signTransaction } = "address" in key ? key : contract.basicNodeSigner(key, net.passphrase);
-  const address = addressOf(key);
+/** Options for a generated contract client that only reads. */
+export function readOptions(net: StellarNetwork) {
   return {
     rpcUrl: net.rpcUrl,
     server: openRpc(net),
     allowHttp: net.rpcUrl.startsWith("http://"),
     networkPassphrase: net.passphrase,
+  };
+}
+
+/** Options for any generated contract client, with `key` paying and signing. */
+export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
+  const { signTransaction } = "address" in key ? key : contract.basicNodeSigner(key, net.passphrase);
+  const address = addressOf(key);
+  return {
+    ...readOptions(net),
     publicKey: address,
     signTransaction: ((xdr, options) => signTransaction(xdr, { ...options, address })) as contract.SignTransaction,
   };
@@ -60,8 +67,9 @@ export function openRpc(net: StellarNetwork) {
   });
 }
 
-export function openHub(net: StellarNetwork, contractId: string, key: Keypair | StellarSigner) {
-  return new Hub({ ...clientOptions(net, key), contractId });
+/** Without a key it can only read. */
+export function openHub(net: StellarNetwork, contractId: string, key?: Keypair | StellarSigner) {
+  return new Hub({ ...(key ? clientOptions(net, key) : readOptions(net)), contractId });
 }
 
 /** Throws the name of the hub's error if Stellar would refuse the call. */

@@ -1,5 +1,6 @@
 import type { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
+import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
 import {
@@ -56,6 +57,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
   const status: Status = await answer.json();
   const client = await connect(`${url}/rpc${background ? "?background" : ""}`);
+  const hub = openHub(status.network, status.hub);
 
   /** A balance as of a block or later: a busy engine confirms a block, and streams
    * its events, some milliseconds before reads show it. */
@@ -134,12 +136,33 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       return shown(token, await run(wallet, allow));
     },
 
+    /** What the hub keeps of a record while it is away: its delegation, how often it was
+     * committed and the last state. Nothing once it is home. `key` is what the app's
+     * contract on Stellar names it by. */
+    async record(app: string, key: Uint8Array) {
+      return (await hub.record({ app, key: Buffer.from(key) })).result;
+    },
+
+    /** Waits until the session has a record that was handed to it. */
+    arrived(delegation: bigint) {
+      const ask = { client, address: engineAddress(status.port), args: { delegation } };
+      return until(100, async () => Boolean((await FlybyPort.v0_1.delegation.view(ask)).value));
+    },
+
     /** What a player holds. After a call or an event, pass its block as `since`. */
     balance,
 
     /** Streams new events of some contracts until the returned function is called. */
     follow: (options: FollowOptions) => follow(url, options, background),
   };
+}
+
+/** Asks again every so many milliseconds, for a minute and a half at most. */
+export async function until(every: number, met: () => Promise<boolean>) {
+  for (const end = Date.now() + 90_000; !(await met()); ) {
+    if (Date.now() > end) throw new Error("This is taking longer than it should");
+    await new Promise((done) => setTimeout(done, every));
+  }
 }
 
 export function engineAddress(base58: string) {

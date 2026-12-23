@@ -30,6 +30,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many. Wait and try again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session did not answer",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

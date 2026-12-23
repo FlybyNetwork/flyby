@@ -1,8 +1,7 @@
 // One counter's trip: its owner on Stellar, its player on the session.
 
-import { addressOf, type Flyby, clientOptions, engineAddress, gas, openHub, openRpc, run, type StellarSigner } from "@flyby/sdk";
+import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, run, type StellarSigner, until } from "@flyby/sdk";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
-import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 
@@ -16,7 +15,6 @@ export class Trip {
   #player;
   #app;
   #home;
-  #hub;
 
   constructor(
     readonly flyby: Flyby,
@@ -24,7 +22,7 @@ export class Trip {
     /** Whose counter it is: a throwaway test account, unless a wallet signs. */
     readonly owner: Keypair | StellarSigner = Keypair.random(),
   ) {
-    const { network, hub } = flyby.status;
+    const { network } = flyby.status;
     this.#user = addressOf(owner);
     this.#player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
     this.#app = engineAddress(contracts.app);
@@ -32,7 +30,6 @@ export class Trip {
       ...clientOptions(network, owner),
       contractId: contracts.home,
     });
-    this.#hub = openHub(network, hub, owner);
   }
 
   /** Gets the owner's account and the session key ready, and the counter home. */
@@ -48,12 +45,7 @@ export class Trip {
   async handOver() {
     // An earlier try may have worked without an answer, or been sent home.
     this.delegation = (await this.#record())?.delegation ?? (await this.#delegate());
-    const ask = {
-      client: this.flyby.client,
-      address: engineAddress(this.flyby.status.port),
-      args: { delegation: this.delegation },
-    };
-    await until(100, async () => Boolean((await FlybyPort.v0_1.delegation.view(ask)).value));
+    await this.flyby.arrived(this.delegation);
   }
 
   add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));
@@ -100,9 +92,8 @@ export class Trip {
     return (await tx.signAndSend()).result.unwrap();
   }
 
-  async #record() {
-    const key = new Address(this.#user).toScVal().toXdr();
-    return (await this.#hub.record({ app: this.contracts.home, key })).result;
+  #record() {
+    return this.flyby.record(this.contracts.home, new Address(this.#user).toScVal().toXdr());
   }
 
   get #which() {
@@ -112,12 +103,5 @@ export class Trip {
 
   #play(invocation: Parameters<typeof run>[1]) {
     return run(this.#player, invocation);
-  }
-}
-
-async function until(every: number, met: () => Promise<boolean>) {
-  for (const end = Date.now() + 90_000; !(await met()); ) {
-    if (Date.now() > end) throw new Error("This is taking longer than it should");
-    await new Promise((done) => setTimeout(done, every));
   }
 }

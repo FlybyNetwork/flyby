@@ -1,6 +1,6 @@
 import "./shell.ts";
-import { openRpc, type Status, NETWORKS } from "@flyby/sdk";
-import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import { openHub, type Status } from "@flyby/sdk";
+import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { whenMoved } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, tokens, txLink } from "./entries.ts";
@@ -179,14 +179,7 @@ onLedger((l) => {
 onSession((s) => {
   if (!s || status) return;
   status = s.status;
-  const { rpcUrl, passphrase } = status.network;
-  hub = new Hub({
-    contractId: status.hub,
-    rpcUrl,
-    server: openRpc(status.network),
-    networkPassphrase: passphrase,
-    allowHttp: passphrase === NETWORKS.local.passphrase,
-  });
+  hub = openHub(status.network, status.hub);
   $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
   void learnNames(status).then(draw, (e) => console.warn("Names are missing:", e));
   void readHub(status, take);

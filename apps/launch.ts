@@ -1,0 +1,116 @@
+// Puts an app on Stellar and on a session: once per session, and again when its contracts change.
+// Usage, in the app's folder: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out public/app.json]
+
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseArgs } from "node:util";
+import { clientOptions, deploy, engineAddress, openFlyby, type run, toEngine, TOKEN } from "@flyby/sdk";
+import { type contract, Keypair } from "@stellar/stellar-sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { uploadCode } from "../gateway/src/stellar.ts";
+import { lasting, load, save, topUp } from "./saved.ts";
+
+interface Saved {
+  stellar: string;
+  engine: string;
+  /** Of the contracts that are deployed. */
+  hash?: string;
+  funded?: boolean;
+  home?: string;
+  app?: string;
+  joined?: boolean;
+}
+
+/** What a contract on the session is told about where it runs. */
+export interface Place {
+  port: ContractAddress;
+  tasks: ContractAddress;
+  random: ContractAddress;
+  /** XLM on the session, and its price. */
+  xlm: ContractAddress;
+  feed: ContractAddress;
+  /** The app's contract on Stellar. */
+  home: ReturnType<typeof toEngine>;
+}
+
+export interface App<Home> {
+  /** Its name in contracts/stellar, without the ending, and its file in contracts/engine. */
+  stellar: string;
+  engine: string;
+  Home: {
+    new (options: contract.ClientOptions): Home;
+    deploy(
+      args: { hub: string; owner: string },
+      options: ReturnType<typeof clientOptions> & { wasmHash: Uint8Array },
+    ): Promise<contract.AssembledTransaction<unknown>>;
+  };
+  initialize: (at: ContractAddress, place: Place) => Parameters<typeof run>[1];
+  /** Tells the contract on Stellar where its records go. */
+  join: (home: Home, session: { operator: number; engine_app: Buffer }) => Promise<contract.AssembledTransaction<unknown>>;
+}
+
+const seed = () => randomBytes(32).toString("hex");
+
+export async function launch<Home>({ stellar, engine, Home, initialize, join: joinSession }: App<Home>) {
+  const { values } = parseArgs({
+    options: {
+      gateway: { type: "string", default: "http://127.0.0.1:8787" },
+      dir: { type: "string", default: "data/dev" },
+      out: { type: "string", default: "public/app.json" },
+    },
+  });
+  const code = readFileSync(new URL(`../contracts/engine/${engine}`, import.meta.url));
+  const wasm = readFileSync(new URL(`../contracts/stellar/${stellar}.wasm`, import.meta.url));
+
+  const flyby = await openFlyby(values.gateway, { background: true });
+  const { network, hub, operator, port, tasks, random, tokens, feeds } = flyby.status;
+  const file = join(values.dir, `app-${port}.json`);
+  const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+  const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
+
+  const hash = createHash("sha256").update(code).update(wasm).digest("hex");
+  if (saved.hash !== hash) {
+    Object.assign(saved, { hash, home: undefined, app: undefined, joined: undefined });
+    save(file, saved);
+  }
+  if (!saved.funded) {
+    await flyby.faucet(wallet.account.address, owner.publicKey());
+    await lasting(flyby);
+    saved.funded = true;
+    save(file, saved);
+  }
+  if (!saved.home) {
+    const wasmHash = await uploadCode(network, owner, stellar);
+    const made = await Home.deploy({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });
+    saved.home = ((await made.signAndSend()).result as contract.Client).options.contractId;
+    save(file, saved);
+  }
+  if (!saved.app) {
+    const place = {
+      port: engineAddress(port),
+      tasks: engineAddress(tasks),
+      random: engineAddress(random),
+      xlm: engineAddress(tokens[0]!.engine),
+      feed: engineAddress(feeds[0]!.engine),
+      home: toEngine(saved.home),
+    };
+    const app = await deploy(wallet, code, 50n * TOKEN, (at) => initialize(at, place));
+    await lasting(flyby);
+    saved.app = toBase58(app);
+    save(file, saved);
+  }
+  await topUp(flyby, engineAddress(saved.app));
+  if (!saved.joined) {
+    const home = new Home({ ...clientOptions(network, owner), contractId: saved.home });
+    const tx = await joinSession(home, { operator, engine_app: Buffer.from(engineAddress(saved.app)) });
+    await tx.signAndSend();
+    saved.joined = true;
+    save(file, saved);
+  }
+
+  mkdirSync(dirname(values.out), { recursive: true });
+  writeFileSync(values.out, JSON.stringify({ home: saved.home, app: saved.app }));
+  console.log(`Contracts: ${saved.home} on Stellar, ${saved.app} on the session`);
+}

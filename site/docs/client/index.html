@@ -27,15 +27,10 @@ export async function connect(theme: object): Promise&lt;StellarSigner&gt; {
 </section>
 <section id="hand-over">
 <h2>Hand over, and wait</h2>
-<p>Delegating is a call to your own contract. It lands with the next ledger, and the record reaches the session a moment later. Ask the port:</p><pre data-src="apps/starter/src/trip.ts"><code>async handOver() {
+<p>Delegating is a call to your own contract. It lands with the next ledger, and the record reaches the session a moment later. <code>flyby.arrived</code> waits for that:</p><pre data-src="apps/starter/src/trip.ts"><code>async handOver() {
   // An earlier try may have worked without an answer, or been sent home.
   this.delegation = (await this.#record())?.delegation ?? (await this.#delegate());
-  const ask = {
-    client: this.flyby.client,
-    address: engineAddress(this.flyby.status.port),
-    args: { delegation: this.delegation },
-  };
-  await until(100, async () =&gt; Boolean((await FlybyPort.v0_1.delegation.view(ask)).value));
+  await this.flyby.arrived(this.delegation);
 }</code></pre><p>Look for the record first, as here. A page that was closed halfway finds what it left behind.</p>
 </section>
 <section id="call-and-read">
