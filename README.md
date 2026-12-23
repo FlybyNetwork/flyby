@@ -190,8 +190,8 @@ This is a prototype on testnet. It has not been audited.
   shortly before it is delivered, so take no more bets once you have asked for one.
 - **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
   price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
-  which averages other exchanges, is over 1% away. If Stellar Index is silent, nothing
-  checks it. XLM/USD is Stellar Index's own five-second average. Either stops while it
+  which averages other exchanges, is over 1% away. If Stellar Index is silent, only
+  the looser check that follows is left. XLM/USD is Stellar Index's own five-second average. Either stops while it
   is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
   behind; the check is skipped while that has no price from the last 15 minutes.
 - **Stellar keeps events for about seven days.** A gateway that is off for longer

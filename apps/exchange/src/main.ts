@@ -134,12 +134,16 @@ for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
   };
 }
 
+let placedAt = -Infinity;
+
 async function place(order: NewOrder) {
+  // A double click means one order.
+  if (performance.now() - placedAt < 400) return;
   const short = order.buy
     ? money.dollars < BigInt(order.price) * BigInt(order.lots)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
   if (short) return notice(`You have too little ${order.buy ? "TESTUSD" : "XLM"} for that`);
-  const from = performance.now();
+  const from = (placedAt = performance.now());
   try {
     const done = await trader!.place(order);
     $("speed").textContent = `Last order confirmed in ${Math.round(performance.now() - from)} ms`;
@@ -189,6 +193,9 @@ function keeping(job: () => Promise<void>, pause = 0) {
   };
 }
 
+/** The account the cash-out button names. */
+let cashTo = "";
+
 const showMine = keeping(async () => {
   const player = trader!;
   const [xlm, dollars, allowed, orders] = await Promise.all([
@@ -205,7 +212,8 @@ const showMine = keeping(async () => {
   if (!settingUp) $("start").hidden = ready;
   $("have").hidden = !ready;
   $("cash").hidden = !ready || !xlm;
-  $("cash").textContent = player.chosen ? `Cash out XLM to ${short(player.chosen)}` : "Cash out XLM";
+  cashTo = player.account;
+  $("cash").textContent = player.chosen ? `Cash out XLM to ${short(cashTo)}` : "Cash out XLM";
   $("open").hidden = !mine.length;
   $("offers").replaceChildren(...mine.map((order) => {
     const item = document.createElement("li");
@@ -373,6 +381,7 @@ async function open() {
     void showBook();
     void showMine();
     const heard = prices.length;
+    const before = new Set(trades);
     const [points, seen] = await Promise.all([
       past(PriceEvent.filter({ addresses: [feed] }) as never, point, (p) => p.at(-1)!.at < p[0]!.at - PAST),
       past(TradeEvent.filter({ addresses: [app] }), (e, block) => readTrade(e, block, 0), (t) => t.length >= COUNTED),
@@ -388,8 +397,8 @@ async function open() {
       if (next > 0 || points[0]?.block === trade.block) trade.at = (points[next] ?? points.at(-1)!).at;
     }
     const known = new Set(old.map((t) => t.id));
-    const since = old.at(-1)?.block ?? 0;
-    trades = [...old, ...trades.filter((t) => t.block >= since && !known.has(t.id))].slice(-COUNTED);
+    // A trade from before that is no longer listed was undone by a restart.
+    trades = [...old, ...trades.filter((t) => !before.has(t) && !known.has(t.id))].slice(-COUNTED);
     showTrades();
   }
 
@@ -437,7 +446,7 @@ async function open() {
     const button = $<HTMLButtonElement>("cash");
     button.disabled = true;
     try {
-      const to = player.account;
+      const to = cashTo;
       const sent = await player.cashOut(to);
       log(`${count(units(sent), 2)} XLM on its way back to Stellar`, explorer(flyby, "account", to));
     } catch (e) {

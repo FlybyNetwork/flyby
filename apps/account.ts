@@ -139,8 +139,8 @@ export class Account {
     }
   }
 
-  /** Sends everything to the account the player sees now, whatever they choose meanwhile. */
-  cashOut(to = this.account) {
+  /** Sends everything to `to`, which must be the account the player was shown. */
+  cashOut(to: string) {
     return this.inTurn(async () => {
       const amount = await this.balance();
       const { receipt } = await this.flyby.withdraw(this.wallet, this.coin, to, amount);

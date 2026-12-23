@@ -129,6 +129,8 @@ function log(text: string, link?: string) {
 const short = (account: string) => `${account.slice(0, 4)}…${account.slice(-4)}`;
 
 let balanceReads = 0;
+/** The account the cash-out button names. */
+let cashTo = "";
 /** Keeps asking until it knows, or until a later call does. */
 async function showBalance() {
   const read = ++balanceReads;
@@ -146,7 +148,8 @@ async function showBalance() {
   money = now;
   $("balance").querySelector("b")!.textContent = `${xlm(money).toFixed(2)} XLM`;
   $("cash").hidden = !money;
-  $("cash").textContent = player!.chosen ? `Cash out to ${short(player!.chosen)}` : "Cash out";
+  cashTo = player!.account;
+  $("cash").textContent = player!.chosen ? `Cash out to ${short(cashTo)}` : "Cash out";
   const waiting = [...marks.values()].some((m) => !m.ended);
   if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= BigInt(Math.max(...STAKES)) * XLM);
 }
@@ -221,6 +224,7 @@ async function begin(flyby: Flyby, choose?: () => Promise<StellarSigner>) {
     settingUp = false;
     for (const button of buttons) button.disabled = false;
     steps.hidden = true;
+    void showBalance();
   }
 }
 
@@ -267,7 +271,7 @@ async function open() {
     const button = $<HTMLButtonElement>("cash");
     button.disabled = true;
     try {
-      const to = player!.account;
+      const to = cashTo;
       const amount = await player!.cashOut(to);
       const account = explorer(flyby, "account", to);
       log(`${xlm(amount).toFixed(2)} XLM on its way back to Stellar`, account);

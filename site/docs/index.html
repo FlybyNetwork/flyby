@@ -376,7 +376,7 @@ pub trait FlybyRandomApp {
             Two feeds, named in <code>status.feeds</code>. A block sees the price of the block before it.
           </p>
           <ul>
-            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops posting it while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, nothing checks it.</li>
+            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops posting it while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left.</li>
             <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, posted each second. The gateway stops when Stellar Index flags the price or is silent for eight seconds.</li>
             <li><b>Both</b> also stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is up to a few minutes behind. That check is skipped while Reflector has no price from the last 15 minutes.</li>
           </ul>

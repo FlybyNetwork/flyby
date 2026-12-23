@@ -82,7 +82,7 @@ test("a wallet's deposit still on its way comes back to the wallet, even if test
   await assert.rejects(player.start(none, none, signer(wallet)));
   flyby.deposit = deposit;
   await player.start(none, none);
-  await player.cashOut();
+  await player.cashOut(player.account);
   assert.deepEqual(asked.exits, [wallet]);
   // That deposit is done with, so the next choice counts.
   await player.balance();
@@ -143,15 +143,16 @@ test("a cash-out goes to the account the player last put money in from", async (
   const player = new Player(flyby, address(1));
   const throwaway = player.account;
   await player.start(none, none, signer(mine));
-  assert.equal(await new Player(flyby, address(1)).cashOut(), 100n * XLM);
+  const reopened = new Player(flyby, address(1));
+  assert.equal(await reopened.cashOut(reopened.account), 100n * XLM);
 
   // Chosen while the cash-out waits its turn, so too late for that one.
   await player.start(none, none, signer(mine));
-  const leaving = player.cashOut();
+  const leaving = player.cashOut(player.account);
   await player.start(none, none, signer(other));
   await leaving;
   await player.start(none, none);
-  await player.cashOut();
+  await player.cashOut(player.account);
   assert.deepEqual(asked.exits, [mine, mine, throwaway]);
 });
 
