@@ -221,6 +221,32 @@ test("an engine that slowed down without saying so is sped up by the next call",
   assert.equal(ms, 10);
 });
 
+test("an engine that fails or hangs gives callers an error, and soon", async (t) => {
+  let hangs = false;
+  const engine = createServer(async (_, res) => {
+    if (!hangs) res.writeHead(503).end("busy");
+  }).listen(9624, "127.0.0.1");
+  const node = "http://127.0.0.1:9624";
+  const calm = { called: async () => {} } as unknown as ServerOptions["pace"];
+  const limits = { callsPerSecond: 2000, faucetPerHour: 1 };
+  const own = { port: 9623, node, pace: calm, limits, onError: () => {} };
+  const close = await startServer({ ...options, ...own });
+  const pace = startPace(node, 10, () => {}, 0);
+  t.after(async () => {
+    engine.closeAllConnections();
+    engine.close();
+    await close();
+    await pace.stop();
+  });
+  const body = JSON.stringify({ id: 1, method: "getChainTip", params: {} });
+  assert.equal((await fetch("http://127.0.0.1:9623/rpc", { method: "POST", body })).status, 502);
+  hangs = true;
+  await sleep(1500);
+  const begun = Date.now();
+  await Promise.all(Array.from({ length: 50 }, () => pace.called()));
+  assert(Date.now() - begun < 9000, "callers waited one after another");
+});
+
 test("streams are bounded in contracts, in number, and in what a slow reader leaves unread", async (t) => {
   const names = Array.from({ length: 9 }, () => toBase58(randomBytes(32) as Uint8Array as ContractAddress));
   let sent = 0;

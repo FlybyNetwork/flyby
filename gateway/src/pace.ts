@@ -23,6 +23,7 @@ export function startPace(
   /** A change without an answer may have been made. */
   let unsure = false;
   let change = Promise.resolve();
+  let speedUp: Promise<void> | undefined;
 
   function set(ms: number) {
     change = change.then(async () => {
@@ -33,6 +34,7 @@ export function startPace(
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "dev_setBlockDriver", params }),
+        signal: AbortSignal.timeout(3000),
       });
       const { error } = await answer.json();
       if (error) throw new Error(`The engine kept its speed: ${error.message}`);
@@ -54,7 +56,9 @@ export function startPace(
     /** Someone made a call or began to follow events. */
     async called() {
       until = Date.now() + lingerMs;
-      if (blockMs !== fastMs || unsure) await set(fastMs);
+      if (blockMs === fastMs && !unsure) return;
+      speedUp ??= set(fastMs).finally(() => (speedUp = undefined));
+      await speedUp;
     },
     async stop() {
       stop.abort();

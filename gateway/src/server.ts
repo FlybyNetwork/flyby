@@ -177,6 +177,7 @@ export async function startServer(options: ServerOptions) {
         signal,
       });
       const text = await answer.text();
+      if (!answer.ok) throw new Error(`The engine answered ${answer.status}`);
       const again =
         method === "getTransactionStatus"
           ? UNFINISHED.test(text) && Date.now() < hold
