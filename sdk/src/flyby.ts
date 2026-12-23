@@ -43,6 +43,15 @@ export interface FollowOptions {
   connected?: () => unknown;
 }
 
+/** What to keep on the page, and what may change it. */
+export interface WatchOptions<T> {
+  contracts: ContractAddress[];
+  read: () => Promise<T>;
+  show: (state: T) => void;
+  /** Given each batch of events. Return false when they change nothing that `read` reads. */
+  take?: (events: StreamEvent[]) => boolean | void;
+}
+
 export type Flyby = Awaited<ReturnType<typeof openFlyby>>;
 
 export interface OpenOptions {
@@ -72,6 +81,14 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       if (read && read.stateBlockHeight >= since) return read.value;
       if (late) throw new Error(`The session does not show block ${since} yet`);
     }
+  }
+
+  function followed(options: FollowOptions) {
+    const take = (events: StreamEvent[]) => {
+      for (const { block } of events) saw(BigInt(block));
+      options.take(events);
+    };
+    return follow(url, { ...options, take }, background);
   }
 
   /** Waits until reads show a call. It has landed, so nothing here may fail it. */
@@ -162,13 +179,38 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
     balance,
 
     /** Streams new events of some contracts until the returned function is called. */
-    follow: (options: FollowOptions) => follow(url, {
-      ...options,
-      take(events) {
-        for (const { block } of events) saw(BigInt(block));
-        options.take(events);
-      },
-    }, background),
+    follow: followed,
+
+    /** Keeps `show` up to date with what `read` gives: at first, and after events of the contracts.
+     * Reads never overlap, so an older state never replaces a newer one. `again` reads once more,
+     * and is done once a read that began after it is shown. */
+    watch<T>({ contracts, read, show, take }: WatchOptions<T>) {
+      let stopped = false;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      const again = oneAtATime(async () => {
+        const state = await read();
+        if (!stopped) show(state);
+      });
+      const soon = () => {
+        if (stopped) return;
+        again().catch((e) => {
+          console.warn("Could not read the state, trying once more:", e);
+          clearTimeout(retry);
+          retry = setTimeout(soon, 1000);
+        });
+      };
+      const unfollow = followed({
+        contracts,
+        connected: soon,
+        take: (events) => void (take?.(events) !== false && soon()),
+      });
+      const stop = () => {
+        stopped = true;
+        clearTimeout(retry);
+        unfollow();
+      };
+      return { again, stop };
+    },
   };
 }
 
@@ -194,6 +236,19 @@ function readFrom(client: Client) {
   });
   return (block: bigint) => {
     if (block > seen) seen = block;
+  };
+}
+
+/** Those who ask while the work runs share one more run, begun after it. */
+function oneAtATime(work: () => Promise<void>) {
+  let running: Promise<void> | undefined;
+  let next: Promise<void> | undefined;
+  return function ask(): Promise<void> {
+    if (!running) return (running = work().finally(() => (running = undefined)));
+    return (next ??= running.catch(() => {}).then(() => {
+      next = undefined;
+      return ask();
+    }));
   };
 }
 

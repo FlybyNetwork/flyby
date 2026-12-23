@@ -83,13 +83,17 @@ function choose(id: bigint) {
   chosen = id;
   list();
   draw();
-  look().catch(console.warn);
+  again().catch(console.warn);
 }
 
 /** Reads what the session says: the balance and the chosen auction. */
-async function look() {
+async function read() {
   const auction = lot()?.auction;
   const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : me.look(auction)]);
+  return { auction, held, approved, found };
+}
+
+function show({ auction, held, approved, found }: Awaited<ReturnType<typeof read>>) {
   [balance, ready] = [held, approved && held >= TOKEN];
   if (found && lot()?.auction === auction) seen = found;
   draw();
@@ -108,11 +112,11 @@ const value = (id: string) => $<HTMLInputElement>(id).value;
 
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
   await me.start(() => {}, () => {});
-  await look();
+  await again();
 });
 on("out", "Cashing out", async () => {
   const amount = await me.cashOut(me.account);
-  await look();
+  await again();
   return `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
 });
 on("sell", "Putting it up for sale on Stellar", async () => {
@@ -123,16 +127,16 @@ on("sell", "Putting it up for sale on Stellar", async () => {
 });
 on("bid", "Sealing your bid", async () => {
   await me.bid(lot()!, typed(value("amount")), typed(value("deposit")));
-  await look();
+  await again();
   return "Sealed. Come back to show it when bidding is over, or it does not count.";
 });
 on("show", "Showing your bid", async () => {
   await me.show(lot()!.auction);
-  await look();
+  await again();
 });
 on("refund", "Taking back your deposit", async () => {
   await me.refund(lot()!.auction);
-  await look();
+  await again();
   return "Your deposit is back, less the price if you won.";
 });
 on("cancel", "Calling it off on Stellar", async () => {
@@ -140,9 +144,10 @@ on("cancel", "Calling it off on Stellar", async () => {
   return "Called off. Bidders can take back their deposits in a few seconds.";
 });
 
-flyby.follow({
+const { again } = flyby.watch({
   contracts: [engineAddress(contracts.app), engineAddress(flyby.status.feeds[0]!.engine)],
-  connected: look,
+  read,
+  show,
   take: (events) => {
     let ours = false;
     for (const e of events) {
@@ -150,12 +155,12 @@ flyby.follow({
       if (price) clock.heard(price.fields.at);
       else ours = true;
     }
-    if (ours) look().catch(console.warn);
+    return ours;
   },
 });
 
 setInterval(draw, 250);
-setInterval(() => look().catch(console.warn), 3000);
+setInterval(() => again().catch(console.warn), 3000);
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 4000));
 often();
 $("notice").textContent = "";

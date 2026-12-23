@@ -53,9 +53,22 @@ try {
 }
 const { value } = await count.view({ client: flyby.client, address, args: { delegation } });</code></pre><p><code>run</code> resolves once the call is in a block. A signed call is good for 300 blocks, about three seconds, and never runs twice. Views cost nothing and need no key.</p>
 </section>
+<section id="keep-up">
+<h2>Keep the page up to date</h2>
+<p><code>flyby.watch</code> reads your state, shows it, and reads it again after each event of your contracts:</p><pre data-name="Your page"><code>const { again, stop } = flyby.watch({
+  contracts: [address],
+  read: async () =&gt; (await count.view({ client: flyby.client, address, args: { delegation } })).value,
+  show: (value) =&gt; { counter.textContent = String(value); },
+});</code></pre><ul>
+<li>Reads never overlap, so an older state cannot replace a newer one. One that fails is tried again.</li>
+<li>Call <code>again()</code> after your own calls. It is done once the new state is on the page.</li>
+<li><code>take</code> gets the events themselves, for a price or an animation. Return <code>false</code> if nothing needs reading.</li>
+</ul><p>In React it is one effect:</p><pre data-name="A component"><code>const [value, setValue] = useState&lt;bigint&gt;();
+useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</code></pre>
+</section>
 <section id="stream-events">
 <h2>Stream events</h2>
-<pre data-name="Your page"><code>const stop = flyby.follow({
+<p>To handle events yourself, without the reading:</p><pre data-name="Your page"><code>const stop = flyby.follow({
   contracts: [address],
   take: (events) =&gt; events.forEach(draw),
   connected: () =&gt; readStateAgain(),

@@ -22,11 +22,6 @@ const { on, say, draw } = buttons(
   },
 );
 
-async function look() {
-  now = await game.now();
-  draw();
-}
-
 async function stellar() {
   const { score, table } = await game.onStellar();
   $("there").textContent = String(score.total);
@@ -42,30 +37,31 @@ async function stellar() {
 
 on("start", "Opening a game. Stellar takes about 5 seconds.", async () => {
   await game.start();
-  await look();
+  await again();
   return "Roll as often as you dare. A one loses the pot.";
 });
 on("roll", "", async () => {
   await game.roll();
-  await look();
+  await again();
 });
 on("bank", "", async () => {
   await game.bank();
-  await look();
+  await again();
   return "Banked. Stellar has it in a few seconds.";
 });
 on("home", "Taking your score home", async () => {
   await game.bringHome();
-  now = undefined;
-  await stellar();
+  await Promise.all([again(), stellar()]);
   return "Your score is home on Stellar.";
 });
 
-game.follow((face, pot) => {
+const { again } = game.watch((face, pot) => {
   $("die").textContent = FACES[face - 1]!;
   say(face === 1 ? "A one. The pot is gone." : `${face}. The pot is ${pot}.`);
-  look().catch(console.warn);
-}, look);
+}, (found) => {
+  now = found;
+  draw();
+});
 
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
 often();

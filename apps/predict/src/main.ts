@@ -50,20 +50,23 @@ const { on, draw } = buttons(() => [
   $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.` : "";
 });
 
-async function look() {
+async function read() {
   const [now, held, approved, due] = await Promise.all([me.market(), me.balance(), me.approved(), me.owed()]);
-  const turned = now?.open !== market?.open;
-  const found = now ? await me.stakes(now.open) : undefined;
+  const [found, before] = now ? await Promise.all([me.stakes(now.open), past(now.open)]) : [];
+  return { now, held, approved, due, found, before };
+}
+
+function show({ now, held, approved, due, found, before }: Awaited<ReturnType<typeof read>>) {
   [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
   if (found) stakes = found;
-  if (turned && now) await past(now.open);
+  if (before) $("past").replaceChildren(...before);
   draw();
 }
 
 async function past(open: bigint) {
   const rounds = Array.from({ length: PAST }, (_, i) => open - 2n - BigInt(i)).filter((round) => round >= 0n);
   const closed = await Promise.all(rounds.map((round) => me.result(round)));
-  $("past").replaceChildren(...rounds.flatMap((round, i) => {
+  return rounds.flatMap((round, i) => {
     const result = closed[i];
     if (!result) return [];
     const row = document.createElement("li");
@@ -71,34 +74,35 @@ async function past(open: bigint) {
       ? `Round ${round}: stakes given back`
       : `Round ${round}: ${result.outcome === 0n ? "up" : "down"}, ${dollars(result.start)} to ${dollars(result.end)}`;
     return [row];
-  }));
+  });
 }
 
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
   await me.start(() => {}, () => {});
-  await look();
+  await again();
 });
 on("out", "Cashing out", async () => {
   const amount = await me.cashOut(me.account);
-  await look();
+  await again();
   return `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
 });
 for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
     await me.stake(market!.open, up, typed($<HTMLInputElement>("amount").value));
-    await look();
+    await again();
   });
 }
 on("claim", "Collecting", async () => {
   const won = owed.reduce((sum, { amount }) => sum + amount, 0n);
   for (const { round } of owed) await me.claim(round);
-  await look();
+  await again();
   return `You collected ${xlm(won)} XLM.`;
 });
 
-flyby.follow({
+const { again } = flyby.watch({
   contracts: [engineAddress(contracts.app), engineAddress(flyby.status.feeds[0]!.engine)],
-  connected: look,
+  read,
+  show,
   take: (events) => {
     let ours = false;
     for (const e of events) {
@@ -109,7 +113,7 @@ flyby.follow({
         price = quote.fields.price;
       }
     }
-    if (ours) look().catch(console.warn);
+    return ours;
   },
 });
 

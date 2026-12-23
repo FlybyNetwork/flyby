@@ -197,6 +197,58 @@ test("a read is never older than an event or a call the program has seen", async
   assert.equal(await read(feed), 8n);
 });
 
+test("what is watched is read again after events, one read at a time, until it is shown", async () => {
+  const feed = await feedOf(operator);
+  const shown: (bigint | undefined)[] = [];
+  let [reads, most, asked] = [0, 0, 0];
+  let fail = false;
+  const { again, stop } = flyby.watch({
+    contracts: [feed],
+    async read() {
+      most = Math.max(most, ++reads);
+      const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address: feed, args: undefined });
+      // The earlier a read starts, the longer it takes.
+      await sleep(Math.max(0, 150 - 50 * asked++));
+      reads--;
+      if (fail) {
+        fail = false;
+        throw new Error("Not now");
+      }
+      return value?.price;
+    },
+    show: (price) => shown.push(price),
+    take: (events) => events.some((e) => decodeEvent(e)?.fields.price !== 4n),
+  });
+  const showing = async (price: bigint) => {
+    for (let i = 0; i < 400 && shown.at(-1) !== price; i++) await sleep(10);
+    assert.equal(shown.at(-1), price);
+  };
+  await again();
+  assert.deepEqual([...new Set(shown)], [undefined]);
+  for (const price of [1n, 2n, 3n]) await run(operator, push(feed, price));
+  await showing(3n);
+  const order = shown.map((price) => Number(price ?? 0n));
+  assert.deepEqual(order, order.toSorted((a, b) => a - b));
+  assert.equal(most, 1);
+  // One that `take` has no use for, then one whose read fails.
+  const before = shown.length;
+  await run(operator, push(feed, 4n));
+  await sleep(200);
+  assert.equal(shown.length, before);
+  fail = true;
+  await run(operator, push(feed, 5n));
+  await showing(5n);
+  // Several who ask at once share one read, begun after they asked.
+  const count = asked;
+  await Promise.all([again(), again(), again()]);
+  assert.equal(asked, count + 2);
+  stop();
+  const last = shown.length;
+  await run(operator, push(feed, 6n));
+  await sleep(200);
+  assert.equal(shown.length, last);
+});
+
 test("more contracts than the engine follows at once are all followed, in order", async () => {
   const feeds = await Promise.all([0, 1, 2].map(() => feedOf(operator)));
   const contracts = Array.from({ length: 32 }, () => flyby.wallet(randomBytes(32)).account.address);

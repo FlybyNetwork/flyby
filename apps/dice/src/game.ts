@@ -54,15 +54,20 @@ export class Game {
   bank = () => run(this.#player, bank.invocation(this.#app, gas(), this.#which));
 
   /** Calls back with each side this player's die lands on. */
-  follow(landed: (face: number, pot: number) => void, connected: () => unknown) {
-    return this.#flyby.follow({
+  watch(landed: (face: number, pot: number) => void, show: (now: Awaited<ReturnType<Game["now"]>>) => void) {
+    return this.#flyby.watch({
       contracts: [this.#app],
-      connected,
+      read: () => this.now(),
+      show,
       take: (events) => {
+        let mine = false;
         for (const e of events) {
           const roll = RollEvent.decode(e);
-          if (roll && roll.topics.delegation === this.delegation) landed(Number(roll.fields.face), Number(roll.fields.pot));
+          if (roll?.topics.delegation !== this.delegation) continue;
+          mine = true;
+          landed(Number(roll!.fields.face), Number(roll!.fields.pot));
         }
+        return mine;
       },
     });
   }
