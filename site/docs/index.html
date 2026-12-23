@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Flyby docs</title>
+    <meta name="description" content="Put a Stellar contract on a fast session: quickstart, both contract interfaces, the TypeScript SDK, limits, errors and running an operator." />
+    <meta name="theme-color" content="#e6ebe4" />
+    <meta property="og:title" content="Flyby docs" />
+    <meta property="og:description" content="Put a Stellar contract on a fast session: quickstart, both contract interfaces, the TypeScript SDK, limits, errors and running an operator." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main" class="manual">
+      <nav class="contents" aria-label="On this page">
+        <a href="#quickstart">Quickstart</a>
+        <a href="#concepts">Concepts</a>
+        <a href="#stellar">On Stellar</a>
+        <a href="#session">On the session</a>
+        <a href="#commit">Commits and actions</a>
+        <a href="#timers">Timers</a>
+        <a href="#random">Random values</a>
+        <a href="#prices">Prices</a>
+        <a href="#tokens">Tokens</a>
+        <a href="#typescript">TypeScript SDK</a>
+        <a href="#gateway">Gateway over HTTP</a>
+        <a href="#limits">Limits</a>
+        <a href="#errors">Errors</a>
+        <a href="#operator">Run an operator</a>
+      </nav>
+      <article>
+        <h1>Put a contract on a session</h1>
+        <p class="lede">
+          A Flyby app is two contracts and a client. One contract lives on Stellar and owns the state.
+          The other runs on the session and changes it fast. This page covers all three.
+        </p>
+        <p>Working with a coding agent? Give it <a href="/skill.md">skill.md</a>.</p>
+
+        <section id="quickstart">
+          <h2>Quickstart</h2>
+          <p>You need Node 22.18 or newer and Rust. Flyby is not on npm or crates.io, so you work inside its repository.</p>
+          <h3>Start a session</h3>
+          <pre data-name="In the repository"><code>npm install
+npm start</code></pre>
+          <p>
+            This runs a session on Stellar testnet, this site and both apps. The first run installs the
+            session engine, which takes a few minutes. A built-in faucet pays for everything, so you need no wallet.
+          </p>
+          <ul>
+            <li><code>docker compose up</code> does the same in a container, without Rust.</li>
+            <li><code>npm start -- --network local</code> uses a private Stellar network in Docker.</li>
+            <li><code>npm start -- --hub C…</code> joins a hub that is already on the network.</li>
+          </ul>
+          <h3>See everything work once</h3>
+          <pre data-name="In a second terminal"><code>npm run example</code></pre>
+          <p>It takes one record and one token all the way through and prints each transaction on Stellar.</p>
+          <h3>Write a client</h3>
+          <p>
+            Save this as <code>examples/first.ts</code>. It uses the counter contracts <code>npm start</code> has
+            already put on both sides, so there is nothing to deploy.
+          </p>
+          <pre data-src="examples/first.ts"><code>import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Keypair } from "@stellar/stellar-sdk";
+import { clientOptions, engineAddress, gas, openFlyby, run } from "@flyby/sdk";
+import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
+
+const { home, app } = JSON.parse(readFileSync("site/public/counter.json", "utf8"));
+const flyby = await openFlyby("http://127.0.0.1:8787");
+const { client, status } = flyby;
+const until = async (met: () => Promise&lt;boolean>) => {
+  while (!(await met())) await sleep(200);
+};
+
+// An account on Stellar and a key on the session. The faucet pays for both.
+const user = Keypair.random();
+const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
+await flyby.faucet(player.account.address, user.publicKey());
+
+// Hand the counter over, and wait for it to arrive.
+const counter = new StellarCounter({ ...clientOptions(status.network, user), contractId: home });
+const handOver = await counter.delegate({ user: user.publicKey(), player: player.account.address });
+const delegation = (await handOver.signAndSend()).result.unwrap();
+const port = { client, address: engineAddress(status.port), args: { delegation } };
+await until(async () => Boolean((await FlybyPort.v0_1.delegation.view(port)).value));
+
+// Add to it on the session, then commit.
+const { increment, commit } = Counter.v0_1;
+const address = engineAddress(app);
+for (let i = 0; i &lt; 10; i++) await run(player, increment.invocation(address, gas(), { delegation }));
+await run(player, commit.invocation(address, gas(), { delegation }));
+
+// Stellar has the new count a ledger or two later.
+const onStellar = async () => (await counter.count({ user: user.publicKey() })).result.unwrap();
+await until(async () => (await onStellar()) === 10n);
+console.log(await onStellar());
+
+// Bring it home.
+await (await counter.request_undelegation({ user: user.publicKey() })).signAndSend();</code></pre>
+          <pre data-name="Run it"><code>node examples/first.ts</code></pre>
+          <p>
+            It prints <code>10</code>, read from Stellar. For your own contracts, start from
+            <code>stellar/counter</code>, <code>engine/counter</code> and <code>examples/counter.ts</code>: a
+            complete small app, with its deployment.
+          </p>
+        </section>
+
+        <section id="concepts">
+          <h2>Concepts</h2>
+          <dl class="terms">
+            <div><dt>Record</dt><dd>The piece of state you hand over: a key and up to 4&nbsp;KB of bytes. Flyby never looks inside.</dd></div>
+            <div><dt>Session</dt><dd>A fast chain that runs <a href="https://github.com/thruputchain">Thruput</a> contracts. Its target is a block every 10&nbsp;ms while someone uses it, and 2 blocks a second when nobody has for five minutes.</dd></div>
+            <div><dt>Operator</dt><dd>Whoever runs the session. It orders the calls and signs the commits. <a href="/security/">You trust it</a>.</dd></div>
+            <div><dt>Hub</dt><dd>The contract on Stellar that holds delegated records and deposited tokens. It takes only commits signed by the record's operator, in order, once each.</dd></div>
+            <div><dt>Port</dt><dd>The hub's other half on the session. Your session contract receives records from it and commits through it.</dd></div>
+            <div><dt>Gateway</dt><dd>The program that runs the engine, carries arrivals and commits between the two chains, and serves apps over HTTP.</dd></div>
+            <div><dt>Delegation</dt><dd>One flight of one record. Its number names the record on the session until it goes home.</dd></div>
+          </dl>
+        </section>
+
+        <section id="stellar">
+          <h2>On Stellar</h2>
+          <p>
+            Your Soroban contract calls the hub through <code>HubClient</code> from <code>flyby-stellar</code>.
+            <code>app</code> is always your own address, and <code>key</code> is whatever names the record for you.
+          </p>
+          <pre data-src="stellar/sdk/src/lib.rs"><code>/// The parts of the hub an app calls. `app` is always the calling contract.
+pub trait Hub {
+    /// Hands the record `key` to `operator`. `data` goes to the engine
+    /// contract along with the state when the record arrives there.
+    fn delegate(
+        env: Env,
+        app: Address,
+        key: Bytes,
+        state: Bytes,
+        operator: u32,
+        engine_app: BytesN&lt;32>,
+        data: Bytes,
+    ) -> u64;
+
+    /// Asks the operator to release the record. Returns the ledger from which
+    /// [`Hub::rollback`] works if it does not.
+    fn request_undelegation(env: Env, app: Address, key: Bytes) -> u32;
+
+    /// Takes the record back at its last committed state. Anything the session
+    /// did after that commit is lost. Returns the state; [`App`] is not called.
+    fn rollback(env: Env, app: Address, key: Bytes) -> Bytes;
+
+    fn record(env: Env, app: Address, key: Bytes) -> Option&lt;Record>;
+}</code></pre>
+          <p>
+            <code>delegate</code> returns the delegation number. <code>record</code> gives the last committed state while
+            the record is away, and nothing once it is home. Do not let your contract change a record that is away.
+          </p>
+          <h3>Take it back</h3>
+          <p>Your contract implements one function. The hub calls it when the record comes home.</p>
+          <pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that delegates records.
+pub trait App {
+    /// The record is yours again. Check the hub called: `hub.require_auth()`.
+    fn flyby_undelegate(env: Env, key: Bytes, state: Bytes);
+}</code></pre>
+          <p>Check the caller first. This is the counter's version:</p>
+          <pre data-src="stellar/counter/src/lib.rs"><code>/// Hands the counter to a session, where `player` may add to it.
+pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64, Error> {
+    user.require_auth();
+    let (operator, engine_app): (u32, BytesN&lt;32>) = env
+        .storage()
+        .instance()
+        .get(&amp;Key::Session)
+        .ok_or(Error::NoSession)?;
+    let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
+    env.storage().persistent().remove(&amp;Key::Count(user.clone()));
+    Ok(hub(&amp;env).delegate(
+        &amp;env.current_contract_address(),
+        &amp;user.to_xdr(&amp;env),
+        &amp;state,
+        &amp;operator,
+        &amp;engine_app,
+        &amp;player.into(),
+    ))
+}
+
+pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Error> {
+    hub(&amp;env).address.require_auth();
+    let user = Address::from_xdr(&amp;env, &amp;key).map_err(|_| Error::BadState)?;
+    env.storage()
+        .persistent()
+        .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
+    Ok(())
+}</code></pre>
+          <h3>If the operator goes quiet</h3>
+          <p>
+            Call <code>request_undelegation</code>. It returns the ledger from which <code>rollback</code> works, 720
+            ledgers later. That is about an hour. <code>rollback</code> returns the last committed state, and does not
+            call <code>flyby_undelegate</code>.
+          </p>
+          <pre data-src="stellar/counter/src/lib.rs"><code>pub fn request_undelegation(env: Env, user: Address) -> u32 {
+    user.require_auth();
+    hub(&amp;env).request_undelegation(&amp;env.current_contract_address(), &amp;user.to_xdr(&amp;env))
+}
+
+pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
+    user.require_auth();
+    let state = hub(&amp;env).rollback(&amp;env.current_contract_address(), &amp;user.clone().to_xdr(&amp;env));
+    let count = decode(&amp;state)?;
+    env.storage().persistent().set(&amp;Key::Count(user), &amp;count);
+    Ok(count)
+}</code></pre>
+        </section>
+
+        <section id="session">
+          <h2>On the session</h2>
+          <p>
+            The other half is a Thruput contract using <code>flyby-engine</code>. Ordinary Thruput contracts run on
+            a session unchanged; these two functions are what lets one hold records.
+          </p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Implemented by a contract that runs delegated records.
+pub trait FlybyApp {
+    /// A record arrived. Check the caller is the port and that `app` is your
+    /// own contract on Stellar: anyone can delegate a record to any contract.
+    /// The port cannot be called from here.
+    fn flyby_receive(
+        &amp;mut self,
+        delegation: u64,
+        app: &amp;StellarAddress,
+        key: Key,
+        state: State,
+        data: Data,
+    );
+
+    /// Stellar asked for the record back: call the port's `release`. Check
+    /// the caller is the port's operator.
+    fn flyby_release(&amp;mut self, delegation: u64);
+}</code></pre>
+          <p>
+            Anyone can delegate a record to any contract, so check that the caller is the port and that
+            <code>app</code> is your own contract on Stellar.
+          </p>
+          <pre data-src="engine/counter/src/lib.rs"><code>fn flyby_receive(
+    &amp;mut self,
+    delegation: u64,
+    app: &amp;StellarAddress,
+    _key: Key,
+    state: State,
+    data: Data,
+) {
+    let config = self.config.get();
+    ensure(config.port == get_caller(), CounterError::NotAllowed);
+    ensure(*app == config.home, CounterError::Stranger);
+    let count: [u8; 8] = state
+        .as_slice()
+        .try_into()
+        .ok()
+        .or_throw(CounterError::BadState);
+    let player: [u8; 32] = data
+        .as_slice()
+        .try_into()
+        .ok()
+        .or_throw(CounterError::BadState);
+    self.players
+        .at_mut(&amp;delegation)
+        .set(&amp;ContractAddress::new(player));
+    self.counts
+        .at_mut(&amp;delegation)
+        .increase(u64::from_be_bytes(count) as i128);
+}
+
+fn flyby_release(&amp;mut self, delegation: u64) {
+    let port = self.config.get().port;
+    if get_caller() != port.client().operator() {
+        self.only_player(delegation);
+    }
+    let state = self.state(delegation);
+    // Exclusive, so an increment in this block is refused rather than lost.
+    self.counts.at_mut(&amp;delegation).delete_exclusive();
+    self.players.at_mut(&amp;delegation).delete_exclusive();
+    port.client().release(delegation, state);
+}</code></pre>
+        </section>
+
+        <section id="commit">
+          <h2>Commits and actions</h2>
+          <p>These three functions of the port are for your contract. Only the contract that holds the record may call them.</p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Sends new state to Stellar and keeps the record here.
+fn commit(&amp;mut self, delegation: u64, state: State);
+
+/// Sends the final state to Stellar and gives the record back there.
+fn release(&amp;mut self, delegation: u64, state: State);
+
+/// Asks for `flyby_action` to be called on a Stellar contract after a
+/// commit made in this same transaction. Call it before a `release`.
+fn act(&amp;mut self, delegation: u64, contract: &amp;StellarAddress, data: Data);</code></pre>
+          <p>The counter commits its state and offers it as a high score on Stellar:</p>
+          <pre data-src="engine/counter/src/lib.rs"><code>/// Saves the count to Stellar and offers it as a high score there.
+pub fn commit(&amp;mut self, delegation: u64) {
+    self.only_player(delegation);
+    let Config { port, home, .. } = self.config.get();
+    let state = self.state(delegation);
+    let score = state.as_slice().try_into().ok();
+    port.client().commit(delegation, state);
+    port.client()
+        .act(delegation, &amp;home, score.or_throw(CounterError::BadState));
+}</code></pre>
+          <p>The Stellar contract named in <code>act</code> implements this:</p>
+          <pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that runs code after a commit.
+pub trait Action {
+    /// `app` is the contract whose session asked for this. Check the hub
+    /// called (`hub.require_auth()`) and that you trust `app`.
+    fn flyby_action(env: Env, app: Address, data: Bytes);
+}</code></pre>
+          <ul>
+            <li>A commit Stellar has not taken yet may be skipped once there is a newer one. Numbers may be skipped, never repeated.</li>
+            <li>If Stellar refuses a commit because of an action, the state is sent without the action.</li>
+            <li>An operator sends one transaction a ledger, for all its apps together.</li>
+          </ul>
+        </section>
+
+        <section id="timers">
+          <h2>Timers</h2>
+          <p>The tasks contract calls yours back. No server of yours has to run.</p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_tick` on the calling contract every `every_ms`
+/// milliseconds, `times` times. Replaces the caller's task with this tag.
+fn schedule(&amp;mut self, tag: u64, every_ms: u32, times: u32);
+
+fn cancel(&amp;mut self, tag: u64);
+
+/// Implemented by a contract that schedules tasks.
+pub trait FlybyTick {
+    /// Check the caller is the tasks contract. Return false to end the task;
+    /// the tasks contract cannot be called from here.
+    fn flyby_tick(&amp;mut self, tag: u64) -> bool;
+}</code></pre>
+          <p>
+            A tick may come late, and missed ticks are not made up in a burst. The operator gives up on a task
+            whose ticks keep failing.
+          </p>
+        </section>
+
+        <section id="random">
+          <h2>Random values</h2>
+          <p>
+            The operator publishes the hash of a secret before anyone asks. Your value is made from that
+            secret, your address and your tag, so anyone can check it afterwards.
+          </p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a few blocks from now.
+fn request(&amp;mut self, tag: u64);
+
+/// Implemented by a contract that asks for random values.
+pub trait FlybyRandomApp {
+    /// Check the caller is the random contract. `value` is the SHA-256 of the
+    /// round's secret, your address and the tag (big-endian).
+    fn flyby_random(&amp;mut self, tag: u64, value: [u8; 32]);
+}</code></pre>
+          <p>The operator knows each value first. It cannot change it, but it could withhold it, which leaves the request visibly open.</p>
+        </section>
+
+        <section id="prices">
+          <h2>Prices</h2>
+          <p>
+            One feed, BTC/USD, posted as often as every block. The operator posts Binance's public BTC/USDT mid
+            price. A block sees the price of the block before it.
+          </p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Prices carry eight decimal places.
+pub struct Quote {
+    pub price: u64,
+    pub at: TimePoint,
+    /// The second in which the unbroken run of prices began.
+    pub since: u64,
+    /// Average size of a five-second move, over about the last 32 seconds.
+    pub fast: u64,
+    /// The same over about the last 256 seconds.
+    pub slow: u64,
+}
+
+fn quote(&amp;self) -> Option&lt;Quote>;
+
+pub struct Range {
+    pub low: u64,
+    pub high: u64,
+    /// Every second asked for has a price.
+    pub complete: bool,
+}
+
+/// Lowest and highest price over `seconds` seconds from the Unix second
+/// `from`, or none if no price was posted in them. Goes back one hour.
+fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
+        </section>
+
+        <section id="tokens">
+          <h2>Tokens</h2>
+          <p>
+            A deposit on Stellar gives the player the same amount of a standard token on the session. Leaving
+            destroys it there and pays it out on Stellar, to any address.
+          </p>
+          <pre data-src="stellar/hub/src/lib.rs, on Stellar"><code>/// Credits `amount` to `player`, any address on the session engine.
+pub fn deposit(
+    env: Env,
+    from: Address,
+    operator: u32,
+    token: Address,
+    player: BytesN&lt;32>,
+    amount: i128,
+) -> Result&lt;u64, Error></code></pre>
+          <pre data-src="engine/sdk/src/lib.rs, on the session"><code>/// Destroys the caller's tokens here and pays them out on Stellar.
+fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
+          <p>
+            Cash-outs go one a ledger. The way out for a silent operator covers records, not tokens: deposits need
+            the operator's signature to leave.
+          </p>
+        </section>
+
+        <section id="typescript">
+          <h2>TypeScript SDK</h2>
+          <p><code>@flyby/sdk</code> is a workspace package in the repository. It works in a browser and in Node.</p>
+          <h3>Connect</h3>
+          <pre data-src="sdk/src/flyby.ts"><code>export interface OpenOptions {
+  /** For a program that runs all day: its calls and streams do not keep the
+   * session at full speed when nobody else is there. */
+  background?: boolean;
+}
+
+/** Connects to a Flyby gateway. */
+export async function openFlyby(url: string, { background = false }: OpenOptions = {})</code></pre>
+          <p>What <code>openFlyby</code> returns:</p>
+          <div class="wide" tabindex="0" role="region" aria-label="What openFlyby returns">
+          <table class="plain">
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>status</code></td><td>The network, hub, operator number and session contracts, as the gateway gave them on connecting</td></tr>
+              <tr><td><code>client</code></td><td>A Thruput client for reading contracts: <code>count.view({ client, address, args })</code></td></tr>
+              <tr><td><code>wallet(seed)</code></td><td>A session key from 32 bytes. It signs on the session only and holds nothing on Stellar</td></tr>
+              <tr><td><code>faucet(engine, stellar?)</code></td><td>Free session tokens, which pay for storage, and a funded test account on Stellar</td></tr>
+              <tr><td><code>deposit(from, token, player, amount)</code></td><td>Moves tokens from a Stellar account to a player on the session</td></tr>
+              <tr><td><code>withdraw(wallet, token, to, amount)</code></td><td>Sends a player's tokens out to any Stellar address</td></tr>
+              <tr><td><code>approve(wallet, token, spender, amount)</code></td><td>Lets a contract take up to that much more of the wallet's tokens</td></tr>
+              <tr><td><code>balance(token, addr)</code></td><td>A player's balance on the session</td></tr>
+              <tr><td><code>follow({ contracts, take, connected })</code></td><td>Streams new events of up to 8 contracts. Returns a function that stops it</td></tr>
+            </tbody>
+          </table>
+          </div>
+          <h3>Call and deploy</h3>
+          <pre data-src="sdk/src/engine.ts"><code>export async function run(
+  wallet: Wallet,
+  invocation: Invocation,
+  method?: { decodeException(data: Uint8Array): unknown },
+  timeoutMs?: number,
+)
+
+export function refusal(e: unknown): boolean
+
+export async function deploy(
+  wallet: Wallet,
+  code: Uint8Array,
+  fund: bigint,
+  initializer?: (address: ContractAddress) => Invocation,
+)
+
+export function fund(wallet: Wallet, receiver: ContractAddress, amount: bigint)</code></pre>
+          <p>
+            <code>run</code> signs, sends and waits for the result. <code>refusal(e)</code> tells you whether the
+            contract said no, or something else went wrong. Amounts have seven decimals: <code>TOKEN</code> is one.
+          </p>
+          <h3>Stellar helpers</h3>
+          <pre data-src="sdk/src/stellar.ts"><code>/** Options for any generated contract client, with `key` paying and signing. */
+export function clientOptions(net: StellarNetwork, key: Keypair)
+
+export function openRpc(net: StellarNetwork)
+
+export function openHub(net: StellarNetwork, contractId: string, key: Keypair)
+
+/** Creates and funds a test account, unless it already exists. */
+export async function friendbot(net: StellarNetwork, address: string)
+
+/** An address as the engine's contracts hold it. */
+export function toEngine(address: string): EngineStellarAddress
+
+export function fromEngine(address: EngineStellarAddress)</code></pre>
+          <p>Events that happen while a stream reconnects may be missing, so read the state again in <code>connected</code>.</p>
+        </section>
+
+        <section id="gateway">
+          <h2>Gateway over HTTP</h2>
+          <div class="wide" tabindex="0" role="region" aria-label="Gateway endpoints">
+          <table class="plain">
+            <thead><tr><th>Request</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /status</code></td><td>The network, hub, operator, session contracts, target block time and block height. Does not wake a resting session</td></tr>
+              <tr><td><code>POST /rpc</code></td><td>JSON-RPC to the engine, for the methods an app needs</td></tr>
+              <tr><td><code>GET /events?contract=…</code></td><td>New events as a server-sent stream, for 1 to 8 contracts</td></tr>
+              <tr><td><code>POST /faucet</code></td><td>Takes <code>{ engine, stellar? }</code>. Test networks only</td></tr>
+            </tbody>
+          </table>
+          </div>
+          <p>Add <code>background</code> to the query of <code>/rpc</code> or <code>/events</code> and the call does not keep the session at full speed. <code>openFlyby(url, { background: true })</code> does it for you.</p>
+        </section>
+
+        <section id="limits">
+          <h2>Limits</h2>
+          <div class="wide" tabindex="0" role="region" aria-label="Limits">
+          <table class="plain">
+            <thead><tr><th>What</th><th>Limit</th></tr></thead>
+            <tbody>
+              <tr><td>State of a record</td><td>4 KB (4,096 bytes)</td></tr>
+              <tr><td>Key of a record</td><td>128 bytes</td></tr>
+              <tr><td>Data sent with a hand-over or an action</td><td>768 bytes</td></tr>
+              <tr><td>Timer</td><td>Every 50 ms or slower</td></tr>
+              <tr><td>Commits and cash-outs</td><td>One Stellar transaction a ledger for each operator. Commits are joined; cash-outs go one at a time</td></tr>
+              <tr><td>Transactions waiting for Stellar, one app</td><td>After 200, records changed together may arrive apart. After 1,000 with actions, new actions are dropped. A megabyte of waiting state does the same</td></tr>
+              <tr><td>Your contract's answer when a record arrives</td><td>Nine seconds, then that record and those behind it go home</td></tr>
+              <tr><td>Way out</td><td>720 ledgers after asking, about an hour</td></tr>
+              <tr><td>Price history</td><td>One hour</td></tr>
+              <tr><td>Calls to a gateway</td><td>300 a second for each caller, in bursts of up to 600</td></tr>
+              <tr><td>Event streams</td><td>50 for each caller, 1,000 in all</td></tr>
+              <tr><td>Faucet</td><td>30 requests an hour for each caller</td></tr>
+            </tbody>
+          </table>
+          </div>
+        </section>
+
+        <section id="errors">
+          <h2>Errors</h2>
+          <h3>The hub, on Stellar</h3>
+          <dl class="codes" data-from="Error">
+            <div><dt>1</dt><dd><code>BadSigners</code></dd></div>
+            <div><dt>2</dt><dd><code>NoOperator</code></dd></div>
+            <div><dt>3</dt><dd><code>BadAmount</code></dd></div>
+            <div><dt>4</dt><dd><code>OverCap</code></dd></div>
+            <div><dt>5</dt><dd><code>NothingDue</code></dd></div>
+            <div><dt>6</dt><dd><code>Underfunded</code></dd></div>
+            <div><dt>7</dt><dd><code>NotEnoughSignatures</code></dd></div>
+            <div><dt>8</dt><dd><code>BadSignatureOrder</code></dd></div>
+            <div><dt>9</dt><dd><code>AlreadyDelegated</code></dd></div>
+            <div><dt>10</dt><dd><code>NotDelegated</code></dd></div>
+            <div><dt>11</dt><dd><code>WrongOperator</code></dd></div>
+            <div><dt>12</dt><dd><code>WrongCommit</code></dd></div>
+            <div><dt>13</dt><dd><code>EmptyBundle</code></dd></div>
+            <div><dt>14</dt><dd><code>TooEarly</code></dd></div>
+            <div><dt>15</dt><dd><code>BadToken</code></dd></div>
+            <div><dt>16</dt><dd><code>TooLarge</code></dd></div>
+          </dl>
+          <h3>The port, on the session</h3>
+          <dl class="codes" data-from="PortError">
+            <div><dt>1</dt><dd><code>AlreadyInitialized</code></dd></div>
+            <div><dt>2</dt><dd><code>NotOperator</code></dd></div>
+            <div><dt>3</dt><dd><code>WrongArrival</code> Arrivals from Stellar are taken once each, in order unless deferred.</dd></div>
+            <div><dt>4</dt><dd><code>NotYourRecord</code></dd></div>
+            <div><dt>5</dt><dd><code>UnknownToken</code></dd></div>
+          </dl>
+          <h3>Timers and random values</h3>
+          <dl class="codes" data-from="TaskError">
+            <div><dt>1</dt><dd><code>TooOften</code> Tasks repeat every 50 ms at most.</dd></div>
+            <div><dt>2</dt><dd><code>NoTask</code></dd></div>
+            <div><dt>3</dt><dd><code>NotDue</code></dd></div>
+          </dl>
+          <dl class="codes" data-from="RandomError">
+            <div><dt>1</dt><dd><code>AlreadyInitialized</code></dd></div>
+            <div><dt>2</dt><dd><code>NotOperator</code></dd></div>
+            <div><dt>3</dt><dd><code>AlreadyAsked</code></dd></div>
+            <div><dt>4</dt><dd><code>NoRequest</code></dd></div>
+            <div><dt>5</dt><dd><code>RoundOpen</code> The round still takes requests, so its secret must stay hidden.</dd></div>
+            <div><dt>6</dt><dd><code>WrongSecret</code></dd></div>
+            <div><dt>7</dt><dd><code>WrongRound</code> Rounds open one by one.</dd></div>
+          </dl>
+          <h3>The gateway, over HTTP</h3>
+          <dl class="codes">
+            <div><dt>400</dt><dd>The request is malformed, or asks for a method the gateway does not serve</dd></div>
+            <div><dt>413</dt><dd>The body is over 1,000,000 bytes</dd></div>
+            <div><dt>429</dt><dd>Too many calls, streams or faucet requests. Wait and try again</dd></div>
+            <div><dt>502</dt><dd>The session did not answer</dd></div>
+            <div><dt>503</dt><dd>The gateway cannot take more just now</dd></div>
+          </dl>
+        </section>
+
+        <section id="operator">
+          <h2>Run an operator</h2>
+          <p><code>npm start</code> already makes you one: it deploys a hub, registers your operator, funds it on testnet and starts a session. To run the gateway alone:</p>
+          <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet --port 8787</code></pre>
+          <div class="wide" tabindex="0" role="region" aria-label="Gateway options">
+          <table class="plain">
+            <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>--network</code></td><td><code>testnet</code> or <code>local</code></td></tr>
+              <tr><td><code>--dir</code></td><td>Where keys and the session's history are kept</td></tr>
+              <tr><td><code>--hub</code></td><td>Join this hub instead of deploying one</td></tr>
+              <tr><td><code>--host</code>, <code>--port</code></td><td>Where the gateway listens. The engine takes the next port up</td></tr>
+              <tr><td><code>--block-ms</code></td><td>The block time to aim for. 10 if you leave it out</td></tr>
+              <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from the proxy, for the limits above</td></tr>
+            </tbody>
+          </table>
+          </div>
+          <p>Joining a hub registers an operator with its own signers. The hub supports several signers for one operator; the gateway uses one today.</p>
+          <pre data-src="stellar/hub/src/lib.rs"><code>pub fn register_operator(
+    env: Env,
+    owner: Address,
+    signers: Vec&lt;BytesN&lt;32>>,
+    threshold: u32,
+) -> Result&lt;u32, Error></code></pre>
+          <ul>
+            <li>Every block stays on disk: some 2&nbsp;GB a day while idle, and 4&nbsp;GB an hour in use.</li>
+            <li>A restart reads it all back, 5 seconds for each 40,000 blocks. Start a new session before three days of full speed.</li>
+            <li>The gateway can stop and restart at any point without losing or repeating anything, but Stellar keeps events for about seven days. A gateway that is off for longer cannot catch up.</li>
+            <li>The operator's Stellar accounts are funded once and not topped up.</li>
+          </ul>
+          <p>Read <a href="/security/">what users trust you with</a> before you invite any.</p>
+        </section>
+      </article>
+    </main>
+    <script type="module" src="/src/docs.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,96 @@
+---
+name: flyby
+description: Build a Stellar contract whose state runs at 10 ms blocks in a Flyby session and settles back on Stellar. Use for games, live markets or anything on Stellar that has to react faster than a ledger.
+---
+
+# Build on Flyby
+
+Flyby is an unaudited prototype on Stellar testnet. Use test money only.
+
+A contract on Stellar hands a record, up to 4 KB of bytes, to a session. A session is
+a fast chain that runs Thruput contracts and aims for a block every 10 ms. The
+record changes there, is committed to Stellar when the app asks, and goes home when
+the app is done. An app is two contracts and a client.
+
+## Start
+
+Needs Node 22.18 or newer, and Rust. From the root of the Flyby repository:
+
+```sh
+npm start          # a session on Stellar testnet, its page and two apps
+npm run example    # in a second terminal: one record and one token, all the way through
+```
+
+The gateway listens on `http://127.0.0.1:8787`. Copy the counter; it is a complete app:
+
+- `stellar/counter/src/lib.rs`: the contract on Stellar
+- `engine/counter/src/lib.rs`: the contract on the session
+- `examples/counter.ts`: the client
+
+Read the source for exact signatures: `stellar/hub/src/lib.rs`, `stellar/sdk/src/lib.rs`,
+`engine/sdk/src/lib.rs`, `sdk/src/flyby.ts`, `sdk/src/engine.ts`, `sdk/src/stellar.ts`.
+
+## On Stellar
+
+Hand a record over. The hub returns the delegation's number:
+
+```rust
+hub.delegate(&app, &key, &state, &operator, &engine_app, &data);
+```
+
+Take it back. Check that the hub called:
+
+```rust
+pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes)
+```
+
+While a record is away, your contract must refuse to change it.
+If the operator goes quiet: `request_undelegation`, wait 720 ledgers (about an hour),
+then `rollback` gives you the last committed state.
+
+## On the session
+
+Implement `FlybyApp`:
+
+- `flyby_receive(delegation, app, key, state, data)`: check that the caller is the port
+  and that `app` is your own contract on Stellar. Anyone can delegate a record to any
+  contract. The port cannot be called from here.
+- `flyby_release(delegation)`: check that the caller is the port's operator, or whoever
+  you allow. Delete the record here and call the port's `release` with its last state.
+
+Then call the port: `commit(delegation, state)` saves and carries on,
+`release(delegation, state)` saves and sends the record home, and
+`act(delegation, contract, data)` asks for a Stellar contract to be called with the commit.
+
+Also there: timers (`schedule`, every 50 ms or slower), random values (`request`),
+a BTC/USD price (`quote`, `range`) and tokens (`exit` to cash out).
+
+## Client
+
+```ts
+import { clientOptions, engineAddress, gas, openFlyby, run } from "@flyby/sdk";
+
+const flyby = await openFlyby("http://127.0.0.1:8787");
+const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
+await flyby.faucet(player.account.address, stellarAddress); // test networks only
+await run(player, invocation);                              // signs, sends, waits
+```
+
+Read addresses from `flyby.status`; never write them into the code.
+
+## Mistakes to avoid
+
+- Do not treat `blockMs` in `/status` as a measurement. It is the target. Work out the
+  pace from how fast `block` rises. After five idle minutes the session rests at 2 blocks a second.
+- A programme that runs all day should open with `{ background: true }`, so it does not
+  keep the session awake.
+- Commits may be skipped once there is a newer one. Send whole state, not differences.
+- Actions can be dropped when Stellar refuses them. Do not keep the only copy of a fact in one.
+- The way out covers records, not tokens. Deposits need the operator's signature to leave.
+- The operator is trusted. There are no fraud proofs. Say so to your users.
+
+## More
+
+- [Docs](/docs/): interfaces, limits and errors
+- [What you trust](/security/)
+- [Explorer](/explorer/): events read from Stellar

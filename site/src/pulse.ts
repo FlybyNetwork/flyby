@@ -1,0 +1,135 @@
+// How fast the session and Stellar are going, worked out from what they answer.
+
+import type { Status } from "@flyby/sdk";
+
+export const GATEWAY: string = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
+/** Blocks are read this far back to work out the pace. */
+const WINDOW_MS = 2500;
+const GAPS = 12;
+
+export interface Session {
+  status: Status;
+  block: number;
+  /** Measured from how fast the height rises; `status.blockMs` is only the target. */
+  perSecond?: number;
+}
+
+export interface Ledger {
+  sequence: number;
+  /** When it closed, by this browser's clock. */
+  at: number;
+  /** Average time between recent ledgers. */
+  everyMs?: number;
+}
+
+type Listener<T> = (value: T | undefined) => void;
+
+const sessions = new Set<Listener<Session>>();
+const ledgers = new Set<Listener<Ledger>>();
+let readings: { at: number; block: number }[] = [];
+let latest: Session | undefined;
+let every = 2000;
+let running = false;
+
+/** `undefined` means the session does not answer. */
+export function onSession(take: Listener<Session>, everyMs = 2000) {
+  sessions.add(take);
+  every = Math.min(every, everyMs);
+  if (!running) {
+    running = true;
+    void readSession();
+  }
+}
+
+/** Follows Stellar's ledgers, asking the Stellar node itself. */
+export function onLedger(take: Listener<Ledger>) {
+  ledgers.add(take);
+  if (ledgers.size === 1) void readLedgers();
+}
+
+/** The height right now, taking the measured pace to hold since the last reading. */
+export function blockNow(now = performance.now()) {
+  const last = readings.at(-1);
+  if (!last) return;
+  const since = Math.min(now - last.at, every * 2);
+  return last.block + ((latest?.perSecond ?? 0) * since) / 1000;
+}
+
+/** The session slows to 2 blocks a second when nobody uses it. */
+export const isResting = (s: Session) => s.perSecond !== undefined && s.perSecond < 3;
+
+export function paceText(s: Session) {
+  if (s.perSecond === undefined) return "Measuring";
+  return s.perSecond < 10 ? s.perSecond.toFixed(1) : s.perSecond.toFixed(0);
+}
+
+export const isTestnet = (s: Status) => s.network.passphrase.startsWith("Test");
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const seen = async () => {
+  while (document.hidden) await wait(500);
+};
+
+async function readSession() {
+  for (;;) {
+    await seen();
+    try {
+      const answer = await fetch(`${GATEWAY}/status`);
+      if (!answer.ok) throw new Error(String(answer.status));
+      const status = (await answer.json()) as Status;
+      const at = performance.now();
+      if (status.block < (readings.at(-1)?.block ?? 0)) readings = [];
+      readings.push({ at, block: status.block });
+      while (readings.length > 2 && at - readings[1]!.at > WINDOW_MS) readings.shift();
+      const first = readings[0]!;
+      const span = at - first.at;
+      latest = {
+        status,
+        block: status.block,
+        perSecond: span > 400 ? ((status.block - first.block) * 1000) / span : latest?.perSecond,
+      };
+    } catch {
+      latest = undefined;
+      readings = [];
+    }
+    for (const take of sessions) take(latest);
+    await wait(every);
+  }
+}
+
+async function readLedgers() {
+  const closes: { sequence: number; time: number }[] = [];
+  let skew = Infinity;
+  for (;;) {
+    await seen();
+    const rpcUrl = latest?.status.network.rpcUrl;
+    if (!rpcUrl) {
+      await wait(200);
+      continue;
+    }
+    try {
+      const answer = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
+      });
+      const { result } = (await answer.json()) as {
+        result: { latestLedger: number; latestLedgerCloseTime: string };
+      };
+      const [sequence, time] = [result.latestLedger, Number(result.latestLedgerCloseTime) * 1000];
+      // The two clocks differ, and an answer cannot come before the ledger it names.
+      skew = Math.min(skew, performance.now() - time);
+      const last = closes.at(-1);
+      if (last?.sequence !== sequence) {
+        closes.push({ sequence, time });
+        if (closes.length > GAPS) closes.shift();
+        const first = closes[0]!;
+        const everyMs = sequence > first.sequence ? (time - first.time) / (sequence - first.sequence) : undefined;
+        for (const take of ledgers) take({ sequence, at: time + skew, everyMs });
+      }
+    } catch {
+      for (const take of ledgers) take(undefined);
+    }
+    await wait(1000);
+  }
+}

@@ -1,0 +1,16 @@
+# Flyby
+
+> Real-time execution for Stellar contracts. A contract hands a record to a session that aims for a block every 10 ms, commits it to Stellar when the app likes, and takes it home. An unaudited prototype on testnet.
+
+Stellar closes a ledger about every five seconds. A session is a fast chain run by one operator, whom its users trust: Stellar checks who signed a commit, not whether it is right. If the operator goes quiet, a contract can take its record back about an hour after asking. That covers records, not deposited tokens.
+
+## Pages
+
+- [Home](/): fly a real counter from Stellar to a session and back
+- [Docs](/docs/): quickstart, concepts, interfaces, TypeScript SDK, limits, errors, running an operator
+- [Explorer](/explorer/): the session's pace, and every hub event of the last hour
+- [Security](/security/): what an operator could do, the way out, and what is unfinished
+
+## For coding agents
+
+- [skill.md](/skill.md): how to build an app on Flyby, and the mistakes to avoid

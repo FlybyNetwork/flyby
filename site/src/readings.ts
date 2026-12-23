@@ -1,0 +1,32 @@
+// The line of live figures on the home page and the explorer.
+
+import { isResting, onLedger, onSession, paceText } from "./pulse.ts";
+
+const set = (name: string, value: string, note?: string) => {
+  const box = document.querySelector(`[data-reading="${name}"]`);
+  if (!box) return;
+  box.querySelector("b")!.textContent = value;
+  if (note !== undefined) box.querySelector("small")!.textContent = note;
+};
+
+export function showReadings(everyMs?: number) {
+  onSession((s) => {
+    if (!s) {
+      set("block", "–", "The session is not answering");
+      set("pace", "–", "");
+      return;
+    }
+    const target = Math.round(1000 / s.status.blockMs);
+    set("block", s.block.toLocaleString("en"), "Block height now");
+    set(
+      "pace",
+      paceText(s),
+      isResting(s) ? "Resting. Any call wakes it" : `Measured here. The target is ${target}`,
+    );
+  }, everyMs);
+  onLedger((l) => {
+    if (!l) return set("ledger", "–", "Stellar is not answering");
+    set("ledger", l.sequence.toLocaleString("en"), "Latest ledger closed");
+    if (l.everyMs) set("gap", `${(l.everyMs / 1000).toFixed(1)} s`, "Measured over the last few");
+  });
+}

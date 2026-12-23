@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Flyby explorer</title>
+    <meta name="description" content="Watch the session and Stellar live: block pace, ledgers, hand-overs, commits and cash-outs, and look up any contract on the hub." />
+    <meta name="theme-color" content="#e6ebe4" />
+    <meta property="og:title" content="Flyby explorer" />
+    <meta property="og:description" content="Watch the session and Stellar live: block pace, ledgers, hand-overs, commits and cash-outs, and look up any contract on the hub." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main" class="explorer">
+      <div class="opening">
+        <h1>Both chains, as they move</h1>
+        <p class="lede">Block figures come from the session. Everything else is read from a Stellar node by your browser.</p>
+      </div>
+      <dl class="readings" aria-label="Live figures">
+        <div data-reading="block"><dt>Session block</dt><dd><b>–</b><small>Asking the session</small></dd></div>
+        <div data-reading="pace"><dt>Blocks a second</dt><dd><b>–</b><small>Asking the session</small></dd></div>
+        <div data-reading="ledger"><dt>Stellar ledger</dt><dd><b>–</b><small>Asking Stellar</small></dd></div>
+        <div data-reading="gap"><dt>Between ledgers</dt><dd><b>–</b><small>Watching a few close</small></dd></div>
+      </dl>
+
+      <section id="ledgers">
+        <h2>The last 120 ledgers</h2>
+        <p id="ledgers-note">Each bar is a ledger. Its height is how many events this hub had in it.</p>
+        <div id="bars" role="img" aria-label="Events in each of the last 120 ledgers"></div>
+      </section>
+
+      <section id="lookup">
+        <h2>Look up a contract</h2>
+        <form id="search">
+          <label for="address">An app's or a token's address on Stellar</label>
+          <div><input id="address" name="contract" spellcheck="false" autocomplete="off" placeholder="C…" /><button class="main" type="submit">Look it up</button><button id="clear" type="button" hidden>Show everything</button></div>
+        </form>
+        <div id="found" aria-live="polite"></div>
+      </section>
+
+      <section id="events">
+        <h2 id="events-title">Everything in the last hour</h2>
+        <div id="kinds" role="group" aria-label="Show"></div>
+        <div class="wide" tabindex="0" role="region" aria-label="Events">
+          <table>
+            <thead><tr><th>What</th><th>For</th><th>Details</th><th>Ledger</th><th>When</th><th>Transaction</th></tr></thead>
+            <tbody id="entries"><tr><td colspan="6">Reading Stellar</td></tr></tbody>
+          </table>
+        </div>
+        <button id="more" type="button" hidden>Show more</button>
+        <p id="hub"></p>
+      </section>
+
+      <section id="testnet">
+        <h2>Kept on Stellar testnet</h2>
+        <p>One full trip and one won round, from earlier sessions. These links go to a public block explorer.</p>
+        <ul class="kept">
+          <li><a href="https://stellar.expert/explorer/testnet/tx/fc64e3c8aa98f97f44b5cfa227e72fdbc48c0d2db112e94864e5a7754f3d4a06">A record is handed over</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/23e0517693833792f5079d274f5ecee2c3082aa09d4b4dc8b2115a8091650395">Its new state is committed, and an action runs</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/62520cd38970abe7f6e29cdf57845a2e1dac22c0a6c7f92053829cb8888a44ec">It goes home</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/9ca91cb7eace93e78d990536b5e1e25ad80ed8017e2e67971fe89d50862ce62e">50 XLM is deposited</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/7b16cce85c45fa0e4a2cf77e5ddccf3b3657e29147f5eb08e4be7d663f995764">20 XLM is cashed out to someone else</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/942948b0d4d98bd446d12c3e2107d2b88a16c2e948a4198ed95155b07c702447">A round of Overgrow is won</a></li>
+        </ul>
+      </section>
+    </main>
+    <script type="module" src="/src/explorer.ts"></script>
+  </body>
+</html>

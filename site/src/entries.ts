@@ -1,0 +1,85 @@
+// The hub's events as people read them, for the home page and the explorer.
+
+import type { Status } from "@flyby/sdk";
+import type { Entry } from "./ledger.ts";
+import { isTestnet } from "./pulse.ts";
+
+export const NAMES: Record<string, string> = {
+  operator_registered: "Operator joined",
+  delegated: "Handed over",
+  deposited: "Tokens in",
+  committed: "Committed",
+  action_ran: "Contract called",
+  undelegation_requested: "Asked for back",
+  rolled_back: "Taken back",
+  cashed_out: "Tokens out",
+};
+const UNIT = 10_000_000;
+
+/** Names for the contracts and tokens in Stellar's events. */
+export const known = new Map<string, string>();
+let explorer = "";
+
+export async function learnNames(status: Status) {
+  if (isTestnet(status)) explorer = "https://stellar.expert/explorer/testnet";
+  for (const { stellar, symbol } of status.tokens) known.set(stellar, symbol);
+  const contracts = (await (await fetch("/counter.json")).json()) as { home: string; app: string };
+  known.set(contracts.home, "The counter on this site");
+  return contracts;
+}
+
+export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
+export const nameOf = (e: Entry) => (e.fields.released ? "Returned" : (NAMES[e.name] ?? e.name));
+/** Up for what goes to the session, back for what comes down to Stellar. */
+export const direction = (e: Entry) =>
+  ["delegated", "deposited"].includes(e.name) ? "out" : ["committed", "cashed_out"].includes(e.name) ? "back" : undefined;
+
+/** A link to a block explorer, or plain text on a network that has none. */
+export function link(path: string, text: string) {
+  if (!explorer) return document.createTextNode(text);
+  const a = document.createElement("a");
+  Object.assign(a, { href: `${explorer}/${path}`, target: "_blank", rel: "noreferrer", textContent: text });
+  return a;
+}
+export const txLink = (tx: string) => link(`tx/${tx}`, `${tx.slice(0, 8)}…`);
+
+export function aboutLink(e: Entry) {
+  if (!e.about) return document.createTextNode("");
+  const a = document.createElement("a");
+  a.href = `/explorer/?contract=${e.about}#lookup`;
+  a.textContent = known.get(e.about) ?? short(e.about);
+  a.title = e.about;
+  return a;
+}
+
+export function detail(e: Entry) {
+  const { fields: f } = e;
+  const amount = () => `${(Number(f.amount) / UNIT).toLocaleString("en")} ${known.get(e.about ?? "") ?? ""}`;
+  switch (e.name) {
+    case "delegated":
+      return `Record ${f.arrival}`;
+    case "committed":
+      return `Record ${f.delegation}, save ${f.number}`;
+    case "undelegation_requested":
+    case "rolled_back":
+      return `Record ${f.delegation}`;
+    case "deposited":
+      return amount();
+    case "cashed_out":
+      return `${amount()} to ${short(String(f.to))}`;
+    case "action_ran":
+      return f.ok ? "It worked" : "It refused";
+    default:
+      return "";
+  }
+}
+
+export function row(cells: (string | Node)[]) {
+  const line = document.createElement("tr");
+  for (const value of cells) {
+    const cell = document.createElement("td");
+    cell.append(value);
+    line.append(cell);
+  }
+  return line;
+}

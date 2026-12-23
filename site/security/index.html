@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Flyby security</title>
+    <meta name="description" content="Who you trust when a Stellar contract runs on a Flyby session, what the way out covers, and everything that is unfinished." />
+    <meta name="theme-color" content="#e6ebe4" />
+    <meta property="og:title" content="Flyby security" />
+    <meta property="og:description" content="Who you trust when a Stellar contract runs on a Flyby session, what the way out covers, and everything that is unfinished." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main" class="security">
+      <div class="opening">
+        <h1>What to trust, and what is unfinished</h1>
+        <p class="lede">This is a prototype on testnet. It has not been audited. Do not put anything of value on it.</p>
+      </div>
+
+      <section id="operator">
+        <h2>You trust the operator</h2>
+        <p>
+          Each session has one. It orders the calls and signs the commits, and Stellar does not check its work:
+          there are no fraud proofs. The hub limits what a bad one can reach.
+        </p>
+        <div class="wide" tabindex="0" role="region" aria-label="Who can do what">
+        <table class="plain reach">
+          <thead><tr><th>Could a bad operator</th><th></th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td>Commit a wrong state for a record you handed to it</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not whether your rules were followed</td></tr>
+            <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, up to its cap</b></td><td>The hub holds no more of a token for an operator than its cap. The gateway sets 100,000 XLM of test money</td></tr>
+            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It knows each one first. The request stays visibly open</td></tr>
+            <tr><td>Change a random value</td><td><b>No</b></td><td>Its hash is public before anyone asks</td></tr>
+            <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>It posts Binance's public BTC/USDT mid price, shown as BTC/USD. Nothing checks it</td></tr>
+            <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps each operator's apart</td></tr>
+            <tr><td>Send an old commit again</td><td><b>No</b></td><td>The hub takes commits in order, once each</td></tr>
+            <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract takes it back itself</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <section id="way-out">
+        <h2>The way out covers records, not tokens</h2>
+        <ol class="exit">
+          <li><b>You ask</b><span>Your contract calls <code>request_undelegation</code>.</span></li>
+          <li><b>The operator answers</b><span>Normally the record is home in a few ledgers, with its latest state.</span></li>
+          <li><b>Or it does not</b><span>After 720 ledgers, about an hour, your contract calls <code>rollback</code> and has its last committed state.</span></li>
+        </ol>
+        <p>
+          A silent operator costs an app what happened since its last commit, so commit as often as you can bear
+          to lose. Deposits are different: they need the operator's signature to leave.
+        </p>
+      </section>
+
+      <section id="unfinished">
+        <h2>What is unfinished</h2>
+        <dl class="terms">
+          <div><dt>One signer</dt><dd>The hub supports several signers for each operator. The gateway uses one.</dd></div>
+          <div><dt>Commits before actions</dt><dd>If Stellar refuses a commit because of an action, the state is sent without it. If it refuses one of several records changed together, the others land without it and their action may run first. A record whose contract refuses to take it back is tried again, never more than ten minutes apart, and holds up no other.</dd></div>
+          <div><dt>One transaction a ledger</dt><dd>An operator's commits, for all apps together, share one Stellar account. A busy app's commits are joined, so newer state replaces older before it is sent.</dd></div>
+          <div><dt>When an app outruns Stellar</dt><dd>Records it changed together may reach Stellar apart once 200 of its transactions wait. New actions are dropped once 1,000 transactions with actions do. A megabyte of waiting state has the same effect.</dd></div>
+          <div><dt>History is never trimmed</dt><dd>Every block stays on disk, some 4&nbsp;GB an hour in use. A restart reads it all back. After three days of full speed that takes longer than the hour in which users can take their records home, so a new session must start before then.</dd></div>
+          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the oldest and the largest.</dd></div>
+          <div><dt>Slow apps are sent home</dt><dd>An app that gives no answer for a record within nine seconds gets that one and those behind it sent home. Other apps' records do not wait for it.</dd></div>
+          <div><dt>Operator accounts</dt><dd>They are funded once on Stellar and not topped up.</dd></div>
+          <div><dt>Long outages</dt><dd>Stellar keeps events for about seven days. A gateway that is off for longer cannot catch up.</dd></div>
+          <div><dt>Tapline</dt><dd>It is for test money. Its odds aim to keep 5% for the house. Tested on a month of real prices, they kept between 1% and 5% on days they were not fitted to.</dd></div>
+          <div><dt>Not built</dt><dd>Private sessions, sessions in several regions, disputes.</dd></div>
+        </dl>
+      </section>
+
+      <section id="check">
+        <h2>Check it yourself</h2>
+        <p>The <a href="/explorer/">explorer</a> reads the hub's events from a Stellar node, not from the gateway. These run the tests for the hub, the session contracts and the gateway:</p>
+        <pre data-name="In the repository"><code>(cd stellar && cargo test)
+(cd engine && cargo test)
+npm test    # needs `npm start -- --network local` once</code></pre>
+      </section>
+    </main>
+    <script type="module" src="/src/shell.ts"></script>
+  </body>
+</html>

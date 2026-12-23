@@ -1,73 +1,45 @@
-import "@fontsource-variable/archivo/wdth.css";
-import "./style.css";
-import { type Flyby, openFlyby } from "@flyby/sdk";
+import "./shell.ts";
+import { type Flyby, engineAddress, openFlyby } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Chart } from "./chart.ts";
+import { aboutLink, detail, direction, learnNames, link, nameOf, row, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
+import { GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
+import { showReadings } from "./readings.ts";
+import { showStep } from "./steps.ts";
 import { TIMER, Trip } from "./trip.ts";
 
-const { VITE_GATEWAY, VITE_TAPLINE, VITE_OVERGROW } = import.meta.env;
-const GATEWAY = VITE_GATEWAY ?? "http://127.0.0.1:8787";
-const NAMES: Record<string, string> = {
-  operator_registered: "Operator joined",
-  delegated: "Handed over",
-  deposited: "Tokens in",
-  committed: "Committed",
-  action_ran: "Contract called",
-  undelegation_requested: "Asked for back",
-  rolled_back: "Taken back",
-  cashed_out: "Tokens out",
-};
 const SHOWN = 8;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const chart = new Chart();
 let trip: Trip | undefined;
 let onStellar = 0n;
-let onSession = 0n;
+let onSessionNow = 0n;
 let adds: number[] = [];
 let ledger = 0;
 let leftAt = 0;
 let busy = false;
-let explorer = "";
-/** Names for the contracts and tokens in Stellar's events. */
-const known = new Map<string, string>();
 const recent: Entry[] = [];
 
-for (const [name, url] of [
-  ["tapline", VITE_TAPLINE ?? "http://localhost:5173"],
-  ["overgrow", VITE_OVERGROW ?? "http://localhost:5174"],
-]) {
-  $<HTMLAnchorElement>(name).href = url;
-  $<HTMLAnchorElement>(`${name}-card`).href = url;
-}
-
 const spent = (ms: number) => (ms < 1000 ? `${ms.toFixed(0)} ms` : `${(ms / 1000).toFixed(1)} s`);
-
-function link(path: string, text: string) {
-  if (!explorer) return document.createTextNode(text);
-  const a = document.createElement("a");
-  Object.assign(a, { href: `${explorer}/${path}`, target: "_blank", rel: "noreferrer", textContent: text });
-  return a;
-}
-const txLink = (tx: string) => link(`tx/${tx}`, `${tx.slice(0, 8)}…`);
-const nameOf = (e: Entry) => (e.fields.released ? "Returned" : (NAMES[e.name] ?? e.name));
 
 /** Adds a line on top, or rewrites the one with this `id`. */
 function log(what: string, value: string | Node, id?: string) {
   const old = id && document.getElementById(id);
-  const row = old || document.createElement("li");
-  if (id) row.id = id;
+  const line = old || document.createElement("li");
+  if (id) line.id = id;
   const [name, result] = [document.createElement("span"), document.createElement("b")];
   name.textContent = what;
   result.append(value);
-  row.replaceChildren(name, result);
-  if (!old) $("log").prepend(row);
+  line.replaceChildren(name, result);
+  if (!old) $("log").prepend(line);
 }
 
 function show() {
   $("there").textContent = String(onStellar);
-  $("here").textContent = trip?.delegation === undefined ? "–" : String(onSession);
-  $<HTMLButtonElement>("commit").disabled = busy || onSession === onStellar;
+  $("here").textContent = trip?.delegation === undefined ? "–" : String(onSessionNow);
+  $<HTMLButtonElement>("commit").disabled = busy || onSessionNow === onStellar;
   $<HTMLButtonElement>("home").disabled = busy;
 }
 
@@ -95,9 +67,9 @@ async function watchCount(flying: Trip) {
   while (trip === flying) {
     try {
       const now = await flying.here();
-      if (trip === flying && now !== onSession) {
-        onSession = now;
-        chart.count(Number(now));
+      if (trip === flying && now !== onSessionNow) {
+        onSessionNow = now;
+        chart.beat();
         show();
       }
     } catch (e) {
@@ -122,6 +94,9 @@ function added(ms: number) {
   adds.push(ms);
   const middle = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
   log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(middle)} each`, "adds");
+  $("tap").textContent = spent(middle);
+  $("tap-note").textContent = "Signed to confirmed, your median";
+  showStep("play");
 }
 
 function sendUp(flyby: Flyby, contracts: { home: string; app: string }) {
@@ -131,8 +106,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }) {
     async () => {
       if (!trip) {
         $("log").replaceChildren();
-        [onStellar, onSession, adds] = [0n, 0n, []];
-        chart.count(0);
+        [onStellar, onSessionNow, adds] = [0n, 0n, []];
         trip = new Trip(flyby, contracts);
         show();
       }
@@ -145,6 +119,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }) {
       log("Account made, counter handed over", spent(performance.now() - start));
       $("go").hidden = true;
       $("aboard").hidden = false;
+      $("flight").classList.add("aloft");
       $("add").focus({ preventScroll: true });
       void watchCount(trip);
     },
@@ -161,6 +136,7 @@ function commit(flying: Trip) {
       onStellar = await flying.commit();
       chart.sending(false);
       log(`Stellar now holds ${onStellar}`, spent(performance.now() - start));
+      showStep("commit");
     },
     () => chart.sending(false),
   );
@@ -180,8 +156,11 @@ function bringHome(flying: Trip) {
       trip = undefined;
       $("aboard").inert = false;
       $("aboard").hidden = true;
+      $("flight").classList.remove("aloft");
       $("go").hidden = false;
       $("go").textContent = "Send another up";
+      $("go").focus({ preventScroll: true });
+      showStep("home");
     },
     () => {
       $("aboard").inert = false;
@@ -191,47 +170,55 @@ function bringHome(flying: Trip) {
 }
 
 let lastFlight: bigint | undefined;
+let caughtUp = false;
 function takeEntries(entries: Entry[], latest: number) {
   ledger = latest;
   if (trip?.delegation !== undefined) lastFlight = trip.delegation;
   for (const e of entries) {
+    chart.mark(e.ledger);
     // A hand-over's place in line is the record's number from then on.
     const flight = e.fields.delegation ?? (e.name === "delegated" ? e.fields.arrival : undefined);
+    const way = direction(e);
     if (flight !== undefined && flight === lastFlight) {
       log(`${nameOf(e)}, in ledger ${e.ledger}`, txLink(e.tx), e.id);
-    }
+    } else if (caughtUp && way) chart.passBy(way);
   }
+  caughtUp ||= entries.length === 0;
   if (entries.length === 0) return;
   recent.push(...entries);
   recent.splice(0, recent.length - SHOWN);
   $("entries").replaceChildren(
-    ...recent.toReversed().map((e) => {
-      const row = document.createElement("tr");
-      const about = e.about ?? "";
-      const app = known.get(about) ?? (about && `${about.slice(0, 4)}…${about.slice(-4)}`);
-      for (const value of [nameOf(e), app, e.at.toLocaleTimeString(), txLink(e.tx)]) {
-        const cell = document.createElement("td");
-        cell.append(value);
-        row.append(cell);
-      }
-      return row;
-    }),
+    ...recent
+      .toReversed()
+      .map((e) => row([nameOf(e), aboutLink(e), detail(e), e.at.toLocaleTimeString(), txLink(e.tx)])),
   );
 }
 
+/** The price from the session's feed, while it is on the screen. */
+async function watchPrice() {
+  const flyby = await openFlyby(GATEWAY, { background: true });
+  const feed = flyby.status.feeds[0];
+  if (!feed) return;
+  const ask = { client: flyby.client, address: engineAddress(feed.engine) };
+  let visible = false;
+  new IntersectionObserver(([e]) => (visible = e!.isIntersecting)).observe($("price"));
+  for (;;) {
+    if (visible && !document.hidden) {
+      const { value } = await FlybyFeed.v0_1.quote.view(ask);
+      $("price").textContent = value
+        ? `${feed.name} ${(Number(value.price) / 1e8).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : `${feed.name}: waiting for a price`;
+    }
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
 async function start() {
-  const [flyby, contracts] = await Promise.all([
-    openFlyby(GATEWAY),
-    fetch("/counter.json").then((r) => r.json() as Promise<{ home: string; app: string }>),
-  ]);
-  const { network, hub, tokens, blockMs } = flyby.status;
-  const testnet = network.passphrase.startsWith("Test");
-  if (testnet) explorer = "https://stellar.expert/explorer/testnet";
-  for (const { stellar, symbol } of tokens) known.set(stellar, symbol);
-  known.set(contracts.home, "This page's counter");
+  const flyby = await openFlyby(GATEWAY);
+  const contracts = await learnNames(flyby.status);
+  const { network, hub } = flyby.status;
   void readHub(network, hub, takeEntries);
   $("hub").append("The hub contract: ", link(`contract/${hub}`, hub));
-  $("here-note").textContent = `A block every ${blockMs} ms`;
 
   $("go").onclick = () => void sendUp(flyby, contracts);
   $("add").onclick = () => trip && void play(trip.add, added);
@@ -240,21 +227,29 @@ async function start() {
   $("roll").onclick = () => trip && void play(trip.roll, (ms) => log("Asked for a dice roll", spent(ms)));
   $("commit").onclick = () => trip && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
+  document.getElementById("session")!.onclick = () => $("aboard").hidden || $("add").click();
   $<HTMLButtonElement>("go").disabled = false;
-
-  for (;;) {
-    try {
-      const { block } = (await (await fetch(`${GATEWAY}/status`)).json()) as { block: number };
-      $("clock").textContent = `${testnet ? "Testnet" : "Local network"}, block ${block.toLocaleString("en")}`;
-    } catch {
-      $("clock").textContent = "Session out of reach";
-    }
-    await new Promise((done) => setTimeout(done, 2000));
-  }
 }
 
+showReadings();
+onSession((s) => {
+  $("pace").textContent = !s
+    ? "Not answering"
+    : isResting(s)
+      ? `Resting at ${paceText(s)} blocks a second`
+      : `${paceText(s)} blocks a second, measured`;
+  if (s) $("target").textContent = `Target: one every ${s.status.blockMs} ms`;
+});
+onLedger((l) => {
+  if (!l) return;
+  chart.close(l.sequence);
+  $("layer").textContent = `Ledger ${l.sequence.toLocaleString("en")}`;
+});
+watchPrice().catch((e) => {
+  console.warn("No price:", e);
+  $("price").textContent = "";
+});
 start().catch((e) => {
   console.error(e);
-  $("clock").textContent = "Session out of reach";
   $("notice").textContent = "The session is not answering. Reload in a moment.";
 });
