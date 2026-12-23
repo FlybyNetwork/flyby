@@ -123,7 +123,7 @@ async function showBalance() {
   $("cash").hidden = !money;
   const allowed = await player.allowed();
   const waiting = [...marks.values()].some((m) => !m.ended);
-  if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= XLM);
+  if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= BigInt(Math.max(...STAKES)) * XLM);
 }
 
 function take(event: ReturnType<typeof decodeTap>) {
@@ -201,7 +201,7 @@ async function open() {
     openFlyby(GATEWAY),
     fetch("/market.json").then((r) => r.json() as Promise<{ app: string }>),
   ]);
-  whenMoved("/market.json", market.app, () => location.reload());
+  whenMoved("/market.json", () => location.reload(), market.app);
   const app = engineAddress(market.app);
   const feed = engineAddress(flyby.status.feeds[0]!.engine);
   const { client } = flyby;

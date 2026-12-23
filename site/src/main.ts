@@ -1,6 +1,7 @@
 import "./shell.ts";
 import { type Flyby, engineAddress, openFlyby, refusal } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { whenMoved } from "../../apps/moved.ts";
 import { Chart } from "./chart.ts";
 import { aboutLink, detail, direction, learnNames, link, nameOf, row, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
@@ -226,11 +227,11 @@ async function watchPrice() {
 async function start() {
   const flyby = await openFlyby(GATEWAY);
   quiet = await openFlyby(GATEWAY, { background: true });
+  const contracts = await learnNames(flyby.status);
   watchPrice().catch((e) => {
     console.warn("No price:", e);
     $("price").textContent = "";
   });
-  const contracts = await learnNames(flyby.status);
   const { hub } = flyby.status;
   void readHub(flyby.status, takeEntries);
   $("hub").append("The hub contract: ", link(`contract/${hub}`, hub));
@@ -244,9 +245,11 @@ async function start() {
   $("home").onclick = () => trip && void bringHome(trip);
   document.getElementById("session")!.onclick = () => $("aboard").hidden || $("aboard").inert || $("add").click();
   $<HTMLButtonElement>("go").disabled = false;
+  $("notice").textContent = "";
 }
 
 showReadings();
+whenMoved("/counter.json", () => location.reload());
 onSession((s) => {
   $("pace").textContent = !s
     ? "Not answering"
@@ -260,8 +263,11 @@ onLedger((l) => {
   chart.close(l.sequence);
   $("layer").textContent = `Ledger ${l.sequence.toLocaleString("en")}`;
 });
-start().catch((e) => {
-  console.error(e);
-  $("notice").textContent = "The session is not answering. Reload in a moment.";
-  $("price").textContent = "";
-});
+const connect = () =>
+  start().catch((e) => {
+    console.error(e);
+    $("notice").textContent = "The session is not answering. Trying again.";
+    $("price").textContent = "";
+    setTimeout(connect, 3000);
+  });
+void connect();

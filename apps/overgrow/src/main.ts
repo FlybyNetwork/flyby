@@ -165,7 +165,7 @@ async function open() {
     openFlyby(GATEWAY),
     fetch("/game.json").then((r) => r.json() as Promise<{ app: string; home: string; bots: string[] }>),
   ]);
-  whenMoved("/game.json", game.app, () => location.reload());
+  whenMoved("/game.json", () => location.reload(), game.app);
   bots = game.bots;
   const player = new Gardener(flyby, game.app, key());
   me = player;

@@ -3,7 +3,7 @@
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -122,9 +122,17 @@ await start("tapline", "apps/tapline", ["keeper/main.ts", "--dir", `data/${netwo
 await start("overgrow", "apps/overgrow", ["host/main.ts", "--dir", `data/${network}`], '"kind":"ready"');
 await finish("site setup", "site", ["setup.ts", "--dir", `data/${network}`]);
 const vite = join(root, "node_modules/vite/bin/vite.js");
+/** Builds beside the pages being served, which stay up until the new ones are whole. */
+async function build(name: string, cwd: string) {
+  const served = join(root, "dist", basename(cwd));
+  const made = `${served}.new`;
+  await finish(name, cwd, [vite, "build", "--logLevel", "warn", "--outDir", made, "--emptyOutDir"]);
+  rmSync(served, { recursive: true, force: true });
+  renameSync(made, served);
+}
 const page = (name: string, cwd: string, port: string) =>
   live
-    ? finish(`${name} page`, cwd, [vite, "build", "--logLevel", "warn", "--outDir", join(root, "dist", basename(cwd)), "--emptyOutDir"])
+    ? build(`${name} page`, cwd)
     : start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
 await Promise.all([
   page("flyby", "site", "5172"),

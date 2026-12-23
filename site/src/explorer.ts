@@ -2,6 +2,7 @@ import "./shell.ts";
 import { openRpc, type Status, NETWORKS } from "@flyby/sdk";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
+import { whenMoved } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, txLink } from "./entries.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
 import { onLedger, onSession } from "./pulse.ts";
@@ -171,6 +172,7 @@ function take(entries: Entry[], latest: number, done: boolean) {
 }
 
 showReadings(1000);
+whenMoved("/counter.json", () => location.reload());
 onLedger((l) => {
   if (!l) return;
   ledger = Math.max(ledger, l.sequence);
