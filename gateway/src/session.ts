@@ -1,7 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { Asset, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
@@ -35,7 +34,8 @@ import { startNode } from "./node.ts";
 import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
-import { hubCalls, assetContract, uploadCode } from "./stellar.ts";
+import { startStock } from "./stock.ts";
+import { assetContract, hubCalls, uploadCode } from "./stellar.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 1_000_000n * TOKEN;
@@ -149,25 +149,22 @@ export async function startSession(options: SessionOptions) {
     const dollar = tokens.find((t) => t.symbol === DOLLAR)!;
     const dollars = () => balanceOf(client, dollar.engine, wallet.account.address);
     /** The faucet's test dollars come from Stellar like anyone's, so they can go back there. */
-    const stock = async () => {
-      if ((await dollars()) >= STOCK / 2n) return;
-      const [from, player] = [keys.owner.publicKey(), wallet.account.address];
-      const args = { from, operator: saved.operator, token: dollar.stellar, player, amount: STOCK };
-      (await (await hub.deposit(args)).signAndSend()).result.unwrap();
-    };
-    const stocking = setInterval(() => void stock().catch(options.onError), 600_000);
+    const stock = startStock({
+      held: dollars,
+      order: async () => {
+        const [from, player] = [keys.owner.publicKey(), wallet.account.address];
+        const args = { from, operator: saved.operator, token: dollar.stellar, player, amount: STOCK };
+        (await (await hub.deposit(args)).signAndSend()).result.unwrap();
+      },
+      low: STOCK / 2n,
+      onError: options.onError,
+    });
     const filling = setInterval(fill, 600_000);
     // Whoever asks the faucet first must not find it empty.
-    const stocked = async () => {
-      await stock();
-      for (const end = Date.now() + 60_000; (await dollars()) < GIFT; await sleep(200)) {
-        if (Date.now() > end) throw new Error("The faucet's test dollars did not arrive yet");
-      }
-    };
-    await stocked().catch(options.onError);
+    await stock.ready();
     const stop = async () => {
       clearInterval(filling);
-      clearInterval(stocking);
+      stock.stop();
       await Promise.all([stopBridge(), stopServices(), saver.stop()]);
       payments.close();
       await node.stop();

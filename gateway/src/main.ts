@@ -102,8 +102,9 @@ const stopServer = await startServer({
   faucet: async (engine, account) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);
-    await session.giveDollars(engine);
     await fund(session.wallet, engine, 200n * TOKEN);
+    // Most apps can do without.
+    await session.giveDollars(engine).catch(onError);
   },
 });
 parts.push(stopServer);
