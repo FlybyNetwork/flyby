@@ -3,12 +3,13 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, mock, test } from "node:test";
+import { after, before, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Address, Asset, contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
@@ -20,6 +21,7 @@ import {
   checkHub,
   clientOptions,
   deploy,
+  findSession,
   friendbot,
   fund,
   gas,
@@ -127,6 +129,25 @@ async function whole<T>(read: () => Promise<T>, tries = 20): Promise<T> {
   }
 }
 
+/** Only what the SDK asks of a gateway here: its status, and the engine behind it. */
+async function gateway(t: TestContext, operator = session.operator) {
+  const server = createServer(async (req, res) => {
+    if (req.url === "/status") {
+      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator }));
+    }
+    const body = await new Response(req as never).text();
+    const answer = await fetch("http://127.0.0.1:9613", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    res.setHeader("content-type", "application/json").end(await answer.text());
+  }).listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
 test("a record goes in, is played, committed and handed back", async () => {
   const delegation = await delegate(game);
   assert.equal((await arrived(delegation)).refused, undefined);
@@ -147,6 +168,22 @@ test("a record no engine contract takes comes straight back", async () => {
   assert((await arrived(delegation)).refused);
   await until("the hand-back", async () => !(await isAway()));
   assert.equal(await onStellar(), 7n);
+});
+
+test("a record is found on the one session that holds it", async (t) => {
+  const [mine, other] = await Promise.all([gateway(t), gateway(t, session.operator + 1)]);
+  const silent = "http://127.0.0.1:1";
+  const key = new Address(user).toScVal().toXdr();
+  const find = async (...urls: string[]) => (await findSession(urls, counter.options.contractId, key))?.url;
+  await arrived(await delegate(game));
+  assert.equal(await find(other, mine), mine);
+  assert.equal(await find(silent, mine), mine);
+  assert.equal(await find(other), undefined);
+  await assert.rejects(find(other, silent));
+
+  await (await counter.request_undelegation({ user })).signAndSend();
+  await until("the hand-back", async () => !(await isAway()));
+  assert.equal(await find(other, mine), undefined);
 });
 
 test("a flood of records, some as large as allowed, all come home unchanged", async () => {
@@ -240,23 +277,7 @@ test("the faucet's test dollars go back out to Stellar", async () => {
 });
 
 test("what an approval or a cash-out changed can be read at once", async (t) => {
-  // Only what the SDK asks of a gateway here: its status, and the engine behind it.
-  const gateway = createServer(async (req, res) => {
-    if (req.url === "/status") {
-      const { hub, operator } = session;
-      return res.end(JSON.stringify({ network: NETWORKS.local, hub: hub.options.contractId, operator }));
-    }
-    const body = await new Response(req as never).text();
-    const answer = await fetch("http://127.0.0.1:9613", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body,
-    });
-    res.setHeader("content-type", "application/json").end(await answer.text());
-  }).listen(0, "127.0.0.1");
-  t.after(() => gateway.close());
-  await new Promise((done) => gateway.once("listening", done));
-  const flyby = await openFlyby(`http://127.0.0.1:${(gateway.address() as AddressInfo).port}`);
+  const flyby = await openFlyby(await gateway(t));
   const token = session.tokens[0]!.engine;
 
   // A busy engine shows a block to readers some time after it confirmed it.

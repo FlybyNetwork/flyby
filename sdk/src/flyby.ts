@@ -157,6 +157,19 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
   };
 }
 
+/** Opens the one of several sessions that holds a record now. Gives nothing if the record is
+ * home or with an operator none of them has, and fails if one that did not answer may have it. */
+export async function findSession(urls: string[], app: string, key: Uint8Array, options?: OpenOptions) {
+  const answers = await Promise.allSettled(
+    urls.map(async (url) => {
+      const flyby = await openFlyby(url, options);
+      return { flyby, holds: (await flyby.record(app, key))?.operator === flyby.status.operator };
+    }),
+  );
+  for (const answer of answers) if (answer.status === "fulfilled" && answer.value.holds) return answer.value.flyby;
+  for (const answer of answers) if (answer.status === "rejected") throw answer.reason;
+}
+
 /** Asks again every so many milliseconds, for a minute and a half at most. */
 export async function until(every: number, met: () => Promise<boolean>) {
   for (const end = Date.now() + 90_000; !(await met()); ) {

@@ -33,6 +33,13 @@ export async function connect(theme: object): Promise&lt;StellarSigner&gt; {
   await this.flyby.arrived(this.delegation);
 }</code></pre><p>Look for the record first, as here. A page that was closed halfway finds what it left behind.</p>
 </section>
+<section id="find-session">
+<h2>Find the session that has it</h2>
+<p>Anyone can run a session, so a player's record may be on another one than your page opened. Give <code>findSession</code> the gateways you know, and it opens the one that holds the record:</p><pre data-name="Your page"><code>import { findSession } from "@flyby/sdk";
+
+const flyby = await findSession(["https://one.example", "https://two.example"], app, key);
+if (!flyby) showHandOver();  // the record is home, or with an operator you did not list</code></pre><p>It compares each session's operator with the one the hub has for the record. If a gateway does not answer and no other holds the record, it fails, as the record may be there.</p>
+</section>
 <section id="call-and-read">
 <h2>Call and read</h2>
 <pre data-name="Your page"><code>import { gas, refusal, run } from "@flyby/sdk";
