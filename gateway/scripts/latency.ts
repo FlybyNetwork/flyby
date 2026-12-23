@@ -1,5 +1,6 @@
 // Times signed calls (sign, send, confirmed) and timed tasks against a real node.
-// Usage: node scripts/latency.ts [blockMs] [taps]
+// Usage: node scripts/latency.ts [blockMs] [taps] [players]
+// Players all tap at once, each on a record of their own.
 
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -17,6 +18,7 @@ import { startServices } from "../src/services.ts";
 
 const blockMs = Number(process.argv[2] ?? 10);
 const taps = Number(process.argv[3] ?? 200);
+const crowd = Number(process.argv[4] ?? 1);
 const home = { case: "Contract", value: [fixedBytes(new Uint8Array(32).fill(7), 32)] } as const;
 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -40,38 +42,55 @@ try {
     }),
   );
 
-  const player = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
-  await fund(operator, player.account.address, 10n * TOKEN);
-  await run(
-    operator,
-    FlybyPort.v0_1.receive.invocation(port, gas(), {
-      arrival: 1n,
-      engineApp: counter,
-      app: home,
-      key: new Uint8Array([1]),
-      state: new Uint8Array(8),
-      data: player.account.address,
-    }),
-  );
+  const players = [];
+  for (let i = 1n; i <= crowd; i++) {
+    const wallet = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
+    await fund(operator, wallet.account.address, 10n * TOKEN);
+    await run(
+      operator,
+      FlybyPort.v0_1.receive.invocation(port, gas(), {
+        arrival: i,
+        engineApp: counter,
+        app: home,
+        key: new Uint8Array(new BigUint64Array([i]).buffer),
+        state: new Uint8Array(8),
+        data: wallet.account.address,
+      }),
+    );
+    players.push({ wallet, delegation: i });
+  }
+  const { wallet: player } = players[0]!;
 
   const start = (await client.getChainTip()).blockHeight;
   const began = performance.now();
   const times: number[] = [];
-  for (let i = 0; i < taps; i++) {
-    const from = performance.now();
-    await run(player, Counter.v0_1.increment.invocation(counter, gas(), { delegation: 1n }));
-    times.push(performance.now() - from);
+  await Promise.all(players.map(async ({ wallet, delegation }) => {
+    for (let i = 0; i < taps; i++) {
+      const from = performance.now();
+      await run(wallet, Counter.v0_1.increment.invocation(counter, gas(), { delegation }));
+      times.push(performance.now() - from);
+    }
+  }));
+  const seconds = (performance.now() - began) / 1000;
+  const rate = Number((await client.getChainTip()).blockHeight - start) / seconds;
+  const countOf = async (delegation: bigint): Promise<bigint> => {
+    try {
+      return (await Counter.v0_1.count.view({ client, address: counter, args: { delegation } })).value;
+    } catch (e) {
+      // A block landed while the view ran.
+      if (!String(e).includes("retry the view")) throw e;
+      return countOf(delegation);
+    }
+  };
+  const count = () => countOf(1n);
+  for (const { delegation } of players) {
+    const counted = await countOf(delegation);
+    if (counted !== BigInt(taps)) throw new Error(`Counted ${counted} of ${taps}`);
   }
-  const blocks = Number((await client.getChainTip()).blockHeight - start);
-  const rate = blocks / ((performance.now() - began) / 1000);
-  const ask = { client, address: counter, args: { delegation: 1n } };
-  const count = async () => (await Counter.v0_1.count.view(ask)).value;
-  const counted = await count();
-  if (counted !== BigInt(taps)) throw new Error(`Counted ${counted} of ${taps}`);
 
   times.sort((a, b) => a - b);
   const at = (q: number) => times[Math.floor(q * (times.length - 1))]!.toFixed(1);
-  console.log(`${taps} taps counted, ${rate.toFixed(0)} blocks/s`);
+  console.log(`${times.length} taps by ${crowd} counted, ${(times.length / seconds).toFixed(0)} a second, ${rate.toFixed(0)} blocks/s`);
   console.log(`sign to confirmed: median ${at(0.5)} ms, p95 ${at(0.95)} ms, worst ${at(1)} ms`);
 
   const stop = await startServices({
@@ -86,7 +105,7 @@ try {
     save: () => {},
     onError: console.error,
   });
-  let goal = counted;
+  let goal = BigInt(taps);
   for (const ms of [50n, 100n, 250n]) {
     const times = 3000n / ms;
     const call = Counter.v0_1.countEvery.invocation(counter, gas(), { delegation: 1n, ms, times });

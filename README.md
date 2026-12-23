@@ -223,7 +223,7 @@ npm run check:tutorial                        # follows the first-app page in a 
 (cd stellar && cargo test)                    # the hub, the counter and Overgrow's standings
 (cd engine && cargo test)                     # session contracts, the apps' rules
 npm test                                      # gateway; needs `npm start -- --network local` once
-npm run latency --workspace gateway           # tap and timer speeds on your machine
+npm run latency --workspace gateway           # tap and timer speeds on your machine; `-- 10 50 100` for 100 players at once
 ```
 
 `contracts/` holds the built contracts, so running Flyby needs no contract build.
