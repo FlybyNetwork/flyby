@@ -195,6 +195,19 @@ fn full_standings_make_room_only_for_a_better_player() {
 }
 
 #[test]
+fn a_winner_from_an_earlier_session_keeps_their_count() {
+    let mut state = who("bob").as_slice().to_vec();
+    state.extend([0, 0, 0, 3]);
+    let s = Session::open(state.as_slice().try_into().unwrap());
+    s.join("bob", 0).assert_success();
+    s.pass(3000);
+    s.plant("bob", 0, 100).assert_success();
+    s.pass(10);
+    s.grow_to(ROUND);
+    assert_eq!(s.standings()[0].wins, 4);
+}
+
+#[test]
 fn a_round_nobody_won_is_not_committed() {
     let s = Session::open(nothing());
     s.join("alice", 0).assert_success();

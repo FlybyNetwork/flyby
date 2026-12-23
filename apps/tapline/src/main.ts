@@ -6,7 +6,8 @@ import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { clockGap, COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
 import { Player, STEPS } from "./player.ts";
-import { decodeEvent, Tapline } from "./tapline.ts";
+import { Tapline } from "./tapline.ts";
+import { decodeTap } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const STAKES = [1, 2, 5];
@@ -124,7 +125,7 @@ async function showBalance() {
   if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= XLM);
 }
 
-function take(event: ReturnType<typeof decodeEvent>) {
+function take(event: ReturnType<typeof decodeTap>) {
   if (!event) return;
   const { column, row, stake } = event.fields;
   const key = `${column}/${row}`;
@@ -241,7 +242,7 @@ async function open() {
           remember(prices, at, Number(quote.fields.price) / 1e8);
           continue;
         }
-        const event = decodeEvent(e);
+        const event = decodeTap(e);
         if (event?.topics.player.join() !== me) continue;
         take(event);
         void showBalance();

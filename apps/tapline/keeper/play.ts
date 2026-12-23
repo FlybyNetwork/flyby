@@ -8,7 +8,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
 import { COLUMN, COLUMNS, columnAt, ROW, XLM } from "../src/market.ts";
-import { decodeEvent, Tapline } from "../src/tapline.ts";
+import { Tapline } from "../src/tapline.ts";
+import { decodeTap } from "../src/taps.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 
 const [url = "http://127.0.0.1:8787", players = "4", seconds = "30"] = process.argv.slice(2);
@@ -32,7 +33,7 @@ const unfollow = flyby.follow({
   },
   take: (events) => {
     for (const e of events) {
-      const event = decodeEvent(e);
+      const event = decodeTap(e);
       if (!event || !mine.has(event.topics.player.join())) continue;
       if (event.name === "TapEvent") {
         made.taps++;

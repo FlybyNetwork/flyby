@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -23,11 +23,56 @@ function event(kind: "TapEvent" | "SettleEvent", player: number, column: bigint)
   return { event: { topics, data: data.finish() }, blockHeight: 7n };
 }
 
+/** Someone opens or closes a column. */
+function change(kind: "OpenEvent" | "CloseEvent", column: number) {
+  const data = new CxsWriter();
+  data.writeUint64(BigInt(column));
+  return { event: { topics: [tapline.v0_1[kind].signature], data: data.finish() }, blockHeight: 5n };
+}
+
+test("a keeper closes a column it never heard was opened, and remembers it until then", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true, block: 5 }));
+  const old = Math.floor(Date.now() / 5000) - 100;
+
+  const jobs = new Set<unknown>();
+  let stream: { connected: () => void; take: (events: unknown[]) => void } | undefined;
+  const flyby = {
+    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(7) } }),
+    client: {
+      getEvents: async () => ({
+        events: [change("OpenEvent", old), change("OpenEvent", old + 1), change("CloseEvent", old + 1)],
+        nextCursor: null,
+      }),
+    },
+    follow: (options: typeof stream) => {
+      stream = options;
+      return () => {};
+    },
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 1n, report: ({ job }) => jobs.add(job) });
+  t.after(() => rmSync(dir, { recursive: true }));
+
+  // The clock runs for a while before the gateway answers.
+  await new Promise((done) => setTimeout(done, 600));
+  stream!.connected();
+  stream!.take([{ contract: app, ...change("CloseEvent", old + 1).event, block: 900 }]);
+  for (let i = 0; !jobs.has(`close ${old}`) && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+  await new Promise((done) => setTimeout(done, 300));
+  await keeper.stop();
+  assert.ok(jobs.has(`close ${old}`));
+  assert.ok(!jobs.has(`close ${old + 1}`), "someone closed that one already");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).block, 5, "a restart reads from the open column on");
+});
+
 test("a keeper that starts late finds every open tap, page by page, after a failed read", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "keeper.json");
   const app = toBase58(address(1));
-  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true, columns: [] }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
 
   const far = BigInt(Math.floor(Date.now() / 5000) + 1000);
   const pages = [

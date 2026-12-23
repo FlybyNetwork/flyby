@@ -98,6 +98,17 @@ pub struct SettleEvent {
     pub paid: i128,
 }
 
+/// Part of the pool is set aside for this column until it closes.
+#[derive(Event, Clone, Debug)]
+pub struct OpenEvent {
+    pub column: u64,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct CloseEvent {
+    pub column: u64,
+}
+
 #[thruput_sdk::storage]
 #[cfg_attr(feature = "dev", derive(Debug))]
 pub struct Tapline {
@@ -141,7 +152,7 @@ impl Tapline {
     }
 }
 
-#[contract(throws = TaplineError, emits(TapEvent, SettleEvent))]
+#[contract(throws = TaplineError, emits(OpenEvent, CloseEvent, TapEvent, SettleEvent))]
 impl Tapline {
     pub fn initialize(
         &mut self,
@@ -248,6 +259,7 @@ impl Tapline {
             .or_throw(TaplineError::PoolTooSmall);
         self.limits.at_mut(&column).set_exclusive(&(room / SHARE));
         self.rooms.at_mut(&column).increase(room);
+        log_event(&OpenEvent { column });
     }
 
     /// Gives a column's unused room back to the pool once taps on it have
@@ -263,6 +275,7 @@ impl Tapline {
         self.limits.at_mut(&column).delete_exclusive();
         self.rooms.at_mut(&column).delete_exclusive();
         self.free.increase(room);
+        log_event(&CloseEvent { column });
     }
 
     /// Stakes on a box, if it still pays at least `least` hundredths.

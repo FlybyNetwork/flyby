@@ -24,12 +24,8 @@ interface Saved {
   funded?: boolean;
   /** The pool's deposit, so that a restart does not make a second one. */
   deposit?: string;
-  /** Every tap made before this block has been settled. */
+  /** Every tap made and column opened before this block has been settled or closed. */
   block?: number;
-  /** Columns opened and not yet closed. */
-  columns: number[];
-  /** The last column it tried to open: a stop may have hidden the answer. */
-  tried?: number;
 }
 
 export interface KeeperOptions {
@@ -50,6 +46,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const view = { client, address: app };
 
   const taps = new Map<string, OpenTap & { block: number }>();
+  /** Open columns, and the block each opened in. */
+  const columns = new Map<number, number>();
   const busy = new Set<string>();
   const report = options.report;
 
@@ -85,12 +83,14 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
 
   function take(event: ReturnType<typeof decodeEvent>, block: number) {
     if (!event) return;
+    if (event.name === "OpenEvent") return void columns.set(Number(event.fields.column), block);
+    if (event.name === "CloseEvent") return void columns.delete(Number(event.fields.column));
     const tap = { ...event.fields, player: event.topics.player };
     if (event.name === "TapEvent") taps.set(tapKey(tap), { ...tap, block });
     else taps.delete(tapKey(tap));
   }
 
-  /** Finds taps made while this was not listening. */
+  /** Finds taps and columns this did not hear of, whoever opened them. */
   async function catchUp() {
     let cursor: string | null = null;
     do {
@@ -109,8 +109,6 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       for (const { event, blockHeight } of page.events) take(decodeEvent(event), Number(blockHeight));
       cursor = page.nextCursor;
     } while (cursor);
-    const tried = saved.tried ?? 0;
-    for (let column = tried - COLUMNS; column <= tried; column++) await look(column);
   }
 
   let last = 0n;
@@ -154,50 +152,34 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const timer = setInterval(() => {
     const now = columnAt(Date.now());
     for (let column = now + FIRST; column <= now + COLUMNS; column++) {
-      if (saved.columns.includes(column)) continue;
-      if (column > (saved.tried ?? 0)) {
-        saved.tried = column;
-        store();
-      }
+      if (columns.has(column)) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
-        saved.columns.push(column);
-        store();
+        if (!columns.has(column)) columns.set(column, newest);
       }).then((failed) => {
         if (failed) void reconcile(column);
       });
     }
-    for (const column of saved.columns.filter((c) => c <= now)) {
+    for (const column of [...columns.keys()].filter((c) => c <= now)) {
       const close = Tapline.v0_1.close.invocation(app, gas(), { column: BigInt(column) });
-      void once(`close ${column}`, close, () => forget(column)).then((failed) => {
+      void once(`close ${column}`, close, () => columns.delete(column)).then((failed) => {
         if (failed) void reconcile(column);
       });
     }
     for (const tap of taps.values()) if (tap.column < now) settle(tap);
     if (caughtUp && newest) {
-      saved.block = Math.min(newest, ...[...taps.values()].map((t) => t.block));
+      saved.block = Math.min(newest, ...[...taps.values()].map((t) => t.block), ...columns.values());
     }
   }, 250);
   const saver = setInterval(store, 5000);
 
-  function forget(column: number) {
-    saved.columns = saved.columns.filter((c) => c !== column);
-    store();
-  }
-
   /** Someone else may have opened or closed it; the contract knows. */
-  async function look(column: number) {
-    if (column < 0) return;
-    const { value } = await Tapline.v0_1.room.view({ ...view, args: { column: BigInt(column) } });
-    const known = saved.columns.includes(column);
-    if (value === null) {
-      if (known && column <= columnAt(Date.now())) forget(column);
-    } else if (!known) {
-      saved.columns.push(column);
-      store();
-    }
+  async function reconcile(column: number) {
+    const args = { column: BigInt(column) };
+    const answer = await Tapline.v0_1.room.view({ ...view, args }).catch(() => undefined);
+    if (answer?.value === null) columns.delete(column);
+    else if (answer && !columns.has(column)) columns.set(column, newest);
   }
-  const reconcile = (column: number) => look(column).catch(() => {});
 
   return {
     app,
@@ -268,5 +250,5 @@ async function setUp(
 
 function fresh(): Saved {
   const seed = () => randomBytes(32).toString("hex");
-  return { stellar: seed(), engine: seed(), columns: [] };
+  return { stellar: seed(), engine: seed() };
 }

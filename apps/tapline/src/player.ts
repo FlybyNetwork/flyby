@@ -3,7 +3,8 @@ import { engineAddress, type Flyby, gas, type Kept, openRpc, run } from "@flyby/
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { COLUMNS, XLM } from "./market.ts";
-import { decodeEvent, Tapline, tapline } from "./tapline.ts";
+import { Tapline, tapline } from "./tapline.ts";
+import { decodeTap } from "./taps.ts";
 
 const KEY = "tapline-test-keys";
 const START = 100n * XLM;
@@ -58,7 +59,7 @@ export class Player {
   async history() {
     const { TapEvent, SettleEvent } = tapline.v0_1;
     const { client } = this.flyby;
-    type Seen = { event: NonNullable<ReturnType<typeof decodeEvent>>; block: bigint };
+    type Seen = { event: NonNullable<ReturnType<typeof decodeTap>>; block: bigint };
     const read = async (kind: typeof TapEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) => {
       const filters = [kind.filter({ addresses: [this.app], topics: { player: this.address } })];
       const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
@@ -69,7 +70,7 @@ export class Player {
           cursor ? { filters, cursor } : { filters, start },
         );
         for (const { event, blockHeight } of page.events) {
-          const decoded = decodeEvent(event);
+          const decoded = decodeTap(event);
           if (decoded) seen.push({ event: decoded, block: blockHeight });
         }
         cursor = page.nextCursor;

@@ -355,7 +355,9 @@ fn columns_open_and_close_once() {
         .fails(TaplineError::ColumnAlreadyOpen);
     g.close(1).fails(TaplineError::TooEarly);
     g.price(4_500, PRICE);
-    g.close(1).assert_success();
+    let closed = g.close(1);
+    let closed = closed.filter_events::<CloseEvent>(&who("tapline"));
+    assert_eq!(closed[0].payload().column, column + 1);
     g.next_block();
     g.close(1).fails(TaplineError::ColumnClosed);
     assert_eq!(g.free(), FUND);

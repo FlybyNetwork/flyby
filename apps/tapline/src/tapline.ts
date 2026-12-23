@@ -37,6 +37,22 @@ export namespace tapline {
 
     export type TaplineError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n | 14n | 15n;
 
+    export interface CloseEvent extends __gh_client_contract.DecodedContractEvent<
+      "CloseEvent",
+      {  },
+      { "column": bigint }
+    > {}
+
+    export type CloseEventFilter = globalThis.Record<string, never>;
+
+    export interface OpenEvent extends __gh_client_contract.DecodedContractEvent<
+      "OpenEvent",
+      {  },
+      { "column": bigint }
+    > {}
+
+    export type OpenEventFilter = globalThis.Record<string, never>;
+
     export interface SettleEvent extends __gh_client_contract.DecodedContractEvent<
       "SettleEvent",
       { "player": __gh_protocol.ContractAddress },
@@ -315,6 +331,24 @@ export const spec: __gh_client_contract.ContractSpec = {
     },
   ],
   events: [
+    {
+      name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("CloseEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("18fa849bcdf514f72b9cc6c1e4c443845810ea271c58fc1330eba5d775c473d9")),
+      topics: [
+      ],
+      fields: [
+        { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("OpenEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("b914eaadcf85b01b7f1afe0a7de6e3678025d1bb1023a5cf20d04755e7736b4c")),
+      topics: [
+      ],
+      fields: [
+        { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+    },
     {
       name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("SettleEvent") },
       signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("6ced31070b3afc7f8e075515cb20675ccc90db2669c9c60bd53c1daac08d1a46")),
@@ -749,6 +783,36 @@ export const Tapline = {
 
 export const tapline = {
   v0_1: {
+    CloseEvent: __gh_client_contract.defineContractEvent<
+      "CloseEvent",
+      tapline.v0_1.CloseEvent["topics"],
+      tapline.v0_1.CloseEvent["fields"],
+      tapline.v0_1.CloseEventFilter
+    >({
+      name: "CloseEvent",
+      signature: spec.events[0]!.signature,
+      topics: [
+      ],
+      fields: [
+        { name: "column", type: spec.events[0]!.fields[0]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
+    OpenEvent: __gh_client_contract.defineContractEvent<
+      "OpenEvent",
+      tapline.v0_1.OpenEvent["topics"],
+      tapline.v0_1.OpenEvent["fields"],
+      tapline.v0_1.OpenEventFilter
+    >({
+      name: "OpenEvent",
+      signature: spec.events[1]!.signature,
+      topics: [
+      ],
+      fields: [
+        { name: "column", type: spec.events[1]!.fields[0]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
     SettleEvent: __gh_client_contract.defineContractEvent<
       "SettleEvent",
       tapline.v0_1.SettleEvent["topics"],
@@ -756,19 +820,19 @@ export const tapline = {
       tapline.v0_1.SettleEventFilter
     >({
       name: "SettleEvent",
-      signature: spec.events[0]!.signature,
+      signature: spec.events[2]!.signature,
       topics: [
         {
           name: "player",
-          type: spec.events[0]!.topics[0]!.ty,
+          type: spec.events[2]!.topics[0]!.ty,
           representation: "address",
         },
       ],
       fields: [
-        { name: "column", type: spec.events[0]!.fields[0]!.ty },
-        { name: "row", type: spec.events[0]!.fields[1]!.ty },
-        { name: "stake", type: spec.events[0]!.fields[2]!.ty },
-        { name: "paid", type: spec.events[0]!.fields[3]!.ty },
+        { name: "column", type: spec.events[2]!.fields[0]!.ty },
+        { name: "row", type: spec.events[2]!.fields[1]!.ty },
+        { name: "stake", type: spec.events[2]!.fields[2]!.ty },
+        { name: "paid", type: spec.events[2]!.fields[3]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -779,19 +843,19 @@ export const tapline = {
       tapline.v0_1.TapEventFilter
     >({
       name: "TapEvent",
-      signature: spec.events[1]!.signature,
+      signature: spec.events[3]!.signature,
       topics: [
         {
           name: "player",
-          type: spec.events[1]!.topics[0]!.ty,
+          type: spec.events[3]!.topics[0]!.ty,
           representation: "address",
         },
       ],
       fields: [
-        { name: "column", type: spec.events[1]!.fields[0]!.ty },
-        { name: "row", type: spec.events[1]!.fields[1]!.ty },
-        { name: "stake", type: spec.events[1]!.fields[2]!.ty },
-        { name: "payout", type: spec.events[1]!.fields[3]!.ty },
+        { name: "column", type: spec.events[3]!.fields[0]!.ty },
+        { name: "row", type: spec.events[3]!.fields[1]!.ty },
+        { name: "stake", type: spec.events[3]!.fields[2]!.ty },
+        { name: "payout", type: spec.events[3]!.fields[3]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -815,10 +879,10 @@ export const tapline = {
   },
 } as const;
 
-export type TaplineEvent = tapline.v0_1.SettleEvent | tapline.v0_1.TapEvent;
+export type TaplineEvent = tapline.v0_1.CloseEvent | tapline.v0_1.OpenEvent | tapline.v0_1.SettleEvent | tapline.v0_1.TapEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): TaplineEvent | null {
-  return tapline.v0_1.SettleEvent.decode(__gh_event) ?? tapline.v0_1.TapEvent.decode(__gh_event);
+  return tapline.v0_1.CloseEvent.decode(__gh_event) ?? tapline.v0_1.OpenEvent.decode(__gh_event) ?? tapline.v0_1.SettleEvent.decode(__gh_event) ?? tapline.v0_1.TapEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.
