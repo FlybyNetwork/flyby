@@ -1,74 +1,17 @@
 import assert from "node:assert/strict";
-import { afterEach, mock, test } from "node:test";
-import { addressOf, type ContractSigner, type Flyby, type Kept, type StellarSigner } from "@flyby/sdk";
+import { mock, test } from "node:test";
+import type { Flyby } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { TooLittle } from "../../account.ts";
+import { address, localStorage, session, signer } from "../../pretend.ts";
 import { XLM } from "./market.ts";
 import { Player } from "./player.ts";
 import { tapline } from "./tapline.ts";
 
-const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
-
-/** As in a browser, what is stored shows as the object's own keys. */
-class Store {
-  [key: string]: unknown;
-  getItem(key: string) {
-    return (this[key] as string) ?? null;
-  }
-  setItem(key: string, value: string) {
-    this[key] = value;
-  }
-  removeItem(key: string) {
-    delete this[key];
-  }
-}
-const localStorage = new Store();
-Object.assign(globalThis, { localStorage });
-
-const signer = (account: string) => ({
-  address: account,
-  signTransaction: async () => ({ signedTxXdr: "" }),
-});
-
-/** A session where a deposit arrives at once, and what was asked of it. */
-function session(entry = { balance: 10_000n * XLM, numSubEntries: 0 }) {
-  const asked = { deposits: [] as string[], exits: [] as string[], funded: [] as (string | undefined)[] };
-  let balance = 0n;
-  let fail: Error | undefined;
-  mock.method(rpc.Server.prototype, "getAccount", async () => ({}));
-  mock.method(rpc.Server.prototype, "getAccountEntry", async () => entry);
-  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 10n ** 20n }));
-  const flyby = {
-    status: {
-      hub: "hub", operator: 1, network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" },
-      tokens: [{ engine: toBase58(address(8)), stellar: "XLM" }],
-    },
-    wallet: () => ({ account: { address: address(2) } }),
-    faucet: async (_player: unknown, account?: string) => void asked.funded.push(account),
-    balance: async () => balance,
-    deposit: async (from: Keypair | StellarSigner | ContractSigner, _token: string, _player: unknown, amount: bigint, kept: Kept) => {
-      if (fail) throw fail;
-      kept.set("signed");
-      asked.deposits.push(addressOf(from));
-      balance += amount;
-      return "hash";
-    },
-    withdraw: async (_wallet: unknown, _token: unknown, to: string, amount: bigint) => {
-      asked.exits.push(to);
-      balance -= amount;
-      return { receipt: { blockHeight: 1n } };
-    },
-  } as unknown as Flyby;
-  return { flyby, asked, failing: (e?: Error) => (fail = e) };
-}
 const none = () => {};
-afterEach(() => {
-  mock.restoreAll();
-  for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
-});
 
 test("a wallet's deposit still on its way comes back to the wallet, even if test money is chosen meanwhile", async () => {
   const { flyby, asked } = session();

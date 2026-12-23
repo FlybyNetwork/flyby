@@ -83,6 +83,11 @@ export class Account {
     return now;
   }
 
+  private async holds() {
+    const held = this.options.spends.map((token) => this.flyby.balance(token, this.address, this.since));
+    return (await Promise.all(held)).some((amount) => amount >= TOKEN);
+  }
+
   /** What the app may still take of a token. */
   async allowed(token = this.coin) {
     const args = { owner: this.address, spender: this.app };
@@ -111,8 +116,8 @@ export class Account {
     const empty = (await this.balance()) < TOKEN;
     // Only now, as a cash-out to an account that does not exist would fail.
     if (wallet) localStorage.setItem(this.chosenAt, account);
-    // What came from the wallet, or still may, goes back there.
-    else if (empty && !coming) localStorage.removeItem(this.chosenAt);
+    // What came from the wallet, or still may, goes back there, whatever it was traded for.
+    else if (!coming && !(await this.holds())) localStorage.removeItem(this.chosenAt);
     const kept = this.kept(account);
     at(1);
     if (empty) {
