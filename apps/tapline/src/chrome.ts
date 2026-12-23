@@ -4,7 +4,6 @@ import { loadTape } from "./feed.ts";
 import type { Status } from "@flyby/sdk";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
-const FLYBY = import.meta.env.VITE_FLYBY ?? "http://localhost:5172";
 
 export function loadStatus() {
   return fetch(`${GATEWAY}/status`).then((r) => {
@@ -27,7 +26,6 @@ export function hubLink({ network, hub }: Status) {
 }
 
 export function startChrome() {
-  for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-flyby]")) a.href = FLYBY;
   const edges = [...document.querySelectorAll<SVGElement>("svg.edge")];
   if (edges.length) void loadTape().then(({ points }) => edges.forEach((edge, i) => drawEdge(edge, points, i)), () => {});
   const hub = document.getElementById("hub");

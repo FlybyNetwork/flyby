@@ -14,6 +14,10 @@ const MS = 1_000_000n;
 const MAX_REFUSALS = 10;
 /** A random request keeps its tag until it is answered, so it is tried for a week. */
 const MAX_ANSWERS = 1000;
+/** Timers and random requests of one app: how many may wait, and how many calls for
+ * them are out at once, so that its thousands do not hold up other apps'. */
+const MOST_EACH = 1000;
+const MOST_SENDING = 32;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
 const REFUSED_RETRY_MS = 600_000;
@@ -58,6 +62,7 @@ type Request = Job & { round: bigint };
 
 const idle = { sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: 0 };
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
+const appOf = (key: string) => key.slice(0, key.indexOf("/"));
 
 export async function startServices(o: ServiceOptions) {
   const tasks = new Map<string, Ticking>();
@@ -69,6 +74,16 @@ export async function startServices(o: ServiceOptions) {
       .value.number;
   let round = await patiently(readRound);
   let turning = false;
+  const sending = new Map<string, number>();
+
+  function hasRoom(key: string) {
+    const app = appOf(key);
+    let waiting = 0;
+    for (const jobs of [tasks, requests]) for (const other of jobs.keys()) if (appOf(other) === app) waiting++;
+    if (waiting < MOST_EACH) return true;
+    o.onError(new Error(`Dropped ${key}: its app has ${MOST_EACH} timers and random requests waiting`));
+    return false;
+  }
 
   async function reload(app: ContractAddress, tag: bigint) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
@@ -91,7 +106,7 @@ export async function startServices(o: ServiceOptions) {
     const every = Number(task.every_ms);
     // The block that runs a tick must be stamped after it is due.
     const due = Number(task.due / MS) + o.blockMs;
-    if (!old) tasks.set(key, { app, tag, ...idle, every, due });
+    if (!old) hasRoom(key) && tasks.set(key, { app, tag, ...idle, every, due });
     // This may be news of a tick older than the one last sent.
     else if (old.every === every) old.due = Math.max(old.due, due);
     else Object.assign(old, { every, due });
@@ -114,7 +129,8 @@ export async function startServices(o: ServiceOptions) {
       if (random?.name === "RandomRequestEvent") {
         const { app } = random.topics;
         const { tag, round: asked } = random.fields;
-        requests.set(keyOf(app, tag), { app, tag, round: asked.number, ...idle });
+        const key = keyOf(app, tag);
+        if (requests.has(key) || hasRoom(key)) requests.set(key, { app, tag, round: asked.number, ...idle });
       } else if (random) {
         requests.delete(keyOf(random.topics.app, random.fields.tag));
       }
@@ -131,7 +147,9 @@ export async function startServices(o: ServiceOptions) {
   }
 
   async function attempt(job: Job, call: () => Promise<unknown>) {
+    const app = toBase58(job.app);
     job.sending = true;
+    sending.set(app, (sending.get(app) ?? 0) + 1);
     try {
       await call();
       job.failures = job.refusals = 0;
@@ -143,6 +161,9 @@ export async function startServices(o: ServiceOptions) {
       return false;
     } finally {
       job.sending = false;
+      const left = sending.get(app)! - 1;
+      if (left) sending.set(app, left);
+      else sending.delete(app);
     }
   }
 
@@ -215,16 +236,17 @@ export async function startServices(o: ServiceOptions) {
   );
   const timer = setInterval(() => {
     const now = Date.now();
-    for (const job of tasks.values()) {
+    const busy = (key: string) => (sending.get(appOf(key)) ?? 0) >= MOST_SENDING;
+    for (const [key, job] of tasks) {
       // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
-      if (job.due > now || job.sending) continue;
+      if (job.due > now || job.sending || busy(key)) continue;
       job.due = Math.max(job.due + job.every, now);
       work(() => tick(job));
     }
-    for (const job of requests.values()) {
+    for (const [key, job] of requests) {
       if (job.round >= round) {
         if (!turning) work(turn);
-      } else if (!job.sending && job.due <= now) {
+      } else if (!job.sending && job.due <= now && !busy(key)) {
         work(() => fulfil(job));
       }
     }

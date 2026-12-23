@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { connect as connectSocket } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   connect,
   deploy,
+  engineAddress,
   type Flyby,
   fund,
   gas,
@@ -189,6 +191,57 @@ test("one caller cannot take every stream", async () => {
   assert.equal(mine.filter((r) => r.status === 429).length, 1);
   assert.equal((await open("5.5.5.5")).status, 200);
   stop.abort();
+});
+
+test("streams are bounded in contracts, in number, and in what a slow reader leaves unread", async (t) => {
+  const names = Array.from({ length: 9 }, () => toBase58(randomBytes(32) as Uint8Array as ContractAddress));
+  let sent = 0;
+  let sending = false;
+  let height = 1n;
+  const events = () => {
+    if (!sending) return [];
+    sent += 200_000;
+    const event = { address: engineAddress(names[0]!), topics: [], data: new Uint8Array(100_000) };
+    return [{ event, blockHeight: height, transactionHash: new Uint8Array(32) }];
+  };
+  const client = {
+    getChainTip: async () => ({ blockHeight: height }),
+    getEvents: async () => ({ latestIndexedBlockHeight: ++height, events: events(), nextCursor: null }),
+  } as unknown as ServerOptions["client"];
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  const at = "http://127.0.0.1:9623/events?";
+  const close = await startServer({ ...options, port: 9623, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } });
+  t.after(close);
+  const stop = new AbortController();
+  const open = (from: number, contracts: string[]) =>
+    fetch(at + new URLSearchParams(contracts.map((c) => ["contract", c])), {
+      headers: { "x-forwarded-for": `9.9.9.${from}` },
+      signal: stop.signal,
+    });
+  assert.equal((await open(0, names)).status, 400);
+  // Kept, since a response nobody holds is closed.
+  const kept = [await open(0, names.slice(1))];
+  assert.equal(kept[0]!.status, 200);
+  for (let from = 1; from <= 20; from++) {
+    const got = await Promise.all(Array.from({ length: from < 20 ? 50 : 49 }, () => open(from, [names[1]!])));
+    assert(got.every((r) => r.status === 200));
+    kept.push(...got);
+  }
+  assert.equal((await open(21, [names[1]!])).status, 503);
+  assert.equal(kept.length, 1000);
+  stop.abort();
+
+  const slow = connectSocket(9623, "127.0.0.1");
+  slow.on("error", () => {});
+  slow.write(`GET /events?contract=${names[0]} HTTP/1.1\r\nhost: x\r\n\r\n`);
+  slow.pause();
+  await sleep(500);
+  sending = true;
+  // Once it is cut off, nobody is left to read events for.
+  for (let before = -1; before !== sent && sent < 40_000_000; await sleep(500)) before = sent;
+  sending = false;
+  assert(sent < 40_000_000, "never cut off");
+  slow.destroy();
 });
 
 test("the faucet and the calls are limited per caller", async () => {

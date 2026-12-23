@@ -37,6 +37,10 @@ const works = (command: string, ...args: string[]) => output(command, ...args) !
 const show = (command: string, ...args: string[]) =>
   execFileSync(command, args, { stdio: "inherit", cwd: root });
 
+/** Stops a part when its input ends, which it does even if we are killed. */
+const ORPHANED = `data:text/javascript,${encodeURIComponent(
+  'process.stdin.once("end", () => process.kill(process.pid, "SIGTERM")).resume().unref();',
+)}`;
 const children: ChildProcess[] = [];
 let stopping = false;
 async function stop(code: number) {
@@ -54,6 +58,10 @@ async function stop(code: number) {
 // The children get Ctrl-C from the terminal too, so they run in groups of their own.
 process.on("SIGINT", () => void stop(0));
 process.on("SIGTERM", () => void stop(0));
+// A closed terminal can no longer be written to, which must not cut the stop short.
+process.on("SIGHUP", () => void stop(0));
+process.stdout.on("error", () => {});
+process.stderr.on("error", () => {});
 
 /**
  * Runs a part and waits until it prints a line that has `ready` in it. If it
@@ -62,9 +70,9 @@ process.on("SIGTERM", () => void stop(0));
 function start(name: string, cwd: string, args: string[], ready: string, again = false) {
   return new Promise<void>((done) => {
     const run = () => {
-      const child = spawn(process.execPath, args, {
+      const child = spawn(process.execPath, ["--import", ORPHANED, ...args], {
         cwd: join(root, cwd),
-        stdio: ["ignore", "pipe", "inherit"],
+        stdio: ["pipe", "pipe", "inherit"],
         detached: true,
       });
       children.push(child);

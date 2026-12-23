@@ -109,6 +109,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
             },
       );
       for (const { event, blockHeight } of page.events) {
+        heard = Math.max(heard, Number(blockHeight));
         reached(blockHeight);
         take(decodeEvent(event), Number(blockHeight));
       }
@@ -180,13 +181,13 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       });
     }
     for (const tap of taps.values()) if (tap.column < now) settle(tap);
-    if (caughtUp && newest) {
+    if (caughtUp && heard) {
       if (next && heard > next.seen) {
         saved.block = next.block;
         next = undefined;
       }
       const open = [...[...taps.values()].map((t) => t.block), ...columns.values()];
-      next ??= { block: Math.min(newest, ...open), seen: newest };
+      next ??= { block: Math.min(heard, ...open), seen: newest };
     }
   }, 250);
   const saver = setInterval(store, 5000);

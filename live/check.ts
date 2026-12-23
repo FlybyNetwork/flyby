@@ -17,7 +17,8 @@ const pages = [
 ];
 for (const page of pages) {
   const text = await (await get(page)).text();
-  assert(!text.includes("localhost") || page.includes("localhost") || /docs|skill/.test(page), `${page} names localhost`);
+  const own = /docs|skill/.test(page) || !/(localhost|127\.0\.0\.1):(517\d|8787)/.test(text);
+  assert(own, `${page} names a development address`);
   const image = text.match(/og:image" content="([^"]+)"/)?.[1];
   if (!page.endsWith(".md")) {
     assert(image, `${page} has no preview picture`);

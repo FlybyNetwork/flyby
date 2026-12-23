@@ -32,6 +32,8 @@ const MOST_WAITING = 200;
 const MOST_ACTING = 1000;
 /** The same two limits by size: all that waits is written to disk each second. */
 const MOST_BYTES = 1_000_000;
+/** Payments that wait at once, about seven hours of them. */
+const MOST_PAYING = 5000;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
 /** Newer than any commit: for a record that is no longer ours. */
@@ -164,6 +166,7 @@ class Bridge {
   private readonly offers = new Map<string, Offer[]>();
   private changed = false;
   private largest = false;
+  private paying?: string;
 
   constructor(options: BridgeOptions) {
     this.o = options;
@@ -418,6 +421,13 @@ class Bridge {
     if (old && old.out.total >= out.total) return;
     const amount = (old?.out.amount ?? 0n) + out.amount;
     this.payments.set(id, { patience: longPatience(), ...old, out: { ...out, amount } });
+    if (this.payments.size <= MOST_PAYING) return;
+    // Nothing is lost: the player's next exit to there has a total that covers this one.
+    const [least, { out: small }] = [...this.payments]
+      .filter(([other]) => other !== this.paying)
+      .reduce((a, b) => (b[1].out.amount <= a[1].out.amount ? b : a));
+    this.payments.delete(least);
+    this.o.report({ kind: "stuck", what: `cash-out to ${small.to}`, why: "too many are waiting" });
   }
 
   /** Reads what the engine sent and puts it in the queues. */
@@ -673,6 +683,7 @@ class Bridge {
         : due[0]!;
       this.largest = !this.largest;
       const { out } = p;
+      this.paying = id;
       try {
         await this.pay(p);
         const now = this.payments.get(id)!.out;

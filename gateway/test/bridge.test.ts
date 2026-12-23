@@ -475,6 +475,22 @@ test("a flood of tiny payments does not hold up a real one", async () => {
   assert.equal(paid[0], "tiny0");
 });
 
+test("a stranger's thousands of tiny payments do not pile up, and a dropped one is paid with the next", async () => {
+  const hub = new PretendHub();
+  hub.refusesPayment = () => true;
+  const tiny = Array.from({ length: 5100 }, (_, i) => cashOut(`tiny${i}`, 2n));
+  const first = open(hub, { cashOuts: [cashOut("small", 1n), cashOut("real", 900n), ...tiny] });
+  await first.stop();
+  const left = first.saved.current!.cashOuts.map((c) => c.to);
+  assert.equal(left.length, 5000);
+  assert(left.includes("real") && left.includes("tiny0") && !left.includes("small"));
+  assert.equal(first.events.filter((e) => e.kind === "stuck" && e.why.startsWith("too many")).length, 102);
+  hub.refusesPayment = () => false;
+  const second = open(hub, { cashOuts: [cashOut("small", 2n, 1n)] });
+  await until("both", () => hub.paid.get("small") === 2n);
+  await second.stop();
+});
+
 test("past a thousand waiting actions the rest are reported, and every state lands", async () => {
   const hub = new PretendHub();
   hub.give(app, 1n);

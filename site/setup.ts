@@ -10,7 +10,7 @@ import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { load, save } from "../apps/saved.ts";
+import { lasting, load, save } from "../apps/saved.ts";
 import { uploadCode } from "../gateway/src/stellar.ts";
 
 const CODE = new URL("../contracts/engine/flyby_counter.rv32a", import.meta.url);
@@ -41,6 +41,7 @@ const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
 
 if (!saved.funded) {
   await flyby.faucet(wallet.account.address, owner.publicKey());
+  await lasting(flyby);
   saved.funded = true;
   save(file, saved);
 }
@@ -63,6 +64,7 @@ if (!saved.app) {
   const app = await deploy(wallet, readFileSync(CODE), 50n * TOKEN, (at) =>
     Counter.v0_1.initialize.invocation(at, gas(), { config }),
   );
+  await lasting(flyby);
   saved.app = toBase58(app);
   save(file, saved);
 }

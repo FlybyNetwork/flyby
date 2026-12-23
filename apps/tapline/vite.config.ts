@@ -4,8 +4,8 @@ import { defineConfig, loadEnv } from "vite";
 const page = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 export default defineConfig(({ mode }) => {
-  /** Where this site is served from; link previews need the picture's full address. */
-  const { VITE_TAPLINE = "" } = loadEnv(mode, page("."), "VITE_");
+  /** Where the sites are served from; link previews need the picture's full address. */
+  const { VITE_TAPLINE = "", VITE_FLYBY = "http://localhost:5172" } = loadEnv(mode, page("."), "VITE_");
   return {
     build: {
       rolldownOptions: {
@@ -14,8 +14,11 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       {
-        name: "preview-picture",
-        transformIndexHtml: (html) => html.replaceAll('content="/social.png"', `content="${VITE_TAPLINE}/social.png"`),
+        name: "addresses",
+        transformIndexHtml: (html) =>
+          html
+            .replaceAll('content="/social.png"', `content="${VITE_TAPLINE}/social.png"`)
+            .replaceAll("http://localhost:5172", VITE_FLYBY),
       },
     ],
   };

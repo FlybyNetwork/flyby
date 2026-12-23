@@ -6,7 +6,7 @@ import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import type { Client, Wallet } from "@flyby/sdk";
-import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
+import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { type Owed, startServices } from "../src/services.ts";
 
@@ -101,6 +101,38 @@ for (const [at, left] of [
     assert.deepEqual(timers(), left);
   });
 }
+
+test("an app with thousands of timers and requests is held to its share", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  mock.method(random_engine.v0_1.RandomRequestEvent, "decode", (e: any) => e.request);
+  const timer = (n: number, tag: number) => ({
+    task: { name: "TaskEvent", topics: { app: address(n) }, fields: { tag: BigInt(tag), task: { every_ms: 50n, left: 5n, due: 0n } } },
+  });
+  const request = (n: number, tag: number) => ({
+    request: { name: "RandomRequestEvent", topics: { app: address(n) }, fields: { tag: BigInt(tag), round: { number: 3n } } },
+  });
+  const list = (n: number, make: typeof timer | typeof request) => Array.from({ length: n }, (_, i) => make(7, i));
+  const news = [...list(600, timer), ...list(600, request), timer(8, 0)];
+  let calls = 0;
+  const { saves, starting } = start(
+    t,
+    { block: "50", tasks: [], requests: [] },
+    news.map((n) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), ...n } })),
+    // Calls that never end, so all that were let through are counted.
+    () => (calls++, sleep(1500).then(() => ({}))),
+  );
+  const stop = await starting;
+  await sleep(1200);
+  const waiting = saves.at(-1)!;
+  const sent = calls;
+  await stop();
+  assert.equal(waiting.tasks.filter((j) => j.app === app).length, 600);
+  assert.equal(waiting.requests.length, 400);
+  assert(waiting.tasks.some((j) => j.app !== app));
+  assert.equal(sent, 32 + 1);
+});
 
 /** An engine that answers each call with the next of these, on a clock that leaps past every wait. */
 function answers(...list: ("lost" | "refused" | "done")[]) {
