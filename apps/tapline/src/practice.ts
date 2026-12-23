@@ -34,7 +34,7 @@ export function startPractice() {
     $("source").textContent = {
       finding: "Looking for the live price",
       live: "Live price",
-      recorded: `Recorded price, ${new Date(prices.recordedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. No live session right now.`,
+      recorded: `Recorded price, ${new Date(prices.recordedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. No steady live price right now.`,
     }[prices.source];
     $("source").dataset.source = prices.source;
   });

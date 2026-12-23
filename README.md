@@ -15,7 +15,8 @@ home when the app is done. Stellar stays the owner throughout.
 - **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. It uses
   only what every other app gets.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
-  Its garden grows on a timer and random values, and each win is written to Stellar.
+  Its garden grows on a timer and random values, and the top 20 players are
+  written to Stellar after every round won.
 
 ## How to run
 

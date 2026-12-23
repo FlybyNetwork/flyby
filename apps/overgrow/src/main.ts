@@ -16,6 +16,7 @@ import {
   sizes,
   watch,
 } from "./garden.ts";
+import { Overgrow } from "./overgrow.ts";
 import { Painter, PLANTS } from "./painter.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -179,12 +180,16 @@ async function open() {
     link.href = `https://stellar.expert/explorer/testnet/contract/${game.home}`;
   } else link.hidden = true;
 
+  const session = { client: flyby.client, address: engineAddress(game.app), args: undefined };
   let shown = "";
-  /** True once Stellar's standings differ from the ones on the page. */
+  const listed = (winners: { player: Uint8Array; wins: number | bigint }[]) =>
+    JSON.stringify(winners.map((w) => [toBase58(w.player), Number(w.wins)]));
+
+  /** Shows the standings as Stellar has them, and returns them. */
   async function standings() {
     const winners = (await home.standings()).result.unwrap();
-    const now = JSON.stringify(winners.map((w) => [toBase58(w.player), w.wins]));
-    if (now === shown) return false;
+    const now = listed(winners);
+    if (now === shown) return now;
     shown = now;
     $("standings").replaceChildren(
       ...winners.slice(0, 5).map((w) => {
@@ -195,7 +200,7 @@ async function open() {
         return row;
       }),
     );
-    return true;
+    return now;
   }
   await standings().catch((e) => console.warn("Could not read the standings:", e));
   $("saved").textContent = !shown ? "Stellar did not answer, so past wins are missing." : shown === "[]" ? "Nobody has won a round yet." : "";
@@ -214,20 +219,30 @@ async function open() {
       showPlayers();
     },
     seed: (seat, cell) => painter.seed(seat, cell),
-    round: async (winner) => {
+    round: async (winner, block) => {
       if (!winner) return notice("A draw. Nobody wins.", 4000);
       notice(winner === player.name ? "You win the round" : `${called(winner)} wins the round`, 4000);
       $("saved").textContent = "Writing the win to Stellar…";
       const from = performance.now();
+      let wanted: string | undefined;
       for (let i = 0; i < 60; i++) {
-        if (await standings().catch(() => false)) {
+        // The session's own standings count this win already.
+        if (!wanted) {
+          const read = await Overgrow.v0_1.standings.view(session).catch(() => undefined);
+          if (read && Number(read.stateBlockHeight) >= block) wanted = listed(read.value);
+          if (wanted && !wanted.includes(winner)) {
+            $("saved").textContent = "That win is not enough for the standings yet.";
+            return;
+          }
+        }
+        if (wanted && (await standings().catch(() => "")) === wanted) {
           const took = ((performance.now() - from) / 1000).toFixed(1);
           $("saved").textContent = `Last win on Stellar in ${took} s`;
           return;
         }
         await new Promise((done) => setTimeout(done, 500));
       }
-      $("saved").textContent = "The last win has not changed the standings on Stellar.";
+      $("saved").textContent = "The last win has not reached Stellar yet.";
     },
   });
 

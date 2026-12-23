@@ -218,7 +218,21 @@ fn seeds_belong_to_their_seat_and_take_time() {
     s.pass(SEED_MS - 1);
     fails(s.plant("alice", 0, 1), OvergrowError::TooSoon);
     s.pass(1);
+    // The first one is still waiting for the garden to grow.
+    fails(s.plant("alice", 0, 1), OvergrowError::TooSoon);
+    s.grow();
     s.plant("alice", 0, 1).assert_success();
+}
+
+#[test]
+fn a_player_cannot_take_two_seats_in_one_block() {
+    let s = Session::open(nothing());
+    s.join("alice", 0).assert_success();
+    s.join("bob", 1).assert_success();
+    assert!(!s.join("alice", 2).is_success());
+    s.pass(10);
+    let alice = |p: &&Option<ContractAddress>| **p == Some(who("alice"));
+    assert_eq!(s.players().iter().filter(alice).count(), 1);
 }
 
 #[test]

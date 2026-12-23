@@ -187,14 +187,14 @@ function logFlight(e: Entry) {
   return true;
 }
 
-function takeEntries(entries: Entry[], latest: number) {
+function takeEntries(entries: Entry[], latest: number, done: boolean) {
   ledger = latest;
   for (const e of entries) {
     chart.mark(e.ledger);
     const way = direction(e);
     if (!logFlight(e) && caughtUp && way) chart.passBy(way);
   }
-  caughtUp ||= entries.length === 0;
+  caughtUp ||= done;
   if (entries.length === 0) return;
   recent.push(...entries);
   recent.splice(0, recent.length - SHOWN);

@@ -18,14 +18,16 @@ export interface Entry {
 export const BACK = 720;
 const PAGE = 200;
 
-/** Reads one operator's last hour, then keeps up. `take` also gets the latest ledger. */
+/** Reads one operator's last hour, then keeps up. `take` also gets
+ * the latest ledger, and whether that was all there is so far. */
 export async function readHub(
   { network, hub, operator }: { network: StellarNetwork; hub: string; operator: number },
-  take: (entries: Entry[], ledger: number) => void,
+  take: (entries: Entry[], ledger: number, all: boolean) => void,
 ) {
   const rpc = openRpc(network);
   const filters = [{ type: "contract" as const, contractIds: [hub] }];
   let cursor: string | undefined;
+  let last = "";
   for (;;) {
     let full = false;
     try {
@@ -42,7 +44,7 @@ export async function readHub(
       full = page.events.length === PAGE;
       const entries = page.events.flatMap((e): Entry[] => {
         const [name, whose, about] = e.topic.map((t) => scValToNative(t));
-        if (whose !== operator) return [];
+        if (whose !== operator || e.id <= last) return [];
         return [{
           id: e.id,
           name: String(name),
@@ -53,9 +55,12 @@ export async function readHub(
           fields: scValToNative(e.value) ?? {},
         }];
       });
-      take(entries, page.latestLedger);
+      last = page.events.at(-1)?.id ?? last;
+      take(entries, page.latestLedger, !full);
     } catch (e) {
       console.warn("Could not read Stellar, trying again:", e);
+      // The server forgets old ledgers, and a cursor into them with them.
+      cursor = undefined;
     }
     if (!full) await new Promise((done) => setTimeout(done, 2500));
   }

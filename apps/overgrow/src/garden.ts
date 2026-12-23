@@ -19,7 +19,7 @@ export interface Watcher {
   grow(board: Board): void;
   seats(players: Players): void;
   seed?(seat: number, cell: number): void;
-  round?(winner: string | null): void;
+  round?(winner: string | null, block: number): void;
 }
 
 /** Follows a game until the returned function is called. */
@@ -29,21 +29,18 @@ export function watch(flyby: Flyby, app: ContractAddress, on: Watcher) {
   let moves = 0;
   return flyby.follow({
     contracts: [app],
-    connected: () => {
-      const read = async () => {
-        on.grow((await Overgrow.v0_1.board.view(at)).value);
-        // A seat taken during the read may be missing from it.
-        for (let before = -1; before !== moves; ) {
-          before = moves;
-          const seats = (await Overgrow.v0_1.players.view(at)).value;
-          players = seats.map((p) => p && toBase58(p));
-        }
-        on.seats(players);
-      };
-      read().catch((e) => console.warn("Could not read the garden:", e));
+    connected: async () => {
+      on.grow((await Overgrow.v0_1.board.view(at)).value);
+      // A seat taken during the read may be missing from it.
+      for (let before = -1; before !== moves; ) {
+        before = moves;
+        const seats = (await Overgrow.v0_1.players.view(at)).value;
+        players = seats.map((p) => p && toBase58(p));
+      }
+      on.seats(players);
     },
     take: (events) => {
-      for (const { topics, data } of events) {
+      for (const { topics, data, block } of events) {
         const event = decodeEvent({ topics, data });
         if (event?.name === "GrowEvent") on.grow(event.fields.board);
         else if (event?.name === "SeedEvent") {
@@ -54,7 +51,7 @@ export function watch(flyby: Flyby, app: ContractAddress, on: Watcher) {
           players = players.with(Number(seat), player && toBase58(player));
           on.seats(players);
         } else if (event?.name === "RoundEvent") {
-          on.round?.(event.fields.winner && toBase58(event.fields.winner));
+          on.round?.(event.fields.winner && toBase58(event.fields.winner), block);
         }
       }
     },

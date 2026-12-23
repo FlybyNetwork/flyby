@@ -1,8 +1,8 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { engineAddress, type Flyby, gas, openRpc, run } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, type Kept, openRpc, run } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractAddress } from "@thruputchain/client";
-import { XLM } from "./market.ts";
+import { COLUMNS, XLM } from "./market.ts";
 import { decodeEvent, Tapline, tapline } from "./tapline.ts";
 
 const KEY = "tapline-test-keys";
@@ -23,6 +23,7 @@ export class Player {
   private wallet: ReturnType<Flyby["wallet"]>;
   private app: ContractAddress;
   private coin: ContractAddress;
+  private deposit: Kept;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(flyby: Flyby, app: ContractAddress) {
@@ -30,13 +31,21 @@ export class Player {
     this.flyby = flyby;
     this.app = app;
     this.coin = engineAddress(flyby.status.tokens[0]!.engine);
+    const place = `tapline-deposit-${flyby.status.hub}`;
+    this.deposit = {
+      get: () => localStorage.getItem(place),
+      set: (xdr) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
+    };
     this.stellar = Keypair.fromRawEd25519Seed(stellar);
     this.wallet = flyby.wallet(engine);
     this.address = this.wallet.account.address;
   }
 
-  balance() {
-    return this.flyby.balance(this.coin, this.address);
+  async balance() {
+    const now = await this.flyby.balance(this.coin, this.address);
+    // The deposit is here, so the next one is a new one.
+    if (now >= XLM) this.deposit.set();
+    return now;
   }
 
   /** What the game may still take from the balance as stakes. */
@@ -45,16 +54,38 @@ export class Player {
     return (await ERC20.v0_1.allowance.view({ client: this.flyby.client, address: this.coin, args })).value;
   }
 
-  /** This player's latest taps and settlements, each oldest first. */
+  /** This player's latest taps, oldest first, and what became of them. */
   async history() {
     const { TapEvent, SettleEvent } = tapline.v0_1;
-    const read = async (event: typeof TapEvent | typeof SettleEvent) => {
-      const filters = [event.filter({ addresses: [this.app], topics: { player: this.address } })];
+    const { client } = this.flyby;
+    type Seen = { event: NonNullable<ReturnType<typeof decodeEvent>>; block: bigint };
+    const read = async (kind: typeof TapEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) => {
+      const filters = [kind.filter({ addresses: [this.app], topics: { player: this.address } })];
       const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
-      const page = await this.flyby.client.getEvents({ filters, start });
-      return page.events.reverse().map((e) => decodeEvent(e.event));
+      const seen: Seen[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: Awaited<ReturnType<typeof client.getEvents>> = await client.getEvents(
+          cursor ? { filters, cursor } : { filters, start },
+        );
+        for (const { event, blockHeight } of page.events) {
+          const decoded = decodeEvent(event);
+          if (decoded) seen.push({ event: decoded, block: blockHeight });
+        }
+        cursor = page.nextCursor;
+      } while (!(seen.length && enough(seen.at(-1)!, seen[0]!)) && cursor);
+      return seen;
     };
-    return Promise.all([read(TapEvent), read(SettleEvent)]);
+    // Two minutes back from the newest one, which may be for a column well ahead.
+    let since: bigint | undefined;
+    const taps = await read(TapEvent, ({ event }, newest) => {
+      since = newest.event.fields.column - 24n;
+      return event.fields.column < since - BigInt(COLUMNS);
+    });
+    const recent = taps.filter(({ event }) => event.fields.column >= since!).reverse();
+    // Read after the taps, so one settled meanwhile counts as settled.
+    const settlements = recent.length ? await read(SettleEvent, ({ block }) => block < recent[0]!.block) : [];
+    return [recent, settlements].map((seen) => seen.map(({ event }) => event));
   }
 
   /** Puts test money in play; `at` is told each step as it starts. A step an
@@ -66,14 +97,13 @@ export class Player {
       .then(() => true, () => false);
     await this.flyby.faucet(this.address, exists ? undefined : this.stellar.publicKey());
     at(1);
-    const before = await this.balance();
     let hash: string | undefined;
-    if (before < XLM) {
+    if ((await this.balance()) < XLM) {
       const token = this.flyby.status.tokens[0]!.stellar;
-      hash = await this.flyby.deposit(this.stellar, token, this.address, START);
+      hash = await this.flyby.deposit(this.stellar, token, this.address, START, this.deposit);
       at(2);
       const end = Date.now() + 90_000;
-      while ((await this.balance()) === before) {
+      while ((await this.balance()) < XLM) {
         if (Date.now() > end) throw new Error("The deposit has not arrived");
         await new Promise((done) => setTimeout(done, 100));
       }
@@ -85,20 +115,25 @@ export class Player {
     return hash;
   }
 
-  /** Taps one after another: two in one block would clash over the balance. */
   tap(column: number, row: number, stake: bigint, least: bigint) {
     const args = { column: BigInt(column), row: BigInt(row), stake, least };
     const { tap } = Tapline.v0_1;
-    const send = () => run(this.wallet, tap.invocation(this.app, gas(), args), tap);
+    return this.inTurn(() => run(this.wallet, tap.invocation(this.app, gas(), args), tap));
+  }
+
+  cashOut() {
+    return this.inTurn(async () => {
+      const amount = await this.balance();
+      await this.flyby.withdraw(this.wallet, this.coin, this.stellar.publicKey(), amount);
+      return amount;
+    });
+  }
+
+  /** One after another: two in one block would clash over the balance. */
+  private inTurn<T>(send: () => Promise<T>) {
     const sent = this.queue.then(send);
     this.queue = sent.catch(() => {});
     return sent;
-  }
-
-  async cashOut() {
-    const amount = await this.balance();
-    await this.flyby.withdraw(this.wallet, this.coin, this.stellar.publicKey(), amount);
-    return amount;
   }
 }
 

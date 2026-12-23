@@ -22,6 +22,8 @@ interface Saved {
   engine: string;
   app?: string;
   funded?: boolean;
+  /** The pool's deposit, so that a restart does not make a second one. */
+  deposit?: string;
   /** Every tap made before this block has been settled. */
   block?: number;
   /** Columns opened and not yet closed. */
@@ -243,7 +245,13 @@ async function setUp(
   // A stop right after funding leaves it done but not written down.
   if (!saved.funded && !(await free())) {
     if ((await flyby.balance(coin, me)) < pool) {
-      const hash = await flyby.deposit(owner, token.stellar, me, pool);
+      const hash = await flyby.deposit(owner, token.stellar, me, pool, {
+        get: () => saved.deposit,
+        set: (xdr) => {
+          saved.deposit = xdr;
+          store();
+        },
+      });
       report({ kind: "deposited", pool: Number(pool / XLM), hash });
       for (let i = 0; (await flyby.balance(coin, me)) < pool; i++) {
         if (i > 600) throw new Error("The pool's deposit did not arrive");

@@ -155,7 +155,7 @@ $("more").onclick = () => {
 };
 
 let caughtUp = false;
-function take(entries: Entry[], latest: number) {
+function take(entries: Entry[], latest: number, done: boolean) {
   ledger = Math.max(ledger, latest);
   all.push(...entries);
   const kept = all.findIndex((e) => e.ledger >= ledger - BACK);
@@ -163,7 +163,7 @@ function take(entries: Entry[], latest: number) {
   all.splice(0, old);
   drawBars();
   if (entries.length || old || !caughtUp) draw();
-  if (entries.length === 0 && !caughtUp) {
+  if (done && !caughtUp) {
     caughtUp = true;
     const asked = new URLSearchParams(location.search).get("contract");
     if (asked && !contract) choose(asked);

@@ -64,7 +64,13 @@ export interface Tape {
 }
 
 let tape: Promise<Tape> | undefined;
-export const loadTape = () => (tape ??= fetch("/tape.json").then((r) => r.json() as Promise<Tape>));
+export const loadTape = () => 
+  (tape ??= fetch("/tape.json")
+    .then((r) => r.json() as Promise<Tape>)
+    .catch((e) => {
+      tape = undefined;
+      throw e;
+    }));
 
 export type Source = "finding" | "live" | "recorded";
 

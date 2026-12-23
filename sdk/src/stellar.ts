@@ -1,4 +1,4 @@
-import { contract, type Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
+import { contract, type Keypair, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub } from "./bindings/stellar/hub/index.js";
 
@@ -44,6 +44,53 @@ export function openRpc(net: StellarNetwork) {
 
 export function openHub(net: StellarNetwork, contractId: string, key: Keypair) {
   return new Hub({ ...clientOptions(net, key), contractId });
+}
+
+/** Remembers a signed transaction for a caller that may stop before its answer. */
+export interface Kept {
+  get(): string | null | undefined;
+  set(xdr?: string): void;
+}
+
+/** Sends a transaction and returns its hash once it is on the ledger. Called
+ * again with the same `kept`, it finishes the earlier one, and signs a new one
+ * only when that failed or can no longer land. */
+export async function sendOnce(
+  net: StellarNetwork,
+  sign: () => Promise<Transaction>,
+  kept: Kept,
+  server: Pick<rpc.Server, "getTransaction" | "getAccount" | "sendTransaction"> = openRpc(net),
+) {
+  for (;;) {
+    const earlier = kept.get();
+    const tx = earlier ? (TransactionBuilder.fromXdr(earlier, net.passphrase) as Transaction) : await sign();
+    if (!earlier) kept.set(tx.toXdr());
+    const hash = Array.from(tx.hash(), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const last = Number(tx.timeBounds!.maxTime);
+    let sent = false;
+    for (;;) {
+      const found = await server.getTransaction(hash);
+      if (found.status === "SUCCESS") return hash;
+      if (found.status === "FAILED") {
+        kept.set();
+        throw new Error(`Stellar refused the transaction ${hash}`);
+      }
+      // Half a minute more, as the next answer may come from a server behind this one.
+      if (found.latestLedgerCloseTime > last + 30) break;
+      if (!sent) {
+        const answer = await server.sendTransaction(tx);
+        if (answer.status === "ERROR") throw new Error(`Stellar did not take the transaction ${hash}`);
+        sent = answer.status !== "TRY_AGAIN_LATER";
+      }
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+    // Servers forget old transactions, but the account's number stays used.
+    const { sequence } = tx;
+    const now = (await server.getAccount(tx.source)).sequenceNumber();
+    if (BigInt(now) >= BigInt(sequence)) return hash;
+    kept.set();
+    if (!earlier) throw new Error(`The transaction ${hash} did not land in time`);
+  }
 }
 
 /** Creates and funds a test account, unless it already exists. */

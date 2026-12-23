@@ -77,7 +77,7 @@ async function tap(column: number, row: number) {
     console.warn(e);
     if (marks.get(key) === mark) marks.delete(key);
     notice(why(e));
-    if (!refusal(e)) void resync();
+    if (!refusal(e)) resync().catch(console.warn);
   }
 }
 
@@ -136,14 +136,10 @@ function take(event: ReturnType<typeof decodeEvent>) {
 
 /** Reads what the stream may have missed: the balance and this player's bets. */
 async function resync() {
-  try {
-    const [taps, settlements] = await player!.history();
-    for (const event of settlements) take(event);
-    for (const event of taps) take(event);
-    await showBalance();
-  } catch (e) {
-    console.warn("Could not read your bets:", e);
-  }
+  const [taps, settlements] = await player!.history();
+  for (const event of settlements!) take(event);
+  for (const event of taps!) take(event);
+  await showBalance();
 }
 
 async function begin(flyby: Flyby) {
@@ -189,7 +185,7 @@ async function open() {
   const { client } = flyby;
   player = new Player(flyby, app);
   const me = player.address.join();
-  await showBalance();
+  await showBalance().catch(console.warn);
   $("play").onclick = () => void begin(flyby);
   $("cash").onclick = async () => {
     const button = $<HTMLButtonElement>("cash");
@@ -206,7 +202,7 @@ async function open() {
           ? "The cash-out was refused. Your balance is untouched."
           : "No answer to the cash-out. Your balance will show whether it went through.",
       );
-      void resync();
+      resync().catch(console.warn);
     } finally {
       button.disabled = false;
     }
@@ -214,7 +210,7 @@ async function open() {
 
   flyby.follow({
     contracts: [feed, app],
-    connected: () => void resync(),
+    connected: resync,
     take: (events) => {
       for (const e of events) {
         const quote = flyby_engine.v0_1.PriceEvent.decode(e);
@@ -238,7 +234,10 @@ async function open() {
   const whyClosed = async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     const left = value ? Number(value.since) + 60 - Math.floor(engineNow() / 1000) : 60;
-    return left > 0 ? `Squares open in ${left} s` : "Paused until the price is steady again";
+    return left > 0
+      ? `Squares open in ${left} s`
+      : engineNow() - (prices.at(-1)?.at ?? 0) < 3000 ? "No squares are on sale right now"
+      : "Paused until the price is steady again";
   };
 
   let asking = false;

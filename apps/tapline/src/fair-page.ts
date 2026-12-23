@@ -22,7 +22,9 @@ async function session() {
   $("s-state").textContent = "Read from the running session when you opened this page.";
   $("session").hidden = false;
   setTimeout(async () => {
-    const { block } = await loadStatus();
+    const now = await loadStatus().catch(() => undefined);
+    if (!now) return void ($("s-speed").textContent = "not known, as the session stopped answering");
+    const { block } = now;
     const each = (performance.now() - from) / (block - status.block);
     $("s-speed").textContent = Number.isFinite(each) ? `one every ${Math.round(each)} ms, measured over 4 s` : "no new block in 4 s";
   }, 4000);

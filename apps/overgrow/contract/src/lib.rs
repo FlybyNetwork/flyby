@@ -117,6 +117,9 @@ pub struct Overgrow {
     room: Value<u64>,
     board: Value<Board>,
     seats: Map<u32, Value<Seat>>,
+    /// The seat each player took last. Written by every `join`, so that two by
+    /// one player in one block clash.
+    joined: Map<ContractAddress, Value<u32>>,
     /// The number of each seat's last seed that is in the garden.
     sown: Map<u32, Value<u32>>,
     /// The step that waits for its random value.
@@ -282,6 +285,7 @@ impl Overgrow {
             self.seated().all(|(_, taken)| taken.player != player),
             OvergrowError::AlreadySeated,
         );
+        self.joined.at_mut(&player).set_exclusive(&seat);
         let sown = self.sown.at(&seat).try_get().none_if_missing();
         self.seats.at_mut(&seat).set_exclusive(&Seat {
             player,
@@ -315,6 +319,9 @@ impl Overgrow {
         ensure(board.step < ROUND, OvergrowError::RoundOver);
         let now = millis();
         ensure(now >= mine.at + SEED_MS, OvergrowError::TooSoon);
+        // Only the last seed is kept, so it must be in the garden before the next.
+        let sown = self.sown.at(&seat).try_get().none_if_missing();
+        ensure(sown.unwrap_or(0) == mine.seeds, OvergrowError::TooSoon);
         mine.seeds = mine.seeds.wrapping_add(1);
         mine.cell = cell;
         mine.at = now;

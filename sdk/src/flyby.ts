@@ -2,7 +2,7 @@ import type { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
 import { ERC20, FlybyToken } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
-import { clientOptions, openHub, type StellarNetwork, toEngine } from "./stellar.ts";
+import { clientOptions, type Kept, openHub, sendOnce, type StellarNetwork, toEngine } from "./stellar.ts";
 
 /** What a gateway says about the session it runs. Engine addresses are base58. */
 export interface Status {
@@ -32,8 +32,9 @@ export interface FollowOptions {
   contracts: ContractAddress[];
   take: (events: StreamEvent[]) => void;
   /** Called each time the stream (re)connects. Events before this moment may be
-   * missing, so read the state you follow again here. */
-  connected?: () => void;
+   * missing, so read the state you follow again here. If that fails it is called
+   * again each second, for as long as this connection lasts. */
+  connected?: () => unknown;
 }
 
 export type Flyby = Awaited<ReturnType<typeof openFlyby>>;
@@ -69,16 +70,21 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
     },
 
-    /** Moves tokens from a Stellar account to a player on the engine. */
-    async deposit(from: Keypair, token: string, player: ContractAddress, amount: bigint) {
+    /** Moves tokens from a Stellar account to a player on the engine. With `kept`,
+     * a retry finishes an earlier deposit instead of making a second one. */
+    async deposit(from: Keypair, token: string, player: ContractAddress, amount: bigint, kept?: Kept) {
       const { network, hub, operator } = status;
-      const tx = await openHub(network, hub, from).deposit(
-        { from: from.publicKey(), operator, token, player, amount },
-        clientOptions(network, from),
-      );
-      const sent = await tx.signAndSend();
-      sent.result.unwrap();
-      return sent.sendTransactionResponse?.hash;
+      const sign = async () => {
+        const tx = await openHub(network, hub, from).deposit(
+          { from: from.publicKey(), operator, token, player, amount },
+          { ...clientOptions(network, from), timeoutInSeconds: 60 },
+        );
+        tx.result.unwrap();
+        await tx.sign();
+        return tx.signed!;
+      };
+      let xdr: string | undefined;
+      return sendOnce(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
     },
 
     /** Sends a player's tokens back out to any Stellar address. */
@@ -125,6 +131,17 @@ function follow(
   // A page nobody looks at must not keep the engine at full speed.
   let turn = new AbortController();
   page?.addEventListener("visibilitychange", () => turn.abort(), { signal: stop.signal });
+  async function ready() {
+    const mine = turn;
+    while (mine === turn && !stop.signal.aborted) {
+      try {
+        return await connected?.();
+      } catch (e) {
+        console.warn("Could not read the state again, trying once more:", e);
+        await new Promise((done) => setTimeout(done, 1000));
+      }
+    }
+  }
   void (async () => {
     while (!stop.signal.aborted) {
       turn = new AbortController();
@@ -138,7 +155,7 @@ function follow(
           const lines = (rest + chunk).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
-            if (line === ": ready") connected?.();
+            if (line === ": ready") void ready();
             if (line.startsWith("data: ")) take(JSON.parse(line.slice(6)).map(fromWire));
           }
         }
