@@ -87,7 +87,7 @@ export async function sendOnce(
       }
       // Half a minute more, as the next answer may come from a server behind this one.
       if (found.latestLedgerCloseTime > last + 30) break;
-      if (!sent) {
+      if (!sent && found.latestLedgerCloseTime <= last) {
         const answer = await server.sendTransaction(tx);
         if (answer.status === "ERROR") throw new Error(`Stellar did not take the transaction ${hash}`);
         sent = answer.status !== "TRY_AGAIN_LATER";

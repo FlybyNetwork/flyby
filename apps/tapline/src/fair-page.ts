@@ -12,7 +12,7 @@ const short = (address: string) => `${address.slice(0, 8)}…${address.slice(-4)
 async function session() {
   const status = await loadStatus();
   const from = performance.now();
-  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ app: string }>, () => undefined);
+  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ app: string }>).catch(() => undefined);
   const test = status.network.passphrase.startsWith("Test");
   $("s-network").textContent = test ? "Stellar testnet" : "A private Stellar network";
   $("s-hub").replaceChildren(hubLink(status));

@@ -22,7 +22,8 @@ function ledger() {
     getAccount: async () => new Account(key.publicKey(), String(number + BigInt(state.others))),
     sendTransaction: async (tx: Transaction) => {
       if (state.deaf) throw new Error("not reached");
-      if (BigInt(tx.sequence) !== number + 1n) return { status: "ERROR" };
+      const late = time() > Number(tx.timeBounds!.maxTime);
+      if (late || BigInt(tx.sequence) !== number + 1n) return { status: "ERROR" };
       number++;
       taken.set(Buffer.from(tx.hash()).toString("hex"), state.refuse ? "FAILED" : "SUCCESS");
       if (!state.refuse) state.landed++;
@@ -96,6 +97,17 @@ test("a refused one is over, and the next is new", async () => {
   state.refuse = true;
   await assert.rejects(send(), /refused/);
   state.refuse = false;
+  await send();
+  assert.equal(state.landed, 1);
+});
+
+test("one that is only just too old is waited out, then replaced", async () => {
+  const { state, send } = ledger();
+  state.deaf = true;
+  await assert.rejects(send(), /not reached/);
+  state.deaf = false;
+  state.late = 75;
+  setTimeout(() => (state.late = 100), 1500);
   await send();
   assert.equal(state.landed, 1);
 });
