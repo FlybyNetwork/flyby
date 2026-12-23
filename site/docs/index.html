@@ -473,7 +473,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
               <tr><td><code>client</code></td><td>A Thruput client for reading contracts: <code>count.view({ client, address, args })</code></td></tr>
               <tr><td><code>wallet(seed)</code></td><td>A session key from 32 bytes. It signs on the session only and holds nothing on Stellar</td></tr>
               <tr><td><code>faucet(engine, stellar?)</code></td><td>Free session tokens, which pay for storage, 1,000 TESTUSD, a test dollar worth nothing, and a funded test account on Stellar</td></tr>
-              <tr><td><code>deposit(from, token, player, amount, kept?)</code></td><td>Moves tokens from a Stellar account to a player on the session. <code>from</code> is a key, or a wallet as <code>{ address, signTransaction }</code>. Give it a place to keep the signed transaction, and a retry finishes that deposit instead of making a second one. Clear it once the deposit is done, before you make another</td></tr>
+              <tr><td><code>deposit(from, token, player, amount, kept?)</code></td><td>Moves tokens from a Stellar account to a player on the session. <code>from</code> is a key, a wallet as <code>{ address, signTransaction }</code>, or a contract account, such as one behind a passkey, as a <code>ContractSigner</code>. Give it a place to keep the signed transaction, and a retry finishes that deposit instead of making a second one. Clear it once the deposit is done, before you make another</td></tr>
               <tr><td><code>withdraw(wallet, token, to, amount)</code></td><td>Sends a player's tokens out to any Stellar address</td></tr>
               <tr><td><code>approve(wallet, token, spender, amount)</code></td><td>Lets a contract take up to that much more of the wallet's tokens</td></tr>
               <tr><td><code>balance(token, addr, since?)</code></td><td>A player's balance on the session. After a call or an event, give its block as <code>since</code> and the answer is never older</td></tr>
@@ -508,6 +508,14 @@ export function fund(wallet: Wallet, receiver: ContractAddress, amount: bigint)<
 export interface StellarSigner {
   address: string;
   signTransaction: contract.SignTransaction;
+}
+
+/** A contract account, such as one behind a passkey. It can approve a call but not
+ * send one, so `payer` sends it and pays the fee. */
+export interface ContractSigner {
+  address: string;
+  payer: Keypair;
+  approve: (tx: contract.AssembledTransaction&lt;any&gt;) => Promise&lt;unknown&gt;;
 }
 
 /** Options for any generated contract client, with `key` paying and signing. */
@@ -559,7 +567,7 @@ export function fromEngine(address: EngineStellarAddress)</code></pre>
               <tr><td>Timer</td><td>Every 50 ms or slower</td></tr>
               <tr><td>Timers and random requests waiting, one app</td><td>1,000, and more are dropped. 32 are called at once</td></tr>
               <tr><td>Commits and cash-outs</td><td>One Stellar transaction a ledger for each operator. Commits are joined; cash-outs go one at a time, by turns the longest waiting and the largest</td></tr>
-              <tr><td>Transactions waiting for Stellar, one app</td><td>After 200, records changed together may arrive apart. After 1,000 with actions, new actions are dropped. A megabyte of waiting state does the same</td></tr>
+              <tr><td>Transactions waiting for Stellar, one app</td><td>After 200, records changed together may arrive apart. After 1,000 with actions, new actions are dropped. A megabyte waiting does the same, or an equal share of 16 MB when more than 16 apps have work waiting</td></tr>
               <tr><td>Your contract's answer when a record arrives</td><td>Nine seconds, then that record and those behind it go home</td></tr>
               <tr><td>Way out</td><td>720 ledgers after asking, about an hour</td></tr>
               <tr><td>Price history</td><td>A week</td></tr>

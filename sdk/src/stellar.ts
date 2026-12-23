@@ -28,7 +28,15 @@ export interface StellarSigner {
   signTransaction: contract.SignTransaction;
 }
 
-export const addressOf = (key: Keypair | StellarSigner) => ("address" in key ? key.address : key.publicKey());
+/** A contract account, such as one behind a passkey. It can approve a call but not
+ * send one, so `payer` sends it and pays the fee. */
+export interface ContractSigner {
+  address: string;
+  payer: Keypair;
+  approve: (tx: contract.AssembledTransaction<any>) => Promise<unknown>;
+}
+
+export const addressOf = (key: Keypair | StellarSigner | ContractSigner) => ("address" in key ? key.address : key.publicKey());
 
 /** Options for any generated contract client, with `key` paying and signing. */
 export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
@@ -76,6 +84,15 @@ export async function signCall<T>(tx: contract.AssembledTransaction<T>, address:
     throw new Error(`The wallet did not sign this transaction for ${address} on this network`);
   }
   return signed;
+}
+
+/** Has the account behind `from` agree to a call, and returns the call signed. */
+export async function signFor<T>(tx: contract.AssembledTransaction<T>, from: Keypair | StellarSigner | ContractSigner) {
+  if (!("payer" in from)) return signCall(tx, addressOf(from));
+  await from.approve(tx);
+  // Checking the approval costs more, which only a second look tells. It throws if Stellar would refuse it.
+  void (await tx.simulate()).simulationData;
+  return signCall(tx, from.payer.publicKey());
 }
 
 /** Remembers a signed transaction for a caller that may stop before its answer. */

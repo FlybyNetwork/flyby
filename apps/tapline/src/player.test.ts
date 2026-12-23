@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
-import { addressOf, type Flyby, type Kept, type StellarSigner } from "@flyby/sdk";
+import { addressOf, type ContractSigner, type Flyby, type Kept, type StellarSigner } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -49,7 +49,7 @@ function session(entry = { balance: 10_000n * XLM, numSubEntries: 0 }) {
     wallet: () => ({ account: { address: address(2) } }),
     faucet: async (_player: unknown, account?: string) => void asked.funded.push(account),
     balance: async () => balance,
-    deposit: async (from: Keypair | StellarSigner, _token: string, _player: unknown, amount: bigint, kept: Kept) => {
+    deposit: async (from: Keypair | StellarSigner | ContractSigner, _token: string, _player: unknown, amount: bigint, kept: Kept) => {
       if (fail) throw fail;
       kept.set("signed");
       asked.deposits.push(addressOf(from));
@@ -154,6 +154,16 @@ test("a cash-out goes to the account the player last put money in from", async (
   await player.start(none, none);
   await player.cashOut(player.account);
   assert.deepEqual(asked.exits, [mine, mine, throwaway]);
+});
+
+test("money from a passkey's account goes back there, never to the account that paid the fee", async () => {
+  const { flyby, asked } = session();
+  mock.method(rpc.Server.prototype, "getAccount", async () => { throw new Error("not found"); });
+  const from = { address: `C${"A".repeat(55)}`, payer: Keypair.random(), approve: async () => {} };
+  await new Player(flyby, address(1)).start(none, none, from);
+  const reopened = new Player(flyby, address(1));
+  await reopened.cashOut(reopened.account);
+  assert.deepEqual(asked, { deposits: [from.address], exits: [from.address], funded: [undefined] });
 });
 
 test("a wallet that refuses leaves nothing behind and can try again", async () => {

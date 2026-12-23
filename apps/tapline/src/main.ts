@@ -1,11 +1,12 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/martian-mono";
 import "./style.css";
-import { engineAddress, type Flyby, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, engineAddress, type Flyby, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { TooLittle } from "../../account.ts";
+import { type How, TooLittle } from "../../account.ts";
 import { clockGap } from "../../clock.ts";
 import { whenMoved } from "../../moved.ts";
+import { passkey } from "../../passkey.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
@@ -48,7 +49,7 @@ const engineNow = () => Date.now() + (Number.isFinite(ahead) ? ahead : 0);
 
 function notice(text: string) {
   $("notice").textContent = text;
-  $("notice").classList.add("on");
+  $("notice").classList.toggle("on", !!text);
   clearTimeout(noticeTimer);
   noticeTimer = window.setTimeout(() => $("notice").classList.remove("on"), Math.max(2500, text.length * 60));
 }
@@ -186,31 +187,45 @@ async function resync() {
   void showBalance();
 }
 
-async function begin(flyby: Flyby, choose?: () => Promise<StellarSigner>) {
-  const buttons = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("connect")];
+async function begin(flyby: Flyby, how: How) {
+  const buttons = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("passkey"), $<HTMLButtonElement>("connect")];
   const steps = $("steps");
   for (const button of buttons) button.disabled = true;
-  let wallet: StellarSigner | undefined;
+  const at = (step: number) => [...steps.children].forEach((li, i) => {
+    li.className = i < step ? "" : i === step ? "now" : "todo";
+  });
+  const showSteps = () => {
+    settingUp = true;
+    notice("");
+    steps.hidden = false;
+    steps.replaceChildren(
+      ...setUp(how).map((text) => Object.assign(document.createElement("li"), { textContent: text })),
+    );
+    at(0);
+  };
+  let wallet: StellarSigner | ContractSigner | undefined;
   try {
-    wallet = await choose?.();
+    if (how === "wallet") wallet = await connect(WALLET_LOOK);
+    if (how === "passkey") {
+      showSteps();
+      wallet = await passkey(flyby.status.network, "Tapline", 100n * XLM);
+    }
   } catch (e) {
     console.warn(e);
-    notice(e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again.");
+    notice(
+      how === "wallet"
+        ? e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again."
+        : e instanceof WalletError ? "No passkey was used, so nothing was sent." : "Your account is not ready yet. Press the button to try again.",
+    );
+    settingUp = false;
+    steps.hidden = true;
     for (const button of buttons) button.disabled = false;
     return;
   }
-  settingUp = true;
-  steps.hidden = false;
-  steps.replaceChildren(
-    ...setUp(!!wallet).map((text) => Object.assign(document.createElement("li"), { textContent: text })),
-  );
+  showSteps();
   try {
     await player!.start(
-      (step) => {
-        [...steps.children].forEach((li, i) => {
-          li.className = i < step ? "" : i === step ? "now" : "todo";
-        });
-      },
+      at,
       (hash) => log("Deposited 100 XLM on Stellar", explorer(flyby, "tx", hash)),
       wallet,
     );
@@ -231,7 +246,7 @@ async function begin(flyby: Flyby, choose?: () => Promise<StellarSigner>) {
 function whyNot(e: unknown) {
   const text = String(e);
   if (e instanceof TooLittle) return "That account has too little test XLM for a deposit of 100. Add some, or play with test money.";
-  if (e instanceof WalletError) return "Your wallet did not sign the deposit, so nothing was sent.";
+  if (e instanceof WalletError) return "You did not approve the deposit, so nothing was sent.";
   if (text.includes("did not sign this transaction")) {
     return "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you chose.";
   }
@@ -262,10 +277,12 @@ async function open() {
   whenMoved("/market.json", () => location.reload(), market.app);
   const me = player.address.join();
   void showBalance();
-  $("play").onclick = () => void begin(flyby);
+  $("play").onclick = () => void begin(flyby, "test");
   $<HTMLButtonElement>("play").disabled = false;
-  $("connect").onclick = () => void begin(flyby, () => connect(WALLET_LOOK));
+  $("connect").onclick = () => void begin(flyby, "wallet");
   $("connect").hidden = !onTestnet(flyby);
+  $("passkey").onclick = () => void begin(flyby, "passkey");
+  $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
   $("closed").textContent = "";
   $("cash").onclick = async () => {
     const button = $<HTMLButtonElement>("cash");
@@ -318,10 +335,10 @@ async function open() {
   const whyClosed = async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     const left = value ? Number(value.since) + 60 - Math.floor(engineNow() / 1000) : 60;
-    return left > 0
-      ? `Squares open in ${left} s`
-      : engineNow() - (prices.at(-1)?.at ?? 0) < 3000 ? "No squares are on sale right now"
-      : "Paused until the price is steady again";
+    if (left > 0) return `Squares open in ${left} s`;
+    // It takes no taps on a price older than half a second.
+    const late = engineNow() - Number(value!.at / 1_000_000n) > 500;
+    return late ? "Paused while prices arrive late" : "No squares are on sale right now";
   };
 
   let asking = false;

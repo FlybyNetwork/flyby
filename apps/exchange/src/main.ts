@@ -1,14 +1,15 @@
 import "@fontsource-variable/spline-sans";
 import "@fontsource-variable/spline-sans-mono";
 import "./style.css";
-import { engineAddress, type Flyby, openFlyby, refusal, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { type ContractSigner, engineAddress, type Flyby, openFlyby, refusal, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import type { ContractAddress } from "@thruputchain/client";
-import { TooLittle } from "../../account.ts";
+import { type How, TooLittle } from "../../account.ts";
 import { past } from "../../past.ts";
 import { inTheWay, meet, type Offer, rejoin } from "./book.ts";
 import { clockGap } from "../../clock.ts";
 import { whenMoved } from "../../moved.ts";
+import { passkey } from "../../passkey.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { Chart, type Level, PAST, type Trade } from "./chart.ts";
 import { Exchange, exchange } from "./exchange.ts";
@@ -65,7 +66,7 @@ const lots = () => amount * LOTS_PER_XLM;
 
 function notice(text: string) {
   $("notice").textContent = text;
-  $("notice").classList.add("on");
+  $("notice").classList.toggle("on", !!text);
   clearTimeout(noticeTimer);
   noticeTimer = window.setTimeout(() => $("notice").classList.remove("on"), Math.max(2500, text.length * 60));
 }
@@ -265,31 +266,45 @@ function explorer(flyby: Flyby, kind: string, id: string) {
   if (onTestnet(flyby)) return `https://stellar.expert/explorer/testnet/${kind}/${id}`;
 }
 
-async function begin(flyby: Flyby, choose?: () => Promise<StellarSigner>) {
-  const buttons = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("connect")];
+async function begin(flyby: Flyby, how: How) {
+  const buttons = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("passkey"), $<HTMLButtonElement>("connect")];
   const steps = $("steps");
   for (const button of buttons) button.disabled = true;
-  let wallet: StellarSigner | undefined;
+  const at = (step: number) => [...steps.children].forEach((li, i) => {
+    li.className = i < step ? "" : i === step ? "now" : "todo";
+  });
+  const showSteps = () => {
+    settingUp = true;
+    notice("");
+    steps.hidden = false;
+    steps.replaceChildren(
+      ...setUp(how).map((text) => Object.assign(document.createElement("li"), { textContent: text })),
+    );
+    at(0);
+  };
+  let wallet: StellarSigner | ContractSigner | undefined;
   try {
-    wallet = await choose?.();
+    if (how === "wallet") wallet = await connect(WALLET_LOOK);
+    if (how === "passkey") {
+      showSteps();
+      wallet = await passkey(flyby.status.network, "Exchange", BigInt(START) * TOKEN);
+    }
   } catch (e) {
     console.warn(e);
-    notice(e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again.");
+    notice(
+      how === "wallet"
+        ? e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again."
+        : e instanceof WalletError ? "No passkey was used, so nothing was sent." : "Your account is not ready yet. Press the button to try again.",
+    );
+    settingUp = false;
+    steps.hidden = true;
     for (const button of buttons) button.disabled = false;
     return;
   }
-  settingUp = true;
-  steps.hidden = false;
-  steps.replaceChildren(
-    ...setUp(!!wallet).map((text) => Object.assign(document.createElement("li"), { textContent: text })),
-  );
+  showSteps();
   try {
     await trader!.start(
-      (step) => {
-        [...steps.children].forEach((li, i) => {
-          li.className = i < step ? "" : i === step ? "now" : "todo";
-        });
-      },
+      at,
       (hash) => log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash)),
       wallet,
     );
@@ -308,7 +323,7 @@ async function begin(flyby: Flyby, choose?: () => Promise<StellarSigner>) {
 function whyNot(e: unknown) {
   const text = String(e);
   if (e instanceof TooLittle) return `That account has too little test XLM for a deposit of ${START}. Add some, or trade with test money.`;
-  if (e instanceof WalletError) return "Your wallet did not sign the deposit, so nothing was sent.";
+  if (e instanceof WalletError) return "You did not approve the deposit, so nothing was sent.";
   if (text.includes("did not sign this transaction")) {
     return "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you chose.";
   }
@@ -418,10 +433,12 @@ async function open() {
     },
   });
 
-  $("play").onclick = () => void begin(flyby);
+  $("play").onclick = () => void begin(flyby, "test");
   $<HTMLButtonElement>("play").disabled = false;
-  $("connect").onclick = () => void begin(flyby, () => connect(WALLET_LOOK));
+  $("connect").onclick = () => void begin(flyby, "wallet");
   $("connect").hidden = !onTestnet(flyby);
+  $("passkey").onclick = () => void begin(flyby, "passkey");
+  $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
   $("cash").onclick = async () => {
     const button = $<HTMLButtonElement>("cash");
     button.disabled = true;

@@ -3,8 +3,8 @@ import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thru
 import { ERC20, FlybyToken } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
 import {
-  addressOf, checkHub, clientOptions, isCall, type Kept, openHub, sendOnce, signCall, type StellarNetwork, type StellarSigner,
-  toEngine,
+  addressOf, checkHub, clientOptions, type ContractSigner, isCall, type Kept, openHub, sendOnce, signFor, type StellarNetwork,
+  type StellarSigner, toEngine,
 } from "./stellar.ts";
 
 /** What a gateway says about the session it runs. Engine addresses are base58. */
@@ -96,12 +96,15 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
     },
 
-    /** Moves tokens from a Stellar account, by its key or a wallet, to a player on the engine. With `kept`,
+    /** Moves tokens from a Stellar account, by its key, a wallet or a passkey, to a player on the engine. With `kept`,
      * a retry finishes an earlier deposit instead of making a second one. It stands
      * for one deposit: clear it once that is done, before you make another. */
-    async deposit(from: Keypair | StellarSigner, token: string, player: ContractAddress, amount: bigint, kept?: Kept) {
+    async deposit(
+      from: Keypair | StellarSigner | ContractSigner, token: string, player: ContractAddress, amount: bigint, kept?: Kept,
+    ) {
       const { network, operator } = status;
-      const hub = openHub(network, status.hub, from);
+      const payer = "payer" in from ? from.payer : from;
+      const hub = openHub(network, status.hub, payer);
       const args = { from: addressOf(from), operator, token, player, amount };
       const earlier = kept?.get();
       if (earlier && !isCall(network, earlier, hub, "deposit", args)) {
@@ -110,9 +113,9 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       // A person has to read and approve it.
       const timeoutInSeconds = "address" in from ? 300 : 60;
       const sign = async () => {
-        const tx = await hub.deposit(args, { ...clientOptions(network, from), timeoutInSeconds });
+        const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
-        return signCall(tx, args.from);
+        return signFor(tx, from);
       };
       let xdr: string | undefined;
       return sendOnce(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });

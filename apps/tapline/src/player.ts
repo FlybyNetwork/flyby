@@ -1,14 +1,18 @@
 import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { Account } from "../../account.ts";
+import { Account, type How } from "../../account.ts";
 import { past } from "../../past.ts";
 import { COLUMNS, XLM } from "./market.ts";
 import { Tapline, tapline } from "./tapline.ts";
 import { decodeTap } from "./taps.ts";
 
-export const steps = (wallet: boolean) => [
-  wallet ? "Find your account on Stellar's test network" : "Make a test account on Stellar",
-  wallet ? "Approve a deposit of 100 test XLM in your wallet" : "Deposit 100 test XLM",
+export const steps = (how: How) => [
+  {
+    test: "Make a test account on Stellar",
+    wallet: "Find your account on Stellar's test network",
+    passkey: "Make your passkey, and an account on Stellar that only it can spend from",
+  }[how],
+  "Deposit 100 test XLM" + { test: "", wallet: ", which you approve in your wallet", passkey: ", which you approve with your passkey" }[how],
   "Wait for it to reach the game",
   "Let the game take your stakes, up to 100,000 test XLM",
 ];

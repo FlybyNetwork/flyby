@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { before, test } from "node:test";
 import { Address, contract, Keypair } from "@stellar/stellar-sdk";
-import { clientOptions, friendbot, NETWORKS, openHub, openRpc, refill, signCall, type StellarSigner } from "@flyby/sdk";
+import { clientOptions, friendbot, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
 import { hubCalls, assetContract, Refused, signBundle, uploadCode } from "../src/stellar.ts";
 
@@ -155,6 +155,27 @@ test("only what the chosen account signed for this network is taken from a walle
   await assert.rejects(transfer((xdr) => mine(xdr, elsewhere)), notOurs);
   await assert.rejects(transfer(async (xdr) => ({ signedTxXdr: xdr })), notOurs);
   await assert.rejects(transfer(async () => Promise.reject(new Error("declined"))), /declined/);
+});
+
+test("an account that cannot send approves a call, and another only pays the fee", async () => {
+  const xlm = await assetContract(net, app);
+  const server = openRpc(net);
+  const held = async (key: Keypair) => (await server.getAccountEntry(key.publicKey())).balance;
+  const transfer = async (approver: Keypair) => {
+    const token: any = await contract.Client.from({ ...clientOptions(net, payer!), contractId: xlm });
+    const tx = await token.transfer({ from: app.publicKey(), to: owner!.publicKey(), amount: 50_000_000n });
+    const { signAuthEntry } = contract.basicNodeSigner(approver, net.passphrase);
+    const approve = (call: contract.AssembledTransaction<any>) => call.signAuthEntries({ address: app.publicKey(), signAuthEntry });
+    return signFor(tx, { address: app.publicKey(), payer: payer!, approve });
+  };
+  const [before, fees] = [await held(app), await held(payer!)];
+  const signed = await transfer(app);
+  assert.equal(signed.source, payer!.publicKey());
+  await sendOnce(net, async () => signed, { get: () => undefined, set: () => {} });
+  assert.equal(await held(app), before - 50_000_000n);
+  assert((await held(payer!)) < fees);
+  await assert.rejects(transfer(stranger!));
+  assert.equal(await held(app), before - 50_000_000n);
 });
 
 test("an account that runs low is filled up, and only then", async () => {

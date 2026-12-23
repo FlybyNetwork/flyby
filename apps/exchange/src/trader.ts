@@ -1,14 +1,18 @@
 import { engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { DefaultWallet } from "@thruputchain/client/contracts";
-import { Account } from "../../account.ts";
+import { Account, type How } from "../../account.ts";
 import { Exchange } from "./exchange.ts";
 
 export const START = 1000;
 
-export const steps = (wallet: boolean) => [
-  wallet ? "Find your account on Stellar's test network" : "Make a test account on Stellar",
-  wallet ? `Approve a deposit of ${START} test XLM in your wallet` : `Deposit ${START} test XLM`,
+export const steps = (how: How) => [
+  {
+    test: "Make a test account on Stellar",
+    wallet: "Find your account on Stellar's test network",
+    passkey: "Make your passkey, and an account on Stellar that only it can spend from",
+  }[how],
+  `Deposit ${START} test XLM` + { test: "", wallet: ", which you approve in your wallet", passkey: ", which you approve with your passkey" }[how],
   "Wait for it to reach the exchange",
   "Let the exchange take what you trade",
 ];

@@ -1,7 +1,10 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { addressOf, engineAddress, type Flyby, openRpc, refill, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, type ContractSigner, engineAddress, type Flyby, openRpc, refill, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractAddress } from "@thruputchain/client";
+
+/** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
+export type How = "test" | "wallet" | "passkey";
 
 /** Beside its own reserve, an account pays the fee of its deposit. */
 const FEES = TOKEN;
@@ -86,16 +89,18 @@ export class Account {
     return (await ERC20.v0_1.allowance.view({ client: this.flyby.client, address: token, args })).value;
   }
 
-  /** Puts test money in play, from a wallet if there is one; `at` is told each step
+  /** Puts test money in play, from a wallet or a passkey's account if there is one; `at` is told each step
    * as it starts, `sent` the deposit's transaction. A step an earlier try finished is
    * not done again. */
-  async start(at: (step: number) => void, sent: (hash: string) => void, wallet?: StellarSigner) {
+  async start(at: (step: number) => void, sent: (hash: string) => void, wallet?: StellarSigner | ContractSigner) {
     const { start } = this.options;
     const from = wallet ?? this.stellar;
     const account = addressOf(from);
     at(0);
     const stellar = openRpc(this.flyby.status.network);
-    const exists = await stellar.getAccount(account).then(() => true, () => false);
+    // A contract is not listed as an account; a passkey's was made and filled just before.
+    const contract = !!wallet && "payer" in wallet;
+    const exists = contract || (await stellar.getAccount(account).then(() => true, () => false));
     await this.flyby.faucet(this.address, exists ? undefined : account).catch((e) => {
       // One who was here before may need nothing more, and the next steps tell if not.
       if (!exists) throw e;
@@ -109,7 +114,7 @@ export class Account {
     at(1);
     if ((await this.balance()) < TOKEN) {
       const token = this.flyby.status.tokens[0]!.stellar;
-      if (wallet && !kept.get()) {
+      if (wallet && !contract && !kept.get()) {
         const { balance, numSubEntries } = await stellar.getAccountEntry(account);
         if (balance < start + FEES + RESERVE * BigInt(2 + numSubEntries)) throw new TooLittle();
       }

@@ -163,7 +163,8 @@ This is a prototype on testnet. It has not been audited.
   the hour is up and its app can take it back, at its last committed state.
 - **When an app outruns Stellar**, records it changed together may reach Stellar
   apart once 200 of its transactions wait, and new actions are dropped once 1,000
-  transactions with actions do. A megabyte of waiting state has the same effect.
+  transactions with actions do. A megabyte waiting has the same
+  effect, or an equal share of 16 MB when more than 16 apps have work waiting.
 - **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
   some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
   seconds per 40,000 blocks. After three days of full speed that passes the hour in
@@ -183,6 +184,10 @@ This is a prototype on testnet. It has not been audited.
   refusals in a row, about a minute, and a random value after a thousand, about a
   week. The timer still reads as set, so set it again rather than checking for it.
   One app can have 1,000 of the two waiting; more are dropped.
+- **A passkey account stays in one browser.** Tapline and the exchange can make a
+  Stellar account that only your passkey spends from, with OpenZeppelin's account
+  contract and Stellar's `smart-account-kit`, which has not been audited. Clear the
+  site's data, or change device, and the apps cannot find that account again.
 - **The operator pays Stellar's fees**, for storage too, from accounts that
   refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps
   are not charged, so one that means harm can still spend up to that each ledger.
