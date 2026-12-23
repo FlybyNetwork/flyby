@@ -14,6 +14,8 @@ const SHOWN = 8;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const chart = new Chart();
 let trip: Trip | undefined;
+/** For watching: a page left open must not keep the session at full speed. */
+let quiet: Flyby;
 let onStellar = 0n;
 let onSessionNow = 0n;
 let adds: number[] = [];
@@ -66,8 +68,9 @@ async function step(waiting: string, work: () => Promise<void>, failed: () => vo
 async function watchCount(flying: Trip) {
   while (trip === flying) {
     try {
-      const now = await flying.here();
-      if (trip === flying && now !== onSessionNow) {
+      // On its way home the session forgets the count before Stellar has it.
+      const now = document.hidden || $("aboard").inert ? onSessionNow : await flying.here(quiet.client);
+      if (trip === flying && !$("aboard").inert && now !== onSessionNow) {
         onSessionNow = now;
         chart.beat();
         show();
@@ -114,6 +117,9 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }) {
       $("notice").textContent = "Handing the counter over. This one is a Stellar transaction, so it takes a ledger or two";
       chart.leave();
       await trip.handOver();
+      lastFlight = trip.delegation;
+      // Stellar's events may have told of it before the call returned.
+      recent.forEach(logFlight);
       chart.arrive();
       leftAt = ledger;
       log("Account made, counter handed over", spent(performance.now() - start));
@@ -171,17 +177,22 @@ function bringHome(flying: Trip) {
 
 let lastFlight: bigint | undefined;
 let caughtUp = false;
+
+/** Writes the event in the visitor's log if it is about their flight. */
+function logFlight(e: Entry) {
+  // A hand-over's place in line is the record's number from then on.
+  const flight = e.fields.delegation ?? (e.name === "delegated" ? e.fields.arrival : undefined);
+  if (flight === undefined || flight !== lastFlight) return false;
+  log(`${nameOf(e)}, in ledger ${e.ledger}`, txLink(e.tx), e.id);
+  return true;
+}
+
 function takeEntries(entries: Entry[], latest: number) {
   ledger = latest;
-  if (trip?.delegation !== undefined) lastFlight = trip.delegation;
   for (const e of entries) {
     chart.mark(e.ledger);
-    // A hand-over's place in line is the record's number from then on.
-    const flight = e.fields.delegation ?? (e.name === "delegated" ? e.fields.arrival : undefined);
     const way = direction(e);
-    if (flight !== undefined && flight === lastFlight) {
-      log(`${nameOf(e)}, in ledger ${e.ledger}`, txLink(e.tx), e.id);
-    } else if (caughtUp && way) chart.passBy(way);
+    if (!logFlight(e) && caughtUp && way) chart.passBy(way);
   }
   caughtUp ||= entries.length === 0;
   if (entries.length === 0) return;
@@ -196,15 +207,14 @@ function takeEntries(entries: Entry[], latest: number) {
 
 /** The price from the session's feed, while it is on the screen. */
 async function watchPrice() {
-  const flyby = await openFlyby(GATEWAY, { background: true });
-  const feed = flyby.status.feeds[0];
+  const feed = quiet.status.feeds[0];
   if (!feed) return;
-  const ask = { client: flyby.client, address: engineAddress(feed.engine) };
+  const ask = { client: quiet.client, address: engineAddress(feed.engine) };
   let visible = false;
   new IntersectionObserver(([e]) => (visible = e!.isIntersecting)).observe($("price"));
   for (;;) {
     if (visible && !document.hidden) {
-      const { value } = await FlybyFeed.v0_1.quote.view(ask);
+      const value = await FlybyFeed.v0_1.quote.view(ask).then((q) => q.value, () => null);
       $("price").textContent = value
         ? `${feed.name} ${(Number(value.price) / 1e8).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
         : `${feed.name}: waiting for a price`;
@@ -215,9 +225,14 @@ async function watchPrice() {
 
 async function start() {
   const flyby = await openFlyby(GATEWAY);
+  quiet = await openFlyby(GATEWAY, { background: true });
+  watchPrice().catch((e) => {
+    console.warn("No price:", e);
+    $("price").textContent = "";
+  });
   const contracts = await learnNames(flyby.status);
-  const { network, hub } = flyby.status;
-  void readHub(network, hub, takeEntries);
+  const { hub } = flyby.status;
+  void readHub(flyby.status, takeEntries);
   $("hub").append("The hub contract: ", link(`contract/${hub}`, hub));
 
   $("go").onclick = () => void sendUp(flyby, contracts);
@@ -245,11 +260,8 @@ onLedger((l) => {
   chart.close(l.sequence);
   $("layer").textContent = `Ledger ${l.sequence.toLocaleString("en")}`;
 });
-watchPrice().catch((e) => {
-  console.warn("No price:", e);
-  $("price").textContent = "";
-});
 start().catch((e) => {
   console.error(e);
   $("notice").textContent = "The session is not answering. Reload in a moment.";
+  $("price").textContent = "";
 });

@@ -218,6 +218,33 @@ fn missing_prices_return_the_stake() {
     assert_eq!(g.free(), FUND);
 }
 
+/// The feed keeps a week. A result nobody settled by then cannot be read.
+#[test]
+fn a_late_win_is_paid_until_the_feed_forgets_it() {
+    let g = Game::new();
+    g.open(2);
+    let hit = ROW_NOW + 3;
+    for name in ["alice", "bob"] {
+        g.tap(name, 2, hit, 100, 0).assert_success();
+    }
+    g.next_block();
+    let payout = g.tap_of("alice", 2, hit).unwrap().payout;
+    g.hold(2, PRICE + 3 * ROW);
+
+    let week = 7 * 24 * 3600 * 1000;
+    g.price(week, PRICE);
+    g.settle("alice", 2, hit).assert_success();
+    for second in 10..15 {
+        g.price(week + second * 1000, PRICE);
+    }
+    g.settle("bob", 2, hit).assert_success();
+    g.close(2).assert_success();
+    g.next_block();
+    assert_eq!(g.balance("alice"), FUND - 100 + payout);
+    assert_eq!(g.balance("bob"), FUND);
+    assert_eq!(g.balance("tapline"), g.free());
+}
+
 #[test]
 fn taps_stop_when_the_price_cannot_be_trusted() {
     let g = Game::new();
@@ -399,6 +426,20 @@ fn the_books_always_balance_2() {
 #[test]
 fn the_books_always_balance_3() {
     play(3);
+}
+
+/// The backtest never priced a square further away, even when the price races.
+#[test]
+fn squares_beyond_the_tested_rows_are_not_sold() {
+    let row = 500_000_000;
+    let market = Market {
+        price: 6_000_250_000_000,
+        level: 60 * 100_000_000,
+    };
+    for (away, sold) in [(-13, false), (-12, true), (12, true), (13, false)] {
+        let low = (12_000 + away) as u64 * row;
+        assert_eq!(multiplier(&market, 18_900, low, row).is_some(), sold, "{away}");
+    }
 }
 
 /// Expected values come from `chance` and `corners` in `backtest/backtest.py`.

@@ -241,7 +241,7 @@ pub trait FlybyFeed {
     fn quote(&self) -> Option<Quote>;
 
     /// Lowest and highest price over `seconds` seconds from the Unix second
-    /// `from`, or none if no price was posted in them. Goes back one hour.
+    /// `from`, or none if no price was posted in them. Goes back a week.
     #[contract(effect = "readOnly")]
     fn range(&self, from: u64, seconds: u32) -> Option<Range>;
 }

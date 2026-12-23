@@ -9,7 +9,7 @@ const PATIENCE = 3;
 const WARM_UP = 60;
 /** A live price older than this is not live any more. */
 const SILENT_MS = 3000;
-const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
+const GATEWAY = import.meta.env?.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 
 /** The averages and one-second bars the feed contract keeps; see `engine/feed`. */
 class Book {
@@ -33,7 +33,7 @@ class Book {
       high: Math.max(price, carried, bar?.high ?? price),
       close: price,
     });
-    this.bars.delete(second - 60);
+    this.bars.delete(second - 900);
     this.price = price;
     this.at = at;
   }
@@ -73,7 +73,7 @@ export class Prices {
   /** The day the recording was made, once it plays. */
   recordedAt = 0;
   readings: { at: number; price: number }[] = [];
-  private live = new Book();
+  protected live = new Book();
   private replay = new Book();
   private ahead = Number.NEGATIVE_INFINITY;
   private recording?: { tape: Tape; next: number; start: number; from: number };
@@ -107,7 +107,7 @@ export class Prices {
   /** Call once a frame. */
   step() {
     const { live } = this;
-    const heard = Date.now() + this.ahead - live.at < SILENT_MS;
+    const heard = Number.isFinite(this.ahead) && Date.now() + this.ahead - live.at < SILENT_MS;
     const steady = heard && live.at / 1000 >= live.since + WARM_UP;
     if (steady && this.source !== "live") this.use("live");
     if (!heard && this.source === "live") {
@@ -126,7 +126,7 @@ export class Prices {
     this.switched();
   }
 
-  private async follow() {
+  protected async follow() {
     const [{ openFlyby, engineAddress }, { flyby_engine, FlybyFeed }] = await Promise.all([
       import("@flyby/sdk"),
       import("@flyby/sdk/bindings/flyby_feed.ts"),
@@ -148,13 +148,16 @@ export class Prices {
         for (const event of events) {
           const quote = flyby_engine.v0_1.PriceEvent.decode(event);
           if (!quote) continue;
-          const at = Number(quote.fields.at / 1_000_000n);
-          this.ahead = Math.max(this.ahead, at - Date.now());
-          this.live.push(Number(quote.fields.price), at);
-          if (this.source === "live") this.readings.push({ at, price: this.live.price / UNIT });
+          this.hear(Number(quote.fields.price), Number(quote.fields.at / 1_000_000n));
         }
       },
     });
+  }
+
+  protected hear(price: number, at: number) {
+    this.ahead = Math.max(this.ahead, at - Date.now());
+    this.live.push(price, at);
+    if (this.source === "live") this.readings.push({ at, price: price / UNIT });
   }
 
   private async play() {

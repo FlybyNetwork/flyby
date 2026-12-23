@@ -25,14 +25,19 @@ export interface Watcher {
 /** Follows a game until the returned function is called. */
 export function watch(flyby: Flyby, app: ContractAddress, on: Watcher) {
   const at = { client: flyby.client, address: app, args: undefined };
-  let players: Players = [];
+  let players: Players = Array(SEATS).fill(null);
+  let moves = 0;
   return flyby.follow({
     contracts: [app],
     connected: () => {
       const read = async () => {
         on.grow((await Overgrow.v0_1.board.view(at)).value);
-        const seats = (await Overgrow.v0_1.players.view(at)).value;
-        players = seats.map((p) => p && toBase58(p));
+        // A seat taken during the read may be missing from it.
+        for (let before = -1; before !== moves; ) {
+          before = moves;
+          const seats = (await Overgrow.v0_1.players.view(at)).value;
+          players = seats.map((p) => p && toBase58(p));
+        }
         on.seats(players);
       };
       read().catch((e) => console.warn("Could not read the garden:", e));
@@ -45,6 +50,7 @@ export function watch(flyby: Flyby, app: ContractAddress, on: Watcher) {
           on.seed?.(Number(event.fields.seat), Number(event.fields.cell));
         } else if (event?.name === "SeatEvent") {
           const { seat, player } = event.fields;
+          moves++;
           players = players.with(Number(seat), player && toBase58(player));
           on.seats(players);
         } else if (event?.name === "RoundEvent") {

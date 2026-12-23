@@ -8,8 +8,8 @@ use thruput_sdk::*;
 thruput_sdk::declare_mock_contract!();
 
 const SECOND: u64 = 1_000_000_000;
-/// Seconds of history kept.
-const KEPT: u64 = 3600;
+/// Seconds of history kept: a week, longer than a session is meant to run.
+const KEPT: u64 = 604_800;
 /// A longer silence than this starts the averages again.
 const PATIENCE: u64 = 3;
 

@@ -142,7 +142,9 @@ fn averages_follow_the_size_of_moves() {
 fn old_seconds_are_forgotten_not_confused() {
     let c = Chain::new();
     c.push(0, 100);
-    c.push(3_600_000, 500);
+    c.push(3_600_000, 300);
+    assert_eq!(c.range(0, 1).unwrap().low, 100);
+    c.push(604_800_000, 500);
     assert_eq!(c.range(0, 1), None);
-    assert_eq!(c.range(3600, 1).unwrap().low, 500);
+    assert_eq!(c.range(604_800, 1).unwrap().low, 500);
 }

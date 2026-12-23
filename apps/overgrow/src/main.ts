@@ -104,7 +104,7 @@ function showClock() {
   $("left").textContent = asleep || !board ? "" : `${left} s`;
   if (board) {
     $("phase").textContent = asleep
-      ? "The garden is asleep. Plant something to wake it."
+      ? "The garden is asleep. Take a seat to wake it."
       : step < ROUND ? "left in this round" : "to the next round";
   }
   const ready = Math.min(1, 1 - (readyAt - performance.now()) / SEED_MS);
@@ -197,8 +197,8 @@ async function open() {
     );
     return true;
   }
-  await standings();
-  $("saved").textContent = shown === "[]" ? "Nobody has won a round yet." : "";
+  await standings().catch((e) => console.warn("Could not read the standings:", e));
+  $("saved").textContent = !shown ? "Stellar did not answer, so past wins are missing." : shown === "[]" ? "Nobody has won a round yet." : "";
 
   watch(flyby, engineAddress(game.app), {
     grow: (next) => {
@@ -227,7 +227,7 @@ async function open() {
         }
         await new Promise((done) => setTimeout(done, 500));
       }
-      $("saved").textContent = "The last win has not reached Stellar yet.";
+      $("saved").textContent = "The last win has not changed the standings on Stellar.";
     },
   });
 

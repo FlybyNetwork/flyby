@@ -1,7 +1,7 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/martian-mono";
 import "./style.css";
-import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
+import { engineAddress, type Flyby, openFlyby, refusal } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, XLM } from "./market.ts";
@@ -16,11 +16,13 @@ const xlm = (amount: bigint) => Number(amount) / Number(XLM);
 
 const prices: { at: number; price: number }[] = [];
 const marks = new Map<string, Mark>();
+const settled = new Set<string>();
 let board: Board | undefined;
 let stake = STAKES[0]!;
 let ahead = Number.NEGATIVE_INFINITY;
 let player: Player | undefined;
 let money = 0n;
+let settingUp = false;
 let noticeTimer = 0;
 
 /** The engine's clock. Each price says when its block was made, and the one
@@ -73,17 +75,20 @@ async function tap(column: number, row: number) {
     $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
-    if (mark.state === "sending") marks.delete(key);
+    if (marks.get(key) === mark) marks.delete(key);
     notice(why(e));
+    if (!refusal(e)) void resync();
   }
 }
 
 function why(e: unknown) {
+  if (!refusal(e)) return "No answer to that tap. If it landed, it will show on the board.";
   const text = e instanceof Error ? e.message : "";
   if (text.includes("OddsMoved")) return "The odds moved first. Your stake is untouched.";
   if (text.includes("ColumnFull") || text.includes("StakeTooLarge")) {
     return "That square is full. Try a smaller stake or another square.";
   }
+  if (text.includes("AlreadyTapped")) return "You already have a bet on that square.";
   if (text.includes("Paused")) return "Paused until the price is steady again.";
   return "That tap did not go through. Your stake is untouched.";
 }
@@ -97,17 +102,55 @@ function log(text: string, link?: string) {
   while ($("log").children.length > 3) $("log").lastChild!.remove();
 }
 
+let balanceReads = 0;
 async function showBalance() {
   if (!player) return;
-  money = await player.balance();
+  const read = ++balanceReads;
+  const now = await player.balance();
+  // Answers can overtake each other.
+  if (read !== balanceReads) return;
+  money = now;
   $("balance").querySelector("b")!.textContent = `${xlm(money).toFixed(2)} XLM`;
   $("cash").hidden = !money;
+  const allowed = await player.allowed();
+  const waiting = [...marks.values()].some((m) => !m.ended);
+  if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= XLM);
+}
+
+function take(event: ReturnType<typeof decodeEvent>) {
+  if (!event) return;
+  const { column, row, stake } = event.fields;
+  const key = `${column}/${row}`;
+  const mark = marks.get(key);
+  if (event.name === "SettleEvent") {
+    const { paid } = event.fields;
+    settled.add(key);
+    if (!mark || mark.ended) return;
+    mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
+    mark.ended = performance.now();
+  } else if (!settled.has(key)) {
+    const payout = xlm(event.fields.payout);
+    marks.set(key, { column: Number(column), row: Number(row), stake: xlm(stake), payout, state: "open" });
+  }
+}
+
+/** Reads what the stream may have missed: the balance and this player's bets. */
+async function resync() {
+  try {
+    const [taps, settlements] = await player!.history();
+    for (const event of settlements) take(event);
+    for (const event of taps) take(event);
+    await showBalance();
+  } catch (e) {
+    console.warn("Could not read your bets:", e);
+  }
 }
 
 async function begin(flyby: Flyby) {
   const play = $<HTMLButtonElement>("play");
   const steps = $("steps");
   play.disabled = true;
+  settingUp = true;
   steps.hidden = false;
   steps.replaceChildren(
     ...STEPS.map((text) => Object.assign(document.createElement("li"), { textContent: text })),
@@ -118,13 +161,14 @@ async function begin(flyby: Flyby) {
         li.className = i < step ? "" : i === step ? "now" : "todo";
       });
     });
-    log("Deposited 100 XLM on Stellar", hash && explorer(flyby, "tx", hash));
+    if (hash) log("Deposited 100 XLM on Stellar", explorer(flyby, "tx", hash));
+    settingUp = false;
     await showBalance();
-    $("start").hidden = true;
   } catch (e) {
     console.error(e);
     notice("Setting up did not finish. Press the button to try again.");
   } finally {
+    settingUp = false;
     play.disabled = false;
     steps.hidden = true;
   }
@@ -146,7 +190,6 @@ async function open() {
   player = new Player(flyby, app);
   const me = player.address.join();
   await showBalance();
-  $("start").hidden = money > 0n;
   $("play").onclick = () => void begin(flyby);
   $("cash").onclick = async () => {
     const button = $<HTMLButtonElement>("cash");
@@ -156,10 +199,14 @@ async function open() {
       const account = explorer(flyby, "account", player!.stellar.publicKey());
       log(`Sent ${xlm(amount).toFixed(2)} XLM back to Stellar`, account);
       await showBalance();
-      $("start").hidden = money > 0n;
     } catch (e) {
       console.error(e);
-      notice("The cash-out did not go through. Your balance is untouched.");
+      notice(
+        refusal(e)
+          ? "The cash-out was refused. Your balance is untouched."
+          : "No answer to the cash-out. Your balance will show whether it went through.",
+      );
+      void resync();
     } finally {
       button.disabled = false;
     }
@@ -167,7 +214,7 @@ async function open() {
 
   flyby.follow({
     contracts: [feed, app],
-    connected: () => void showBalance(),
+    connected: () => void resync(),
     take: (events) => {
       for (const e of events) {
         const quote = flyby_engine.v0_1.PriceEvent.decode(e);
@@ -179,20 +226,7 @@ async function open() {
         }
         const event = decodeEvent(e);
         if (event?.topics.player.join() !== me) continue;
-        const { column, row } = event.fields;
-        const key = `${column}/${row}`;
-        if (event.name === "TapEvent") {
-          const { stake, payout } = event.fields;
-          const mark = { column: Number(column), row: Number(row), stake: xlm(stake), payout: xlm(payout) };
-          marks.set(key, { ...mark, state: "open" });
-        } else {
-          const { paid, stake } = event.fields;
-          const mark = marks.get(key);
-          if (mark) {
-            mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
-            mark.ended = performance.now();
-          }
-        }
+        take(event);
         void showBalance();
       }
       const last = prices.at(-1);

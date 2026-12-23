@@ -7,7 +7,7 @@
     "keeper": "node keeper/main.ts",
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test src/*.test.ts"
+    "test": "node --test src/*.test.ts keeper/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.0.0",

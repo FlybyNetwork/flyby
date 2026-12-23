@@ -15,13 +15,12 @@ export interface Entry {
 }
 
 /** About an hour of ledgers. */
-const BACK = 720;
+export const BACK = 720;
 const PAGE = 200;
 
-/** Reads the last hour, then keeps up. `take` also gets the latest ledger. */
+/** Reads one operator's last hour, then keeps up. `take` also gets the latest ledger. */
 export async function readHub(
-  network: StellarNetwork,
-  hub: string,
+  { network, hub, operator }: { network: StellarNetwork; hub: string; operator: number },
   take: (entries: Entry[], ledger: number) => void,
 ) {
   const rpc = openRpc(network);
@@ -41,9 +40,10 @@ export async function readHub(
       });
       cursor = page.cursor;
       full = page.events.length === PAGE;
-      const entries = page.events.map((e): Entry => {
-        const [name, , about] = e.topic.map((t) => scValToNative(t));
-        return {
+      const entries = page.events.flatMap((e): Entry[] => {
+        const [name, whose, about] = e.topic.map((t) => scValToNative(t));
+        if (whose !== operator) return [];
+        return [{
           id: e.id,
           name: String(name),
           tx: e.txHash,
@@ -51,7 +51,7 @@ export async function readHub(
           at: new Date(e.ledgerClosedAt),
           about: about && String(about),
           fields: scValToNative(e.value) ?? {},
-        };
+        }];
       });
       take(entries, page.latestLedger);
     } catch (e) {

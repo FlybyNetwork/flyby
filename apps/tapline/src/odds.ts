@@ -7,6 +7,8 @@ const ONE = 1n << 20n;
 const FAIR = 95n;
 export const LEAST = 105;
 export const MOST = 2500;
+/** Rows sold above and below the price. */
+export const REACH = 12;
 
 export const TOUCH = [
   1048576n, 944267n, 841574n, 742036n, 647050n, 557812n, 475272n, 400109n, 332724n, 273247n, 221564n,
@@ -83,6 +85,7 @@ export function price(market: Market, wait: number, row: number): Price {
 
 /** What the board shows: hundredths, or 0 for a square that is not sold. */
 export function multiplier(market: Market, wait: number, row: number) {
+  if (Math.abs(row - Math.floor(market.price / Number(ROW))) > REACH) return 0;
   const { pays } = price(market, wait, row);
   return pays >= LEAST && pays <= MOST ? pays : 0;
 }

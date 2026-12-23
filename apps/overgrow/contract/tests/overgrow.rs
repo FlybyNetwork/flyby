@@ -167,6 +167,34 @@ fn the_biggest_plant_wins_the_round_and_stellar_hears_of_it() {
 }
 
 #[test]
+fn full_standings_make_room_only_for_a_better_player() {
+    let name = |n: u32| who(&format!("winner {n}"));
+    let mut state = Vec::new();
+    for n in 0..20 {
+        state.extend(name(n).as_slice());
+        state.extend((21 - n).to_be_bytes());
+    }
+    let s = Session::open(state.as_slice().try_into().unwrap());
+    s.join("alice", 0).assert_success();
+    s.join("bob", 5).assert_success();
+    for wins in 1..=3 {
+        s.pass(3000);
+        s.plant("alice", 0, 100).assert_success();
+        s.pass(10);
+        s.grow_to(ROUND);
+        let last = s.standings().pop().unwrap();
+        assert_eq!(s.standings().len(), 20);
+        if wins < 3 {
+            assert_eq!((last.player, last.wins), (name(19), 2));
+            s.grow_to(0);
+        } else {
+            assert!(s.standings().iter().all(|w| w.player != name(19)));
+            assert_eq!((last.player, last.wins), (who("alice"), 3));
+        }
+    }
+}
+
+#[test]
 fn a_round_nobody_won_is_not_committed() {
     let s = Session::open(nothing());
     s.join("alice", 0).assert_success();

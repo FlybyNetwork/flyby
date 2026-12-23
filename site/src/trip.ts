@@ -55,8 +55,8 @@ export class Trip {
   roll = () => this.#play(roll.invocation(this.#app, gas(), this.#which));
 
   /** What the counter says on the session, right now. */
-  async here() {
-    const ask = { client: this.flyby.client, address: this.#app, args: this.#which };
+  async here(client = this.flyby.client) {
+    const ask = { client, address: this.#app, args: this.#which };
     return (await count.view(ask)).value;
   }
 

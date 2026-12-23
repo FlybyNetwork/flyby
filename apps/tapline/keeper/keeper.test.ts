@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { type Flyby } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { CxsWriter } from "@thruputchain/protocol";
+import { tapline } from "../src/tapline.ts";
+import { startKeeper } from "./keeper.ts";
+
+const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
+
+/** A tap or its result as the contract logs it. */
+function event(kind: "TapEvent" | "SettleEvent", player: number, column: bigint) {
+  const { topics: wanted } = tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(player) } });
+  const topics = [wanted!.topic0![0]!, wanted!.topic1![0]!];
+  const data = new CxsWriter();
+  data.writeUint64(column);
+  data.writeUint64(12_000n);
+  data.writeInt128(10n);
+  data.writeInt128(30n);
+  return { event: { topics, data: data.finish() }, blockHeight: 7n };
+}
+
+test("a keeper that starts late finds every open tap, page by page, after a failed read", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true, columns: [] }));
+
+  const far = BigInt(Math.floor(Date.now() / 5000) + 1000);
+  const pages = [
+    [event("TapEvent", 1, far), event("TapEvent", 2, far)],
+    [event("SettleEvent", 1, far), event("TapEvent", 3, far)],
+    [event("TapEvent", 4, far), event("SettleEvent", 4, far), event("TapEvent", 5, far)],
+  ];
+  const asked: unknown[] = [];
+  let connected = () => {};
+  const flyby = {
+    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(7) } }),
+    client: {
+      getEvents: async ({ cursor }: { cursor?: string }) => {
+        asked.push(cursor);
+        if (asked.length === 2) throw new Error("gone for a moment");
+        const page = Number(cursor ?? 0);
+        return { events: pages[page], nextCursor: page < 2 ? String(page + 1) : null };
+      },
+    },
+    follow: (options: { connected: () => void }) => {
+      connected = options.connected;
+      return () => {};
+    },
+  } as unknown as Flyby;
+
+  const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 1n, report: () => {} });
+  t.after(async () => {
+    await keeper.stop();
+    rmSync(dir, { recursive: true });
+  });
+  connected();
+  for (let i = 0; asked.length < 5 && i < 100; i++) await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual(asked.slice(0, 5), [undefined, "1", undefined, "1", "2"]);
+  assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
+});

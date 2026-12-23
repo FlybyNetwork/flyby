@@ -11,6 +11,8 @@ const ONE: u64 = 1 << 20;
 const FAIR: u64 = 95;
 const LEAST: u64 = 105;
 const MOST: u64 = 2500;
+/// Rows sold above and below the price: the curve was fitted on these.
+const REACH: u64 = 12;
 
 /// Chance of a move of at least `i / 8` standard deviations at some moment.
 const TOUCH: [u64; 41] = [
@@ -59,6 +61,9 @@ pub struct Market {
 /// Hundredths paid per unit staked on `low..low + row`, for a column that
 /// starts in `wait` milliseconds. None when the box is not on sale.
 pub fn multiplier(market: &Market, wait: u64, low: u64, row: u64) -> Option<u32> {
+    if (low / row).abs_diff(market.price / row) > REACH {
+        return None;
+    }
     let level = market.level.max(row.saturating_mul(446) / 1000).max(1);
     let start = deviation(level, wait);
     let spread = deviation(level, crate::COLUMN * 1000).max(1);

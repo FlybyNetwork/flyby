@@ -26,6 +26,8 @@ interface Saved {
   block?: number;
   /** Columns opened and not yet closed. */
   columns: number[];
+  /** The last column it tried to open: a stop may have hidden the answer. */
+  tried?: number;
 }
 
 export interface KeeperOptions {
@@ -105,21 +107,28 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       for (const { event, blockHeight } of page.events) take(decodeEvent(event), Number(blockHeight));
       cursor = page.nextCursor;
     } while (cursor);
+    const tried = saved.tried ?? 0;
+    for (let column = tried - COLUMNS; column <= tried; column++) await look(column);
   }
 
   let last = 0n;
   let newest = 0;
   let caughtUp = false;
+  let streams = 0;
   const unfollow = flyby.follow({
     contracts: [app, feed],
-    connected: () => {
+    connected: async () => {
       caughtUp = false;
-      catchUp().then(
-        () => {
-          caughtUp = true;
-        },
-        (e) => report({ kind: "retrying", job: "catch up", why: String(e) }),
-      );
+      for (const stream = ++streams; stream === streams; ) {
+        try {
+          await catchUp();
+          if (stream === streams) caughtUp = true;
+          return;
+        } catch (e) {
+          report({ kind: "retrying", job: "catch up", why: String(e) });
+          await sleep(1000);
+        }
+      }
     },
     take: (events) => {
       for (const { contract, topics, data, block } of events) {
@@ -144,6 +153,10 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     const now = columnAt(Date.now());
     for (let column = now + FIRST; column <= now + COLUMNS; column++) {
       if (saved.columns.includes(column)) continue;
+      if (column > (saved.tried ?? 0)) {
+        saved.tried = column;
+        store();
+      }
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
         saved.columns.push(column);
@@ -171,24 +184,25 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   }
 
   /** Someone else may have opened or closed it; the contract knows. */
-  async function reconcile(column: number) {
-    try {
-      const { value } = await Tapline.v0_1.room.view({ ...view, args: { column: BigInt(column) } });
-      const known = saved.columns.includes(column);
-      if (value === null) {
-        if (known && column <= columnAt(Date.now())) forget(column);
-      } else if (!known) {
-        saved.columns.push(column);
-        store();
-      }
-    } catch {}
+  async function look(column: number) {
+    if (column < 0) return;
+    const { value } = await Tapline.v0_1.room.view({ ...view, args: { column: BigInt(column) } });
+    const known = saved.columns.includes(column);
+    if (value === null) {
+      if (known && column <= columnAt(Date.now())) forget(column);
+    } else if (!known) {
+      saved.columns.push(column);
+      store();
+    }
   }
+  const reconcile = (column: number) => look(column).catch(() => {});
 
   return {
     app,
     openTaps: () => taps.size,
     stop: async () => {
       unfollow();
+      streams++;
       clearInterval(timer);
       clearInterval(saver);
       while (busy.size) await sleep(20);
@@ -225,7 +239,9 @@ async function setUp(
     report({ kind: "deployed", app: saved.app });
   }
   const app = engineAddress(saved.app);
-  if (!saved.funded) {
+  const free = async () => (await Tapline.v0_1.free.view({ client: flyby.client, address: app, args: undefined })).value;
+  // A stop right after funding leaves it done but not written down.
+  if (!saved.funded && !(await free())) {
     if ((await flyby.balance(coin, me)) < pool) {
       const hash = await flyby.deposit(owner, token.stellar, me, pool);
       report({ kind: "deposited", pool: Number(pool / XLM), hash });

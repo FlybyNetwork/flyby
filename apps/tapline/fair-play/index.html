@@ -47,6 +47,7 @@
             <li>Anyone may ask for any tap to be settled. It does not have to be us.</li>
             <li>The pool's owner can withdraw only what is not set aside for open columns and taps.</li>
             <li>If prices went missing and no touch was seen, your stake comes back.</li>
+            <li>The feed keeps one week of prices. A tap nobody settles within that week gets its stake back, even if it won. Our keeper settles taps as they end, and you can do it yourself.</li>
             <li>On Stellar, Flyby's hub caps what this operator can pay out, and keeps other operators' tokens out of its reach.</li>
           </ul>
         </div>
@@ -110,6 +111,7 @@
           <p>The contract also turns taps away when:</p>
           <ul>
             <li>the last price is more than half a second old, or prices have not run unbroken for a minute;</li>
+            <li>the square is more than 12 rows above or below the price;</li>
             <li>the square would pay under 1.05× or over 25×;</li>
             <li>the payout fell by more than a tenth between what you saw and what the contract would give;</li>
             <li>the win would be more than the column has set aside, or more than an eighth of what it started with;</li>

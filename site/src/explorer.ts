@@ -3,7 +3,7 @@ import { type Status, NETWORKS } from "@flyby/sdk";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, txLink } from "./entries.ts";
-import { type Entry, readHub } from "./ledger.ts";
+import { BACK, type Entry, readHub } from "./ledger.ts";
 import { onLedger, onSession } from "./pulse.ts";
 import { showReadings } from "./readings.ts";
 
@@ -158,11 +158,15 @@ let caughtUp = false;
 function take(entries: Entry[], latest: number) {
   ledger = Math.max(ledger, latest);
   all.push(...entries);
+  const kept = all.findIndex((e) => e.ledger >= ledger - BACK);
+  const old = kept < 0 ? all.length : kept;
+  all.splice(0, old);
   drawBars();
-  if (entries.length || !caughtUp) draw();
+  if (entries.length || old || !caughtUp) draw();
   if (entries.length === 0 && !caughtUp) {
     caughtUp = true;
-    choose(new URLSearchParams(location.search).get("contract") ?? "");
+    const asked = new URLSearchParams(location.search).get("contract");
+    if (asked && !contract) choose(asked);
   }
 }
 
@@ -184,5 +188,5 @@ onSession((s) => {
   });
   $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
   void learnNames(status).then(draw, (e) => console.warn("Names are missing:", e));
-  void readHub(status.network, status.hub, take);
+  void readHub(status, take);
 });

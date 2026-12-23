@@ -123,6 +123,8 @@ pub struct Overgrow {
     asked: Value<(u64, u32, u32)>,
     /// `WIN` bytes for each winner, best first, as kept on Stellar.
     standings: Value<State>,
+    /// Every player's wins, so that one outside the standings can climb in.
+    wins: Map<ContractAddress, Value<u32>>,
 }
 
 fn millis() -> u64 {
@@ -150,13 +152,18 @@ fn decode(state: &State) -> Vec<Winner> {
     state.as_slice().as_chunks().0.iter().map(winner).collect()
 }
 
-/// Adds a win. A newcomer to full standings takes the last place.
-fn add_win(standings: &mut Vec<Winner>, player: ContractAddress) {
+/// Ranks a player. Full standings make room only for someone with more wins than the last.
+fn rank(standings: &mut Vec<Winner>, player: ContractAddress, wins: u32) {
     match standings.iter_mut().find(|w| w.player == player) {
-        Some(winner) => winner.wins = winner.wins.saturating_add(1),
+        Some(winner) => winner.wins = wins,
         None => {
-            standings.truncate(WINNERS - 1);
-            standings.push(Winner { player, wins: 1 });
+            if standings.len() >= WINNERS {
+                if standings[WINNERS - 1].wins >= wins {
+                    return;
+                }
+                standings.truncate(WINNERS - 1);
+            }
+            standings.push(Winner { player, wins });
         }
     }
     standings.sort_by_key(|w| core::cmp::Reverse(w.wins));
@@ -206,7 +213,13 @@ impl Overgrow {
             .map(|seat| seat.player);
         if let Some(player) = winner {
             let mut standings = decode(&self.standings.get());
-            add_win(&mut standings, player);
+            // Standings brought from Stellar may know of wins this session has not seen.
+            let known = standings.iter().find(|w| w.player == player);
+            let mut count = self.wins.at_mut(&player);
+            let wins = count.try_get().none_if_missing().unwrap_or(0);
+            let wins = wins.max(known.map_or(0, |w| w.wins)).saturating_add(1);
+            count.set(&wins);
+            rank(&mut standings, player, wins);
             let state = encode(&standings);
             self.standings.set(&state);
             self.config.get().port.client().commit(room, state);

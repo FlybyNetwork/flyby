@@ -386,7 +386,7 @@ pub struct Range {
 }
 
 /// Lowest and highest price over `seconds` seconds from the Unix second
-/// `from`, or none if no price was posted in them. Goes back one hour.
+/// `from`, or none if no price was posted in them. Goes back a week.
 fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
         </section>
 
@@ -567,7 +567,7 @@ export function fromEngine(address: EngineStellarAddress)</code></pre>
           </dl>
           <h3>The gateway, over HTTP</h3>
           <dl class="codes">
-            <div><dt>400</dt><dd>The request is malformed, or asks for a method the gateway does not serve</dd></div>
+            <div><dt>400</dt><dd>The request is malformed. A method the gateway does not serve gets a JSON-RPC error, <code>-32601</code>, instead</dd></div>
             <div><dt>413</dt><dd>The body is over 1,000,000 bytes</dd></div>
             <div><dt>429</dt><dd>Too many calls, streams or faucet requests. Wait and try again</dd></div>
             <div><dt>502</dt><dd>The session did not answer</dd></div>

@@ -19,7 +19,7 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const keeper = await startKeeper(flyby, {
-  file: join(values.dir, "keeper.json"),
+  file: join(values.dir, `keeper-${flyby.status.port}.json`),
   pool: BigInt(values.pool) * XLM,
   leastStake: XLM / 10n,
   report: log,

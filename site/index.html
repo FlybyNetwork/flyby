@@ -188,7 +188,7 @@ pub fn commit(&amp;mut self, delegation: u64) {
         <h2>What a session gives your contract</h2>
         <dl class="kit">
           <div><dt>Tokens</dt><dd>Deposit on Stellar, move at session speed, cash out to any address. <a href="/docs/#tokens">How tokens work</a></dd></div>
-          <div><dt>Actions</dt><dd>Call a Stellar contract in the same transaction as a commit. Overgrow writes its winners this way. <a href="/docs/#commit">How actions work</a></dd></div>
+          <div><dt>Actions</dt><dd>Call a Stellar contract in the same transaction as a commit. The counter's contract has one to copy. <a href="/docs/#commit">How actions work</a></dd></div>
           <div><dt>Timers</dt><dd>Your contract is called every 50&nbsp;ms or slower, with no server of yours running. <a href="/docs/#timers">How timers work</a></dd></div>
           <div><dt>Random values</dt><dd>Fixed before anyone asks for them. Anyone can check them afterwards. <a href="/docs/#random">How they are made</a></dd></div>
           <div><dt>Prices</dt><dd><output id="price" class="live">Reading the feed</output> Posted as often as every block. <a href="/docs/#prices">Where it comes from</a></dd></div>
@@ -221,7 +221,7 @@ pub fn commit(&amp;mut self, delegation: u64) {
         <a class="app overgrow" data-app="overgrow">
           <img src="/src/shots/overgrow.jpg" width="1800" height="1140" loading="lazy" alt="Overgrow: coloured gardens spreading over a dark bed, with the players' shares beside it." />
           <strong>Overgrow</strong>
-          <span>A garden game for eight. It holds no money at all, and every win is written to Stellar.</span>
+          <span>A garden game for eight. It holds no money at all, and the best players are written to Stellar after every round won.</span>
         </a>
       </section>
 

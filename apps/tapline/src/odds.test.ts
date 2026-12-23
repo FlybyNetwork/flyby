@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CURVE, LEAST, LEVELS, MOST, multiplier, TOUCH, WEIGHTS } from "./odds.ts";
+import { CURVE, LEAST, LEVELS, MOST, multiplier, REACH, TOUCH, WEIGHTS } from "./odds.ts";
 
 const rust = readFileSync(new URL("../contract/src/odds.rs", import.meta.url), "utf8");
 const numbers = (name: string) => {
@@ -14,7 +14,7 @@ test("the tables are the contract's", () => {
   assert.deepEqual(WEIGHTS, numbers("WEIGHTS"));
   assert.deepEqual(CURVE.flat(2), numbers("CURVE"));
   assert.deepEqual(LEVELS, numbers("LEVELS"));
-  assert.deepEqual([LEAST, MOST].map(BigInt), [...numbers("LEAST"), ...numbers("MOST")]);
+  assert.deepEqual([LEAST, MOST, REACH].map(BigInt), ["LEAST", "MOST", "REACH"].flatMap(numbers));
 });
 
 /** Price, level, wait in ms, row, and what `odds::multiplier` returned. */
