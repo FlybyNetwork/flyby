@@ -20,6 +20,8 @@ export interface Status {
   random: string;
   blockMs: number;
   block: number;
+  /** Room left on the disk of the session, in GB. Its history only grows. */
+  freeGb: number;
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

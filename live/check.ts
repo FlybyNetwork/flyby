@@ -28,9 +28,10 @@ for (const page of pages) {
   console.log("ok", page);
 }
 
-const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as { block: number; hub: string };
+const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as { block: number; hub: string; freeGb: number };
 const first = await height();
 await sleep(3000);
-const { block, hub } = await height();
+const { block, hub, freeGb } = await height();
 assert(block > first.block, "The session makes no blocks");
-console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second");
+assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
+console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");

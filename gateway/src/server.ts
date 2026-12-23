@@ -65,7 +65,8 @@ export interface ServerOptions {
   node: string;
   client: Client;
   pace: Pace;
-  status: Omit<Status, "block">;
+  status: Omit<Status, "block" | "freeGb">;
+  freeGb: () => Promise<number>;
   /** Funds an engine account, and a Stellar one if given. */
   faucet: (engine: ContractAddress, stellar?: string) => Promise<void>;
   /** Take the caller's address from the proxy in front of this server. */
@@ -149,8 +150,8 @@ export async function startServer(options: ServerOptions) {
     const background = url.searchParams.has("background");
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
-        const { blockHeight } = await client.getChainTip();
-        return json(response, { ...options.status, block: Number(blockHeight) });
+        const [{ blockHeight }, freeGb] = await Promise.all([client.getChainTip(), options.freeGb()]);
+        return json(response, { ...options.status, block: Number(blockHeight), freeGb });
       }
       case "POST /rpc":
         if (!background) await pace.called();

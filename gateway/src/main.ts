@@ -1,6 +1,7 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
 
+import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, TOKEN } from "@flyby/sdk";
@@ -25,6 +26,8 @@ const { values } = parseArgs({
 const { network } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
 const stellar = NETWORKS[network];
+/** The history only grows, and the engine stops when the disk is full. */
+const LOW_GB = 10;
 const blockMs = Number(values["block-ms"]);
 
 const log = (event: object) =>
@@ -53,8 +56,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => vo
 if (await fetch(`http://127.0.0.1:${values.port}/status`).then(() => true, () => false)) {
   throw new Error(`Something already answers on port ${values.port}`);
 }
+const dir = values.dir ?? join("data", network);
 const session = await startSession({
-  dir: values.dir ?? join("data", network),
+  dir,
   stellar,
   hub: values.hub,
   port: Number(values.port) + 1,
@@ -67,6 +71,17 @@ const session = await startSession({
   },
 });
 parts.push(session.stop);
+const freeGb = async () => {
+  const { bavail, bsize } = await statfs(dir);
+  return Math.floor((bavail * bsize) / 1e9);
+};
+const checkDisk = async () => {
+  const free = await freeGb();
+  if (free < LOW_GB) log({ kind: "warning", why: `Only ${free} GB of disk left` });
+};
+void checkDisk().catch(onError);
+const checking = setInterval(() => void checkDisk().catch(onError), 600_000);
+parts.push(() => clearInterval(checking));
 const pace = startPace(session.url, blockMs, onError);
 parts.push(pace.stop);
 const post = (name: string, source: PriceSource, repeatMs?: number) => {
@@ -83,6 +98,7 @@ const stopServer = await startServer({
   client: session.client,
   pace,
   behindProxy: values["behind-proxy"],
+  freeGb,
   onError,
   status: {
     network: stellar,

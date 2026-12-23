@@ -68,6 +68,7 @@ before(async () => {
       random: "",
       blockMs: 10,
     },
+    freeGb: async () => 42,
     faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),
   };
   stop.unshift(await startServer(options));
@@ -107,6 +108,12 @@ test("an app that runs low on storage is given more, and only then", async () =>
   assert(filled > 200n * TOKEN);
   await topUp(gateway, app);
   assert.equal(await held(), filled);
+});
+
+test("the status says where the session is and what room it has left", async () => {
+  const { block, freeGb } = (await (await fetch(url + "/status")).json()) as { block: number; freeGb: number };
+  assert(block > 0);
+  assert.equal(freeGb, 42);
 });
 
 test("the node's developer calls cannot be reached", async () => {

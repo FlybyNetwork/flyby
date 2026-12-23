@@ -156,6 +156,10 @@ This is a prototype on testnet. It has not been audited.
   at a bad moment adds the time to index the last minute again, about as long as that
   minute was. Each block is two small files, so keep them on a filesystem that packs
   those, such as btrfs: it took a quarter of the space for them when we measured.
+  `/status` says how many GB are left, and the gateway warns in its log below 10.
+- **A new session starts empty.** When an operator stops one for good, its records can
+  be taken home after an hour, but tokens can only be cashed out while it runs. Tell
+  your users to cash out first. What they leave stays in the hub.
 - **Cash-outs go one a ledger**, by turns the longest waiting and the largest. One
   that Stellar refuses is tried again, never more than ten minutes apart.
 - **An app that gives no answer** for a record within nine seconds gets that one and
