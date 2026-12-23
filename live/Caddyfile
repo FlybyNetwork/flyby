@@ -1,7 +1,13 @@
 (page) {
 	encode
-	header Cache-Control no-cache
-	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	@built {
+		path /assets/*
+		file
+	}
+	route {
+		header Cache-Control no-cache
+		header @built Cache-Control "public, max-age=31536000, immutable"
+	}
 	header X-Content-Type-Options nosniff
 	file_server
 }

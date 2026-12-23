@@ -1,6 +1,6 @@
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
-import { COLUMN, COLUMNS, columnAt } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, outcome } from "./market.ts";
 import { multiplier } from "./odds.ts";
 
 const START = 100;
@@ -84,10 +84,8 @@ export function startPractice() {
   function settle(now: number) {
     for (const mark of marks.values()) {
       if (mark.state !== "open") continue;
-      const low = mark.row * 5 * UNIT;
-      const { high, low: least, complete } = prices.range(mark.column * COLUMN, COLUMN);
-      if (high >= low && least < low + 5 * UNIT) finish(mark, "won");
-      else if (now >= (mark.column + 1) * COLUMN * 1000) finish(mark, complete ? "lost" : "back");
+      const end = outcome((from, seconds) => prices.range(from, seconds), mark.column, mark.row * 5 * UNIT, 5 * UNIT);
+      if (end === "won" || now >= (mark.column + 1) * COLUMN * 1000) finish(mark, end);
     }
   }
 

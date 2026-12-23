@@ -63,7 +63,8 @@ Then call the port: `commit(delegation, state)` saves and carries on,
 `act(delegation, contract, data)` asks for a Stellar contract to be called with the commit.
 
 Also there: timers (`schedule`, every 50 ms or slower), random values (`request`),
-a BTC/USD price (`quote`, `range`) and tokens (`exit` to cash out).
+a BTC/USD price (`quote`, `range`) and tokens (`exit` to cash out). Others can work out
+a random value shortly before it is delivered, so take no more bets once you have asked.
 
 ## Client
 

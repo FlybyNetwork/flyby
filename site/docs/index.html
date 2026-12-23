@@ -59,7 +59,8 @@ npm start</code></pre>
           <h3>Write a client</h3>
           <p>
             Save this as <code>examples/first.ts</code>. It uses the counter contracts <code>npm start</code> has
-            already put on both sides, so there is nothing to deploy.
+            already put on both sides, so there is nothing to deploy. With Docker, copy their addresses out first:
+            <code>docker compose cp flyby:/flyby/site/public/counter.json site/public/</code>
           </p>
           <pre data-src="examples/first.ts"><code>import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -356,6 +357,7 @@ pub trait FlybyRandomApp {
     fn flyby_random(&amp;mut self, tag: u64, value: [u8; 32]);
 }</code></pre>
           <p>The operator knows each value first. It cannot change it, but it could withhold it, which leaves the request visibly open.</p>
+          <p>Others can work it out shortly before it is delivered, so take no more bets once you have asked for one.</p>
         </section>
 
         <section id="prices">

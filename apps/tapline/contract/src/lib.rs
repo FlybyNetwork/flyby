@@ -319,14 +319,20 @@ impl Tapline {
             .or_throw(TaplineError::NoTap);
         let low = row * config.row;
         let from = column * COLUMN;
-        let range = config.feed.client().range(from, COLUMN as u32);
-        let hit = range.is_some_and(|r| r.high >= low && r.low < low + config.row);
+        let feed = config.feed.client();
+        let range = feed.range(from, COLUMN as u32);
+        let complete = range.is_some_and(|r| r.complete);
+        let touched = |r: Range| r.high >= low && r.low < low + config.row;
+        // Over a gap the range also spans prices nobody saw, so look at each second.
+        let hit = range.is_some_and(touched)
+            && (complete
+                || (from..from + COLUMN).any(|second| feed.range(second, 1).is_some_and(touched)));
         let paid = if hit {
             payout
         } else {
             let over = *get_block_timepoint() >= starts(column + 1);
             ensure(over, TaplineError::TooEarly);
-            if range.is_some_and(|r| r.complete) {
+            if complete {
                 0
             } else {
                 stake

@@ -12,7 +12,7 @@ export const STEPS = [
   "Make a test account on Stellar",
   "Deposit 100 test XLM",
   "Wait for it to reach the game",
-  "Allow the game to take your stakes",
+  "Let the game take your stakes, up to 100,000 test XLM",
 ];
 
 /** A player with a throwaway Stellar account and a session key, both kept in this browser. */
@@ -95,7 +95,11 @@ export class Player {
     const exists = await openRpc(this.flyby.status.network)
       .getAccount(this.stellar.publicKey())
       .then(() => true, () => false);
-    await this.flyby.faucet(this.address, exists ? undefined : this.stellar.publicKey());
+    await this.flyby.faucet(this.address, exists ? undefined : this.stellar.publicKey()).catch((e) => {
+      // One who was here before may need nothing more, and the next steps tell if not.
+      if (!exists) throw e;
+      console.warn("No new funds:", e);
+    });
     at(1);
     if ((await this.balance()) < XLM) {
       const token = this.flyby.status.tokens[0]!.stellar;

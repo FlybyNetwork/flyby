@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Prices, UNIT } from "./feed.ts";
+import { outcome } from "./market.ts";
 
 const PRICE = 60_000 * UNIT;
 
@@ -14,6 +15,9 @@ class Session extends Prices {
   protected override async follow() {}
   say(price: number) {
     this.hear(price, Date.now());
+  }
+  outcome(column: number, row: number) {
+    return outcome((from, seconds) => this.live.range(from, seconds), column, PRICE + row * UNIT, UNIT);
   }
   reconnect() {
     const now = Date.now();
@@ -60,4 +64,13 @@ test("a page that lost its connection goes back to the live price at once", (t) 
     assert.equal(page.source, "live");
     assert.equal(page.market()?.level, UNIT);
   }
+});
+
+test("a jump over missing prices touches nothing between", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000_000_000 });
+  const page = new Session(100);
+  page.say(PRICE);
+  t.mock.timers.tick(4000);
+  page.say(PRICE + 6 * UNIT);
+  assert.deepEqual([0, 3, 6].map((row) => page.outcome(200_000_000, row)), ["won", "back", "won"]);
 });

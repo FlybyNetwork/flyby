@@ -346,6 +346,7 @@ pub struct RandomEvent {
 /// Random values anyone can check. The operator is bound to each value before
 /// it is asked for, and can neither pick nor change it; it does know it first,
 /// and could refuse to reveal it, which leaves the request visibly open.
+/// Others can work a value out just before it is delivered: close bets first.
 #[contract(throws = RandomError, emits(RandomRequestEvent, RandomEvent))]
 pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]

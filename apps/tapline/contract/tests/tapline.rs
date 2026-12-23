@@ -218,6 +218,28 @@ fn missing_prices_return_the_stake() {
     assert_eq!(g.free(), FUND);
 }
 
+#[test]
+fn a_jump_over_missing_prices_touches_nothing_between() {
+    let g = Game::new();
+    g.open(2);
+    for (name, row) in [("alice", 2), ("bob", 3)] {
+        g.tap(name, 2, ROW_NOW + row, 100, 0).assert_success();
+    }
+    g.next_block();
+    let payout = g.tap_of("bob", 2, ROW_NOW + 3).unwrap().payout;
+    g.price(10_000, PRICE);
+    g.price(14_000, PRICE + 3 * ROW);
+    g.settle("alice", 2, ROW_NOW + 2).fails(TaplineError::TooEarly);
+    g.settle("bob", 2, ROW_NOW + 3).assert_success();
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, ROW_NOW + 2).assert_success();
+    g.close(2).assert_success();
+    g.next_block();
+    assert_eq!(g.balance("alice"), FUND);
+    assert_eq!(g.balance("bob"), FUND - 100 + payout);
+    assert_eq!(g.balance("tapline"), g.free());
+}
+
 /// The feed keeps a week. A result nobody settled by then cannot be read.
 #[test]
 fn a_late_win_is_paid_until_the_feed_forgets_it() {

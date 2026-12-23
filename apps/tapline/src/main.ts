@@ -197,7 +197,7 @@ async function open() {
     try {
       const amount = await player!.cashOut();
       const account = explorer(flyby, "account", player!.stellar.publicKey());
-      log(`Sent ${xlm(amount).toFixed(2)} XLM back to Stellar`, account);
+      log(`${xlm(amount).toFixed(2)} XLM on its way back to Stellar`, account);
       await showBalance();
     } catch (e) {
       console.error(e);

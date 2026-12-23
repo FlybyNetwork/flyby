@@ -135,7 +135,7 @@ function choose(address: string) {
   $("found").textContent = "Asking the hub";
   lookUp().catch((e) => {
     console.error(e);
-    $("found").textContent = "Stellar did not answer. Try again in a moment.";
+    if (contract === address) $("found").textContent = "Stellar did not answer. Try again in a moment.";
   });
 }
 
@@ -166,7 +166,7 @@ function take(entries: Entry[], latest: number, done: boolean) {
   if (done && !caughtUp) {
     caughtUp = true;
     const asked = new URLSearchParams(location.search).get("contract");
-    if (asked && !contract) choose(asked);
+    if (contract || asked) choose(contract || asked!);
   }
 }
 

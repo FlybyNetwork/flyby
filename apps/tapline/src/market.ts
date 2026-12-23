@@ -17,6 +17,22 @@ export function tapKey({ column, row, player }: OpenTap) {
   return `${column}/${row}/${toBase58(player)}`;
 }
 
+export interface Range {
+  low: number;
+  high: number;
+  complete: boolean;
+}
+
+/** What the contract's `settle` would find: a touch, a miss, or prices missing. */
+export function outcome(range: (from: number, seconds: number) => Range, column: number, low: number, row: number) {
+  const touched = (r: Range) => r.high >= low && r.low < low + row;
+  const from = column * COLUMN;
+  const whole = range(from, COLUMN);
+  if (whole.complete) return touched(whole) ? "won" : "lost";
+  // Over a gap the range also spans prices nobody saw, so look at each second.
+  return Array.from({ length: COLUMN }, (_, i) => range(from + i, 1)).some(touched) ? "won" : "back";
+}
+
 /** How far the engine's clock is ahead of ours. The price that travelled fastest
  * tells best, unless our clock was set since. */
 export function clockGap(known: number, seen: number) {

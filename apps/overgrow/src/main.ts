@@ -1,7 +1,7 @@
 import "@fontsource-variable/figtree";
 import "@fontsource/caprasimo";
 import "./style.css";
-import { engineAddress, openFlyby, openRpc } from "@flyby/sdk";
+import { engineAddress, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
 import {
@@ -127,9 +127,7 @@ async function plant(cell: number) {
     $("speed").textContent = `Last seed confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
-    if (!(e instanceof Error && ["TooSoon", "RoundOver"].includes(e.message))) {
-      notice("That seed was lost. Try again.");
-    }
+    if (!refusal(e)) notice("No answer. If your seed took, it will show in the garden.");
   } finally {
     planting = false;
   }
@@ -208,7 +206,7 @@ async function open() {
     .catch((e) => console.warn("Could not read the standings:", e))
     .then(() => {
       if (rounds) return;
-      $("saved").textContent = !shown ? "Stellar did not answer, so past wins are missing." : shown === "[]" ? "Nobody has won a round yet." : "";
+      $("saved").textContent = !shown ? "Stellar did not answer, so past wins are missing." : shown === "[]" ? "Nobody has won a round in this session yet." : "";
     });
 
   watch(flyby, engineAddress(game.app), {
@@ -226,7 +224,7 @@ async function open() {
     },
     seed: (seat, cell) => painter.seed(seat, cell),
     round: async (winner, block) => {
-      if (!winner) return notice("A draw. Nobody wins.", 4000);
+      if (!winner) return notice("Nobody wins this round.", 4000);
       const now = ++rounds;
       const say = (text: string) => {
         if (now === rounds) $("saved").textContent = text;
