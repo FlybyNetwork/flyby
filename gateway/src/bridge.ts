@@ -412,7 +412,10 @@ class Bridge {
   async collect() {
     const { client, port, tokens, report } = this.o;
     const from = this.read.block;
-    const { events, upTo } = await readEvents(client, [port, ...tokens.map((t) => t.engine)], from);
+    const read = await readEvents(client, [port, ...tokens.map((t) => t.engine)], from);
+    // A kill can undo the newest block after its events were out, but none with one after it.
+    const upTo = read.upTo - 1n;
+    const events = read.events.filter((e) => e.blockHeight <= upTo);
     if (upTo < from) return;
     const bundles = new Map<string, Queued>();
     const parts = new Map<string, Uint8Array[]>();
@@ -609,7 +612,17 @@ class Bridge {
     const due = (c: { delegation: bigint; number: bigint }) =>
       c.number > (q.landed.get(c.delegation) ?? 0n);
     q.bundles = q.bundles
-      .map((b) => (b.commits.every(due) ? b : { ...b, commits: b.commits.filter(due) }))
+      .map((b) => {
+        if (b.commits.every(due)) return b;
+        const gone = new Set(b.commits.map((c) => c.delegation).filter((d) => q.landed.get(d) === GONE));
+        for (const a of b.actions) {
+          if (!gone.has(a.delegation)) continue;
+          const why = "its record has left the session";
+          this.o.report({ kind: "stuck", what: `action ${a.number} of ${b.app}`, why });
+        }
+        const actions = b.actions.filter((a) => !gone.has(a.delegation));
+        return { ...b, commits: b.commits.filter(due), actions };
+      })
       .filter(isWork);
     const waiting = new Set(q.bundles.flatMap((b) => b.commits.map((c) => c.delegation)));
     for (const d of q.held.keys()) if (!waiting.has(d)) q.held.delete(d);
@@ -618,7 +631,7 @@ class Bridge {
   }
 
   /** One at a time. Every other one is the largest, so that a flood of tiny ones
-   * cannot hold up the rest. */
+   * cannot hold up the rest. A refused one goes to the back. */
   async sendCashOuts() {
     while (!this.stop.signal.aborted) {
       const due = [...this.payments].filter(([, p]) => !p.patience.waiting);
@@ -637,6 +650,9 @@ class Bridge {
       } catch (e) {
         if (this.stop.signal.aborted) return;
         p.patience.failed();
+        const now = this.payments.get(id)!;
+        this.payments.delete(id);
+        this.payments.set(id, now);
         this.o.report({ kind: "stuck", what: `cash-out to ${out.to}`, why: message(e) });
       }
     }
@@ -740,7 +756,8 @@ function addToBundle(
     const turn = turns.get(inBlock) ?? 0n;
     turns.set(inBlock, turn + 1n);
     const number = (blockHeight << 20n) + turn;
-    bundle.actions.push({ number, contract: fromEngine(contract), data });
+    const { delegation } = action.topics;
+    bundle.actions.push({ delegation, number, contract: fromEngine(contract), data });
   }
 }
 

@@ -84,6 +84,7 @@ export async function startSession(options: SessionOptions) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
     }
     const hub = openHub(net, saved.hub, keys.owner);
+    await checkVersion(hub);
     const port = engineAddress(saved.port);
     const feed = engineAddress(saved.feed);
     const tokens = saved.tokens.map((t) => ({ stellar: t.stellar, engine: engineAddress(t.engine) }));
@@ -155,6 +156,17 @@ async function topUp(client: Client, wallet: Wallet, contracts: ContractAddress[
   }
 }
 
+/** A hub that does not number actions would run one again after a crash. */
+export async function checkVersion(hub: ReturnType<typeof openHub>) {
+  const { contractId } = hub.options;
+  try {
+    void (await hub.held({ operator: 0, app: contractId })).result;
+  } catch (e) {
+    if (!String(e).includes("MissingValue")) throw e;
+    throw new Error(`${contractId} is not a hub this version can use`, { cause: e });
+  }
+}
+
 type Keys = ReturnType<typeof loadKeys>;
 
 async function setUp(
@@ -166,6 +178,7 @@ async function setUp(
   const { sequence: ledger } = await openRpc(net).getLatestLedger();
   const contractId = given ?? (await deployHub(net, owner));
   const hub = openHub(net, contractId, owner);
+  await checkVersion(hub);
   const registered = await hub.register_operator({
     owner: owner.publicKey(),
     signers: [signer.rawPublicKey()],

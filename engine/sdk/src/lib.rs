@@ -68,7 +68,7 @@ pub struct CommitEvent {
     pub release: bool,
 }
 
-/// A call to make on Stellar once the commit in the same transaction lands.
+/// A call to make on Stellar after the commit in the same transaction, or not at all.
 #[derive(Event, Clone, Debug)]
 pub struct ActionEvent {
     #[topic]

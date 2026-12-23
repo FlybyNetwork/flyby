@@ -24,8 +24,10 @@ export interface Bundle {
 }
 
 /** What a commit follows is only known when it is sent. */
-export interface Queued extends Omit<Bundle, "commits"> {
+export interface Queued extends Omit<Bundle, "commits" | "actions"> {
   commits: Omit<Commit, "after">[];
+  /** Each with the record it was sent for. */
+  actions: (ActionCall & { delegation: bigint })[];
 }
 
 export interface CashOut {

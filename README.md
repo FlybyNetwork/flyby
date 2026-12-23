@@ -102,14 +102,14 @@ complete small app: both contracts and a client.
 
 | What | Transaction |
 |---|---|
-| A record is handed over | [fc64e3c8…](https://stellar.expert/explorer/testnet/tx/fc64e3c8aa98f97f44b5cfa227e72fdbc48c0d2db112e94864e5a7754f3d4a06) |
-| Its new state is committed, and an action runs | [23e05176…](https://stellar.expert/explorer/testnet/tx/23e0517693833792f5079d274f5ecee2c3082aa09d4b4dc8b2115a8091650395) |
-| It goes home | [62520cd3…](https://stellar.expert/explorer/testnet/tx/62520cd38970abe7f6e29cdf57845a2e1dac22c0a6c7f92053829cb8888a44ec) |
-| 50 XLM is deposited | [9ca91cb7…](https://stellar.expert/explorer/testnet/tx/9ca91cb7eace93e78d990536b5e1e25ad80ed8017e2e67971fe89d50862ce62e) |
-| 20 XLM is cashed out to someone else | [7b16cce8…](https://stellar.expert/explorer/testnet/tx/7b16cce85c45fa0e4a2cf77e5ddccf3b3657e29147f5eb08e4be7d663f995764) |
+| A record is handed over | [7f4fed56…](https://stellar.expert/explorer/testnet/tx/7f4fed56ecc9507e77fa9440b87bbff1365f4ef17802cb765b66222b6052f693) |
+| Its new state is committed, and an action runs | [8cf94b90…](https://stellar.expert/explorer/testnet/tx/8cf94b901328a33628053332931025514c737a10249d17c93581f34bc96e3590) |
+| It goes home | [8d047848…](https://stellar.expert/explorer/testnet/tx/8d0478482fa7a7df8268d3540eea854ff2de11e134b450509ccb2475c9333e75) |
+| 50 XLM is deposited | [15bc8653…](https://stellar.expert/explorer/testnet/tx/15bc86539caa4c2469c36530eb72cf4cddf56a29abf9eb35c9404e6f4cf73076) |
+| 20 XLM is cashed out to someone else | [beea81ef…](https://stellar.expert/explorer/testnet/tx/beea81ef23ae24f5a0c1553db58bc9f5260b194a21ef013ddc7d5478ba719469) |
 | A round of Overgrow is won (another session) | [942948b0…](https://stellar.expert/explorer/testnet/tx/942948b0d4d98bd446d12c3e2107d2b88a16c2e948a4198ed95155b07c702447) |
 
-Hub: [`CDAF6CLZ…JMXE`](https://stellar.expert/explorer/testnet/contract/CDAF6CLZFYO42URHQAPB6OJJIP74J4WBNKXY42HIVHVVYIBEE74LJMXE).
+Hub: [`CDD427BK…HGXI`](https://stellar.expert/explorer/testnet/contract/CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI).
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
 Signing a tap to seeing it confirmed took 29 ms at the median on a laptop, with
@@ -134,8 +134,8 @@ This is a prototype on testnet. It has not been audited.
   never more than ten minutes apart, and holds up no other.
 - **An action runs once, or not at all.** An app's actions carry rising numbers and
   the hub runs each number once, in order. One is dropped if Stellar cannot run it by
-  itself, if your contract refuses it, if too many wait (see below), or if the app's
-  last record has left the session before it is sent. Keep nothing only in an action.
+  itself, if your contract refuses it, if too many wait (see below), or if its record
+  was taken back or the app's last one has left before it is sent. Keep nothing only in an action.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
   older before it is sent; numbers may be skipped, never repeated.
@@ -146,7 +146,8 @@ This is a prototype on testnet. It has not been audited.
   some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
   seconds per 40,000 blocks. After three days of full speed that passes the hour in
   which users can take their records home, so start a new session before then.
-- **Cash-outs go one a ledger**, by turns the oldest and the largest.
+- **Cash-outs go one a ledger**, by turns the longest waiting and the largest. One
+  that Stellar refuses is tried again, never more than ten minutes apart.
 - **An app that gives no answer** for a record within nine seconds gets that one and
   those behind it sent home. Other apps' records do not wait for it.
 - **The operator pays Stellar's fees**, for storage too, from accounts that are

@@ -111,7 +111,7 @@ const bundle = (app: string, delegation: bigint, number: bigint, action?: string
       release: false,
     },
   ],
-  actions: action ? [{ number: ++turn, contract: app, data: Buffer.from(action) }] : [],
+  actions: action ? [{ delegation, number: ++turn, contract: app, data: Buffer.from(action) }] : [],
 });
 const together = (...bundles: Queued[]): Queued => ({
   app: bundles[0]!.app,
@@ -133,6 +133,8 @@ const app = fromEngine(APP);
 class PretendEngine {
   getChainTip = async () => ({});
   tip = 1n;
+  /** No block has followed the last one yet. */
+  newest = false;
   #events: { blockHeight: bigint }[] = [];
 
   commit(records: bigint[], number: bigint, actions: string[] = [], state = Buffer.alloc(8), block = this.tip + 1n) {
@@ -145,7 +147,7 @@ class PretendEngine {
       add({ commit: { topics: { delegation: d }, fields: { ...bundle("", d, number).commits[0], state, app: APP } } });
     }
     for (const a of actions) {
-      add({ action: { fields: { app: APP, contract: APP, data: Buffer.from(a) } } });
+      add({ action: { topics: { delegation: records[0] }, fields: { app: APP, contract: APP, data: Buffer.from(a) } } });
     }
   }
 
@@ -156,7 +158,7 @@ class PretendEngine {
     const next = from + events.length;
     return {
       events,
-      latestIndexedBlockHeight: this.tip,
+      latestIndexedBlockHeight: this.tip + (this.newest ? 0n : 1n),
       nextCursor: next < this.#events.length ? String(next) : null,
     };
   };
@@ -251,13 +253,31 @@ test("an action too heavy for Stellar holds back neither the state nor other act
   assert.deepEqual(b.saved.current?.bundles, []);
 });
 
-test("an action outlives the record it was sent with", async () => {
+test("an action goes with its own record when that was taken back", async () => {
   const hub = new PretendHub();
   hub.give("a", 2n);
-  const b = open(hub, { bundles: [bundle("a", 1n, 1n, "win"), bundle("a", 2n, 1n)] });
-  await until("the action", () => hub.ran.length === 1);
+  const both = together(bundle("a", 1n, 1n, "prize"), bundle("a", 2n, 1n, "other"));
+  const b = open(hub, { bundles: [both, bundle("a", 2n, 2n, "last")] });
+  await until("the others", () => hub.ran.length === 2);
   await b.stop();
-  assert.deepEqual(hub.ran, ["win"]);
+  assert.deepEqual(hub.ran, ["other", "last"]);
+  assert.equal(b.events.filter((e) => e.kind === "stuck").length, 1);
+});
+
+test("nothing is sent from a block that a kill could still undo", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  const engine = new PretendEngine();
+  engine.commit([1n], 1n, ["first"]);
+  engine.commit([1n], 2n, ["second"]);
+  engine.newest = true;
+  const b = open(hub, {}, engine);
+  await until("the first", () => hub.ran.length === 1);
+  await sleep(500);
+  assert.deepEqual(hub.ran, ["first"]);
+  engine.newest = false;
+  await until("the second", () => hub.ran.length === 2);
+  await b.stop();
 });
 
 test("starting again from an old save repeats no action", async () => {
@@ -402,6 +422,23 @@ test("an app that commits faster than Stellar takes it stays bounded and current
     assert(most <= 200 + Number(records) + 300, `${most} bundles waited`);
     assert.equal(hub.ran.length, Number(last / 5n));
   }
+});
+
+test("payments nobody can take do not keep a small one from its turn", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const hub = new PretendHub();
+  const tried: string[] = [];
+  // So slow that the first refused one is due again before the next is tried.
+  hub.refusesPayment = ({ to }) => {
+    tried.push(to);
+    t.mock.timers.tick(700_000);
+    return to !== "real";
+  };
+  const cashOuts = Array.from({ length: 5 }, (_, i) => cashOut(`closed${i}`, 9n));
+  const b = open(hub, { cashOuts: [...cashOuts, cashOut("real", 1n)] });
+  while (tried.length < 20 && !tried.includes("real")) await sleep(10);
+  await b.stop();
+  assert.equal(hub.paid.get("real"), 1n);
 });
 
 test("a flood of tiny payments does not hold up a real one", async () => {

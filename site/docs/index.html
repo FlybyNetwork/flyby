@@ -316,7 +316,7 @@ pub trait Action {
           <ul>
             <li>A commit Stellar has not taken yet may be skipped once there is a newer one. Numbers may be skipped, never repeated.</li>
             <li>If Stellar refuses a commit and its actions together, the state goes first and the actions follow by themselves.</li>
-            <li>An action runs once, in order, even if the operator crashes. It is dropped if Stellar cannot run it by itself, if your contract refuses it, or if the app's last record has left the session before it is sent. Do not keep the only copy of anything in one.</li>
+            <li>An action runs once, in order, even if the operator crashes. It is dropped if Stellar cannot run it by itself, if your contract refuses it, or if its record was taken back or the app's last one has left before it is sent. Do not keep the only copy of anything in one.</li>
             <li>An operator sends one transaction a ledger, for all its apps together.</li>
           </ul>
         </section>

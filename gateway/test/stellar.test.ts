@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { before, test } from "node:test";
 import { Address, contract, Keypair } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, NETWORKS, openHub, openRpc } from "@flyby/sdk";
-import { deployHub } from "../src/session.ts";
+import { checkVersion, deployHub } from "../src/session.ts";
 import { hubCalls, nativeToken, Refused, signBundle, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
@@ -128,4 +128,9 @@ test("a call Stellar refuses is told apart from one that did not get through", a
     signer: signer!,
   });
   await assert.rejects(lost.cashOut(out), (e) => !(e instanceof Refused));
+});
+
+test("a hub that keeps no count of actions is not joined", async () => {
+  await checkVersion(openHub(net, calls.hub.options.contractId, app));
+  await assert.rejects(checkVersion(openHub(net, probe.options.contractId, app)), /not a hub this version can use/);
 });
