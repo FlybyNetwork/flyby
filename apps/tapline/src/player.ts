@@ -1,6 +1,7 @@
 import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { Account } from "../../account.ts";
+import { past } from "../../past.ts";
 import { COLUMNS, XLM } from "./market.ts";
 import { Tapline, tapline } from "./tapline.ts";
 import { decodeTap } from "./taps.ts";
@@ -23,23 +24,16 @@ export class Player extends Account {
     const { TapEvent, SettleEvent } = tapline.v0_1;
     const { client } = this.flyby;
     type Seen = { event: NonNullable<ReturnType<typeof decodeTap>>; block: bigint };
-    const read = async (kind: typeof TapEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) => {
-      const filters = [kind.filter({ addresses: [this.app], topics: { player: this.address } })];
-      const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
-      const seen: Seen[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: Awaited<ReturnType<typeof client.getEvents>> = await client.getEvents(
-          cursor ? { filters, cursor } : { filters, start },
-        );
-        for (const { event, blockHeight } of page.events) {
-          const decoded = decodeTap(event);
-          if (decoded) seen.push({ event: decoded, block: blockHeight });
-        }
-        cursor = page.nextCursor;
-      } while (!(seen.length && enough(seen.at(-1)!, seen[0]!)) && cursor);
-      return seen;
-    };
+    const read = (kind: typeof TapEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) =>
+      past<Seen>(
+        client,
+        [kind.filter({ addresses: [this.app], topics: { player: this.address } })],
+        (e, block) => {
+          const event = decodeTap(e);
+          return event ? { event, block } : undefined;
+        },
+        (seen) => enough(seen.at(-1)!, seen[0]!),
+      );
     // Two minutes back from the newest one, which may be for a column well ahead.
     let since: bigint | undefined;
     const taps = await read(TapEvent, ({ event }, newest) => {

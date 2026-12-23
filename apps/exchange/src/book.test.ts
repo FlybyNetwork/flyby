@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { past } from "../../past.ts";
+import { inTheWay, meet, type Offer, rejoin } from "./book.ts";
+
+const own = (price: number, lots: number, buy = true): Offer => ({ id: 1n, buy, price, lots });
+
+test("a quote leaves out the player's own offers", () => {
+  const bids = [{ price: 100, lots: 10 }, { price: 99, lots: 10 }, { price: 98, lots: 10 }];
+  assert.deepEqual(meet(bids, 12), { lots: 12, cost: 1198, worst: 99 });
+  assert.deepEqual(meet(bids, 12, [own(100, 10), own(99, 4)]), { lots: 12, cost: 1182, worst: 98 });
+  assert.deepEqual(meet([bids[0]!], 5, [own(100, 10)]), { lots: 0, cost: 0, worst: 0 });
+});
+
+test("an order meets the player's offers on the other side, at its price or better", () => {
+  const mine = [own(99, 1), own(100, 1), own(101, 1), own(99, 1, false), own(101, 1, false)];
+  assert.deepEqual(inTheWay(mine, { buy: false, price: 100 }), [mine[1], mine[2]]);
+  assert.deepEqual(inTheWay(mine, { buy: true, price: 100 }), [mine[3]]);
+});
+
+test("the past is read over many pages, empty ones too, and joined to what came meanwhile", async () => {
+  const log = Array.from({ length: 180 }, (_, i) => 180 - i);
+  const pages = [log.slice(0, 50), [], log.slice(50, 100), log.slice(100, 150), log.slice(150)];
+  let asked = 0;
+  const client = {
+    getEvents: async ({ cursor }: { cursor?: string }) => {
+      const at = Number(cursor ?? 0);
+      asked++;
+      return {
+        events: pages[at]!.map((n) => ({ event: n, blockHeight: BigInt(n) })),
+        nextCursor: at + 1 < pages.length ? String(at + 1) : null,
+      };
+    },
+  } as unknown as Parameters<typeof past>[0];
+  const read = (_: unknown, block: bigint) => (block % 2n ? { id: `${block}` } : undefined);
+  const all = await past(client, [], read, () => false);
+  assert.equal(all.length, 90);
+  assert.equal(new Set(all.map((t) => t.id)).size, 90);
+  asked = 0;
+  const some = await past(client, [], read, (seen) => seen.length >= 40);
+  assert.equal(asked, 3);
+  assert.equal(some[0]!.id, "179");
+
+  const undone = { id: "gone" };
+  const shown = [{ id: "177" }, { id: "179" }, undone];
+  const now = [...shown, { id: "179" }, { id: "181" }];
+  const joined = rejoin([...some].reverse(), new Set(shown), now).map((t) => t.id);
+  assert.deepEqual(joined.slice(-3), ["177", "179", "181"]);
+  assert.equal(joined.length, some.length + 1);
+});

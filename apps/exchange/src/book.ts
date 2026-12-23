@@ -1,0 +1,33 @@
+import type { Level } from "./chart.ts";
+
+export interface Offer extends Level {
+  id: bigint;
+  buy: boolean;
+}
+
+/** What an order for `wanted` lots would trade now, and the worst price it meets.
+ * The exchange lets nobody trade with `own` offers. */
+export function meet(levels: Level[], wanted: number, own: Offer[] = []) {
+  let [left, cost, worst] = [wanted, 0, 0];
+  for (const { price, lots } of levels) {
+    if (!left) break;
+    const ours = own.reduce((sum, o) => (o.price === price ? sum + o.lots : sum), 0);
+    const take = Math.min(left, Math.max(0, lots - ours));
+    if (!take) continue;
+    left -= take;
+    cost += take * price;
+    worst = price;
+  }
+  return { lots: wanted - left, cost, worst };
+}
+
+/** The player's offers in the way of an order, which the exchange takes back. */
+export const inTheWay = (own: Offer[], { buy, price }: { buy: boolean; price: number }) =>
+  own.filter((o) => o.buy !== buy && (buy ? o.price <= price : o.price >= price));
+
+/** The trades to show after reading the past again. One shown `before` that is no
+ * longer listed was undone by a restart. */
+export function rejoin<T extends { id: string }>(listed: T[], before: Set<T>, now: T[]) {
+  const known = new Set(listed.map((t) => t.id));
+  return [...listed, ...now.filter((t) => !before.has(t) && !known.has(t.id))];
+}

@@ -5,6 +5,8 @@ import { engineAddress, type Flyby, openFlyby, refusal, type StellarSigner, TOKE
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { TooLittle } from "../../account.ts";
+import { past } from "../../past.ts";
+import { inTheWay, meet, type Offer, rejoin } from "./book.ts";
 import { clockGap } from "../../clock.ts";
 import { whenMoved } from "../../moved.ts";
 import { connect, WalletError } from "../../wallet.ts";
@@ -49,7 +51,7 @@ const prices: { at: number; price: number; block: number }[] = [];
 let trades: Seen[] = [];
 let bids: Level[] = [];
 let asks: Level[] = [];
-let mine: { id: bigint; buy: boolean; price: number; lots: number }[] = [];
+let mine: Offer[] = [];
 let amount = AMOUNTS[1]!;
 let ahead = Number.NEGATIVE_INFINITY;
 let trader: Trader | undefined;
@@ -101,22 +103,9 @@ for (const choice of AMOUNTS) {
   $("amounts").append(button);
 }
 
-/** What an order for `wanted` lots would trade now, and the worst price it meets. */
-function meet(levels: Level[], wanted: number) {
-  let [left, cost, worst] = [wanted, 0, 0];
-  for (const level of levels) {
-    if (!left) break;
-    const take = Math.min(left, level.lots);
-    left -= take;
-    cost += take * level.price;
-    worst = level.price;
-  }
-  return { lots: wanted - left, cost, worst };
-}
-
 function showNow() {
   for (const [id, levels] of [["buy", asks], ["sell", bids]] as const) {
-    const found = meet(levels, lots());
+    const found = meet(levels, lots(), mine);
     const button = $<HTMLButtonElement>(id);
     button.disabled = !ready || !found.lots;
     button.querySelector("span")!.textContent = found.lots
@@ -127,7 +116,7 @@ function showNow() {
 
 for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
   $(id).onclick = () => {
-    const { lots: found, worst } = meet(buy ? asks : bids, lots());
+    const { lots: found, worst } = meet(buy ? asks : bids, lots(), mine);
     if (!worst) return;
     const price = buy ? Math.ceil(worst * (1 + SLIP)) : Math.floor(worst * (1 - SLIP));
     void place({ buy, price, lots: found, rest: false });
@@ -143,16 +132,24 @@ async function place(order: NewOrder) {
     ? money.dollars < BigInt(order.price) * BigInt(order.lots)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
   if (short) return notice(`You have too little ${order.buy ? "TESTUSD" : "XLM"} for that`);
+  const mineBefore = inTheWay(mine, order);
   const from = (placedAt = performance.now());
   try {
     const done = await trader!.place(order);
     $("speed").textContent = `Last order confirmed in ${Math.round(performance.now() - from)} ms`;
     const traded = Number(done.traded);
+    let gaveWay = "";
+    if (mineBefore.length) {
+      const { bids, asks } = await trader!.orders();
+      const left = new Set([...bids, ...asks].map((o) => o.id));
+      if (mineBefore.some((o) => !left.has(o.id))) gaveWay = "Your own offer was in the way, so it was taken back. ";
+    }
     if (traded) {
       const dollars = count(units(done.quote), 2);
       const rest = done.open ? ` The other ${xlmOf(Number(done.open))} XLM is on offer.` : "";
-      notice(`${order.buy ? "Bought" : "Sold"} ${xlmOf(traded)} XLM for ${dollars} TESTUSD.${rest}`);
-    } else if (done.open) $("said").textContent = `${order.buy ? "Buy" : "Sell"} offer placed at ${label(order.price)}.`;
+      notice(`${gaveWay}${order.buy ? "Bought" : "Sold"} ${xlmOf(traded)} XLM for ${dollars} TESTUSD.${rest}`);
+    } else if (gaveWay) notice(`${gaveWay}Nothing was traded.${done.open ? " The new offer is placed." : ""}`);
+    else if (done.open) $("said").textContent = `${order.buy ? "Buy" : "Sell"} offer placed at ${label(order.price)}.`;
     else notice(order.rest ? "The book is full of better offers. Try closer to the price." : "The price moved first. Nothing was traded.");
   } catch (e) {
     console.warn(e);
@@ -344,27 +341,6 @@ async function open() {
     };
   };
 
-  /** The newest events of one kind, newest first, until `enough`. */
-  async function past<T>(filter: ReturnType<typeof TradeEvent.filter>, read: (e: never, block: number) => T | undefined, enough: (seen: T[]) => boolean) {
-    const seen: T[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < 40; page++) {
-      const answer: Awaited<ReturnType<typeof client.getEvents>> = await client.getEvents(
-        cursor
-          ? { filters: [filter], cursor }
-          : { filters: [filter], start: { order: "descending", anchor: { kind: "atEnd" } } },
-      );
-      for (const { event, blockHeight } of answer.events) {
-        const one = read(event as never, Number(blockHeight));
-        if (one) seen.push(one);
-      }
-      cursor = answer.nextCursor;
-      // A page can be empty and not the last.
-      if (!cursor || (seen.length && enough(seen))) break;
-    }
-    return seen;
-  }
-
   const showBook = keeping(async () => {
     const { value } = await Exchange.v0_1.depth.view({ client, address: app, args: undefined });
     const side = (levels: { price: bigint; lots: bigint }[]) => levels.map((l) => ({ price: Number(l.price), lots: Number(l.lots) }));
@@ -383,8 +359,8 @@ async function open() {
     const heard = prices.length;
     const before = new Set(trades);
     const [points, seen] = await Promise.all([
-      past(PriceEvent.filter({ addresses: [feed] }) as never, point, (p) => p.at(-1)!.at < p[0]!.at - PAST),
-      past(TradeEvent.filter({ addresses: [app] }), (e, block) => readTrade(e, block, 0), (t) => t.length >= COUNTED),
+      past(client, [PriceEvent.filter({ addresses: [feed] })], (e, block) => point(e, Number(block)), (p) => p.at(-1)!.at < p[0]!.at - PAST),
+      past(client, [TradeEvent.filter({ addresses: [app] })], (e, block) => readTrade(e, Number(block), 0), (t) => t.length >= COUNTED),
     ]);
     const later = prices.filter((p) => p.block > (points[0]?.block ?? 0));
     prices.splice(0, prices.length, ...points.reverse(), ...later);
@@ -396,9 +372,7 @@ async function open() {
       while (next < points.length && points[next]!.block < trade.block) next++;
       if (next > 0 || points[0]?.block === trade.block) trade.at = (points[next] ?? points.at(-1)!).at;
     }
-    const known = new Set(old.map((t) => t.id));
-    // A trade from before that is no longer listed was undone by a restart.
-    trades = [...old, ...trades.filter((t) => !before.has(t) && !known.has(t.id))].slice(-COUNTED);
+    trades = rejoin(old, before, trades).slice(-COUNTED);
     showTrades();
   }
 
