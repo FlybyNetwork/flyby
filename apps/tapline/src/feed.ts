@@ -1,7 +1,7 @@
 // Bitcoin's price for the site's own boards: from the session's feed when one is
 // running, else from a recording. It never sends a transaction.
 
-import { clockGap, remember } from "./market.ts";
+import { clockGap, COLUMN, outcome, remember } from "./market.ts";
 import type { Market } from "./odds.ts";
 
 /** Prices are kept as the feed posts them, with 8 decimals. */
@@ -112,8 +112,11 @@ export class Prices {
     return price ? { price, level: Math.round(Math.max(fast, slow)) } : undefined;
   }
 
-  range(from: number, seconds: number) {
-    return this.book.range(from, seconds);
+  /** How a tap ended. A miss is certain only once a price from after the column is here. */
+  outcome(column: number, low: number, row: number) {
+    const { book } = this;
+    const end = outcome((from, seconds) => book.range(from, seconds), column, low, row);
+    return end === "won" || book.at >= (column + 1) * COLUMN * 1000 ? end : undefined;
   }
 
   /** Call once a frame. */

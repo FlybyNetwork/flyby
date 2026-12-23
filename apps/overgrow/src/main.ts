@@ -4,6 +4,7 @@ import "./style.css";
 import { engineAddress, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
+import { whenMoved } from "../../moved.ts";
 import {
   BEAT_MS,
   type Board,
@@ -164,6 +165,7 @@ async function open() {
     openFlyby(GATEWAY),
     fetch("/game.json").then((r) => r.json() as Promise<{ app: string; home: string; bots: string[] }>),
   ]);
+  whenMoved("/game.json", game.app, () => location.reload());
   bots = game.bots;
   const player = new Gardener(flyby, game.app, key());
   me = player;

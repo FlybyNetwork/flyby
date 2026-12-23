@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Prices, UNIT } from "./feed.ts";
-import { outcome } from "./market.ts";
 
 const PRICE = 60_000 * UNIT;
 
@@ -13,11 +12,11 @@ class Session extends Prices {
     Object.assign(this.live, { price: PRICE, at, since: Math.floor(at / 1000) - 600, fast: UNIT, slow: UNIT });
   }
   protected override async follow() {}
-  say(price: number) {
-    this.hear(price, Date.now());
+  say(price: number, late = 0) {
+    this.hear(price, Date.now() - late);
   }
-  outcome(column: number, row: number) {
-    return outcome((from, seconds) => this.live.range(from, seconds), column, PRICE + row * UNIT, UNIT);
+  tapped(column: number, row: number) {
+    return this.outcome(column, PRICE + row * UNIT, UNIT);
   }
   reconnect() {
     const now = Date.now();
@@ -100,7 +99,28 @@ test("a jump over missing prices touches nothing between", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000_000_000 });
   const page = new Session(100);
   page.say(PRICE);
+  page.step();
   t.mock.timers.tick(4000);
   page.say(PRICE + 6 * UNIT);
-  assert.deepEqual([0, 3, 6].map((row) => page.outcome(200_000_000, row)), ["won", "back", "won"]);
+  t.mock.timers.tick(1000);
+  page.say(PRICE + 6 * UNIT);
+  assert.deepEqual([0, 3, 6].map((row) => page.tapped(200_000_000, row)), ["won", "back", "won"]);
+});
+
+test("a touch just before the end counts, however late its price arrives", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000_000_000 });
+  const page = new Session(100);
+  page.say(PRICE);
+  page.step();
+  for (let i = 0; i < 49; i++) {
+    t.mock.timers.tick(100);
+    page.say(PRICE);
+  }
+  t.mock.timers.tick(400);
+  assert.equal(page.tapped(200_000_000, 3), undefined);
+  page.say(PRICE + 3 * UNIT, 330);
+  assert.equal(page.tapped(200_000_000, 3), "won");
+  assert.equal(page.tapped(200_000_000, 5), undefined);
+  page.say(PRICE + 3 * UNIT);
+  assert.equal(page.tapped(200_000_000, 5), "lost");
 });

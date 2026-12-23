@@ -3,6 +3,7 @@ import "@fontsource-variable/martian-mono";
 import "./style.css";
 import { engineAddress, type Flyby, openFlyby, refusal } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { whenMoved } from "../../moved.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { clockGap, COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
 import { Player, STEPS } from "./player.ts";
@@ -200,6 +201,7 @@ async function open() {
     openFlyby(GATEWAY),
     fetch("/market.json").then((r) => r.json() as Promise<{ app: string }>),
   ]);
+  whenMoved("/market.json", market.app, () => location.reload());
   const app = engineAddress(market.app);
   const feed = engineAddress(flyby.status.feeds[0]!.engine);
   const { client } = flyby;
