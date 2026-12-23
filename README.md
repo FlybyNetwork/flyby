@@ -46,6 +46,7 @@ No Rust? `docker compose up` does the same in a container.
 
 `npm start -- --network local` uses a private Stellar network in Docker instead.
 `npm start -- --hub C…` joins a hub that is already on the network.
+`live/compose.yaml` serves it all to the public over HTTPS, under names of your own.
 
 ## What you can build with
 

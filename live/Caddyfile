@@ -1,0 +1,30 @@
+(page) {
+	encode
+	header Cache-Control no-cache
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	header X-Content-Type-Options nosniff
+	file_server
+}
+
+{$VITE_FLYBY} {
+	root {$DIST:/dist}/site
+	import page
+	handle_errors 404 {
+		rewrite /404.html
+		file_server
+	}
+}
+
+{$VITE_TAPLINE} {
+	root {$DIST:/dist}/tapline
+	import page
+}
+
+{$VITE_OVERGROW} {
+	root {$DIST:/dist}/overgrow
+	import page
+}
+
+{$VITE_GATEWAY} {
+	reverse_proxy {$BEHIND:flyby:8787}
+}

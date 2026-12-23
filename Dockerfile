@@ -5,7 +5,7 @@ FROM node:24-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=engine /engine/bin/thruput /usr/local/bin/
 WORKDIR /flyby
-RUN mkdir -p gateway/data apps/tapline/data apps/overgrow/data site/data && chown -R node:node /flyby
+RUN mkdir -p dist gateway/data apps/tapline/data apps/overgrow/data site/data && chown -R node:node /flyby
 USER node
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node sdk/package.json sdk/

@@ -1,14 +1,18 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import { FOOTER, HEADER } from "./src/frame.ts";
 
 const page = (path: string) => new URL(path, import.meta.url).pathname;
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     {
       name: "frame",
       transformIndexHtml: (html) =>
-        html.replace("<body>", `<body>${HEADER}`).replace("</main>", `</main>${FOOTER}`),
+        html
+          .replace("<body>", `<body>${HEADER}`)
+          .replace("</main>", `</main>${FOOTER}`)
+          // Link previews need the picture's full address.
+          .replace('content="/og.png"', `content="${loadEnv(mode, page("."), "VITE_").VITE_FLYBY ?? ""}/og.png"`),
     },
   ],
   build: {
@@ -18,4 +22,4 @@ export default defineConfig({
       ),
     },
   },
-});
+}));

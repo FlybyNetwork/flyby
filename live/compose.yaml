@@ -1,0 +1,38 @@
+# The public site on a machine of its own, with these names pointing to it:
+# docker compose -f live/compose.yaml up -d --build
+name: flyby-live
+x-names: &names
+  VITE_FLYBY: https://flyby.network
+  VITE_TAPLINE: https://tapline.trade
+  VITE_OVERGROW: https://overgrow.flyby.network
+  VITE_GATEWAY: https://session.flyby.network
+services:
+  flyby:
+    build: ..
+    command: ["node", "start.ts", "--host", "0.0.0.0", "--live"]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment: *names
+    volumes:
+      - session:/flyby/gateway/data
+      - tapline:/flyby/apps/tapline/data
+      - overgrow:/flyby/apps/overgrow/data
+      - site:/flyby/site/data
+      - dist:/flyby/dist
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment: *names
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - dist:/dist:ro
+      - certificates:/data
+volumes:
+  session:
+  tapline:
+  overgrow:
+  site:
+  dist:
+  certificates:
