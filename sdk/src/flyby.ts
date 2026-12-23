@@ -121,7 +121,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       return sendOnce(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
     },
 
-    /** Sends a player's tokens back out to any Stellar address. */
+    /** Sends a player's tokens back out to any Stellar address. Without a trustline for the token, they wait until it has one. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint) {
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
       const exit = FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount });

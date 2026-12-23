@@ -43,11 +43,15 @@ function trade(buy: boolean, price: bigint, lots: bigint) {
   const event = { topics: { maker: ME, taker: new Uint8Array(32) }, fields: { buy, price, lots } };
   trades.push({ blockHeight: ++height, event });
 }
-const getEvents = async ({ start }: { start: { anchor: { blockHeight: bigint } } }) => ({
-  events: trades.filter((t) => t.blockHeight >= start.anchor.blockHeight),
-  nextCursor: null,
-  latestIndexedBlockHeight: height,
-});
+/** One trade a page. */
+const getEvents = async ({ start, cursor }: { start?: { anchor: { blockHeight: bigint } }; cursor?: string }) => {
+  const at = cursor ? Number(cursor) : trades.findIndex((t) => t.blockHeight >= start!.anchor.blockHeight);
+  return {
+    events: at < 0 ? [] : trades.slice(at, at + 1),
+    nextCursor: at < 0 || at + 1 >= trades.length ? null : String(at + 1),
+    latestIndexedBlockHeight: height,
+  };
+};
 mock.module("../src/exchange.ts", {
   namedExports: {
     exchange: { v0_1: { TradeEvent: { filter: () => ({}), decode: (e: Trade) => e } } },
