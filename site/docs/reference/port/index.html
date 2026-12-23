@@ -1,0 +1,22 @@
+<title>Port and records</title>
+<meta name="description" content="The flyby-engine crate: receiving, committing and releasing records on a session." />
+<article>
+<h1>Port and records</h1>
+<p class="lede">The <code>flyby-engine</code> crate, for the contract on the session. The port is the hub's other half there.</p>
+<section id="your-contract">
+<h2><code>FlybyApp</code>: your contract</h2>
+<p>Implement both. The operator calls them, one through the port and one itself.</p>
+</section>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyApp"></source-entries>
+<section id="port">
+<h2><code>FlybyPort</code>: the port</h2>
+<p>Your contract calls <code>commit</code>, <code>release</code> and <code>act</code>. Anyone can read. The rest is for the operator alone, and refuses everybody else with <code>NotOperator</code>.</p>
+</section>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyPort"><p data-for="initialize">Once, when the session is made.</p><p data-for="operator">The account that runs the session.</p><p data-for="delegation">Nothing once the record has left. An app's page asks this to know its record has arrived.</p><p data-for="commit">Refused with <code>NotYourRecord</code> for any contract but the one that holds it.</p><p data-for="add_token">Names the session's token for a token on Stellar.</p></source-entries>
+<section id="delegation-type"><h2><code>Delegation</code></h2><p>What <code>delegation</code> returns.</p><source-entries src="engine/sdk/src/lib.rs" item="Delegation"><p data-for="engine_app">The contract here that holds the record</p><p data-for="app">The contract on Stellar it belongs to</p><p data-for="key">Its key there</p><p data-for="commits">How many commits this flight has had</p></source-entries>
+</section><section id="token">
+<h2><code>FlybyToken</code>: tokens from Stellar</h2>
+<p>An ordinary Thruput token, with <code>transfer</code>, allowances and balances, and one function more.</p>
+</section>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyToken"></source-entries>
+</article>

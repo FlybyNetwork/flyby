@@ -1,0 +1,47 @@
+<title>Timers</title>
+<meta name="description" content="Have a session contract called back every 50 ms or slower, without a server." />
+<article>
+  <h1>Timers</h1>
+  <p class="lede">Your contract can ask to be called back on a schedule, so a game keeps moving when nobody taps.</p>
+          <p>The tasks contract calls yours back. No server of yours has to run.</p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_tick` on the calling contract every `every_ms`
+/// milliseconds, `times` times. Replaces the caller's task with this tag.
+fn schedule(&amp;mut self, tag: u64, every_ms: u32, times: u32);
+
+fn cancel(&amp;mut self, tag: u64);
+
+/// Implemented by a contract that schedules tasks.
+pub trait FlybyTick {
+    /// Check the caller is the tasks contract. Return false to end the task;
+    /// the tasks contract cannot be called from here.
+    fn flyby_tick(&amp;mut self, tag: u64) -> bool;
+}</code></pre>
+          <p>
+            A tick may come late, and missed ticks are not made up in a burst. The operator gives up on a task
+            after ten refused ticks in a row. The task still reads as set, so schedule it again.
+          </p>
+<section id="the-counter-counts-by-itself">
+<h2>A counter that counts by itself</h2>
+<p>The player asks once, and the contract schedules itself. The tag is the delegation number, so each record has a timer of its own.</p><pre data-src="engine/counter/src/lib.rs"><code>/// Counts by itself, `times` times.
+pub fn count_every(&amp;mut self, delegation: u64, ms: u32, times: u32) {
+    self.only_player(delegation);
+    let tasks = self.config.get().tasks;
+    tasks.client().schedule(delegation, ms, times);
+}</code></pre><p>Each tick checks who calls, does its work, and says whether to go on:</p><pre data-src="engine/counter/src/lib.rs"><code>fn flyby_tick(&amp;mut self, delegation: u64) -&gt; bool {
+    ensure(
+        self.config.get().tasks == get_caller(),
+        CounterError::NotAllowed,
+    );
+    self.add(delegation, 1)
+}</code></pre>
+</section>
+<section id="good-to-know">
+<h2>Good to know</h2>
+<ul>
+<li>Ask what time it is, not how many ticks there were. A tick can be late, so move things by the time that passed.</li>
+<li>Return false when the record is gone. A tick that fails ten times in a row is dropped.</li>
+<li>One timer can serve many records. Go through them in <code>flyby_tick</code>, a few at a time.</li>
+<li>Cancel it in <code>flyby_release</code>, or let the next tick find nothing and end.</li>
+</ul>
+</section>
+</article>

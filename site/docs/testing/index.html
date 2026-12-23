@@ -1,0 +1,83 @@
+<title>Test an app</title>
+<meta name="description" content="Test both contracts of a Flyby app without a network, then the whole trip on a session." />
+<article>
+<h1>Test an app</h1>
+<p class="lede">Both contracts are plain Rust, so nearly all of an app can be tested in a second or two, with no network.</p>
+<section id="the-session-contract">
+<h2>The session contract</h2>
+<p>The engine has a test environment. Put the port in it next to your contract, and play the operator yourself: it is only a name.</p><pre data-src="engine/counter/tests/session.rs"><code>fn new() -&gt; Self {
+    let env = TestEnvironment::no_cost();
+    flyby_port::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("port"));
+    flyby_token::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("token"));
+    flyby_counter::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("counter"));
+    let s = Session(env);
+    s.run("operator", || {
+        port().initialize(&amp;who("operator"));
+        token().initialize(&amp;who("port"));
+        counter().initialize(&amp;Config {
+            port: Address::new(who("port")),
+            home: HOME,
+            tasks: Address::new(who("tasks")),
+            random: Address::new(who("random")),
+        });
+    })
+    .assert_success();
+    s.next_block();
+    s.run("operator", || port().add_token(&amp;XLM, &amp;who("token")))
+        .assert_success();
+    s.next_block();
+    s
+}
+
+/// Runs `f` as `caller` in the current block.
+fn run&lt;R: xdr::WriteXDR + 'static&gt;(
+    &amp;self,
+    caller: &amp;str,
+    f: impl FnOnce() -&gt; R + std::panic::UnwindSafe + 'static,
+) -&gt; TransactResult {
+    self.0.transact(|tx| tx.call(&amp;who(caller)).run(f))
+}</code></pre><p>A record arrives when the operator calls <code>receive</code>. Then call your contract as a player, and move the clock with <code>next_block</code>:</p><pre data-src="engine/counter/tests/session.rs"><code>fn increment(&amp;self) -&gt; TransactResult {
+    self.run("alice", || counter().increment(1))
+}</code></pre><pre data-name="Run them"><code>cd engine
+cargo test -p garden          # an app made with npm run new
+cargo test -p flyby-counter   # the counter's own</code></pre>
+</section>
+<section id="what-to-test">
+<h2>What to test</h2>
+<ul>
+<li>A stranger's record: <code>receive</code> with another <code>app</code> must be refused.</li>
+<li>A stranger's move: another caller, and a player of another record.</li>
+<li>A release in the middle of something. The operator can ask at any moment, so <code>flyby_release</code> must always work.</li>
+<li>The same record twice: home, then handed over again under a new number.</li>
+<li>State of the wrong size, and the largest state your contract can reach. 4,096 bytes is the limit.</li>
+<li>Money: after any order of calls, what your contract holds is what it owes.</li>
+</ul>
+</section>
+<section id="the-stellar-contract">
+<h2>The contract on Stellar</h2>
+<p>Use the Soroban test environment with the real hub in it. <code>stellar/hub/src/test.rs</code> does so with the counter, and signs commits with keys of its own:</p><pre data-src="stellar/hub/src/test.rs"><code>fn world() -&gt; World {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env
+        .register_stellar_asset_contract_v2(Address::generate(&amp;env))
+        .address();
+    let hub = env.register(FlybyHub, ());
+    let counter = env.register(Counter, (hub.clone(), Address::generate(&amp;env)));
+    let alice = Address::generate(&amp;env);
+    StellarAssetClient::new(&amp;env, &amp;token).mint(&amp;alice, &amp;1_000_000);
+    World {
+        hub: FlybyHubClient::new(&amp;env, &amp;hub),
+        counter: CounterClient::new(&amp;env, &amp;counter),
+        token,
+        keys: [1u8, 2, 3].map(|b| SigningKey::from_bytes(&amp;[b; 32])),
+        env,
+        alice,
+    }
+}</code></pre><pre data-name="Run them"><code>cd stellar
+cargo test</code></pre>
+</section>
+<section id="the-whole-trip">
+<h2>The whole trip</h2>
+<p>With <code>npm start</code> running, a script can do what a player does. <code>examples/counter.ts</code> is one: it hands a record over, changes it, commits, brings it home, and moves a token both ways. Copy it and swap in your contracts.</p><pre data-name="In a second terminal"><code>npm run example</code></pre><p>On <code>--network local</code>, a private Stellar network, nothing outside your machine can slow it down or fail it.</p>
+</section>
+</article>

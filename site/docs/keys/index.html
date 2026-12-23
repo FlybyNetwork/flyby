@@ -1,0 +1,63 @@
+<title>Session keys</title>
+<meta name="description" content="Let a player act on a session without a wallet pop-up for each move." />
+<article>
+<h1>Session keys</h1>
+<p class="lede">The player approves once, on Stellar. After that a key in the page signs each move, and it can do nothing else.</p>
+<p>A wallet that asks before every move is no use at 100 blocks a second. So the page makes a key of its own, and the player's one approval names it.</p><section id="make-one">
+<h2>Make one in the page</h2>
+<p>Any 32 random bytes will do. The key is an account on the session and has no meaning on Stellar.</p><pre data-name="Your page"><code>const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
+await flyby.faucet(player.account.address);</code></pre><p>The faucet gives it some of the session's own token, which pays for storage and is worth nothing. Keep the bytes in <code>localStorage</code> if the player should be able to come back.</p>
+</section>
+<section id="name-it">
+<h2>Name it when you delegate</h2>
+<p>Your contract on Stellar takes the key as an argument and passes it along as <code>data</code>. The player signs this call, so nobody else can choose the key.</p><pre data-src="stellar/counter/src/lib.rs"><code>/// Hands the counter to a session, where `player` may add to it.
+pub fn delegate(env: Env, user: Address, player: BytesN&lt;32&gt;) -&gt; Result&lt;u64, Error&gt; {
+    user.require_auth();
+    let (operator, engine_app): (u32, BytesN&lt;32&gt;) = env
+        .storage()
+        .instance()
+        .get(&amp;Key::Session)
+        .ok_or(Error::NoSession)?;
+    let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
+    env.storage().persistent().remove(&amp;Key::Count(user.clone()));
+    Ok(hub(&amp;env).delegate(
+        &amp;env.current_contract_address(),
+        &amp;user.to_xdr(&amp;env),
+        &amp;state,
+        &amp;operator,
+        &amp;engine_app,
+        &amp;player.into(),
+    ))
+}</code></pre>
+</section>
+<section id="check-it">
+<h2>Check it on the session</h2>
+<p>The session contract keeps the key when the record arrives, and compares it with the caller of each move.</p><pre data-src="engine/counter/src/lib.rs"><code>fn only_player(&amp;self, delegation: u64) {
+    let player = self.players.at(&amp;delegation).try_get().none_if_missing();
+    ensure(
+        player.or_throw(CounterError::NotHere) == get_caller(),
+        CounterError::NotAllowed,
+    );
+}
+
+/// Any number of these fit in one block: a `Balance` adds them up.
+pub fn increment(&amp;mut self, delegation: u64) {
+    self.only_player(delegation);
+    self.counts.at_mut(&amp;delegation).increase(1);
+}</code></pre>
+</section>
+<section id="limit-it">
+<h2>Limit what it can do</h2>
+<ul>
+<li>The key reaches only your contract's functions. It cannot sign anything on Stellar, bring the record home or move what the player holds there.</li>
+<li>It can spend the session tokens it was given. Deposit what one sitting needs, and have your contract take only what the player allowed with <code>flyby.approve</code>.</li>
+<li>To end a key, bring the record home. The next hand-over names a new one.</li>
+<li>For a time limit, send an end time in <code>data</code> next to the key and refuse moves after it.</li>
+<li>Cash-outs go to an address the call names, so a stolen key can take what is left on the session. Cash out when the player is done.</li>
+</ul>
+</section>
+<section id="one-approval">
+<h2>One approval, any wallet</h2>
+<p>That one approval can come from a throwaway test account, a browser wallet or a passkey. <a href="/docs/client/#sign-in">How to offer all three</a>.</p>
+</section>
+</article>

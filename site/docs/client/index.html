@@ -1,0 +1,80 @@
+<title>Build the page</title>
+<meta name="description" content="Connect a web page to a Flyby session: sign in, hand over, call, stream events and recover." />
+<article>
+<h1>Build the page</h1>
+<p class="lede">Everything a page does goes through one connection to a gateway. It works in a browser and in Node.</p>
+<section id="connect">
+<h2>Connect</h2>
+<pre data-name="Your page"><code>import { openFlyby } from "@flyby/sdk";
+
+const flyby = await openFlyby("http://127.0.0.1:8787");
+flyby.status.hub;       // the hub on Stellar
+flyby.status.operator;  // the operator your contract delegates to</code></pre><p>Ask <code>status</code> for addresses. Do not write them into your page, because a new session has new ones.</p>
+</section>
+<section id="sign-in">
+<h2>Sign in</h2>
+<p>Three kinds of player can hand over a record or deposit:</p>
+<dl class="terms">
+<div><dt>A test account</dt><dd><code>Keypair.random()</code>, paid for by the faucet. Nothing to install, so start here.</dd></div>
+<div><dt>A wallet</dt><dd>Anything with an <code>address</code> and a <code>signTransaction</code>. <code>apps/wallet.ts</code> gets one from Stellar Wallets Kit, which covers most wallets.</dd></div>
+<div><dt>A passkey</dt><dd>A contract account that a fingerprint or face unlocks. <code>apps/passkey.ts</code> makes one with <code>smart-account-kit</code>.</dd></div>
+</dl><pre data-src="apps/wallet.ts"><code>/** Lets the player pick a wallet and an account in it. */
+export async function connect(theme: object): Promise&lt;StellarSigner&gt; {
+  const wallet = await loaded(theme);
+  const { address } = await ask(wallet.authModal());
+  return { address, signTransaction: (xdr, options) =&gt; ask(wallet.signTransaction(xdr, options)) };
+}</code></pre>
+</section>
+<section id="hand-over">
+<h2>Hand over, and wait</h2>
+<p>Delegating is a call to your own contract. It lands with the next ledger, and the record reaches the session a moment later. Ask the port:</p><pre data-src="apps/starter/src/trip.ts"><code>async handOver() {
+  // An earlier try may have worked without an answer, or been sent home.
+  this.delegation = (await this.#record())?.delegation ?? (await this.#delegate());
+  const ask = {
+    client: this.flyby.client,
+    address: engineAddress(this.flyby.status.port),
+    args: { delegation: this.delegation },
+  };
+  await until(100, async () =&gt; Boolean((await FlybyPort.v0_1.delegation.view(ask)).value));
+}</code></pre><p>Look for the record first, as here. A page that was closed halfway finds what it left behind.</p>
+</section>
+<section id="call-and-read">
+<h2>Call and read</h2>
+<pre data-name="Your page"><code>import { gas, refusal, run } from "@flyby/sdk";
+
+const { count, increment } = Counter.v0_1;
+try {
+  await run(player, increment.invocation(address, gas(), { delegation }), increment);
+} catch (e) {
+  if (refusal(e)) show((e as Error).message);  // the contract said no, "NotAllowed" for one
+  else throw e;                     // the call may still have landed: read the state
+}
+const { value } = await count.view({ client: flyby.client, address, args: { delegation } });</code></pre><p><code>run</code> resolves once the call is in a block. A signed call is good for 300 blocks, about three seconds, and never runs twice. Views cost nothing and need no key.</p>
+</section>
+<section id="stream-events">
+<h2>Stream events</h2>
+<pre data-name="Your page"><code>const stop = flyby.follow({
+  contracts: [address],
+  take: (events) =&gt; events.forEach(draw),
+  connected: () =&gt; readStateAgain(),
+});</code></pre><ul>
+<li>Events come within milliseconds of their block. Pass each to your binding's <code>decodeEvent</code>.</li>
+<li>The stream reconnects by itself, and what happened in between is not sent again. Read the state in <code>connected</code>, which also runs the first time.</li>
+<li>After an event, pass its block to <code>flyby.balance</code> as <code>since</code>, and the answer is never older than the event.</li>
+<li>While the tab is hidden, the stream stops keeping the session at full speed.</li>
+</ul>
+</section>
+<section id="deposits-that-survive">
+<h2>Deposits that survive a reload</h2>
+<p>A page can close between signing and hearing back. Give <code>deposit</code> a place to keep the signed transaction, and the next try finishes that one:</p><pre data-name="Your page"><code>const kept = {
+  get: () =&gt; localStorage.getItem("deposit") ?? undefined,
+  set: (tx?: string) =&gt; (tx ? localStorage.setItem("deposit", tx) : localStorage.removeItem("deposit")),
+};
+await flyby.deposit(from, token, player.account.address, 10n * TOKEN, kept);
+kept.set(undefined);  // done: the next deposit is a new one</code></pre><p>Then wait for the balance to change on the session, before you let the player spend it.</p>
+</section>
+<section id="bindings">
+<h2>Typed calls for your contracts</h2>
+<p><code>npm run contracts -- garden</code> builds both contracts and writes their TypeScript, <code>src/garden.ts</code> for the session and <code>@flyby/sdk/bindings/stellar/garden/</code> for Stellar. Calls, views, events and errors all have types.</p>
+</section>
+</article>

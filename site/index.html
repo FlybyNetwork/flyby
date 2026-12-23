@@ -188,11 +188,11 @@ pub fn commit(&amp;mut self, delegation: u64) {
       <section id="included">
         <h2>What a session gives your contract</h2>
         <dl class="kit">
-          <div><dt>Tokens</dt><dd>Deposit on Stellar, move at session speed, cash out to any address. <a href="/docs/#tokens">How tokens work</a></dd></div>
-          <div><dt>Actions</dt><dd>Call a Stellar contract in the same transaction as a commit. The counter's contract has one to copy. <a href="/docs/#commit">How actions work</a></dd></div>
-          <div><dt>Timers</dt><dd>Your contract is called every 50&nbsp;ms or slower, with no server of yours running. <a href="/docs/#timers">How timers work</a></dd></div>
-          <div><dt>Random values</dt><dd>Fixed before anyone asks for them. Anyone can check them afterwards. <a href="/docs/#random">How they are made</a></dd></div>
-          <div><dt>Prices</dt><dd><output id="price" class="live">Reading the feed</output> Posted as often as every block. <a href="/docs/#prices">Where it comes from</a></dd></div>
+          <div><dt>Tokens</dt><dd>Deposit on Stellar, move at session speed, cash out to any address. <a href="/docs/tokens/">How tokens work</a></dd></div>
+          <div><dt>Actions</dt><dd>Call a Stellar contract in the same transaction as a commit. The counter's contract has one to copy. <a href="/docs/commits/">How actions work</a></dd></div>
+          <div><dt>Timers</dt><dd>Your contract is called every 50&nbsp;ms or slower, with no server of yours running. <a href="/docs/timers/">How timers work</a></dd></div>
+          <div><dt>Random values</dt><dd>Fixed before anyone asks for them. Anyone can check them afterwards. <a href="/docs/random/">How they are made</a></dd></div>
+          <div><dt>Prices</dt><dd><output id="price" class="live">Reading the feed</output> Posted as often as every block. <a href="/docs/prices/">Where it comes from</a></dd></div>
           <div><dt>A way out</dt><dd>If the operator goes quiet, your contract takes its record back, about an hour after asking. <a href="/security/#way-out">What it covers</a></dd></div>
         </dl>
       </section>
@@ -261,7 +261,7 @@ pub fn commit(&amp;mut self, delegation: u64) {
         <h2>Run your own session</h2>
         <p>You need Node 22.18 or newer and Rust. From the repository, one command starts a session on Stellar testnet, with this site and the three apps. The first run takes a few minutes.</p>
         <pre data-name="In the repository"><code>npm start</code></pre>
-        <p class="onward"><a href="/docs/#quickstart">Follow the quickstart</a></p>
+        <p class="onward"><a href="/docs/quickstart/">Follow the quickstart</a></p>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

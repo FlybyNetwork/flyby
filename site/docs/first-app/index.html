@@ -1,28 +1,6 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Your first Flyby app</title>
-    <meta name="description" content="Make a Flyby app, give it a rule of its own, test it, put it on a button and read the result from Stellar." />
-    <meta name="theme-color" content="#e6ebe4" />
-    <meta property="og:title" content="Your first Flyby app" />
-    <meta property="og:description" content="Make a Flyby app, give it a rule of its own, test it, put it on a button and read the result from Stellar." />
-    <meta property="og:image" content="/og.png" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  </head>
-  <body>
-    <main id="main" class="manual">
-      <nav class="contents" aria-label="On this page">
-        <a href="#make">Make it</a>
-        <a href="#rule">Add a rule</a>
-        <a href="#test">Test it</a>
-        <a href="#button">Give it a button</a>
-        <a href="#best">Read Stellar</a>
-        <a href="#yours">Make it yours</a>
-      </nav>
-      <article>
+<title>Your first app</title>
+<meta name="description" content="Make a Flyby app, give it a rule of its own, test it, put it on a button and read the result from Stellar." />
+<article>
         <h1>Your first app</h1>
         <p class="lede">
           Start from a counter that already works on both chains. Teach it to double, stop it at a thousand,
@@ -125,7 +103,7 @@ on("double", "", async () => {
           <h2>Read Stellar</h2>
           <p>
             The starter keeps a high score on Stellar. Each commit carries an
-            <a href="/docs/#commit">action</a> that updates it in the same transaction, for every counter there is.
+            <a href="/docs/commits/">action</a> that updates it in the same transaction, for every counter there is.
             Anyone can read it without going near the session. Under <code>isAway</code>, add:
           </p>
           <pre data-src="apps/garden/src/trip.ts" data-after="  async isAway() {
@@ -142,9 +120,9 @@ on("double", "", async () => {
           <h2>Make it yours</h2>
           <ul>
             <li>Change what a record holds. Flyby carries up to 4&nbsp;KB of bytes and never looks inside.</li>
-            <li>Have your contract called <a href="/docs/#timers">on a timer</a>, with no server of yours running.</li>
-            <li>Ask for a <a href="/docs/#random">random value</a> or read a <a href="/docs/#prices">price</a>.</li>
-            <li>Take <a href="/docs/#tokens">tokens</a> in from Stellar and pay them out again.</li>
+            <li>Have your contract called <a href="/docs/timers/">on a timer</a>, with no server of yours running.</li>
+            <li>Ask for a <a href="/docs/random/">random value</a> or read a <a href="/docs/prices/">price</a>.</li>
+            <li>Take <a href="/docs/tokens/">tokens</a> in from Stellar and pay them out again.</li>
             <li>Read <a href="/security/">what your users trust</a> before you ask them to.</li>
           </ul>
           <p>
@@ -153,7 +131,3 @@ on("double", "", async () => {
           </p>
         </section>
       </article>
-    </main>
-    <script type="module" src="/src/docs.ts"></script>
-  </body>
-</html>

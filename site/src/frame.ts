@@ -23,12 +23,12 @@ export const FOOTER = `<footer class="ground">
     </div>
     <nav aria-label="Build">
       <h2>Build</h2>
-      <a href="/docs/#quickstart">Quickstart</a>
+      <a href="/docs/quickstart/">Quickstart</a>
       <a href="/docs/first-app/">Your first app</a>
-      <a href="/docs/#stellar">On Stellar</a>
-      <a href="/docs/#session">On the session</a>
-      <a href="/docs/#typescript">TypeScript SDK</a>
-      <a href="/docs/#operator">Run an operator</a>
+      <a href="/docs/stellar/">On Stellar</a>
+      <a href="/docs/session/">On the session</a>
+      <a href="/docs/client/">TypeScript SDK</a>
+      <a href="/docs/operator/">Run an operator</a>
     </nav>
     <nav aria-label="Look around">
       <h2>Look around</h2>

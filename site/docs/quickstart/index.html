@@ -1,0 +1,90 @@
+<title>Quickstart</title>
+<meta name="description" content="Start a Flyby session on Stellar testnet and call it from TypeScript." />
+<article>
+  <h1>Quickstart</h1>
+  <p class="lede">A session on Stellar testnet, a record that leaves and comes back, and a client of your own. No wallet and no test money to find first.</p>
+          <p>You need Node 22.18 or newer and Rust. Flyby is not on npm or crates.io, so you work inside its repository.</p>
+          <section id="start-a-session">
+          <h2>Start a session</h2>
+          <pre data-name="In the repository"><code>npm install
+npm start</code></pre>
+          <p>
+            This runs a session on Stellar testnet, this site and the three apps. The first run installs the
+            session engine, which takes a few minutes. A built-in faucet pays for everything, so you need no wallet.
+          </p>
+          <ul>
+            <li><code>docker compose up</code> does the same in a container, without Rust.</li>
+            <li><code>npm start -- --network local</code> uses a private Stellar network in Docker.</li>
+            <li><code>npm start -- --hub C…</code> joins a hub that is already on the network.</li>
+          </ul>
+          </section>
+
+          <section id="see-everything-work-once">
+          <h2>See everything work once</h2>
+          <pre data-name="In a second terminal"><code>npm run example</code></pre>
+          <p>It takes one record and one token all the way through and prints each transaction on Stellar.</p>
+          </section>
+
+          <section id="write-a-client">
+          <h2>Write a client</h2>
+          <p>
+            Save this as <code>examples/first.ts</code>. It uses the counter contracts <code>npm start</code> has
+            already put on both sides, so there is nothing to deploy. With Docker, copy their addresses out first:
+            <code>docker compose cp flyby:/flyby/site/public/counter.json site/public/</code>
+          </p>
+          <pre data-src="examples/first.ts"><code>import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Keypair } from "@stellar/stellar-sdk";
+import { clientOptions, engineAddress, gas, openFlyby, run } from "@flyby/sdk";
+import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
+
+const { home, app } = JSON.parse(readFileSync("site/public/counter.json", "utf8"));
+const flyby = await openFlyby("http://127.0.0.1:8787");
+const { client, status } = flyby;
+const until = async (met: () => Promise&lt;boolean>) => {
+  while (!(await met())) await sleep(200);
+};
+
+// An account on Stellar and a key on the session. The faucet pays for both.
+const user = Keypair.random();
+const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
+await flyby.faucet(player.account.address, user.publicKey());
+
+// Hand the counter over, and wait for it to arrive.
+const counter = new StellarCounter({ ...clientOptions(status.network, user), contractId: home });
+const handOver = await counter.delegate({ user: user.publicKey(), player: player.account.address });
+const delegation = (await handOver.signAndSend()).result.unwrap();
+const port = { client, address: engineAddress(status.port), args: { delegation } };
+await until(async () => Boolean((await FlybyPort.v0_1.delegation.view(port)).value));
+
+// Add to it on the session, then commit.
+const { increment, commit } = Counter.v0_1;
+const address = engineAddress(app);
+for (let i = 0; i &lt; 10; i++) await run(player, increment.invocation(address, gas(), { delegation }));
+await run(player, commit.invocation(address, gas(), { delegation }));
+
+// Stellar has the new count a ledger or two later.
+const onStellar = async () => (await counter.count({ user: user.publicKey() })).result.unwrap();
+await until(async () => (await onStellar()) === 10n);
+console.log(await onStellar());
+
+// Bring it home.
+await (await counter.request_undelegation({ user: user.publicKey() })).signAndSend();</code></pre>
+          <pre data-name="Run it"><code>node examples/first.ts</code></pre>
+          <p>
+            It prints <code>10n</code>, read from Stellar. For an app of your own, let Flyby make one. It starts
+            out as a working counter, with both contracts, their deployment and a page.
+            <a href="/docs/first-app/">Your first app</a> goes through it step by step:
+          </p>
+          <pre data-name="Your own app"><code>npm run new -- garden
+npm run contracts -- garden      # again after you change a contract
+npm run dev -w @flyby/garden     # while npm start runs</code></pre>
+          <p>
+            Building contracts needs the
+            <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> command-line tool</a>,
+            version 30, and <code>rustup target add wasm32v1-none</code>.
+          </p>
+          </section>
+</article>

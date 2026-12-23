@@ -1,0 +1,101 @@
+<title>The contract on Stellar</title>
+<meta name="description" content="Delegate a record from a Soroban contract, take it home, and get it back if the operator is silent." />
+<article>
+  <h1>The contract on Stellar</h1>
+  <p class="lede">It owns the state. It hands a record to a session, refuses to change it while it is away, and takes it back.</p>
+          <p>
+            Your Soroban contract calls the hub through <code>HubClient</code> from <code>flyby-stellar</code>.
+            <code>app</code> is always your own address, and <code>key</code> is whatever names the record for you.
+          </p>
+          <pre data-src="stellar/sdk/src/lib.rs"><code>/// The parts of the hub an app calls. `app` is always the calling contract.
+pub trait Hub {
+    /// Hands the record `key` to `operator`. `data` goes to the engine
+    /// contract along with the state when the record arrives there.
+    fn delegate(
+        env: Env,
+        app: Address,
+        key: Bytes,
+        state: Bytes,
+        operator: u32,
+        engine_app: BytesN&lt;32>,
+        data: Bytes,
+    ) -> u64;
+
+    /// Asks the operator to release the record. Returns the ledger from which
+    /// [`Hub::rollback`] works if it does not.
+    fn request_undelegation(env: Env, app: Address, key: Bytes) -> u32;
+
+    /// Takes the record back at its last committed state. Anything the session
+    /// did after that commit is lost. Returns the state; [`App`] is not called.
+    fn rollback(env: Env, app: Address, key: Bytes) -> Bytes;
+
+    fn record(env: Env, app: Address, key: Bytes) -> Option&lt;Record>;
+}</code></pre>
+          <p>
+            <code>delegate</code> returns the delegation number. <code>record</code> gives the last committed state while
+            the record is away, and nothing once it is home. Do not let your contract change a record that is away.
+          </p>
+          <section id="take-it-back">
+          <h2>Take it back</h2>
+          <p>Your contract implements one function. The hub calls it when the record comes home.</p>
+          <pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that delegates records.
+pub trait App {
+    /// The record is yours again. Check the hub called: `hub.require_auth()`.
+    fn flyby_undelegate(env: Env, key: Bytes, state: Bytes);
+}</code></pre>
+          <p>Check the caller first. This is the counter's version:</p>
+          <pre data-src="stellar/counter/src/lib.rs"><code>/// Hands the counter to a session, where `player` may add to it.
+pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64, Error> {
+    user.require_auth();
+    let (operator, engine_app): (u32, BytesN&lt;32>) = env
+        .storage()
+        .instance()
+        .get(&amp;Key::Session)
+        .ok_or(Error::NoSession)?;
+    let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
+    env.storage().persistent().remove(&amp;Key::Count(user.clone()));
+    Ok(hub(&amp;env).delegate(
+        &amp;env.current_contract_address(),
+        &amp;user.to_xdr(&amp;env),
+        &amp;state,
+        &amp;operator,
+        &amp;engine_app,
+        &amp;player.into(),
+    ))
+}
+
+pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Error> {
+    hub(&amp;env).address.require_auth();
+    let user = Address::from_xdr(&amp;env, &amp;key).map_err(|_| Error::BadState)?;
+    env.storage()
+        .persistent()
+        .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
+    Ok(())
+}</code></pre>
+          </section>
+
+          <section id="if-the-operator-goes-quiet">
+          <h2>If the operator goes quiet</h2>
+          <p>
+            Call <code>request_undelegation</code>. It returns the ledger from which <code>rollback</code> works, 720
+            ledgers later. That is about an hour. <code>rollback</code> returns the last committed state, and does not
+            call <code>flyby_undelegate</code>.
+          </p>
+          <pre data-src="stellar/counter/src/lib.rs"><code>pub fn request_undelegation(env: Env, user: Address) -> u32 {
+    user.require_auth();
+    hub(&amp;env).request_undelegation(&amp;env.current_contract_address(), &amp;user.to_xdr(&amp;env))
+}
+
+pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
+    user.require_auth();
+    let state = hub(&amp;env).rollback(&amp;env.current_contract_address(), &amp;user.clone().to_xdr(&amp;env));
+    let count = decode(&amp;state)?;
+    env.storage().persistent().set(&amp;Key::Count(user), &amp;count);
+    Ok(count)
+}</code></pre>
+          <p>
+            Stellar archives a contract that nobody renews. The counter gives itself 30 more days whenever it
+            talks to the hub; do the same with <code>extend_ttl</code>.
+          </p>
+          </section>
+</article>

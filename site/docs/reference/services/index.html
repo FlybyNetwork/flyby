@@ -1,0 +1,28 @@
+<title>Timers, random values, prices</title>
+<meta name="description" content="The contracts on every Flyby session that call yours back or tell it a price." />
+<article>
+<h1>Timers, random values, prices</h1>
+<p class="lede">Every session has these contracts. <code>status</code> gives their addresses.</p>
+<section id="timers">
+<h2><code>FlybyTasks</code>: timers</h2>
+<p>A guide is at <a href="/docs/timers/">Timers</a>.</p>
+</section>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyTasks"><p data-for="cancel">Does nothing if there is no such task.</p><p data-for="task">The task of a contract with this tag, or nothing.</p><p data-for="run">The operator does, so you need not.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyTick"></source-entries>
+<section id="task-type"><h2><code>Task</code></h2><source-entries src="engine/sdk/src/lib.rs" item="Task"><p data-for="every_ms">Milliseconds between ticks, 50 or more</p></source-entries>
+</section><section id="random">
+<h2><code>FlybyRandom</code>: random values</h2>
+<p>A guide is at <a href="/docs/random/">Random values</a>.</p>
+</section>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyRandom"><p data-for="initialize">Once, by the operator.</p><p data-for="round">The round that takes requests now.</p><p data-for="request">Refused with <code>AlreadyAsked</code> while the same tag waits.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyRandomApp"></source-entries>
+<section id="round-type"><h2><code>Round</code></h2><source-entries src="engine/sdk/src/lib.rs" item="Round"><p data-for="number">Counted up by one</p></source-entries>
+</section><section id="prices">
+<h2><code>FlybyFeed</code>: prices</h2>
+<p>A guide is at <a href="/docs/prices/">Prices</a>. Prices carry eight decimal places.</p>
+</section>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyFeed"><p data-for="initialize">Once, by the operator.</p><p data-for="push">For the account that posts the prices.</p><p data-for="quote">The last price, or nothing before the first.</p></source-entries>
+<section id="quote-type"><h2><code>Quote</code></h2><source-entries src="engine/sdk/src/lib.rs" item="Quote"><p data-for="price">With eight decimal places</p><p data-for="at">When it was posted</p></source-entries>
+</section><section id="range-type"><h2><code>Range</code></h2><source-entries src="engine/sdk/src/lib.rs" item="Range"><p data-for="low">The lowest</p><p data-for="high">The highest</p></source-entries>
+</section>
+</article>

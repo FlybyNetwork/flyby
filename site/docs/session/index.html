@@ -1,0 +1,72 @@
+<title>The contract on the session</title>
+<meta name="description" content="Receive and release delegated records in a Thruput contract." />
+<article>
+  <h1>The contract on the session</h1>
+  <p class="lede">It changes the state, as fast as blocks come. Two functions let it hold records from Stellar.</p>
+          <p>
+            The other half is a Thruput contract using <code>flyby-engine</code>. Ordinary Thruput contracts run on
+            a session unchanged; these two functions are what lets one hold records.
+          </p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Implemented by a contract that runs delegated records.
+pub trait FlybyApp {
+    /// A record arrived. Check the caller is the port and that `app` is your
+    /// own contract on Stellar: anyone can delegate a record to any contract.
+    /// The port cannot be called from here.
+    fn flyby_receive(
+        &amp;mut self,
+        delegation: u64,
+        app: &amp;StellarAddress,
+        key: Key,
+        state: State,
+        data: Data,
+    );
+
+    /// Stellar asked for the record back: call the port's `release`. Check
+    /// the caller is the port's operator.
+    fn flyby_release(&amp;mut self, delegation: u64);
+}</code></pre>
+          <p>
+            Anyone can delegate a record to any contract, so check that the caller is the port and that
+            <code>app</code> is your own contract on Stellar.
+          </p>
+          <pre data-src="engine/counter/src/lib.rs"><code>fn flyby_receive(
+    &amp;mut self,
+    delegation: u64,
+    app: &amp;StellarAddress,
+    _key: Key,
+    state: State,
+    data: Data,
+) {
+    let config = self.config.get();
+    ensure(config.port == get_caller(), CounterError::NotAllowed);
+    ensure(*app == config.home, CounterError::Stranger);
+    let count: [u8; 8] = state
+        .as_slice()
+        .try_into()
+        .ok()
+        .or_throw(CounterError::BadState);
+    let player: [u8; 32] = data
+        .as_slice()
+        .try_into()
+        .ok()
+        .or_throw(CounterError::BadState);
+    self.players
+        .at_mut(&amp;delegation)
+        .set(&amp;ContractAddress::new(player));
+    self.counts
+        .at_mut(&amp;delegation)
+        .increase(u64::from_be_bytes(count) as i128);
+}
+
+fn flyby_release(&amp;mut self, delegation: u64) {
+    let port = self.config.get().port;
+    if get_caller() != port.client().operator() {
+        self.only_player(delegation);
+    }
+    let state = self.state(delegation);
+    // Exclusive, so an increment in this block is refused rather than lost.
+    self.counts.at_mut(&amp;delegation).delete_exclusive();
+    self.players.at_mut(&amp;delegation).delete_exclusive();
+    port.client().release(delegation, state);
+}</code></pre>
+</article>

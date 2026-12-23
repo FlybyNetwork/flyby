@@ -1,0 +1,23 @@
+<title>Your contract on Stellar</title>
+<meta name="description" content="The flyby-stellar crate: the hub client, and the functions your Soroban contract implements." />
+<article>
+<h1>Your contract on Stellar</h1>
+<p class="lede">The <code>flyby-stellar</code> crate. It has a client for the hub, and the two functions the hub calls on you.</p>
+<section id="hub-client">
+<h2><code>HubClient</code></h2>
+<p>Make one with <code>HubClient::new(&amp;env, &amp;hub_address)</code>. <code>app</code> is always your own address.</p>
+</section>
+<source-entries src="stellar/sdk/src/lib.rs" item="Hub"><p data-for="delegate">Returns the delegation number, by which the session knows the record.</p><p data-for="record">Nothing once the record is home.</p></source-entries>
+<section id="app">
+<h2><code>App</code>: every contract that delegates</h2>
+
+</section>
+<source-entries src="stellar/sdk/src/lib.rs" item="App"></source-entries>
+<section id="action">
+<h2><code>Action</code>: only if you use actions</h2>
+
+</section>
+<source-entries src="stellar/sdk/src/lib.rs" item="Action"></source-entries>
+<section id="record-type"><h2><code>Record</code></h2><p>What <code>record</code> returns.</p><source-entries src="stellar/sdk/src/lib.rs" item="Record"><p data-for="operator">Whose session has it</p></source-entries>
+</section>
+</article>

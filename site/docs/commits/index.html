@@ -1,0 +1,40 @@
+<title>Commits and actions</title>
+<meta name="description" content="Save a record to Stellar while it stays on the session, and run code on Stellar after a commit." />
+<article>
+  <h1>Commits and actions</h1>
+  <p class="lede">A commit saves the record to Stellar and play goes on. An action calls a contract there once the commit has landed.</p>
+          <p>These three functions of the port are for your contract. Only the contract that holds the record may call them.</p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Sends new state to Stellar and keeps the record here.
+fn commit(&amp;mut self, delegation: u64, state: State);
+
+/// Sends the final state to Stellar and gives the record back there.
+fn release(&amp;mut self, delegation: u64, state: State);
+
+/// Asks for `flyby_action` to be called on a Stellar contract after a
+/// commit made in this same transaction. Call it before a `release`.
+fn act(&amp;mut self, delegation: u64, contract: &amp;StellarAddress, data: Data);</code></pre>
+          <p>The counter commits its state and offers it as a high score on Stellar:</p>
+          <pre data-src="engine/counter/src/lib.rs"><code>/// Saves the count to Stellar and offers it as a high score there.
+pub fn commit(&amp;mut self, delegation: u64) {
+    self.only_player(delegation);
+    let Config { port, home, .. } = self.config.get();
+    let state = self.state(delegation);
+    let score = state.as_slice().try_into().ok();
+    port.client().commit(delegation, state);
+    port.client()
+        .act(delegation, &amp;home, score.or_throw(CounterError::BadState));
+}</code></pre>
+          <p>The Stellar contract named in <code>act</code> implements this:</p>
+          <pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that runs code after a commit.
+pub trait Action {
+    /// `app` is the contract whose session asked for this. Check the hub
+    /// called (`hub.require_auth()`) and that you trust `app`.
+    fn flyby_action(env: Env, app: Address, data: Bytes);
+}</code></pre>
+          <ul>
+            <li>A commit Stellar has not taken yet may be skipped once there is a newer one. Numbers may be skipped, never repeated.</li>
+            <li>If Stellar refuses a commit and its actions together, the state goes first and the actions follow by themselves. An action never runs for a record whose commit Stellar refused.</li>
+            <li>An action runs once, in order, even if the operator crashes. It is dropped if Stellar cannot run it by itself, if your contract refuses it, if a later one ran while it waited for its record, or if its record was taken back or the app's last one has left before it is sent. Do not keep the only copy of anything in one.</li>
+            <li>An operator sends one transaction a ledger, for all its apps together.</li>
+          </ul>
+</article>

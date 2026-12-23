@@ -11,7 +11,7 @@ const APPS: Record<string, string> = {
   exchange: import.meta.env.VITE_EXCHANGE ?? "http://localhost:5175",
 };
 const TOKENS =
-  /(\/\/.*|(?<=^|\s)#(?!\[).*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|\b(pub|fn|let|mut|impl|trait|struct|enum|const|await|async|return|import|from|if|for|new|match|use|self|Self|export)\b/gm;
+  /((?<!:)\/\/.*|(?<=^|\s)#(?!\[).*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|\b(pub|fn|let|mut|impl|trait|struct|enum|const|await|async|return|import|from|if|for|new|match|use|self|Self|export)\b/gm;
 
 if (!document.querySelector("header.top")) document.body.insertAdjacentHTML("afterbegin", HEADER);
 if (!document.querySelector("footer.ground")) document.body.insertAdjacentHTML("beforeend", FOOTER);
@@ -20,7 +20,9 @@ for (const a of document.querySelectorAll<HTMLAnchorElement>("[data-app]")) {
   a.href = APPS[a.dataset.app!]!;
 }
 for (const a of document.querySelectorAll<HTMLAnchorElement>("header.top nav a")) {
-  if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
+  if (a.pathname !== "/" && location.pathname.startsWith(a.pathname)) {
+    a.setAttribute("aria-current", a.pathname === location.pathname ? "page" : "true");
+  }
 }
 
 export function highlight(code: HTMLElement) {

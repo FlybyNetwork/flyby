@@ -231,7 +231,7 @@ Not built: private sessions, sessions in several regions, disputes.
 
 ```sh
 npm run check:tutorial                        # follows the first-app page in a copy, word for word
-(cd stellar && cargo test)                    # the hub, the counter and Overgrow's standings
+(cd stellar && cargo test)                    # the hub, the price oracle, Overgrow's standings
 (cd engine && cargo test)                     # session contracts, the apps' rules
 npm test                                      # gateway; needs `npm start -- --network local` once
 npm run latency --workspace gateway           # tap and timer speeds on your machine; `-- 10 50 100` for 100 players at once

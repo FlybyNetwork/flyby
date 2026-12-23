@@ -220,7 +220,7 @@ export async function checkVersion(hub: ReturnType<typeof openHub>) {
     void (await hub.held({ operator: 0, app: contractId })).result;
   } catch (e) {
     if (!String(e).includes("MissingValue")) throw e;
-    throw new Error(`${contractId} is not a hub this version can use`, { cause: e });
+    throw new Error(`${contractId} is not a hub this version can use. Bring everything home with the version that made it, then start in a new folder`, { cause: e });
   }
 }
 

@@ -1,0 +1,63 @@
+<title>Prices</title>
+<meta name="description" content="Live BTC/USD and XLM/USD on the session, and the same prices on Stellar through SEP-40." />
+<article>
+  <h1>Prices</h1>
+  <p class="lede">Live prices your session contract reads in the same call, and a slower copy for contracts on Stellar.</p>
+          <p>
+            Two feeds, named in <code>status.feeds</code>. A block sees the price of the block before it.
+          </p>
+          <ul>
+            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops posting it while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left.</li>
+            <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, posted each second. The gateway stops when Stellar Index flags the price or is silent for eight seconds. Until then it posts the last price again, with a new time.</li>
+            <li><b>Both</b> also stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is up to a few minutes behind. That check is skipped while Reflector has no price from the last 15 minutes.</li>
+          </ul>
+          <p>
+            A feed that stops keeps its last price, so check <code>at</code> before you use one.
+          </p>
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Prices carry eight decimal places.
+pub struct Quote {
+    pub price: u64,
+    pub at: TimePoint,
+    /// The second in which the unbroken run of prices began.
+    pub since: u64,
+    /// Average size of a five-second move, over about the last 32 seconds.
+    pub fast: u64,
+    /// The same over about the last 256 seconds.
+    pub slow: u64,
+}
+
+fn quote(&amp;self) -> Option&lt;Quote>;
+
+pub struct Range {
+    pub low: u64,
+    pub high: u64,
+    /// Every second asked for has a price.
+    pub complete: bool,
+}
+
+/// Lowest and highest price over `seconds` seconds from the Unix second
+/// `from`, or none if no price was posted in them. Goes back a week.
+fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
+          <section id="from-a-contract-on-stellar">
+          <h2>From a contract on Stellar</h2>
+          <p>
+            <code>apps/oracle</code> commits both prices to Stellar when either has moved 0.1%, or about a minute after
+            the last time. Any Stellar contract can read them through
+            <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the
+            interface Reflector has too. The app is an ordinary one, two small contracts and a timer, so you can
+            run your own with other rules.
+          </p>
+          <p id="oracle" hidden></p>
+          <pre data-src="apps/oracle/stellar/src/test.rs, on Stellar"><code>pub fn worth(env: Env, oracle: Address, asset: Asset, amount: i128) -> i128 {
+    let oracle = OracleClient::new(&amp;env, &amp;oracle);
+    let last = oracle.lastprice(&amp;asset).unwrap();
+    assert!(last.timestamp + 180 >= env.ledger().timestamp());
+    amount * last.price / 10i128.pow(oracle.decimals())
+}</code></pre>
+          <p>
+            Check the time, as here: when the session stops, the last price stays. Only the last one is kept, so
+            <code>price</code> and <code>prices</code> know no history. These prices are the operator's word, so do not
+            let real value hang on them alone.
+          </p>
+          </section>
+</article>

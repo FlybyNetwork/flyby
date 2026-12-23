@@ -1,0 +1,45 @@
+<title>Errors</title>
+<meta name="description" content="Every error of the hub, the port, the session services and the gateway, and what to do about it." />
+<article>
+<h1>Errors</h1>
+<p class="lede">By where they come from. In TypeScript, <code>run</code> throws the name when you pass it the method.</p>
+<section id="hub">
+<h2>The hub, on Stellar</h2>
+<source-entries src="stellar/hub/src/lib.rs" item="Error"><p data-for="BadSigners">The threshold is zero or over the number of keys, or a key is there twice.</p><p data-for="NoOperator">No operator has this number.</p><p data-for="BadAmount">An amount must be above zero, and a limit not below it.</p><p data-for="OverCap">The operator would hold more of this token than it allows.</p><p data-for="NothingDue">This total has been paid already.</p><p data-for="Underfunded">More than the operator's deposits still hold.</p><p data-for="NotEnoughSignatures">Fewer than the threshold.</p><p data-for="BadSignatureOrder">Signatures go in the order of the keys, each once.</p><p data-for="AlreadyDelegated">The record is away. Bring it home first.</p><p data-for="NotDelegated">The hub has no such record.</p><p data-for="WrongOperator">Another operator has this record.</p><p data-for="WrongCommit">The commit does not follow the last one, or is from an earlier flight.</p><p data-for="EmptyBundle">Neither a commit nor an action in it.</p><p data-for="TooEarly">Ask for the record first, then wait for the ledger you were given.</p><p data-for="BadToken">The token delivered another amount than was sent.</p><p data-for="TooLarge">A state over 4,096 bytes, a key over 128 or data over 768.</p></source-entries>
+</section>
+<section id="port">
+<h2>The port, on the session</h2>
+<source-entries src="engine/sdk/src/lib.rs" item="PortError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="NotOperator">Only the operator may call this.</p><p data-for="WrongArrival">Arrivals from Stellar are taken once each, in order unless deferred.</p><p data-for="NotYourRecord">Another contract holds this record, or it has left.</p><p data-for="UnknownToken">The session has no such token.</p></source-entries>
+</section>
+<section id="timers">
+<h2>Timers</h2>
+<source-entries src="engine/sdk/src/lib.rs" item="TaskError"><p data-for="TooOften">50 ms is the fastest.</p><p data-for="NoTask">It ended, or never was.</p><p data-for="NotDue">The next tick is still to come.</p></source-entries>
+</section>
+<section id="random">
+<h2>Random values</h2>
+<source-entries src="engine/sdk/src/lib.rs" item="RandomError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="NotOperator">Only the operator may call this.</p><p data-for="AlreadyAsked">A request with this tag is waiting. Use another tag.</p><p data-for="NoRequest">Nobody asked, or it has been answered.</p><p data-for="RoundOpen">The round still takes requests, so its secret must stay hidden.</p><p data-for="WrongSecret">The secret does not match the hash published before.</p><p data-for="WrongRound">Rounds open one by one.</p></source-entries>
+</section>
+<section id="prices">
+<h2>Prices</h2>
+<source-entries src="engine/sdk/src/lib.rs" item="FeedError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="NotKeeper">Only the account that posts prices may.</p><p data-for="BadPrice">A price must be above zero.</p></source-entries>
+</section>
+<section id="http">
+<h2>The gateway, over HTTP</h2>
+<div class="wide" tabindex="0" role="region" aria-label="HTTP errors"><table class="plain coded"><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>400</td><td>The request is malformed. A method the gateway does not serve gets a JSON-RPC error, <code>-32601</code>, instead</td></tr>
+<tr><td>404</td><td>No such endpoint</td></tr>
+<tr><td>413</td><td>The body is over 1,000,000 bytes</td></tr>
+<tr><td>429</td><td>Too many calls, streams or faucet requests. Wait and try again</td></tr>
+<tr><td>502</td><td>The session did not answer</td></tr>
+<tr><td>503</td><td>The gateway cannot take more just now</td></tr>
+</tbody></table></div>
+</section>
+<section id="sdk">
+<h2>The SDK</h2>
+<div class="wide" tabindex="0" role="region" aria-label="SDK errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>No Flyby gateway at …</td><td>The address is wrong, or nothing runs there. Start one with <code>npm start</code></td></tr>
+<tr><td>The faucet refused: …</td><td>Usually the limit of 30 an hour</td></tr>
+<tr><td>`kept` holds a different deposit …</td><td>Clear it after each deposit that is done</td></tr>
+<tr><td>The hub cannot give back what is cashed out to it</td><td>Cash out to an account, not to the hub</td></tr>
+<tr><td>The session does not show block … yet</td><td>Reads are over two seconds behind. The session is overloaded or stopping</td></tr>
+</tbody></table></div>
+</section>
+</article>

@@ -1,0 +1,54 @@
+<title>Questions</title>
+<meta name="description" content="Short answers about Flyby: trust, cost, tokens, mainnet and how it differs from a layer 2." />
+<article>
+<h1>Questions</h1>
+<p class="lede">Short answers. Each links to the long one.</p>
+<section id="is-it-a-layer-2">
+<h2>Is it a layer 2?</h2>
+<p>No. A layer 2 has state and tokens of its own that live there. A Flyby session borrows records from contracts on Stellar and gives them back. Your app stays a Stellar app.</p>
+</section>
+<section id="why-two-contracts">
+<h2>Why do I write two contracts?</h2>
+<p>Stellar and the session engine run different virtual machines. Both contracts are Rust, and the one on Stellar is usually short: it lends the record and takes it back.</p>
+</section>
+<section id="can-other-contracts-read-it">
+<h2>Can other Stellar contracts read a record that is away?</h2>
+<p>Yes, its last committed state, from the hub with <code>record</code> or through a function of yours. Commit more often if they need it fresher.</p>
+</section>
+<section id="what-if-the-operator-disappears">
+<h2>What if the operator disappears?</h2>
+<p>Your contract asks for the record, waits 720 ledgers, about an hour, and takes it back at its last commit. Deposited tokens have no such way out yet. <a href="/security/">What that means</a>.</p>
+</section>
+<section id="can-the-operator-cheat">
+<h2>Can the operator cheat?</h2>
+<p>It can sign a wrong state, and Stellar would accept it. There are no fraud proofs. It cannot touch another operator's records or tokens. Choose an operator you trust, or <a href="/docs/operator/">be one</a>.</p>
+</section>
+<section id="what-does-it-cost">
+<h2>What does it cost?</h2>
+<p>Nothing on testnet. The operator pays Stellar's fees for commits, cash-outs and actions. A player pays the fee for delegating and depositing. On the session, storage takes a token that the faucet gives away.</p>
+</section>
+<section id="is-it-on-mainnet">
+<h2>Is it on mainnet?</h2>
+<p>No. It has not been audited, and nothing with real money should run on it.</p>
+</section>
+<section id="which-tokens">
+<h2>Which tokens can I use?</h2>
+<p>Any Stellar asset or token contract that delivers exactly what was sent, once the operator has set a limit for it. The testnet session takes XLM and TESTUSD, a test dollar.</p>
+</section>
+<section id="can-one-app-use-two-records">
+<h2>Can two records meet in one call?</h2>
+<p>Yes, if both are on the same session. Your contract can change them together, and it reads any other contract there in the same call. That is how an order book fills two traders at once.</p>
+</section>
+<section id="is-it-private">
+<h2>Is a session private?</h2>
+<p>No. Anyone can read its state and events through the gateway.</p>
+</section>
+<section id="how-fast">
+<h2>How fast is it?</h2>
+<p>The target is a block every 10&nbsp;ms. What a player feels is that plus the way to the server and back. <a href="/explorer/">The pace right now</a>.</p>
+</section>
+<section id="can-i-use-it">
+<h2>Can I use the code?</h2>
+<p>Yes, under the Apache 2.0 licence.</p>
+</section>
+</article>

@@ -1,10 +1,18 @@
 import { defineConfig, loadEnv } from "vite";
 import { FOOTER, HEADER } from "./src/frame.ts";
+import { dress, PAGES, searchable } from "./src/manual.ts";
 
 const page = (path: string) => new URL(path, import.meta.url).pathname;
+const SEARCH = "virtual:search";
 
 export default defineConfig(({ mode }) => ({
   plugins: [
+    {
+      name: "docs",
+      transformIndexHtml: { order: "pre", handler: (html, { path }) => dress(path.replace(/index\.html$/, ""), html) },
+      resolveId: (id) => (id === SEARCH ? `\0${SEARCH}` : undefined),
+      load: (id) => (id === `\0${SEARCH}` ? `export default ${JSON.stringify(searchable())}` : undefined),
+    },
     {
       name: "frame",
       transformIndexHtml: (html) =>
@@ -17,8 +25,10 @@ export default defineConfig(({ mode }) => ({
   ],
   build: {
     rollupOptions: {
-      input: ["index", "docs/index", "docs/first-app/index", "explorer/index", "security/index", "404"]
-        .map((name) => page(`${name}.html`)),
+      input: [
+        ...["index", "explorer/index", "security/index", "404"].map((name) => page(`${name}.html`)),
+        ...PAGES.map(({ path }) => page(`.${path}index.html`)),
+      ],
     },
   },
 }));

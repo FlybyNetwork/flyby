@@ -1,0 +1,73 @@
+<title>Gateway over HTTP</title>
+<meta name="description" content="The four endpoints of a Flyby gateway, with the engine methods it lets through." />
+<article>
+<h1>Gateway over HTTP</h1>
+<p class="lede">Four endpoints. The TypeScript SDK uses only these, so a client in another language can do all it does.</p>
+<p>Bodies are JSON, and any website may call. <a href="/openapi.json">The same as an OpenAPI description</a>, for tools that read one.</p><section id="status">
+<h2><code>GET /status</code></h2>
+<p>What the session is. Asking does not wake one at rest.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
+  "network": { "rpcUrl": "https://soroban-testnet.stellar.org", "passphrase": "Test SDF Network ; September 2015", … },
+  "hub": "CAWRDNEASUDTKWKZ7RCJU46CFM5KRSSNT43YPOZK3REPEPKWVURSOKIR",
+  "operator": 1,
+  "port": "3nbGBQhUDRjqreVv7pz5twywV2GBodXD7Jr4JeQWQAYb",
+  "tokens": [{ "symbol": "XLM", "stellar": "CDLZ…CYSC", "engine": "8uwD…uCmG" }, …],
+  "feeds": [{ "name": "BTC/USD", "engine": "5cej…YpRB" }, …],
+  "tasks": "44Lq…cE3V",
+  "random": "3dow…ovEm",
+  "blockMs": 10,
+  "block": 3199,
+  "freeGb": 1717
+}</code></pre><p>Addresses starting with C are on Stellar. The others are on the session, in base58. <a href="/docs/reference/typescript/#Status">Each field</a>.</p>
+</section>
+<section id="rpc">
+<h2><code>POST /rpc</code></h2>
+<p>One JSON-RPC 2.0 request to the engine. Batches are not taken.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/rpc \
+  -d '{ "jsonrpc": "2.0", "id": 1, "method": "getChainTip", "params": {} }'</code></pre><pre data-name="Answer"><code>{"jsonrpc":"2.0","id":1,"result":{"blockHeight":"3206","blockHash":"ExfShjWwupgveXFEmrDi5edcmWYJBpcP7x4tjrvoHdaP"}}</code></pre><div class="wide" tabindex="0" role="region" aria-label="Methods"><table class="plain"><thead><tr><th>Method</th><th>What it gives</th><th>Takes</th></tr></thead><tbody><tr><td><code>getChainTip</code></td><td>The last block: its height and hash</td><td>Nothing</td></tr>
+<tr><td><code>getBlockByHeight</code></td><td>One block</td><td><code>blockHeight</code></td></tr>
+<tr><td><code>getChainConfig</code></td><td>The rules of the chain, such as gas and size limits</td><td>Nothing</td></tr>
+<tr><td><code>getServerLimits</code></td><td>What one request may ask of the engine</td><td>Nothing</td></tr>
+<tr><td><code>getNetworkInfo</code></td><td>The network a transaction is signed for</td><td>Nothing</td></tr>
+<tr><td><code>getVersionInfo</code></td><td>The wire format and methods of the engine</td><td>Nothing</td></tr>
+<tr><td><code>sendTransaction</code></td><td>Takes a signed call and gives its hash</td><td><code>signedTransaction</code></td></tr>
+<tr><td><code>getTransactionStatus</code></td><td>Where a call has got to. Held for up to 500 ms while there is nothing to say, so ask again at once</td><td><code>transactionHash</code></td></tr>
+<tr><td><code>getTransactionReceipt</code></td><td>What a finished call did</td><td><code>transactionHash</code></td></tr>
+<tr><td><code>getTransactionInput</code></td><td>The call as it was sent</td><td><code>transactionHash</code></td></tr>
+<tr><td><code>getTransactionsByBlock</code></td><td>The calls in a block</td><td><code>blockHeight</code></td></tr>
+<tr><td><code>getTransactionsByRootAddress</code></td><td>The calls an account sent</td><td><code>address</code></td></tr>
+<tr><td><code>simulateInvocation</code></td><td>Runs a call without sending it. Every view is one</td><td><code>address, entrypoint, calldata</code></td></tr>
+<tr><td><code>simulateInvocations</code></td><td>Up to 16 at one height</td><td><code>invocations</code></td></tr>
+<tr><td><code>getStorage</code></td><td>One stored value of a contract</td><td><code>address, key</code></td></tr>
+<tr><td><code>getBalance</code></td><td>The native tokens of an address</td><td><code>address</code></td></tr>
+<tr><td><code>getRegisteredAuth</code></td><td>The key that signs for an address</td><td><code>address</code></td></tr>
+<tr><td><code>getContractDeployment</code></td><td>How a contract was deployed</td><td><code>address</code></td></tr>
+<tr><td><code>getEffectiveContract</code></td><td>Which code runs at an address</td><td><code>address, context</code></td></tr>
+<tr><td><code>getContractArtifact</code></td><td>A contract's code</td><td><code>hash</code></td></tr>
+<tr><td><code>getEvents</code></td><td>Past events, by contract and topic, in pages</td><td><code>filters, start or cursor</code></td></tr>
+</tbody></table></div>
+<p>These are Thruput's own methods, and <a href="https://github.com/thruputchain">its client</a> speaks them. Any other gets the error <code>-32601</code>. A call that lost to another in its block is sent again by the gateway for as long as it is valid.</p>
+</section>
+<section id="events">
+<h2><code>GET /events</code></h2>
+<p>New events as a server-sent stream. Name 1 to 8 contracts.</p><pre data-name="Ask"><code>curl -N "http://127.0.0.1:8787/events?contract=5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB"</code></pre><pre data-name="Answer"><code>: ready
+
+data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8affd99a9d420672445faff013e04842b8eb4d989c0d3e38de6858c527f59d"],"data":"ff603d70674a040000ff35563d80b5fbf318","block":4191,"tx":"9uszpdbXHkMimMKZUtNeMYvEM83hfyTr3p57vKCEfZMk"}]</code></pre><ul>
+<li><code>: ready</code> comes once every later event will reach you. Read the state then.</li>
+<li>Each <code>data</code> line is a list of one block's or several blocks' events. Topics and data are hexadecimal.</li>
+<li>A lone <code>:</code> comes every 25 seconds. After a minute of silence, connect again.</li>
+<li>A reader more than a megabyte behind is cut off. Nothing is sent again, so read the state when you reconnect.</li>
+</ul>
+</section>
+<section id="faucet">
+<h2><code>POST /faucet</code></h2>
+<p>Test networks only. <code>engine</code> gets tokens for storage and 1,000 TESTUSD. <code>stellar</code> may be left out; it is made and funded if it is new.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
+  -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…" }'</code></pre><pre data-name="Answer"><code>{}</code></pre>
+</section>
+<section id="background">
+<h2>In the background</h2>
+<p>A program that runs all day should not keep the session at full speed when nobody else is there. Add <code>background</code> to the query of <code>/rpc</code> or <code>/events</code>.</p>
+</section>
+<section id="errors-and-limits">
+<h2>Errors and limits</h2>
+<p>An error is a status and a line of text. <a href="/docs/reference/errors/#http">What each means</a>, and <a href="/docs/reference/limits/">how much you may ask</a>.</p>
+</section>
+</article>
