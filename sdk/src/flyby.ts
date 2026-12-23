@@ -140,7 +140,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
      * committed and the last state. Nothing once it is home. `key` is what the app's
      * contract on Stellar names it by. */
     async record(app: string, key: Uint8Array) {
-      return (await hub.record({ app, key: Buffer.from(key) })).result;
+      return (await hub.record({ app, key })).result;
     },
 
     /** Waits until the session has a record that was handed to it. */

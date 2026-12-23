@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dice</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Dice</h1>
+      <p id="die" aria-hidden="true">⚅</p>
+      <dl>
+        <div><dt>Pot</dt><dd id="pot">0</dd></div>
+        <div><dt>Score</dt><dd id="score">0</dd></div>
+        <div><dt>On Stellar</dt><dd id="there">0</dd></div>
+      </dl>
+      <p id="notice" role="status">Looking for the session</p>
+      <div id="buttons">
+        <button id="start" disabled>Open a game</button>
+        <button id="roll" disabled>Roll</button>
+        <button id="bank" disabled>Bank the pot</button>
+        <button id="home" disabled>Bring it home</button>
+      </div>
+      <h2>Best pots, kept on Stellar</h2>
+      <p id="nobody">Nobody has banked one yet.</p>
+      <ol id="table"></ol>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

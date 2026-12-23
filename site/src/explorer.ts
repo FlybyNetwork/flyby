@@ -108,7 +108,7 @@ async function lookUp() {
     if (e.fields.key instanceof Uint8Array) keys.set([...e.fields.key].join(), e.fields.key);
   }
   const some = [...keys.values()].slice(0, MOST_RECORDS);
-  const records = await Promise.all(some.map(async (key) => (await hub!.record({ app: asked, key: key as Buffer })).result));
+  const records = await Promise.all(some.map(async (key) => (await hub!.record({ app: asked, key })).result));
   if (asked !== contract) return;
   const away = records.filter((r) => r != null);
   facts(
