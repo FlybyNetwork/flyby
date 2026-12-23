@@ -153,7 +153,25 @@ test("a cash-out goes to the account the player last put money in from", async (
   await leaving;
   await player.start(none, none);
   await player.cashOut(player.account);
-  assert.deepEqual(asked.exits, [mine, mine, throwaway]);
+  // Only now is no one else's money in play.
+  await player.start(none, none);
+  await player.cashOut(player.account);
+  assert.deepEqual(asked.deposits, [mine, mine, other, throwaway]);
+  assert.deepEqual(asked.exits, asked.deposits);
+});
+
+test("a wallet's money already in play goes back to the wallet after a start with test money", async () => {
+  const { flyby, asked } = session();
+  const wallet = Keypair.random().publicKey();
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 0n }));
+  flyby.approve = async () => { throw new Error("the page was closed"); };
+  await assert.rejects(new Player(flyby, address(1)).start(none, none, signer(wallet)));
+  const player = new Player(flyby, address(1));
+  await player.balance();
+  flyby.approve = async () => ({}) as never;
+  await player.start(none, none);
+  await player.cashOut(player.account);
+  assert.deepEqual(asked, { deposits: [wallet], exits: [wallet], funded: [undefined, undefined] });
 });
 
 test("money from a passkey's account goes back there, never to the account that paid the fee", async () => {

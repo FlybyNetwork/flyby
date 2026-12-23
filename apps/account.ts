@@ -106,13 +106,16 @@ export class Account {
       if (!exists) throw e;
       console.warn("No new funds:", e);
     });
+    // Asked before the balance, as its arrival ends the wait for it.
+    const coming = !!this.chosen && !!this.kept(this.chosen).get();
+    const empty = (await this.balance()) < TOKEN;
     // Only now, as a cash-out to an account that does not exist would fail.
     if (wallet) localStorage.setItem(this.chosenAt, account);
-    // Unless a deposit from the wallet may still arrive, which goes back there.
-    else if (!this.chosen || !this.kept(this.chosen).get()) localStorage.removeItem(this.chosenAt);
+    // What came from the wallet, or still may, goes back there.
+    else if (empty && !coming) localStorage.removeItem(this.chosenAt);
     const kept = this.kept(account);
     at(1);
-    if ((await this.balance()) < TOKEN) {
+    if (empty) {
       const token = this.flyby.status.tokens[0]!.stellar;
       if (wallet && !contract && !kept.get()) {
         const { balance, numSubEntries } = await stellar.getAccountEntry(account);
