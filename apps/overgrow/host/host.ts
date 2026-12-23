@@ -26,7 +26,6 @@ interface Saved {
   funded?: boolean;
   home?: string;
   app?: string;
-  open?: boolean;
 }
 
 export async function startHost(
@@ -143,23 +142,18 @@ async function setUp(
     store();
     report({ kind: "deployed", app: saved.app });
   }
-  if (!saved.open) {
-    const home = new StellarOvergrow({ ...options, contractId: saved.home });
-    const engine_app = Buffer.from(engineAddress(saved.app));
-    // An earlier start may have opened it and stopped before it could say so.
-    const key = Buffer.from("room");
-    const record = await openHub(network, hub, owner).record({ app: saved.home, key });
-    const delegation =
-      record.result?.delegation ??
-      (await (await home.open({ operator, engine_app })).signAndSend()).result.unwrap();
-    const ask = { client: flyby.client, address: engineAddress(port), args: { delegation } };
-    for (let i = 0; !(await FlybyPort.v0_1.delegation.view(ask)).value; i++) {
-      if (i > 600) throw new Error("The room did not reach the session");
-      await sleep(100);
-    }
-    saved.open = true;
-    store();
-    report({ kind: "opened", delegation: Number(delegation) });
+  // Looked at on every start: the room goes home if the session is silent for an hour.
+  const home = new StellarOvergrow({ ...options, contractId: saved.home });
+  const engine_app = Buffer.from(engineAddress(saved.app));
+  const record = await openHub(network, hub, owner).record({ app: saved.home, key: Buffer.from("room") });
+  const delegation =
+    record.result?.delegation ??
+    (await (await home.open({ operator, engine_app })).signAndSend()).result.unwrap();
+  const ask = { client: flyby.client, address: engineAddress(port), args: { delegation } };
+  for (let i = 0; !(await FlybyPort.v0_1.delegation.view(ask)).value; i++) {
+    if (i > 600) throw new Error("The room did not reach the session");
+    await sleep(100);
   }
+  if (!record.result) report({ kind: "opened", delegation: Number(delegation) });
   return { home: saved.home, app: saved.app };
 }
