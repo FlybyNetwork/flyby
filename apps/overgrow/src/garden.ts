@@ -20,6 +20,8 @@ export interface Watcher {
   seats(players: Players): void;
   seed?(seat: number, cell: number): void;
   round?(winner: string | null, block: number): void;
+  /** Events may have been missed before this. */
+  connected?(): void;
 }
 
 /** Follows a game until the returned function is called. */
@@ -38,6 +40,7 @@ export function watch(flyby: Flyby, app: ContractAddress, on: Watcher) {
         players = seats.map((p) => p && toBase58(p));
       }
       on.seats(players);
+      on.connected?.();
     },
     take: (events) => {
       for (const { topics, data, block } of events) {
