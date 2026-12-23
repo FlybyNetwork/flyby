@@ -11,7 +11,7 @@ import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
 import { Player, steps as setUp } from "./player.ts";
 import { Tapline } from "./tapline.ts";
-import { decodeTap } from "./taps.ts";
+import { decodeTap, undone } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const STAKES = [1, 2, 5];
@@ -167,15 +167,19 @@ function take(event: ReturnType<typeof decodeTap>) {
     const payout = xlm(event.fields.payout);
     // The odds may have moved a little on the way, so only this figure is the bet.
     if (mark?.state !== "open") say(`${xlm(stake)} XLM placed. It pays ${payout.toFixed(2)} if the line touches it.`);
-    marks.set(key, { column: Number(column), row: Number(row), stake: xlm(stake), payout, state: "open" });
+    marks.set(key, { column: Number(column), row: Number(row), stake: xlm(stake), payout, state: "open", opened: performance.now() });
   }
 }
 
 /** Reads what the stream may have missed: the balance and this player's bets. */
 async function resync() {
+  const asked = performance.now();
   const [taps, settlements] = await player!.history();
   for (const event of settlements!) take(event);
   for (const event of taps!) take(event);
+  const gone = undone(marks, taps!, asked);
+  for (const key of gone) marks.delete(key);
+  if (gone.length) notice("The session restarted and undid your last tap. You have your stake back.");
   void showBalance();
 }
 

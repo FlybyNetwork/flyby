@@ -74,11 +74,14 @@ export class Trip {
     return this.there();
   }
 
+  async isAway() {
+    return Boolean(await this.#record());
+  }
+
   async bringHome() {
-    const isAway = async () => Boolean(await this.#record());
-    if (await isAway()) {
+    if (await this.isAway()) {
       await (await this.#home.request_undelegation({ user: this.#user.publicKey() })).signAndSend();
-      await until(1000, async () => !(await isAway()));
+      await until(1000, async () => !(await this.isAway()));
     }
     return this.there();
   }

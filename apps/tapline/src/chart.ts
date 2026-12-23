@@ -12,6 +12,8 @@ export interface Mark {
   stake: number;
   payout: number;
   state: "sending" | "open" | "won" | "lost" | "back";
+  /** When it was seen to be placed. */
+  opened?: number;
   /** When it was settled, to fade it out. */
   ended?: number;
 }

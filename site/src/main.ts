@@ -156,24 +156,42 @@ function bringHome(flying: Trip) {
     async () => {
       $("aboard").inert = true;
       chart.comeBack();
-      onStellar = await flying.bringHome();
-      chart.land();
-      log(`Home with ${onStellar}`, spent(performance.now() - start));
-      if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
-      trip = undefined;
-      $("aboard").inert = false;
-      $("aboard").hidden = true;
-      $("flight").classList.remove("aloft");
-      $("go").hidden = false;
-      $("go").textContent = "Send another up";
-      $("go").focus({ preventScroll: true });
-      showStep("home");
+      landed(await flying.bringHome(), start);
     },
     () => {
       $("aboard").inert = false;
       chart.stay("orbit");
+      void landLate(flying, start);
     },
   );
+}
+
+function landed(count: bigint, start: number) {
+  onStellar = count;
+  chart.land();
+  log(`Home with ${onStellar}`, spent(performance.now() - start));
+  if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
+  trip = undefined;
+  $("aboard").inert = false;
+  $("aboard").hidden = true;
+  $("flight").classList.remove("aloft");
+  $("go").hidden = false;
+  $("go").textContent = "Send another up";
+  $("go").focus({ preventScroll: true });
+  showStep("home");
+}
+
+/** A counter that was given up on may still come home. */
+async function landLate(flying: Trip, start: number) {
+  while (trip === flying) {
+    await new Promise((done) => setTimeout(done, 2000));
+    if (busy) continue;
+    const count = await flying.isAway().then((away) => (away ? undefined : flying.there())).catch(() => undefined);
+    if (count === undefined || busy || trip !== flying) continue;
+    landed(count, start);
+    $("notice").textContent = "";
+    show();
+  }
 }
 
 let lastFlight: bigint | undefined;
