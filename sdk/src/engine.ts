@@ -16,6 +16,7 @@ import { ERC20 } from "@thruputchain/client/contracts";
 import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
 
 const CALL_GAS = 25_000_000n;
+const RESEND_MS = 20;
 
 /** One native token, which pays for storage on the engine. */
 export const TOKEN = 10_000_000n;
@@ -29,7 +30,26 @@ export function connect(rpcUrl: string) {
 
 export function openWallet(client: Client, signer: Ed25519Signer) {
   const account = createPubkeyAccount({ signer, nonce: 0n });
-  return createWalletClient({ client, account });
+  const wallet = createWalletClient({ client, account });
+  /** A call that lost to another in its block is tried by the engine a few times and
+   * then forgotten, so this puts it in again: one signed call never runs twice. */
+  const executeAndWait: typeof wallet.executeAndWait = (request, wait) => {
+    let signedTransaction: Uint8Array | undefined;
+    let next = 0;
+    const onSigned = (call: { signedTransaction: Uint8Array }) => void (signedTransaction = call.signedTransaction);
+    return createWalletClient({ client, account, onSigned }).executeAndWait(request, {
+      ...wait,
+      onStatus: (s) => {
+        wait?.onStatus?.(s);
+        if (s instanceof UnsupportedRpcValue || (s.status !== "retry" && s.status !== "unknown")) return;
+        if (!signedTransaction || Date.now() < next) return;
+        next = Date.now() + RESEND_MS * (0.5 + Math.random());
+        // What became of it shows in the next status.
+        client.sendTransaction({ signedTransaction }).catch(() => {});
+      },
+    });
+  };
+  return { ...wallet, executeAndWait };
 }
 
 export function gas(limit = CALL_GAS) {

@@ -376,6 +376,30 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
   node.close();
 });
 
+test("calls that clash in one block all land, each of them once", async (t) => {
+  // By way of the gateway, and straight to the engine as the operator's own calls go.
+  for (const [client, sent] of [[flyby.client, 0], [options.client, 100]] as const) {
+    const feed = await feedOf(operator);
+    const seen: bigint[] = [];
+    const take = (events: StreamEvent[]) => {
+      for (const e of events) seen.push(decodeEvent(e)!.fields.price);
+    };
+    t.after(flyby.follow({ contracts: [feed], take }));
+    await sleep(300);
+    const prices = Array.from({ length: 24 }, (_, i) => BigInt(1000 + sent + i));
+    const keeper = openWallet(client, key);
+    // The gateway serves callers that send for themselves, so nothing here resends.
+    const tell = (p: bigint) =>
+      sent
+        ? run(keeper, push(feed, p))
+        : keeper.executeAndWait({ invocation: push(feed, p), gasLimit: gas() }, { timeoutMs: 8000, pollingIntervalMs: 5 });
+    const lost = (await Promise.allSettled(prices.map(tell))).filter((r) => r.status === "rejected");
+    assert.equal(lost.length, 0, `${lost.length} were lost: ${lost[0]?.reason}`);
+    for (let i = 0; i < 40 && seen.length < prices.length; i++) await sleep(50);
+    assert.deepEqual(seen.sort(), prices);
+  }
+});
+
 test("the engine slows down for background programs and speeds up for people", async (t) => {
   const quiet = await openFlyby(url, { background: true });
   const perSecond = async () => {

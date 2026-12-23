@@ -50,6 +50,13 @@ const HOLD_MS = 500;
 /** What the node says when a block lands while it runs a view. */
 const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
 const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
+/** What the node says of a call that lost to another in its block. It soon forgets
+ * such a call, so the gateway sends it again; one signed call never runs twice. */
+const CLASHED = /"status":"(retry|unknown)"/;
+const RESEND_MS = 20;
+/** Longer than a call stays valid at full speed, and more bytes than calls that clash have. */
+const KEEP_MS = 10_000;
+const KEEP_BYTES = 16_384;
 
 export interface ServerOptions {
   port: number;
@@ -88,6 +95,9 @@ export async function startServer(options: ServerOptions) {
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour);
   const streams = new Set<Stream>();
+
+  /** Calls sent lately, by hash, oldest first. */
+  const sent = new Map<string, { params: unknown; until: number; next: number }>();
 
   const stopTail = tail(
     client,
@@ -168,7 +178,7 @@ export async function startServer(options: ServerOptions) {
     }
     const signal = AbortSignal.timeout(10_000);
     const hold = Date.now() + HOLD_MS;
-    for (let tries = 1; ; tries++) {
+    const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
       const answer = await fetch(options.node, {
         method: "POST",
@@ -178,6 +188,18 @@ export async function startServer(options: ServerOptions) {
       });
       const text = await answer.text();
       if (!answer.ok) throw new Error(`The engine answered ${answer.status}`);
+      return text;
+    };
+    for (let tries = 1; ; tries++) {
+      const text = await ask(method, params);
+      if (method === "sendTransaction") keep(text, params);
+      if (method === "getTransactionStatus" && CLASHED.test(text)) {
+        const call = sent.get((params as { transactionHash?: string } | undefined)?.transactionHash ?? "");
+        if (call && Date.now() >= call.next && Date.now() < call.until) {
+          call.next = Date.now() + RESEND_MS * (0.5 + Math.random());
+          await ask("sendTransaction", call.params);
+        }
+      }
       const again =
         method === "getTransactionStatus"
           ? UNFINISHED.test(text) && Date.now() < hold
@@ -185,6 +207,18 @@ export async function startServer(options: ServerOptions) {
       if (!again) return text;
       await sleep(POLL_MS);
     }
+  }
+
+  function keep(answer: string, params: unknown) {
+    const now = Date.now();
+    for (const [hash, { until }] of sent) {
+      if (until > now) break;
+      sent.delete(hash);
+    }
+    const hash = JSON.parse(answer).result?.transactionHash;
+    if (!hash || JSON.stringify(params).length > KEEP_BYTES) return;
+    sent.delete(hash);
+    sent.set(hash, { params, until: now + KEEP_MS, next: now + RESEND_MS });
   }
 
   function open(who: string, names: string[], response: ServerResponse, background: boolean) {
