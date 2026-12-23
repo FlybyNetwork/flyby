@@ -4,7 +4,7 @@ import "./style.css";
 import { engineAddress, type Flyby, openFlyby, refusal } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
-import { clockGap, COLUMN, COLUMNS, columnAt, XLM } from "./market.ts";
+import { clockGap, COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
 import { Player, STEPS } from "./player.ts";
 import { decodeEvent, Tapline } from "./tapline.ts";
 
@@ -238,7 +238,7 @@ async function open() {
         if (quote) {
           const at = Number(quote.fields.at / 1_000_000n);
           ahead = clockGap(ahead, at - Date.now());
-          prices.push({ at, price: Number(quote.fields.price) / 1e8 });
+          remember(prices, at, Number(quote.fields.price) / 1e8);
           continue;
         }
         const event = decodeEvent(e);

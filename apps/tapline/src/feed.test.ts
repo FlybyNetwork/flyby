@@ -83,6 +83,19 @@ test("a page that lost its connection goes back to the live price at once", (t) 
   }
 });
 
+test("a page hidden for hours keeps only the prices it can draw", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-20") });
+  const page = new Session(100);
+  page.say(PRICE);
+  page.step();
+  assert.equal(page.source, "live");
+  for (let i = 0; i < 36_000; i++) {
+    t.mock.timers.tick(100);
+    page.say(PRICE);
+  }
+  assert.ok(page.readings.length > 290 && page.readings.length < 310, `${page.readings.length} kept`);
+});
+
 test("a jump over missing prices touches nothing between", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000_000_000 });
   const page = new Session(100);

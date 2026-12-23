@@ -1,7 +1,7 @@
 // Bitcoin's price for the site's own boards: from the session's feed when one is
 // running, else from a recording. It never sends a transaction.
 
-import { clockGap } from "./market.ts";
+import { clockGap, remember } from "./market.ts";
 import type { Market } from "./odds.ts";
 
 /** Prices are kept as the feed posts them, with 8 decimals. */
@@ -173,7 +173,7 @@ export class Prices {
   protected hear(price: number, at: number) {
     this.ahead = clockGap(this.ahead, at - Date.now());
     this.live.push(price, at);
-    if (this.source === "live") this.readings.push({ at, price: price / UNIT });
+    if (this.source === "live") remember(this.readings, at, price / UNIT);
   }
 
   private async play() {

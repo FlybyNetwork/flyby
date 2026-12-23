@@ -39,6 +39,12 @@ export function clockGap(known: number, seen: number) {
   return seen < known - 5000 ? seen : Math.max(known, seen);
 }
 
+/** Adds a price to those the chart draws. Hidden pages draw nothing, so old ones go here. */
+export function remember(prices: { at: number; price: number }[], at: number, price: number) {
+  prices.push({ at, price });
+  while (prices[0]!.at < at - 30_000) prices.shift();
+}
+
 export function columnAt(ms: number) {
   return Math.floor(ms / 1000 / COLUMN);
 }

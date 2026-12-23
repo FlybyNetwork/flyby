@@ -55,7 +55,7 @@ export class Painter {
     this.seeds.push({ seat, cell, at: performance.now() });
   }
 
-  cellAt(event: PointerEvent) {
+  cellAt(event: MouseEvent) {
     const box = this.canvas.getBoundingClientRect();
     const along = (at: number, size: number) =>
       Math.min(SIDE - 1, Math.max(0, Math.floor((at / size) * SIDE)));

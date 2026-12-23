@@ -139,7 +139,8 @@ canvas.onpointermove = (e) => {
 canvas.onpointerleave = () => {
   painter.aim = undefined;
 };
-canvas.onpointerdown = (e) => void plant(painter.cellAt(e));
+// Unlike "pointerdown", never a right-click or a pinch.
+canvas.onclick = (e) => void plant(painter.cellAt(e));
 canvas.onkeydown = (e) => {
   const aim = painter.aim ?? (SIDE * SIDE + SIDE) / 2;
   const [x, y] = [aim % SIDE, Math.floor(aim / SIDE)];

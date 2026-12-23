@@ -46,12 +46,7 @@ export class Chart {
   private now = 0;
   private colours: Record<"paper" | "ink" | "faint" | "rule" | "mark" | "win" | "loss", string>;
 
-  /** On a page that scrolls, listen for "click", so a swipe across the board is not a tap. */
-  constructor(
-    canvas: HTMLCanvasElement,
-    tapped: (column: number, row: number) => void,
-    press: "pointerdown" | "click" = "pointerdown",
-  ) {
+  constructor(canvas: HTMLCanvasElement, tapped: (column: number, row: number) => void) {
     this.canvas = canvas;
     this.pen = canvas.getContext("2d")!;
     const style = getComputedStyle(document.documentElement);
@@ -65,7 +60,8 @@ export class Chart {
       win: colour("win"),
       loss: colour("loss"),
     };
-    canvas.addEventListener(press, (e) => {
+    // Unlike "pointerdown", never a right-click, a swipe or a pinch.
+    canvas.addEventListener("click", (e) => {
       const { column, row } = this.boxAt(e.offsetX, e.offsetY);
       tapped(column, row);
     });
