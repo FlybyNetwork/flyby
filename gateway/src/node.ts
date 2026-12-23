@@ -223,8 +223,10 @@ async function stopLeftover(chain: string) {
         .trim()
         .split("\n")
         .map(Number);
-    } catch {
-      return [];
+    } catch (e) {
+      // 1 is none found; anything else, such as no pgrep here, is no answer.
+      if ((e as { status?: number | null }).status === 1) return [];
+      throw e;
     }
   };
   for (const signal of ["SIGINT", "SIGKILL"] as const) {

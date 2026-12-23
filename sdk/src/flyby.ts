@@ -118,6 +118,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
 
     /** Sends a player's tokens back out to any Stellar address. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint) {
+      if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
       const exit = FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount });
       return shown(token, await run(wallet, exit));
     },

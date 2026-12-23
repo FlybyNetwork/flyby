@@ -265,6 +265,9 @@ test("what an approval or a cash-out changed can be read at once", async (t) => 
     await send();
     assert(behind < 0, "It came back while readers could not see it yet");
   }
+  const { hub } = flyby.status;
+  await assert.rejects(flyby.withdraw(wallet, token, hub, 1n), /cannot give back/);
+
   behind = 3;
   await flyby.balance(token, wallet.account.address, 1n);
   assert(behind < 0, "The balance is from before the block asked for");

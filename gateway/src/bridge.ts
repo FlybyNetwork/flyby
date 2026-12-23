@@ -340,11 +340,11 @@ class Bridge {
       }
     }
     try {
-      await this.must(refuse.invocation(port, gas(), args));
+      await run(wallet, refuse.invocation(port, gas(), args), refuse);
       report({ kind: "arrived", arrival, refused: refused || "No answer in time" });
     } catch (e) {
-      // The port refuses only what is done: an offer landed after all.
-      if (!refusal(e)) throw e;
+      // The port has it already: an offer landed after all.
+      if (message(e) !== "WrongArrival") throw e;
       report({ kind: "arrived", arrival });
       return false;
     }

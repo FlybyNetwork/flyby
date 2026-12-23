@@ -812,6 +812,31 @@ test("a hand-back asked for before a restart is still asked for after it", async
   assert.deepEqual(b.saved.current!.releases, [5n]);
 });
 
+/** The port's refusal with one of its errors, as the engine reports it. */
+function no(error: number) {
+  const abortData = Uint8Array.from([...Buffer.from("ff1576a657c528bf4c", "hex"), error]);
+  const receipt = { execution: { result: "abort", abortData } };
+  const transaction = { outcome: "failed", hash: new Uint8Array(32), receipt };
+  return new ThruputError("transactionFailed", "refused", { transaction } as any);
+}
+
+test("a hand-back the port refuses for any reason but having it is tried again", async () => {
+  const receive = Buffer.from(FlybyPort.v0_1.receive.entrypoint);
+  let asked = 0;
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      if (receive.equals(Buffer.from(invocation.entrypoint)) || asked++ < 1) throw no(2);
+    },
+  };
+  const some = new Uint8Array(1);
+  const offer = { arrival: 1n, engineApp: new Uint8Array(32).fill(1), app, key: some, state: some, data: some };
+  const b = open(new PretendHub(), { offers: [offer] }, undefined, wallet);
+  await until("the hand-back", () => b.events.some((e) => e.kind === "arrived"), 5);
+  await b.stop();
+  assert.equal(asked, 2);
+  assert(b.events.some((e) => e.kind === "arrived" && e.refused));
+});
+
 test("an app that took a record late is still offered the next one", async () => {
   const taken: number[] = [];
   const receive = Buffer.from(FlybyPort.v0_1.receive.entrypoint);
@@ -819,8 +844,7 @@ test("an app that took a record late is still offered the next one", async () =>
     executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
       const arrival = invocation.calldata[0];
       if (!receive.equals(Buffer.from(invocation.entrypoint))) {
-        const transaction = { outcome: "failed", hash: new Uint8Array(32) };
-        throw new ThruputError("transactionFailed", "taken already", { transaction } as any);
+        throw no(3);
       }
       if (arrival === 1) {
         await sleep(timeoutMs);
