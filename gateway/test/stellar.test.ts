@@ -175,3 +175,12 @@ test("an account that runs low is filled up, and only then", async () => {
   await Promise.all([refill(net, account.publicKey()), pay.signAndSend()]);
   assert(await held() > full - 1_000_000n);
 });
+
+test("a bundle of any size too large for Stellar is refused, so that it is made smaller", async () => {
+  const app = probe.options.contractId;
+  // The network's limit is met first, then the server's own limits on a request.
+  for (const records of [13, 48, 100]) {
+    const commits = Array.from({ length: records }, (_, i) => commit(i, BigInt(i + 1), Buffer.alloc(4096), false));
+    await assert.rejects(calls.commit({ app, commits, actions: [] }), Refused, `${records} records`);
+  }
+});

@@ -530,7 +530,7 @@ test("an exit during a payment, read twice, and read again after it was paid, is
   const file = owing([cashOut("a", 5n)]);
   const payments = new Payments(file);
   const first = payments.next(false)!;
-  payments.refused(first);
+  payments.failed(first, true);
   for (let i = 0; i < 2; i++) payments.owe([cashOut("a", 5n), cashOut("a", 8n, 3n)]);
   // Its earlier refusals are over, so the rest is due at once.
   payments.paid(first);
@@ -547,6 +547,35 @@ test("an exit during a payment, read twice, and read again after it was paid, is
   await until("both", () => !waiting(file).length);
   await b.stop();
   assert.deepEqual([...hub.paid], [["a", 8n], ["b", huge]]);
+});
+
+test("after an hour without Stellar a payment is tried within half a minute", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const payments = new Payments(owing([cashOut("a", 1n)]));
+  t.after(() => payments.close());
+  for (let i = 0; i < 120; i++) {
+    payments.failed(cashOut("a", 1n), false);
+    assert.equal(payments.next(false), undefined);
+    t.mock.timers.tick(30_000);
+    assert(payments.next(false));
+  }
+});
+
+test("one who exits again during each of their payments does not keep the others waiting", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const payments = new Payments(owing([cashOut("again", 1n)]));
+  t.after(() => payments.close());
+  const paid: string[] = [];
+  let total = 1n;
+  for (let turn = 0; turn < 8; turn++) {
+    const out = payments.next(turn % 2 === 1)!;
+    t.mock.timers.tick(5000);
+    if (turn === 0) payments.owe([cashOut("small", 1n), cashOut("large", 5n)]);
+    if (out.to === "again") payments.owe([cashOut("again", (total += 9n), 9n)]);
+    payments.paid(out);
+    paid.push(out.to);
+  }
+  assert(paid.includes("small") && paid.includes("large"), `${paid}`);
 });
 
 test("past a thousand waiting actions the rest are reported, and every state lands", async () => {

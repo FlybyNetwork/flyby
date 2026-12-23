@@ -2,6 +2,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, type Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
@@ -17,6 +18,19 @@ export interface NodeOptions {
   blockMs: number;
   /** The node stopped without being asked to. */
   onExit?: (log: string) => void;
+}
+
+/** Takes the folder for this process, as opening it stops any engine found there. The
+ * system lets go of it when the process ends, however it does. */
+export function holdFolder(dir: string) {
+  const lock = new DatabaseSync(join(dir, "lock.db"));
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch {
+    lock.close();
+    throw new Error(`Another gateway is using ${dir}`);
+  }
+  return () => lock.close();
 }
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */

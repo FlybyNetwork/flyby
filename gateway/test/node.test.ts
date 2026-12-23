@@ -7,7 +7,19 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
 import { connect } from "@flyby/sdk";
-import { keepIndex, startNode } from "../src/node.ts";
+import { holdFolder, keepIndex, startNode } from "../src/node.ts";
+
+test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const hold = `import { holdFolder } from ${JSON.stringify(join(import.meta.dirname, "../src/node.ts"))}; holdFolder(${JSON.stringify(dir)});`;
+  const other = (then = "") => execFileSync(process.execPath, ["--input-type=module", "-e", hold + then], { stdio: "pipe" });
+  assert.throws(() => other("process.kill(process.pid, 'SIGKILL')"), { signal: "SIGKILL" });
+  const letGo = holdFolder(dir);
+  assert.throws(() => other(), /Another gateway is using/);
+  letGo();
+  other();
+});
 
 for (const copied of [true, false])
   test(`an engine killed between saving a block's events and its state runs again${copied ? "" : ", with no copy of its index"}`, async (t) => {

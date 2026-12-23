@@ -75,12 +75,16 @@ export class Payments {
       return;
     }
     const amount = BigInt(now.amount) - out.amount;
-    this.#db.prepare(`UPDATE payment SET amount = ?, size = ?, due = 0, refusals = 0 ${WHICH}`).run(`${amount}`, Number(amount), ...which(out));
+    // The rest waits its turn behind those who are here already.
+    this.#db
+      .prepare(`UPDATE payment SET amount = ?, size = ?, due = ?, refusals = 0 ${WHICH}`)
+      .run(`${amount}`, Number(amount), Date.now(), ...which(out));
   }
 
-  /** Waits longer after each refusal in a row, up to ten minutes. */
-  refused(out: CashOut) {
-    const wait = Math.min(2000 * 2 ** (this.#find(out)?.refusals ?? 0), 600_000);
+  /** Waits longer after each failure in a row: up to ten minutes if Stellar refused it,
+   * and half a minute if Stellar could not be reached. */
+  failed(out: CashOut, refused: boolean) {
+    const wait = Math.min(2000 * 2 ** (this.#find(out)?.refusals ?? 0), refused ? 600_000 : 30_000);
     this.#db
       .prepare(`UPDATE payment SET refusals = refusals + 1, due = ? ${WHICH}`)
       .run(Date.now() + wait, ...which(out));

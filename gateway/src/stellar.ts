@@ -76,6 +76,9 @@ const PASSING = new Set([
 const VALID_SECONDS = 60;
 /** In stroops: 1 XLM. We pay for whatever the apps' code does, storage rent included. */
 const MAX_FEE = 10_000_000n;
+/** More than any network takes. An RPC server answers half a megabyte in base64 with
+ * errors that look like its own trouble, which would be tried again unchanged. */
+const MOST_BYTES = 300_000;
 
 /** Sends one operation and waits for it. `key` pays, and its signature stands
  * for nothing beyond what the operation itself says it authorises. */
@@ -94,6 +97,7 @@ async function submit(
     .addOperation(operation)
     .setTimeout(VALID_SECONDS)
     .build();
+  if (tx.toEnvelope().toXdr().length > MOST_BYTES) throw new Refused("It is too large");
   // "enforce" fails on a missing authorisation; the default would add it for us to sign.
   const simulated = await asked(server.simulateTransaction(tx, undefined, "enforce"));
   if (rpc.Api.isSimulationError(simulated)) throw new Refused(simulated.error);

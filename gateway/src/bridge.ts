@@ -662,7 +662,7 @@ class Bridge {
         await this.pay(out);
       } catch (e) {
         if (this.stop.signal.aborted) return;
-        payments.refused(out);
+        payments.failed(out, e instanceof Refused);
         this.o.report({ kind: "stuck", what: `cash-out to ${out.to}`, why: message(e) });
         continue;
       }

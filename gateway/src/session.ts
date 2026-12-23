@@ -30,7 +30,7 @@ import {
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode } from "./artifacts.ts";
-import { startNode } from "./node.ts";
+import { holdFolder, startNode } from "./node.ts";
 import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
@@ -85,7 +85,11 @@ export async function startSession(options: SessionOptions) {
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const keys = loadKeys(join(dir, "keys.json"));
-  const node = await startNode({ ...options, dir, operator: keys.engine });
+  const letGo = holdFolder(dir);
+  const node = await startNode({ ...options, dir, operator: keys.engine }).catch((e) => {
+    letGo();
+    throw e;
+  });
   try {
     const client = await connect(node.url);
     const wallet = openWallet(client, keys.engine);
@@ -168,6 +172,7 @@ export async function startSession(options: SessionOptions) {
       await Promise.all([stopBridge(), stopServices(), saver.stop()]);
       payments.close();
       await node.stop();
+      letGo();
     };
     return {
       url: node.url,
@@ -186,6 +191,7 @@ export async function startSession(options: SessionOptions) {
     };
   } catch (e) {
     await node.stop();
+    letGo();
     throw e;
   }
 }
