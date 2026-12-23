@@ -57,6 +57,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
   const status: Status = await answer.json();
   const client = await connect(`${url}/rpc${background ? "?background" : ""}`);
+  const saw = readFrom(client);
   const hub = openHub(status.network, status.hub);
 
   /** A balance as of a block or later: a busy engine confirms a block, and streams
@@ -85,7 +86,15 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
     client,
 
     /** A session key: it signs on the engine only and never holds anything on Stellar. */
-    wallet: (seed: Uint8Array) => openWallet(client, Ed25519Signer.fromSeed(seed)),
+    wallet(seed: Uint8Array): Wallet {
+      const wallet = openWallet(client, Ed25519Signer.fromSeed(seed));
+      const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
+        const done = await wallet.executeAndWait(request, wait);
+        saw(done.receipt.blockHeight);
+        return done;
+      };
+      return { ...wallet, executeAndWait };
+    },
 
     /** Asks for free engine tokens, which pay for storage, and optionally a
      * funded test account on Stellar. */
@@ -153,7 +162,38 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
     balance,
 
     /** Streams new events of some contracts until the returned function is called. */
-    follow: (options: FollowOptions) => follow(url, options, background),
+    follow: (options: FollowOptions) => follow(url, {
+      ...options,
+      take(events) {
+        for (const { block } of events) saw(BigInt(block));
+        options.take(events);
+      },
+    }, background),
+  };
+}
+
+/** Makes every read of a client show at least the newest block it was told of: a busy engine
+ * confirms a block, and streams its events, some milliseconds before reads show it. */
+function readFrom(client: Client) {
+  let seen = 0n;
+  async function fresh<T extends { stateBlockHeight: bigint }>(read: () => Promise<T>) {
+    const wanted = seen;
+    for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
+      const answer = await read();
+      if (answer.stateBlockHeight >= wanted) return answer;
+      if (Date.now() < end) continue;
+      // An engine that stopped may have lost its last blocks.
+      if (seen === wanted) seen = answer.stateBlockHeight;
+      return answer;
+    }
+  }
+  const { simulateInvocation, simulateInvocations } = client;
+  Object.assign(client, {
+    simulateInvocation: (...ask: Parameters<typeof simulateInvocation>) => fresh(() => simulateInvocation(...ask)),
+    simulateInvocations: (...ask: Parameters<typeof simulateInvocations>) => fresh(() => simulateInvocations(...ask)),
+  });
+  return (block: bigint) => {
+    if (block > seen) seen = block;
   };
 }
 

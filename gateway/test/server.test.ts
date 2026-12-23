@@ -156,6 +156,47 @@ test("anyone can deploy, call and follow a contract with only the faucet's token
   assert(seen.every((e) => e.contract === toBase58(feed)));
 });
 
+test("a read is never older than an event or a call the program has seen", async (t) => {
+  const feed = await feedOf(operator);
+  // The next few reads get an answer from before, as a busy engine gives them.
+  const real = globalThis.fetch;
+  let old: { result: unknown } | undefined;
+  let behind = 0;
+  t.mock.method(globalThis, "fetch", async (at: string | URL, init?: RequestInit) => {
+    const asked = String(at).startsWith(`${url}/rpc`) ? JSON.parse(String(init?.body)) : undefined;
+    const answer = await real(at, init);
+    if (asked?.method !== "simulateInvocation") return answer;
+    if (behind-- > 0) return Response.json({ ...old, id: asked.id });
+    old = (await answer.clone().json()) as typeof old;
+    return answer;
+  });
+  const mine = await openFlyby(url);
+  const wallet = mine.wallet(randomBytes(32));
+  await mine.faucet(wallet.account.address);
+  const own = await feedOf(wallet);
+  const read = async (address: ContractAddress) =>
+    (await FlybyFeed.v0_1.quote.view({ client: mine.client, address, args: undefined })).value?.price;
+  assert.equal(await read(own), undefined);
+  behind = 3;
+  await run(wallet, push(own, 7n));
+  assert.equal(await read(own), 7n);
+  assert.equal(await read(feed), undefined);
+  let connected = () => {};
+  const open = new Promise<void>((done) => (connected = done));
+  const got = new Promise<bigint | undefined>((done, fail) => {
+    t.after(mine.follow({ contracts: [feed], connected, take: () => {
+      behind = 3;
+      read(feed).then(done, fail);
+    } }));
+  });
+  await open;
+  await run(operator, push(feed, 8n));
+  assert.equal(await got, 8n);
+  // An engine that lost its last blocks must not hold reads up for ever.
+  behind = 1e9;
+  assert.equal(await read(feed), 8n);
+});
+
 test("more contracts than the engine follows at once are all followed, in order", async () => {
   const feeds = await Promise.all([0, 1, 2].map(() => feedOf(operator)));
   const contracts = Array.from({ length: 32 }, () => flyby.wallet(randomBytes(32)).account.address);
