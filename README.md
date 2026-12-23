@@ -137,6 +137,9 @@ the session and the player on the same machine. Distance to the gateway adds to 
 ## What to trust, and what is unfinished
 
 This is a prototype on testnet. It has not been audited.
+Not built: private sessions, sessions in several regions, disputes.
+
+### Trust
 
 - **You trust the operator.** Each session has one. It orders the calls and signs
   the commits, and Stellar does not check its work: there are no fraud proofs. A
@@ -145,7 +148,20 @@ This is a prototype on testnet. It has not been audited.
 - **The way out covers records, not tokens.** A silent operator costs an app what
   happened since the last commit. Deposits need the operator's signature to leave.
 - **The hub supports several signers per operator; the gateway uses one.**
+- **Random values:** the operator knows each one first. It cannot change it, but
+  could withhold it, which leaves the request visibly open. Others can work it out
+  shortly before it is delivered, so take no more bets once you have asked for one.
+- **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
+  price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
+  which averages other exchanges, is over 1% away. If Stellar Index is silent, only
+  the looser check that follows is left. XLM/USD is Stellar Index's own five-second average. Either stops while it
+  is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
+  behind; the check is skipped while that has no price from the last 15 minutes.
+
+### What your app has to allow for
+
 - **Your app is two contracts**, one for each chain.
+- **Sizes:** a record is up to 4 KB, the data sent along with it up to 768 bytes.
 - **A refusal parts what was sent together.** If Stellar refuses a commit and its
   actions as one, the state goes first and the actions follow. If it refuses one of
   several records changed together, the others land without it, with their actions. A
@@ -157,15 +173,26 @@ This is a prototype on testnet. It has not been audited.
   while it waited for its record, if its record was taken back while a commit of it
   waited, or if the app's last one has left before it is sent. Keep nothing only in an
   action.
+- **When an app outruns Stellar**, records it changed together may reach Stellar
+  apart once 200 of its transactions wait, and new actions are dropped once 1,000
+  transactions with actions do. A megabyte waiting has the same
+  effect, or an equal share of 16 MB when more than 16 apps have work waiting.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
   older before it is sent; numbers may be skipped, never repeated. Apps take turns, so
   with more than about 700 busy at once a record asked for may still be waiting when
   the hour is up and its app can take it back, at its last committed state.
-- **When an app outruns Stellar**, records it changed together may reach Stellar
-  apart once 200 of its transactions wait, and new actions are dropped once 1,000
-  transactions with actions do. A megabyte waiting has the same
-  effect, or an equal share of 16 MB when more than 16 apps have work waiting.
+- **Cash-outs go one a ledger**, by turns the longest waiting and the largest. One
+  that Stellar refuses is tried again, never more than ten minutes apart.
+- **An app that gives no answer** for a record within nine seconds gets that one and
+  those behind it sent home. Other apps' records do not wait for it.
+- **A timer or random value your app keeps refusing** is given up: a timer after ten
+  refusals in a row, about a minute, and a random value after a thousand, about a
+  week. The timer still reads as set, so set it again rather than checking for it.
+  One app can have 1,000 of the two waiting; more are dropped.
+
+### Running a session
+
 - **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
   some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
   seconds per 40,000 blocks. After three days of full speed that passes the hour in
@@ -177,33 +204,14 @@ This is a prototype on testnet. It has not been audited.
 - **A new session starts empty.** When an operator stops one for good, its records can
   be taken home after an hour, but tokens can only be cashed out while it runs. Tell
   your users to cash out first. What they leave stays in the hub.
-- **Cash-outs go one a ledger**, by turns the longest waiting and the largest. One
-  that Stellar refuses is tried again, never more than ten minutes apart.
-- **An app that gives no answer** for a record within nine seconds gets that one and
-  those behind it sent home. Other apps' records do not wait for it.
-- **A timer or random value your app keeps refusing** is given up: a timer after ten
-  refusals in a row, about a minute, and a random value after a thousand, about a
-  week. The timer still reads as set, so set it again rather than checking for it.
-  One app can have 1,000 of the two waiting; more are dropped.
-- **A passkey account stays in one browser.** Tapline and the exchange can make a
-  Stellar account that only your passkey spends from, with OpenZeppelin's account
-  contract and Stellar's `smart-account-kit`, which has not been audited. Clear the
-  site's data, or change device, and the apps cannot find that account again.
 - **The operator pays Stellar's fees**, for storage too, from accounts that
   refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps
   are not charged, so one that means harm can still spend up to that each ledger.
-- **Sizes:** a record is up to 4 KB, the data sent along with it up to 768 bytes.
-- **Random values:** the operator knows each one first. It cannot change it, but
-  could withhold it, which leaves the request visibly open. Others can work it out
-  shortly before it is delivered, so take no more bets once you have asked for one.
-- **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
-  price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
-  which averages other exchanges, is over 1% away. If Stellar Index is silent, only
-  the looser check that follows is left. XLM/USD is Stellar Index's own five-second average. Either stops while it
-  is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
-  behind; the check is skipped while that has no price from the last 15 minutes.
 - **Stellar keeps events for about seven days.** A gateway that is off for longer
   cannot catch up.
+
+### The apps
+
 - **Tapline is for test money.** Its odds aim to keep 5% for the house. On
   thirty days of real prices they kept 5% when fitted on every other day, but 1%
   when fitted on the first half and judged on the second. See `apps/tapline/backtest`.
@@ -214,7 +222,10 @@ This is a prototype on testnet. It has not been audited.
   Anyone can run another on the same book. It makes its own keys and gets its own test money:
   `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
   the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.
-- **Not built:** private sessions, sessions in several regions, disputes.
+- **A passkey account stays in one browser.** Tapline and the exchange can make a
+  Stellar account that only your passkey spends from, with OpenZeppelin's account
+  contract and Stellar's `smart-account-kit`, which has not been audited. Clear the
+  site's data, or change device, and the apps cannot find that account again.
 
 ## Tests
 
