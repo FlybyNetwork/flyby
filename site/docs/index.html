@@ -365,8 +365,14 @@ pub trait FlybyRandomApp {
         <section id="prices">
           <h2>Prices</h2>
           <p>
-            One feed, BTC/USD, posted as often as every block. The operator posts Binance's public BTC/USDT mid
-            price. A block sees the price of the block before it.
+            Two feeds, named in <code>status.feeds</code>. A block sees the price of the block before it.
+          </p>
+          <ul>
+            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops posting it while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, nothing checks it.</li>
+            <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, posted each second. The gateway stops when Stellar Index flags the price or is silent for 15 seconds.</li>
+          </ul>
+          <p>
+            A feed that stops keeps its last price, so check <code>at</code> before you use one.
           </p>
           <pre data-src="engine/sdk/src/lib.rs"><code>/// Prices carry eight decimal places.
 pub struct Quote {
@@ -469,15 +475,21 @@ export function fund(wallet: Wallet, receiver: ContractAddress, amount: bigint)<
             contract said no, or something else went wrong. Amounts have seven decimals: <code>TOKEN</code> is one.
           </p>
           <h3>Stellar helpers</h3>
-          <pre data-src="sdk/src/stellar.ts"><code>/** Options for any generated contract client, with `key` paying and signing. */
-export function clientOptions(net: StellarNetwork, key: Keypair)
+          <pre data-src="sdk/src/stellar.ts"><code>/** Signs for a Stellar account whose key the app never sees, such as a browser wallet. */
+export interface StellarSigner { address: string; signTransaction: contract.SignTransaction }
+
+/** Options for any generated contract client, with `key` paying and signing. */
+export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
 
 export function openRpc(net: StellarNetwork)
 
-export function openHub(net: StellarNetwork, contractId: string, key: Keypair)
+export function openHub(net: StellarNetwork, contractId: string, key: Keypair | StellarSigner)
 
 /** Creates and funds a test account, unless it already exists. */
 export async function friendbot(net: StellarNetwork, address: string)
+
+/** Tops up a test account that is low. */
+export async function refill(net: StellarNetwork, address: string, below?: bigint)
 
 /** An address as the engine's contracts hold it. */
 export function toEngine(address: string): EngineStellarAddress
@@ -608,7 +620,7 @@ export function fromEngine(address: EngineStellarAddress)</code></pre>
             <li>Every block stays on disk: some 2&nbsp;GB a day while idle, and 4&nbsp;GB an hour in use.</li>
             <li>A restart reads it all back, 5 seconds for each 40,000 blocks. Start a new session before three days of full speed.</li>
             <li>The gateway can stop and restart at any point without losing or repeating a record, a deposit or <a href="#commit">an action</a>. Stellar keeps events for about seven days. A gateway that is off for longer cannot catch up.</li>
-            <li>The operator pays Stellar's fees from accounts that are funded once and not topped up. A call that would cost over 1 XLM is refused.</li>
+            <li>The operator pays Stellar's fees from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
           </ul>
           <p>Read <a href="/security/">what users trust you with</a> before you invite any.</p>
         </section>

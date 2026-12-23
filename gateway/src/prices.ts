@@ -59,6 +59,7 @@ export function postPrices(
   source: PriceSource,
   pace: Pick<Pace, "blockMs">,
   onError: (error: unknown) => void,
+  repeatMs = REPEAT_MS,
 ) {
   let posted = 0n;
   let at = 0;
@@ -68,7 +69,7 @@ export function postPrices(
     const now = source.latest();
     if (!now) return;
     const price = BigInt(Math.round(now.price * PRICE));
-    if (price === posted && Date.now() - at < REPEAT_MS) return;
+    if (price === posted && Date.now() - at < repeatMs) return;
     posted = price;
     at = Date.now();
     // Not awaited: the next block's price must not wait for this one's receipt.

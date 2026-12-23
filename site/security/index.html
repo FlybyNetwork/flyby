@@ -33,7 +33,7 @@
             <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>The hub never pays out more for an operator than was deposited with it. A cap limits what it can hold, 1,000,000 XLM of test money here, but the operator sets that cap itself</td></tr>
             <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It knows each one first. The request stays visibly open</td></tr>
             <tr><td>Change a random value</td><td><b>No</b></td><td>Its hash is public before anyone asks</td></tr>
-            <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>It posts Binance's public BTC/USDT mid price, shown as BTC/USD. Nothing checks it</td></tr>
+            <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>Prices are the operator's word. An honest one stops posting Binance's Bitcoin price while <a href="https://stellarindex.io">Stellar Index</a> is over 1% away</td></tr>
             <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps each operator's apart</td></tr>
             <tr><td>Send an old commit again</td><td><b>No</b></td><td>The hub takes commits in order, once each</td></tr>
             <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract takes it back itself</td></tr>
@@ -65,7 +65,7 @@
           <div><dt>History is never trimmed</dt><dd>Every block stays on disk, some 4&nbsp;GB an hour in use. A restart reads it all back. After three days of full speed that takes longer than the hour in which users can take their records home, so a new session must start before then.</dd></div>
           <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the longest waiting and the largest.</dd></div>
           <div><dt>Slow apps are sent home</dt><dd>An app that gives no answer for a record within nine seconds gets that one and those behind it sent home. Other apps' records do not wait for it.</dd></div>
-          <div><dt>Operator accounts</dt><dd>They pay Stellar's fees, are funded once and not topped up. A call that would cost over 1 XLM is refused. An app that means harm can still spend up to that each ledger, and commits stop for everyone when the account is empty.</dd></div>
+          <div><dt>Operator accounts</dt><dd>They pay Stellar's fees, and refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps are not charged, so one that means harm can still spend up to that each ledger.</dd></div>
           <div><dt>Long outages</dt><dd>Stellar keeps events for about seven days. A gateway that is off for longer cannot catch up.</dd></div>
           <div><dt>Tapline</dt><dd>It is for test money. Its odds aim to keep 5% for the house. Tested on a month of real prices, they kept between 1% and 5% over the days they were not fitted to. On one single day they lost 6%.</dd></div>
           <div><dt>Not built</dt><dd>Private sessions, sessions in several regions, disputes.</dd></div>

@@ -1,0 +1,78 @@
+import type { PriceSource } from "./prices.ts";
+
+const API = "https://api.stellarindex.io/v1/price/tip/stream";
+/** It says something every five seconds. */
+const SILENT_MS = 15_000;
+const DEAD_MS = 20_000;
+const RETRY_MS = 5000;
+
+/** Follows Stellar Index's average over exchanges, such as `crypto:BTC` or `native`,
+ * in dollars. It has no price while Stellar Index itself does not trust it. */
+export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS): PriceSource {
+  const stopped = new AbortController();
+  let last: { price: number; at: number } | undefined;
+  let retry: NodeJS.Timeout | undefined;
+
+  function take(message: string) {
+    const field = (name: string) => message.match(new RegExp(`^${name}: ?(.*)$`, "m"))?.[1];
+    const event = field("event");
+    if (event === "price_withheld") last = undefined;
+    if (event !== "tip_update") return;
+    const { data, flags } = JSON.parse(field("data")!);
+    const price = Number(data.price);
+    const sound = price > 0 && !flags.stale && !flags.divergence_warning;
+    last = sound ? { price, at: Date.now() } : undefined;
+  }
+
+  async function follow() {
+    const quiet = new AbortController();
+    const timer = setTimeout(() => quiet.abort(), DEAD_MS);
+    try {
+      const query = new URLSearchParams({ asset, quote: "fiat:USD", window_seconds: "5" });
+      const signal = AbortSignal.any([stopped.signal, quiet.signal]);
+      const answer = await fetch(`${api}?${query}`, { signal });
+      if (!answer.ok || !answer.body) return;
+      let text = "";
+      for await (const part of answer.body.pipeThrough(new TextDecoderStream())) {
+        timer.refresh();
+        const messages = (text + part).split("\n\n");
+        text = messages.pop()!;
+        for (const message of messages) take(message);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const run = () =>
+    void follow()
+      .catch(() => {})
+      .finally(() => {
+        if (!stopped.signal.aborted) retry = setTimeout(run, RETRY_MS);
+      });
+  run();
+  return {
+    latest: () => (last && Date.now() - last.at < silentMs ? last : undefined),
+    stop: () => {
+      clearTimeout(retry);
+      stopped.abort();
+    },
+  };
+}
+
+/** The first source's price, unless the second has one that is further off than `most`,
+ * a share of the price. A second source that is away stops nothing. */
+export function checked(first: PriceSource, second: PriceSource, most: number): PriceSource {
+  return {
+    latest: () => {
+      const now = first.latest();
+      const other = second.latest();
+      if (now && other && Math.abs(now.price / other.price - 1) > most) return undefined;
+      return now;
+    },
+    stop: () => {
+      first.stop();
+      second.stop();
+    },
+  };
+}

@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { createServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { checked, stellarIndex } from "../src/index-price.ts";
+import type { PriceSource } from "../src/prices.ts";
+
+let stream: ServerResponse | undefined;
+let asked = "";
+const server = createServer((request, response) => {
+  asked = request.url!;
+  response.writeHead(200, { "content-type": "text/event-stream" }).write(":connected\n\n");
+  stream = response;
+});
+let api: string;
+before(async () => {
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  api = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+});
+after(() => {
+  server.closeAllConnections();
+  server.close();
+});
+
+const update = (price: string, flags = {}) =>
+  `id: 1\nevent: tip_update\ndata: ${JSON.stringify({ data: { price }, flags: { stale: false, divergence_warning: false, ...flags } })}\n\n`;
+
+async function until(holds: () => boolean) {
+  for (let i = 0; !holds(); i++) {
+    if (i > 300) throw new Error("That never came");
+    await sleep(10);
+  }
+}
+
+test("Stellar Index's price is used only while it vouches for it and is heard", async (t) => {
+  const source = stellarIndex("crypto:BTC", api, 300);
+  t.after(source.stop);
+  const price = () => source.latest()?.price;
+  await until(() => !!stream);
+  assert.match(asked, /asset=crypto%3ABTC&quote=fiat%3AUSD/);
+  assert.equal(price(), undefined);
+
+  const whole = update("46839.5");
+  stream!.write(whole.slice(0, 40));
+  await sleep(20);
+  stream!.write(whole.slice(40));
+  await until(() => price() === 46839.5);
+
+  for (const bad of [
+    update("1", { stale: true }),
+    update("1", { divergence_warning: true }),
+    update("0"),
+    "event: price_withheld\ndata: {}\n\n",
+  ]) {
+    stream!.write(update("2"));
+    await until(() => price() === 2);
+    stream!.write(bad);
+    await until(() => price() === undefined);
+  }
+  stream!.write(update("3"));
+  await until(() => price() === 3);
+  await sleep(350);
+  assert.equal(price(), undefined);
+});
+
+test("a price is held back when the second opinion is too far off, not when there is none", () => {
+  const says = (price?: number): PriceSource => ({ latest: () => (price ? { price, at: 0 } : undefined), stop: () => {} });
+  const seen = (first?: number, second?: number) => checked(says(first), says(second), 0.01).latest()?.price;
+  assert.equal(seen(100, 100.9), 100);
+  assert.equal(seen(100, 102), undefined);
+  assert.equal(seen(100, 98), undefined);
+  assert.equal(seen(100), 100);
+  assert.equal(seen(undefined, 100), undefined);
+});

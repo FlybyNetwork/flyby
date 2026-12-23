@@ -6,7 +6,8 @@ import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { startPace } from "./pace.ts";
-import { binance, postPrices } from "./prices.ts";
+import { checked, stellarIndex } from "./index-price.ts";
+import { binance, postPrices, type PriceSource } from "./prices.ts";
 import { startServer } from "./server.ts";
 import { startSession } from "./session.ts";
 
@@ -48,6 +49,10 @@ async function shutDown(code: number) {
 // Before anything is started: a session takes a while to open.
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutDown(0));
 
+// Opening the session would end the engine of a gateway that runs already.
+if (await fetch(`http://127.0.0.1:${values.port}/status`).then(() => true, () => false)) {
+  throw new Error(`Something already answers on port ${values.port}`);
+}
 const session = await startSession({
   dir: values.dir ?? join("data", network),
   stellar,
@@ -64,8 +69,13 @@ const session = await startSession({
 parts.push(session.stop);
 const pace = startPace(session.url, blockMs, onError);
 parts.push(pace.stop);
-const source = binance("btcusdt");
-parts.push(source.stop, postPrices(session.wallet, session.feed, source, pace, onError));
+const post = (name: string, source: PriceSource, repeatMs?: number) => {
+  const feed = session.feeds.find((f) => f.name === name)!.engine;
+  parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs));
+};
+post("BTC/USD", checked(binance("btcusdt"), stellarIndex("crypto:BTC"), 0.01));
+// Its source speaks every five seconds, and the feed's averages want a price each second.
+post("XLM/USD", stellarIndex("native"), 1000);
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
@@ -84,16 +94,15 @@ const stopServer = await startServer({
       stellar: t.stellar,
       engine: toBase58(t.engine),
     })),
-    feeds: [{ name: "BTC/USD", engine: toBase58(session.feed) }],
+    feeds: session.feeds.map((f) => ({ name: f.name, engine: toBase58(f.engine) })),
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),
     blockMs,
   },
   faucet: async (engine, account) => {
-    await Promise.all([
-      fund(session.wallet, engine, 200n * TOKEN),
-      account && friendbot(stellar, account),
-    ]);
+    // First, as it may fail, and nothing is paid twice when someone tries again.
+    if (account) await friendbot(stellar, account);
+    await fund(session.wallet, engine, 200n * TOKEN);
   },
 });
 parts.push(stopServer);

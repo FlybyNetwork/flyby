@@ -58,7 +58,7 @@ No Rust? `docker compose up` does the same in a container.
 | Tokens | Deposit on Stellar, move at session speed, cash out to any address |
 | Timers | Have your contract called every 50 ms or slower |
 | Random values | Fixed before they are asked for, checkable by anyone afterwards |
-| Price feed | BTC/USD, posted as often as every block |
+| Price feeds | BTC/USD, posted as often as every block, and XLM/USD, each second |
 | Faucet, calls and live events | Over HTTP, from a browser or a server |
 | Way out | If the operator goes quiet, the app takes its record back itself, about an hour after asking |
 
@@ -150,7 +150,8 @@ This is a prototype on testnet. It has not been audited.
   seconds per 40,000 blocks. After three days of full speed that passes the hour in
   which users can take their records home, so start a new session before then. A crash
   at a bad moment adds the time to index the last minute again, about as long as that
-  minute was.
+  minute was. Each block is two small files, so keep them on a filesystem that packs
+  those, such as btrfs: it took a quarter of the space for them when we measured.
 - **Cash-outs go one a ledger**, by turns the longest waiting and the largest. One
   that Stellar refuses is tried again, never more than ten minutes apart.
 - **An app that gives no answer** for a record within nine seconds gets that one and
@@ -159,16 +160,17 @@ This is a prototype on testnet. It has not been audited.
   refusals in a row, about a minute, and a random value after a thousand, about a
   week. The timer still reads as set, so set it again rather than checking for it.
   One app can have 1,000 of the two waiting; more are dropped.
-- **The operator pays Stellar's fees**, for storage too, from accounts that are
-  funded once and not topped up. A call that would cost over 1 XLM is refused. Apps
-  are not charged, so one that means harm can still spend up to that each ledger,
-  and commits stop for everyone when the account is empty.
+- **The operator pays Stellar's fees**, for storage too, from accounts that
+  refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps
+  are not charged, so one that means harm can still spend up to that each ledger.
 - **Sizes:** a record is up to 4 KB, the data sent along with it up to 768 bytes.
 - **Random values:** the operator knows each one first. It cannot change it, but
   could withhold it, which leaves the request visibly open. Others can work it out
   shortly before it is delivered, so take no more bets once you have asked for one.
-- **Prices** are Binance's public BTC/USDT mid price, posted by the operator and
-  shown as BTC/USD.
+- **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
+  price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
+  which averages other exchanges, is over 1% away. If Stellar Index is silent, nothing
+  checks it. XLM/USD is Stellar Index's own five-second average.
 - **Stellar keeps events for about seven days.** A gateway that is off for longer
   cannot catch up.
 - **Tapline is for test money.** Its odds aim to keep 5% for the house. On

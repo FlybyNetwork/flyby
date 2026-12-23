@@ -43,6 +43,9 @@ const CAP = 1_000_000n * TOKEN;
  * more than the engine could write between two top-ups. */
 const STORAGE = 1_000_000n * TOKEN;
 
+/** In the order `status.feeds` lists them, which apps may rely on. */
+const FEEDS = ["BTC/USD", "XLM/USD"] as const;
+
 export interface SessionOptions {
   /** Keys, addresses and the engine's chain live here; reusing it resumes the session. */
   dir: string;
@@ -61,7 +64,7 @@ interface Saved {
   hub: string;
   operator: number;
   port: string;
-  feed: string;
+  feeds: { name: string; engine: string }[];
   tasks: string;
   random: string;
   tokens: { stellar: string; engine: string }[];
@@ -89,7 +92,7 @@ export async function startSession(options: SessionOptions) {
     const hub = openHub(net, saved.hub, keys.owner);
     await checkVersion(hub);
     const port = engineAddress(saved.port);
-    const feed = engineAddress(saved.feed);
+    const feeds = saved.feeds.map((f) => ({ name: f.name, engine: engineAddress(f.engine) }));
     const tokens = saved.tokens.map((t) => ({ stellar: t.stellar, engine: engineAddress(t.engine) }));
     const stellar = openRpc(net);
     const tasks = engineAddress(saved.tasks);
@@ -130,7 +133,7 @@ export async function startSession(options: SessionOptions) {
       },
       report: options.report,
     });
-    const ours = [port, feed, tasks, random, ...tokens.map((t) => t.engine)];
+    const ours = [port, tasks, random, ...[...feeds, ...tokens].map((c) => c.engine)];
     const accounts = [keys.owner, keys.payer].map((key) => key.publicKey());
     const fill = () => {
       void topUp(client, wallet, ours).catch(options.onError);
@@ -151,7 +154,7 @@ export async function startSession(options: SessionOptions) {
       hub,
       operator: saved.operator,
       port,
-      feed,
+      feeds,
       tasks,
       random,
       tokens,
@@ -209,9 +212,13 @@ async function setUp(
   const token = await deploy(wallet, engineCode("flyby_token"), STORAGE, (at) =>
     ERC20.v0_1.initialize.invocation(at, gas(), { administrator: port }),
   );
-  const feed = await deploy(wallet, engineCode("flyby_feed"), STORAGE, (at) =>
-    FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: me }),
-  );
+  const feeds: Saved["feeds"] = [];
+  for (const name of FEEDS) {
+    const feed = await deploy(wallet, engineCode("flyby_feed"), STORAGE, (at) =>
+      FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: me }),
+    );
+    feeds.push({ name, engine: toBase58(feed) });
+  }
   const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
     FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: draws(at).commitment(1n) }),
@@ -227,7 +234,7 @@ async function setUp(
     hub: contractId,
     operator,
     port: toBase58(port),
-    feed: toBase58(feed),
+    feeds,
     tasks: toBase58(tasks),
     random: toBase58(random),
     tokens: [{ stellar: xlm, engine: toBase58(token) }],
