@@ -39,6 +39,9 @@ export function save(file: string, value: unknown) {
 
 /** Friendbot gives one account 10,000 XLM, so more takes more accounts. */
 export async function gather(net: StellarNetwork, owner: Keypair, wanted: bigint) {
+  // An account keeps a few XLM for itself, and fees come on top.
+  const { balance } = await openRpc(net).getAccountEntry(owner.publicKey());
+  if (balance >= wanted + 10n * TOKEN) return;
   const others = Array.from({ length: Number(wanted / (10_000n * TOKEN)) }, () => Keypair.random());
   await Promise.all(others.map(async (other) => {
     await friendbot(net, other.publicKey());

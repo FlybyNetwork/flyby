@@ -39,12 +39,9 @@ export class Player extends Account {
         (seen) => enough(seen.at(-1)!, seen[0]!),
       );
     // Two minutes back from the newest one, which may be for a column well ahead.
-    let since: bigint | undefined;
-    const taps = await read(TapEvent, ({ event }, newest) => {
-      since = newest.event.fields.column - 24n;
-      return event.fields.column < since - BigInt(COLUMNS);
-    });
-    const recent = taps.filter(({ event }) => event.fields.column >= since!).reverse();
+    const since = (newest: Seen) => newest.event.fields.column - 24n;
+    const taps = await read(TapEvent, ({ event }, newest) => event.fields.column < since(newest) - BigInt(COLUMNS));
+    const recent = taps.filter(({ event }) => event.fields.column >= since(taps[0]!)).reverse();
     // Read after the taps, so one settled meanwhile counts as settled.
     const settlements = recent.length ? await read(SettleEvent, ({ block }) => block < recent[0]!.block) : [];
     return [recent, settlements].map((seen) => seen.map(({ event }) => event));

@@ -11,6 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
+import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
@@ -931,6 +932,46 @@ function oneRoom(holds: bigint, lets = true) {
   };
   return { wallet, held: () => held };
 }
+
+test("a restart between a record's taking back and its next hand-over does not get it refused", async (t) => {
+  t.after(() => mock.restoreAll());
+  const room = oneRoom(1n);
+  const hub = new PretendHub();
+  hub.records.set(`${app}/2`, { delegation: 2n, commits: 0n });
+  let told: readonly [string, bigint] | undefined = ["RolledBack", 1n];
+  hub.getEvents = (async () => {
+    const events = told ? [{ topic: [told[0]], value: told[1], ledger: 1 }] : [];
+    told = undefined;
+    return { events, cursor: "1-1" };
+  }) as never;
+  const parse = hub.calls.hub.parseEvent;
+  hub.calls.hub.parseEvent = ((topic: never, value: never) => {
+    const event: any = parse.call(hub.calls.hub, topic, value);
+    Object.assign(event.data, { app, key: Buffer.from([9]) });
+    return event;
+  }) as never;
+  // Stopped before the app was asked to let go.
+  const silent = { executeAndWait: async () => Promise.reject(new Error("no answer")) };
+  const first = open(hub, {}, undefined, silent);
+  await until("the taking back", () => first.saved.current?.takenBack.length === 1);
+  await first.stop();
+  told = ["Delegated", 2n];
+  // Lets go when asked a second time.
+  let asked = 0;
+  const release = Buffer.from(FlybyApp.v0_1.flybyRelease.entrypoint);
+  const slow = {
+    executeAndWait: async (request: any) => {
+      if (release.equals(Buffer.from(request.invocation.entrypoint)) && !asked++) throw new Error("no answer");
+      return room.wallet.executeAndWait(request);
+    },
+  };
+  const second = open(hub, first.saved.current!, undefined, slow);
+  const arrived = () => second.events.find((e) => e.kind === "arrived");
+  await until("the record", () => !!arrived(), 20);
+  await second.stop();
+  assert.equal(arrived()!.refused, undefined);
+  assert.equal(room.held(), 2n);
+});
 
 test("a record taken back and handed over again in our absence is taken by an app with one room", async (t) => {
   t.after(() => mock.restoreAll());

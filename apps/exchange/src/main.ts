@@ -210,7 +210,8 @@ const showMine = keeping(async () => {
   });
   mine = [...orders.asks.map(side(false)).reverse(), ...orders.bids.map(side(true))];
   ready = !settingUp && allowed >= BigInt(START) * TOKEN && (xlm > 0n || dollars > 0n || mine.length > 0);
-  if (!settingUp) $("start").hidden = ready;
+  // Without XLM they can still buy some, but may rather bring more.
+  if (!settingUp) $("start").hidden = ready && (xlm >= TOKEN || mine.length > 0);
   $("have").hidden = !ready;
   $("cash").hidden = !ready || !xlm;
   cashTo = player.account;

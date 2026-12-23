@@ -90,8 +90,8 @@ test("a wallet's deposit still on its way comes back to the wallet, even if test
   assert.notEqual(player.account, wallet);
 });
 
-test("bets settled more than a page ago do not come back as open", async () => {
-  // 120 taps, 20 to a column. All but the last three are settled, latest first.
+/** A session after some taps, 20 to a column: all but the last `open` are settled, latest first. */
+function played(taps: number, open: number) {
   const made = (kind: "TapEvent" | "SettleEvent", rows: number[], from: number) =>
     rows.map((i, n) => {
       const { topics: wanted } = tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(2) } });
@@ -103,25 +103,31 @@ test("bets settled more than a page ago do not come back as open", async () => {
       const event = { topics: [wanted!.topic0![0]!, wanted!.topic1![0]!], data: data.finish() };
       return { event, blockHeight: BigInt(from + n) };
     }).reverse();
-  const rows = Array.from({ length: 120 }, (_, i) => i);
-  const logs = [made("TapEvent", rows, 100), made("SettleEvent", rows.slice(0, 117).reverse(), 230)];
-  const names = logs.map(([first]) => toBase58(first!.event.topics[0] as ContractAddress));
-  const flyby = {
+  const rows = Array.from({ length: taps }, (_, i) => i);
+  const logs = { TapEvent: made("TapEvent", rows, 100), SettleEvent: made("SettleEvent", rows.slice(0, taps - open).reverse(), 230) };
+  const topic = (kind: keyof typeof logs) => tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(2) } }).topics!.topic0![0]!;
+  const tapTopic = toBase58(topic("TapEvent") as ContractAddress);
+  return {
     status: { hub: "hub", tokens: [{ engine: toBase58(address(8)) }] },
     wallet: () => ({ account: { address: address(2) } }),
     client: {
       getEvents: async ({ filters, cursor }: { filters: { topics: { topic0: ContractAddress[] } }[]; cursor?: string }) => {
-        const log = logs[names.indexOf(toBase58(filters[0]!.topics.topic0[0]!))]!;
+        const log = logs[toBase58(filters[0]!.topics.topic0[0]!) === tapTopic ? "TapEvent" : "SettleEvent"];
         const from = Number(cursor ?? 0);
         return { events: log.slice(from, from + 50), nextCursor: from + 50 < log.length ? String(from + 50) : null };
       },
     },
   } as unknown as Flyby;
+}
 
-  const [taps, settlements] = await new Player(flyby, address(1)).history();
-  const done = new Set(settlements!.map((e) => e.fields.row));
-  assert.deepEqual(taps!.map((e) => e.fields.row).filter((row) => !done.has(row)), [117n, 118n, 119n]);
-});
+for (const taps of [3, 50, 51, 120]) {
+  test(`of ${taps} taps, exactly those not settled come back as open`, async () => {
+    const [seen, settlements] = await new Player(played(taps, 3), address(1)).history();
+    const done = new Set(settlements!.map((e) => e.fields.row));
+    const open = [taps - 3, taps - 2, taps - 1].map(BigInt);
+    assert.deepEqual(seen!.map((e) => e.fields.row).filter((row) => !done.has(row)), open);
+  });
+}
 
 test("a balance read after a change is never from before it", async () => {
   const asked: (bigint | undefined)[] = [];

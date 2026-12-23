@@ -70,8 +70,8 @@ export interface Progress {
   bundles: Queued[];
   /** Records that arrived and are still to be offered to their apps. */
   offers: Offer[];
-  /** Delegations Stellar wants back. */
-  releases: bigint[];
+  /** Delegations Stellar wants back, with the record if it was taken back without us. */
+  releases: (bigint | [delegation: bigint, record: string])[];
   /** Delegations their apps took back without us, until the engine lets go of them. */
   takenBack: bigint[];
   /** The last delegation Stellar told us of. */
@@ -178,7 +178,10 @@ class Bridge {
     this.read = read;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
     for (const offer of offers) this.expect(offer);
-    for (const d of releases) this.wantBack(d);
+    for (const r of releases) {
+      if (typeof r === "bigint") this.wantBack(r);
+      else this.wantBack(...r);
+    }
     this.takenBack = new Set(takenBack);
   }
 
@@ -204,7 +207,7 @@ class Bridge {
       ...this.read,
       bundles: [...this.queues.values()].flatMap((q) => q.bundles),
       offers: [...this.offers.values()].flat(),
-      releases: [...this.releases.keys()],
+      releases: [...this.releases].map(([d, { record }]) => (record ? [d, record] : d)),
       takenBack: [...this.takenBack],
     });
     this.changed = false;
@@ -278,11 +281,9 @@ class Bridge {
         report({ kind: "credited", arrival, player: toBase58(player!), token, amount: amount! });
       });
     } else if (name === "UndelegationRequested" || name === "RolledBack") {
-      this.wantBack(data.delegation!);
-      if (name === "RolledBack") {
-        this.takenBack.add(data.delegation!);
-        this.releases.get(data.delegation!)!.record = recordId(data.app!, data.key!);
-      }
+      const taken = name === "RolledBack";
+      this.wantBack(data.delegation!, taken ? recordId(data.app!, data.key!) : undefined);
+      if (taken) this.takenBack.add(data.delegation!);
     }
   }
 
@@ -386,9 +387,10 @@ class Bridge {
     await run(this.o.wallet, invocation);
   }
 
-  private wantBack(delegation: bigint) {
-    if (this.releases.has(delegation)) return;
-    this.releases.set(delegation, { patience: longPatience(), asking: false });
+  private wantBack(delegation: bigint, record?: string) {
+    const known = this.releases.get(delegation);
+    if (known) known.record ??= record;
+    else this.releases.set(delegation, { record, patience: longPatience(), asking: false });
   }
 
   async askReleases() {
@@ -410,7 +412,7 @@ class Bridge {
     const args = { delegation };
     const { value } = await FlybyPort.v0_1.delegation.view({ client, address: port, args });
     const offered = [...this.offers.values()].some((l) => l.some((o) => o.arrival === delegation));
-    if (offered) return r.patience.failed();
+    if (offered) return;
     if (value) {
       r.missing = undefined;
       await run(wallet, FlybyApp.v0_1.flybyRelease.invocation(value.engine_app, gas(), args));
