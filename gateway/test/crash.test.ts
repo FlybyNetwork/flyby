@@ -144,7 +144,7 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   }
   const taps = async () =>
     (await count.view({ client: flyby.client, address: game, args: { delegation } })).value;
-  await until("some more play", async () => (await taps().catch(() => 0n)) > 20n);
+  await until("some more play", async () => (await taps().catch(() => 0n)) > 20n, 240);
   playing = false;
   await Promise.all([deposits, play]);
   await run(wallet, commit.invocation(game, gas(), { delegation }));

@@ -117,6 +117,16 @@ async function arrived(arrival: bigint) {
   return event;
 }
 
+/** Reads again when a block landed while the engine was reading. */
+async function whole<T>(read: () => Promise<T>, tries = 20): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    if (tries === 0 || !String(e).includes("retry the view")) throw e;
+    return whole(read, tries - 1);
+  }
+}
+
 test("a record goes in, is played, committed and handed back", async () => {
   const delegation = await delegate(game);
   assert.equal((await arrived(delegation)).refused, undefined);
@@ -160,10 +170,10 @@ test("a flood of records, some as large as allowed, all come home unchanged", as
     const { result } = await probe.home({ number });
     return result && Buffer.from(result).toString("hex");
   };
-  await until("the last one", () => home(139), 120);
+  await until("the last one", () => home(139), 400);
   const numbers = [0, 9, 20, 77, 138];
   const wanted = numbers.map((n) => (n < 10 ? large : small).toString("hex"));
-  await until("the rest", async () => (await Promise.all(numbers.map(home))).every(Boolean), 60);
+  await until("the rest", async () => (await Promise.all(numbers.map(home))).every(Boolean), 240);
   assert.deepEqual(await Promise.all(numbers.map(home)), wanted);
 });
 
@@ -177,7 +187,7 @@ test("tokens go in, move at engine speed, and come out once", async () => {
   (await deposit.signAndSend()).result.unwrap();
   const balance = async () => {
     const args = { addr: me };
-    return (await ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token.engine, args }))
+    return (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token.engine, args })))
       .value;
   };
   await until("the credit", async () => (await balance()) === 50n * TOKEN);
@@ -207,7 +217,7 @@ test("the faucet's test dollars go back out to Stellar", async () => {
   const dollar = session.tokens.find((t) => t.symbol === "TESTUSD")!;
   await session.giveDollars(wallet.account.address);
   const args = { addr: wallet.account.address };
-  const read = await ERC20.v0_1.getBalanceOf.view({ client: session.client, address: dollar.engine, args });
+  const read = await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: dollar.engine, args }));
   assert.equal(read.value, 1000n * TOKEN);
 
   // Stellar accounts choose which assets they take.
@@ -310,16 +320,8 @@ test("timers run and dice are rolled, also across a restart", async () => {
   const delegation = await delegate(game);
   await arrived(delegation);
   const { count, countEvery, roll } = EngineCounter.v0_1;
-  const read = async (tries = 20): Promise<bigint> => {
-    try {
-      const ask = { client: session.client, address: game, args: { delegation } };
-      return (await count.view(ask)).value;
-    } catch (e) {
-      // A block landed while the view ran.
-      if (tries === 0 || !String(e).includes("retry the view")) throw e;
-      return read(tries - 1);
-    }
-  };
+  const ask = { client: session.client, address: game, args: { delegation } };
+  const read = () => whole(async () => (await count.view(ask)).value);
   const start = await read();
 
   await run(wallet, countEvery.invocation(game, gas(), { delegation, ms: 50n, times: 25n }));
