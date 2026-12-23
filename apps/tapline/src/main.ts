@@ -33,10 +33,17 @@ function notice(text: string) {
   $("notice").textContent = text;
   $("notice").classList.add("on");
   clearTimeout(noticeTimer);
-  noticeTimer = window.setTimeout(() => $("notice").classList.remove("on"), 2500);
+  noticeTimer = window.setTimeout(() => $("notice").classList.remove("on"), Math.max(2500, text.length * 60));
 }
 
+const say = (text: string) => {
+  $("said").textContent = text;
+};
+
 const chart = new Chart($<HTMLCanvasElement>("chart"), tap);
+$("chart").addEventListener("keydown", (e) => {
+  if (e.key.startsWith("Arrow")) say(chart.describe(board));
+});
 requestAnimationFrame(function frame() {
   const now = engineNow();
   const oldest = now - 30_000;
@@ -128,8 +135,11 @@ function take(event: ReturnType<typeof decodeEvent>) {
     if (!mark || mark.ended) return;
     mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.ended = performance.now();
+    say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${xlm(paid || stake).toFixed(2)} XLM.`);
   } else if (!settled.has(key)) {
     const payout = xlm(event.fields.payout);
+    // The odds may have moved a little on the way, so only this figure is the bet.
+    if (mark?.state !== "open") say(`${xlm(stake)} XLM placed. It pays ${payout.toFixed(2)} if the line touches it.`);
     marks.set(key, { column: Number(column), row: Number(row), stake: xlm(stake), payout, state: "open" });
   }
 }
@@ -162,6 +172,7 @@ async function begin(flyby: Flyby) {
     );
     settingUp = false;
     await showBalance();
+    $("chart").focus();
   } catch (e) {
     console.error(e);
     notice(

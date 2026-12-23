@@ -21,7 +21,11 @@
       <button id="cash" type="button" hidden>Cash out</button>
     </header>
     <main>
-      <canvas id="chart" aria-label="Bitcoin's price with squares you can tap"></canvas>
+      <canvas
+        id="chart" tabindex="0" role="application"
+        aria-label="Bitcoin's price with squares you can tap. Arrow keys choose a square, Enter taps it."
+      ></canvas>
+      <p id="said" role="status"></p>
       <section id="start">
         <h2>Tap a square. If the line touches it, you win.</h2>
         <p>Each square is five seconds and five dollars of Bitcoin's price. The number is what it pays.</p>

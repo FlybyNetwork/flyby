@@ -20,6 +20,8 @@ b, #price, #speed, #log, canvas { font-family: "Martian Mono Variable", ui-monos
 #balance span { color: var(--faint); }
 button { font: inherit; color: inherit; cursor: pointer; }
 #start a { color: var(--ink); text-underline-offset: 3px; margin-left: 0.4rem; }
+#said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+canvas:focus-visible { outline: 4px solid var(--ink); outline-offset: -4px; }
 button:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 #cash, #play {
   background: var(--ink); color: var(--paper); border: 0; font-weight: 650; min-height: 2.75rem; padding: 0 1.1rem;

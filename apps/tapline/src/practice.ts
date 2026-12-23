@@ -69,10 +69,7 @@ export function startPractice() {
 
   const chart = new Chart(canvas, tap, "click");
   canvas.addEventListener("keydown", (e) => {
-    const { aimed } = chart;
-    if (!aimed || !e.key.startsWith("Arrow")) return;
-    const pays = payAt(board, aimed.column, aimed.row);
-    say(`${dollars(aimed.row * 5)}, ${aimed.column - columnAt(prices.now())} columns ahead: ${pays ? `pays ${(pays / 100).toFixed(2)} times` : "not on sale"}.`);
+    if (e.key.startsWith("Arrow")) say(chart.describe(board));
   });
   $("again").onclick = () => {
     points = START;

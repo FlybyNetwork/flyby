@@ -86,7 +86,8 @@ export class Chart {
           row: Math.min(this.bottom + ROWS - 1, Math.max(this.bottom, at.row + move[1]!)),
         };
       } else if (this.aim && (e.key === "Enter" || e.key === " ")) {
-        tapped(at.column, at.row);
+        // A held key must not go on buying as the squares move past.
+        if (!e.repeat) tapped(at.column, at.row);
       } else return;
       e.preventDefault();
     });
@@ -98,6 +99,15 @@ export class Chart {
   /** The square picked with the arrow keys; it stays ahead of now. */
   get aimed() {
     return this.aim && { ...this.aim, column: Math.max(this.aim.column, columnAt(this.now) + 1) };
+  }
+
+  /** The picked square in words, for a screen reader. */
+  describe(board: Board | undefined) {
+    if (!this.aimed) return "";
+    const { column, row } = this.aimed;
+    const pays = payAt(board, column, row);
+    const says = pays ? `pays ${(pays / 100).toFixed(2)} times` : "not on sale";
+    return `$${(row * STEP).toLocaleString("en-US")}, ${column - columnAt(this.now)} columns ahead: ${says}.`;
   }
 
   private get size() {
