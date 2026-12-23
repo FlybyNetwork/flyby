@@ -20,6 +20,8 @@ use soroban_sdk::{
 
 #[cfg(test)]
 mod test;
+#[cfg(feature = "testutils")]
+pub mod testutils;
 
 /// About 30 days of ledgers; entries are topped up when under half of it.
 const TTL: u32 = 518_400;

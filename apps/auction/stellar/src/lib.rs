@@ -1,0 +1,180 @@
+//! Auction on Stellar: keeps what is for sale and what it sold for. Bidding
+//! happens on a session, which pays the seller here.
+#![no_std]
+
+use flyby_stellar::HubClient;
+use soroban_sdk::{
+    contract, contracterror, contractimpl, contracttype,
+    xdr::{FromXdr, ToXdr},
+    Address, Bytes, BytesN, Env, String, Vec,
+};
+
+#[cfg(test)]
+mod test;
+
+/// Longest title, in bytes.
+const TITLE: u32 = 80;
+/// Shortest and longest time for bidding, in milliseconds. Showing bids takes
+/// as long again.
+const SHORTEST: u32 = 10_000;
+const LONGEST: u32 = 86_400_000;
+/// Most lots in one answer.
+const PAGE: u64 = 20;
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Error {
+    BadState = 1,
+    /// The owner has not chosen a session yet.
+    NoSession = 2,
+    NoLot = 3,
+    BadTitle = 4,
+    BadTime = 5,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Lot {
+    pub seller: Address,
+    pub title: String,
+    /// The auction's number on the session.
+    pub auction: u64,
+    pub over: bool,
+    /// None while it runs, and if nobody bought.
+    pub buyer: Option<Address>,
+    pub price: i128,
+}
+
+#[contracttype]
+enum Key {
+    Hub,
+    Owner,
+    /// The operator and the contract on its session that takes the bids.
+    Session,
+    Lots,
+    Lot(u64),
+}
+
+#[contract]
+pub struct Auction;
+
+#[contractimpl]
+impl Auction {
+    pub fn __constructor(env: Env, hub: Address, owner: Address) {
+        env.storage().instance().set(&Key::Hub, &hub);
+        env.storage().instance().set(&Key::Owner, &owner);
+    }
+
+    /// Chooses where auctions go. Whoever runs the session decides what becomes of
+    /// them there, so this is not up to the user.
+    pub fn set_session(env: Env, operator: u32, engine_app: BytesN<32>) {
+        let owner: Address = env.storage().instance().get(&Key::Owner).unwrap();
+        owner.require_auth();
+        env.storage()
+            .instance()
+            .set(&Key::Session, &(operator, engine_app));
+    }
+
+    /// Puts something up for sale and returns its number. Bids are taken for
+    /// `phase_ms` milliseconds and can then be shown for as long again.
+    pub fn open(env: Env, seller: Address, title: String, phase_ms: u32) -> Result<u64, Error> {
+        seller.require_auth();
+        if title.is_empty() || title.len() > TITLE {
+            return Err(Error::BadTitle);
+        }
+        if !(SHORTEST..=LONGEST).contains(&phase_ms) {
+            return Err(Error::BadTime);
+        }
+        let session = env.storage().instance().get(&Key::Session);
+        let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
+        let id = Self::lots(env.clone());
+        env.storage().instance().set(&Key::Lots, &(id + 1));
+        let mut data = Bytes::from_array(&env, &phase_ms.to_be_bytes());
+        data.append(&seller.clone().to_xdr(&env));
+        let auction = hub(&env).delegate(
+            &env.current_contract_address(),
+            &key(&env, id),
+            &Bytes::new(&env),
+            &operator,
+            &engine_app,
+            &data,
+        );
+        let lot = Lot {
+            seller,
+            title,
+            auction,
+            over: false,
+            buyer: None,
+            price: 0,
+        };
+        env.storage().persistent().set(&Key::Lot(id), &lot);
+        Ok(id)
+    }
+
+    /// Calls the auction off. Nobody buys, and bidders get everything back.
+    pub fn cancel(env: Env, id: u64) -> Result<u32, Error> {
+        Self::lot(env.clone(), id)?.seller.require_auth();
+        Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key(&env, id)))
+    }
+
+    /// Ends an auction whose session did not answer `cancel`.
+    pub fn rollback(env: Env, id: u64) -> Result<(), Error> {
+        Self::lot(env.clone(), id)?.seller.require_auth();
+        let state = hub(&env).rollback(&env.current_contract_address(), &key(&env, id));
+        close(&env, id, &state)
+    }
+
+    /// How many lots there have been. The next one gets this number.
+    pub fn lots(env: Env) -> u64 {
+        env.storage().instance().get(&Key::Lots).unwrap_or(0)
+    }
+
+    pub fn lot(env: Env, id: u64) -> Result<Lot, Error> {
+        let lot = env.storage().persistent().get(&Key::Lot(id));
+        lot.ok_or(Error::NoLot)
+    }
+
+    /// Up to twenty lots, starting from `from`.
+    pub fn page(env: Env, from: u64) -> Result<Vec<Lot>, Error> {
+        let mut page = Vec::new(&env);
+        let end = Self::lots(env.clone()).min(from.saturating_add(PAGE));
+        for id in from..end {
+            page.push_back(Self::lot(env.clone(), id)?);
+        }
+        Ok(page)
+    }
+
+    pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
+        hub(&env).address.require_auth();
+        let id: BytesN<8> = key.try_into().map_err(|_| Error::BadState)?;
+        close(&env, u64::from_be_bytes(id.to_array()), &state)
+    }
+}
+
+fn hub(env: &Env) -> HubClient<'_> {
+    let storage = env.storage().instance();
+    // Stellar archives a contract nobody renews: this gives it 30 more days.
+    storage.extend_ttl(518_400 / 2, 518_400);
+    let address: Address = storage.get(&Key::Hub).unwrap();
+    HubClient::new(env, &address)
+}
+
+fn key(env: &Env, id: u64) -> Bytes {
+    Bytes::from_array(env, &id.to_be_bytes())
+}
+
+/// `state` is the price and the buyer's address, or nothing if nobody bought.
+fn close(env: &Env, id: u64, state: &Bytes) -> Result<(), Error> {
+    let mut lot = Auction::lot(env.clone(), id)?;
+    lot.over = true;
+    if !state.is_empty() {
+        if state.len() < 16 {
+            return Err(Error::BadState);
+        }
+        let price: BytesN<16> = state.slice(..16).try_into().map_err(|_| Error::BadState)?;
+        lot.buyer = Some(Address::from_xdr(env, &state.slice(16..)).map_err(|_| Error::BadState)?);
+        lot.price = i128::from_be_bytes(price.to_array());
+    }
+    env.storage().persistent().set(&Key::Lot(id), &lot);
+    Ok(())
+}

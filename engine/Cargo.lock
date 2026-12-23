@@ -26,6 +26,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
 
 [[package]]
+name = "auction"
+version = "0.1.0"
+dependencies = [
+ "auction",
+ "flyby-engine",
+ "flyby-port",
+ "flyby-tasks",
+ "flyby-token",
+ "thruput-erc20-if",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -120,6 +133,17 @@ dependencies = [
  "darling_core",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "dice"
+version = "0.1.0"
+dependencies = [
+ "dice",
+ "flyby-engine",
+ "flyby-port",
+ "flyby-random",
+ "thruput-sdk",
 ]
 
 [[package]]
@@ -384,6 +408,20 @@ dependencies = [
  "flyby-random",
  "flyby-tasks",
  "overgrow",
+ "thruput-sdk",
+]
+
+[[package]]
+name = "predict"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-feed",
+ "flyby-port",
+ "flyby-tasks",
+ "flyby-token",
+ "predict",
+ "thruput-erc20-if",
  "thruput-sdk",
 ]
 

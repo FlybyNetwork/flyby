@@ -757,9 +757,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
+name = "flyby-auction"
+version = "0.1.0"
+dependencies = [
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "flyby-counter"
 version = "0.1.0"
 dependencies = [
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "flyby-dice"
+version = "0.1.0"
+dependencies = [
+ "flyby-hub",
  "flyby-stellar",
  "soroban-sdk",
 ]
@@ -788,7 +806,15 @@ dependencies = [
 name = "flyby-overgrow"
 version = "0.1.0"
 dependencies = [
- "ed25519-dalek",
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "flyby-predict"
+version = "0.1.0"
+dependencies = [
  "flyby-hub",
  "flyby-stellar",
  "soroban-sdk",

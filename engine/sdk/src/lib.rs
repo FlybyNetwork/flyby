@@ -26,6 +26,33 @@ pub enum StellarAddress {
     Contract([u8; 32]) = 1,
 }
 
+/// What Stellar's `to_xdr` puts before the 32 bytes of each kind of address.
+const ACCOUNT: [u8; 12] = [0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0];
+const CONTRACT: [u8; 8] = [0, 0, 0, 18, 0, 0, 0, 1];
+
+impl StellarAddress {
+    /// Reads an address that a Stellar contract put in a key, state or data with `to_xdr`.
+    pub fn from_stellar(bytes: &[u8]) -> Option<Self> {
+        let is = |start: &[u8]| bytes.strip_prefix(start)?.try_into().ok();
+        is(&ACCOUNT)
+            .map(Self::Account)
+            .or_else(|| is(&CONTRACT).map(Self::Contract))
+    }
+
+    /// The same bytes, for a Stellar contract to read with `Address::from_xdr`.
+    pub fn to_stellar(&self) -> BytesM<44> {
+        let (start, id): (&[u8], _) = match self {
+            Self::Account(id) => (&ACCOUNT, id),
+            Self::Contract(id) => (&CONTRACT, id),
+        };
+        let end = start.len() + 32;
+        let mut bytes = [0; 44];
+        bytes[..start.len()].copy_from_slice(start);
+        bytes[start.len()..end].copy_from_slice(id);
+        bytes[..end].try_into().ok().unwrap()
+    }
+}
+
 #[contract_type]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Delegation {
@@ -376,4 +403,24 @@ pub trait FlybyRandomApp {
     /// round's secret, your address and the tag (big-endian).
     #[contract(effect = "stateChanging")]
     fn flyby_random(&mut self, tag: u64, value: [u8; 32]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stellar_addresses_read_as_stellar_writes_them() {
+        let account = [&[0, 0, 0, 18][..], &[0; 8], &[1; 32]].concat();
+        let contract = [&[0, 0, 0, 18, 0, 0, 0, 1][..], &[2; 32]].concat();
+        for (bytes, address) in [
+            (account, StellarAddress::Account([1; 32])),
+            (contract, StellarAddress::Contract([2; 32])),
+        ] {
+            assert_eq!(StellarAddress::from_stellar(&bytes), Some(address));
+            assert_eq!(address.to_stellar().as_slice(), bytes);
+            assert_eq!(StellarAddress::from_stellar(&bytes[1..]), None);
+            assert_eq!(StellarAddress::from_stellar(&bytes[..39]), None);
+        }
+    }
 }

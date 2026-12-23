@@ -1,39 +1,26 @@
 extern crate std;
 
 use super::*;
-use ed25519_dalek::{Signer, SigningKey};
-use flyby_hub::{Bundle, Commit, FlybyHub, FlybyHubClient, Signature};
-use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
-    vec,
-    xdr::ToXdr,
-    Symbol,
-};
+use flyby_hub::testutils::TestHub;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 
 struct World {
     chain: Env,
-    hub: FlybyHubClient<'static>,
+    hub: TestHub,
     game: OvergrowClient<'static>,
-    key: SigningKey,
     operator: u32,
 }
 
 fn world() -> World {
     let chain = Env::default();
     chain.mock_all_auths();
-    let hub = FlybyHubClient::new(&chain, &chain.register(FlybyHub, ()));
+    let hub = TestHub::new(&chain);
     let host = Address::generate(&chain);
-    let game = chain.register(Overgrow, (hub.address.clone(), host));
-    let key = SigningKey::from_bytes(&[1; 32]);
-    let signers = vec![
-        &chain,
-        BytesN::from_array(&chain, key.verifying_key().as_bytes()),
-    ];
+    let game = chain.register(Overgrow, (hub.hub.address.clone(), host));
     World {
-        operator: hub.register_operator(&Address::generate(&chain), &signers, &1),
+        operator: hub.operator,
         game: OvergrowClient::new(&chain, &game),
         hub,
-        key,
         chain,
     }
 }
@@ -45,37 +32,9 @@ impl World {
     }
 
     fn commit(&self, delegation: u64, number: u64, state: &Bytes, release: bool) -> bool {
-        let commit = Commit {
-            key: room(&self.chain),
-            delegation,
-            after: number - 1,
-            number,
-            state: state.clone(),
-            release,
-        };
-        let bundle = Bundle {
-            domain: Symbol::new(&self.chain, "flyby_bundle_v1"),
-            network: self.chain.ledger().network_id(),
-            hub: self.hub.address.clone(),
-            operator: self.operator,
-            app: self.game.address.clone(),
-            commits: vec![&self.chain, commit],
-            actions: vec![&self.chain],
-        };
-        let bytes: std::vec::Vec<u8> = bundle.clone().to_xdr(&self.chain).iter().collect();
-        let signature = Signature {
-            signer: 0,
-            signature: BytesN::from_array(&self.chain, &self.key.sign(&bytes).to_bytes()),
-        };
+        let (app, key) = (&self.game.address, &room(&self.chain));
         self.hub
-            .try_commit(
-                &bundle.operator,
-                &bundle.app,
-                &bundle.commits,
-                &bundle.actions,
-                &vec![&self.chain, signature],
-            )
-            .is_ok()
+            .commit(app, key, delegation, number, state, release, None)
     }
 
     fn won(&self, wins: u32) -> Bytes {
