@@ -43,7 +43,13 @@ const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
 const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
 
 const hash = createHash("sha256").update(code).update(wasm).digest("hex");
+const open = async (home: string) =>
+  !!(await openHub(network, hub, owner).record({ app: home, key: Buffer.from("prices") })).result;
+const onStellar = (contractId: string) => new StellarOracle({ ...clientOptions(network, owner), contractId });
+
 if (saved.hash !== hash) {
+  // The old one would go on posting, and nobody would know its address.
+  if (saved.home && (await open(saved.home))) await (await onStellar(saved.home).close()).signAndSend();
   Object.assign(saved, { hash, home: undefined, app: undefined });
   save(file, saved);
 }
@@ -77,10 +83,8 @@ if (!saved.app) {
   save(file, saved);
 }
 await topUp(flyby, engineAddress(saved.app));
-const away = await openHub(network, hub, owner).record({ app: saved.home!, key: Buffer.from("prices") });
-if (!away.result) {
-  const home = new StellarOracle({ ...clientOptions(network, owner), contractId: saved.home! });
-  const tx = await home.open({ operator, engine_app: engineAddress(saved.app) });
+if (!(await open(saved.home))) {
+  const tx = await onStellar(saved.home).open({ operator, engine_app: engineAddress(saved.app) });
   await tx.signAndSend();
 }
 
