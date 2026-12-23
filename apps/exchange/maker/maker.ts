@@ -9,18 +9,21 @@ import { deploy, engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { gather, lasting, load, save } from "../../saved.ts";
-import { Exchange } from "../src/exchange.ts";
+import { Exchange, exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
-import { close, edgeAt, type Funds, type Offer, quotes, refillAt, restocks, result, type Settings, worth } from "./quotes.ts";
+import { close, edgeAt, type Funds, type Offer, quotes, refillAt, restocks, result, type Settings, type Trade, worth } from "./quotes.ts";
 
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
 const STALE_MS = 5000;
 const ROUND_MS = 250;
+/** Blocks the list of trades may be behind: about two seconds. */
+const LATE = 200n;
 const RESTOCK_MS = 600_000;
 /** More than it will ever trade, so that it need not be asked again. */
 const ENOUGH = 1n << 100n;
 const { place, orders } = Exchange.v0_1;
+const { TradeEvent } = exchange.v0_1;
 
 interface Saved {
   stellar: string;
@@ -29,8 +32,8 @@ interface Saved {
   approved?: string;
   /** The deposit under way, so that a restart does not make a second one. */
   deposit?: string;
-  /** What today's trades are measured from; `earlier` is the result up to then. */
-  day?: { date: string; earlier: number; began?: Funds; stopped?: boolean };
+  /** The block today's trades are counted from, and the funds its loss is a part of. */
+  day?: { date: string; block?: string; began?: Funds; stopped?: boolean };
 }
 
 export interface MakerOptions {
@@ -114,6 +117,33 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     return { open, funds };
   }
 
+  const filters = [TradeEvent.filter({ addresses: [app], topics: { maker: me } }), TradeEvent.filter({ addresses: [app], topics: { taker: me } })];
+  let known: { from: bigint; trades: (Trade & { block: bigint })[] } | undefined;
+  /** All it has traded since block `from`. The newest block with a trade is read
+   * again each time: more can join it, and a kill can undo it. */
+  async function tradesSince(from: bigint, tip: bigint) {
+    if (known?.from !== from) known = { from, trades: [] };
+    const last = known.trades.at(-1)?.block ?? from;
+    const trades = known.trades.filter((t) => t.block < last);
+    let cursor: string | null = null;
+    do {
+      const page: Awaited<ReturnType<typeof client.getEvents>> = await client.getEvents(
+        cursor ? { filters, cursor } : { filters, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: last } } },
+      );
+      if (page.latestIndexedBlockHeight + LATE < tip) throw new Error("The session's list of trades is behind");
+      for (const { event, blockHeight } of page.events) {
+        const one = TradeEvent.decode(event);
+        if (!one) throw new Error("A trade it cannot read");
+        const { buy, price, lots } = one.fields;
+        const offered = one.topics.maker.join() === me.join();
+        trades.push({ block: blockHeight, bought: offered ? !buy : buy, price: Number(price), lots: Number(lots) });
+      }
+      cursor = page.nextCursor;
+    } while (cursor);
+    known.trades = trades;
+    return trades;
+  }
+
   /** Fetches test tokens of whichever kind has run low. */
   async function restock() {
     await put([]);
@@ -155,7 +185,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   };
 
   async function round() {
-    const { value: latest } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+    const { value: latest, stateBlockHeight: tip } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (latest && latest.at !== heard.at) heard = { at: latest.at, when: Date.now() };
     const age = Math.max(Date.now() - heard.when, Date.now() - Number(heard.at / 1_000_000n));
     if (!latest || age > STALE_MS) {
@@ -167,8 +197,9 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const { open, funds } = held;
     const price = fromFeed(Number(latest.price));
     const date = new Date().toISOString().slice(0, 10);
-    if (saved.day?.date !== date) saved.day = { date, earlier: 0 };
+    if (saved.day?.date !== date) saved.day = { date };
     const { day } = saved;
+    day.block ??= String(tip);
     if (day.stopped) {
       // The engine can lose its newest block, and with it the call that took these away.
       if (open.length) await put([]);
@@ -177,8 +208,6 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     if (restocks(funds, stock, Boolean(saved.deposit), Date.now() - restocked > RESTOCK_MS)) {
       // With nothing on offer, no trade can slip in after the count.
       if (open.length) return put([]);
-      // The new funds are not a gain.
-      if (day.began) day.earlier += result(day.began, funds, price);
       day.began = undefined;
       store();
       now("restocking");
@@ -192,7 +221,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       day.began = funds;
       store();
     }
-    const made = day.earlier + result(day.began, funds, price);
+    const made = result(await tradesSince(BigInt(day.block), tip), price);
     if (made < -settings.loss * worth(day.began, price)) {
       if (open.length) await put([]);
       day.stopped = true;

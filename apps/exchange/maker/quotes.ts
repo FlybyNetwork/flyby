@@ -40,7 +40,7 @@ export const STOCK = { base: 500_000_000_000n, quote: 60_000_000_000n };
 export const refillAt = (full: bigint) => full / 4n;
 
 /** Whether to fetch more instead of trading. While a deposit is `owed` it does not
- * trade: the deposit would pass for a gain, and its arrival could not be told. */
+ * trade, or the deposit's arrival could not be told. */
 export function restocks(funds: Funds, stock: typeof STOCK, owed: boolean, rested: boolean) {
   const low = funds.base * LOT < refillAt(stock.base) || funds.quote < refillAt(stock.quote);
   return owed || (low && rested);
@@ -92,6 +92,14 @@ export function close(open: Offer[], wanted: Offer[], price: number, edge: numbe
   );
 }
 
-/** What it won or lost by trading: its worth against what the funds it began with
- * would be worth now. A price that moves with nobody trading counts for nothing. */
-export const result = (began: Funds, now: Funds, price: number) => worth(now, price) - worth(began, price);
+export interface Trade {
+  /** The maker got the lots, and paid for them. */
+  bought: boolean;
+  price: number;
+  lots: number;
+}
+
+/** What its trades won or lost, at the price now. Counted from the trades and not
+ * from its funds, which anyone can add to and so hide a loss. */
+export const result = (trades: Trade[], price: number) =>
+  trades.reduce((sum, t) => sum + (t.bought ? 1 : -1) * (price - t.price) * t.lots, 0);

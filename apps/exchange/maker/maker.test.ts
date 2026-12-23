@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import type { Flyby } from "@flyby/sdk";
@@ -8,6 +8,7 @@ import { DEFAULTS, STOCK } from "./quotes.ts";
 
 const UNIT = 10_000_000n;
 const XLM = toBase58(new Uint8Array(32).fill(1) as ContractAddress);
+const ME = new Uint8Array(32).fill(3);
 const DOLLAR = toBase58(new Uint8Array(32).fill(2) as ContractAddress);
 
 type Order = { buy: boolean; price: bigint; lots: bigint; id: number };
@@ -28,11 +29,28 @@ mock.module("@flyby/sdk", {
   namedExports: { ...sdk, run: async (_: unknown, orders: Omit<Order, "id">[]) => replace(orders) },
 });
 mock.module("@flyby/sdk/bindings/flyby_feed.ts", {
-  namedExports: { FlybyFeed: { v0_1: { quote: { view: async () => ({ value: price() }) } } } },
+  namedExports: { FlybyFeed: { v0_1: { quote: { view: async () => ({ value: price(), stateBlockHeight: height }) } } } },
 });
 const side = (buy: boolean) => open.filter((o) => o.buy === buy);
+type Trade = { topics: { maker: Uint8Array; taker: Uint8Array }; fields: { buy: boolean; price: bigint; lots: bigint } };
+let height = 100n;
+let trades: { blockHeight: bigint; event: Trade }[] = [];
+/** Somebody buys from the maker, or sells to it: a loss when the price is a bad one. */
+function trade(buy: boolean, price: bigint, lots: bigint) {
+  const sign = buy ? 1n : -1n;
+  balances[XLM]! -= sign * lots * BigInt(LOT);
+  balances[DOLLAR]! += sign * lots * price;
+  const event = { topics: { maker: ME, taker: new Uint8Array(32) }, fields: { buy, price, lots } };
+  trades.push({ blockHeight: ++height, event });
+}
+const getEvents = async ({ start }: { start: { anchor: { blockHeight: bigint } } }) => ({
+  events: trades.filter((t) => t.blockHeight >= start.anchor.blockHeight),
+  nextCursor: null,
+  latestIndexedBlockHeight: height,
+});
 mock.module("../src/exchange.ts", {
   namedExports: {
+    exchange: { v0_1: { TradeEvent: { filter: () => ({}), decode: (e: Trade) => e } } },
     Exchange: {
       v0_1: {
         place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders },
@@ -51,19 +69,31 @@ async function until(what: string, holds: () => boolean) {
   for (const end = Date.now() + 20_000; !holds(); await sleep(20)) if (Date.now() > end) throw new Error(`Never: ${what}`);
 }
 
+const flyby = {
+  client: { getEvents },
+  status: {
+    network: {},
+    tokens: [{ symbol: "XLM", engine: XLM, stellar: "xlm" }, { symbol: "TESTUSD", engine: DOLLAR, stellar: "usd" }],
+    feeds: [{ name: "XLM/USD", engine: XLM }],
+  },
+  wallet: () => ({ account: { address: ME } }),
+  balance: async (token: Uint8Array) => balances[toBase58(token as ContractAddress)],
+};
+
+async function start(t: TestContext, more: object = {}) {
+  const said: string[] = [];
+  const maker = await startMaker({ ...flyby, ...more } as unknown as Flyby, {
+    file: "", settings: DEFAULTS, stock: STOCK, report: (e) => said.push((e as { kind: string }).kind),
+  });
+  t.after(maker.stop);
+  return { said, stop: maker.stop };
+}
+
 test("a deposit that lands after its answer was lost is no gain, so the loss limit still stops the maker", async (t) => {
   let asked = 0;
   let landed = false;
   let traded = false;
-  const flyby = {
-    client: {},
-    status: {
-      network: {},
-      tokens: [{ symbol: "XLM", engine: XLM, stellar: "xlm" }, { symbol: "TESTUSD", engine: DOLLAR, stellar: "usd" }],
-      feeds: [{ name: "XLM/USD", engine: XLM }],
-    },
-    wallet: () => ({ account: { address: new Uint8Array(32).fill(3) } }),
-    balance: async (token: Uint8Array) => balances[toBase58(token as ContractAddress)],
+  const { said } = await start(t, {
     deposit: async (_from: unknown, _token: unknown, _to: unknown, amount: bigint, kept: { set(xdr?: string): void }) => {
       if (asked++) return "hash";
       kept.set("signed");
@@ -74,17 +104,33 @@ test("a deposit that lands after its answer was lost is no gain, so the loss lim
       }, 3000);
       throw new Error("fetch failed");
     },
-  } as unknown as Flyby;
-  const said: string[] = [];
-  const maker = await startMaker(flyby, {
-    file: "", settings: DEFAULTS, stock: STOCK, report: (e) => said.push((e as { kind: string }).kind),
   });
-  t.after(maker.stop);
   await until("the deposit", () => landed);
   assert.equal(traded, false);
   await until("offers", () => open.length > 0);
-  // A tenth of all it has, where the limit is a twentieth.
-  balances[XLM]! -= 8000n * UNIT;
+  // It sells 8000 XLM for nothing: a tenth of all it has, where the limit is a twentieth.
+  trade(true, 1n, 800_000n);
   await until("the stop", () => said.includes("stopped for today"));
+  assert.equal(open.length, 0);
+});
+
+test("tokens somebody sends it do not hide a loss, before a restart or after it", async (t) => {
+  Object.assign(balances, { [XLM]: 50_000n * UNIT, [DOLLAR]: 6000n * UNIT });
+  open = [];
+  trades = [];
+  delete (saved as { day?: unknown }).day;
+  const { said, stop } = await start(t);
+  await until("offers", () => open.length > 0);
+  balances[DOLLAR]! += 5000n * UNIT;
+  await sleep(600);
+  // Two losses of 3% each, with the limit at 5%.
+  trade(true, 1n, 200_000n);
+  await sleep(600);
+  assert(!said.includes("stopped for today"));
+  await stop();
+  const { said: later } = await start(t);
+  await until("offers again", () => open.length > 0);
+  trade(true, 1n, 200_000n);
+  await until("the stop", () => later.includes("stopped for today"));
   assert.equal(open.length, 0);
 });

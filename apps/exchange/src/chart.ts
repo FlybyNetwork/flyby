@@ -66,7 +66,10 @@ export class Chart {
         const unit = Math.max(1, Math.round(this.reach / 60));
         this.pointer = undefined;
         this.aim = Math.max(1, (this.aim ?? Math.round(this.middle)) + step * unit);
-      } else if ((e.key === "Enter" || e.key === " ") && this.aim !== undefined) tapped(this.aim);
+      } else if ((e.key === "Enter" || e.key === " ") && this.aim !== undefined) {
+        // A held key must not go on ordering.
+        if (!e.repeat) tapped(this.aim);
+      }
       else return;
       e.preventDefault();
     });

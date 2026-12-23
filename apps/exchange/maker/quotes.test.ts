@@ -91,8 +91,10 @@ test("small changes leave the offers alone, larger ones do not", () => {
 });
 
 test("the day's result counts trades, not the price moving", () => {
-  assert.equal(result(even, even, PRICE * 2), 0);
-  const sold = { base: even.base - 100, quote: even.quote + 100 * (PRICE + 5) };
-  assert.equal(result(even, sold, PRICE), 500);
-  assert.equal(result(even, sold, PRICE + 10), -500);
+  assert.equal(result([], PRICE * 2), 0);
+  const sold = { bought: false, price: PRICE + 5, lots: 100 };
+  assert.equal(result([sold], PRICE), 500);
+  assert.equal(result([sold], PRICE + 10), -500);
+  assert.equal(result([{ ...sold, bought: true }], PRICE), -500);
+  assert.equal(result([sold, { ...sold, bought: true }], PRICE * 3), 0);
 });
