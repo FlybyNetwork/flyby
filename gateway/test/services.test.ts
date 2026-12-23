@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import type { Client, Wallet } from "@flyby/sdk";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine } from "@flyby/sdk/bindings/flyby_tasks.ts";
@@ -29,7 +29,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call = async 
     random: address(2),
     secret: () => new Uint8Array(32) as any,
     commitment: () => new Uint8Array(32) as any,
-    blockMs: 10,
+    blockMs: 2,
     owed,
     save: (now) => saves.push(now),
     onError: () => {},
@@ -101,3 +101,55 @@ for (const [at, left] of [
     assert.deepEqual(timers(), left);
   });
 }
+
+/** An engine that answers each call with the next of these, on a clock that leaps past every wait. */
+function answers(...list: ("lost" | "refused" | "done")[]) {
+  let clock = Date.now();
+  mock.method(Date, "now", () => (clock += 700_000));
+  const engine = {
+    calls: 0,
+    call: async () => {
+      const answer = list[engine.calls++];
+      if (answer === "done") return {};
+      const transaction = { outcome: "failed", hash: new Uint8Array(32) } as any;
+      throw answer === "refused"
+        ? new ThruputError("transactionFailed", "No", { transaction })
+        : new Error("The call was lost");
+    },
+  };
+  return engine;
+}
+const times = <T>(n: number, what: T) => new Array<T>(n).fill(what);
+
+async function until(done: () => boolean) {
+  for (let i = 0; !done(); i++) {
+    assert.ok(i < 600, "Timed out");
+    await sleep(50);
+  }
+  await sleep(200);
+}
+
+test("a timer survives lost calls and nine refusals, and is dropped at the tenth in a row", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: { every_ms: 60_000n, left: 99n, due: 0n }, at: 60n }));
+  const engine = answers(...times(15, "lost" as const), ...times(9, "refused" as const), "done", ...times(12, "refused" as const));
+  const { starting, timers } = start(t, { block: "50", tasks: [{ app, tag: "1" }], requests: [] }, [], engine.call);
+  const stop = await starting;
+  await until(() => engine.calls >= 35);
+  await stop();
+  assert.equal(engine.calls, 35);
+  assert.deepEqual(timers(), []);
+});
+
+test("a random request survives lost calls and is dropped at its thousandth refusal", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 60n }));
+  const engine = answers(...times(20, "lost" as const), ...times(1010, "refused" as const));
+  const owed = { block: "50", tasks: [], requests: [{ app, tag: "9", round: "3" }] };
+  const { saves, starting } = start(t, owed, [], engine.call);
+  const stop = await starting;
+  await until(() => engine.calls >= 1020);
+  await stop();
+  assert.equal(engine.calls, 1020);
+  assert.deepEqual(saves.at(-1)?.requests, []);
+});

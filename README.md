@@ -155,6 +155,9 @@ This is a prototype on testnet. It has not been audited.
   that Stellar refuses is tried again, never more than ten minutes apart.
 - **An app that gives no answer** for a record within nine seconds gets that one and
   those behind it sent home. Other apps' records do not wait for it.
+- **A timer or random value your app keeps refusing** is given up: a timer after ten
+  refusals in a row, about a minute, and a random value after a thousand, about a
+  week. The timer still reads as set, so set it again rather than checking for it.
 - **The operator pays Stellar's fees**, for storage too, from accounts that are
   funded once and not topped up. A call that would cost over 1 XLM is refused. Apps
   are not charged, so one that means harm can still spend up to that each ledger,

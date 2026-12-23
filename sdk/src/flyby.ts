@@ -135,6 +135,8 @@ export function engineAddress(base58: string) {
   return address;
 }
 
+const SILENT_MS = 60_000;
+
 function follow(
   url: string,
   { contracts, take, connected }: FollowOptions,
@@ -158,8 +160,15 @@ function follow(
     }
   }
   void (async () => {
+    let silence: ReturnType<typeof setTimeout> | undefined;
     while (!stop.signal.aborted) {
       turn = new AbortController();
+      // The server is never silent for this long, but a lost network does not say so.
+      const heard = () => {
+        clearTimeout(silence);
+        silence = setTimeout((mine: AbortController) => mine.abort(), SILENT_MS, turn);
+      };
+      heard();
       const quiet = background || page?.hidden ? "&background" : "";
       try {
         const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
@@ -167,6 +176,7 @@ function follow(
         const text = answer.body.pipeThrough(new TextDecoderStream());
         let rest = "";
         for await (const chunk of text) {
+          heard();
           const lines = (rest + chunk).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
@@ -178,6 +188,8 @@ function follow(
         if (stop.signal.aborted) return;
         if (turn.signal.aborted) continue;
         console.warn("Flyby stream lost, reconnecting:", e);
+      } finally {
+        clearTimeout(silence);
       }
       await new Promise((done) => setTimeout(done, 500));
     }

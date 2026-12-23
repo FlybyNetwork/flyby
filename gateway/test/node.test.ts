@@ -51,8 +51,6 @@ for (const copied of [true, false])
   const identity = () => readFileSync(join(killed, index, "indexer-db/IDENTITY"), "utf8");
   const old = identity();
 
-  // Nobody may be served the events of a block that never was.
-  await assert.rejects(start(killed));
   await start(killed);
   // Making the index again takes hours on a long history.
   assert.equal(identity() === old, copied);

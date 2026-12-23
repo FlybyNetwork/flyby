@@ -338,7 +338,7 @@ pub trait FlybyTick {
 }</code></pre>
           <p>
             A tick may come late, and missed ticks are not made up in a burst. The operator gives up on a task
-            whose ticks keep failing.
+            after ten refused ticks in a row. The task still reads as set, so schedule it again.
           </p>
         </section>
 
@@ -357,7 +357,8 @@ pub trait FlybyRandomApp {
     /// round's secret, your address and the tag (big-endian).
     fn flyby_random(&amp;mut self, tag: u64, value: [u8; 32]);
 }</code></pre>
-          <p>The operator knows each value first. It cannot change it, but it could withhold it, which leaves the request visibly open.</p>
+          <p>The operator knows each value first. It cannot change it, but it could withhold it, which leaves the request visibly open.
+            If your contract keeps refusing a value, the operator tries for about a week.</p>
           <p>Others can work it out shortly before it is delivered, so take no more bets once you have asked for one.</p>
         </section>
 

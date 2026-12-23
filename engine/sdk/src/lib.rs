@@ -69,6 +69,7 @@ pub struct CommitEvent {
 }
 
 /// A call to make on Stellar with the commit made in the same transaction, or later if Stellar refused the two as one.
+/// It may also never run: the README says when. Keep nothing only in an action.
 #[derive(Event, Clone, Debug)]
 pub struct ActionEvent {
     #[topic]

@@ -315,6 +315,26 @@ fn the_timer_drives_growth_and_stops_when_nobody_plays() {
 }
 
 #[test]
+fn a_timer_the_operator_gave_up_on_can_be_set_again() {
+    let s = Session::open(nothing());
+    s.join("alice", 0).assert_success();
+    s.pass(10);
+    let wake = || {
+        s.run("anyone", || game().wake()).assert_success();
+        s.pass(10);
+        let task = s.run("anyone", || {
+            FlybyTasksClient::new(&who("tasks")).task(&who("game"), ROOM)
+        });
+        *task.assert_return_as::<Option<Task>>().unwrap().due
+    };
+    let due = wake();
+    s.pass(GIVEN_UP_MS);
+    assert_eq!(wake(), due, "only late");
+    s.pass(BEAT_MS as u64);
+    assert!(wake() > due + GIVEN_UP_MS * 1_000_000);
+}
+
+#[test]
 fn the_room_comes_with_its_standings_and_goes_home_with_them() {
     let mut state = who("bob").as_slice().to_vec();
     state.extend([0, 0, 0, 3]);

@@ -29,7 +29,16 @@ export async function startNode(options: NodeOptions) {
   try {
     return await launch(options);
   } catch (e) {
-    if (!strayed(e)) throw e;
+    if (!died(e)) throw e;
+    if (!strayed(e)) {
+      // The first start on the events of a block that never was dies without saying why.
+      console.warn("The engine stopped while starting, trying once more:", e);
+      try {
+        return await launch(options);
+      } catch (again) {
+        if (!strayed(again)) throw again;
+      }
+    }
   }
   dropOrphan(dir);
   rmSync(index, { recursive: true, force: true });
@@ -46,6 +55,8 @@ export async function startNode(options: NodeOptions) {
   return await launch(options);
 }
 
+const NOT_STARTED = "The Thruput node did not start";
+const died = (e: unknown) => String(e).includes(NOT_STARTED);
 /** How the engine says that its index and its records disagree. */
 const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with retained outbox/.test(String(e));
 
@@ -65,7 +76,7 @@ function lastRecord(dir: string) {
   return readdirSync(outbox).filter((f) => /^committed-\d+\.outbox$/.test(f)).sort().at(-1);
 }
 
-/** The engine saves a block's events and its state side by side. A kill between the two
+/** The engine saves a block's events and its state side by side. A stop between the two
  * leaves events of a block that never was. The next start indexes them, makes another
  * block in their place and stops, and later starts are refused. The engine writes the
  * right record from the state once this one is gone. */
@@ -200,7 +211,7 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
     await sleep(100);
   }
   await stop(child);
-  throw new Error(`The Thruput node did not start:\n${log}`);
+  throw new Error(`${NOT_STARTED}:\n${log}`);
 }
 
 /** A gateway that was killed leaves its node running, which holds the port and the data. */

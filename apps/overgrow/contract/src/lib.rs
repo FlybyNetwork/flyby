@@ -20,6 +20,8 @@ thruput_sdk::declare_mock_contract!();
 
 /// Time between steps of growth.
 pub const BEAT_MS: u32 = 250;
+/// A tick this late has been given up by the operator, though its task still stands.
+pub const GIVEN_UP_MS: u64 = 60_000;
 /// Steps in a round, and then in the pause before the next.
 pub const ROUND: u32 = 240;
 pub const REST: u32 = 24;
@@ -305,7 +307,8 @@ impl Overgrow {
     pub fn wake(&mut self) {
         let room = self.open_room().or_throw(OvergrowError::WrongRoom);
         let tasks = self.config.get().tasks;
-        if tasks.client().task(&get_current_address(), room).is_none() {
+        let task = tasks.client().task(&get_current_address(), room);
+        if task.is_none_or(|t| millis() > *t.due / 1_000_000 + GIVEN_UP_MS) {
             tasks.client().schedule(room, BEAT_MS, u32::MAX);
         }
     }

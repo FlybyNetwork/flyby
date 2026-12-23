@@ -157,6 +157,25 @@ test("more contracts than the engine follows at once are all followed, in order"
   assert.deepEqual(prices, Array(4).fill([1n, 2n, 3n]));
 });
 
+test("a stream that dies without a word is opened again", async (t) => {
+  const { fetch: real, setTimeout: timer } = globalThis;
+  let opened = 0;
+  t.mock.method(globalThis, "fetch", (at: string, init?: RequestInit) => {
+    if (!String(at).includes("/events") || opened++ > 0) return real(at, init);
+    const body = new ReadableStream({
+      start: (dead) => init!.signal!.addEventListener("abort", () => dead.error(new Error("aborted"))),
+    });
+    return Promise.resolve(new Response(body));
+  });
+  t.mock.method(globalThis, "setTimeout", (f: () => void, ms: number, ...rest: []) =>
+    timer(f, ms === 60_000 ? 300 : ms, ...rest));
+  let connected = () => {};
+  const back = new Promise<void>((done) => (connected = done));
+  t.after(flyby.follow({ contracts: [operator.account.address], take: () => {}, connected }));
+  await Promise.race([back, sleep(10_000).then(() => assert.fail("never opened again"))]);
+  assert.ok(opened >= 2);
+});
+
 test("one caller cannot take every stream", async () => {
   const name = toBase58(operator.account.address);
   const stop = new AbortController();
