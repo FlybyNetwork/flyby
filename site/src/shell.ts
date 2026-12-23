@@ -8,6 +8,7 @@ import { isResting, isTestnet, onSession } from "./pulse.ts";
 const APPS: Record<string, string> = {
   tapline: import.meta.env.VITE_TAPLINE ?? "http://localhost:5173",
   overgrow: import.meta.env.VITE_OVERGROW ?? "http://localhost:5174",
+  exchange: import.meta.env.VITE_EXCHANGE ?? "http://localhost:5175",
 };
 const TOKENS =
   /(\/\/.*|(?<=^|\s)#(?!\[).*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|\b(pub|fn|let|mut|impl|trait|struct|enum|const|await|async|return|import|from|if|for|new|match|use|self|Self|export)\b/gm;

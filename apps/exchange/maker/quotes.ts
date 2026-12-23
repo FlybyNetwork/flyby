@@ -1,0 +1,84 @@
+// What the market maker offers. Prices are in book units, amounts in lots or in
+// the quote token's smallest unit.
+
+import { LEAST } from "../src/market.ts";
+
+export interface Funds {
+  /** Lots, those in open asks included. */
+  base: number;
+  /** Quote units, those in open bids included. */
+  quote: number;
+}
+
+export interface Offer {
+  buy: boolean;
+  price: number;
+  lots: number;
+}
+
+export interface Settings {
+  /** Least distance of the best offer from the fair price, as a part of it. */
+  edge: number;
+  /** How many times the usual five-second move that distance has to be. */
+  caution: number;
+  /** Offers on each side. */
+  levels: number;
+  /** The part of its funds on offer at once. */
+  use: number;
+  /** Most of its worth it holds in either token before it stops getting more of it. */
+  most: number;
+  /** The part of its worth it may lose in a day. */
+  loss: number;
+}
+
+export const DEFAULTS: Settings = { edge: 0.0005, caution: 2, levels: 5, use: 0.5, most: 0.85, loss: 0.05 };
+
+export const worth = ({ base, quote }: Funds, price: number) => base * price + quote;
+
+export const edgeAt = (price: number, move: number, { edge, caution }: Settings) =>
+  Math.max(edge, (caution * move) / price);
+
+/** Offers around the fair price, moved against whichever token it has too much of. */
+export function quotes(price: number, move: number, funds: Funds, settings: Settings): Offer[] {
+  const total = worth(funds, price);
+  if (!(price > 0) || !(total > 0)) return [];
+  const { levels, use, most } = settings;
+  const edge = edgeAt(price, move, settings);
+  const held = (funds.base * price) / total;
+  const centre = price * (1 - (2 * held - 1) * edge);
+  const offers: Offer[] = [];
+  for (const buy of [true, false]) {
+    const have = buy ? 1 - held : held;
+    const budget = Math.min(have * use, most - (1 - have)) * total;
+    let last = buy ? Number.POSITIVE_INFINITY : 0;
+    for (let i = 1; i <= levels; i++) {
+      // Rounded away from the centre, and never two offers at one price.
+      const at = buy
+        ? Math.min(Math.floor(centre * (1 - edge * i)), last - 1)
+        : Math.max(Math.ceil(centre * (1 + edge * i)), last + 1);
+      last = at;
+      const lots = Math.floor(budget / levels / Math.max(at, price));
+      if (at >= 1 && lots >= LEAST) offers.push({ buy, price: at, lots });
+    }
+  }
+  return offers;
+}
+
+/** Whether what is in the book is still close enough to what should be. */
+export function close(open: Offer[], wanted: Offer[], price: number, edge: number) {
+  return (
+    open.length === wanted.length &&
+    open.every((offer, i) => {
+      const want = wanted[i]!;
+      return (
+        offer.buy === want.buy &&
+        Math.abs(offer.price - want.price) <= (price * edge) / 4 &&
+        Math.abs(offer.lots - want.lots) <= want.lots / 5
+      );
+    })
+  );
+}
+
+/** What it won or lost by trading: its worth against what the funds it began with
+ * would be worth now. A price that moves with nobody trading counts for nothing. */
+export const result = (began: Funds, now: Funds, price: number) => worth(now, price) - worth(began, price);

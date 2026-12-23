@@ -1,18 +1,20 @@
-# Flyby on Stellar testnet with Tapline and Overgrow on top: `docker compose up`.
+# Flyby on Stellar testnet with Tapline, Exchange and Overgrow on top: `docker compose up`.
 services:
   flyby:
     build: .
     init: true
     restart: on-failure
     stop_grace_period: 30s
-    ports: ["127.0.0.1:5172:5172", "127.0.0.1:5173:5173", "127.0.0.1:5174:5174", "127.0.0.1:8787:8787"]
+    ports: ["127.0.0.1:5172:5172", "127.0.0.1:5173:5173", "127.0.0.1:5174:5174", "127.0.0.1:5175:5175", "127.0.0.1:8787:8787"]
     volumes:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data
       - overgrow:/flyby/apps/overgrow/data
+      - exchange:/flyby/apps/exchange/data
       - site:/flyby/site/data
 volumes:
   session:
   tapline:
   overgrow:
+  exchange:
   site:

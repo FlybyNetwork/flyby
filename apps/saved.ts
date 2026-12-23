@@ -1,9 +1,10 @@
-// Keys and progress of a program that runs an app, kept in one private file.
+// What the programs that run our apps share: keys and progress in one private file, and funds.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Flyby, TOKEN } from "@flyby/sdk";
+import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { type Flyby, friendbot, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 
 export function load<T>(file: string, fresh: () => T): T {
@@ -34,4 +35,21 @@ export function save(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
   renameSync(`${file}.new`, file);
+}
+
+/** Friendbot gives one account 10,000 XLM, so more takes more accounts. */
+export async function gather(net: StellarNetwork, owner: Keypair, wanted: bigint) {
+  const others = Array.from({ length: Number(wanted / (10_000n * TOKEN)) }, () => Keypair.random());
+  await Promise.all(others.map(async (other) => {
+    await friendbot(net, other.publicKey());
+    await sendOnce(net, async () => {
+      const account = await openRpc(net).getAccount(other.publicKey());
+      const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: net.passphrase })
+        .addOperation(Operation.accountMerge({ destination: owner.publicKey() }))
+        .setTimeout(60)
+        .build();
+      tx.sign(other);
+      return tx;
+    }, { get: () => undefined, set: () => {} });
+  }));
 }

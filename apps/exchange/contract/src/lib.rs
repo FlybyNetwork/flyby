@@ -37,9 +37,7 @@ pub enum ExchangeError {
     OrderTooSmall = 4,
     OrderTooLarge = 5,
     TooManyOrders = 6,
-    /// This side is full of orders at least as good.
-    BookFull = 7,
-    NoOrder = 8,
+    NoOrder = 7,
 }
 
 #[contract_type]
@@ -287,31 +285,31 @@ impl Book {
             mine.quote += placed.quote;
         }
         if new.rest && left > 0 {
-            placed.open = left;
-            self.rest(
-                new.buy,
-                Order {
-                    id: placed.id,
-                    owner: *me,
-                    price: new.price,
-                    lots: left,
-                },
-                dues,
-            );
+            let order = Order {
+                id: placed.id,
+                owner: *me,
+                price: new.price,
+                lots: left,
+            };
+            if self.rest(new.buy, order, dues) {
+                placed.open = left;
+            }
         }
         placed
     }
 
-    fn rest(&mut self, buy: bool, order: Order, dues: &mut Dues) {
+    /// Leaves an order on offer, unless its side is full of better ones.
+    fn rest(&mut self, buy: bool, order: Order, dues: &mut Dues) -> bool {
         let side = self.side(buy);
         let ahead = side.partition_point(|o| match o.price.cmp(&order.price) {
             Ordering::Equal => true,
             Ordering::Greater => buy,
             Ordering::Less => !buy,
         });
-        ensure(ahead < DEPTH, ExchangeError::BookFull);
-        if side.len() == DEPTH {
-            let worst = side.pop().or_throw(ExchangeError::BookFull);
+        if ahead == DEPTH {
+            return false;
+        }
+        for worst in side.split_off(side.len().min(DEPTH - 1)) {
             dues.release(buy, &worst);
             log_event(&PushedOutEvent {
                 owner: worst.owner,
@@ -326,6 +324,7 @@ impl Book {
             mine.lots -= order.lots as i128;
         }
         side.insert(ahead, order);
+        true
     }
 }
 

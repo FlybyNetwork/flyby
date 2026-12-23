@@ -1,0 +1,55 @@
+// Usage: npm run maker -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--app <book>]
+// Settings in <dir>/settings.json win over the defaults in quotes.ts. With --app it
+// quotes on somebody else's book.
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { openFlyby, TOKEN } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { topUp } from "../../saved.ts";
+import { startMaker } from "./maker.ts";
+import { DEFAULTS } from "./quotes.ts";
+
+const { values } = parseArgs({
+  options: {
+    gateway: { type: "string", default: "http://127.0.0.1:8787" },
+    dir: { type: "string", default: "data/local" },
+    app: { type: "string" },
+  },
+});
+const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
+
+const own = join(values.dir, "settings.json");
+const settings = { ...DEFAULTS, ...(existsSync(own) ? JSON.parse(readFileSync(own, "utf8")) : {}) };
+for (const [name, value] of Object.entries(settings)) {
+  if (!(name in DEFAULTS) || typeof value !== "number" || !(value > 0)) throw new Error(`${own}: bad "${name}"`);
+}
+
+const flyby = await openFlyby(values.gateway, { background: true });
+const maker = await startMaker(flyby, {
+  file: join(values.dir, `maker-${flyby.status.port}.json`),
+  app: values.app,
+  settings,
+  stock: { base: 50_000n * TOKEN, quote: 6000n * TOKEN },
+  report: log,
+});
+if (!values.app) {
+  // The page reads this to find the book, and to tell our trades from everyone else's.
+  const page = new URL("../public/", import.meta.url);
+  mkdirSync(page, { recursive: true });
+  writeFileSync(new URL("market.json", page), JSON.stringify({ app: toBase58(maker.app), maker: toBase58(maker.me) }));
+}
+log({ kind: "ready", app: toBase58(maker.app), maker: toBase58(maker.me) });
+const fill = () =>
+  void Promise.all([maker.app, maker.me].map((who) => topUp(flyby, who)))
+    .catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
+fill();
+setInterval(fill, 600_000);
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, async () => {
+    await maker.stop().catch((e) => log({ kind: "left offers behind", why: String(e) }));
+    process.exit(0);
+  });
+}

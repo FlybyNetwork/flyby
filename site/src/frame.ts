@@ -35,6 +35,7 @@ export const FOOTER = `<footer class="ground">
       <a href="/explorer/">Explorer</a>
       <a data-app="tapline">Tapline</a>
       <a data-app="overgrow">Overgrow</a>
+      <a data-app="exchange">Exchange</a>
     </nav>
     <nav aria-label="Decide">
       <h2>Decide</h2>

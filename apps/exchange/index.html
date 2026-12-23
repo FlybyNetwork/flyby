@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Exchange: an order book you can tap, on Stellar</title>
+    <meta name="description" content="Trade XLM against a test dollar on a live order book. Every offer and every trade is a contract call." />
+    <meta name="theme-color" content="#e4e9f5" />
+    <meta property="og:title" content="Exchange: an order book you can tap, on Stellar" />
+    <meta property="og:description" content="Trade XLM against a test dollar on a live order book, with test money." />
+    <meta property="og:image" content="/social.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2312163a'/><path d='M5 9h13v5H5z' fill='%23ff6fa5'/><path d='M5 18h22v5H5z' fill='%237d92ff'/></svg>" />
+  </head>
+  <body>
+    <header>
+      <h1>Exchange</h1>
+      <p id="price" aria-live="off"></p>
+      <div id="have" hidden>
+        <p><b id="xlm">–</b> XLM</p>
+        <p title="A test token worth nothing"><b id="dollars">–</b> TESTUSD</p>
+      </div>
+      <button id="cash" class="line" type="button" hidden>Cash out XLM</button>
+    </header>
+    <main>
+      <canvas
+        id="chart" tabindex="0" role="application"
+        aria-label="XLM's price and the offers around it. Arrow keys choose a price, Enter leaves an offer there."
+      ></canvas>
+      <p id="said" role="status"></p>
+      <section id="start">
+        <h2>Trade on a live order book. Tap a price to leave an offer.</h2>
+        <p>XLM against TESTUSD, a test dollar worth nothing. Offers sit in a contract that holds exactly what they promise.</p>
+        <button id="play" class="solid" type="button" disabled>Trade with test money</button>
+        <button id="connect" class="line" type="button" hidden>Use your own wallet</button>
+        <ol id="steps" hidden></ol>
+      </section>
+      <p id="notice" role="status"></p>
+      <p id="closed" role="status"></p>
+    </main>
+    <aside>
+      <section aria-label="Trade">
+        <div id="amounts" role="radiogroup" aria-label="How much XLM"></div>
+        <div id="now">
+          <button id="buy" type="button" disabled>Buy<span>–</span></button>
+          <button id="sell" type="button" disabled>Sell<span>–</span></button>
+        </div>
+        <p class="hint">These trade at once with the best offers. To name your own price, tap the chart: below the price buys, above it sells.</p>
+      </section>
+      <section id="open" hidden>
+        <h2>Your offers</h2>
+        <ul id="offers"></ul>
+      </section>
+      <section>
+        <h2>Latest trades</h2>
+        <ul id="trades"></ul>
+        <p id="share" class="hint"></p>
+      </section>
+    </aside>
+    <footer>
+      <span id="speed">XLM price from Stellar Index</span>
+      <ul id="log"></ul>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

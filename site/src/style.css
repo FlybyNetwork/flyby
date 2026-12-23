@@ -189,6 +189,7 @@ th, td { padding: 0.65rem 1.2rem 0.65rem 0; border-bottom: 1px solid var(--line)
 .app { display: grid; gap: 0.35rem; text-decoration: none; }
 .app.tapline { grid-column: span 7; }
 .app.overgrow { grid-column: span 5; margin-top: clamp(2rem, 7vw, 6.5rem); }
+.app.exchange { grid-column: 3 / span 8; }
 .app img { width: 100%; height: auto; display: block; border-radius: 0.6rem; margin-bottom: 0.8rem; transition: translate 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
 .app.tapline img { outline: 1px solid var(--line); outline-offset: -1px; }
 .app:hover img { translate: 0 -0.5rem; }
@@ -322,7 +323,7 @@ footer nav a:hover { text-decoration: underline; text-decoration-color: var(--ho
   .intro, #stage, .pair, .could, .choose, .kit > div { grid-template-columns: minmax(0, 1fr); }
   .telling { min-height: 17rem; align-content: start; }
   .readings, .explorer .readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .app.tapline, .app.overgrow { grid-column: 1 / -1; margin-top: 0; }
+  .app.tapline, .app.overgrow, .app.exchange { grid-column: 1 / -1; margin-top: 0; }
   .terms > div { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 40rem) {

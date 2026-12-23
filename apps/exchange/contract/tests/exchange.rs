@@ -333,11 +333,15 @@ fn a_full_side_keeps_the_best_orders_and_returns_the_worst() {
     m.send("alice", vec![], false).assert_success();
     let book = m.check();
     assert_eq!((book.bids.len(), book.asks.len()), (DEPTH - 2, DEPTH));
-    m.send("carol", vec![sell(215, 5)], false)
-        .fails(ExchangeError::BookFull);
+    // One worse than all of them finds no room, and does not hold up what comes with it.
+    let before = m.held("carol");
+    let together = m.send("carol", vec![sell(215, 5), buy(1, 5)], false);
+    let placed: Vec<Placed> = together.assert_return_as();
+    assert_eq!((placed[0].open, placed[1].open), (0, 5));
+    assert_eq!(m.held("carol"), (before.0, before.1 - 5));
 
     let before = m.held("bob");
-    let result = m.send("carol", vec![sell(99, 5)], false);
+    let result = m.send("dave", vec![sell(99, 5)], false);
     let gone = result.filter_events::<PushedOutEvent>(&who("exchange"));
     assert_eq!(gone.len(), 1);
     assert_eq!(gone[0].topic(1).unwrap().as_ref(), who("bob").into_inner());

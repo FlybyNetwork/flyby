@@ -17,11 +17,14 @@ home when the app is done. Stellar stays the owner throughout.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
   Its garden grows on a timer and random values, and the top 20 players are
   written to Stellar after every round won.
+- **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
+  Its contract holds exactly what the open offers promise. A market maker quotes
+  both sides around the XLM/USD feed, and the page says how much of the trading is its own.
 
 ## How to run
 
 You need Node 22.18 or newer and Rust. One command starts a session on Stellar
-testnet, with its page and both apps:
+testnet, with its page and the three apps:
 
 ```sh
 npm start
@@ -34,7 +37,8 @@ Start at <http://localhost:5172>. It flies a counter from Stellar to the session
 and back, with a link to each transaction. Tapline is at <http://localhost:5173>:
 press "Play with test money". Squares go on sale after the first minute of
 prices. Overgrow is at <http://localhost:5174>; labelled computer
-players keep you company until enough people join.
+players keep you company until enough people join. Exchange is at
+<http://localhost:5175>: press "Trade with test money", then tap a price.
 
 With the session running, this takes one record and one token all the way through
 and prints each transaction on Stellar:
@@ -176,13 +180,17 @@ This is a prototype on testnet. It has not been audited.
 - **Tapline is for test money.** Its odds aim to keep 5% for the house. On
   thirty days of real prices they kept 5% when fitted on every other day, but 1%
   when fitted on the first half and judged on the second. See `apps/tapline/backtest`.
+- **Exchange is for test money.** Its dollar, TESTUSD, comes from the faucet and is
+  worth nothing. Offers trade by best price, then age, up to 32 a side; a better one
+  pushes out the worst, whose tokens go back. If the market maker stops at a bad
+  moment, its offers stay at old prices until it runs again.
 - **Not built:** private sessions, sessions in several regions, disputes.
 
 ## Tests
 
 ```sh
 (cd stellar && cargo test)                    # the hub, the counter and Overgrow's standings
-(cd engine && cargo test)                     # session contracts, both apps' rules
+(cd engine && cargo test)                     # session contracts, the apps' rules
 npm test                                      # gateway; needs `npm start -- --network local` once
 npm run latency --workspace gateway           # tap and timer speeds on your machine
 ```

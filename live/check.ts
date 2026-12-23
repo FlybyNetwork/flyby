@@ -1,9 +1,9 @@
 // Checks a public deployment from outside. The names are the ones in compose.yaml:
-// VITE_FLYBY=https://… VITE_TAPLINE=… VITE_OVERGROW=… VITE_GATEWAY=… node live/check.ts
+// VITE_FLYBY=https://… VITE_TAPLINE=… VITE_OVERGROW=… VITE_EXCHANGE=… VITE_GATEWAY=… node live/check.ts
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const { VITE_FLYBY, VITE_TAPLINE, VITE_OVERGROW, VITE_GATEWAY } = process.env;
+const { VITE_FLYBY, VITE_TAPLINE, VITE_OVERGROW, VITE_EXCHANGE, VITE_GATEWAY } = process.env;
 const get = async (url: string) => {
   const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   assert.equal(response.status, 200, url);
@@ -14,6 +14,7 @@ const pages = [
   ...["/", "/docs/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
   ...["/", "/play/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   `${VITE_OVERGROW}/`,
+  `${VITE_EXCHANGE}/`,
 ];
 for (const page of pages) {
   const text = await (await get(page)).text();

@@ -1,0 +1,226 @@
+// Runs a market maker on an order book through a public Flyby gateway. The first
+// one also puts the book there; it has no owner, so anyone may quote beside it.
+
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Keypair } from "@stellar/stellar-sdk";
+import { deploy, engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { toBase58 } from "@thruputchain/client";
+import { gather, lasting, load, save } from "../../saved.ts";
+import { Exchange } from "../src/exchange.ts";
+import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
+import { close, edgeAt, type Funds, type Offer, quotes, result, type Settings, worth } from "./quotes.ts";
+
+const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
+/** A price older than this is not one to trade at. */
+const STALE_MS = 5000;
+const ROUND_MS = 250;
+const RESTOCK_MS = 600_000;
+/** More than it will ever trade, so that it need not be asked again. */
+const ENOUGH = 1n << 100n;
+const { place, orders } = Exchange.v0_1;
+
+interface Saved {
+  stellar: string;
+  engine: string;
+  app?: string;
+  approved?: string;
+  /** The deposit under way, so that a restart does not make a second one. */
+  deposit?: string;
+  /** What today's trades are measured from; `earlier` is the result up to then. */
+  day?: { date: string; earlier: number; began?: Funds; stopped?: boolean };
+}
+
+export interface MakerOptions {
+  /** Keys and progress; reusing it resumes the same maker. */
+  file: string;
+  /** Quote on this book instead of one of its own. */
+  app?: string;
+  settings: Settings;
+  /** What it brings from the test network's faucets, in units of each token. */
+  stock: { base: bigint; quote: bigint };
+  report: (event: Record<string, unknown>) => void;
+}
+
+export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, report }: MakerOptions) {
+  const { client, status } = flyby;
+  const saved: Saved = load(file, () => {
+    const seed = () => randomBytes(32).toString("hex");
+    return { stellar: seed(), engine: seed() };
+  });
+  const store = () => save(file, saved);
+  const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
+  const me = wallet.account.address;
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+  const found = ["XLM", "TESTUSD"].map((symbol) => status.tokens.find((t) => t.symbol === symbol));
+  const feedAt = status.feeds.find((f) => f.name === FEED);
+  if (!found[0] || !found[1] || !feedAt) throw new Error("This session lacks the tokens or the price this needs");
+  const [base, quote] = found.map((t) => engineAddress(t!.engine)) as [typeof me, typeof me];
+  const feed = engineAddress(feedAt.engine);
+
+  if (!saved.app) {
+    await flyby.faucet(me, owner.publicKey());
+    if (joined) saved.app = joined;
+    else {
+      const setUp = { base, quote, lot: BigInt(LOT), least: BigInt(LEAST) };
+      const app = await deploy(wallet, readFileSync(CODE), 150n * TOKEN, (at) =>
+        Exchange.v0_1.initialize.invocation(at, gas(), setUp),
+      );
+      await lasting(flyby);
+      saved.app = toBase58(app);
+      report({ kind: "deployed", app: saved.app });
+    }
+    store();
+  }
+  if (joined && joined !== saved.app) throw new Error(`${file} belongs to another book, ${saved.app}`);
+  const app = engineAddress(saved.app);
+  if (saved.approved !== saved.app) {
+    for (const token of [base, quote]) await flyby.approve(wallet, token, app, ENOUGH);
+    await lasting(flyby);
+    saved.approved = saved.app;
+    store();
+  }
+
+  const put = (offers: Offer[]) =>
+    run(
+      wallet,
+      place.invocation(app, gas(), {
+        orders: offers.map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true })),
+        replace: true,
+      }),
+      place,
+    );
+
+  async function mine() {
+    const { value } = await orders.view({ client, address: app, args: { owner: me } });
+    const side = (buy: boolean, list: typeof value.bids) =>
+      list.map((o) => ({ id: Number(o.id), buy, price: Number(o.price), lots: Number(o.lots) }));
+    return [...side(true, value.bids), ...side(false, value.asks)];
+  }
+
+  /** Its offers and all it has, or nothing if somebody traded with it meanwhile. */
+  async function holdings() {
+    const open = await mine();
+    const [inBase, inQuote] = await Promise.all([flyby.balance(base, me), flyby.balance(quote, me)]);
+    const after = await mine();
+    if (JSON.stringify(open) !== JSON.stringify(after)) return;
+    const funds: Funds = { base: Number(inBase) / LOT, quote: Number(inQuote) };
+    for (const { buy, price, lots } of open) {
+      if (buy) funds.quote += price * lots;
+      else funds.base += lots;
+    }
+    return { open, funds };
+  }
+
+  /** Fetches test tokens of whichever kind has run low. */
+  async function restock() {
+    await put([]);
+    const low = async () => {
+      const [b, q] = await Promise.all([flyby.balance(base, me), flyby.balance(quote, me)]);
+      return { base: b < stock.base / 10n, quote: q < stock.quote / 10n };
+    };
+    const { base: needsBase, quote: needsQuote } = await low();
+    if (needsBase || saved.deposit) {
+      if (!saved.deposit) await gather(status.network, owner, stock.base);
+      const hash = await flyby.deposit(owner, found[0]!.stellar, me, stock.base, {
+        get: () => saved.deposit,
+        set: (xdr) => {
+          saved.deposit = xdr;
+          store();
+        },
+      });
+      for (const end = Date.now() + 90_000; (await flyby.balance(base, me)) < stock.base; await sleep(200)) {
+        if (Date.now() > end) throw new Error("The deposit did not arrive");
+      }
+      await lasting(flyby);
+      saved.deposit = undefined;
+      store();
+      report({ kind: "stocked", symbol: "XLM", hash });
+    }
+    if (needsQuote) {
+      while ((await flyby.balance(quote, me)) < stock.quote) await flyby.faucet(me);
+      report({ kind: "stocked", symbol: "TESTUSD" });
+    }
+  }
+
+  let heard = { at: 0n, when: 0 };
+  let restocked = 0;
+  let state = "";
+  /** Says each change once, not each round. */
+  const now = (next: string, more: object = {}) => {
+    if (next !== state) report({ kind: next, ...more });
+    state = next;
+  };
+
+  async function round() {
+    const { value: latest } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+    if (latest && latest.at !== heard.at) heard = { at: latest.at, when: Date.now() };
+    const age = Math.max(Date.now() - heard.when, Date.now() - Number(heard.at / 1_000_000n));
+    if (!latest || age > STALE_MS) {
+      if ((await mine()).length) await put([]);
+      return now("no fresh price");
+    }
+    const held = await holdings();
+    if (!held) return;
+    const { open, funds } = held;
+    const price = fromFeed(Number(latest.price));
+    const date = new Date().toISOString().slice(0, 10);
+    if (saved.day?.date !== date) saved.day = { date, earlier: 0 };
+    const { day } = saved;
+    if (day.stopped) return now("stopped for today");
+    const low =
+      saved.deposit || funds.base * LOT < Number(stock.base) / 10 || funds.quote < Number(stock.quote) / 10;
+    if (low && Date.now() - restocked > RESTOCK_MS) {
+      // The new funds are not a gain.
+      if (day.began) day.earlier += result(day.began, funds, price);
+      day.began = undefined;
+      store();
+      now("restocking");
+      await restock();
+      restocked = Date.now();
+      return;
+    }
+    if (!day.began) {
+      day.began = funds;
+      store();
+    }
+    const made = day.earlier + result(day.began, funds, price);
+    if (made < -settings.loss * worth(day.began, price)) {
+      if (open.length) await put([]);
+      day.stopped = true;
+      store();
+      return now("stopped for today", { made });
+    }
+    const move = fromFeed(Number(latest.fast > latest.slow ? latest.fast : latest.slow));
+    const wanted = quotes(price, move, funds, settings);
+    if (!close(open, wanted, price, edgeAt(price, move, settings))) await put(wanted);
+    now("quoting", { price });
+  }
+
+  let stopping = false;
+  const work = (async () => {
+    while (!stopping) {
+      try {
+        await round();
+      } catch (e) {
+        now("retrying", { why: e instanceof Error ? e.message : String(e) });
+        // Offers it cannot move are offers at yesterday's price.
+        await put([]).catch(() => {});
+        await sleep(1000);
+      }
+      await sleep(ROUND_MS);
+    }
+  })();
+
+  return {
+    app,
+    me,
+    stop: async () => {
+      stopping = true;
+      await work;
+      await put([]);
+    },
+  };
+}

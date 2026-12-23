@@ -5,6 +5,7 @@ x-names: &names
   VITE_FLYBY: https://flyby.network
   VITE_TAPLINE: https://tapline.trade
   VITE_OVERGROW: https://overgrow.flyby.network
+  VITE_EXCHANGE: https://exchange.flyby.network
   VITE_GATEWAY: https://session.flyby.network
 services:
   flyby:
@@ -18,6 +19,7 @@ services:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data
       - overgrow:/flyby/apps/overgrow/data
+      - exchange:/flyby/apps/exchange/data
       - site:/flyby/site/data
       - dist:/flyby/dist
   web:
@@ -33,6 +35,7 @@ volumes:
   session:
   tapline:
   overgrow:
+  exchange:
   site:
   dist:
   certificates:

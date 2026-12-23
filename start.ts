@@ -1,4 +1,4 @@
-// Starts everything: Stellar if it is local, a Flyby session, its page, and both apps.
+// Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
 // Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--live]
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
@@ -167,10 +167,13 @@ await Promise.all([
     .then(() => page("tapline", "apps/tapline", "5173")),
   start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then(() => page("overgrow", "apps/overgrow", "5174")),
+  start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
+    .then(() => page("exchange", "apps/exchange", "5175")),
 ]);
 say(live ? "Live: the pages are in dist/" : `
 Flyby     http://localhost:5172
 Tapline   http://localhost:5173
 Overgrow  http://localhost:5174
+Exchange  http://localhost:5175
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);
