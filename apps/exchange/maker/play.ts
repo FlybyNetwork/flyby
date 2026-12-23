@@ -88,9 +88,13 @@ for (let i = 0; left.some((n) => n !== 0n) && i < 20; i++) {
 }
 times.sort((a, b) => a - b);
 const at = (q: number) => times[Math.floor(q * (times.length - 1))]?.toFixed(0);
-console.log(`${made.orders} orders, ${made.cancelled} cancelled; order to confirmed: median ${at(0.5)} ms, p95 ${at(0.95)} ms`);
+console.log(`${made.orders} orders, ${made.trades} traded, ${made.cancelled} cancelled; order to confirmed: median ${at(0.5)} ms, p95 ${at(0.95)} ms`);
 if (refused.size) console.log("refused:", Object.fromEntries(refused));
-if (left.some((n) => n !== 0n) || !made.orders) {
+if (!made.trades) {
+  console.log("FAILED: nothing traded");
+  process.exit(1);
+}
+if (left.some((n) => n !== 0n)) {
   console.log(`FAILED: books off by ${left[0]} XLM and ${left[1]} TESTUSD units`);
   process.exit(1);
 }

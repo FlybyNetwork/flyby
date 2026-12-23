@@ -7,7 +7,7 @@
     "maker": "node maker/main.ts",
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test src/*.test.ts maker/*.test.ts"
+    "test": "node --experimental-test-module-mocks --test src/*.test.ts maker/*.test.ts"
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "2.8.0",

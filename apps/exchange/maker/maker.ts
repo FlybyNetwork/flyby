@@ -175,6 +175,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       return now("stopped for today");
     }
     if (restocks(funds, stock, Boolean(saved.deposit), Date.now() - restocked > RESTOCK_MS)) {
+      // With nothing on offer, no trade can slip in after the count.
+      if (open.length) return put([]);
       // The new funds are not a gain.
       if (day.began) day.earlier += result(day.began, funds, price);
       day.began = undefined;

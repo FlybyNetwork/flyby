@@ -127,10 +127,10 @@ function showNow() {
 
 for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
   $(id).onclick = () => {
-    const { worst } = meet(buy ? asks : bids, lots());
+    const { lots: found, worst } = meet(buy ? asks : bids, lots());
     if (!worst) return;
     const price = buy ? Math.ceil(worst * (1 + SLIP)) : Math.floor(worst * (1 - SLIP));
-    void place({ buy, price, lots: lots(), rest: false });
+    void place({ buy, price, lots: found, rest: false });
   };
 }
 
