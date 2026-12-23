@@ -8,7 +8,7 @@
   <section id="rounds">
     <h2>One round takes stakes while another runs</h2>
     <p>A <a href="/docs/timers/">timer</a> turns the market. The round that was open starts to run at the current price, the one before it ends at that price, and a new one opens.</p>
-    <p>Staking closes two seconds before a round starts, so nobody stakes on a price they have already seen.</p>
+    <p>Staking closes four seconds before a round starts, so nobody stakes on a price they have already seen.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>ensure(
     round == market.open &amp;&amp; since &lt; (ROUND_MS - CLOSED_MS) as u64 * MS,
     PredictError::Closed,
@@ -21,7 +21,7 @@
   </section>
   <section id="price">
     <h2>When there is no good price</h2>
-    <p>The contract does not use a <a href="/docs/prices/">price</a> older than three seconds. A round with a missing price has no winner, and neither has one with an unchanged price or an empty side. Everyone then claims their own stake back.</p>
+    <p>The contract does not use a <a href="/docs/prices/">price</a> older than one second. A round with a missing price has no winner, and neither has one with an unchanged price or an empty side. Everyone then claims their own stake back.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>fn outcome(start: u64, end: u64, up: i128, down: i128) -> Outcome {
     if start == 0 || end == 0 || start == end || up == 0 || down == 0 {
         Outcome::Void

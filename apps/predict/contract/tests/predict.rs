@@ -256,6 +256,47 @@ fn stakes_close_before_the_price_is_read() {
     fails(g.claim("alice", 1), PredictError::NotOver);
 }
 
+/// A source may be silent for two seconds before its price is no longer posted.
+#[test]
+fn no_round_starts_at_a_price_from_before_stakes_closed() {
+    let g = Game::new();
+    let last = ROUND - CLOSED_MS as u64;
+    g.at(last - 1);
+    g.stake("alice", 1, true, 100).assert_success();
+    g.stake("bob", 1, false, 100).assert_success();
+    g.at(last - 1 + 2000);
+    g.run("operator", || feed().push(500)).assert_success();
+    g.at(ROUND);
+    g.tick().assert_success();
+    g.turn(2 * ROUND, 700).assert_success();
+    assert_eq!(g.outcome(1), Some(Outcome::Void));
+}
+
+#[test]
+fn after_a_late_turn_stakes_still_close_before_the_price_is_read() {
+    for late in [1, 3000, ROUND / 2 - 1, ROUND / 2, ROUND + 7000] {
+        let g = Game::new();
+        g.turn(ROUND + late, 500).assert_success();
+        let mut last = 0;
+        let open = g.market().unwrap().open;
+        // Everyone who runs the timer does so as soon as it is due.
+        for ms in (ROUND + late + 1000..5 * ROUND).step_by(1000) {
+            g.at(ms);
+            g.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("predict"), ID));
+            g.at(ms + 1);
+            if g.market().unwrap().open > open {
+                assert!(ms - last >= 3000, "late by {late}: staked at {last}, turned at {ms}");
+                break;
+            }
+            if g.stake("alice", open, true, 1).is_success() {
+                last = ms;
+            }
+        }
+        assert_eq!(g.market().unwrap().open, open + 1);
+        assert!(last > 0, "late by {late}: nobody could stake");
+    }
+}
+
 #[test]
 fn one_claim_in_a_block() {
     let g = Game::new();
@@ -305,8 +346,14 @@ fn anyone_can_wake_a_market_whose_timer_died() {
     g.run("bob", || game().wake()).assert_success();
     g.at(ROUND + 1);
     assert_eq!(due(&g), first);
-    g.at(2 * ROUND + 1);
+    g.at(ROUND + GIVEN_UP_MS + 1);
     g.run("bob", || game().wake()).assert_success();
     g.env.advance_block();
-    assert_ne!(due(&g), first);
+    let second = due(&g);
+    assert_ne!(second, first);
+    // Calling it again does not put the turn off.
+    g.at(ROUND + GIVEN_UP_MS + 5000);
+    g.run("bob", || game().wake()).assert_success();
+    g.env.advance_block();
+    assert_eq!(due(&g), second);
 }

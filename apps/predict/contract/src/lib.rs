@@ -15,11 +15,16 @@ thruput_sdk::declare_mock_contract!();
 const MS: u64 = 1_000_000;
 /// Stakes are taken for one round, which then runs for as long again.
 pub const ROUND_MS: u32 = 30_000;
-/// Stakes stop this long before the start price is read, so that nobody can
+/// Stakes stop this long before the start price is read. It is longer than the
+/// feed repeats a silent source (2 s) and `STALE_MS` together, so nobody can
 /// stake on a move the feed has yet to show.
-pub const CLOSED_MS: u32 = 2_000;
+pub const CLOSED_MS: u32 = 4_000;
 /// An older price is not used.
-pub const STALE_MS: u64 = 3_000;
+pub const STALE_MS: u64 = 1_000;
+/// A turn may come this much early, as one can be late by less than the next.
+const SLACK_MS: u64 = 500;
+/// A turn this late has been given up by the operator, though its task still stands.
+pub const GIVEN_UP_MS: u64 = 60_000;
 /// Small enough that no share of a pot can overflow.
 pub const MOST: i128 = 1 << 50;
 
@@ -264,11 +269,13 @@ impl Predict {
         token.client().transfer(&player, due);
     }
 
-    /// Starts the timer again if the operator gave up on it. Anyone may.
+    /// Starts the timer again if the operator gave up on it. Anyone may; a
+    /// running timer is left alone.
     pub fn wake(&mut self) {
         let market = self.running().or_throw(PredictError::WrongMarket);
-        let since = past(market.turned);
-        if since > 2 * ROUND_MS as u64 * MS {
+        let tasks = self.config.get().tasks;
+        let task = tasks.client().task(&get_current_address(), market.id);
+        if task.is_none_or(|t| past(t.due) > GIVEN_UP_MS * MS) {
             self.start_timer(market.id);
         }
     }
@@ -328,10 +335,12 @@ impl FlybyTick for Predict {
         let Some(market) = self.running().filter(|m| m.id == id) else {
             return false;
         };
+        let now = *get_block_timepoint();
         let ran = past(market.turned);
         let round = ROUND_MS as u64 * MS;
-        // A tick soon after a late one would make a round of no length.
-        if ran < round / 2 {
+        let late = ran.saturating_sub(round);
+        // Stakes must have been closed for a while, also after a late turn.
+        if ran < round - SLACK_MS * MS {
             return true;
         }
         let price = self.price();
@@ -345,7 +354,8 @@ impl FlybyTick for Predict {
         let market = Market {
             id,
             open: market.open + 1,
-            turned: get_block_timepoint(),
+            // The timer keeps its beat after a turn that was a little late.
+            turned: TimePoint::new(now - if late < round / 2 { late } else { 0 }),
             start: price,
         };
         self.market.set_exclusive(&market);

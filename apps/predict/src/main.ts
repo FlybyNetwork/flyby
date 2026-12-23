@@ -7,7 +7,7 @@ import { Player } from "./player.ts";
 
 /** As in contract/src/lib.rs: a round's length, and how long before its end staking stops. */
 const ROUND_MS = 30_000;
-const CLOSED_MS = 2_000;
+const CLOSED_MS = 4_000;
 const PAST = 6;
 
 const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
@@ -20,6 +20,8 @@ let market: Awaited<ReturnType<Player["market"]>>;
 let stakes: Awaited<ReturnType<Player["stakes"]>> = { pots: [0n, 0n], mine: [0n, 0n] };
 let owed: Awaited<ReturnType<Player["owed"]>> = [];
 let balance = 0n;
+/** The deposit and the approval are both done: a reload can come between them. */
+let ready = false;
 let price: bigint | undefined;
 
 const dollars = (p: bigint) =>
@@ -28,8 +30,9 @@ const dollars = (p: bigint) =>
 const left = () => (market ? ROUND_MS - (clock.now() - Number(market.turned / 1_000_000n)) : 0);
 
 const { on, draw } = buttons(() => [
-  ...(balance < TOKEN ? ["start"] : ["out"]),
-  ...(balance >= TOKEN && left() > CLOSED_MS ? ["stakeup", "stakedown"] : []),
+  ...(ready ? [] : ["start"]),
+  ...(balance >= TOKEN ? ["out"] : []),
+  ...(ready && left() > CLOSED_MS ? ["stakeup", "stakedown"] : []),
   ...(owed.length ? ["claim"] : []),
 ], () => {
   $("balance").textContent = xlm(balance);
@@ -48,10 +51,10 @@ const { on, draw } = buttons(() => [
 });
 
 async function look() {
-  const [now, held, due] = await Promise.all([me.market(), me.balance(), me.owed()]);
+  const [now, held, approved, due] = await Promise.all([me.market(), me.balance(), me.approved(), me.owed()]);
   const turned = now?.open !== market?.open;
   const found = now ? await me.stakes(now.open) : undefined;
-  [market, balance, owed] = [now, held, due];
+  [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
   if (found) stakes = found;
   if (turned && now) await past(now.open);
   draw();
