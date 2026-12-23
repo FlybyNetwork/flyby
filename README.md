@@ -131,6 +131,10 @@ This is a prototype on testnet. It has not been audited.
   changed together, the others land without it and their action may run first. A
   record whose contract refuses to take it back is tried again, never more than ten
   minutes apart, and holds up no other.
+- **An action can run twice, or not at all.** If the gateway is killed before it
+  notes that Stellar ran an action, the action may run again after the restart. One
+  sent with a record that Stellar refuses can be lost if that record then leaves the
+  session. Make `flyby_action` safe to repeat, and keep nothing only there.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
   older before it is sent; numbers may be skipped, never repeated.

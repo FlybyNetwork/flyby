@@ -86,7 +86,8 @@ Read addresses from `flyby.status`; never write them into the code.
 - A programme that runs all day should open with `{ background: true }`, so it does not
   keep the session awake.
 - Commits may be skipped once there is a newer one. Send whole state, not differences.
-- Actions can be dropped when Stellar refuses them. Do not keep the only copy of a fact in one.
+- Actions can be dropped when Stellar refuses them, and can run twice if the operator
+  crashes. Make `flyby_action` safe to repeat. Do not keep the only copy of a fact in one.
 - The way out covers records, not tokens. Deposits need the operator's signature to leave.
 - The operator is trusted. There are no fraud proofs. Say so to your users.
 

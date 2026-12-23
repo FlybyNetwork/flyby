@@ -316,6 +316,7 @@ pub trait Action {
           <ul>
             <li>A commit Stellar has not taken yet may be skipped once there is a newer one. Numbers may be skipped, never repeated.</li>
             <li>If Stellar refuses a commit because of an action, the state is sent without the action.</li>
+            <li>An action can run twice if the operator crashes at the wrong moment, and can be lost if Stellar refuses a record it was sent with. Make <code>flyby_action</code> safe to repeat.</li>
             <li>An operator sends one transaction a ledger, for all its apps together.</li>
           </ul>
         </section>
