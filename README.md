@@ -90,7 +90,8 @@ complete small app: both contracts and a client.
   accepts only commits signed by the record's operator, in order, once each.
 - **The port** (`engine/port`) is its other half on the session.
 - **The gateway** (`gateway`) runs the engine, carries both directions, and serves
-  apps. It can stop and restart at any point without losing or repeating anything.
+  apps. It can stop and restart at any point without losing or repeating a record or
+  a deposit; an action may repeat (see below).
   Five minutes after the last call it slows to 2 blocks a second, since every block is
   kept on disk.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for

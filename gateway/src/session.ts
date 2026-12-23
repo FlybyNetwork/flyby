@@ -34,7 +34,7 @@ import { type Owed, startServices } from "./services.ts";
 import { hubCalls, nativeToken, uploadCode } from "./stellar.ts";
 
 /** Most of a token the hub will hold for this operator. */
-const CAP = 100_000n * TOKEN;
+const CAP = 1_000_000n * TOKEN;
 /** What each of our engine contracts is given to pay for its storage. Strangers can use
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */

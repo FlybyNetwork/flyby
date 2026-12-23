@@ -1,5 +1,5 @@
 import "./shell.ts";
-import { type Flyby, engineAddress, openFlyby } from "@flyby/sdk";
+import { type Flyby, engineAddress, openFlyby, refusal } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Chart } from "./chart.ts";
 import { aboutLink, detail, direction, learnNames, link, nameOf, row, txLink } from "./entries.ts";
@@ -89,7 +89,7 @@ async function play(work: () => Promise<unknown>, done: (ms: number) => void) {
     done(performance.now() - start);
   } catch (e) {
     console.error(e);
-    $("notice").textContent = "The session refused that. Try again.";
+    $("notice").textContent = refusal(e) ? "The session refused that. Try again." : "No answer. If it landed, it will show here.";
   }
 }
 

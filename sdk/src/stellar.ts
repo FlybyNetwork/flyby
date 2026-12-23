@@ -1,6 +1,6 @@
 import { contract, type Keypair, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
-import { Client as Hub } from "./bindings/stellar/hub/index.js";
+import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
 export interface StellarNetwork {
   rpcUrl: string;
@@ -44,6 +44,15 @@ export function openRpc(net: StellarNetwork) {
 
 export function openHub(net: StellarNetwork, contractId: string, key: Keypair) {
   return new Hub({ ...clientOptions(net, key), contractId });
+}
+
+/** Throws the name of the hub's error if Stellar would refuse the call. */
+export function checkHub({ simulation, result }: contract.AssembledTransaction<contract.Result<unknown>>) {
+  // The library's own message comes from the contract's comments, and these have none.
+  const code = simulation && "error" in simulation && /Error\(Contract, #(\d+)\)/.exec(simulation.error)?.[1];
+  const known = code && HUB_ERRORS[Number(code) as keyof typeof HUB_ERRORS];
+  if (known) throw new Error(`The hub refused: ${known.message}`);
+  result.unwrap();
 }
 
 /** Remembers a signed transaction for a caller that may stop before its answer. */

@@ -2,7 +2,7 @@ import type { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
 import { ERC20, FlybyToken } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
-import { clientOptions, type Kept, openHub, sendOnce, type StellarNetwork, toEngine } from "./stellar.ts";
+import { checkHub, clientOptions, type Kept, openHub, sendOnce, type StellarNetwork, toEngine } from "./stellar.ts";
 
 /** What a gateway says about the session it runs. Engine addresses are base58. */
 export interface Status {
@@ -79,7 +79,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
           { from: from.publicKey(), operator, token, player, amount },
           { ...clientOptions(network, from), timeoutInSeconds: 60 },
         );
-        tx.result.unwrap();
+        checkHub(tx);
         await tx.sign();
         return tx.signed!;
       };

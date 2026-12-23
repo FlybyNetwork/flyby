@@ -53,6 +53,23 @@ test("a feed that went silent gives way to the recording", async (t) => {
   assert.equal(talking.source, "recorded");
 });
 
+test("a page opened while the session was down finds it later", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ from: 0, points: [[0, 6_000_000]] }));
+  let tries = 0;
+  class Late extends Prices {
+    protected override async follow() {
+      if (++tries < 3) throw new Error("down");
+    }
+  }
+  new Late(() => {});
+  for (let i = 0; i < 6; i++) {
+    await new Promise((done) => setImmediate(done));
+    t.mock.timers.tick(5000);
+  }
+  assert.equal(tries, 3);
+});
+
 test("a page that lost its connection goes back to the live price at once", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-20") });
   for (const quoteFirst of [true, false]) {

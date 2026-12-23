@@ -15,6 +15,7 @@ import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import type { BridgeEvent } from "../src/bridge.ts";
 import {
+  checkHub,
   clientOptions,
   deploy,
   friendbot,
@@ -191,6 +192,12 @@ test("tokens go in, move at engine speed, and come out once", async () => {
   assert.equal(await balance(), 25n * TOKEN);
   const pool = (await session.hub.pool({ operator: session.operator, token: token.stellar })).result;
   assert.deepEqual([pool.deposited, pool.paid], [50n * TOKEN, 25n * TOKEN]);
+
+  const over = await session.hub.deposit(
+    { from: user, operator: session.operator, token: token.stellar, player: me, amount: 2_000_000n * TOKEN },
+    clientOptions(net, alice),
+  );
+  assert.throws(() => checkHub(over), /OverCap/);
 });
 
 test("a restart loses nothing and repeats nothing", async () => {

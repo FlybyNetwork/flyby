@@ -12,6 +12,6 @@ export function load<T>(file: string, fresh: () => T): T {
 
 export function save(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600 });
+  writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
   renameSync(`${file}.new`, file);
 }

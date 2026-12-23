@@ -89,7 +89,12 @@ export class Prices {
   /** `switched` is called when the price starts coming from somewhere else. */
   constructor(switched: () => void) {
     this.switched = switched;
-    this.follow().catch(() => this.play());
+    const connect = () =>
+      this.follow().catch(() => {
+        void this.play();
+        setTimeout(connect, 5000);
+      });
+    void connect();
     // Long enough for a session that is there, short enough not to leave the board empty.
     setTimeout(() => this.play(), 2500);
   }

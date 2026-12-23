@@ -86,7 +86,7 @@ function why(e: unknown) {
   const text = e instanceof Error ? e.message : "";
   if (text.includes("OddsMoved")) return "The odds moved first. Your stake is untouched.";
   if (text.includes("ColumnFull") || text.includes("StakeTooLarge")) {
-    return "That square is full. Try a smaller stake or another square.";
+    return "The pool cannot cover that much on that square. Try a smaller stake or another square.";
   }
   if (text.includes("AlreadyTapped")) return "You already have a bet on that square.";
   if (text.includes("Paused")) return "Paused until the price is steady again.";
@@ -164,7 +164,11 @@ async function begin(flyby: Flyby) {
     await showBalance();
   } catch (e) {
     console.error(e);
-    notice("Setting up did not finish. Press the button to try again.");
+    notice(
+      String(e).includes("OverCap")
+        ? "This session holds all the XLM it may, so it cannot take your deposit. The practice board on the front page still works."
+        : "Setting up did not finish. Press the button to try again.",
+    );
   } finally {
     settingUp = false;
     play.disabled = false;
@@ -176,6 +180,8 @@ function explorer({ status }: Flyby, kind: string, id: string) {
   if (!status.network.passphrase.startsWith("Test")) return;
   return `https://stellar.expert/explorer/testnet/${kind}/${id}`;
 }
+
+const SILENT = "The game is not running right now. Trying again.";
 
 async function open() {
   const [flyby, market] = await Promise.all([
@@ -245,8 +251,18 @@ async function open() {
   };
 
   let asking = false;
+  let answered = 0;
   setInterval(async () => {
-    if (asking || document.hidden || !prices.length) return;
+    if (document.hidden || !prices.length) {
+      answered = performance.now();
+      return;
+    }
+    // A stuck session may leave a question open for a minute.
+    if (performance.now() - answered > 3000) {
+      board = undefined;
+      $("closed").textContent = SILENT;
+    }
+    if (asking) return;
     asking = true;
     try {
       const column = columnAt(engineNow()) + 1;
@@ -256,8 +272,8 @@ async function open() {
       board = { column, row, pays: value.map(Number) };
       const text = board.pays.some(Boolean) ? "" : await whyClosed();
       if ($("closed").textContent !== text) $("closed").textContent = text;
+      answered = performance.now();
     } catch (e) {
-      board = undefined;
       console.warn(e);
     } finally {
       asking = false;
@@ -266,6 +282,6 @@ async function open() {
 }
 
 while (!(await open().then(() => true, (e) => console.warn(e)))) {
-  $("closed").textContent = "The game is not running right now. Trying again.";
+  $("closed").textContent = SILENT;
   await new Promise((done) => setTimeout(done, 3000));
 }
