@@ -1,6 +1,6 @@
 // One counter's trip: its owner on Stellar, its player on the session.
 
-import { type Flyby, clientOptions, engineAddress, gas, openHub, run } from "@flyby/sdk";
+import { addressOf, type Flyby, clientOptions, engineAddress, gas, openHub, openRpc, run, type StellarSigner } from "@flyby/sdk";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
@@ -11,8 +11,8 @@ export const TIMER = { ms: 50n, times: 20n };
 
 export class Trip {
   delegation?: bigint;
-  #funded = false;
-  #user = Keypair.random();
+  #ready = false;
+  #user;
   #player;
   #app;
   #home;
@@ -21,22 +21,28 @@ export class Trip {
   constructor(
     readonly flyby: Flyby,
     readonly contracts: { home: string; app: string },
+    /** Whose counter it is: a throwaway test account, unless a wallet signs. */
+    readonly owner: Keypair | StellarSigner = Keypair.random(),
   ) {
     const { network, hub } = flyby.status;
+    this.#user = addressOf(owner);
     this.#player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
     this.#app = engineAddress(contracts.app);
     this.#home = new StellarCounter({
-      ...clientOptions(network, this.#user),
+      ...clientOptions(network, owner),
       contractId: contracts.home,
     });
-    this.#hub = openHub(network, hub, this.#user);
+    this.#hub = openHub(network, hub, owner);
   }
 
-  /** A test account on Stellar and a session key. */
+  /** Gets the owner's account and the session key ready, and the counter home. */
   async prepare() {
-    if (this.#funded) return;
-    await this.flyby.faucet(this.#player.account.address, this.#user.publicKey());
-    this.#funded = true;
+    if (this.#ready) return;
+    const exists = await openRpc(this.flyby.status.network).getAccount(this.#user).then(() => true, () => false);
+    await this.flyby.faucet(this.#player.account.address, exists ? undefined : this.#user);
+    // Left on the session by an earlier visit, whose key is gone.
+    if (exists) await this.bringHome();
+    this.#ready = true;
   }
 
   async handOver() {
@@ -62,7 +68,7 @@ export class Trip {
 
   /** What Stellar says: the last committed count while the counter is away. */
   async there() {
-    return (await this.#home.count({ user: this.#user.publicKey() })).result.unwrap();
+    return (await this.#home.count({ user: this.#user })).result.unwrap();
   }
 
   /** Commits and returns the count Stellar then holds. */
@@ -80,7 +86,7 @@ export class Trip {
 
   async bringHome() {
     if (await this.isAway()) {
-      await (await this.#home.request_undelegation({ user: this.#user.publicKey() })).signAndSend();
+      await (await this.#home.request_undelegation({ user: this.#user })).signAndSend();
       await until(1000, async () => !(await this.isAway()));
     }
     return this.there();
@@ -88,14 +94,14 @@ export class Trip {
 
   async #delegate() {
     const tx = await this.#home.delegate({
-      user: this.#user.publicKey(),
+      user: this.#user,
       player: this.#player.account.address,
     });
     return (await tx.signAndSend()).result.unwrap();
   }
 
   async #record() {
-    const key = new Address(this.#user.publicKey()).toScVal().toXdr();
+    const key = new Address(this.#user).toScVal().toXdr();
     return (await this.#hub.record({ app: this.contracts.home, key })).result;
   }
 

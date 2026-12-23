@@ -1,7 +1,8 @@
 import "./shell.ts";
-import { type Flyby, engineAddress, openFlyby, refusal } from "@flyby/sdk";
+import { type Flyby, engineAddress, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { whenMoved } from "../../apps/moved.ts";
+import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { Chart } from "./chart.ts";
 import { aboutLink, detail, direction, learnNames, link, nameOf, row, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
@@ -11,6 +12,18 @@ import { showStep } from "./steps.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
 const SHOWN = 8;
+const WALLET_LOOK = {
+  background: "#e6ebe4",
+  "background-secondary": "#d5ddd2",
+  "foreground-strong": "#14231f",
+  foreground: "#14231f",
+  "foreground-secondary": "#4c5c56",
+  primary: "#14231f",
+  "primary-foreground": "#e6ebe4",
+  border: "#14231f",
+  "border-radius": "0.4rem",
+  "font-family": '"Archivo Variable", sans-serif',
+};
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const chart = new Chart();
@@ -44,10 +57,13 @@ function show() {
   $("here").textContent = trip?.delegation === undefined ? "–" : String(onSessionNow);
   $<HTMLButtonElement>("commit").disabled = busy || onSessionNow === onStellar;
   $<HTMLButtonElement>("home").disabled = busy;
+  if (quiet) for (const id of ["go", "own"]) $<HTMLButtonElement>(id).disabled = busy;
+  // A trip that did not get away is tried again with the account it began with.
+  $("own").hidden = trip !== undefined;
 }
 
 /** Runs one step at a time and says what went wrong if it fails. */
-async function step(waiting: string, work: () => Promise<void>, failed: () => void) {
+async function step(waiting: string, work: () => Promise<void>, failed: (e: unknown) => void) {
   if (busy) return;
   busy = true;
   $("notice").textContent = waiting;
@@ -57,9 +73,12 @@ async function step(waiting: string, work: () => Promise<void>, failed: () => vo
     $("notice").textContent = "";
   } catch (e) {
     console.error(e);
-    failed();
+    failed(e);
     const why = e instanceof Error ? e.message : String(e);
-    $("notice").textContent = `That did not work: ${why.slice(0, 160)}. Try again.`;
+    $("notice").textContent =
+      e instanceof WalletError
+        ? "Your wallet did not sign, so nothing was sent. Try again."
+        : `That did not work: ${why.slice(0, 160)}. Try again.`;
   } finally {
     busy = false;
     show();
@@ -103,18 +122,30 @@ function added(ms: number) {
   showStep("play");
 }
 
-function sendUp(flyby: Flyby, contracts: { home: string; app: string }) {
+async function choose() {
+  $("notice").textContent = "";
+  try {
+    return await connectWallet(WALLET_LOOK);
+  } catch (e) {
+    console.warn(e);
+    $("notice").textContent =
+      e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again.";
+  }
+}
+
+function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?: StellarSigner) {
   const start = performance.now();
   return step(
-    "Making you a test account on Stellar",
+    wallet ? "Getting your counter ready" : "Making you a test account on Stellar",
     async () => {
       if (!trip) {
         $("log").replaceChildren();
         [onStellar, onSessionNow, adds] = [0n, 0n, []];
-        trip = new Trip(flyby, contracts);
+        trip = new Trip(flyby, contracts, wallet);
         show();
       }
       await trip.prepare();
+      onStellar = onSessionNow = await trip.there();
       $("notice").textContent = "Handing the counter over. This one is a Stellar transaction, so it takes a ledger or two";
       chart.leave();
       await trip.handOver();
@@ -130,7 +161,11 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }) {
       $("add").focus({ preventScroll: true });
       void watchCount(trip);
     },
-    () => chart.stay("home"),
+    (e) => {
+      chart.stay("home");
+      // Nothing was sent, so the next try may be from another account.
+      if (e instanceof WalletError) trip = undefined;
+    },
   );
 }
 
@@ -255,6 +290,10 @@ async function start() {
   $("hub").append("The hub contract: ", link(`contract/${hub}`, hub));
 
   $("go").onclick = () => void sendUp(flyby, contracts);
+  $("own").onclick = async () => {
+    const wallet = await choose();
+    if (wallet) void sendUp(flyby, contracts, wallet);
+  };
   $("add").onclick = () => trip && void play(trip.add, added);
   $("timer").onclick = () =>
     trip && void play(trip.count, (ms) => log(`Timer set: ${TIMER.times} adds, ${TIMER.ms} ms apart`, spent(ms)));
@@ -262,7 +301,7 @@ async function start() {
   $("commit").onclick = () => trip && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
   document.getElementById("session")!.onclick = () => $("aboard").hidden || $("aboard").inert || $("add").click();
-  $<HTMLButtonElement>("go").disabled = false;
+  show();
   $("notice").textContent = "";
 }
 
