@@ -1,5 +1,5 @@
 //! Budget: lets a program spend, within limits its owner signed on Stellar. It
-//! has a key of its own, may spend so much a minute, and must stop at a set
+//! has a key of its own, a limit that refills over a minute, and must stop at a set
 //! time. What it did not spend then goes to the owner on Stellar. Its Stellar
 //! half is `apps/budget/stellar`.
 //!

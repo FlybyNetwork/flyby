@@ -319,7 +319,11 @@ fn a_market_that_goes_home_leaves_every_stake_to_claim() {
     g.env.advance_block();
     let release = || FlybyAppClient::new(&who("predict")).flyby_release(ID);
     fails(g.run("alice", release), PredictError::NotAllowed);
-    g.run("operator", release).assert_success();
+    let released = g.run("operator", release);
+    released.assert_success();
+    let home = released.filter_events::<CommitEvent>(&who("port"));
+    // Round 2 is the last that anyone had a stake in.
+    assert_eq!(home[0].payload().state.as_slice()[..8], 2u64.to_be_bytes());
     g.env.advance_block();
     assert_eq!(g.market(), None);
     fails(g.stake("alice", 2, true, 1), PredictError::WrongMarket);

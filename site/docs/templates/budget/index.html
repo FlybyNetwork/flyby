@@ -2,7 +2,7 @@
 <meta name="description" content="How the budget template works: a program with its own key, a spending limit, an end time, and the rest sent back to its owner on Stellar." />
 <article>
   <h1>A budget for a program</h1>
-  <p class="lede">Give a program money to spend by itself. It has its own key, may spend so much a minute, and must stop at a set time. What is left goes back to you on Stellar.</p>
+  <p class="lede">Give a program money to spend by itself. It has its own key, a limit on how fast it spends, and a time at which it must stop. What is left goes back to you on Stellar.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/budget</code></pre>
   <p>On the page, a small program buys bitcoin's price from a shop, over and over, for 0.05 test XLM each. Copy it for an agent that pays for what it uses, for a subscription, or for anything paid by the second or by the request.</p>
   <section id="terms">
@@ -15,7 +15,7 @@ data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
   </section>
   <section id="pay">
     <h2>The contract checks every payment</h2>
-    <p>Only the program's key can pay, and only before the end. The limit refills as time passes: a program that spent all of it gets half back in half a minute.</p>
+    <p>Only the program's key can pay, and only before the end. The limit is the most it can spend at once, and it refills over a minute: a program that spent all of it gets half back in half a minute. So in its first minute it can spend up to twice the limit, and after that the limit each minute.</p>
     <pre data-src="apps/budget/contract/src/lib.rs"><code>let full_at = *budget.full_at.max(now) + time as u64;
 ensure(full_at &lt;= *now + MINUTE, BudgetError::TooFast);
 ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
@@ -28,7 +28,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   </section>
   <section id="program">
     <h2>The program</h2>
-    <p><code>apps/budget/src/program.ts</code> holds only its own key, so the same file runs in Node or in a page. Each payment carries an order number. The shop follows the contract's events and delivers when it sees that number paid.</p>
+    <p><code>apps/budget/src/program.ts</code> holds only its own key, so the same file runs in Node or in a page. Each payment carries an order number. The shop reads the contract's payment events and delivers when it sees that number paid, also for one paid while its page was cut off.</p>
     <pre data-src="apps/budget/src/program.ts"><code>await run(this.#wallet, pay.invocation(this.#app, gas(), { id, to, amount, order }), pay);</code></pre>
   </section>
   <section id="limits">

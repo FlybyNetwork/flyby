@@ -8,6 +8,8 @@ import { Player } from "./player.ts";
 /** As in contract/src/lib.rs: a round's length, and how long before its end staking stops. */
 const ROUND_MS = 30_000;
 const CLOSED_MS = 4_000;
+/** The contract starts a timer again once a turn is this late. */
+const GIVEN_UP_MS = 60_000;
 const PAST = 6;
 
 const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
@@ -118,5 +120,8 @@ const { again } = flyby.watch({
 });
 
 setInterval(draw, 100);
+setInterval(() => {
+  if (ready && market && left() < -GIVEN_UP_MS) me.wake().catch((e) => console.warn("Could not wake the market:", e));
+}, 5000);
 $("notice").textContent = "";
 draw();

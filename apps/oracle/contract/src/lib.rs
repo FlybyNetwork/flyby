@@ -12,6 +12,8 @@ use thruput_sdk::*;
 thruput_sdk::declare_mock_contract!();
 
 pub const LOOK_MS: u32 = 2_000;
+/// A look this late has been given up by the operator, though its task still stands.
+pub const GIVEN_UP_MS: u64 = 60_000;
 /// Saves at once when a price has moved by one part in this many.
 pub const MOVE: u64 = 1_000;
 /// Saves at least this often while prices arrive.
@@ -25,6 +27,8 @@ pub enum OracleError {
     Stranger = 2,
     NotAllowed = 3,
     BadState = 4,
+    /// These prices are not on the session.
+    NotHere = 5,
 }
 
 #[contract_type]
@@ -84,6 +88,19 @@ impl Oracle {
             OracleError::AlreadyInitialized,
         );
         self.config.set_exclusive(config);
+    }
+
+    /// Starts the timer again if the operator gave up on it. Anyone may; a
+    /// running timer is left alone.
+    pub fn wake(&mut self, delegation: u64) {
+        let saved = self.saved.at(&delegation).try_get().none_if_missing();
+        ensure(saved.is_some(), OracleError::NotHere);
+        let tasks = self.config.get().tasks.client();
+        let task = tasks.task(&get_current_address(), delegation);
+        let given_up = |t: Task| *get_block_timepoint() > *t.due + GIVEN_UP_MS * 1_000_000;
+        if task.is_none_or(given_up) {
+            tasks.schedule(delegation, LOOK_MS, u32::MAX);
+        }
     }
 }
 

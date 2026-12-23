@@ -186,3 +186,24 @@ fn takes_records_only_from_its_own_contract_and_of_the_right_size() {
     let tick = || FlybyTickClient::new(&who("oracle")).flyby_tick(1);
     assert!(!s.run("anyone", tick).is_success());
 }
+
+#[test]
+fn anyone_can_wake_an_oracle_whose_timer_died() {
+    let s = Session::new();
+    let task = || FlybyTasksClient::new(&who("tasks")).task(&who("oracle"), 1);
+    let due = |s: &Session| s.run("anyone", task).assert_return_as::<Option<Task>>();
+    let wake = |id| move || OracleClient::new(&who("oracle")).wake(id);
+    let first = due(&s);
+    s.run("anyone", wake(1)).assert_success();
+    s.pass(1);
+    assert_eq!(due(&s), first);
+    s.pass(LOOK_MS as u64 + GIVEN_UP_MS);
+    s.run("anyone", wake(1)).assert_success();
+    s.pass(1);
+    let second = due(&s);
+    assert_ne!(second, first);
+    s.run("anyone", wake(1)).assert_success();
+    s.pass(1);
+    assert_eq!(due(&s), second);
+    assert!(!s.run("anyone", wake(2)).is_success());
+}

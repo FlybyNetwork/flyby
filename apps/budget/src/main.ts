@@ -1,8 +1,9 @@
 import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
-import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { typed, xlm } from "../../money.ts";
+import { past } from "../../past.ts";
 import { budget } from "./budget.ts";
 import { Owner } from "./owner.ts";
 import { Program } from "./program.ts";
@@ -17,6 +18,7 @@ const app = engineAddress(contracts.app);
 const me = new Owner(flyby, contracts);
 const program = new Program(flyby, app, key("program"));
 const shop = flyby.wallet(key("shop")).account.address;
+const feed = engineAddress(flyby.status.feeds[0]!.engine);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 const { PayEvent } = budget.v0_1;
@@ -28,6 +30,8 @@ let earned = 0n;
 let now: Awaited<ReturnType<Owner["look"]>>;
 let price: bigint | undefined;
 let running = false;
+/** The loop that spends. One that was stopped may still be asleep when the next starts. */
+let working: symbol | undefined;
 const served = new Set<bigint>();
 
 /** Seconds until the program has to stop. */
@@ -64,23 +68,29 @@ function key(name: string) {
 
 async function read() {
   const place = me.place;
-  const [mine, approved, shops, found] = await Promise.all([
+  const [mine, approved, shops, found, paid, quote] = await Promise.all([
     me.balance(),
     me.approved(),
     flyby.balance(engineAddress(flyby.status.tokens[0]!.engine), shop),
     place && me.look(place.session),
+    orders(),
+    // The stream only has what comes next, and prices may have stopped for now.
+    price === undefined ? FlybyFeed.v0_1.quote.view({ client: flyby.client, address: feed, args: undefined }) : undefined,
   ]);
-  return { mine, approved, shops, found };
+  return { mine, approved, shops, found, paid, stored: quote?.value?.price };
 }
 
-function show({ mine, approved, shops, found }: Awaited<ReturnType<typeof read>>) {
+function show({ mine, approved, shops, found, paid, stored }: Awaited<ReturnType<typeof read>>) {
+  price ??= stored;
+  paid.forEach(serve);
   [balance, ready, earned, now] = [mine, approved && mine >= TOKEN, shops, found];
   draw();
 }
 
 /** Buys as fast as it is let, until it is stopped or its budget is done. */
 async function work(id: bigint) {
-  while (running) {
+  const mine = (working = Symbol());
+  while (running && working === mine) {
     const order = BigInt(Date.now());
     try {
       await program.pay(id, shop, PRICE, order);
@@ -99,13 +109,25 @@ async function work(id: bigint) {
   await again();
 }
 
+/** What the shop was paid for and has not answered yet, oldest first. Read from the session's
+ * history, so an order paid while this page was cut off is answered too. */
+async function orders() {
+  const found = await past(
+    flyby.client,
+    [PayEvent.filter({ addresses: [app], topics: { to: shop } })],
+    (event) => PayEvent.decode(event)?.fields,
+    (seen) => seen.length >= SHOWN && (served.size === 0 || served.has(seen.at(-1)!.order)),
+  );
+  return found.filter(({ order }) => !served.has(order)).reverse();
+}
+
 /** The shop answers an order once it sees the money, which needs no account or API key. */
-function serve({ topics, fields }: { topics: { to: Uint8Array }; fields: { amount: bigint; order: bigint } }) {
-  if (String(topics.to) !== String(shop) || fields.amount < PRICE || served.has(fields.order) || price === undefined) return;
-  served.add(fields.order);
+function serve({ amount, order }: { amount: bigint; order: bigint }) {
+  if (amount < PRICE || served.has(order) || price === undefined) return;
+  served.add(order);
   const row = document.createElement("li");
   const dollars = (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
-  row.textContent = `Paid ${xlm(fields.amount)} XLM, was told bitcoin is at ${dollars}`;
+  row.textContent = `Paid ${xlm(amount)} XLM, was told bitcoin is at ${dollars}`;
   $("orders").prepend(row);
   while ($("orders").children.length > SHOWN) $("orders").lastElementChild!.remove();
 }
@@ -145,7 +167,7 @@ on("end", "Ending it on Stellar", async () => {
 });
 
 const { again } = flyby.watch({
-  contracts: [app, engineAddress(flyby.status.feeds[0]!.engine)],
+  contracts: [app, feed],
   read,
   show,
   take: (events) => {
@@ -158,8 +180,6 @@ const { again } = flyby.watch({
         continue;
       }
       ours = true;
-      const paid = PayEvent.decode(e);
-      if (paid) serve(paid);
     }
     return ours;
   },

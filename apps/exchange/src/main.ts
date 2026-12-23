@@ -127,19 +127,22 @@ for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
 }
 
 let placedAt = -Infinity;
+let placing = false;
 
 /** `cost` is what the order trades for at the prices on screen. */
 async function place(order: NewOrder, cost = order.price * order.lots) {
-  // A double click means one order.
-  if (performance.now() - placedAt < 400) return;
+  // A double click means one order, and so does a second click while the first has no answer.
+  if (placing || performance.now() - placedAt < 400) return;
   const short = order.buy
     ? money.dollars < BigInt(cost)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
   if (short) return notice(`You have too little ${order.buy ? "TESTUSD" : "XLM"} for that`);
   const mineBefore = inTheWay(mine, order);
   const from = (placedAt = performance.now());
+  placing = true;
   try {
     const done = await trader!.place(order);
+    placing = false;
     $("speed").textContent = `Last order confirmed in ${Math.round(performance.now() - from)} ms`;
     const traded = Number(done.traded);
     let gaveWay = "";
@@ -158,6 +161,8 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   } catch (e) {
     console.warn(e);
     notice(why(e));
+  } finally {
+    placing = false;
   }
   showMine();
 }

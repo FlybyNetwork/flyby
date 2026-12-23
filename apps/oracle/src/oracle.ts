@@ -25,6 +25,7 @@ const __gh_entrypoints = {
   Oracle: {
     v0_1: {
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("8796f7ac6fa87a69")),
+      wake: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("b66b3224fcff962c")),
     },
   },
 } as const;
@@ -45,7 +46,7 @@ export namespace oracle {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "feeds": __gh_protocol.ContractAddress[]; }
 
-    export type OracleError = 1n | 2n | 3n | 4n;
+    export type OracleError = 1n | 2n | 3n | 4n | 5n;
   }
 }
 
@@ -94,6 +95,11 @@ export namespace Oracle {
       config: __gh_codegen.oracle$v0_1$Config;
     }
     export type InitializeResult = void;
+
+    export interface WakeArgs {
+      delegation: bigint;
+    }
+    export type WakeResult = void;
 
     export type DeclaredException =
       {
@@ -167,6 +173,14 @@ export const spec: __gh_client_contract.ContractSpec = {
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
         },
+        {
+          name: __gh_s("wake"),
+          args: [
+            { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
       ],
     },
   ],
@@ -212,6 +226,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("Stranger"), value: 2n },
           { name: __gh_s("NotAllowed"), value: 3n },
           { name: __gh_s("BadState"), value: 4n },
+          { name: __gh_s("NotHere"), value: 5n },
         ],
       },
     },
@@ -354,6 +369,34 @@ export const Oracle = {
       ],
       codecs: __gh_codecs,
     }),
+    wake: __gh_client_contract.defineContractMethod<
+      Oracle.v0_1.WakeArgs,
+      Oracle.v0_1.WakeResult,
+      Oracle.v0_1.DeclaredException
+    >({
+      interfaceName: "Oracle",
+      interfaceVersion: "0.1.0",
+      abiName: "wake",
+      publicName: "wake",
+      entrypoint: __gh_entrypoints.Oracle.v0_1.wake,
+      effect: spec.interfaces[2]!.methods[1]!.effect,
+      args: [
+        {
+          abiName: "delegation",
+          publicName: "delegation",
+          type: spec.interfaces[2]!.methods[1]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[2]!.methods[1]!.return_type,
+      throws: [
+        {
+          selector: 0x77245ffdf17410ffn,
+          name: "OracleError",
+          type: spec.interfaces[2]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
   },
 } as const;
 
@@ -364,6 +407,7 @@ export const oracle = {
       "Stranger": 2n,
       "NotAllowed": 3n,
       "BadState": 4n,
+      "NotHere": 5n,
     },
   },
 } as const;

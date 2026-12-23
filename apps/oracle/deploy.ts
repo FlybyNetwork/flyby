@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, gas, openFlyby, openHub, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, gas, openFlyby, openHub, run, toEngine, TOKEN } from "@flyby/sdk";
 import { Oracle } from "./src/oracle.ts";
 import { Client as StellarOracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
@@ -44,7 +44,7 @@ const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
 
 const hash = createHash("sha256").update(code).update(wasm).digest("hex");
 const open = async (home: string) =>
-  !!(await openHub(network, hub, owner).record({ app: home, key: Buffer.from("prices") })).result;
+  (await openHub(network, hub, owner).record({ app: home, key: Buffer.from("prices") })).result;
 const onStellar = (contractId: string) => new StellarOracle({ ...clientOptions(network, owner), contractId });
 
 if (saved.hash !== hash) {
@@ -83,7 +83,12 @@ if (!saved.app) {
   save(file, saved);
 }
 await topUp(flyby, engineAddress(saved.app));
-if (!(await open(saved.home))) {
+const record = await open(saved.home);
+if (record) {
+  // Ran out of storage while it was off, say. Not here yet is fine too.
+  const { wake } = Oracle.v0_1;
+  await run(wallet, wake.invocation(engineAddress(saved.app), gas(), { delegation: record.delegation }), wake).catch(console.warn);
+} else {
   const tx = await onStellar(saved.home).open({ operator, engine_app: engineAddress(saved.app) });
   await tx.signAndSend();
 }

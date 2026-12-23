@@ -318,10 +318,15 @@ impl FlybyApp for Predict {
         );
         let market = self.running().filter(|m| m.id == delegation);
         let open = market.or_throw(PredictError::WrongMarket).open;
-        let last = self.last.get();
+        let mut last = self.last.get();
         self.here.set_exclusive(&false);
-        self.close(open - 1, 0, 0);
-        self.close(open, 0, 0);
+        for round in [open - 1, open] {
+            let staked = self.pots(round) != (0, 0);
+            let state = self.close(round, 0, 0);
+            if staked {
+                last = state;
+            }
+        }
         port.client().release(delegation, last);
     }
 }

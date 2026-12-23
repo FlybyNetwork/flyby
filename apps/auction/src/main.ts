@@ -23,7 +23,7 @@ const lot = () => lots.find((l) => l.id === chosen);
 /** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
 function phase() {
   const { sale } = seen;
-  if (!sale) return "coming";
+  if (!sale) return lot()?.over ? "gone" : "coming";
   if (sale.over) return "over";
   const now = BigInt(Math.floor(clock.now())) * 1_000_000n;
   return now < sale.shows ? "bidding" : now < sale.ends ? "showing" : "ending";
@@ -57,6 +57,7 @@ function told() {
   const best = sale?.best ? `${xlm(sale.best.amount)} XLM` : undefined;
   const left = (until: bigint) => `${Math.max(0, Math.ceil(Number(until / 1_000_000n - BigInt(Math.floor(clock.now()))) / 1000))} s`;
   switch (phase()) {
+    case "gone": return "It never reached the session, so nobody could bid.";
     case "coming": return "On its way to the session.";
     case "bidding": return `Bidding is open for ${left(sale!.shows)}.`;
     case "showing": return `Show your bid within ${left(sale!.ends)}. ${best ? `Highest so far: ${best}.` : "None shown yet."}`;

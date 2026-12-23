@@ -4,7 +4,7 @@ import { engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
 import { Account } from "../../account.ts";
 import { Predict, type predict } from "./predict.ts";
 
-const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
+const { market, pots, stakeOf, result, stake, claim, wake } = Predict.v0_1;
 export const START = 100;
 
 type Pair = readonly [bigint, bigint];
@@ -62,6 +62,11 @@ export class Player extends Account {
     const settled = new Set(seen.filter((s) => s.closed && s.amount === 0n).map((s) => s.round));
     if (settled.size) this.rounds = this.rounds.filter((round) => !settled.has(round));
     return seen.filter((s) => s.amount > 0n);
+  }
+
+  /** Starts the market's timer again if the operator gave up on it. */
+  async wake() {
+    await this.call(wake.invocation(this.app, gas()), wake);
   }
 
   async claim(round: bigint) {

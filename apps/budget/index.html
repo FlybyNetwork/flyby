@@ -21,7 +21,7 @@
       <h2>The budget</h2>
       <div class="row">
         <label>Amount, in XLM <input id="amount" type="number" min="0" step="any" value="5" /></label>
-        <label>Most per minute, in XLM <input id="limit" type="number" min="0" step="any" value="1" /></label>
+        <label>Most at once, in XLM <input id="limit" type="number" min="0" step="any" value="1" /></label>
         <label>Time
           <select id="time">
             <option value="30">30 seconds</option>
@@ -30,6 +30,7 @@
           </select>
         </label>
       </div>
+      <p>What the program spends of "most at once" comes back over the next minute. So its first minute can cost up to twice that.</p>
       <div class="row">
         <button id="open" disabled>Open the budget</button>
         <button id="add" disabled>Add the amount</button>
