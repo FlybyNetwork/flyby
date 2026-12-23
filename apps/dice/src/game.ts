@@ -63,9 +63,9 @@ export class Game {
         let mine = false;
         for (const e of events) {
           const roll = RollEvent.decode(e);
-          if (roll?.topics.delegation !== this.delegation) continue;
+          if (!roll || roll.topics.delegation !== this.delegation) continue;
           mine = true;
-          landed(Number(roll!.fields.face), Number(roll!.fields.pot));
+          landed(Number(roll.fields.face), Number(roll.fields.pot));
         }
         return mine;
       },

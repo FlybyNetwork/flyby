@@ -17,7 +17,8 @@ export interface Offer {
 }
 
 export interface Settings {
-  /** Least distance of the best offer from the fair price, as a part of it. */
+  /** Least distance of the best offer from the fair price, as a part of it. It gets
+   * closer on the side that brings its holdings back to half and half. */
   edge: number;
   /** How many times the usual five-second move that distance has to be. */
   caution: number;
