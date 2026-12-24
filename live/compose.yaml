@@ -1,6 +1,7 @@
 # The public site on a machine of its own, with these names pointing to it:
 # docker compose -f live/compose.yaml up -d --build
 # With CLOSING=--closing in front, the session takes no more deposits, for good.
+# With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened.
 # With COUNCIL=2 in front, its first start makes a council of two for good, which runs beside it.
 name: flyby-live
 x-names: &names
@@ -39,7 +40,9 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
-    environment: *names
+    environment:
+      <<: *names
+      ONLY_FROM: ${ONLY_FROM:-0.0.0.0/0 ::/0}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - dist:/dist:ro
