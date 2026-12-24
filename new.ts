@@ -1,6 +1,6 @@
 // Makes a new app in apps/<name>: a contract for each side, a program that deploys them, and a page.
 // It starts out as a working counter, or as one of the templates.
-// Usage: npm run new -- <name> [--from dice|auction|predict|budget]
+// Usage: npm run new -- <name> [--from dice|auction|predict|budget|stream]
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

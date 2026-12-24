@@ -3,7 +3,7 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import { Account } from "../../account.ts";
 import { type stream, Streams } from "./stream.ts";
 
-const { stream: read, fund } = Streams.v0_1;
+const { stream: read, fund, close } = Streams.v0_1;
 export const START = 100;
 
 /** A stream's number on Stellar, and on the session. */
@@ -40,13 +40,22 @@ export class Payer extends Account {
     return session;
   }
 
-  async fund(id: bigint, amount: bigint) {
+  /** Adds enough to pay from `now`, in milliseconds, until the end. */
+  async fund(id: bigint, now: number) {
+    const terms = await this.look(id);
+    if (!terms) throw new Error("The session does not have it");
+    const amount = needed(terms, now);
     await this.call(fund.invocation(this.app, gas(), { id, amount }), fund);
   }
 
   /** As of the last call that changed it. */
   async look(id: bigint) {
     return (await read.view({ client: this.flyby.client, address: this.app, args: { id } })).value ?? undefined;
+  }
+
+  /** Pays everyone, in case the timer did not. */
+  async close(id: bigint) {
+    await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
   /** Ends it early. The session then pays what was earned and sends back the rest. */
@@ -61,6 +70,12 @@ export class Payer extends Account {
   get #home() {
     return new Home({ ...clientOptions(this.flyby.status.network, this.stellar), contractId: this.#contract });
   }
+}
+
+/** What it takes to pay the signed rate from `now`, in milliseconds, until the end. */
+export function needed({ per_second, ends }: stream.v0_1.Stream, now: number) {
+  const seconds = Math.ceil((Number(ends / 1_000_000n) - now) / 1000);
+  return per_second * BigInt(Math.max(1, seconds));
 }
 
 /** All that was earned by `now`, in milliseconds: the contract's own sum, counted on from its last call. */

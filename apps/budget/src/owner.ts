@@ -4,7 +4,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { Budgets } from "./budget.ts";
 
-const { budget: read, fund } = Budgets.v0_1;
+const { budget: read, fund, close } = Budgets.v0_1;
 export const START = 100;
 
 /** A budget's number on Stellar, and on the session. */
@@ -48,6 +48,11 @@ export class Owner extends Account {
   /** As it stands on the session. */
   async look(id: bigint) {
     return (await read.view({ client: this.flyby.client, address: this.app, args: { id } })).value ?? undefined;
+  }
+
+  /** Sends back what is left, in case the timer did not. */
+  async close(id: bigint) {
+    await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
   /** Ends it early. The session then sends back what is left. */

@@ -60,6 +60,7 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
       dir: { type: "string", default: "data/dev" },
       out: { type: "string", default: "public/app.json" },
+      replace: { type: "boolean", default: false },
     },
   });
   const code = readFileSync(new URL(`../contracts/engine/${engine}`, import.meta.url));
@@ -73,7 +74,11 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
 
   const hash = createHash("sha256").update(code).update(wasm).digest("hex");
-  if (saved.hash !== hash) {
+  const old = saved.hash !== hash && saved.app && `${saved.home} on Stellar and ${saved.app} on the session`;
+  if (old && !values.replace) {
+    console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace to deploy the new ones.`);
+  } else if (saved.hash !== hash) {
+    if (old) console.log(`Replacing ${old}. What users left there stays there.`);
     Object.assign(saved, { hash, home: undefined, app: undefined, joined: undefined });
     save(file, saved);
   }

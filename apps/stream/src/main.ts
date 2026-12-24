@@ -27,6 +27,8 @@ let now: Awaited<ReturnType<Payer["look"]>>;
 
 /** Seconds until it ends. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
+/** Its timer should have ended it by now. */
+const late = () => left() < -5;
 /** What it holds and ever held. */
 const all = () => (now ? now.left + now.owed + now.paid : 0n);
 const total = () => (now?.over ? now.paid : now ? earned(now, clock.now()) : 0n);
@@ -39,7 +41,9 @@ const { on, draw } = buttons(() => [
   ...(ready && left() > 0 && all() === 0n ? ["fund"] : []),
   ...(left() > 0 && total() - now!.paid >= TOKEN / 10n ? ["collect"] : []),
   ...(left() > 0 ? ["end"] : []),
+  ...(late() ? ["close"] : []),
 ], () => {
+  $("close").hidden = !late();
   $("balance").textContent = xlm(balance);
   $("fund").hidden = !(left() > 0 && all() === 0n);
   $("state").textContent = !now
@@ -100,12 +104,6 @@ async function payouts(id: bigint) {
   return over.length && last > 0n ? [last, ...collected] : collected;
 }
 
-/** Enough to pay until the end. */
-async function fund(id: bigint) {
-  const amount = typed(value("rate")) * BigInt(Math.max(1, left()));
-  await me.fund(id, amount);
-}
-
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
   await me.start(() => {}, () => {});
   await again();
@@ -122,12 +120,12 @@ on("open", "Signing the terms on Stellar", async () => {
   await earner.ready();
   const id = await me.open(value("to").trim() || earner.account, rate, Math.floor(clock.now() / 1000) + time);
   await again();
-  await fund(id);
+  await me.fund(id, clock.now());
   await again();
   return "The pay is running.";
 });
 on("fund", "Adding the money", async () => {
-  await fund(me.place!.session);
+  await me.fund(me.place!.session, clock.now());
   await again();
 });
 on("collect", "Sending it to Stellar", async () => {
@@ -138,6 +136,11 @@ on("collect", "Sending it to Stellar", async () => {
 on("end", "Ending it on Stellar", async () => {
   await me.end(me.place!.id);
   return "Ended. The worker gets what was earned by then, and the rest comes back to you.";
+});
+
+on("close", "Paying what was earned", async () => {
+  await me.close(me.place!.session);
+  await again();
 });
 
 const { again } = flyby.watch({

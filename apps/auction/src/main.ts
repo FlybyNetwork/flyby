@@ -26,6 +26,7 @@ function phase() {
   if (!sale) return lot()?.over ? "gone" : "coming";
   if (sale.over) return "over";
   const now = BigInt(Math.floor(clock.now())) * 1_000_000n;
+  if (now > sale.ends + 5_000_000_000n) return "late";
   return now < sale.shows ? "bidding" : now < sale.ends ? "showing" : "ending";
 }
 
@@ -38,6 +39,7 @@ const { on, draw } = buttons(() => {
     ...(now === "bidding" && !bid && ready ? ["bid"] : []),
     ...(now === "showing" && bid && !bid.shown ? ["show"] : []),
     ...(now === "over" && bid ? ["refund"] : []),
+    ...(now === "late" && (ready || bid || me.isSeller(lot()!)) ? ["settle"] : []),
     ...(now && !lot()!.over && ["bidding", "showing"].includes(now) && me.isSeller(lot()!) ? ["cancel"] : []),
   ];
 }, () => {
@@ -82,6 +84,7 @@ function picture() {
   document.querySelector<HTMLElement>(".past")!.hidden = !!bid || !["over", "gone"].includes(now);
   $("terms").hidden = $("bid").hidden = state !== "writing";
   $("show").hidden = !bid || bid.shown || now === "over";
+  $("settle").hidden = now !== "late";
   $("refund").hidden = !bid || !(bid.shown || now === "over");
   $("cancel").hidden = !me.isSeller(lot()!) || lot()!.over || now === "over";
 }
@@ -95,7 +98,8 @@ function told() {
     case "coming": return "On its way to the session.";
     case "bidding": return `Bidding is open for ${left(sale!.shows)}.`;
     case "showing": return `Show your bid within ${left(sale!.ends)}. ${best ? `Highest so far: ${best}.` : "None shown yet."}`;
-    case "ending": return "Time is up.";
+    case "ending":
+    case "late": return "Time is up.";
     default: return best ? `Sold for ${best}.` : "Nobody bought it.";
   }
 }
@@ -167,6 +171,10 @@ on("bid", "Sealing your bid", async () => {
 });
 on("show", "Showing your bid", async () => {
   await me.show(lot()!.auction);
+  await again();
+});
+on("settle", "Ending the auction", async () => {
+  await me.settle(lot()!.auction);
   await again();
 });
 on("refund", "Taking back your deposit", async () => {

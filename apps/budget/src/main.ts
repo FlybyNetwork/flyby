@@ -37,6 +37,9 @@ const served = new Set<bigint>();
 /** Seconds until the program has to stop. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
 
+/** Its timer should have ended it by now. */
+const late = () => left() < -5;
+
 const { on, say, draw } = buttons(() => [
   ...(ready ? [] : ["start"]),
   ...(balance >= TOKEN ? ["out"] : []),
@@ -44,6 +47,7 @@ const { on, say, draw } = buttons(() => [
   ...(ready && left() > 0 ? ["add"] : []),
   ...(running || (left() > 0 && now!.left >= PRICE) ? ["run"] : []),
   ...(left() > 0 ? ["end"] : []),
+  ...(late() ? ["close"] : []),
 ], () => {
   $("balance").textContent = xlm(balance);
   $("run").textContent = running ? "Stop the program" : "Start the program";
@@ -75,6 +79,7 @@ function picture() {
   $("out").hidden = balance < TOKEN;
   $("open").hidden = open;
   $("add").hidden = $("end").hidden = left() <= 0;
+  $("close").hidden = !late();
 }
 
 /** A key of its own, kept in this browser. */
@@ -189,6 +194,10 @@ on("run", "", async () => {
   running = !running;
   if (running) work(me.place!.session).catch((e) => { running = false; say(e.message); });
   else $("pace").textContent = "";
+});
+on("close", "Taking back what is left", async () => {
+  await me.close(me.place!.session);
+  await again();
 });
 on("end", "Ending it on Stellar", async () => {
   await me.end(me.place!.id);

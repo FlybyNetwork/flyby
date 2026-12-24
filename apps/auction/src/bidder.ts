@@ -5,7 +5,7 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import { Account } from "../../account.ts";
 import { Auction } from "./auction.ts";
 
-const { sale, bidOf, bid, show, refund } = Auction.v0_1;
+const { sale, bidOf, bid, show, refund, settle } = Auction.v0_1;
 export const START = 100;
 
 /** What was sealed. Without it a bid cannot be shown, so it is kept before the bid is sent. */
@@ -74,6 +74,11 @@ export class Bidder extends Account {
       return this.call(show.invocation(this.app, gas(), args), show);
     }
     throw new Error("This browser no longer knows what was sealed");
+  }
+
+  /** Ends the auction, in case the timer did not. */
+  async settle(auction: bigint) {
+    await this.call(settle.invocation(this.app, gas(), { auction }), settle);
   }
 
   async refund(auction: bigint) {
