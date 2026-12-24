@@ -8,7 +8,7 @@ import { whenMoved } from "../../moved.ts";
 import { type Point, wall } from "./arena.ts";
 import { Body } from "./body.ts";
 import {
-  AWAY_MS, BACK_MS, best as winners, DELAY_MS, type Fighter, HEALTH, look, Match, RELOAD_MS, Shooter, type Shot,
+  BACK_MS, best as winners, DELAY_MS, type Fighter, HEALTH, look, Match, RELOAD_MS, Shooter, type Shot,
 } from "./game.ts";
 import { COLOURS } from "./paint.ts";
 import { Stage } from "./scene.ts";
@@ -455,7 +455,8 @@ async function open() {
       const seat = mySeat();
       if (seat !== undefined) {
         const f = match.fighters.get(seat)!;
-        if (f.alive && Date.now() < f.heard + AWAY_MS) enter(f);
+        // If they were away for too long, their first step says so.
+        if (f.alive) enter(f);
         return scores();
       }
       // One who was here before has funds, and `join` tells if not.

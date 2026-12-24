@@ -10,6 +10,9 @@ const STILL_MS = 400;
 /** The most corners the contract takes at once. */
 const MOST = 16;
 
+/** More unanswered shots than this only keep a slow session busy. */
+const FLYING = 8;
+
 export class Body {
   readonly seat: number;
   readonly walker: Walker;
@@ -96,7 +99,7 @@ export class Body {
   /** Fires if the gun can; `seen` is the session's time of what is on the screen. */
   fire(seen: number, from = { yaw: this.yaw, pitch: this.pitch }) {
     const now = performance.now();
-    if (now < this.busy) return false;
+    if (now < this.busy || this.#flying >= FLYING) return false;
     this.reloading = false;
     if (!this.rounds) {
       this.reload();

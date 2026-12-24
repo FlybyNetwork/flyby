@@ -144,3 +144,17 @@ test("a page that stood still in the middle of a jump goes on from where the ses
   }
   assert(fell > 2, "nobody fell");
 });
+
+test("a page holds its fire while a slow session owes it too many answers", (t) => {
+  let now = 0;
+  mock.method(performance, "now", () => now);
+  t.after(() => mock.restoreAll());
+  const match = new Match();
+  match.blocks = blocks;
+  let sent = 0;
+  const fire = () => (sent++, new Promise(() => {}));
+  const body = new Body(match, { fire } as unknown as Shooter, 0, starts[0]!, 30);
+  for (let i = 0; i < 20; i++, now += 200) body.fire(0);
+  assert.equal(sent, 8);
+  assert.equal(body.rounds, 22);
+});
