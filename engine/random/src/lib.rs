@@ -92,6 +92,7 @@ impl FlybyRandom for Random {
             self.key.try_get().none_if_missing().is_none(),
             RandomError::AlreadyInitialized,
         );
+        ensure(key != [0; 32], RandomError::WrongKey);
         self.key.set_exclusive(&key);
     }
 

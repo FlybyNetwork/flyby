@@ -163,7 +163,8 @@ Not built: private sessions, sessions in several regions, disputes.
   RFC 9381. The operator's key is fixed when the session begins, so each request has one
   possible value, which the contract takes only with a proof. Nobody can pick it, and with a
   seed from the player nobody knows it before it is asked for. The operator does learn it
-  first, and could drop a call whose value it does not like, or not answer. It can also tell
+  first, and could drop a call whose value it does not like, or not answer. An app has to
+  give each player a tag of their own, or it could also move the count first. It can also tell
   which seeds of its own would win, so it must not play for money itself. Others can read a
   value shortly before it is delivered, so take no more bets once you have asked for one.
   Our code for this has had no outside audit.
@@ -207,7 +208,8 @@ Not built: private sessions, sessions in several regions, disputes.
   refusals in a row, about a minute, and a random value after a thousand, about a
   week. The timer still reads as set, so set it again rather than checking for it.
   One app can have 1,000 of the two waiting. More are dropped and not picked up later, so
-  the templates let anyone do by hand what a timer should have done.
+  the templates let anyone do by hand what a timer should have done. A dropped random
+  request cannot be answered by anyone else, and its tag stays taken.
 
 ### Running a session
 

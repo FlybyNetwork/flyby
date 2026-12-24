@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { checkRandom, type Client, randomProver, type Wallet } from "@flyby/sdk";
-import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
+import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { type Owed, startServices } from "../src/services.ts";
 
@@ -16,7 +16,12 @@ const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const app = toBase58(address(7));
 
 /** Starts the services with an engine that has these events and accepts these calls. */
-function start(t: TestContext, owed: Owed, events: unknown[] = [], call = async () => ({})) {
+function start(t: TestContext, owed: Owed, events: unknown[] = [], call = async () => ({}), theirs: number | null = 5) {
+  mock.method(FlybyRandom.v0_1.key, "view", async () => {
+    if (theirs === null) throw new Error("No such method");
+    return { value: address(theirs) };
+  });
+  const proved: unknown[] = [];
   const saves: Owed[] = [];
   const starting = startServices({
     client: {
@@ -29,16 +34,20 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call = async 
     wallet: { executeAndWait: call } as unknown as Wallet,
     tasks: address(1),
     random: address(2),
-    prove: async () => ({ point: new Uint8Array(32), challenge: new Uint8Array(16), response: new Uint8Array(32) }) as any,
+    key: address(5),
+    prove: async (request: any) => {
+      proved.push(request);
+      return { point: new Uint8Array(32), challenge: new Uint8Array(16), response: new Uint8Array(32) } as any;
+    },
     blockMs: 2,
     owed,
     save: (now) => saves.push(now),
     onError: () => {},
   });
   // A failed test must not leave them running.
-  t.after(async () => (await starting)());
+  t.after(async () => (await starting.catch(() => () => {}))());
   const timers = () => saves.at(-1)?.tasks.map((t) => t.tag).sort();
-  return { saves, starting, timers };
+  return { saves, starting, timers, proved };
 }
 
 /** What a view of a timer answers, and as of which block. */
@@ -186,7 +195,30 @@ test("a random request survives lost calls and is dropped at its thousandth refu
   assert.deepEqual(saves.at(-1)?.requests, []);
 });
 
-test("anyone can check a random value, and a wrong one is caught", async () => {
+test("a random request is the same one after a restart", async (t) => {
+  t.after(() => mock.restoreAll());
+  const seed = Uint8Array.from({ length: 32 }, (_, i) => i);
+  mock.method(random_engine.v0_1.RandomRequestEvent, "decode", (e: any) => e.request);
+  const request = { name: "RandomRequestEvent", topics: { app: address(7) }, fields: { tag: 9n, count: 3n, seed } };
+  const event = { blockHeight: 60n, event: { topics: [], data: new Uint8Array(), request } };
+  const lost = async () => { throw new Error("The call was lost"); };
+  const first = start(t, { block: "50", tasks: [], requests: [] }, [event], lost);
+  await until(() => first.saves.at(-1)?.requests.length === 1);
+  await (await first.starting)();
+  const second = start(t, JSON.parse(JSON.stringify(first.saves.at(-1))));
+  await until(() => second.proved.length > 0);
+  const { app, tag, count, seed: kept } = second.proved[0] as any;
+  assert.deepEqual([toBase58(app), tag, count, toBase58(kept)], [toBase58(address(7)), 9n, 3n, toBase58(seed as any)]);
+});
+
+test("a session whose random contract is not made for our key is not opened", async (t) => {
+  t.after(() => mock.restoreAll());
+  // As an older version left it.
+  const owed = { block: "50", tasks: [], requests: [{ app, tag: "9", round: "3" } as any] };
+  for (const theirs of [null, 6]) await assert.rejects(start(t, owed, [], undefined, theirs).starting, /random contract/);
+});
+
+test("anyone can check a random value, and a wrong one is caught", async (t) => {
   const app = new Uint8Array(32).fill(3) as ContractAddress;
   const other = new Uint8Array(32).fill(8) as FixedBytes<32>;
   const seed = new Uint8Array(32).fill(9) as FixedBytes<32>;
@@ -199,7 +231,26 @@ test("anyone can check a random value, and a wrong one is caught", async () => {
     return { topics: { app }, fields: { tag: 258n, count: 4n, proof, value } };
   };
   const good = await answer(operator, request);
-  assert.equal(await checkRandom(asked, good), true);
+  assert.equal(await checkRandom(asked, good, asked.fields.key), true);
+  // A key made for this very request, to get the value it wanted.
+  const late = randomProver(other);
+  const swapped = { ...asked, fields: { ...asked.fields, key: await late.key } };
+  assert.equal(await checkRandom(swapped, await answer(late, request), asked.fields.key), false);
+  // With zeros for a key, zeros for a proof give the same value whatever the seed.
+  const zero = new Uint8Array(32) as FixedBytes<32>;
+  const sha = (name: string, ...parts: Uint8Array[]) => createHash("sha256").update(name).update(Buffer.concat(parts)).digest();
+  const numbers = Buffer.alloc(16);
+  numbers.writeBigUInt64BE(258n);
+  numbers.writeBigUInt64BE(4n, 8);
+  for (let n = 0; n < 256; n++) {
+    const point = sha("flyby_random/ask", app, numbers, seed, Uint8Array.of(n));
+    point[0]! &= 0xfe;
+    point[31]! &= 0x7f;
+    const challenge = new Uint8Array(sha("flyby_random/pro", zero, point, zero, zero, zero).subarray(0, 16)) as FixedBytes<16>;
+    const value = new Uint8Array(sha("flyby_random/val", zero)) as FixedBytes<32>;
+    const forged = { topics: { app }, fields: { tag: 258n, count: 4n, proof: { point: zero, challenge, response: zero }, value } };
+    assert.equal(await checkRandom({ ...asked, fields: { ...asked.fields, key: zero } }, forged, zero), false);
+  }
   const { fields } = good;
   const { proof } = fields;
   const unlike = await answer(operator, { ...request, seed: other });
@@ -216,5 +267,9 @@ test("anyone can check a random value, and a wrong one is caught", async () => {
     // Neither a scalar nor a point.
     { ...good, fields: { ...fields, proof: { ...proof, response: new Uint8Array(32).fill(255) as FixedBytes<32> } } },
     { ...good, fields: { ...fields, proof: { ...proof, point: new Uint8Array(32).fill(255) as FixedBytes<32> } } },
-  ]) assert.equal(await checkRandom(asked, wrong), false);
+  ]) assert.equal(await checkRandom(asked, wrong, asked.fields.key), false);
+  // As in a page that is served without HTTPS.
+  mock.method(crypto.subtle, "digest", () => { throw new TypeError("Not here"); });
+  t.after(() => mock.restoreAll());
+  await assert.rejects(checkRandom(asked, good, asked.fields.key), /Not here/);
 });

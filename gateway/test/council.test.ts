@@ -51,6 +51,9 @@ const server = createServer(async (request, response) => {
       operator: session.operator,
       account: session.account,
       port: toBase58(session.port),
+      tasks: toBase58(session.tasks),
+      random: toBase58(url.pathname.startsWith("/swapped/") ? session.tasks : session.random),
+      keys: toBase58(session.keys),
       tokens: session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) })),
     }));
   }
@@ -226,6 +229,16 @@ test("a member stops for good when a block is not what its calls make", async ()
   members.push(wary);
   await until("the doubt", () => wary.state === "stopped");
   assert.match(wary.why!, /Block 40 comes out differently/);
+});
+
+test("a member stops when the random contract is not ours", async () => {
+  const wary = await watch("doubter", 9668, { session: `${shown}swapped/` });
+  try {
+    await until("the doubt", () => wary.state === "stopped");
+    assert.match(wary.why!, /is not our flyby_random/);
+  } finally {
+    await wary.stop();
+  }
 });
 
 test("a member does not follow a session into the future", async () => {

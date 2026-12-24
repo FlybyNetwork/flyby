@@ -2,6 +2,7 @@
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -15,7 +16,7 @@ import { Address, Asset, contract, Keypair, Operation, rpc, TransactionBuilder }
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
-import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
+import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import type { BridgeEvent } from "../src/bridge.ts";
 import {
@@ -45,8 +46,8 @@ const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
-const open = () =>
-  startSession({ dir, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: console.error });
+const open = (at = dir) =>
+  startSession({ dir: at, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: console.error });
 
 const alice = Keypair.random();
 const user = alice.publicKey();
@@ -405,7 +406,29 @@ test("timers run and dice are rolled, also across a restart", async () => {
   const asked = drawn.flatMap((e) => RandomRequestEvent.decode(e.event) ?? []);
   const answered = drawn.flatMap((e) => RandomEvent.decode(e.event) ?? []);
   assert.deepEqual([asked.length, answered.length], [2, 2]);
-  assert(await checkRandom(asked[0]!, answered[0]!));
-  assert(await checkRandom(asked[1]!, answered[1]!));
-  assert(!(await checkRandom(asked[0]!, answered[1]!)));
+  const { value: key } = await FlybyRandom.v0_1.key.view({ client: session.client, address: session.random });
+  assert(await checkRandom(asked[0]!, answered[0]!, key));
+  assert(await checkRandom(asked[1]!, answered[1]!, key));
+  assert(!(await checkRandom(asked[0]!, answered[1]!, key)));
+});
+
+test("a session brought back from an old copy does not start, as it would pay twice", async () => {
+  await session.stop();
+  const copy = `${dir}-copy`;
+  execFileSync("cp", ["-Rp", dir, copy]);
+  try {
+    session = await open();
+    wallet = openWallet(session.client, player);
+    const [token] = session.tokens;
+    const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };
+    const before = (await session.hub.paid(paid)).result;
+    await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 1n }));
+    await until("the cash-out", async () => (await session.hub.paid(paid)).result === before + 1n);
+    await session.stop();
+    // In the copy the token is still there, to be cashed out again to someone else.
+    await assert.rejects(open(copy), /older copy/);
+    session = await open();
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 });

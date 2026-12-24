@@ -1,7 +1,7 @@
 // The explorer's list of random values, each checked in the visitor's own browser.
 
 import { checkRandom, engineAddress, openFlyby } from "@flyby/sdk";
-import { flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
+import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
 import { row, short } from "./entries.ts";
 import { GATEWAY } from "./pulse.ts";
@@ -14,10 +14,12 @@ const WAITING = 1000;
 
 export async function showDraws(list: HTMLElement) {
   const flyby = await openFlyby(GATEWAY, { background: true });
+  const address = engineAddress(flyby.status.random);
+  const { value: operator } = await FlybyRandom.v0_1.key.view({ client: flyby.client, address });
   const asked = new Map<string, Asked>();
   let empty = true;
   flyby.follow({
-    contracts: [engineAddress(flyby.status.random)],
+    contracts: [address],
     take: async (events) => {
       for (const e of events) {
         const request = RandomRequestEvent.decode(e);
@@ -34,7 +36,7 @@ export async function showDraws(list: HTMLElement) {
         if (!found) continue;
         asked.delete(key);
         const value = RandomEvent.decode(e)!;
-        const good = await checkRandom(found, value);
+        const good = await checkRandom(found, value, operator);
         const hex = Array.from(value.fields.value, (byte) => byte.toString(16).padStart(2, "0")).join("");
         const line = row([
           short(toBase58(value.topics.app)),

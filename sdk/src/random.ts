@@ -16,24 +16,28 @@ type Point = typeof BASE;
 export const randomSeed = () => bytes32(crypto.getRandomValues(new Uint8Array(32)));
 
 /** Whether a random value is the only one that its request could have with the operator's
- * key. Takes the two events of the random contract: the request, and the answer to it. */
-export async function checkRandom(asked: Asked, answered: Answered) {
+ * key. Takes the two events of the random contract, the request and the answer to it, and
+ * the key as `FlybyRandom.key` gave it before the request: one chosen later proves nothing. */
+export async function checkRandom(asked: Asked, answered: Answered, operator: Uint8Array) {
   const { app } = asked.topics;
   const { tag, count, seed, key } = asked.fields;
   const { proof, value } = answered.fields;
+  // With zeros for a key, every value would be the same.
+  if (!same(key, operator) || key.every((byte) => byte === 0)) return false;
   if (!same(app, answered.topics.app) || tag !== answered.fields.tag || count !== answered.fields.count) return false;
+  const on = await pointOf({ app, tag, count, seed });
+  let u, v;
   try {
-    const on = await pointOf({ app, tag, count, seed });
     const [challenge, response] = [little(proof.challenge), little(proof.response)];
     if (response >= Fn.ORDER) return false;
     const from = (base: Point, times: Point) => base.multiplyUnsafe(response).add(times.multiplyUnsafe(challenge)).toBytes();
-    const [u, v] = [from(BASE, Point.fromBytes(key)), from(on, Point.fromBytes(proof.point))];
-    const expected = await hash("flyby_random/pro", key, on.toBytes(), proof.point, u, v);
-    return same(expected.slice(0, 16), proof.challenge) && same(await hash("flyby_random/val", proof.point), value);
+    [u, v] = [from(BASE, Point.fromBytes(key)), from(on, Point.fromBytes(proof.point))];
   } catch {
     // One of them is not a point.
     return false;
   }
+  const expected = await hash("flyby_random/pro", key, on.toBytes(), proof.point, u, v);
+  return same(expected.slice(0, 16), proof.challenge) && same(await hash("flyby_random/val", proof.point), value);
 }
 
 /** The operator's side: the public key of a secret of 32 bytes, and what proves each value. */

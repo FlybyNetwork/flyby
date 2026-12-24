@@ -10,6 +10,7 @@
           </p>
           <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a block or two from now.
 /// Take `seed` from your user: without one, the operator can tell the value early.
+/// Give each user a `tag` of their own, such as the delegation.
 fn request(&amp;mut self, tag: u64, seed: [u8; 32]);
 
 /// Implemented by a contract that asks for random values.
@@ -19,6 +20,7 @@ pub trait FlybyRandomApp {
 }</code></pre>
           <p id="trust">A player never knows the operator's key, so no player can tell a value early. The operator can, from the moment it sees the seed.
             It cannot change the value, but it could drop a call whose value it does not like, or not answer. A request without an answer is visible to everyone.
+            If others can ask with the same tag, or your contract counts the tags up, it could also ask by itself first until the count or the tag suits it. So use a tag that only this player can ask with, as the example below does, and use it again for the next request.
             It can also tell which seeds of its own would win, so an operator must not play for money itself. Our code for this has had no outside audit.
             If your contract keeps refusing a value, the operator tries for about a week.</p>
           <p>Others can read it shortly before it is delivered, so take no more bets once you have asked for one.</p>
@@ -56,8 +58,13 @@ await run(player, roll.invocation(app, gas(), { delegation, seed: randomSeed() }
 </section>
 <section id="check-a-value">
 <h2>Check a value</h2>
-<p>The random contract logs two events: the request, which carries the operator's public key, and the answer, which carries the proof. Give both to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom } from "@flyby/sdk";
+<p>The random contract logs two events: the request, which carries the operator's public key, and the answer, which carries the proof. Read the key when your page opens, before anyone asks. Then give all three to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom, engineAddress } from "@flyby/sdk";
+import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 
-if (!(await checkRandom(asked, answered))) warn("This is not the value it should be");</code></pre><p>It checks the proof in the player's own browser, as the contract did. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
+const { client, status } = flyby;
+const { value: key } = await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random) });
+
+// later, with the two events
+if (!(await checkRandom(asked, answered, key))) warn("This is not the value it should be");</code></pre><p>It checks the proof in the player's own browser, as the contract did. The key matters as much as the proof: with one made after the request, an operator could get the value it wants. So the random contract has to be the one from this repository, which keeps one key for good. <a href="/docs/council/#what-a-member-checks">Council members</a> make sure of that. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
 </section>
 </article>

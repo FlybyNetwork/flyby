@@ -99,6 +99,7 @@ try {
     wallet: operator,
     tasks,
     random,
+    key: drawn,
     prove,
     blockMs,
     owed: { block: String(start), tasks: [], requests: [] },

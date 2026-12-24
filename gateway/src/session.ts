@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Asset, Keypair } from "@stellar/stellar-sdk";
+import { Asset, contract, Keypair, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -36,6 +36,7 @@ import { engineCode, sessionCode } from "./artifacts.ts";
 import { type Council, isCouncil, meetCouncil } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
+import { Numbers } from "./numbers.ts";
 import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
@@ -138,7 +139,15 @@ export async function startSession(options: SessionOptions) {
         `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
       );
     }
-    const hub = openHub(net, saved.hub, keys.owner);
+    const numbers = await Numbers.open(join(dir, "numbers.json"), stellar, [keys.owner, keys.payer].map((key) => key.publicKey()));
+    const { signTransaction } = contract.basicNodeSigner(keys.owner, net.passphrase);
+    const hub = openHub(net, saved.hub, {
+      address: keys.owner.publicKey(),
+      signTransaction: (xdr, options) => {
+        numbers.sending(new Transaction(xdr, net.passphrase));
+        return signTransaction(xdr, options);
+      },
+    });
     await checkVersion(hub);
     const { operator } = saved;
     if (options.url && (await hub.url({ operator })).result !== options.url) {
@@ -161,12 +170,14 @@ export async function startSession(options: SessionOptions) {
       write: (text) => replace(file, text),
       onError: options.onError,
     });
+    const prover = keys.draws(port);
     const stopServices = await startServices({
       client,
       wallet,
       tasks,
       random,
-      prove: keys.draws(port).prove,
+      key: await prover.key,
+      prove: prover.prove,
       blockMs: options.blockMs,
       owed: saved.owed,
       save: (owed) => {
@@ -180,7 +191,7 @@ export async function startSession(options: SessionOptions) {
     const stopBridge = startBridge({
       payments,
       stellar,
-      calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, ...keys }),
+      calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys }),
       client,
       wallet,
       port,

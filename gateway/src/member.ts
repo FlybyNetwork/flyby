@@ -60,13 +60,17 @@ interface Session {
   operator: number;
   account: string;
   port: string;
+  tasks: string;
+  random: string;
+  keys: string;
   tokens: { stellar: string; engine: string }[];
   /** The operator's own key, the first the hub knows. */
   signer?: string;
   /** The hashes of our own contracts then: ours may be built anew, and the session's stay as they are. */
   code?: Record<OurName, string>;
 }
-type OurName = "flyby_port" | "flyby_token";
+const OUR_NAMES = ["flyby_port", "flyby_token", "flyby_tasks", "flyby_random", "flyby_keys"] as const;
+type OurName = (typeof OUR_NAMES)[number];
 
 /** The operator, or its engine, did something it could not have done honestly. */
 class Disagreement extends Error {}
@@ -104,8 +108,8 @@ export async function startMember(options: MemberOptions) {
         .end(JSON.stringify(value));
     try {
       if (request.method === "GET") {
-        const { hub, operator } = session ?? {};
-        return void answer(200, { key: signer.publicKey(), hub, operator, state, why, block: seen.height });
+        const { hub, operator, port, tasks, random, keys } = session ?? {};
+        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why, block: seen.height });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
       const asked = request.headers[ASKED_BY];
@@ -156,7 +160,7 @@ export async function startMember(options: MemberOptions) {
     }
     if (!session.code) {
       const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
-      session.code = { flyby_port: hash("flyby_port"), flyby_token: hash("flyby_token") };
+      session.code = Object.fromEntries(OUR_NAMES.map((name) => [name, hash(name)])) as Record<OurName, string>;
       save(sessionFile, session);
     }
     const tokens = session.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
@@ -181,7 +185,13 @@ export async function startMember(options: MemberOptions) {
       }
       const { events } = read;
       if (events.length && !checked) {
-        await checkCode(client, [[port, "flyby_port"], ...tokens.map((t) => [t.engine, "flyby_token"] as const)], session.code!);
+        await checkCode(client, [
+          [port, "flyby_port"],
+          ...tokens.map((t) => [t.engine, "flyby_token"] as const),
+          [engineAddress(session.tasks), "flyby_tasks"],
+          [engineAddress(session.random), "flyby_random"],
+          [engineAddress(session.keys), "flyby_keys"],
+        ], session.code!);
         checked = true;
       }
       await checkArrivals(events, tokens, (arrival) => stellar.find(arrival, signal));
@@ -255,9 +265,9 @@ export async function startMember(options: MemberOptions) {
       if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
       return await answer.json() as Status;
     });
-    const { hub, operator, account, port, tokens } = status;
+    const { hub, operator, account, port, tasks, random, keys, tokens } = status;
     if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
-    session = { hub, operator, account, port, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
+    session = { hub, operator, account, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
     save(sessionFile, session);
     return session;
   }

@@ -32,6 +32,7 @@
             <li>Every block stays on disk: some 2&nbsp;GB a day while idle, and 4&nbsp;GB an hour in use.</li>
             <li>A restart reads it all back, 5 seconds for each 40,000 blocks. Start a new session before three days of full speed.</li>
             <li>The gateway can stop and restart at any point without losing or repeating a record, a deposit or <a href="/docs/commits/">an action</a>. Stellar keeps events for about seven days. A session that was off for longer does not start again, as it cannot know what it missed. Its records can be taken home, but what was deposited stays in the hub.</li>
+            <li>Never bring a session back from an older copy of its folder. It would not know of the cash-outs paid since, and pay them again. The gateway finds out and does not start. To move a session, stop it, move the folder, and start it there.</li>
             <li>The operator pays Stellar's fees from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
           </ul>
           <p>Read <a href="/security/">what users trust you with</a> before you invite any.</p>

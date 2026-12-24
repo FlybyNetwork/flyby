@@ -21,6 +21,12 @@ impl Chain {
         flyby_random::register_mock_contract(&env).deploy_contract_to(&who("random"));
         flyby_testapp::register_mock_contract(&env).deploy_contract_to(&who("app"));
         let c = Chain(env);
+        // With this key every value would be the same.
+        fails(
+            c.run("operator", || random().initialize([0; 32])),
+            RandomError::WrongKey,
+        );
+        c.next_block();
         c.run("operator", || {
             random().initialize(key(SECRET))
         })

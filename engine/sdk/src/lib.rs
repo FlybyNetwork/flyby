@@ -372,6 +372,8 @@ pub enum RandomError {
     NoRequest = 3,
     /// Made with another key, or for another request.
     WrongProof = 4,
+    /// With zeros for a key, every value would be the same.
+    WrongKey = 5,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -400,7 +402,9 @@ pub struct RandomEvent {
 /// the session began, and from the request: the app, the tag, how often it was asked and
 /// the seed. The operator has to prove it, and can only refuse to, which leaves the request
 /// visibly open. It does know its own key, so it can tell the values of seeds it knows:
-/// take the seed from your user, and do not let the operator play for money.
+/// take the seed from your user, and do not let the operator play for money. Use a tag
+/// that only this user can ask with, and use it again: the operator could ask with a
+/// shared one until the count suits it.
 #[contract(throws = RandomError, emits(RandomRequestEvent, RandomEvent))]
 pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]
@@ -411,6 +415,7 @@ pub trait FlybyRandom {
 
     /// Asks for `flyby_random` on the calling contract, a block or two from now.
     /// Take `seed` from your user: without one, the operator can tell the value early.
+    /// Give each user a `tag` of their own, such as the delegation.
     #[contract(effect = "stateChanging")]
     fn request(&mut self, tag: u64, seed: [u8; 32]);
 

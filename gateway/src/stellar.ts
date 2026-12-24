@@ -11,6 +11,7 @@ import {
   Operation,
   rpc,
   scvSortedMap,
+  type Transaction,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -90,6 +91,7 @@ async function submit(
   operation: xdr.Operation,
   signal?: AbortSignal,
   maxFee?: bigint,
+  sending?: (tx: Transaction) => void,
 ) {
   const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), {
     fee: "1000000",
@@ -108,6 +110,7 @@ async function submit(
   const ready = rpc.assembleTransaction(tx, simulated).build();
   ready.sign(key);
   signal?.throwIfAborted();
+  sending?.(ready);
   const sent = await asked(server.sendTransaction(ready));
   if (sent.status === "ERROR") {
     const why = sent.errorResult?.result.type ?? "unknown";
@@ -153,6 +156,8 @@ export function hubCalls(o: {
   payer: Keypair;
   signer: Keypair;
   council?: Council;
+  /** Told of each transaction before it is sent. */
+  sending?: (tx: Transaction) => void;
 }): HubCalls {
   const { hub, operator } = o;
   const { contractId, networkPassphrase } = hub.options;
@@ -176,7 +181,7 @@ export function hubCalls(o: {
       func: xdr.HostFunction.hostFunctionTypeInvokeContract(invocation),
       auth: asOwner ? [entry] : [],
     });
-    return submit(o.stellar, networkPassphrase, key, operation, signal, MAX_FEE);
+    return submit(o.stellar, networkPassphrase, key, operation, signal, MAX_FEE, o.sending);
   };
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },

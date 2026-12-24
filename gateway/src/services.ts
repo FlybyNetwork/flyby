@@ -33,6 +33,8 @@ export interface ServiceOptions {
   wallet: Wallet;
   tasks: ContractAddress;
   random: ContractAddress;
+  /** The key that our proofs are made with. */
+  key: Uint8Array;
   /** Shows the one value that a request can have. */
   prove: ReturnType<typeof randomProver>["prove"];
   blockMs: number;
@@ -63,6 +65,12 @@ const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
 const appOf = (key: string) => key.slice(0, key.indexOf("/"));
 
 export async function startServices(o: ServiceOptions) {
+  const known = await patiently(() => FlybyRandom.v0_1.key.view({ client: o.client, address: o.random, args: undefined }))
+    .catch((cause) => ({ value: undefined, cause }));
+  if (!known.value || !Buffer.from(known.value).equals(o.key)) {
+    const cause = "cause" in known ? known.cause : undefined;
+    throw new Error("This session's random contract is not made for our key, so another version of this code opened it. Go back to that one, or move its folder away to start a new session", { cause });
+  }
   const tasks = new Map<string, Ticking>();
   const requests = new Map<string, Request>();
   const working = new Set<Promise<void>>();

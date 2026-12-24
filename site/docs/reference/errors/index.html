@@ -17,7 +17,7 @@
 </section>
 <section id="random">
 <h2>Random values</h2>
-<source-entries src="engine/sdk/src/lib.rs" item="RandomError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="AlreadyAsked">A request with this tag is waiting. Use another tag.</p><p data-for="NoRequest">Nobody asked, or it has been answered.</p><p data-for="WrongProof">The proof was made with another key, or for another request.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="RandomError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="AlreadyAsked">A request with this tag is waiting for its answer.</p><p data-for="NoRequest">Nobody asked, or it has been answered.</p><p data-for="WrongProof">The proof was made with another key, or for another request.</p><p data-for="WrongKey">Only the operator sees this. A key of zeros would give the same value every time.</p></source-entries>
 </section><section id="keys">
 <h2>Session keys</h2>
 <source-entries src="engine/sdk/src/lib.rs" item="KeysError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="BadTime">Sign again. If it keeps coming, the clock of the device is wrong.</p><p data-for="BadSignature">Another account signed, or a wallet that does not follow SEP-53.</p><p data-for="Replaced">Sign again: the account signed in elsewhere since.</p><p data-for="NoPass">This key acts for nobody in this app.</p></source-entries>

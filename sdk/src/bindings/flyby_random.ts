@@ -25,7 +25,7 @@ export namespace flyby_engine {
 
     export interface Proof { "point": __gh_client_contract.FixedBytes<32>; "challenge": __gh_client_contract.FixedBytes<16>; "response": __gh_client_contract.FixedBytes<32>; }
 
-    export type RandomError = 1n | 2n | 3n | 4n;
+    export type RandomError = 1n | 2n | 3n | 4n | 5n;
 
     export interface RandomEvent extends __gh_client_contract.DecodedContractEvent<
       "RandomEvent",
@@ -153,6 +153,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("AlreadyAsked"), value: 2n },
           { name: __gh_s("NoRequest"), value: 3n },
           { name: __gh_s("WrongProof"), value: 4n },
+          { name: __gh_s("WrongKey"), value: 5n },
         ],
       },
     },
@@ -327,6 +328,7 @@ export const flyby_engine = {
       "AlreadyAsked": 2n,
       "NoRequest": 3n,
       "WrongProof": 4n,
+      "WrongKey": 5n,
     },
     RandomEvent: __gh_client_contract.defineContractEvent<
       "RandomEvent",
