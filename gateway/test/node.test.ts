@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -21,8 +21,8 @@ test("a second gateway cannot open a folder in use, and one after a kill can", (
   other();
 });
 
-for (const copied of [true, false])
-  test(`an engine killed between saving a block's events and its state runs again${copied ? "" : ", with no copy of its index"}`, async (t) => {
+for (const copied of ["index-before", "index-old", ""])
+  test(`an engine killed between saving a block's events and its state runs again${copied === "index-before" ? "" : copied ? ", while its copies changed places" : ", with no copy of its index"}`, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-node-"));
   const first = join(root, "first");
   const killed = join(root, "killed");
@@ -47,6 +47,7 @@ for (const copied of [true, false])
   }
   await node!.stop();
   execFileSync("cp", ["-Rp", first, killed]);
+  if (copied) renameSync(join(killed, "index-before"), join(killed, copied));
   await start(first);
   await sleep(1000);
   await node!.stop();
@@ -66,7 +67,7 @@ for (const copied of [true, false])
 
   await start(killed);
   // Making the index again takes hours on a long history.
-  assert.equal(identity() === old, copied);
+  assert.equal(identity() === old, copied !== "");
   await sleep(1000);
   await node!.stop();
   await start(killed);

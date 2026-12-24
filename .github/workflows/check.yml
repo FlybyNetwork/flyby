@@ -22,7 +22,7 @@ jobs:
       matrix: { chain: [stellar, engine] }
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --locked
+      - run: cargo test --locked --no-fail-fast
         working-directory: ${{ matrix.chain }}
   # What needs the session's engine and a Stellar network of its own.
   session:

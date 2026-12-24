@@ -40,6 +40,9 @@ export async function startNode(options: NodeOptions) {
   const { dir } = options;
   const index = join(dir, INDEX);
   const before = join(dir, INDEX_BEFORE);
+  // Killed while its copies changed places.
+  const old = join(dir, INDEX_OLD);
+  if (existsSync(old) && !existsSync(before)) renameSync(old, before);
   // Killed in the middle of the repair below.
   if (existsSync(before) && !existsSync(index)) await copyIndex(before, index);
   try {
@@ -84,6 +87,7 @@ const DB = "indexer-db";
  * with it the newest copy, so the one before that is what a repair starts from. */
 const INDEX_BEFORE = "index-before";
 const INDEX_NEXT = "index-next";
+const INDEX_OLD = "index-old";
 const KEEP_MS = 30_000;
 
 function lastRecord(dir: string) {
@@ -107,7 +111,7 @@ function dropOrphan(dir: string) {
 }
 
 export async function keepIndex(dir: string) {
-  const [before, next, old] = [INDEX_BEFORE, INDEX_NEXT, "index-old"].map((name) => join(dir, name));
+  const [before, next, old] = [INDEX_BEFORE, INDEX_NEXT, INDEX_OLD].map((name) => join(dir, name));
   await copyIndex(join(dir, INDEX), `${next}.made`);
   await rm(old!, { recursive: true, force: true });
   if (existsSync(next!)) {

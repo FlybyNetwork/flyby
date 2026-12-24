@@ -38,7 +38,7 @@ impl Session {
         };
         s.run("operator", || {
             port().initialize(&who("operator"));
-            FlybyRandomClient::new(&who("random")).initialize([0; 32]);
+            FlybyRandomClient::new(&who("random")).initialize([1; 32]);
             game().initialize(&Config {
                 port: Address::new(who("port")),
                 home: HOME,

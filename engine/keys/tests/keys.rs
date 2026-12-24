@@ -5,8 +5,8 @@ use sha2::{Digest, Sha256};
 use thruput_sdk::*;
 
 const PLACE: &str = "operator 1 of CHUB";
-/// 2026-12-24 09:05:00 UTC.
-const NOW: u64 = 1_798_103_100;
+/// 2099-12-24 09:05:00 UTC. The test chain starts at today's date and cannot go back.
+const NOW: u64 = 4_101_786_300;
 const DAY: u64 = 86_400;
 
 fn who(name: &str) -> ContractAddress {
@@ -84,7 +84,7 @@ fn fails(result: TransactResult, with: KeysError) {
 fn people_can_read_what_they_sign() {
     let pass = Pass {
         account: [0; 32],
-        issued: NOW,
+        issued: 1_798_103_100,
         ends: 1_835_395_199,
     };
     let text = message(PLACE, &[1; 32].into(), &[2; 32].into(), &pass);
