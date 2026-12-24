@@ -134,7 +134,8 @@ async function whole<T>(read: () => Promise<T>, tries = 20): Promise<T> {
 async function gateway(t: TestContext, operator = session.operator) {
   const server = createServer(async (req, res) => {
     if (req.url === "/status") {
-      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, keys: toBase58(session.keys) }));
+      const tokens = session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) }));
+      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, keys: toBase58(session.keys), tokens }));
     }
     const body = await new Response(req as never).text();
     const answer = await fetch("http://127.0.0.1:9613", {
