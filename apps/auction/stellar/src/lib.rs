@@ -38,7 +38,9 @@ pub enum Error {
 pub struct Lot {
     pub seller: Address,
     pub title: String,
-    /// The auction's number on the session.
+    /// Whose session it went to. Another one uses the same numbers for its own.
+    pub operator: u32,
+    /// The auction's number on that session.
     pub auction: u64,
     pub over: bool,
     /// None while it runs, and if nobody bought.
@@ -103,6 +105,7 @@ impl Auction {
         let lot = Lot {
             seller,
             title,
+            operator,
             auction,
             over: false,
             buyer: None,

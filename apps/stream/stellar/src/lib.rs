@@ -35,7 +35,9 @@ pub struct Stream {
     pub per_second: i128,
     /// The second it ends, in Unix time.
     pub ends: u64,
-    /// The stream's number on the session.
+    /// Whose session it went to. Another one uses the same numbers for its own.
+    pub operator: u32,
+    /// The stream's number on that session.
     pub session: u64,
     pub over: bool,
     /// All that was earned. None while it runs, and if the session never said.
@@ -113,6 +115,7 @@ impl Streams {
             to,
             per_second,
             ends,
+            operator,
             session,
             over: false,
             earned: None,

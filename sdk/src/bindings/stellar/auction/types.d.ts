@@ -3,13 +3,17 @@
 */
 export interface Lot {
     /**
-     * The auction's number on the session.
+     * The auction's number on that session.
      */
     auction: bigint;
     /**
      * None while it runs, and if nobody bought.
      */
     buyer: string | null;
+    /**
+     * Whose session it went to. Another one uses the same numbers for its own.
+     */
+    operator: number;
     over: boolean;
     price: bigint;
     seller: string;

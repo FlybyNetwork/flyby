@@ -9,6 +9,7 @@
 <li><b>It went straight home.</b> Your session contract refused it, or gave no answer in nine seconds. Its <code>flyby_receive</code> must accept your own Stellar contract as <code>app</code>, and the state and data it sends.</li>
 <li><b>It went to another operator.</b> <code>record</code> on the hub says which. It must be <code>status.operator</code>, and <code>engine_app</code> your contract on this session.</li>
 <li><b>The session is new.</b> After a fresh start your session contract is gone. Deploy it again, and call <code>set_session</code> with its new address.</li>
+<li><b>The hub is new too.</b> <code>npm start</code> makes one with each new folder, unless you give it <code>--hub</code>. A Stellar contract keeps the hub it was deployed with, so deploy it again if that is not <code>status.hub</code>. Otherwise its records go to the old one, where nobody takes them, and Stellar reports no error.</li>
 </ul>
 </section>
 <section id="delegate-is-refused">

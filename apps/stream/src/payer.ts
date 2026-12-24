@@ -22,7 +22,7 @@ export class Payer extends Account {
     this.#contract = contracts.home;
   }
 
-  /** The last stream opened in this browser. */
+  /** The last stream opened in this browser on this session. */
   get place(): Place | undefined {
     const saved = localStorage.getItem(this.#saved);
     if (!saved) return undefined;
@@ -65,7 +65,7 @@ export class Payer extends Account {
   }
 
   get #saved() {
-    return `stream-last-${this.#contract}`;
+    return `stream-last-${this.#contract}-${this.flyby.status.operator}`;
   }
 
   get #home() {

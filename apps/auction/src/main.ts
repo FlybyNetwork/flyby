@@ -28,9 +28,12 @@ let balance = 0n;
 let ready = false;
 
 const lot = () => lots.find((l) => l.id === chosen);
+/** Whether it went to a session before this one, where its number now is another sale's. */
+const elsewhere = () => !!lot() && lot()!.operator !== flyby.status.operator;
 /** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
 function phase() {
   const { sale } = seen;
+  if (elsewhere()) return "elsewhere";
   if (!sale) return !lot()?.over ? "coming" : looked ? "gone" : "looking";
   if (sale.over) return "over";
   const now = BigInt(Math.floor(clock.now())) * 1_000_000n;
@@ -97,7 +100,7 @@ function picture() {
   $("show").hidden = !bid || bid.shown || now === "over";
   $("settle").hidden = now !== "late";
   $("refund").hidden = !bid || !(bid.shown || now === "over");
-  $("cancel").hidden = !me.isSeller(lot()!) || lot()!.over || now === "over";
+  $("cancel").hidden = !me.isSeller(lot()!) || lot()!.over || now === "over" || now === "elsewhere";
 }
 
 function told() {
@@ -106,6 +109,11 @@ function told() {
   const left = (until: bigint) => `${Math.max(0, Math.ceil(Number(until / 1_000_000n - BigInt(Math.floor(clock.now()))) / 1000))} s`;
   switch (phase()) {
     case "looking": return "Looking it up.";
+    case "elsewhere": {
+      const { over, buyer, price } = lot()!;
+      if (!over) return "It was put up on an earlier session, and cannot be bid on here.";
+      return buyer ? `Sold for ${xlm(price)} XLM.` : "Nobody bought it.";
+    }
     case "gone": return "It never reached the session, so nobody could bid.";
     case "coming": return "On its way to the session.";
     case "bidding": return `Bidding is open for ${left(sale!.shows)}.`;
@@ -148,7 +156,7 @@ function choose(id: bigint) {
 
 /** Reads what the session says: the balance and the chosen auction. */
 async function read() {
-  const auction = lot()?.auction;
+  const auction = elsewhere() ? undefined : lot()?.auction;
   const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : me.look(auction)]);
   return { auction, held, approved, found };
 }

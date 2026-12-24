@@ -25,7 +25,7 @@ export class Owner extends Account {
     this.#contract = contracts.home;
   }
 
-  /** The last budget opened in this browser. */
+  /** The last budget opened in this browser on this session. */
   get place(): Place | undefined {
     const saved = localStorage.getItem(this.#saved);
     if (!saved) return undefined;
@@ -73,7 +73,7 @@ export class Owner extends Account {
   }
 
   get #saved() {
-    return `budget-open-${this.#contract}`;
+    return `budget-open-${this.#contract}-${this.flyby.status.operator}`;
   }
 
   get #home() {
