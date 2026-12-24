@@ -372,11 +372,11 @@ fn a_full_side_of_equal_orders_keeps_the_best_prices() {
 fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
     let m = Market::new();
     let large: Vec<_> = (0..5)
-        .flat_map(|i| [sell(100 + i, 50), buy(50 - i, 50)])
+        .flat_map(|i| [sell(1000 + i, 50), buy(500 - i, 50)])
         .collect();
     m.send("alice", large, false).assert_success();
     for name in ["bob", "carol"] {
-        m.send(name, vec![sell(99, 5); MINE], true).assert_success();
+        m.send(name, vec![sell(999, 5); MINE], true).assert_success();
     }
     let book = m.check();
     assert_eq!((book.asks.len(), book.bids.len()), (DEPTH, 5));
@@ -389,22 +389,22 @@ fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
         .collect();
     assert_eq!(carols.len(), DEPTH - MINE - 5);
     let newest = carols.last().unwrap().id;
-    assert_eq!(m.place("dave", sell(99, 5)).open, 0);
-    // Asking a high price promises no more tokens.
+    assert_eq!(m.place("dave", sell(999, 5)).open, 0);
+    // Asking a high price promises no more tokens, and nobody would take them.
     let before = m.held("dave");
-    assert_eq!(m.place("dave", sell(1_000_000, 5)).open, 0);
+    assert_eq!(m.place("dave", sell(1_000_000, 50)).open, 0);
     assert_eq!(m.held("dave"), before);
-    assert_eq!(m.place("dave", sell(1_000_000, 6)).open, 6);
+    assert_eq!(m.place("dave", sell(1000, 6)).open, 6);
     assert!(m.check().asks.iter().all(|o| o.id != newest));
 
     for name in ["bob", "carol"] {
-        m.send(name, vec![buy(51, 5); MINE], true).assert_success();
+        m.send(name, vec![buy(501, 5); MINE], true).assert_success();
     }
     let bids = m.check().bids;
     assert_eq!(bids.iter().filter(|o| o.lots == 50).count(), 5);
     // A bid promises what it would pay.
-    assert_eq!(m.place("dave", buy(10, 25)).open, 0);
-    assert_eq!(m.place("dave", buy(10, 26)).open, 26);
+    assert_eq!(m.place("dave", buy(500, 5)).open, 0);
+    assert_eq!(m.place("dave", buy(499, 6)).open, 6);
     m.check();
     for name in PLAYERS {
         m.send(name, vec![], true).assert_success();
@@ -454,6 +454,23 @@ fn an_order_whose_time_is_over_does_not_trade_and_its_owner_gets_it_back() {
     m.send("alice", vec![], true).assert_success();
     assert_eq!(m.held("alice"), (FUND - 5 * LOT, FUND + 500));
     m.check();
+}
+
+#[test]
+fn large_offers_far_from_the_market_do_not_push_out_those_near_it() {
+    let m = Market::with(&["alice", "bob", "carol", "dave", "erin"]);
+    m.send("alice", vec![buy(1000, 5), buy(995, 5), sell(1010, 5), sell(1015, 5)], false)
+        .assert_success();
+    for name in ["bob", "carol", "dave", "erin"] {
+        // Each holds more of its token than those of alice do.
+        let far: Vec<_> = (0..MINE / 2).flat_map(|_| [buy(10, 600), sell(20_000, 50)]).collect();
+        m.send(name, far, false).assert_success();
+    }
+    let book = m.check();
+    assert_eq!((book.bids.len(), book.asks.len()), (DEPTH, DEPTH));
+    let near = |side: &[Order]| side.iter().take(2).map(|o| (o.price, o.lots)).collect::<Vec<_>>();
+    assert_eq!(near(&book.bids), [(1000, 5), (995, 5)]);
+    assert_eq!(near(&book.asks), [(1010, 5), (1015, 5)]);
 }
 
 #[test]

@@ -262,7 +262,8 @@ Not built: private sessions, sessions in several regions, disputes.
   fewer than three seconds of prices is void: all its stakes go back, winners' too.
 - **Exchange is for test money.** Its dollar, TESTUSD, comes from the faucet and is
   worth nothing. Offers trade by best price, then age, up to 32 a side. Past
-  that, the one that promises the least goes, and its tokens go back. An offer can carry
+  that, the one that promises the least goes, and its tokens go back; every 2% away from
+  the best price halve what a promise counts for. An offer can carry
   a time from which it no longer trades. The market maker's last ten seconds, so if it
   stops at a bad moment they can still be taken for that long.
   It trusts its price: one that is wrong for more than a minute costs it money that
