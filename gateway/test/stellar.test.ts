@@ -7,7 +7,7 @@ import { before, test } from "node:test";
 import { Address, contract, Keypair } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { hubCalls, assetContract, Refused, signBundle, uploadCode } from "../src/stellar.ts";
+import { assetContract, bundleMessage, hubCalls, Refused, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -77,8 +77,8 @@ test("an app's code cannot spend the operator's money during a commit", async ()
     commits: [commit(0, first!.delegation, Buffer.alloc(8), false)],
     actions: theft(1n),
   };
-  const signatures = signBundle(openHub(net, hub.options.contractId, owner!), operator, bait, signer!);
   const naive = openHub(net, hub.options.contractId, owner!);
+  const signatures = [{ signer: 0, signature: signer!.sign(bundleMessage(naive, operator, bait)) }];
   await (await naive.commit({ operator, ...bait, signatures })).signAndSend();
   assert.equal(await balance(), 1n);
 

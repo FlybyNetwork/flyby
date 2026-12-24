@@ -7,6 +7,7 @@ import { connect as connectSocket } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -25,8 +26,9 @@ import {
   type Wallet,
 } from "@flyby/sdk";
 import { decodeEvent, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { engineCode } from "../src/artifacts.ts";
+import { type Block, Journal } from "../src/journal.ts";
 import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
@@ -42,9 +44,11 @@ let flyby: Flyby;
 let options: ServerOptions;
 
 before(async () => {
-  const node = await startNode({ dir, operator: key, port: 9622, blockMs: 10 });
+  const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9622, blockMs: 10 });
   stop.push(node.stop);
-  const client = await connect(node.url);
+  const journal = new Journal(join(dir, "journal.db"), node.url);
+  stop.push(async () => journal.close());
+  const client = await connect(node.url, { fetch: journal.fetch });
   operator = openWallet(client, key);
   const pace = startPace(node.url, 10, (e) => errors.push(e), 3000);
   stop.unshift(pace.stop);
@@ -52,6 +56,7 @@ before(async () => {
     host: "127.0.0.1",
     port: 9621,
     node: node.url,
+    journal,
     client,
     pace,
     behindProxy: true,
@@ -61,6 +66,7 @@ before(async () => {
       network: NETWORKS.local,
       hub: "",
       operator: 0,
+      account: "",
       port: "",
       tokens: [],
       feeds: [],
@@ -523,4 +529,36 @@ test("the engine slows down for background programs and speeds up for people", a
   // The stream is still open, but a page left open must not fill the disk.
   for (let i = 0; i < 100 && options.pace.blockMs() === 10; i++) await sleep(100);
   assert.equal(options.pace.blockMs(), 500);
+});
+
+test("blocks are told with every call signed, except the newest", async () => {
+  const wallet = openWallet(options.client, Ed25519Signer.fromSeed(randomBytes(32)));
+  await fund(operator, wallet.account.address, 10n * TOKEN);
+  const from = Number((await options.client.getChainTip()).blockHeight);
+  await fund(wallet, operator.account.address, 1n);
+  const ask = async (at: number | string) => {
+    const answer = await fetch(`${url}/blocks?from=${at}`);
+    return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [] };
+  };
+  await sleep(200);
+  const { blocks } = await ask(from);
+  assert.deepEqual(blocks.map((b) => b.height), blocks.map((_, i) => from + i));
+  const calls = blocks.flatMap((b) => b.calls);
+  assert(calls.length > 0);
+  for (const call of calls) {
+    assert(deserializeSignedTransaction(fromHex0x(call as `0x${string}`)).signatures.length);
+  }
+  // A copy with another signature must not take the place of the one that was run.
+  const call = calls[0]!;
+  const signedTransaction = call.slice(0, -2) + (call.endsWith("00") ? "01" : "00");
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: { signedTransaction } });
+  await (await fetch(`${url}/rpc`, { method: "POST", body })).text();
+  assert.deepEqual((await ask(from)).blocks.slice(0, blocks.length), blocks);
+  const kept = new DatabaseSync(join(dir, "journal.db"), { readOnly: true });
+  const { n } = kept.prepare("SELECT count(*) - count(DISTINCT call) AS n FROM signature").get() as { n: number };
+  kept.close();
+  assert.equal(n, 0);
+  assert((await ask(1)).blocks.length <= 100);
+  assert.deepEqual((await ask(from + 1_000_000)).blocks, []);
+  for (const bad of ["0", "-1", "x", "1.5", ""]) assert.equal((await ask(bad)).status, 400);
 });

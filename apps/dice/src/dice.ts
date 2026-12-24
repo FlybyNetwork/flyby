@@ -85,6 +85,7 @@ export namespace Dice {
 
     export interface RollArgs {
       delegation: bigint;
+      seed: __gh_client_contract.FixedBytes<32>;
     }
     export type RollResult = void;
 
@@ -174,6 +175,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("roll"),
           args: [
             { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("seed"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -408,6 +410,11 @@ export const Dice = {
           abiName: "delegation",
           publicName: "delegation",
           type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
+        },
+        {
+          abiName: "seed",
+          publicName: "seed",
+          type: spec.interfaces[0]!.methods[3]!.args[1]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[3]!.return_type,

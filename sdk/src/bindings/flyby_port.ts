@@ -60,6 +60,26 @@ export namespace flyby_engine {
       "delegation"?: __gh_client_contract.ContractEventFilterValue<bigint>;
     }
 
+    export interface CreditEvent extends __gh_client_contract.DecodedContractEvent<
+      "CreditEvent",
+      { "arrival": bigint },
+      { "stellar": __gh_codegen.flyby_engine$v0_1$StellarAddress; "token": __gh_protocol.ContractAddress; "player": __gh_protocol.ContractAddress; "amount": bigint }
+    > {}
+
+    export interface CreditEventFilter {
+      "arrival"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+    }
+
+    export interface ReceiveEvent extends __gh_client_contract.DecodedContractEvent<
+      "ReceiveEvent",
+      { "arrival": bigint },
+      { "engine_app": __gh_protocol.ContractAddress; "app": __gh_codegen.flyby_engine$v0_1$StellarAddress; "key": globalThis.Uint8Array; "state": __gh_client_contract.FixedBytes<32>; "data": __gh_client_contract.FixedBytes<32> }
+    > {}
+
+    export interface ReceiveEventFilter {
+      "arrival"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+    }
+
     export interface StateEvent extends __gh_client_contract.DecodedContractEvent<
       "StateEvent",
       { "delegation": bigint },
@@ -366,6 +386,33 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 768n } } },
         { name: __gh_s("release"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("CreditEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("0c4cedee8d43d206f2b60df652320989bc42966f4af84621fd77beeb4cd04ce5")),
+      topics: [
+        { name: __gh_s("arrival"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+      fields: [
+        { name: __gh_s("stellar"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+        { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("ReceiveEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("92fe8f02828507cd67963ec12961452d6046c902f2a95266aeb0ba5939f8053a")),
+      topics: [
+        { name: __gh_s("arrival"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+      fields: [
+        { name: __gh_s("engine_app"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        { name: __gh_s("app"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+        { name: __gh_s("key"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 128n } } },
+        { name: __gh_s("state"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+        { name: __gh_s("data"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
       ],
     },
     {
@@ -883,6 +930,29 @@ export const flyby_engine = {
       ],
       codecs: __gh_codecs,
     }),
+    CreditEvent: __gh_client_contract.defineContractEvent<
+      "CreditEvent",
+      flyby_engine.v0_1.CreditEvent["topics"],
+      flyby_engine.v0_1.CreditEvent["fields"],
+      flyby_engine.v0_1.CreditEventFilter
+    >({
+      name: "CreditEvent",
+      signature: spec.events[2]!.signature,
+      topics: [
+        {
+          name: "arrival",
+          type: spec.events[2]!.topics[0]!.ty,
+          representation: "u64",
+        },
+      ],
+      fields: [
+        { name: "stellar", type: spec.events[2]!.fields[0]!.ty },
+        { name: "token", type: spec.events[2]!.fields[1]!.ty },
+        { name: "player", type: spec.events[2]!.fields[2]!.ty },
+        { name: "amount", type: spec.events[2]!.fields[3]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
     PortError: {
       "AlreadyInitialized": 1n,
       "NotOperator": 2n,
@@ -890,6 +960,30 @@ export const flyby_engine = {
       "NotYourRecord": 4n,
       "UnknownToken": 5n,
     },
+    ReceiveEvent: __gh_client_contract.defineContractEvent<
+      "ReceiveEvent",
+      flyby_engine.v0_1.ReceiveEvent["topics"],
+      flyby_engine.v0_1.ReceiveEvent["fields"],
+      flyby_engine.v0_1.ReceiveEventFilter
+    >({
+      name: "ReceiveEvent",
+      signature: spec.events[3]!.signature,
+      topics: [
+        {
+          name: "arrival",
+          type: spec.events[3]!.topics[0]!.ty,
+          representation: "u64",
+        },
+      ],
+      fields: [
+        { name: "engine_app", type: spec.events[3]!.fields[0]!.ty },
+        { name: "app", type: spec.events[3]!.fields[1]!.ty },
+        { name: "key", type: spec.events[3]!.fields[2]!.ty },
+        { name: "state", type: spec.events[3]!.fields[3]!.ty },
+        { name: "data", type: spec.events[3]!.fields[4]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
     StateEvent: __gh_client_contract.defineContractEvent<
       "StateEvent",
       flyby_engine.v0_1.StateEvent["topics"],
@@ -897,26 +991,26 @@ export const flyby_engine = {
       flyby_engine.v0_1.StateEventFilter
     >({
       name: "StateEvent",
-      signature: spec.events[2]!.signature,
+      signature: spec.events[4]!.signature,
       topics: [
         {
           name: "delegation",
-          type: spec.events[2]!.topics[0]!.ty,
+          type: spec.events[4]!.topics[0]!.ty,
           representation: "u64",
         },
       ],
       fields: [
-        { name: "part", type: spec.events[2]!.fields[0]!.ty },
+        { name: "part", type: spec.events[4]!.fields[0]!.ty },
       ],
       codecs: __gh_codecs,
     }),
   },
 } as const;
 
-export type FlybyPortEvent = flyby_engine.v0_1.ActionEvent | flyby_engine.v0_1.CommitEvent | flyby_engine.v0_1.StateEvent;
+export type FlybyPortEvent = flyby_engine.v0_1.ActionEvent | flyby_engine.v0_1.CommitEvent | flyby_engine.v0_1.CreditEvent | flyby_engine.v0_1.ReceiveEvent | flyby_engine.v0_1.StateEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyPortEvent | null {
-  return flyby_engine.v0_1.ActionEvent.decode(__gh_event) ?? flyby_engine.v0_1.CommitEvent.decode(__gh_event) ?? flyby_engine.v0_1.StateEvent.decode(__gh_event);
+  return flyby_engine.v0_1.ActionEvent.decode(__gh_event) ?? flyby_engine.v0_1.CommitEvent.decode(__gh_event) ?? flyby_engine.v0_1.CreditEvent.decode(__gh_event) ?? flyby_engine.v0_1.ReceiveEvent.decode(__gh_event) ?? flyby_engine.v0_1.StateEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.

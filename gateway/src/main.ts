@@ -1,5 +1,6 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
+//   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 --threshold 2]
 
 import { statfs } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,6 +22,10 @@ const { values } = parseArgs({
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8787" },
     "block-ms": { type: "string", default: "10" },
+    feed: { type: "string", multiple: true, default: [] },
+    url: { type: "string" },
+    council: { type: "string" },
+    threshold: { type: "string" },
     "behind-proxy": { type: "boolean", default: false },
   },
 });
@@ -57,6 +62,15 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => vo
 if (await fetch(`http://127.0.0.1:${values.port}/status`).then(() => true, () => false)) {
   throw new Error(`Something already answers on port ${values.port}`);
 }
+/** More prices: what each is called, and its pair on Binance. */
+const extra = values.feed.map((given) => {
+  const [, name, symbol] = /^([A-Z0-9]+\/[A-Z]+)=([a-z0-9]+)$/.exec(given) ?? [];
+  if (!name || !symbol) throw new Error(`Write a feed as ETH/USD=ethusdt, not ${given}`);
+  return { name, symbol };
+});
+const urls = values.council?.split(",").filter(Boolean) ?? [];
+// Unless told otherwise, everyone has to agree.
+const council = urls.length ? { urls, threshold: Number(values.threshold ?? urls.length + 1) } : undefined;
 const dir = values.dir ?? join("data", network);
 const session = await startSession({
   dir,
@@ -64,6 +78,9 @@ const session = await startSession({
   hub: values.hub,
   port: Number(values.port) + 1,
   blockMs,
+  feeds: extra.map((f) => f.name),
+  url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
+  council,
   report: log,
   onError,
   onExit: (why) => {
@@ -85,9 +102,9 @@ const checking = setInterval(() => void checkDisk().catch(onError), 600_000);
 parts.push(() => clearInterval(checking));
 const pace = startPace(session.url, blockMs, onError);
 parts.push(pace.stop);
-const post = (name: string, source: PriceSource, repeatMs?: number) => {
+const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
-  parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs));
+  parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs, leastMs));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
@@ -95,10 +112,15 @@ const btc = checked(binance("btcusdt"), stellarIndex("crypto:BTC"), 0.01);
 post("BTC/USD", checked(btc, reflector("BTC"), FAR));
 // Its source speaks every five seconds, and the feed's averages want a price each second.
 post("XLM/USD", checked(stellarIndex("native"), reflector("XLM"), FAR), 1000);
+// Every price is history kept on disk, so these are only as quick as most apps need.
+for (const { name, symbol } of extra) {
+  post(name, checked(binance(symbol), reflector(name.split("/")[0]!), FAR), 1000, 100);
+}
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
   node: session.url,
+  journal: session.journal,
   client: session.client,
   pace,
   behindProxy: values["behind-proxy"],
@@ -108,6 +130,8 @@ const stopServer = await startServer({
     network: stellar,
     hub: session.hub.options.contractId,
     operator: session.operator,
+    account: session.account,
+    council: session.council,
     port: toBase58(session.port),
     tokens: session.tokens.map((t) => ({
       symbol: t.symbol,

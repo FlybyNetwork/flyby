@@ -106,8 +106,33 @@ pub struct ActionEvent {
     pub data: Data,
 }
 
+/// A record came from Stellar, or was sent straight back if `engine_app` is the port.
+/// Lets anyone compare it with what the hub on Stellar says.
+#[derive(Event, Clone, Debug)]
+pub struct ReceiveEvent {
+    #[topic]
+    pub arrival: u64,
+    pub engine_app: ContractAddress,
+    pub app: StellarAddress,
+    pub key: Key,
+    /// SHA-256 of the state, then of the data.
+    pub state: [u8; 32],
+    pub data: [u8; 32],
+}
+
+/// A deposit came from Stellar.
+#[derive(Event, Clone, Debug)]
+pub struct CreditEvent {
+    #[topic]
+    pub arrival: u64,
+    pub stellar: StellarAddress,
+    pub token: ContractAddress,
+    pub player: ContractAddress,
+    pub amount: i128,
+}
+
 /// The session's side of the hub on Stellar.
-#[contract(throws = PortError, emits(StateEvent, CommitEvent, ActionEvent))]
+#[contract(throws = PortError, emits(StateEvent, CommitEvent, ActionEvent, ReceiveEvent, CreditEvent))]
 pub trait FlybyPort {
     #[contract(effect = "stateChanging")]
     fn initialize(&mut self, operator: &ContractAddress);
@@ -358,6 +383,7 @@ pub struct RandomRequestEvent {
     #[topic]
     pub app: ContractAddress,
     pub tag: u64,
+    pub seed: [u8; 32],
     pub round: Round,
 }
 
@@ -371,10 +397,11 @@ pub struct RandomEvent {
     pub value: [u8; 32],
 }
 
-/// Random values anyone can check. The operator is bound to each value before
-/// it is asked for, and can neither pick nor change it; it does know it first,
-/// and could refuse to reveal it, which leaves the request visibly open.
-/// Others can work a value out just before it is delivered: close bets first.
+/// Random values anyone can check. The operator is bound to its secret before it
+/// is asked, and learns the seed only then, so with a seed from a user nobody
+/// knows or picks the value. The operator could still refuse to reveal it, which
+/// leaves the request visibly open. Others can work a value out just before it
+/// is delivered: close bets first.
 #[contract(throws = RandomError, emits(RandomRequestEvent, RandomEvent))]
 pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]
@@ -384,8 +411,9 @@ pub trait FlybyRandom {
     fn round(&self) -> Round;
 
     /// Asks for `flyby_random` on the calling contract, a few blocks from now.
+    /// Take `seed` from your user: without one, the operator can tell the value early.
     #[contract(effect = "stateChanging")]
-    fn request(&mut self, tag: u64);
+    fn request(&mut self, tag: u64, seed: [u8; 32]);
 
     /// Closes the round to requests and opens the next, which must be `number`.
     #[contract(effect = "stateChanging")]
@@ -400,7 +428,7 @@ pub trait FlybyRandom {
 #[contract]
 pub trait FlybyRandomApp {
     /// Check the caller is the random contract. `value` is the SHA-256 of the
-    /// round's secret, your address and the tag (big-endian).
+    /// round's secret, your address, the tag (big-endian) and the seed.
     #[contract(effect = "stateChanging")]
     fn flyby_random(&mut self, tag: u64, value: [u8; 32]);
 }

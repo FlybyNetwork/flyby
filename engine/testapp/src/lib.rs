@@ -36,8 +36,8 @@ impl App {
         self.value.try_get().none_if_missing()
     }
 
-    pub fn ask(&mut self, tag: u64) {
-        FlybyRandomClient::new(&ContractAddress::named("random")).request(tag);
+    pub fn ask(&mut self, tag: u64, seed: [u8; 32]) {
+        FlybyRandomClient::new(&ContractAddress::named("random")).request(tag, seed);
     }
 }
 

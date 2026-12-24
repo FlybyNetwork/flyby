@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Client, engineAddress, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
+import { type Journal, MOST_BLOCKS } from "./journal.ts";
 import type { Pace } from "./pace.ts";
 import { type EngineEvent, tail } from "./tail.ts";
 
@@ -61,8 +62,9 @@ const KEEP_BYTES = 16_384;
 export interface ServerOptions {
   port: number;
   host: string;
-  /** The private node. */
+  /** The private node, and what keeps the signatures of the calls it is sent. */
   node: string;
+  journal: Journal;
   client: Client;
   pace: Pace;
   status: Omit<Status, "block" | "freeGb">;
@@ -156,6 +158,11 @@ export async function startServer(options: ServerOptions) {
       case "POST /rpc":
         if (!background) await pace.called();
         return json(response, await forward(await body(request)));
+      case "GET /blocks": {
+        const from = Number(url.searchParams.get("from"));
+        if (!Number.isSafeInteger(from) || from < 1) throw new Refusal(400, "Name the first block with from=");
+        return json(response, await options.journal.blocks(from, MOST_BLOCKS));
+      }
       case "GET /events":
         return open(who, url.searchParams.getAll("contract"), response, background);
       case "POST /faucet": {
@@ -181,7 +188,7 @@ export async function startServer(options: ServerOptions) {
     const hold = Date.now() + HOLD_MS;
     const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
-      const answer = await fetch(options.node, {
+      const answer = await options.journal.fetch(options.node, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),

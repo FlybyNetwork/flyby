@@ -1,5 +1,6 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
-// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--live]
+// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live]
+// --council runs that many members beside it, who check every block and sign too.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -20,10 +21,13 @@ const { values } = parseArgs({
     network: { type: "string", default: "testnet" },
     host: { type: "string", default: "127.0.0.1" },
     hub: { type: "string" },
+    council: { type: "string", default: "0" },
     live: { type: "boolean", default: false },
   },
 });
 const { network, host, hub, live } = values;
+const council = Number(values.council);
+if (!Number.isInteger(council) || council < 0 || council > 5) throw new Error("A council has up to five members here");
 
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
 const output = (command: string, ...args: string[]) => {
@@ -140,9 +144,20 @@ if (network === "local") {
   }
 }
 
+const node = ["--disable-warning=ExperimentalWarning"];
+const members = Array.from({ length: council }, (_, i) => 8790 + 2 * i);
+if (council) say(`Starting a council of ${council}`);
+for (const port of members) {
+  const dir = `data/member-${network}-${port}`;
+  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", dir, "--port", String(port)];
+  await start(`member ${port}`, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true);
+}
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
-const gateway = ["--disable-warning=ExperimentalWarning", "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
+const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
+// More than half have to sign, so one may be away.
+if (council) gateway.push("--council", members.map((port) => `http://127.0.0.1:${port}`).join(), "--threshold", String(Math.floor((council + 1) / 2) + 1));
+if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"');
 const vite = join(root, "node_modules/vite/bin/vite.js");
 /** Builds beside the pages being served, which stay up until the new ones take their place. */

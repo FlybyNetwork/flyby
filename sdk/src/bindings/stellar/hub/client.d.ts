@@ -2,6 +2,9 @@ import { Held, Pool, Commit, ActionCall, Signature, Record, Operator, ContractEv
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address, xdr } from '@stellar/stellar-sdk';
 export interface Client {
+    url(args: {
+        operator: number;
+    }, options?: MethodOptions): Promise<AssembledTransaction<string | null>>;
     held(args: {
         operator: number;
         app: string | Address;
@@ -57,6 +60,14 @@ export interface Client {
         cap: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
+     * Says where the operator's session answers, so that whoever finds one of its
+     * records here can reach it.
+     */
+    set_url(args: {
+        operator: number;
+        url: string;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
      * Pays `to` whatever part of `total` it has not had yet.
      * Anyone may send it: the signatures fix who is paid and how much.
      */
@@ -109,6 +120,7 @@ export declare class Client extends ContractClient {
         format?: never;
     })): Promise<AssembledTransaction<T>>;
     readonly fromJson: {
+        url: (json: string) => AssembledTransaction<string | null>;
         held: (json: string) => AssembledTransaction<Held>;
         paid: (json: string) => AssembledTransaction<bigint>;
         pool: (json: string) => AssembledTransaction<Pool>;
@@ -116,6 +128,7 @@ export declare class Client extends ContractClient {
         record: (json: string) => AssembledTransaction<Record | null>;
         deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
+        set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
         cash_out: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
@@ -125,6 +138,7 @@ export declare class Client extends ContractClient {
     };
     /** @deprecated Use fromJson instead. */
     readonly fromJSON: {
+        url: (json: string) => AssembledTransaction<string | null>;
         held: (json: string) => AssembledTransaction<Held>;
         paid: (json: string) => AssembledTransaction<bigint>;
         pool: (json: string) => AssembledTransaction<Pool>;
@@ -132,6 +146,7 @@ export declare class Client extends ContractClient {
         record: (json: string) => AssembledTransaction<Record | null>;
         deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
+        set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
         cash_out: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;

@@ -3,6 +3,8 @@ use dice::*;
 use flyby_engine::*;
 use thruput_sdk::*;
 
+/// What the player adds to each roll.
+const SEED: [u8; 32] = [3; 32];
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 
 fn who(name: &str) -> ContractAddress {
@@ -75,7 +77,7 @@ impl Table {
     }
 
     fn roll(&self) -> TransactResult {
-        self.run("alice", || dice().roll(1))
+        self.run("alice", || dice().roll(1, SEED))
     }
 
     /// Starts a round of random values with the secret `secret`.
@@ -95,7 +97,7 @@ impl Table {
             .run("operator", move || {
                 let lands = |secret: &[u8; 32]| {
                     let (dice, tag) = (who("dice"), 1u64.to_be_bytes());
-                    let source = [&secret[..], dice.as_slice(), &tag].concat();
+                    let source = [&secret[..], dice.as_slice(), &tag, &SEED].concat();
                     face(&crypto::sha256(&source)) == side
                 };
                 (0..=255u8).map(|n| [n; 32]).find(lands).unwrap()
@@ -230,7 +232,10 @@ fn a_game_goes_home_without_its_pot() {
 #[test]
 fn strangers_get_nowhere() {
     let t = Table::new();
-    fails(t.run("mallory", || dice().roll(1)), DiceError::NotAllowed);
+    fails(
+        t.run("mallory", || dice().roll(1, SEED)),
+        DiceError::NotAllowed,
+    );
     fails(t.run("mallory", || dice().bank(1)), DiceError::NotAllowed);
     let release = || FlybyAppClient::new(&who("dice")).flyby_release(1);
     fails(t.run("mallory", release), DiceError::NotAllowed);

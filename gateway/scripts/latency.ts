@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Ed25519Signer, fixedBytes } from "@thruputchain/client";
+import { Ed25519Signer, fixedBytes, toBase58 } from "@thruputchain/client";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -23,7 +23,7 @@ const home = { case: "Contract", value: [fixedBytes(new Uint8Array(32).fill(7), 
 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const operatorKey = Ed25519Signer.fromSeed(randomBytes(32));
-const node = await startNode({ dir, operator: operatorKey, port: 9612, blockMs });
+const node = await startNode({ dir, operator: toBase58(operatorKey.publicKey.ed25519), port: 9612, blockMs });
 try {
   const client = await connect(node.url);
   const operator = openWallet(client, operatorKey);

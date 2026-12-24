@@ -141,7 +141,11 @@ impl World {
     /// How many the last call to the hub ran.
     fn actions_ran(&self) -> usize {
         let name = ScVal::Symbol("action_ran".try_into().unwrap());
-        let events = self.env.events().all().filter_by_contract(&self.hub.address);
+        let events = self
+            .env
+            .events()
+            .all()
+            .filter_by_contract(&self.hub.address);
         events
             .events()
             .iter()
@@ -580,6 +584,22 @@ fn bad_signer_sets_are_refused() {
             Err(Ok(Error::BadSigners))
         );
     }
+}
+
+#[test]
+fn only_its_owner_says_where_an_operator_is() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let url = |text: &str| String::from_str(&w.env, text);
+    assert_eq!(w.hub.url(&op), None);
+    w.hub.set_url(&op, &url("https://one.example"));
+    assert_eq!(w.hub.url(&op), Some(url("https://one.example")));
+    let long = String::from_bytes(&w.env, &[b'a'; 201]);
+    assert_eq!(w.hub.try_set_url(&op, &long), Err(Ok(Error::TooLarge)));
+    assert_eq!(w.hub.try_set_url(&9, &url("x")), Err(Ok(Error::NoOperator)));
+    w.env.set_auths(&[]);
+    assert!(w.hub.try_set_url(&op, &url("https://two.example")).is_err());
+    assert_eq!(w.hub.url(&op), Some(url("https://one.example")));
 }
 
 #[test]

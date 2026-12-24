@@ -1,6 +1,6 @@
 // One counter's trip: its owner on Stellar, its player on the session.
 
-import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, run, type StellarSigner, until } from "@flyby/sdk";
+import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, randomSeed, run, type StellarSigner, until } from "@flyby/sdk";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
@@ -50,7 +50,7 @@ export class Trip {
 
   add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));
   count = () => this.#play(countEvery.invocation(this.#app, gas(), { ...this.#which, ...TIMER }));
-  roll = () => this.#play(roll.invocation(this.#app, gas(), this.#which));
+  roll = () => this.#play(roll.invocation(this.#app, gas(), { ...this.#which, seed: randomSeed() }));
 
   /** What the counter says on the session, right now. */
   async here(client = this.flyby.client) {

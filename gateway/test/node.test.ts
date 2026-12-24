@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
+import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { connect } from "@flyby/sdk";
 import { holdFolder, keepIndex, startNode } from "../src/node.ts";
 
@@ -33,7 +33,7 @@ for (const copied of [true, false])
     rmSync(root, { recursive: true, force: true });
   });
   const start = async (dir: string) => {
-    node = await startNode({ dir, operator, port: 9650, blockMs: 50 });
+    node = await startNode({ dir, operator: toBase58(operator.publicKey.ed25519), port: 9650, blockMs: 50 });
   };
   const records = (dir: string) =>
     readdirSync(join(dir, "chain/events/indexer-outbox")).filter((f) => f.endsWith(".outbox") && f.startsWith("committed-")).sort();
@@ -80,7 +80,7 @@ test("an engine whose core dies is over, though calls to it are open", async (t)
   const operator = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));
   let onExit!: (log: string) => void;
   const exited = new Promise<string>((done) => (onExit = done));
-  const node = await startNode({ dir, operator, port: 9651, blockMs: 50, onExit });
+  const node = await startNode({ dir, operator: toBase58(operator.publicKey.ed25519), port: 9651, blockMs: 50, onExit });
   t.after(async () => {
     await node.stop();
     rmSync(dir, { recursive: true, force: true });

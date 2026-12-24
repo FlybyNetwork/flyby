@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Ed25519Signer } from "@thruputchain/client";
+import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
@@ -19,7 +19,7 @@ const seconds = Number(process.argv[3] ?? 20);
 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const key = Ed25519Signer.fromSeed(randomBytes(32));
-const node = await startNode({ dir, operator: key, port: 9614, blockMs });
+const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9614, blockMs });
 const source = binance("btcusdt");
 try {
   const client = await connect(node.url);

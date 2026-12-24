@@ -15,7 +15,7 @@
 use flyby_stellar::{ActionClient, AppClient, Record};
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token::TokenClient,
-    xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, Symbol, Val, Vec,
+    xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Val, Vec,
 };
 
 #[cfg(test)]
@@ -32,6 +32,7 @@ const MAX_KEY: u32 = 128;
 /// The session engine takes in nothing larger.
 const MAX_STATE: u32 = 4096;
 const MAX_DATA: u32 = 768;
+const MAX_URL: u32 = 200;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -155,6 +156,7 @@ enum Key {
     Held(u32, Address),
     Pool(u32, Address),
     Paid(u32, Address, BytesN<32>, Address),
+    Url(u32),
 }
 
 #[contractevent]
@@ -282,6 +284,21 @@ impl FlybyHub {
         load_operator(&env, operator)
     }
 
+    /// Says where the operator's session answers, so that whoever finds one of its
+    /// records here can reach it.
+    pub fn set_url(env: Env, operator: u32, url: String) -> Result<(), Error> {
+        load_operator(&env, operator)?.owner.require_auth();
+        if url.len() > MAX_URL {
+            return Err(Error::TooLarge);
+        }
+        save(&env, &Key::Url(operator), &url);
+        Ok(())
+    }
+
+    pub fn url(env: Env, operator: u32) -> Option<String> {
+        env.storage().persistent().get(&Key::Url(operator))
+    }
+
     // Records
 
     pub fn delegate(
@@ -370,9 +387,7 @@ impl FlybyHub {
             if record.operator != operator {
                 return Err(Error::WrongOperator);
             }
-            if record.delegation != c.delegation
-                || record.commits != c.after
-                || c.number <= c.after
+            if record.delegation != c.delegation || record.commits != c.after || c.number <= c.after
             {
                 return Err(Error::WrongCommit);
             }

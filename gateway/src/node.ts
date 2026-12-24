@@ -4,7 +4,7 @@ import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, type Ed25519Signer, toBase58 } from "@thruputchain/client";
+import type { ContractAddress } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
 
 /** Where `npm start` installs the version of `thruput` that fits our contracts. */
@@ -13,9 +13,11 @@ const TOOLS = join(import.meta.dirname, "../../.tools/bin");
 export interface NodeOptions {
   /** Where the config file and the chain's data live. */
   dir: string;
-  operator: Ed25519Signer;
+  /** The public key of the account that starts with everything, in base58. */
+  operator: string;
   port: number;
-  blockMs: number;
+  /** Without it, blocks are made only when asked for. */
+  blockMs?: number;
   /** The node stopped without being asked to. */
   onExit?: (log: string) => void;
 }
@@ -154,7 +156,7 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
     accounts,
     JSON.stringify([
       {
-        publicKey: toBase58(operator.publicKey.ed25519),
+        publicKey: operator,
         initialStorageTokens: String(1_000_000_000n * TOKEN),
       },
     ]),
@@ -166,8 +168,9 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
       ...["--host", "127.0.0.1", "--port", String(port)],
       ...["--bootstrap-accounts", accounts],
       ...["--data-dir", join(dir, "chain")],
-      ...["--block-driver", "interval"],
-      ...["--block-interval-ms", String(blockMs)],
+      ...(blockMs
+        ? ["--block-driver", "interval", "--block-interval-ms", String(blockMs)]
+        : ["--block-driver", "manual", "--rpc-batch-concurrency", "1"]),
       ...["--ramdb-bytes", "2G"],
       // A restart reads the chain's whole history back: about 5 s per 40,000 blocks.
       ...["--startup-timeout-secs", "86400"],
@@ -203,7 +206,8 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
   });
   while (child.exitCode === null && child.signalCode === null) {
     // Until it has indexed a block of its own, its last events may be of a block that never was.
-    if ((await indexedTo(url)) > last) {
+    // One that makes none unasked can only be as far as it was.
+    if ((await indexedTo(url)) > (blockMs || last < 0n ? last : last - 1n)) {
       started = true;
       let keeping: Promise<void> | undefined;
       const keeper = setInterval(() => {

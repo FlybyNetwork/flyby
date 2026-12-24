@@ -61,7 +61,10 @@ async function start(): Promise<Flyby> {
 async function kill(engineToo: boolean) {
   const gone = new Promise((done) => gateway.once("exit", done));
   gateway.kill("SIGKILL");
-  if (engineToo) execFileSync("pkill", ["-KILL", "-f", "--", `--data-dir ${dir}/chain`]);
+  if (engineToo) {
+    const found = execFileSync("pgrep", ["-f", "--", `--data-dir ${dir}/chain( |$)`], { encoding: "utf8" });
+    for (const pid of found.trim().split("\n")) process.kill(Number(pid), "SIGKILL");
+  }
   await gone;
 }
 

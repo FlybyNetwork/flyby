@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Asset, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -31,12 +31,15 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode } from "./artifacts.ts";
+import { type Council, meetCouncil } from "./council.ts";
+import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { startStock } from "./stock.ts";
 import { assetContract, hubCalls, uploadCode } from "./stellar.ts";
+import { load, replace, save, toText } from "./text.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 1_000_000n * TOKEN;
@@ -61,6 +64,13 @@ export interface SessionOptions {
   hub?: string;
   port: number;
   blockMs: number;
+  /** Where the members of the council answer, and how many must sign with the operator
+   * among them. Fixed once the session is set up. */
+  council?: { urls: string[]; threshold: number };
+  /** Names of feeds to have besides our own. New ones are added to a session that runs already. */
+  feeds?: string[];
+  /** Where everyone can reach the gateway, which the hub then tells whoever looks for a record. */
+  url?: string;
   report: (event: BridgeEvent) => void;
   onError: (error: unknown) => void;
   /** The engine stopped by itself, and the session with it. */
@@ -70,6 +80,7 @@ export interface SessionOptions {
 interface Saved {
   hub: string;
   operator: number;
+  council?: Council;
   port: string;
   feeds: { name: string; engine: string }[];
   tasks: string;
@@ -92,13 +103,14 @@ export async function startSession(options: SessionOptions) {
   let node: Awaited<ReturnType<typeof startNode>>;
   try {
     keys = loadKeys(join(dir, "keys.json"));
-    node = await startNode({ ...options, dir, operator: keys.engine });
+    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
     throw e;
   }
   try {
-    const client = await connect(node.url);
+    const journal = new Journal(join(dir, "journal.db"), node.url);
+    const client = await connect(node.url, { fetch: journal.fetch });
     const wallet = openWallet(client, keys.engine);
     const file = join(dir, "session.json");
     if (!existsSync(file)) save(file, await setUp(options, keys, wallet));
@@ -106,9 +118,21 @@ export async function startSession(options: SessionOptions) {
     if (options.hub && options.hub !== saved.hub) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
     }
+    if (options.council && !saved.council) {
+      throw new Error(`${dir} was opened without a council, which the hub cannot change; use another folder`);
+    }
     const hub = openHub(net, saved.hub, keys.owner);
     await checkVersion(hub);
+    const { operator } = saved;
+    if (options.url && (await hub.url({ operator })).result !== options.url) {
+      (await (await hub.set_url({ operator, url: options.url })).signAndSend()).result.unwrap();
+    }
     const port = engineAddress(saved.port);
+    for (const name of options.feeds ?? []) {
+      if (saved.feeds.some((f) => f.name === name)) continue;
+      saved.feeds.push(await openFeed(wallet, name));
+      save(file, saved);
+    }
     const feeds = saved.feeds.map((f) => ({ name: f.name, engine: engineAddress(f.engine) }));
     const tokens = saved.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
     const stellar = openRpc(net);
@@ -139,7 +163,7 @@ export async function startSession(options: SessionOptions) {
     const stopBridge = startBridge({
       payments,
       stellar,
-      calls: hubCalls({ stellar, hub, operator: saved.operator, ...keys }),
+      calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, ...keys }),
       client,
       wallet,
       port,
@@ -179,6 +203,7 @@ export async function startSession(options: SessionOptions) {
       stock.stop();
       await Promise.all([stopBridge(), stopServices(), saver.stop()]);
       payments.close();
+      journal.close();
       await node.stop();
       letGo();
     };
@@ -186,8 +211,11 @@ export async function startSession(options: SessionOptions) {
       url: node.url,
       client,
       wallet,
+      journal,
       hub,
       operator: saved.operator,
+      account: toBase58(keys.engine.publicKey.ed25519),
+      council: saved.council,
       port,
       feeds,
       tasks,
@@ -231,7 +259,7 @@ export async function checkVersion(hub: ReturnType<typeof openHub>) {
 type Keys = ReturnType<typeof loadKeys>;
 
 async function setUp(
-  { stellar: net, hub: given }: SessionOptions,
+  { stellar: net, hub: given, council: asked }: SessionOptions,
   { owner, payer, signer, draws }: Keys,
   wallet: ReturnType<typeof openWallet>,
 ): Promise<Saved> {
@@ -240,10 +268,12 @@ async function setUp(
   const contractId = given ?? (await deployHub(net, owner));
   const hub = openHub(net, contractId, owner);
   await checkVersion(hub);
+  const council = asked && (await meetCouncil(asked.urls, asked.threshold));
+  const members = (council?.members ?? []).map((m) => Keypair.fromPublicKey(m.key).rawPublicKey());
   const registered = await hub.register_operator({
     owner: owner.publicKey(),
-    signers: [signer.rawPublicKey()],
-    threshold: 1,
+    signers: [signer.rawPublicKey(), ...members],
+    threshold: council?.threshold ?? 1,
   });
   const operator = (await registered.signAndSend()).result.unwrap();
 
@@ -263,12 +293,7 @@ async function setUp(
     tokens.push({ symbol, stellar, engine: toBase58(engine) });
   }
   const feeds: Saved["feeds"] = [];
-  for (const name of FEEDS) {
-    const feed = await deploy(wallet, engineCode("flyby_feed"), STORAGE, (at) =>
-      FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: me }),
-    );
-    feeds.push({ name, engine: toBase58(feed) });
-  }
+  for (const name of FEEDS) feeds.push(await openFeed(wallet, name));
   const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
     FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: draws(at).commitment(1n) }),
@@ -287,6 +312,7 @@ async function setUp(
   return {
     hub: contractId,
     operator,
+    council,
     port: toBase58(port),
     feeds,
     tasks: toBase58(tasks),
@@ -296,6 +322,13 @@ async function setUp(
     progress: { ledger, block: 0n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 0n },
     owed: { block: "0", tasks: [], requests: [] },
   };
+}
+
+async function openFeed(wallet: Wallet, name: string) {
+  const engine = await deploy(wallet, engineCode("flyby_feed"), STORAGE, (at) =>
+    FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }),
+  );
+  return { name, engine: toBase58(engine) };
 }
 
 export async function deployHub(net: StellarNetwork, owner: Keypair) {
@@ -328,26 +361,4 @@ function loadKeys(file: string) {
     signer: stellar(seeds.signer),
     engine: Ed25519Signer.fromSeed(Buffer.from(seeds.engine, "hex")),
   };
-}
-
-const toText = (value: unknown) =>
-  JSON.stringify(value, function (this: Record<string, unknown>, key, plain) {
-    const raw = this[key];
-    if (typeof raw === "bigint") return { $n: String(raw) };
-    return raw instanceof Uint8Array ? { $b: Buffer.from(raw).toString("base64") } : plain;
-  });
-
-const save = (file: string, value: unknown) => replace(file, toText(value));
-
-/** Replaces the file in one step, so a crash leaves the old one or the new one. */
-function replace(file: string, text: string) {
-  writeFileSync(`${file}.new`, text, { mode: 0o600, flush: true });
-  renameSync(`${file}.new`, file);
-}
-
-function load(file: string) {
-  return JSON.parse(readFileSync(file, "utf8"), (_, v) => {
-    if (typeof v?.$n === "string") return BigInt(v.$n);
-    return typeof v?.$b === "string" ? Buffer.from(v.$b, "base64") : v;
-  });
 }

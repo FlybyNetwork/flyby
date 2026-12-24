@@ -5,6 +5,8 @@ import {
   createWalletClient,
   type Ed25519Signer,
   gasAmount,
+  HttpTransport,
+  type HttpTransportOptions,
   type Invocation,
   isThruputError,
   localnet,
@@ -24,8 +26,8 @@ export const TOKEN = 10_000_000n;
 export type Client = Awaited<ReturnType<typeof connect>>;
 export type Wallet = ReturnType<typeof openWallet>;
 
-export function connect(rpcUrl: string) {
-  return createThruputClient({ cluster: localnet({ rpcUrl }) });
+export function connect(rpcUrl: string, options?: HttpTransportOptions) {
+  return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new HttpTransport(rpcUrl, options) });
 }
 
 export function openWallet(client: Client, signer: Ed25519Signer) {

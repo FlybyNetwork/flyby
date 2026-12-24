@@ -12,11 +12,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
-import { flyby_engine, FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { type Client, fromEngine, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
+import { type Client, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
 import type { Payments } from "./payments.ts";
+import { sentIn, type Token } from "./sent.ts";
 import { type Bundle, type CashOut, type HubCalls, type Queued, Refused } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 
@@ -42,11 +42,6 @@ const MOST_BYTES_ALL = 16_000_000;
 const ACTION_TRIES = 3;
 /** Newer than any commit: for a record that is no longer ours. */
 const GONE = 2n ** 64n;
-
-export interface Token {
-  stellar: string;
-  engine: ContractAddress;
-}
 
 export interface Offer {
   arrival: bigint;
@@ -447,28 +442,13 @@ class Bridge {
     const upTo = read.upTo - 1n;
     const events = read.events.filter((e) => e.blockHeight <= upTo);
     if (upTo < from) return;
-    const bundles = new Map<string, Queued>();
-    const parts = new Map<string, Uint8Array[]>();
-    const turns = new Map<string, bigint>();
-    const exits: CashOut[] = [];
-    for (const e of events) {
-      const token = tokens.find((t) => toBase58(t.engine) === toBase58(e.event.address));
-      if (token) {
-        const exit = token_events.v0_1.ExitEvent.decode(e.event);
-        if (!exit) continue;
-        const { to, total, amount } = exit.fields;
-        const { player } = exit.topics;
-        exits.push({ token: token.stellar, player, to: fromEngine(to), total, amount });
-      } else {
-        addToBundle(bundles, parts, turns, e);
-      }
-    }
+    const { bundles, exits } = sentIn(events, tokens);
     // First, since it may fail, and then all of these are read again.
     this.o.payments.owe(exits);
-    const busy = new Set([...bundles.values()].map((b) => b.app));
+    const busy = new Set(bundles.map((b) => b.app));
     for (const [app, q] of this.queues) if (q.bundles.length) busy.add(app);
     const share = Math.min(MOST_BYTES, MOST_BYTES_ALL / busy.size);
-    for (const bundle of bundles.values()) {
+    for (const bundle of bundles) {
       const { app, commits, actions } = bundle;
       if (!commits.length) {
         report({ kind: "stuck", what: `actions of ${app}`, why: "sent without a commit" });
@@ -776,47 +756,6 @@ function split({ app, commits, actions }: Queued): Queued[] {
   if (!actions.length) return half(commits).map((c) => ({ app, commits: c, actions }));
   if (!commits.length) return half(actions).map((a) => ({ app, commits, actions: a }));
   return [{ app, commits, actions: [] }, { app, commits: [], actions }];
-}
-
-function addToBundle(
-  bundles: Map<string, Queued>,
-  parts: Map<string, Uint8Array[]>,
-  turns: Map<string, bigint>,
-  { event, blockHeight, transactionHash }: EngineEvent,
-) {
-  const { StateEvent, CommitEvent, ActionEvent } = flyby_engine.v0_1;
-  const transaction = toBase58(transactionHash);
-  const part = StateEvent.decode(event);
-  if (part) {
-    const id = `${transaction} ${part.topics.delegation}`;
-    parts.set(id, [...(parts.get(id) ?? []), part.fields.part]);
-    return;
-  }
-  const commit = CommitEvent.decode(event);
-  const action = commit ? null : ActionEvent.decode(event);
-  const found = commit ?? action;
-  if (!found) return;
-  const app = fromEngine(found.fields.app);
-  const id = `${transaction} ${app}`;
-  const bundle = bundles.get(id) ?? { app, commits: [], actions: [] };
-  bundles.set(id, bundle);
-  if (commit) {
-    const { key, number, release } = commit.fields;
-    const { delegation } = commit.topics;
-    const before = `${transaction} ${delegation}`;
-    const state = Buffer.concat([...(parts.get(before) ?? []), commit.fields.state]);
-    parts.delete(before);
-    bundle.commits.push({ key, delegation, number, state, release });
-  } else if (action) {
-    const { contract, data } = action.fields;
-    // Its place on the engine, so that reading it again gives it the same number.
-    const inBlock = `${blockHeight} ${app}`;
-    const turn = turns.get(inBlock) ?? 0n;
-    turns.set(inBlock, turn + 1n);
-    const number = (blockHeight << 20n) + turn;
-    const { delegation } = action.topics;
-    bundle.actions.push({ delegation, number, contract: fromEngine(contract), data });
-  }
 }
 
 function message(e: unknown) {

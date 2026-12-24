@@ -4,6 +4,7 @@
 
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
+use thruput_sdk::crypto::sha256;
 use thruput_sdk::storage::{Deletable, Map, Value};
 use thruput_sdk::*;
 
@@ -149,11 +150,27 @@ impl FlybyPort for Port {
             key: key.clone(),
             commits: 0,
         });
+        log_event(&ReceiveEvent {
+            arrival,
+            engine_app: *engine_app,
+            app: *app,
+            key: key.clone(),
+            state: *sha256(state.as_slice()),
+            data: *sha256(data.as_slice()),
+        });
         FlybyAppClient::new(engine_app).flyby_receive(arrival, app, key, state, data);
     }
 
     fn refuse(&mut self, arrival: u64, app: &StellarAddress, key: Key, state: State) {
         self.take_arrival(arrival);
+        log_event(&ReceiveEvent {
+            arrival,
+            engine_app: get_current_address(),
+            app: *app,
+            key: key.clone(),
+            state: *sha256(state.as_slice()),
+            data: *sha256(&[]),
+        });
         let record = Delegation {
             engine_app: get_current_address(),
             app: *app,
@@ -172,6 +189,13 @@ impl FlybyPort for Port {
     ) {
         self.take_arrival(arrival);
         let token = self.token(stellar).or_throw(PortError::UnknownToken);
+        log_event(&CreditEvent {
+            arrival,
+            stellar: *stellar,
+            token,
+            player: *player,
+            amount,
+        });
         ERC20Client::new(&token).mint(player, amount);
     }
 }

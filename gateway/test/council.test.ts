@@ -1,0 +1,200 @@
+// A council that runs the session's blocks again and signs only what comes out of them.
+// Needs a local Stellar network; see NETWORKS.local in the SDK.
+
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Keypair } from "@stellar/stellar-sdk";
+import { Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
+import {
+  clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
+} from "@flyby/sdk";
+import { engineCode } from "../src/artifacts.ts";
+import { type Claim, askCouncil } from "../src/council.ts";
+import { type Block, MOST_BLOCKS } from "../src/journal.ts";
+import { type MemberOptions, startMember } from "../src/member.ts";
+import { startSession } from "../src/session.ts";
+import { uploadCode } from "../src/stellar.ts";
+import { toText } from "../src/text.ts";
+
+const net = NETWORKS.local;
+const root = mkdtempSync(join(tmpdir(), "flyby-"));
+const alice = Keypair.random();
+const user = alice.publicKey();
+const log: object[] = [];
+type Member = Awaited<ReturnType<typeof startMember>>;
+let session: Awaited<ReturnType<typeof startSession>>;
+let members: Member[] = [];
+let wallet: Wallet;
+/** What the session's gateway shows, and what this one makes of it. */
+let shown = "";
+let tamper = (blocks: Block[]) => blocks;
+const server = createServer(async (request, response) => {
+  const url = new URL(request.url!, "http://session");
+  if (!session) return void response.writeHead(503).end();
+  if (url.pathname.endsWith("/status")) {
+    return void response.end(JSON.stringify({
+      network: net,
+      hub: session.hub.options.contractId,
+      operator: session.operator,
+      account: session.account,
+      port: toBase58(session.port),
+      tokens: session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) })),
+    }));
+  }
+  const blocks = await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS);
+  response.end(JSON.stringify(url.pathname === "/lies/blocks" ? tamper(blocks) : blocks));
+});
+
+const watch = (name: string, port: number, more: Partial<MemberOptions> = {}) =>
+  startMember({
+    session: shown,
+    dir: join(root, name),
+    host: "127.0.0.1",
+    port,
+    stellar: net,
+    report: (event) => log.push({ name, ...event }),
+    onExit: (why) => log.push({ name, why }),
+    ...more,
+  });
+
+before(async () => {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  shown = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  members = await Promise.all([watch("one", 9660), watch("two", 9662)]);
+  const council = { urls: members.map((m) => m.url), threshold: 2 };
+  [session] = await Promise.all([
+    startSession({
+      dir: join(root, "session"), stellar: net, port: 9664, blockMs: 100, council,
+      report: (event) => log.push(event), onError: (e) => log.push({ e: String(e) }),
+    }),
+    friendbot(net, user),
+  ]);
+  wallet = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
+  await fund(session.wallet, wallet.account.address, 10n * TOKEN);
+});
+
+after(async () => {
+  await Promise.all(members.map((m) => m.stop()));
+  await session?.stop();
+  server.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+async function until<T>(what: string, read: () => T | Promise<T>, seconds = 150) {
+  for (const end = Date.now() + seconds * 1000; ; await sleep(100)) {
+    const value = await read();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}; ${toText(log.slice(-6)).slice(0, 2500)}`);
+  }
+}
+
+const xlm = () => session.tokens[0]!;
+const paid = async (to: string, player = wallet) =>
+  (await session.hub.paid({ operator: session.operator, token: xlm().stellar, player: Buffer.from(player.account.address), to })).result;
+const exit = (from: Wallet, to: string, amount: bigint) =>
+  run(from, FlybyToken.v0_1.exit.invocation(xlm().engine, gas(), { to: toEngine(to), amount }));
+
+test("Stellar takes nothing the operator signs alone", async () => {
+  const { signers, threshold } = (await session.hub.operator({ operator: session.operator })).result.unwrap();
+  assert.equal(threshold, 2);
+  assert.deepEqual(
+    signers.slice(1).map((key) => Buffer.from(key).toString("hex")),
+    members.map((m) => Buffer.from(Keypair.fromPublicKey(m.key).rawPublicKey()).toString("hex")),
+  );
+});
+
+test("a record and tokens come home with the council's signatures", async () => {
+  const wasmHash = await uploadCode(net, alice, "flyby_counter");
+  const hub = session.hub.options.contractId;
+  const made = await Counter.deploy({ hub, owner: user }, { ...clientOptions(net, alice), wasmHash });
+  const counter = (await made.signAndSend()).result;
+  const game = await deploy(session.wallet, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
+    EngineCounter.v0_1.initialize.invocation(at, gas(), {
+      config: {
+        port: session.port, home: toEngine(counter.options.contractId), tasks: session.tasks, random: session.random,
+      },
+    }),
+  );
+  await (await counter.set_session({ operator: session.operator, engine_app: Buffer.from(game) })).signAndSend();
+  const delegation = (await (await counter.delegate({ user, player: Buffer.from(wallet.account.address) })).signAndSend()).result.unwrap();
+  await until("the record", () => log.some((e: any) => e.kind === "arrived" && e.arrival === delegation));
+  for (let i = 0; i < 3; i++) await run(wallet, EngineCounter.v0_1.increment.invocation(game, gas(), { delegation }));
+  // With its action, the high score.
+  await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
+  await until("the commit", async () => (await counter.count({ user })).result.unwrap() === 3n);
+  await until("the action", async () => (await counter.high_score()).result === 3n);
+
+  const args = { from: user, operator: session.operator, token: xlm().stellar, player: Buffer.from(wallet.account.address), amount: 50n * TOKEN };
+  (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
+  const balance = async () =>
+    (await ERC20.v0_1.getBalanceOf.view({ client: session.client, address: xlm().engine, args: { addr: wallet.account.address } })).value;
+  await until("the credit", async () => (await balance()) === 50n * TOKEN);
+  await exit(wallet, user, 20n * TOKEN);
+  await until("the cash-out", async () => (await paid(user)) === 20n * TOKEN);
+});
+
+test("one member may be away, and picks up where it stopped", async () => {
+  await members[0]!.stop();
+  await exit(wallet, user, TOKEN);
+  await until("the cash-out", async () => (await paid(user)) === 21n * TOKEN);
+  members[0] = await watch("one", 9660);
+  await members[1]!.stop();
+  await exit(wallet, user, TOKEN);
+  await until("the cash-out", async () => (await paid(user)) === 22n * TOKEN);
+  members[1] = await watch("two", 9662);
+});
+
+test("a member signs neither more than was cashed out nor another state", async () => {
+  const council = { threshold: 2, members: members.map(({ url, key }) => ({ url, key })) };
+  const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 23n * TOKEN, amount: TOKEN };
+  await assert.rejects(askCouncil(council, { out }, Buffer.alloc(1)), /Only 1 of 2 signatures; .*Not seen/);
+  const committed = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
+  const [commit] = committed.bundle.commits;
+  const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
+  await assert.rejects(askCouncil(council, { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+});
+
+test("a member stops for good when a block is not what its calls make", async () => {
+  // Not the hash of its calls: a block without any has the same one for both.
+  const [real] = await session.journal.blocks(40, 1);
+  assert.notEqual(real!.eventsHash, real!.storageHash);
+  tamper = (blocks) => blocks.map((b) => (b.height === 40 ? { ...b, eventsHash: b.storageHash } : b));
+  const wary = await watch("wary", 9666, { session: `${shown}lies/` });
+  members.push(wary);
+  await until("the doubt", () => wary.state === "stopped");
+  assert.match(wary.why!, /Block 40 comes out differently/);
+});
+
+test("a deposit the operator makes up is never paid out", async () => {
+  const mallory = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
+  await fund(session.wallet, mallory.account.address, 10n * TOKEN);
+  const { value: arrival } = await FlybyPort.v0_1.nextArrival.view({ client: session.client, address: session.port });
+  await run(session.wallet, FlybyPort.v0_1.credit.invocation(session.port, gas(), {
+    arrival, stellar: toEngine(xlm().stellar), player: mallory.account.address, amount: 5n * TOKEN,
+  }));
+  const friend = Keypair.random().publicKey();
+  await friendbot(net, friend);
+  await exit(mallory, friend, 5n * TOKEN);
+  await until("a refusal", () => log.some((e: any) => /Only 1 of 2 signatures/.test(e.why ?? "")), 90);
+  assert.equal(await paid(friend, mallory), 0n);
+
+  // Once Stellar has another arrival under that number, the members know, and say so.
+  const args = { from: user, operator: session.operator, token: xlm().stellar, player: Buffer.from(wallet.account.address), amount: TOKEN };
+  (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
+  await until("the doubt", () => members.slice(0, 2).every((m) => m.state === "stopped"));
+  assert.match(members[0]!.why!, /is not what Stellar says/);
+  assert.equal(await paid(friend, mallory), 0n);
+});

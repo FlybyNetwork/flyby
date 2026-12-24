@@ -92,10 +92,10 @@ impl Counter {
         tasks.client().schedule(delegation, ms, times);
     }
 
-    /// Adds the roll of a die.
-    pub fn roll(&mut self, delegation: u64) {
+    /// Adds the roll of a die. The player's `seed` keeps the operator from knowing it early.
+    pub fn roll(&mut self, delegation: u64, seed: [u8; 32]) {
         self.only_player(delegation);
-        self.config.get().random.client().request(delegation);
+        self.config.get().random.client().request(delegation, seed);
     }
 
     /// Saves the count to Stellar and offers it as a high score there.

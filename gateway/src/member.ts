@@ -1,0 +1,529 @@
+// A member of the council: runs a session's blocks again on an engine of its own, looks
+// up on Stellar what came from there, and signs only what its own engine says too.
+//
+// The operator's word is taken for nothing but where its contracts are. The engine checks
+// the players' signatures, so it cannot make up a call; what it lets in from Stellar has
+// to be what the hub said; and its contracts have to be ours, byte for byte.
+
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Keypair, type rpc } from "@stellar/stellar-sdk";
+import { type ContractAddress, hashContract, rv32Contract, toBase58 } from "@thruputchain/client";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
+import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
+import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import {
+  type Client, connect, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
+} from "@flyby/sdk";
+import { engineCode } from "./artifacts.ts";
+import type { Claim } from "./council.ts";
+import type { Block } from "./journal.ts";
+import { holdFolder, startNode } from "./node.ts";
+import { sentIn } from "./sent.ts";
+import { bundleMessage, cashOutMessage } from "./stellar.ts";
+import { type EngineEvent, readEvents } from "./tail.ts";
+import { fromText, load, save, toText } from "./text.ts";
+
+/** How long a question is held while we have not come to its block yet. */
+const HOLD_MS = 10_000;
+const MOST_BODY = 1_000_000;
+const LOOK_MS = 50;
+
+export interface MemberOptions {
+  /** The gateway of the session to watch over. */
+  session: string;
+  dir: string;
+  host: string;
+  port: number;
+  stellar: StellarNetwork;
+  report: (event: object) => void;
+  /** It cannot go on, through no fault of the operator. Starting again carries on. */
+  onExit: (why: string) => void;
+}
+
+/** What it found on its first look, and holds the operator to from then on. */
+interface Session {
+  hub: string;
+  operator: number;
+  account: string;
+  port: string;
+  tokens: { stellar: string; engine: string }[];
+}
+
+/** The operator, or its engine, did something it could not have done honestly. */
+class Disagreement extends Error {}
+
+const digest = (value: unknown) => createHash("sha256").update(toText(value)).digest("hex");
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+
+export async function startMember(options: MemberOptions) {
+  const dir = resolve(options.dir);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const letGo = holdFolder(dir);
+  const stop = new AbortController();
+  const { signal } = stop;
+  const keyFile = join(dir, "key.json");
+  if (!existsSync(keyFile)) save(keyFile, { signer: hex(Keypair.random().rawSecretKey()) });
+  const signer = Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex"));
+  const seen = new Seen(join(dir, "seen.db"));
+
+  let state: "waiting" | "watching" | "stopped" = "waiting";
+  let why: string | undefined;
+  /** Our engine has made a block since it started. */
+  let ran = false;
+  let following: { hub: ReturnType<typeof openHub>; session: Session } | undefined;
+  let node: Awaited<ReturnType<typeof startNode>> | undefined;
+
+  const server = createServer(async (request, response) => {
+    const answer = (code: number, value: object) =>
+      response
+        .writeHead(code, { "content-type": "application/json", "access-control-allow-origin": "*" })
+        .end(JSON.stringify(value));
+    try {
+      if (request.method === "GET") {
+        const { hub, operator } = following?.session ?? {};
+        return void answer(200, { key: signer.publicKey(), hub, operator, state, why, block: seen.height });
+      }
+      if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
+      let text = "";
+      for await (const chunk of request.setEncoding("utf8")) {
+        text += chunk;
+        if (text.length > MOST_BODY) return void answer(413, { error: "Too large" });
+      }
+      answer(200, { signature: Buffer.from(await agree(fromText(text))).toString("base64") });
+    } catch (e) {
+      if (!response.headersSent) answer(409, { error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+  await new Promise<void>((done, failed) => {
+    server.once("error", failed).listen(options.port, options.host, done);
+  });
+
+  /** Signs once our own engine has said the same. */
+  async function agree(claim: Claim) {
+    for (const end = Date.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
+      if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
+      if (following && seen.supports(claim)) break;
+      if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
+    }
+    const { hub, session: { operator } } = following;
+    return signer.sign(
+      "out" in claim ? cashOutMessage(hub, operator, claim.out) : bundleMessage(hub, operator, claim.bundle),
+    );
+  }
+
+  async function follow() {
+    const session = await firstLook();
+    const hub = openHub(options.stellar, session.hub);
+    const tokens = session.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
+    const port = engineAddress(session.port);
+    const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar));
+    const { client, tip } = await startEngine(session);
+    following = { hub, session };
+    state = "watching";
+    options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
+    let height = tip;
+    let checked = false;
+
+    /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
+    const take = async () => {
+      if (height <= seen.height) return;
+      const from = BigInt(seen.height + 1);
+      let read = await readEvents(client, [port, ...tokens.map((t) => t.engine)], from);
+      while (read.upTo < BigInt(height)) {
+        await sleep(2, undefined, { signal });
+        read = await readEvents(client, [port, ...tokens.map((t) => t.engine)], from);
+      }
+      const { events } = read;
+      if (events.length && !checked) {
+        await checkCode(client, [[port, "flyby_port"], ...tokens.map((t) => [t.engine, "flyby_token"] as const)]);
+        checked = true;
+      }
+      await checkArrivals(events, tokens, (arrival) => stellar.find(arrival, signal));
+      seen.add(height, sentIn(events, tokens));
+    };
+
+    const after = (at: number) => {
+      const blocks = patiently(async () => {
+        const answer = await fetch(new URL(`blocks?from=${at + 1}`, options.session), {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+        });
+        if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+        return await answer.json() as Block[];
+      });
+      // It is waited for later, and we may stop before.
+      blocks.catch(() => {});
+      return blocks;
+    };
+    await take();
+    for (let coming = after(height); !signal.aborted; ) {
+      const blocks = await coming;
+      if (blocks.length) {
+        // The next ones are on their way while these run.
+        coming = after(blocks.at(-1)!.height);
+        checkOrder(blocks, height);
+        for (const block of blocks) seen.keep(block);
+        await runAgain(client, node!.url, blocks);
+        ran = true;
+        height = blocks.at(-1)!.height;
+        await take();
+      } else {
+        await sleep(LOOK_MS, undefined, { signal });
+        coming = after(height);
+      }
+    }
+  }
+
+  /** Whatever goes wrong with someone else's server goes away again. */
+  async function patiently<T>(step: () => Promise<T>) {
+    for (let tries = 0; ; tries++) {
+      try {
+        return await step();
+      } catch (e) {
+        signal.throwIfAborted();
+        if (tries % 60 === 10) options.report({ kind: "retrying", why: e instanceof Error ? e.message : String(e) });
+        await sleep(1000, undefined, { signal });
+      }
+    }
+  }
+
+  async function firstLook(): Promise<Session> {
+    const file = join(dir, "session.json");
+    if (existsSync(file)) return load(file);
+    const status = await patiently(async () => {
+      const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
+      if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+      return await answer.json() as Status;
+    });
+    const { hub, operator, account, port, tokens } = status;
+    if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
+    const session = { hub, operator, account, port, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
+    save(file, session);
+    return session;
+  }
+
+  /** Our engine holds nothing that cannot be made again, so when it will not start, or
+   * went wrong before, it begins from the first block. What we signed is not forgotten. */
+  async function startEngine({ account }: Session) {
+    const own = join(dir, "engine");
+    if (seen.spoiled) rmSync(own, { recursive: true, force: true });
+    const start = async () => {
+      mkdirSync(own, { recursive: true });
+      return await startNode({
+        dir: own,
+        operator: account,
+        port: options.port + 1,
+        onExit: (log) => {
+          // A crash can leave events of a block that never was, on which it stops each time.
+          if (!ran) seen.spoiled = true;
+          options.onExit(`The engine stopped: ${log}`);
+        },
+      });
+    };
+    try {
+      node = await start();
+    } catch (e) {
+      options.report({ kind: "retrying", why: `Starting from the first block: ${e}` });
+      rmSync(own, { recursive: true, force: true });
+      node = await start();
+    }
+    seen.spoiled = false;
+    const client = await connect(node.url);
+    return { client, tip: Number((await client.getChainTip()).blockHeight) };
+  }
+
+  const done = follow().catch((e) => {
+    if (signal.aborted) return;
+    state = "stopped";
+    why = e instanceof Error ? e.message : String(e);
+    if (!(e instanceof Disagreement)) return options.onExit(why);
+    // Started again, it begins from the first block: what is really wrong shows again.
+    seen.spoiled = true;
+    options.report({ kind: "disagrees", why });
+  });
+  return {
+    url: `http://${options.host}:${options.port}/`,
+    key: signer.publicKey(),
+    get state() {
+      return state;
+    },
+    get why() {
+      return why;
+    },
+    stop: async () => {
+      stop.abort();
+      await done;
+      server.close();
+      server.closeAllConnections();
+      await node?.stop();
+      seen.close();
+      letGo();
+    },
+  };
+}
+
+function checkOrder(blocks: Block[], height: number) {
+  for (const [i, block] of blocks.entries()) {
+    if (block.height !== height + 1 + i) throw new Disagreement(`Block ${height + 1 + i} is missing`);
+  }
+}
+
+/** Runs the calls of the blocks, and compares what came of them. */
+async function runAgain(client: Client, url: string, blocks: Block[]) {
+  const steps = blocks.flatMap((block) => [
+    ...block.calls.map((signedTransaction) => ({ method: "sendTransaction", params: { signedTransaction } })),
+    { method: "dev_produceBlock", params: { blockTimepoint: block.time } },
+  ]);
+  const answer = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(steps.map((step, id) => ({ jsonrpc: "2.0", id, ...step }))),
+  });
+  // A call it will not take makes the block come out differently, which is seen below.
+  const failed = (await answer.json() as { error?: { message: string } }[]).find((a) => a.error)?.error;
+  for (const block of blocks) {
+    const head = await made(client, block.height);
+    if (head.txsHash !== block.txsHash || head.eventsHash !== block.eventsHash) {
+      throw new Disagreement(`Block ${block.height} comes out differently${failed ? ` (${failed.message})` : ""}`);
+    }
+  }
+}
+
+/** A block just made is not always there to be read at once. */
+async function made(client: Client, height: number) {
+  for (let tries = 0; tries < 2000; tries++) {
+    const block = await client.getBlockByHeight({ blockHeight: BigInt(height) });
+    if (block) return { txsHash: text(block.txsHash), eventsHash: text(block.eventsHash) };
+    await sleep(2);
+  }
+  throw new Error(`Our engine did not make block ${height}`);
+}
+const text = (hash: Uint8Array | string) => (typeof hash === "string" ? hash : toBase58(hash));
+
+/** Another contract in their place could let out whatever it wants. */
+async function checkCode(client: Client, contracts: (readonly [ContractAddress, string])[]) {
+  for (const [address, name] of contracts) {
+    const found = (await client.getContractDeployment({ address }))?.deployment?.hash;
+    if (!found || text(found) !== text(hashContract(rv32Contract(engineCode(name))))) {
+      throw new Disagreement(`${toBase58(address)} is not our ${name}`);
+    }
+  }
+}
+
+/** Each record and deposit has to be the one Stellar sent, and tokens come from nowhere else. */
+export async function checkArrivals(
+  events: EngineEvent[],
+  tokens: { stellar: string; engine: ContractAddress }[],
+  onStellar: (arrival: bigint) => Promise<ContractEvent>,
+) {
+  const { ReceiveEvent, CreditEvent } = flyby_engine.v0_1;
+  const { MintEvent } = thruput_erc20_if.v0_1.events;
+  /** Credits whose tokens have not been made yet. */
+  const due = new Map<string, number>();
+  const id = (e: EngineEvent, token: Uint8Array, player: Uint8Array, amount: bigint) =>
+    [toBase58(e.transactionHash), hex(token), hex(player), amount].join();
+  for (const e of events) {
+    const token = tokens.find((t) => hex(t.engine) === hex(e.event.address));
+    if (token) {
+      const mint = MintEvent.decode(e.event);
+      if (!mint) continue;
+      const { amount } = mint.fields;
+      const which = id(e, token.engine, mint.topics.to, amount);
+      if (!due.get(which)) throw new Disagreement(`${amount} of ${token.stellar} came from nowhere`);
+      due.set(which, due.get(which)! - 1);
+      continue;
+    }
+    const credit = CreditEvent.decode(e.event);
+    if (credit) {
+      const { arrival } = credit.topics;
+      const { stellar, token, player, amount } = credit.fields;
+      const { name, data } = await onStellar(arrival);
+      const known = tokens.find((t) => hex(t.engine) === hex(token))?.stellar;
+      const same = name === "Deposited" && data.token === known && data.token === fromEngine(stellar) &&
+        hex(data.player!) === hex(player) && data.amount === amount;
+      if (!same) throw new Disagreement(`Deposit ${arrival} is not what Stellar says`);
+      const which = id(e, token, player, amount);
+      due.set(which, (due.get(which) ?? 0) + 1);
+      continue;
+    }
+    const received = ReceiveEvent.decode(e.event);
+    if (!received) continue;
+    const { arrival } = received.topics;
+    const { engine_app, app, key, state, data } = received.fields;
+    const { name, data: sent } = await onStellar(arrival);
+    const refused = hex(engine_app) === hex(e.event.address);
+    const same = name === "Delegated" && toText(toEngine(sent.app!)) === toText(app) &&
+      hex(sent.key!) === hex(key) && sha256(sent.state!) === hex(state) &&
+      (refused || (hex(sent.engine_app!) === hex(engine_app) && sha256(sent.data!) === hex(data)));
+    if (!same) throw new Disagreement(`Record ${arrival} is not what Stellar says`);
+  }
+}
+
+/** What the hub said came in for this operator, read from Stellar by ourselves. */
+class Arrivals {
+  readonly #seen: Seen;
+  readonly #hub: ReturnType<typeof openHub>;
+  readonly #operator: number;
+  readonly #stellar: rpc.Server;
+
+  constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server) {
+    this.#seen = seen;
+    this.#hub = hub;
+    this.#operator = operator;
+    this.#stellar = stellar;
+  }
+
+  /** Waits for it as long as it takes: our server may be behind the operator's. */
+  async find(arrival: bigint, signal: AbortSignal): Promise<ContractEvent> {
+    for (;;) {
+      const found = this.#seen.arrival(arrival);
+      if (found) return found;
+      if (!(await this.#read().catch(() => false))) await sleep(1000, undefined, { signal });
+      signal.throwIfAborted();
+    }
+  }
+
+  /** Whether there was more to read. */
+  async #read() {
+    const topics = ["Delegated", "Deposited"].map((name) =>
+      this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }),
+    );
+    const filters: rpc.Api.EventFilter[] = [
+      { type: "contract", contractIds: [this.#hub.options.contractId], topics },
+    ];
+    const cursor = this.#seen.cursor;
+    const page = await this.#stellar.getEvents(
+      cursor
+        ? { filters, cursor, limit: 100 }
+        : { filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + 10, limit: 100 },
+    );
+    const events = page.events.flatMap(({ topic, value }) => this.#hub.parseEvent(topic, value) ?? []);
+    this.#seen.arrived(events, page.cursor);
+    return page.cursor !== cursor;
+  }
+}
+
+/** Everything that may be signed, and what it rests on. */
+class Seen {
+  readonly #db: DatabaseSync;
+  height: number;
+
+  constructor(file: string) {
+    this.#db = new DatabaseSync(file);
+    this.#db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
+      CREATE TABLE IF NOT EXISTS said (what TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS arrival (number TEXT PRIMARY KEY, event TEXT NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS block (height INTEGER PRIMARY KEY, calls TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+    `);
+    this.height = Number(this.#note("height") ?? 1);
+  }
+
+  #note(name: string) {
+    return this.#db.prepare("SELECT value FROM note WHERE name = ?").get(name)?.value as string | undefined;
+  }
+
+  #write(name: string, value: string) {
+    this.#db.prepare("INSERT OR REPLACE INTO note VALUES (?, ?)").run(name, value);
+  }
+
+  #together(step: () => void) {
+    this.#db.exec("BEGIN");
+    try {
+      step();
+      this.#db.exec("COMMIT");
+    } catch (e) {
+      if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  get spoiled() {
+    return this.#note("spoiled") === "yes";
+  }
+
+  set spoiled(value: boolean) {
+    this.#write("spoiled", value ? "yes" : "no");
+  }
+
+  get cursor() {
+    return this.#note("cursor");
+  }
+
+  /** A block can be run again, but never become another one. Empty ones are not kept. */
+  keep({ height, calls, txsHash }: Block) {
+    const kept = this.#db.prepare("SELECT calls FROM block WHERE height = ?").get(height)?.calls;
+    if (kept ? kept !== txsHash : height <= this.height && calls.length > 0) {
+      throw new Disagreement(`Block ${height} was another one before`);
+    }
+    if (!kept && calls.length) this.#db.prepare("INSERT INTO block VALUES (?, ?)").run(height, txsHash);
+  }
+
+  arrived(events: ContractEvent[], cursor: string) {
+    this.#together(() => {
+      const put = this.#db.prepare("INSERT OR IGNORE INTO arrival VALUES (?, ?)");
+      for (const event of events) if ("arrival" in event.data) put.run(String(event.data.arrival), toText(event));
+      this.#write("cursor", cursor);
+    });
+  }
+
+  arrival(number: bigint): ContractEvent | undefined {
+    const row = this.#db.prepare("SELECT event FROM arrival WHERE number = ?").get(String(number));
+    return row && fromText(row.event as string);
+  }
+
+  add(height: number, { bundles, exits }: ReturnType<typeof sentIn>) {
+    this.#together(() => {
+      const put = this.#db.prepare("INSERT OR REPLACE INTO said VALUES (?, ?)");
+      for (const [what, value] of bundles.flatMap(claims)) put.run(what, value);
+      // In the order they were made, so the last total is the largest.
+      for (const out of exits) put.run(exitId(out), String(out.total));
+      this.#write("height", String(height));
+    });
+    this.height = height;
+  }
+
+  /** Whether our own engine has said all of it. */
+  supports(claim: Claim) {
+    const said = (what: string) =>
+      this.#db.prepare("SELECT value FROM said WHERE what = ?").get(what)?.value as string | undefined;
+    if ("out" in claim) return BigInt(said(exitId(claim.out)) ?? 0) >= claim.out.total && claim.out.total > 0n;
+    const all = claims(claim.bundle);
+    for (const [what, value] of all) {
+      const known = said(what);
+      if (known && known !== value) throw new Error(`Our engine says something else of ${what}`);
+      if (!known) return false;
+    }
+    return all.length > 0;
+  }
+
+  close() {
+    this.#db.close();
+  }
+}
+
+const exitId = ({ token, player, to }: { token: string; player: Uint8Array; to: string }) =>
+  `exit ${token} ${hex(player)} ${to}`;
+
+/** What a bundle says, each part under a name of its own. */
+function claims({ app, commits, actions }: Pick<Extract<Claim, { bundle: unknown }>["bundle"], "app" | "actions"> & {
+  commits: Omit<Extract<Claim, { bundle: unknown }>["bundle"]["commits"][number], "after">[];
+}): [what: string, value: string][] {
+  return [
+    ...commits.map(({ delegation, number, key, state, release }): [string, string] => [
+      `commit ${number} of ${delegation}`,
+      digest([app, key, state, release]),
+    ]),
+    ...actions.map(({ number, contract, data }): [string, string] => [
+      `action ${number} of ${app}`,
+      digest([contract, data]),
+    ]),
+  ];
+}

@@ -107,13 +107,14 @@ impl Dice {
         self.game(delegation)
     }
 
-    /// Asks for a die. It lands in `flyby_random`, a few blocks later.
-    pub fn roll(&mut self, delegation: u64) {
+    /// Asks for a die. It lands in `flyby_random`, a few blocks later. With a `seed`
+    /// from the player, nobody knows the face before then.
+    pub fn roll(&mut self, delegation: u64, seed: [u8; 32]) {
         let mut game = self.mine(delegation);
         ensure(!game.rolling, DiceError::StillRolling);
         game.rolling = true;
         self.put(delegation, &game);
-        self.config.get().random.client().request(delegation);
+        self.config.get().random.client().request(delegation, seed);
     }
 
     /// Moves the pot to the score and saves it on Stellar.

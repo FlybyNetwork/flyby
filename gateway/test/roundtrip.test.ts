@@ -28,6 +28,7 @@ import {
   NETWORKS,
   openFlyby,
   openWallet,
+  randomSeed,
   run,
   toEngine,
   TOKEN,
@@ -170,20 +171,24 @@ test("a record no engine contract takes comes straight back", async () => {
   assert.equal(await onStellar(), 7n);
 });
 
-test("a record is found on the one session that holds it", async (t) => {
-  const [mine, other] = await Promise.all([gateway(t), gateway(t, session.operator + 1)]);
-  const silent = "http://127.0.0.1:1";
+test("whoever knows the hub finds the session that holds a record", async (t) => {
+  const { hub, operator } = session;
+  const on = { network: net, hub: hub.options.contractId };
   const key = new Address(user).toScVal().toXdr();
-  const find = async (...urls: string[]) => (await findSession(urls, counter.options.contractId, key))?.url;
+  const find = () => findSession(on, counter.options.contractId, key);
+  const say = async (url: string) => (await (await hub.set_url({ operator, url })).signAndSend()).result.unwrap();
+  assert.equal(await find(), undefined);
   await arrived(await delegate(game));
-  assert.equal(await find(other, mine), mine);
-  assert.equal(await find(silent, mine), mine);
-  assert.equal(await find(other), undefined);
-  await assert.rejects(find(other, silent));
+  await assert.rejects(find(), /has not said where/);
+  const [mine, other] = await Promise.all([gateway(t), gateway(t, operator + 1)]);
+  await say(`${mine}/`);
+  assert.equal((await find())?.url, mine);
+  await say(other);
+  await assert.rejects(find(), /is not operator/);
 
   await (await counter.request_undelegation({ user })).signAndSend();
   await until("the hand-back", async () => !(await isAway()));
-  assert.equal(await find(other, mine), undefined);
+  assert.equal(await find(), undefined);
 });
 
 test("a flood of records, some as large as allowed, all come home unchanged", async () => {
@@ -371,7 +376,7 @@ test("timers run and dice are rolled, also across a restart", async () => {
   await sleep(200);
   assert.equal(await read(), start + 25n);
 
-  await run(wallet, roll.invocation(game, gas(), { delegation }));
+  await run(wallet, roll.invocation(game, gas(), { delegation, seed: randomSeed() }));
   await until("the die", async () => (await read()) > start + 25n);
   const rolled = (await read()) - start - 25n;
   assert(rolled >= 1n && rolled <= 6n, `rolled ${rolled}`);

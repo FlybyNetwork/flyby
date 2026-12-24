@@ -14,6 +14,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
+import { askCouncil, type Claim, type Council } from "./council.ts";
 
 const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
 
@@ -151,6 +152,7 @@ export function hubCalls(o: {
   owner: Keypair;
   payer: Keypair;
   signer: Keypair;
+  council?: Council;
 }): HubCalls {
   const { hub, operator } = o;
   const { contractId, networkPassphrase } = hub.options;
@@ -176,38 +178,36 @@ export function hubCalls(o: {
     });
     return submit(o.stellar, networkPassphrase, key, operation, signal, MAX_FEE);
   };
+  const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
+    { signer: 0, signature: o.signer.sign(message) },
+    ...(o.council ? await askCouncil(o.council, what, message, signal) : []),
+  ];
   return {
     hub,
     operator,
-    commit: (bundle, signal) => {
-      const signatures = signBundle(hub, operator, bundle, o.signer);
+    commit: async (bundle, signal) => {
+      const signatures = await sign({ bundle }, bundleMessage(hub, operator, bundle), signal);
       return send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal);
     },
-    cashOut: (out, signal) => {
-      const signatures = signCashOut(hub, operator, out, o.signer);
+    cashOut: async (out, signal) => {
+      const signatures = await sign({ out }, cashOutMessage(hub, operator, out), signal);
       return send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
     },
   };
 }
 
-/** Signs what `FlybyHub::commit` checks. */
-export function signBundle(
-  hub: Hub,
-  operator: number,
-  { app, commits, actions }: Bundle,
-  signer: Keypair,
-) {
-  const args = { operator, app, commits, actions, signatures: [] };
-  return sign(hub, "flyby_bundle_v1", "commit", args, signer);
+/** What `FlybyHub::commit` wants signed. */
+export function bundleMessage(hub: Hub, operator: number, { app, commits, actions }: Bundle) {
+  return message(hub, "flyby_bundle_v1", "commit", { operator, app, commits, actions, signatures: [] });
 }
 
-/** Signs what `FlybyHub::cash_out` checks. */
-export function signCashOut(hub: Hub, operator: number, out: CashOut, signer: Keypair) {
-  return sign(hub, "flyby_cash_out_v1", "cash_out", { operator, ...out, signatures: [] }, signer);
+/** What `FlybyHub::cash_out` wants signed. */
+export function cashOutMessage(hub: Hub, operator: number, out: CashOut) {
+  return message(hub, "flyby_cash_out_v1", "cash_out", { operator, ...out, signatures: [] });
 }
 
 /** Both signed messages are the call's own arguments plus where they are valid. */
-function sign(hub: Hub, domain: string, method: string, args: object, signer: Keypair) {
+function message(hub: Hub, domain: string, method: string, args: object) {
   const names = hub.spec.getFunc(method).inputs.map((i) => i.name.toString());
   const values = hub.spec.funcArgsToScVals(method, args);
   const { contractId, networkPassphrase } = hub.options;
@@ -218,10 +218,9 @@ function sign(hub: Hub, domain: string, method: string, args: object, signer: Ke
     hub: new Address(contractId).toScVal(),
   };
   delete fields.signatures;
-  const message = scvSortedMap(
+  return scvSortedMap(
     Object.entries(fields).map(
       ([name, val]) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(name), val }),
     ),
-  );
-  return [{ signer: 0, signature: signer.sign(message.toXdr()) }];
+  ).toXdr();
 }

@@ -15,6 +15,10 @@ export interface Status {
   network: StellarNetwork;
   hub: string;
   operator: number;
+  /** The account the operator acts with on the engine. */
+  account: string;
+  /** Who else signs what goes to Stellar, if anyone, and how many must, the operator included. */
+  council?: { threshold: number; members: { url: string; key: string }[] };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
   feeds: { name: string; engine: string }[];
@@ -283,17 +287,21 @@ function oneAtATime(work: () => Promise<void>) {
   };
 }
 
-/** Opens the one of several sessions that holds a record now. Gives nothing if the record is
- * home or with an operator none of them has, and fails if one that did not answer may have it. */
-export async function findSession(urls: string[], app: string, key: Uint8Array, options?: OpenOptions) {
-  const answers = await Promise.allSettled(
-    urls.map(async (url) => {
-      const flyby = await openFlyby(url, options);
-      return { flyby, holds: (await flyby.record(app, key))?.operator === flyby.status.operator };
-    }),
-  );
-  for (const answer of answers) if (answer.status === "fulfilled" && answer.value.holds) return answer.value.flyby;
-  for (const answer of answers) if (answer.status === "rejected") throw answer.reason;
+/** Opens the session that holds a record now, wherever it runs: the hub on Stellar knows the
+ * operator, and where it answers. `on` can be any session's `status`. Gives nothing if the record is home. */
+export async function findSession(on: Pick<Status, "network" | "hub">, app: string, key: Uint8Array, options?: OpenOptions) {
+  const hub = openHub(on.network, on.hub);
+  const held = (await hub.record({ app, key })).result;
+  if (!held) return;
+  const { operator } = held;
+  const url = (await hub.url({ operator })).result;
+  if (!url) throw new Error(`Operator ${operator} has the record, and has not said where it answers`);
+  const flyby = await openFlyby(url.replace(/\/+$/, ""), options);
+  const { status } = flyby;
+  if (status.hub !== on.hub || status.operator !== operator || status.network.passphrase !== on.network.passphrase) {
+    throw new Error(`${url} is not operator ${operator} of this hub`);
+  }
+  return flyby;
 }
 
 /** Asks again every so many milliseconds, for a minute and a half at most. */

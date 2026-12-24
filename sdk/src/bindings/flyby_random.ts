@@ -41,7 +41,7 @@ export namespace flyby_engine {
     export interface RandomRequestEvent extends __gh_client_contract.DecodedContractEvent<
       "RandomRequestEvent",
       { "app": __gh_protocol.ContractAddress },
-      { "tag": bigint; "round": __gh_codegen.flyby_engine$v0_1$Round }
+      { "tag": bigint; "seed": __gh_client_contract.FixedBytes<32>; "round": __gh_codegen.flyby_engine$v0_1$Round }
     > {}
 
     export interface RandomRequestEventFilter {
@@ -69,6 +69,7 @@ export namespace FlybyRandom {
 
     export interface RequestArgs {
       tag: bigint;
+      seed: __gh_client_contract.FixedBytes<32>;
     }
     export type RequestResult = void;
 
@@ -124,6 +125,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("request"),
           args: [
             { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("seed"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
@@ -197,6 +199,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       fields: [
         { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("seed"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
         { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("Round") }, args: [] } } },
       ],
     },
@@ -297,6 +300,11 @@ export const FlybyRandom = {
           abiName: "tag",
           publicName: "tag",
           type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
+        },
+        {
+          abiName: "seed",
+          publicName: "seed",
+          type: spec.interfaces[0]!.methods[2]!.args[1]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[2]!.return_type,
@@ -421,7 +429,8 @@ export const flyby_engine = {
       ],
       fields: [
         { name: "tag", type: spec.events[1]!.fields[0]!.ty },
-        { name: "round", type: spec.events[1]!.fields[1]!.ty },
+        { name: "seed", type: spec.events[1]!.fields[1]!.ty },
+        { name: "round", type: spec.events[1]!.fields[2]!.ty },
       ],
       codecs: __gh_codecs,
     }),

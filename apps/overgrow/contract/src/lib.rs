@@ -384,7 +384,8 @@ impl FlybyTick for Overgrow {
         let next = (room, round, step);
         if self.asked.try_get().none_if_missing() != Some(next) {
             self.asked.set_exclusive(&next);
-            config.random.client().request(room);
+            // Nobody bets on a garden, so the operator may know what grows.
+            config.random.client().request(room, [0; 32]);
         }
         true
     }

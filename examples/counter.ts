@@ -15,6 +15,7 @@ import {
   openFlyby,
   openHub,
   openRpc,
+  randomSeed,
   run,
   toEngine,
   TOKEN,
@@ -109,7 +110,7 @@ await step("  20 more by a timer, one every 50 ms", async () => {
   await until("the timer", async () => (await here(delegation)) >= 120n);
 });
 await step("  A roll of the die", async () => {
-  await run(player, roll.invocation(app, gas(), { delegation }));
+  await run(player, roll.invocation(app, gas(), { delegation, seed: randomSeed() }));
   await until("the die", async () => (await here(delegation)) > 120n);
 });
 const total = await here(delegation);

@@ -1,6 +1,6 @@
 // One player's game: their score lives on Stellar, and is lent to the session while they play.
 
-import { clientOptions, engineAddress, type Flyby, gas, openRpc, readOptions, run, until } from "@flyby/sdk";
+import { clientOptions, engineAddress, type Flyby, gas, openRpc, randomSeed, readOptions, run, until } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import { Dice, dice } from "./dice.ts";
@@ -50,7 +50,7 @@ export class Game {
     return (await play.view({ client: this.#flyby.client, address: this.#app, args: this.#which })).value ?? undefined;
   }
 
-  roll = () => run(this.#player, roll.invocation(this.#app, gas(), this.#which));
+  roll = () => run(this.#player, roll.invocation(this.#app, gas(), { ...this.#which, seed: randomSeed() }));
   bank = () => run(this.#player, bank.invocation(this.#app, gas(), this.#which));
 
   /** Calls back with each side this player's die lands on. */

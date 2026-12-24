@@ -52,7 +52,7 @@ export function binance(symbol: string): PriceSource {
   };
 }
 
-/** Posts the source's price to the feed, at most once a block. */
+/** Posts the source's price to the feed, at most once a block and once in `leastMs`. */
 export function postPrices(
   wallet: Wallet,
   feed: ContractAddress,
@@ -60,12 +60,13 @@ export function postPrices(
   pace: Pick<Pace, "blockMs">,
   onError: (error: unknown) => void,
   repeatMs = REPEAT_MS,
+  leastMs = 0,
 ) {
   let posted = 0n;
   let at = 0;
   let timer: NodeJS.Timeout;
   const post = () => {
-    timer = setTimeout(post, pace.blockMs());
+    timer = setTimeout(post, Math.max(leastMs, pace.blockMs()));
     const now = source.latest();
     if (!now) return;
     const price = BigInt(Math.round(now.price * PRICE));

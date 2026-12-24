@@ -43,8 +43,10 @@ impl Chain {
         self.0.transact(|tx| tx.call(&who(caller)).run(f))
     }
 
-    fn ask(&self) -> TransactResult {
-        self.run("alice", || AppClient::new(&who("app")).ask(5))
+    fn ask(&self, seed: u8) -> TransactResult {
+        self.run("alice", move || {
+            AppClient::new(&who("app")).ask(5, [seed; 32])
+        })
     }
 
     fn turn(&self, caller: &str, to: u8) -> TransactResult {
@@ -70,16 +72,16 @@ fn fails(result: TransactResult, with: RandomError) {
 }
 
 #[test]
-fn a_value_comes_from_the_secret_fixed_before_the_request() {
+fn a_value_comes_from_the_secret_fixed_before_the_request_and_the_seed() {
     let c = Chain::new();
-    c.ask().assert_success();
+    c.ask(7).assert_success();
     c.next_block();
     // While the round is open its secret would let others ask knowing the answer.
     fails(c.fulfil(1), RandomError::RoundOpen);
     c.turn("operator", 2).assert_success();
     c.next_block();
     fails(c.fulfil(2), RandomError::WrongSecret);
-    fails(c.ask(), RandomError::AlreadyAsked);
+    fails(c.ask(8), RandomError::AlreadyAsked);
     c.fulfil(1).assert_success();
     c.next_block();
 
@@ -87,6 +89,7 @@ fn a_value_comes_from_the_secret_fixed_before_the_request() {
         let mut source = secret(1).to_vec();
         source.extend_from_slice(who("app").as_slice());
         source.extend_from_slice(&5u64.to_be_bytes());
+        source.extend_from_slice(&[7; 32]);
         *sha256(&source)
     });
     assert_eq!(c.value(), Some(expected.assert_return_as()));
@@ -97,13 +100,13 @@ fn a_value_comes_from_the_secret_fixed_before_the_request() {
 fn a_request_beside_a_turn_keeps_the_old_secret() {
     let c = Chain::new();
     c.turn("operator", 2).assert_success();
-    c.ask().assert_success();
+    c.ask(0).assert_success();
     c.next_block();
     c.fulfil(1).assert_success();
     c.next_block();
     // Asked again, the same tag gives a new value.
     let first = c.value();
-    c.ask().assert_success();
+    c.ask(0).assert_success();
     c.next_block();
     fails(c.fulfil(1), RandomError::RoundOpen);
     c.turn("operator", 3).assert_success();

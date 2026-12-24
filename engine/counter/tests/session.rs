@@ -425,3 +425,38 @@ fn the_largest_record_can_be_sent_home() {
         s.next_block();
     }
 }
+
+/// What the port says of an arrival has to be enough to compare it with the hub's word.
+#[test]
+fn arrivals_say_what_they_brought() {
+    use thruput_sdk::crypto::sha256;
+    let s = Session::new();
+    let hash = |bytes: &'static [u8]| {
+        s.run("anyone", move || *sha256(bytes))
+            .assert_return_as::<[u8; 32]>()
+    };
+    let received = |r: TransactResult| {
+        let events = r.filter_events::<ReceiveEvent>(&who("port"));
+        assert_eq!(events.len(), 1);
+        let e = events[0].payload();
+        (e.engine_app, e.app, e.key.clone(), e.state, e.data)
+    };
+    let there = received(s.receive(1, HOME, 5));
+    let player = who("alice");
+    let data = s.run("anyone", move || *sha256(player.as_slice()));
+    let data = data.assert_return_as::<[u8; 32]>();
+    let state = hash(&[0, 0, 0, 0, 0, 0, 0, 5]);
+    assert_eq!(there, (who("counter"), HOME, key(), state, data));
+    s.next_block();
+    let back = received(s.run("operator", || {
+        port().refuse(2, &HOME, key(), count_bytes(6))
+    }));
+    let state = hash(&[0, 0, 0, 0, 0, 0, 0, 6]);
+    assert_eq!(back, (who("port"), HOME, key(), state, hash(&[])));
+    s.next_block();
+    let credited = s.credit(3, 70);
+    let events = credited.filter_events::<CreditEvent>(&who("port"));
+    let credit = events[0].payload();
+    assert_eq!((credit.stellar, credit.token), (XLM, who("token")));
+    assert_eq!((credit.player, credit.amount), (who("alice"), 70));
+}

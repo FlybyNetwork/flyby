@@ -13,7 +13,14 @@ thruput_sdk::declare_mock_contract!();
 pub struct Random {
     operator: Value<ContractAddress>,
     round: Value<Round>,
-    requests: Map<(ContractAddress, u64), Value<Round>>,
+    requests: Map<(ContractAddress, u64), Value<Asked>>,
+}
+
+#[contract_type]
+#[derive(Clone, Copy, Debug)]
+pub struct Asked {
+    pub round: Round,
+    pub seed: [u8; 32],
 }
 
 #[contract]
@@ -34,7 +41,7 @@ impl FlybyRandom for Random {
         self.round.get()
     }
 
-    fn request(&mut self, tag: u64) {
+    fn request(&mut self, tag: u64, seed: [u8; 32]) {
         let app = get_caller();
         let mut slot = self.requests.at_mut(&(app, tag));
         ensure(
@@ -42,8 +49,13 @@ impl FlybyRandom for Random {
             RandomError::AlreadyAsked,
         );
         let round = self.round.get();
-        slot.set_exclusive(&round);
-        log_event(&RandomRequestEvent { app, tag, round });
+        slot.set_exclusive(&Asked { round, seed });
+        log_event(&RandomRequestEvent {
+            app,
+            tag,
+            seed,
+            round,
+        });
     }
 
     fn turn(&mut self, number: u64, commitment: [u8; 32]) {
@@ -60,28 +72,29 @@ impl FlybyRandom for Random {
 
     fn fulfil(&mut self, app: &ContractAddress, tag: u64, secret: [u8; 32]) {
         let mut slot = self.requests.at_mut(&(*app, tag));
-        let asked = slot
+        let Asked { round, seed } = slot
             .try_get()
             .none_if_missing()
             .or_throw(RandomError::NoRequest);
         ensure(
-            asked.number < self.round.get().number,
+            round.number < self.round.get().number,
             RandomError::RoundOpen,
         );
         ensure(
-            *sha256(&secret) == asked.commitment,
+            *sha256(&secret) == round.commitment,
             RandomError::WrongSecret,
         );
-        let mut source = [0; 72];
+        let mut source = [0; 104];
         source[..32].copy_from_slice(&secret);
         source[32..64].copy_from_slice(app.as_slice());
-        source[64..].copy_from_slice(&tag.to_be_bytes());
+        source[64..72].copy_from_slice(&tag.to_be_bytes());
+        source[72..].copy_from_slice(&seed);
         let value = *sha256(&source);
         slot.delete_exclusive();
         log_event(&RandomEvent {
             app: *app,
             tag,
-            round: asked.number,
+            round: round.number,
             secret,
             value,
         });
