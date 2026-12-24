@@ -242,7 +242,7 @@ function frame() {
   }
 
   // Someone who stopped playing makes room: without steps from here, others may take the seat.
-  if (playing && now > active + 45_000) {
+  if (playing && mySeat() !== undefined && now > active + 45_000) {
     stop();
     $("trouble").textContent = "You did nothing for a while. Your place and score are yours until someone needs the place.";
   }
@@ -299,6 +299,7 @@ function hud(mine: Fighter | undefined, on: boolean, time: number, now: number) 
     const who = winner.name === me?.name ? "You win the round" : winner.name ? `${called(winner.name)} wins` : winner.played ? "No winner this round" : "A new round";
     return say(who, `Next round in ${Math.ceil((winner.until - time) / 1000)}`);
   }
+  if (time < round.starts) return say("A new round", `Starts in ${Math.ceil((round.starts - time) / 1000)}`);
   if (body && !locked()) return say("Click to play", "W A S D to move, space to jump, R to reload, Esc to let go");
   if (!body && on) return say(killer ? `${killer} got you` : "Get ready", backAt > now ? `Back in ${Math.ceil((backAt - now) / 1000)}` : "");
   say("");
@@ -483,6 +484,8 @@ async function open() {
       }
       // One who was here before has funds, and `join` tells if not.
       await player.fund().catch((e) => console.warn("No new funds:", e));
+      // That can take a while.
+      active = performance.now();
       const { empty, away } = match.free();
       for (const seat of [...empty, ...away]) {
         const done = await player.join(seat).then(() => true, (e) => {

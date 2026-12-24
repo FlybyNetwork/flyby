@@ -43,6 +43,10 @@ test("nobody loses their seat while another is empty", () => {
   assert.deepEqual(match.free(), { empty: [2, 3, 4, 5, 6, 7], away: [0] });
   for (let seat = 2; seat < 8; seat++) sit(seat, Infinity);
   assert.deepEqual(match.free(), { empty: [], away: [0] });
+  // Who stepped out a moment ago comes last.
+  sit(5, Date.now() - 16_000);
+  sit(3, Date.now() - 7_200_000);
+  assert.deepEqual(match.free().away, [0, 3, 5]);
 });
 
 test("a computer player leaves those alone who closed the page", (t) => {

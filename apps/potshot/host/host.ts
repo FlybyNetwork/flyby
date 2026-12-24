@@ -70,8 +70,9 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       const idle = !busy.has(bot) && (next.get(bot) ?? 0) < Date.now();
       if (seat === undefined) {
         bot.body = undefined;
-        // From the last seat, each its own, away from where people sit down.
-        const mine = (empty.length ? empty : away).at(-1 - waiting.indexOf(bot));
+        // Each its own: of the empty ones from the last, as people sit down from the first.
+        const nth = waiting.indexOf(bot);
+        const mine = empty.length ? empty.at(-1 - nth) : away[nth];
         if (idle && i < wanted && mine !== undefined) void act(bot, bot.player.join(mine));
         return;
       }

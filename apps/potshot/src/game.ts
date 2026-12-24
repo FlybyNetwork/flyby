@@ -85,11 +85,13 @@ export class Match {
     return [...this.fighters.values()].filter((f) => Date.now() < f.heard + AWAY_MS);
   }
 
-  /** The seats to sit down in. Those of players who are away can be had once all are taken. */
+  /** The seats to sit down in. Those of players who are away can be had once all are taken,
+   * the longest away first. */
   free() {
     const seats = Array.from({ length: SEATS }, (_, n) => n);
     const taken = new Set(this.here().map((f) => f.seat));
-    return { empty: seats.filter((n) => !this.fighters.has(n)), away: seats.filter((n) => this.fighters.has(n) && !taken.has(n)) };
+    const away = [...this.fighters.values()].filter((f) => !taken.has(f.seat)).sort((a, b) => a.heard - b.heard);
+    return { empty: seats.filter((n) => !this.fighters.has(n)), away: away.map((f) => f.seat) };
   }
 
   /** Whether somebody could win the round. */
