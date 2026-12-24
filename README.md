@@ -139,7 +139,8 @@ Hub: [`CDD427BK…HGXI`](https://stellar.expert/explorer/testnet/contract/CDD427
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
 Signing a tap to seeing it confirmed took 29 ms at the median on a laptop, with
-the session and the player on the same machine. Distance to the gateway adds to it.
+the session and the player on the same machine. Far away it takes one trip to the
+gateway and back longer.
 
 ## What to trust, and what is unfinished
 

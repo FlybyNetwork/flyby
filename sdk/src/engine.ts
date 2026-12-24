@@ -11,6 +11,8 @@ import {
   isThruputError,
   localnet,
   prepareContractDeployment,
+  type RpcParams,
+  type TransportRequestOptions,
   UnsupportedRpcValue,
   type WaitForTransactionReceiptOptions,
 } from "@thruputchain/client";
@@ -19,6 +21,8 @@ import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
 
 const CALL_GAS = 25_000_000n;
 const RESEND_MS = 20;
+/** How long the engine is taken to be the same one before each wait for a call. */
+const NETWORK_MS = 10_000;
 
 /** One native token, which pays for storage on the engine. */
 export const TOKEN = 10_000_000n;
@@ -26,8 +30,33 @@ export const TOKEN = 10_000_000n;
 export type Client = Awaited<ReturnType<typeof connect>>;
 export type Wallet = ReturnType<typeof openWallet>;
 
+/** A gateway asked with `?receipt` answers a call with its receipt, if that comes soon. So a call takes
+ * one trip there and back instead of seven, which is most of the wait for someone far away. */
+class Transport extends HttpTransport {
+  readonly #receipts = new Map<string, unknown>();
+  #network?: { answer: unknown; until: number };
+
+  override async request<T = unknown>(method: string, params?: RpcParams, options?: TransportRequestOptions): Promise<T> {
+    const { transactionHash: hash } = (params ?? {}) as { transactionHash?: string };
+    if (method === "getTransactionReceipt" && hash && this.#receipts.has(hash)) {
+      const receipt = this.#receipts.get(hash);
+      this.#receipts.delete(hash);
+      return receipt as T;
+    }
+    if (method === "getNetworkInfo" && this.#network && performance.now() < this.#network.until) return this.#network.answer as T;
+    const answer = await super.request<T>(method, params, options);
+    if (method === "getNetworkInfo") this.#network = { answer, until: performance.now() + NETWORK_MS };
+    if (method !== "sendTransaction" || !(answer as { receipt?: unknown }).receipt) return answer;
+    const { receipt, ...sent } = answer as { transactionHash: string; receipt: unknown };
+    this.#receipts.set(sent.transactionHash, receipt);
+    // One that nobody waits for.
+    if (this.#receipts.size > 100) this.#receipts.delete(this.#receipts.keys().next().value!);
+    return sent as T;
+  }
+}
+
 export function connect(rpcUrl: string, options?: HttpTransportOptions) {
-  return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new HttpTransport(rpcUrl, options) });
+  return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new Transport(rpcUrl, options) });
 }
 
 export function openWallet(client: Client, signer: Ed25519Signer) {

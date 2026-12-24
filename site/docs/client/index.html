@@ -83,7 +83,7 @@ useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</
 });</code></pre><ul>
 <li>Events come within milliseconds of their block. Pass each to your binding's <code>decodeEvent</code>.</li>
 <li>The stream reconnects by itself, and what happened in between is not sent again. Read the state in <code>connected</code>, which also runs the first time.</li>
-<li>A read through <code>flyby.client</code> is never older than an event you were given or a call your wallet made. If the session is busy, the read waits up to two seconds.</li>
+<li>A read through <code>flyby.client</code> is never older than an event you were given or a call your wallet made. If the session is busy, the read waits for that, but after two seconds it gives what there is.</li>
 <li>While the tab is hidden, the stream stops keeping the session at full speed.</li>
 </ul>
 </section>
@@ -94,7 +94,7 @@ useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</
   set: (tx?: string) =&gt; (tx ? localStorage.setItem("deposit", tx) : localStorage.removeItem("deposit")),
 };
 await flyby.deposit(from, token, player.account.address, 10n * TOKEN, kept);
-kept.set(undefined);  // done: the next deposit is a new one</code></pre><p>Then wait for the balance to change on the session, before you let the player spend it.</p>
+kept.set(undefined);  // done: the next deposit is a new one</code></pre><p>Save the player's key first too. The deposit belongs to it, so a page that makes a new key on each load loses the tokens.</p><p>Then wait for the balance to change on the session, before you let the player spend it.</p>
 </section>
 <section id="bindings">
 <h2>Typed calls for your contracts</h2>

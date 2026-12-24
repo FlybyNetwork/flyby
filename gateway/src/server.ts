@@ -37,6 +37,8 @@ const ALLOWED = new Set([
 ]);
 
 const MAX_BODY = 1_000_000;
+/** A longer body counts as more calls, as it takes longer to read and write out again. */
+const BYTES_A_CALL = 20_000;
 const MAX_STREAMS = 1000;
 const MAX_STREAMS_EACH = 50;
 /** Different contracts watched from one place: each 25 cost a query every few milliseconds. */
@@ -216,9 +218,10 @@ export async function startServer(options: ServerOptions) {
   });
 
   async function route(request: IncomingMessage, response: ServerResponse) {
-    const url = new URL(request.url ?? "/", "http://gateway");
     const who = caller(request, options.behindProxy);
     if (!calls(who)) throw new Refusal(429, "Too many calls");
+    const url = URL.parse(request.url ?? "/", "http://gateway");
+    if (!url) throw new Refusal(400, "Not an address");
     const background = url.searchParams.has("background");
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
@@ -227,7 +230,7 @@ export async function startServer(options: ServerOptions) {
       }
       case "POST /rpc":
         if (!background) await pace.called();
-        return json(who, response, await forward(who, await body(request), response));
+        return json(who, response, await forward(who, await read(who, request), response, url.searchParams.has("receipt")));
       case "GET /blocks": {
         const from = Number(url.searchParams.get("from"));
         if (!Number.isSafeInteger(from) || from < 1) throw new Refusal(400, "Name the first block with from=");
@@ -247,7 +250,7 @@ export async function startServer(options: ServerOptions) {
       case "GET /events":
         return open(who, url.searchParams.getAll("contract"), response, background);
       case "POST /faucet": {
-        const { engine, stellar } = await body(request);
+        const { engine, stellar } = await read(who, request);
         const to = parseAddress(engine);
         if (stellar !== undefined && !StrKey.isValidEd25519PublicKey(stellar)) {
           throw new Refusal(400, "Not a Stellar account");
@@ -261,7 +264,13 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
-  async function forward(who: string, { id, method, params }: Record<string, unknown>, response: ServerResponse) {
+  async function read(who: string, request: IncomingMessage) {
+    const { value, size } = await body(request);
+    calls(who, size / BYTES_A_CALL, true);
+    return value;
+  }
+
+  async function forward(who: string, { id, method, params }: Record<string, unknown>, response: ServerResponse, settle: boolean) {
     if (typeof method !== "string" || !ALLOWED.has(method)) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
@@ -269,7 +278,8 @@ export async function startServer(options: ServerOptions) {
       const size = JSON.stringify(params ?? null).length;
       if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
     }
-    const waits = method === "getTransactionStatus";
+    const settles = settle && method === "sendTransaction" && held.of(who) < MAX_HELD_EACH;
+    const waits = method === "getTransactionStatus" || settles;
     if (!waits && asked.of(who) >= MAX_ASKED_EACH) throw new Refusal(429, "Too many questions at once");
     const holdMs = waits && held.of(who) < MAX_HELD_EACH ? HOLD_MS : 0;
     const left = new AbortController();
@@ -278,7 +288,9 @@ export async function startServer(options: ServerOptions) {
     const mine = waits ? held : asked;
     mine.add(who, 1);
     try {
-      return await answer(id, method, params, holdMs, AbortSignal.any([left.signal, AbortSignal.timeout(10_000)]));
+      const signal = AbortSignal.any([left.signal, AbortSignal.timeout(10_000)]);
+      const text = await answer(id, method, params, holdMs, signal);
+      return settles ? await withReceipt(who, id, text, signal) : text;
     } finally {
       mine.add(who, -1);
     }
@@ -315,6 +327,23 @@ export async function startServer(options: ServerOptions) {
           : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
       if (!again) return text;
       await sleep(waited < SLOW_AFTER_MS ? POLL_MS : SLOW_POLL_MS);
+    }
+  }
+
+  /** The answer to a call that was sent, with its receipt if it runs soon. */
+  async function withReceipt(who: string, id: unknown, text: string, signal: AbortSignal) {
+    const said = JSON.parse(text);
+    const transactionHash = said.result?.transactionHash;
+    if (!transactionHash) return text;
+    // It was sent, so nothing that goes wrong from here on may say otherwise.
+    try {
+      calls(who, 2, true);
+      const ask = async (method: string, holdMs: number) => JSON.parse(await answer(id, method, { transactionHash }, holdMs, signal)).result;
+      if ((await ask("getTransactionStatus", HOLD_MS))?.status !== "committed") return text;
+      const receipt = await ask("getTransactionReceipt", 0);
+      return receipt ? JSON.stringify({ ...said, result: { ...said.result, receipt } }) : text;
+    } catch {
+      return text;
     }
   }
 
@@ -383,7 +412,7 @@ function write(response: ServerResponse, text: string) {
   if (response.writableLength > MAX_BACKLOG) response.destroy();
 }
 
-async function body(request: IncomingMessage): Promise<Record<string, any>> {
+async function body(request: IncomingMessage): Promise<{ value: Record<string, any>; size: number }> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of request) {
@@ -393,7 +422,7 @@ async function body(request: IncomingMessage): Promise<Record<string, any>> {
   }
   try {
     const value = JSON.parse(Buffer.concat(parts).toString());
-    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+    if (value && typeof value === "object" && !Array.isArray(value)) return { value, size };
   } catch {}
   throw new Refusal(400, "Expected one JSON object");
 }

@@ -1,5 +1,5 @@
 import type { Keypair } from "@stellar/stellar-sdk";
-import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
+import { blockHeight, type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
@@ -76,6 +76,7 @@ export interface OpenOptions {
 
 /** The gateway waits for the engine no longer than this either. */
 const ANSWER_MS = 10_000;
+const FRESH_MS = 2000;
 
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
@@ -86,13 +87,19 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
   const page = globalThis.document as Document | undefined;
-  const client = await connect(`${url}/rpc`, {
+  const client = await connect(`${url}/rpc?receipt`, {
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
     // A page nobody looks at must not keep the engine at full speed.
-    fetch: (rpc, init) => fetch(background || page?.hidden ? `${rpc}?background` : rpc, init),
+    fetch: (rpc, init) => fetch(background || page?.hidden ? `${rpc}&background` : rpc, init),
   });
-  const saw = readFrom(client);
+  const showFrom = readFrom(client);
+  /** The newest block we know of, and when we heard of it. */
+  let tip = { height: BigInt(status.block), at: performance.now() };
+  const saw = (block: bigint) => {
+    showFrom(block);
+    if (block > tip.height) tip = { height: block, at: performance.now() };
+  };
   const hub = openHub(status.network, status.hub);
 
   /** A balance as of a block or later: a busy engine confirms a block, and streams
@@ -117,6 +124,14 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     return follow(url, { ...options, take }, background);
   }
 
+  /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
+  function expiring(request: Parameters<Wallet["executeAndWait"]>[0]) {
+    const age = performance.now() - tip.at;
+    const { expiryBlocks, ...rest } = request;
+    if (!expiryBlocks || age > FRESH_MS) return request;
+    return { ...rest, blockExpiryHeight: blockHeight(tip.height + expiryBlocks + BigInt(Math.ceil(age / status.blockMs))) };
+  }
+
   /** Waits until reads show a call. It has landed, so nothing here may fail it. */
   async function shown(token: ContractAddress, sent: Awaited<ReturnType<typeof run>>) {
     await balance(token, token, sent.receipt.blockHeight).catch(() => {});
@@ -132,7 +147,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     wallet(seed: Uint8Array): Wallet {
       const wallet = openWallet(client, Ed25519Signer.fromSeed(seed));
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
-        const done = await wallet.executeAndWait(request, wait);
+        const done = await wallet.executeAndWait(expiring(request), wait);
         saw(done.receipt.blockHeight);
         return done;
       };

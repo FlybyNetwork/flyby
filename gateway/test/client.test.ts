@@ -25,7 +25,7 @@ async function rpc(request: IncomingMessage, response: ServerResponse) {
 async function gateway(t: TestContext, events: (response: ServerResponse) => void) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
-    if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", operator: 3, tokens: [] }));
+    if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10 }));
     if (request.url!.startsWith("/rpc")) return void rpc(request, response);
     open.add(response);
     response.once("close", () => open.delete(response));
