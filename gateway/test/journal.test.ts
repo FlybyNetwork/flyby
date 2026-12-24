@@ -9,7 +9,7 @@ import { calldata, contractAddress, Ed25519Signer, toBase58 } from "@thruputchai
 import { connect, gas, openWallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { askAll, type Block, Journal } from "../src/journal.ts";
-import { runAgain } from "../src/member.ts";
+import { runAgain, whole } from "../src/member.ts";
 import { startNode } from "../src/node.ts";
 
 /** Two engines, the first with a journal, that make a block only when told to. */
@@ -24,7 +24,7 @@ async function engines(t: TestContext) {
   const kept = new DatabaseSync(join(root, "journal.db"));
   t.after(async () => {
     kept.close();
-    journal.close();
+    await journal.close();
     await Promise.all([first.stop(), second.stop()]);
     rmSync(root, { recursive: true, force: true });
   });
@@ -68,12 +68,14 @@ for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30
       await sleep(50);
       blocks = await journal.blocks(from + 1, 1);
     }
+    assert.equal(blocks[0]!.more === undefined, !bytes, "all of it fit one answer");
+    blocks = await whole(blocks, (height, call) => journal.blocks(height, 1, call));
     assert.equal(blocks[0]!.calls.length, count);
     await runAgain(await connect(second.url), second.url, blocks);
 
     // Better no answer than a call without its signature, for which a member would blame the operator.
     kept.exec("DELETE FROM signature WHERE call = (SELECT call FROM signature LIMIT 1)");
-    await assert.rejects(journal.blocks(from + 1, 1), /The signature of \w+ is lost/);
+    await assert.rejects(async () => whole(await journal.blocks(from + 1, 1), (height, call) => journal.blocks(height, 1, call)), /The signature of \w+ is lost/);
   });
 
 test("blocks too long for one answer come in the next, none left out", async (t) => {
@@ -87,7 +89,8 @@ test("blocks too long for one answer come in the next, none left out", async (t)
   const read: Block[] = [];
   const answers: number[] = [];
   for (let i = 0; i < 600 && read.length < calls.length; i++) {
-    const blocks = await journal.blocks(from + 1 + read.length, calls.length - read.length);
+    const ask = (height: number, call?: number) => journal.blocks(height, calls.length - read.length, call);
+    const blocks = await whole(await ask(from + 1 + read.length), ask);
     if (blocks.length) answers.push(blocks.length);
     else await sleep(50);
     read.push(...blocks);

@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Client, engineAddress, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
+import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS } from "./journal.ts";
 import type { Pace } from "./pace.ts";
 import { allOf, type EngineEvent, tail } from "./tail.ts";
@@ -63,7 +64,12 @@ const SCARCE = 20;
 const MAX_UNREAD_EACH = 48_000_000;
 const MAX_UNREAD = 400_000_000;
 const UNREAD_MS = 30_000;
-/** A contract too busy to follow is left alone for this long. */
+/** Contracts that log too much to be read with the others get a line of their own, so many at once. */
+const MAX_LANES = 20;
+const LANE_POLL_MS = 50;
+/** Followers of a contract that stays this far behind are cut off, and read its state afresh. */
+const BEHIND_MS = 10_000;
+/** One that no line is left for is let alone for this long. */
 const REST_MS = 60_000;
 const ALIVE_MS = 25_000;
 const MAX_CONTRACTS = 8;
@@ -125,7 +131,8 @@ interface Stream {
   contracts: ContractAddress[];
   wanted: Set<string>;
   response: ServerResponse;
-  ready: boolean;
+  /** It is told what happens after this block. Not set until every read includes its contracts. */
+  since?: bigint;
 }
 
 export async function startServer(options: ServerOptions) {
@@ -133,10 +140,13 @@ export async function startServer(options: ServerOptions) {
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
+  const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
+  const members = (options.status.council?.members ?? []).map(({ key }) => StrKey.decodeEd25519PublicKey(key));
   const held = tally();
   const asked = tally();
   const unready = tally();
   const unread = tally();
+  const lanes = new Map<string, { told: bigint; stop: () => Promise<void> }>();
   /** Contracts that logged more than can be passed on, and until when they are left alone. */
   const busy = new Map<string, number>();
   const streams = new Set<Stream>();
@@ -157,31 +167,42 @@ export async function startServer(options: ServerOptions) {
     (told) => {
       const all = new Map<string, ContractAddress>();
       for (const stream of streams) {
-        for (const c of stream.contracts) all.set(toBase58(c), c);
+        let since = told;
+        for (const c of stream.contracts) {
+          const lane = lanes.get(toBase58(c));
+          if (!lane) all.set(toBase58(c), c);
+          else if (lane.told > since) since = lane.told;
+        }
         // Said only now that every later read includes this stream's contracts.
-        if (!stream.ready) stream.response.write(`: ready ${told}\n\n`);
-        stream.ready = true;
+        if (stream.since === undefined) stream.response.write(`: ready ${since}\n\n`);
+        stream.since ??= since;
       }
       return allOf([...all.values()]);
     },
     POLL_MS,
     (events, behind) => {
       const wire = events.map(toWire);
-      if (behind) rest(wire);
-      for (const stream of streams) {
-        const mine = wire.filter((e) => stream.wanted.has(e.contract));
-        if (!mine.length) continue;
-        write(stream.response, `data: ${JSON.stringify(mine)}\n\n`);
-      }
+      pass(wire);
+      if (!behind) return;
+      // They are read together, so one that logs without end would hold up every other.
+      const [loudest] = [...Map.groupBy(wire, (e) => e.contract)].reduce((a, b) => (b[1].length > a[1].length ? b : a));
+      if (lanes.size < MAX_LANES) return setApart(loudest, BigInt(wire.at(-1)!.block));
+      busy.set(loudest, Date.now() + REST_MS);
+      cutOff(loudest);
     },
     options.onError,
   );
 
-  /** All contracts are read together, so one that logs without end would hold up every other. */
-  function rest(events: { contract: string }[]) {
-    const [contract, most] = [...Map.groupBy(events, (e) => e.contract)].reduce((a, b) => (b[1].length > a[1].length ? b : a));
-    if (most.length * 2 < events.length) return;
-    busy.set(contract, Date.now() + REST_MS);
+  function pass(events: ReturnType<typeof toWire>[]) {
+    for (const stream of streams) {
+      const { since } = stream;
+      if (since === undefined) continue;
+      const mine = events.filter((e) => stream.wanted.has(e.contract) && e.block > since);
+      if (mine.length) write(stream.response, `data: ${JSON.stringify(mine)}\n\n`);
+    }
+  }
+
+  function cutOff(contract: string) {
     for (const stream of streams) {
       if (!stream.wanted.has(contract)) continue;
       streams.delete(stream);
@@ -189,16 +210,48 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
+  /** Reads a contract by itself from here on, for as long as anyone follows it. */
+  function setApart(contract: string, told: bigint) {
+    const filters = allOf([parseAddress(contract)]);
+    let keptUp = performance.now();
+    const close = () => {
+      lanes.delete(contract);
+      void lane.stop();
+    };
+    const lane = {
+      told,
+      stop: tail(
+        client,
+        (told) => {
+          lane.told = told;
+          if (![...streams].some((s) => s.wanted.has(contract))) close();
+          return filters;
+        },
+        LANE_POLL_MS,
+        (events, behind) => {
+          pass(events.map(toWire));
+          lane.told = events.at(-1)!.blockHeight;
+          if (!behind) keptUp = performance.now();
+          if (performance.now() < keptUp + BEHIND_MS) return;
+          cutOff(contract);
+          close();
+        },
+        options.onError,
+        told + 1n,
+      ),
+    };
+    lanes.set(contract, lane);
+  }
+
   function json(who: string, response: ServerResponse, value: unknown) {
-    // Someone who has left would never be counted out again.
-    if (response.closed) return;
+    if (hasLeft(response)) return;
     const answer = Buffer.from(typeof value === "string" ? value : JSON.stringify(value));
-    if (unread.of(who) + answer.length > MAX_UNREAD_EACH || unread.all() + answer.length > MAX_UNREAD) {
+    if (unread.of(who) + answer.length > MAX_UNREAD_EACH || (unread.all() + answer.length > MAX_UNREAD && !isKnown(who))) {
       throw new Refusal(503, "Too many answers wait to be read");
     }
     unread.add(who, answer.length);
-    const late = setTimeout(() => response.destroy(), UNREAD_MS);
-    response.once("close", () => {
+    const late = setTimeout(() => socketOf(response)?.destroy(), UNREAD_MS);
+    whenGone(response, () => {
       clearTimeout(late);
       unread.add(who, -answer.length);
     });
@@ -214,7 +267,7 @@ export async function startServer(options: ServerOptions) {
     try {
       await route(request, response);
     } catch (e) {
-      if (response.closed) return;
+      if (hasLeft(response)) return;
       const known = e instanceof Refusal;
       if (!known) options.onError(e);
       if (response.headersSent) return void response.destroy();
@@ -225,10 +278,20 @@ export async function startServer(options: ServerOptions) {
     }
   });
 
+  /** No commit or cash-out goes to Stellar while the council is behind, so visitors must not crowd it out. */
+  async function member(from: string, request: IncomingMessage, query: string) {
+    const header = request.headers[MEMBER];
+    if (!header || !members.length || !proofs(from)) return;
+    const hash = hashOf(query);
+    if (!String(header).startsWith(hash)) return;
+    for (const [i, key] of members.entries()) if (await whatIsAsked(header, key)) return `${KNOWN}${i + 1}`;
+  }
+
   async function route(request: IncomingMessage, response: ServerResponse) {
-    const who = caller(request, options.behindProxy);
-    if (!calls(who)) throw new Refusal(429, "Too many calls");
     const url = URL.parse(request.url ?? "/", "http://gateway");
+    const from = caller(request, options.behindProxy);
+    const who = (url?.pathname === "/blocks" && await member(from, request, url.search)) || from;
+    if (!calls(who)) throw new Refusal(429, "Too many calls");
     if (!url) throw new Refusal(400, "Not an address");
     const background = url.searchParams.has("background");
     switch (`${request.method} ${url.pathname}`) {
@@ -242,12 +305,14 @@ export async function startServer(options: ServerOptions) {
       case "GET /blocks": {
         const from = Number(url.searchParams.get("from"));
         if (!Number.isSafeInteger(from) || from < 1) throw new Refusal(400, "Name the first block with from=");
-        if (readers.all() >= MAX_BLOCK_READS || readers.of(who) >= MAX_BLOCK_READS_EACH) {
+        const call = Number(url.searchParams.get("call") ?? 0);
+        if (!Number.isSafeInteger(call) || call < 0) throw new Refusal(400, "Not a number of a call");
+        if ((readers.all() >= MAX_BLOCK_READS && !isKnown(who)) || readers.of(who) >= MAX_BLOCK_READS_EACH) {
           throw new Refusal(429, "Too many reads of blocks at once");
         }
         readers.add(who, 1);
         try {
-          const blocks = await options.journal.blocks(from, MOST_BLOCKS);
+          const blocks = await options.journal.blocks(from, MOST_BLOCKS, call);
           // Each is a few questions to the engine, and so is each call in it.
           calls(who, blocks.reduce((sum, block) => sum + 0.1 + block.calls.length / 4, 0), true);
           return json(who, response, blocks);
@@ -316,7 +381,7 @@ export async function startServer(options: ServerOptions) {
     const holdMs = waits && held.of(who) < MAX_HELD_EACH ? HOLD_MS : 0;
     const left = new AbortController();
     // Nothing more is asked for someone who has left, but what they sent is sent.
-    if (method !== "sendTransaction") response.once("close", () => left.abort());
+    if (method !== "sendTransaction") whenGone(response, () => left.abort());
     const mine = waits ? held : asked;
     mine.add(who, 1);
     try {
@@ -411,7 +476,7 @@ export async function startServer(options: ServerOptions) {
       streams.delete(most[0]!);
       most[0]!.response.destroy();
     }
-    const stream = { who, contracts, wanted: new Set(contracts.map((c) => toBase58(c))), response, ready: false };
+    const stream = { who, contracts, wanted: new Set(contracts.map((c) => toBase58(c))), response };
     response.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-cache",
@@ -421,7 +486,7 @@ export async function startServer(options: ServerOptions) {
     if (!background) void pace.called();
     // Anything between here and there may cut a stream that stays silent.
     const alive = setInterval(() => write(response, ":\n\n"), ALIVE_MS);
-    response.on("close", () => {
+    whenGone(response, () => {
       clearInterval(alive);
       streams.delete(stream);
     });
@@ -436,8 +501,25 @@ export async function startServer(options: ServerOptions) {
   return async () => {
     server.close();
     server.closeAllConnections();
-    await stopTail();
+    await Promise.all([stopTail(), ...[...lanes.values()].map((lane) => lane.stop())]);
   };
+}
+
+/** A response behind another on its connection never says that it closed, if the caller leaves meanwhile. */
+const hasLeft = (response: ServerResponse) => response.closed || (socketOf(response)?.destroyed ?? true);
+/** A request that was given up on has let go of it, and a response that waits its turn has none yet. */
+const socketOf = (response: ServerResponse) => response.socket ?? response.req.socket;
+
+function whenGone(response: ServerResponse, act: () => void) {
+  const socket = socketOf(response);
+  if (!socket) return act();
+  const once = () => {
+    response.off("close", once);
+    socket.off("close", once);
+    act();
+  };
+  response.on("close", once);
+  socket.on("close", once);
 }
 
 function write(response: ServerResponse, text: string) {
@@ -465,6 +547,9 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 
 /** The operator's own programs, which run beside the gateway and do not come through its proxy. */
 const OWN = "own";
+/** Before the number of a member of the council. No address begins like this. */
+const KNOWN = "member ";
+const isKnown = (who: string) => who === OWN || who.startsWith(KNOWN);
 
 function caller(request: IncomingMessage, behindProxy: boolean) {
   if (behindProxy && !request.headers["x-forwarded-for"] && /^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? "")) return OWN;
@@ -478,12 +563,12 @@ function caller(request: IncomingMessage, behindProxy: boolean) {
   return [...start, ...zeros, ...(end ?? [])].slice(0, 4).join(":").toLowerCase();
 }
 
-/** Lets each caller but the operator do `perSecond` things on average and `most` at once. */
+/** Lets each caller but the operator and its council do `perSecond` things on average and `most` at once. */
 function allowance(perSecond: number, most: number) {
   const left = new Map<string, { count: number; at: number }>();
   /** Whether it may, for what it costs. What is `done` already is charged whatever is left. */
   return (who: string, cost = 1, done = false) => {
-    if (who === OWN) return true;
+    if (isKnown(who)) return true;
     const now = Date.now() / 1000;
     if (left.size > 10_000) {
       for (const [key, { count, at }] of left) {

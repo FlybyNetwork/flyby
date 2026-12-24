@@ -266,6 +266,12 @@
               "minimum": 1
             },
             "description": "The first block to give"
+          },
+          {
+            "name": "call",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 0 },
+            "description": "The call of the first block to go on from, which `more` named"
           }
         ],
         "responses": {
@@ -772,6 +778,10 @@
               "type": "string"
             },
             "description": "Each as `sendTransaction` takes it, with its signature"
+          },
+          "more": {
+            "type": "integer",
+            "description": "Only of a block too long for one answer, which comes alone: the call to go on from"
           }
         }
       }
