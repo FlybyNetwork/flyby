@@ -36,7 +36,8 @@ export class Shop {
     if (from === undefined) {
       // Before the payments, or one that comes meanwhile would be missed.
       const now = await this.#client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
-      const found = await past(this.#client, filters, paid, (seen) => seen.length >= few);
+      // A new shop has no payments to find, however far back it looks.
+      const found = await past(this.#client, filters, paid, (seen) => seen.length >= few, 20);
       found.reverse().forEach(this.#add);
       this.#read = now.latestIndexedBlockHeight;
       return;

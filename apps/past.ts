@@ -5,12 +5,13 @@ type Client = Flyby["client"];
 type Asked = Parameters<Client["getEvents"]>[0];
 type Answer = Awaited<ReturnType<Client["getEvents"]>>;
 
-/** The newest events `filters` let through, newest first, until `enough`. */
+/** The newest events `filters` let through, newest first, until `enough` or `most` pages. */
 export async function past<T>(
   client: Pick<Client, "getEvents">,
   filters: Asked["filters"],
   read: (event: Answer["events"][number]["event"], block: bigint) => T | undefined,
   enough: (seen: T[]) => boolean,
+  most = Infinity,
 ) {
   const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
   const seen: T[] = [];
@@ -23,6 +24,6 @@ export async function past<T>(
     }
     cursor = page.nextCursor;
     // A page can be empty and not the last.
-  } while (cursor && !(seen.length && enough(seen)));
+  } while (cursor && --most > 0 && !(seen.length && enough(seen)));
   return seen;
 }
