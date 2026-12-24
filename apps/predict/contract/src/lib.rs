@@ -359,8 +359,13 @@ impl FlybyTick for Predict {
         let market = Market {
             id,
             open: market.open + 1,
-            // The timer keeps its beat after a turn that was a little late.
-            turned: TimePoint::new(now - if late < round / 2 { late } else { 0 }),
+            // The timer keeps its beat after a late turn. Too little of this one may be left
+            // for a round, which then lasts until the end of the next.
+            turned: TimePoint::new(match late {
+                _ if late < round / 2 => now - late,
+                _ if late < round => now - late + round,
+                _ => now,
+            }),
             start: price,
         };
         self.market.set_exclusive(&market);
