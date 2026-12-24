@@ -114,7 +114,8 @@
           </div>
           <p>The contract also turns taps away when:</p>
           <ul>
-            <li>the last price is more than half a second old, or prices began, or came back after more than three seconds away, within the last minute;</li>
+            <li>the price is old: the operator stops posting half a second after its source goes quiet, and the contract refuses a price posted over half a second ago;</li>
+            <li>prices began, or came back after more than three seconds away, within the last minute;</li>
             <li>the square is more than 12 rows above or below the price;</li>
             <li>the square would pay under 1.05× or over 25×;</li>
             <li>the payout fell by more than a tenth between what you saw and what the contract would give;</li>

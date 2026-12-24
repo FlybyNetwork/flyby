@@ -7,8 +7,9 @@ import type { Pace } from "./pace.ts";
 export const PRICE = 100_000_000;
 /** An unchanged price is posted again this often, so readers can tell it is live. */
 const REPEAT_MS = 100;
-/** A source that has been silent this long is no longer trusted. */
-const SILENT_MS = 2000;
+/** After this long without a word the last price is not posted again. A contract sees only when
+ * it was posted, so this adds to the age it allows: Tapline's `STALE` and this fit in its `LEAD`. */
+const SILENT_MS = 500;
 /** After this long without a word, the connection itself is taken for dead. */
 const DEAD_MS = 10_000;
 

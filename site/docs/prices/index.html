@@ -7,7 +7,7 @@
             Two feeds, named in <code>status.feeds</code>, and <a href="#more">any others the operator adds</a>. A block sees the price of the block before it.
           </p>
           <ul>
-            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops posting it while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left.</li>
+            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left.</li>
             <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, posted each second. The gateway stops when Stellar Index flags the price or is silent for eight seconds. Until then it posts the last price again, with a new time.</li>
             <li><b>Both</b> also stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is up to a few minutes behind. That check is skipped while Reflector has no price from the last 15 minutes.</li>
           </ul>
@@ -42,7 +42,7 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
           <h2>Any other price</h2>
           <p>An operator adds a feed with one option: a name, and the pair on Binance it follows.</p>
           <pre data-name="In the repository"><code>npm start --workspace gateway -- --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
-          <p>Each is posted up to ten times a second, and stops while it is over 10% from Reflector, if Reflector knows it. A feed can be added to a session that already runs: stop the gateway and start it again with the option.</p>
+          <p>Each is posted up to ten times a second, and stops half a second after Binance goes quiet. It also stops while it is over 10% from Reflector, if Reflector knows it. A feed can be added to a session that already runs: stop the gateway and start it again with the option.</p>
           <p>A page finds it by name:</p>
           <pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>
           </section>

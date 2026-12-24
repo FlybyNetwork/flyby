@@ -16,7 +16,7 @@ const MS: u64 = 1_000_000;
 /// Stakes are taken for one round, which then runs for as long again.
 pub const ROUND_MS: u32 = 30_000;
 /// Stakes stop this long before the start price is read. It is longer than the
-/// feed repeats a silent source (2 s) and `STALE_MS` together, so nobody can
+/// feed repeats a silent source (0.5 s) and `STALE_MS` together, so nobody can
 /// stake on a move the feed has yet to show.
 pub const CLOSED_MS: u32 = 4_000;
 /// An older price is not used.

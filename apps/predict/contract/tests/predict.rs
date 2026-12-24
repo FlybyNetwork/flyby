@@ -256,7 +256,7 @@ fn stakes_close_before_the_price_is_read() {
     fails(g.claim("alice", 1), PredictError::NotOver);
 }
 
-/// A source may be silent for two seconds before its price is no longer posted.
+/// Even if a silent source's price were posted for two seconds more.
 #[test]
 fn no_round_starts_at_a_price_from_before_stakes_closed() {
     let g = Game::new();
