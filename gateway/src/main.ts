@@ -70,7 +70,7 @@ const extra = values.feed.map((given) => {
   return { name, symbol };
 });
 const urls = values.council?.split(",").filter(Boolean) ?? [];
-// Unless told otherwise, everyone has to agree.
+// Unless told otherwise, the fewest the hub takes.
 const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
 const dir = values.dir ?? join("data", network);
 const session = await startSession({
