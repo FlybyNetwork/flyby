@@ -18,6 +18,8 @@
 <li>A session does not start from <a href="/docs/operator/">an older copy</a> of its folder, nor without its keys.</li>
 <li>No cash-out is paid while Stellar holds less than the session owes. <a href="/docs/reference/http/#status"><code>/status</code></a> then says <code>"held": true</code>.</li>
 <li><a href="/docs/timers/">Timers and random values</a> of apps that received a record from Stellar come before those of strangers, however many a stranger asks for.</li>
+<li>The SDK has <a href="/docs/reference/typescript/"><code>uploadCode</code></a>, which puts a Stellar contract's code on Stellar.</li>
+<li>The faucet of a public session gives 20 session tokens at a time, not 200, as what they pay for has to fit in the engine's memory.</li>
 <li><a href="/docs/prices/">XLM/USD</a> is Binance's live price, checked against Stellar Index, instead of an average made every five seconds.</li>
 <li><b>Changes your client:</b> <a href="/docs/reference/http/#blocks"><code>GET /blocks</code></a> gives a very long block in parts.</li>
 <li>On Exchange, large offers far from the market no longer push out those near it.</li>

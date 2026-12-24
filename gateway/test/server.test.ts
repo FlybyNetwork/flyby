@@ -82,11 +82,14 @@ before(async () => {
     link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,
     isFull: () => false,
-    faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),
+    faucet: async (to, _, own) => (askers.push(own ? "own" : "stranger"), void (await fund(operator, to, 20n * TOKEN))),
   };
   stop.unshift(await startServer(options));
   flyby = await openFlyby(url);
 });
+
+/** Who the faucet took each request to be from. */
+const askers: string[] = [];
 
 after(async () => {
   for (const s of stop) await s();
@@ -102,7 +105,7 @@ function call(path: string, body: unknown, from = "1.1.1.1") {
 }
 
 function feedOf(wallet: Wallet) {
-  return deploy(wallet, engineCode("flyby_feed"), 100n * TOKEN, (at) =>
+  return deploy(wallet, engineCode("flyby_feed"), 10n * TOKEN, (at) =>
     FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }),
   );
 }
@@ -637,6 +640,24 @@ test("the council reads blocks however busy the visitors are", async (t) => {
   await Promise.all(taken);
 });
 
+test("blocks are read no further once whoever asked has left", async (t) => {
+  let [reading, isOver] = [false, false];
+  const blocks = (_from: number, _count: number, _call: number, signal: AbortSignal) => {
+    reading = true;
+    return new Promise((_, fail) => signal.addEventListener("abort", () => (isOver = true, fail(signal.reason))));
+  };
+  t.after(await startServer({ ...options, journal: { blocks } as unknown as Journal, port: 9632 }));
+  const stop = new AbortController();
+  const asked = fetch("http://127.0.0.1:9632/blocks?from=1", { signal: stop.signal });
+  asked.catch(() => {});
+  while (!reading) await sleep(10);
+  stop.abort();
+  for (let i = 0; !isOver; i++) {
+    assert(i < 300);
+    await sleep(10);
+  }
+});
+
 test("calls that come together are kept together, and none goes on before that", async (t) => {
   const file = join(dir, "together.db");
   const sent: string[] = [];
@@ -694,6 +715,7 @@ test("answers behind another on their connection are counted out when the caller
 test("the faucet and the calls are limited per caller", async () => {
   const engine = toBase58(operator.account.address);
   const codes: number[] = [];
+  askers.length = 0;
   for (let i = 0; i < 4; i++) codes.push((await call("/faucet", { engine }, "2.2.2.2")).status);
   assert.deepEqual(codes, [200, 200, 200, 429]);
   assert.equal((await call("/faucet", { engine }, "9.9.9.9, 2.2.2.2")).status, 429);
@@ -711,6 +733,8 @@ test("the faucet and the calls are limited per caller", async () => {
     const asked = await fetch("http://127.0.0.1:9623/faucet", { method: "POST", body: JSON.stringify({ engine }) });
     assert.equal(asked.status, 200);
   }
+  // Strangers get less, as what they store fills the engine's memory.
+  assert.deepEqual(askers, [...Array(4).fill("stranger"), ...Array(3).fill("own")]);
   await stopStrict();
   // A large body takes as long as many calls, and is charged like them.
   const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } });

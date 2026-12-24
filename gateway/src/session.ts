@@ -77,6 +77,8 @@ export interface SessionOptions {
   url?: string;
   /** Take no more deposits, for good. All else goes on, so that everyone can leave. */
   closing?: boolean;
+  /** Pay nobody before `hold(false)`, when someone has seen that Stellar holds what is owed. */
+  holdFirst?: boolean;
   report: (event: BridgeEvent) => void;
   onError: (error: unknown) => void;
   /** The engine stopped by itself, and the session with it. */
@@ -205,9 +207,10 @@ export async function startSession(options: SessionOptions) {
     });
     // Named after the port: a new session in this folder does not owe what an old one did.
     const payments = new Payments(join(dir, `payments-${saved.port}.db`));
-    let held = false;
+    /** Nobody has looked yet while it is undefined. */
+    let held = options.holdFirst ? undefined : false;
     const bridge = startBridge({
-      held: () => held,
+      held: () => held !== false,
       payments,
       stellar,
       calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys }),

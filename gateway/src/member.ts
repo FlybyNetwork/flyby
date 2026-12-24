@@ -20,7 +20,7 @@ import {
   type Client, connect, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
-import { heardUpTo } from "./bridge.ts";
+import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block } from "./journal.ts";
 import { died, holdFolder, startNode } from "./node.ts";
@@ -394,6 +394,9 @@ function checkOrder(blocks: Block[], height: number) {
   }
 }
 
+/** Why an engine does not take a call that says something about the call. All else is our engine's own trouble. */
+const LASTING = new Set(["invalidParams", "transactionInvalid", "transactionRejected"]);
+
 /** Runs the calls of the blocks past `tip`, and compares what came of all of them. */
 export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0) {
   const answers = await askAll(url, blocks.filter((block) => block.height > tip).flatMap((block) => [
@@ -401,11 +404,12 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
     ["dev_produceBlock", { blockTimepoint: block.time }] as [string, object],
   ]));
   // A call it will not take makes the block come out differently, which is seen below.
-  const failed = answers.find((a) => a.error)?.error;
+  const errors = answers.flatMap(({ error }) => error ?? []);
+  const failed = errors.find((e) => !LASTING.has(e.data?.kind ?? "")) ?? errors[0];
   for (const block of blocks) {
     const head = await made(client, block.height);
     if (head.txsHash !== block.txsHash || head.eventsHash !== block.eventsHash) {
-      if (JSON.stringify(failed ?? "").includes("backendUnavailable")) throw new Unfit(`Our engine did not take a call: ${failed!.message}`);
+      if (failed && !LASTING.has(failed.data?.kind ?? "")) throw new Unfit(`Our engine did not take a call: ${failed.message}`);
       // Whether our engine took every call then, nobody knows any more.
       if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
       throw new Disagreement(`Block ${block.height} comes out differently${failed ? ` (${failed.message})` : ""}`);
@@ -576,16 +580,18 @@ export class Arrivals {
       { type: "contract", contractIds: [this.#hub.options.contractId], topics },
     ];
     const cursor = this.#seen.cursor;
-    const oldest = async () =>
-      this.#stellar.getEvents({ filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + 10, limit: 100 });
+    const after = (oldest: number) => this.#stellar.getEvents({ filters, startLedger: oldest + 10, limit: 100 });
     const page = await (cursor
-      ? this.#stellar.getEvents({ filters, cursor, limit: 100 }).catch((e) => {
-          // We were away for too long. An arrival that is gone by now is missed when it is looked for.
+      ? this.#stellar.getEvents({ filters, cursor, limit: 100 }).catch(async (e) => {
           if (!/within the ledger range/.test(String(e?.message))) throw e;
+          const { oldestLedger } = await this.#stellar.getHealth();
+          // This server is only behind the one we asked before.
+          if (remembered({ cursor, ledger: 0 }, oldestLedger)) throw e;
+          // We were away for too long. An arrival that is gone by now is missed when it is looked for.
           this.#seen.missed();
-          return oldest();
+          return after(oldestLedger);
         })
-      : oldest());
+      : after((await this.#stellar.getHealth()).oldestLedger));
     const events = page.events.flatMap(({ topic, value }) => this.#hub.parseEvent(topic, value) ?? []);
     this.#seen.arrived(events, page.cursor);
     return page.cursor !== cursor;
@@ -605,6 +611,7 @@ export class Seen {
       CREATE TABLE IF NOT EXISTS said (what TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS arrival (number TEXT PRIMARY KEY, event TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS taken (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS came (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS past (height INTEGER PRIMARY KEY, digest TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `);
@@ -679,7 +686,12 @@ export class Seen {
     this.#together(() => {
       const put = this.#db.prepare("INSERT OR IGNORE INTO arrival VALUES (?, ?)");
       const take = this.#db.prepare("INSERT OR IGNORE INTO taken VALUES (?)");
-      for (const { name, data } of events) if (name === "RolledBack") take.run(String(data.delegation));
+      const come = this.#db.prepare("INSERT OR IGNORE INTO came VALUES (?)");
+      for (const { name, data } of events) {
+        if (name === "RolledBack") take.run(String(data.delegation));
+        // A delegation has the number it arrived with.
+        if (name === "Delegated") come.run(String(data.arrival));
+      }
       for (const event of events) if ("arrival" in event.data) put.run(String(event.data.arrival), toText(event));
       this.#write("cursor", cursor);
     });
@@ -692,11 +704,16 @@ export class Seen {
 
   /** Whether its app took a record back, or may have while we were away for too long. */
   takenBack(delegation: bigint) {
-    return this.#note("missed") === "yes" || !!this.#db.prepare("SELECT 1 FROM taken WHERE delegation = ?").get(String(delegation));
+    const is = (table: string) => !!this.#db.prepare(`SELECT 1 FROM ${table} WHERE delegation = ?`).get(String(delegation));
+    return is("taken") || (this.#note("missed") === "yes" && !is("came"));
   }
 
+  /** What became of the records that came before this is not known. */
   missed() {
-    this.#write("missed", "yes");
+    this.#together(() => {
+      this.#db.exec("DELETE FROM came");
+      this.#write("missed", "yes");
+    });
   }
 
   /** The commit its app made in the same transaction as an action, of the action's record. */

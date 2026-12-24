@@ -87,7 +87,7 @@ test("a call that is never answered ends, and another session than the one expec
 });
 
 test("a page left open while the session was replaced signs no deposit to the old one", async (t) => {
-  const says: { operator: number; closing?: boolean } = { operator: 3 };
+  const says: { operator: number; closing?: boolean; cashOuts?: object } = { operator: 3 };
   const { url } = await gateway(t, () => {}, says);
   const flyby = await openFlyby(url);
   says.operator = 4;
@@ -95,6 +95,8 @@ test("a page left open while the session was replaced signs no deposit to the ol
   await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /Another session runs here now/);
   Object.assign(says, { operator: 3, closing: true });
   await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /takes no more deposits/);
+  Object.assign(says, { closing: false, cashOuts: { waiting: 1, seconds: 1, failed: 0, held: true } });
+  await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /pays nobody out for now/);
 });
 
 test("one answer that is lost does not end a wait", async () => {

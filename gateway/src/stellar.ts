@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { openRpc, type StellarNetwork } from "@flyby/sdk";
+import { openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
 import type { ActionCall, Commit, Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
@@ -42,12 +42,8 @@ export interface CashOut {
   amount: bigint;
 }
 
-/** Puts a built contract's code on Stellar and returns its hash. */
-export async function uploadCode(net: StellarNetwork, key: Keypair, name: string) {
-  const wasm = readFileSync(new URL(`${name}.wasm`, ARTIFACTS));
-  await perform(net, key, Operation.uploadContractWasm({ wasm }));
-  return hash(wasm);
-}
+/** Puts our build of a contract on Stellar and returns its hash. */
+export const uploadCode = (net: StellarNetwork, key: Keypair, name: string) => upload(net, key, readFileSync(new URL(`${name}.wasm`, ARTIFACTS)));
 
 /** Whether a contract on Stellar runs our build of `name`. */
 export async function runsOurs(server: Pick<rpc.Server, "getContractWasmByContractId">, contractId: string, name: string) {

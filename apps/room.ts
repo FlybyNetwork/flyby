@@ -4,11 +4,10 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import { clientOptions, deploy, engineAddress, type Flyby, lasting, openHub, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, lasting, openHub, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as Standings } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
-import { uploadCode } from "../gateway/src/stellar.ts";
 import { sameCode } from "./saved.ts";
 
 const WASM = new URL("../contracts/stellar/flyby_overgrow.wasm", import.meta.url);
@@ -48,7 +47,7 @@ export async function openRoom(
   }
   sameCode(saved, [readFileSync(game.code), readFileSync(WASM)], report);
   if (!saved.home) {
-    const wasmHash = await uploadCode(network, owner, "flyby_overgrow");
+    const wasmHash = await uploadCode(network, owner, readFileSync(WASM));
     const made = await Standings.deploy({ hub, host: owner.publicKey() }, { ...options, wasmHash });
     saved.home = (await made.signAndSend()).result.options.contractId;
     store();

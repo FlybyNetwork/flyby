@@ -84,7 +84,7 @@ before(async () => {
   const council = { urls: members.map((m) => m.url), threshold: 3 };
   [session] = await Promise.all([
     startSession({
-      dir: join(root, "session"), stellar: net, port: 9664, blockMs: 100, council,
+      dir: join(root, "session"), stellar: net, port: 9664, blockMs: 100, council, holdFirst: true,
       report: (event) => log.push(event), onError: (e) => log.push({ e: String(e) }),
     }),
     friendbot(net, user),
@@ -152,6 +152,12 @@ test("a record and tokens come home with the council's signatures", async () => 
     (await ERC20.v0_1.getBalanceOf.view({ client: session.client, address: xlm().engine, args: { addr: wallet.account.address } })).value;
   await until("the credit", async () => (await balance()) === 50n * TOKEN);
   await exit(wallet, user, 20n * TOKEN);
+  // Nobody has looked yet whether Stellar holds enough for everyone.
+  await until("the wait", () => session.cashOuts().waiting === 1);
+  await sleep(3000);
+  assert.equal(await paid(user), 0n);
+  assert.equal(session.cashOuts().held, undefined);
+  session.hold(false);
   await until("the cash-out", async () => (await paid(user)) === 20n * TOKEN);
 });
 
@@ -162,7 +168,7 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
   assert.equal(await paid(user), 20n * TOKEN);
   // As if it had been away for so long that Stellar's server no longer knows its place.
   const seen = new DatabaseSync(join(root, "one", "seen.db"));
-  assert.equal(seen.prepare("UPDATE note SET value = ? WHERE name = 'cursor'").run(`${999_999_999n << 32n}-0000000000`).changes, 1);
+  assert.equal(seen.prepare("UPDATE note SET value = ? WHERE name = 'cursor'").run(`${"0".repeat(19)}-0000000000`).changes, 1);
   seen.close();
   // Something else has its engine's port. It gives up, and keeps what its engine has.
   const kept = join(root, "one", "engine", "kept");

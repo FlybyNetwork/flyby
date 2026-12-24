@@ -24,7 +24,10 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 120s
-    environment: *names
+    environment:
+      <<: *names
+      # What contracts store has to fit in it. Up to half of the machine's memory is fine.
+      ENGINE_MEMORY: ${ENGINE_MEMORY:-4G}
     volumes:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data

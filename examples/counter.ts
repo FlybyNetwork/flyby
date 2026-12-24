@@ -19,11 +19,11 @@ import {
   run,
   toEngine,
   TOKEN,
+  uploadCode,
 } from "@flyby/sdk";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
-import { uploadCode } from "../gateway/src/stellar.ts";
 
 const flyby = await openFlyby(process.argv[2] ?? "http://127.0.0.1:8787");
 const port = engineAddress(flyby.status.port);
@@ -56,7 +56,7 @@ await step("Faucet: a Stellar account and an engine account", async () => {
 
 console.log("\nDeploy the same app on both sides");
 const onStellar = await step("  Stellar contract", async () => {
-  const wasmHash = await uploadCode(network, user, "flyby_counter");
+  const wasmHash = await uploadCode(network, user, readFileSync(new URL("../contracts/stellar/flyby_counter.wasm", import.meta.url)));
   const made = await StellarCounter.deploy(
     { hub: hubId, owner: user.publicKey() },
     { ...clientOptions(network, user), wasmHash },
@@ -66,7 +66,7 @@ const onStellar = await step("  Stellar contract", async () => {
 const appId = onStellar.options.contractId;
 const code = readFileSync(new URL("../contracts/engine/flyby_counter.rv32a", import.meta.url));
 const app = await step("  Engine contract", () =>
-  deploy(player, code, 20n * TOKEN, (at) =>
+  deploy(player, code, 10n * TOKEN, (at) =>
     EngineCounter.v0_1.initialize.invocation(at, gas(), {
       config: {
         port,

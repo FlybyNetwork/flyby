@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
@@ -7,8 +8,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
+import { heardUpTo } from "../src/bridge.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkRests, Seen } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkRests, runAgain, Seen } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 
 const COUNT = 250;
@@ -22,7 +24,7 @@ test("a member finds arrivals on every page, after a restart, and when its place
   let forgotten = false;
   // All in one ledger; a full page's cursor is its last event.
   const stellar = {
-    getHealth: async () => ({ oldestLedger: 1 }),
+    getHealth: async () => ({ oldestLedger: asked.length > 3 ? 5 : 1 }),
     getEvents: async ({ cursor, startLedger, limit }: { cursor?: string; startLedger?: number; limit: number }) => {
       asked.push(cursor ?? startLedger!);
       if (cursor && forgotten) {
@@ -56,7 +58,61 @@ test("a member finds arrivals on every page, after a restart, and when its place
   await find(third, 1);
   forgotten = true;
   await find(third, COUNT);
-  assert.deepEqual(asked.slice(3), [11, place(100), 11, place(100), place(200)]);
+  assert.deepEqual(asked.slice(3), [11, place(100), 15, place(100), place(200)]);
+});
+
+test("a Stellar server that is a ledger behind has not forgotten anything", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-behind-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let [newest, oldest] = [100, 1];
+  const at = (ledger: number) => `${(BigInt(ledger) << 32n) - 1n}-0000000000`;
+  const stellar = {
+    getHealth: async () => ({ oldestLedger: oldest }),
+    getEvents: async ({ cursor, startLedger }: { cursor?: string; startLedger?: number }) => {
+      const from = cursor ? heardUpTo(cursor) + 1 : startLedger!;
+      if (from > newest || from < oldest) throw { code: -32600, message: `startLedger must be within the ledger range: ${oldest} - ${newest}` };
+      const events = [[20, "Delegated", 7n], [150, "Delegated", 8n], [320, "Delegated", 10n]] as const;
+      return { events: events.filter(([l]) => l >= from && l <= newest).map(([, name, value]) => ({ topic: name, value })), cursor: at(newest + 1) };
+    },
+  };
+  const hub = {
+    options: { contractId: "hub" },
+    spec: { eventTopicFilter: () => [] },
+    parseEvent: (name: string, delegation: bigint) => ({ name, data: { arrival: delegation } }),
+  };
+  const seen = new Seen(join(root, "seen.db"));
+  const arrivals = new Arrivals(seen, hub as never, 1, stellar as never, () => {});
+  const { signal } = new AbortController();
+  await arrivals.hear(100, signal);
+  newest = 98;
+  // The operator asks again later.
+  await assert.rejects(arrivals.hear(200, signal), ({ message }: { message: string }) => /within the ledger range/.test(message));
+  newest = 200;
+  await arrivals.hear(200, signal);
+  assert.equal(seen.takenBack(7n), false);
+  assert.equal(seen.takenBack(8n), false);
+  // Away for so long that what happened meanwhile is gone: nobody knows of the ones before, but all is known of those after.
+  [newest, oldest] = [400, 300];
+  await arrivals.hear(400, signal);
+  assert.deepEqual([7n, 8n, 9n, 10n].map((d) => seen.takenBack(d)), [true, true, true, false]);
+});
+
+test("a call our own engine had no room for is not held against the operator", async (t) => {
+  let kind = "";
+  const engine = createServer(async (request, response) => {
+    let body = "";
+    for await (const part of request) body += part;
+    const answers = JSON.parse(body).map(({ id, method }: any) =>
+      ({ jsonrpc: "2.0", id, ...(method === "sendTransaction" ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
+    response.end(JSON.stringify(answers));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  t.after(() => void engine.close());
+  const client = { getBlockByHeight: async () => ({ txsHash: "other", eventsHash: "other" }) };
+  const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
+  const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1);
+  for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call/);
+  for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, /comes out differently/);
 });
 
 test("a member says so when Stellar has forgotten an arrival it never saw", { timeout: 20_000 }, async (t) => {
@@ -65,7 +121,7 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   // It was off after the fifth, and the next three are gone.
   let left = [1, 2, 3, 4, 5];
   const stellar = {
-    getHealth: async () => ({ oldestLedger: 1 }),
+    getHealth: async () => ({ oldestLedger: 2 }),
     getEvents: async ({ cursor }: { cursor?: string }) => {
       if (cursor === "5" && left[0] === 9) throw { code: -32600, message: "startLedger must be within the ledger range: 5 - 9" };
       const events = left.filter((n) => n > Number(cursor ?? 0)).map((n) => ({ topic: [], value: BigInt(n) }));

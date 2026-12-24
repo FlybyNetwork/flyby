@@ -6,6 +6,7 @@ import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
@@ -90,6 +91,7 @@ const session = await startSession({
   url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
   council,
   closing: values.closing,
+  holdFirst: true,
   report: log,
   onError,
   onExit: (why) => {
@@ -127,6 +129,16 @@ const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: nu
   const feed = session.feeds.find((f) => f.name === name)!.engine;
   noticed(name, source, "not posted, as its source is silent or the others disagree", "posted again");
   parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs, leastMs));
+  // A price that the contract refuses is no error to who posts it.
+  let taken = true;
+  const reading = setInterval(async () => {
+    if (!source.latest()) return;
+    const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+    const now = !!value && Date.now() - Number(value.at / 1_000_000n) < CHECK_MS;
+    if (now !== taken) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
+    taken = now;
+  }, CHECK_MS);
+  parts.push(() => clearInterval(reading));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
@@ -169,9 +181,10 @@ const count = async () => {
   // Once can be a Stellar server that is a ledger behind.
   short = lacks.length ? short + 1 : 0;
   // Paying on would give the first to ask what belongs to the others.
-  session.hold(short > 1);
+  if (short !== 1) session.hold(short > 1);
   if (short > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} in the session, so no cash-out is paid until that is right` });
 };
+void count().catch(onError);
 const counting = setInterval(() => void count().catch(onError), CHECK_MS);
 parts.push(() => clearInterval(counting));
 const stopServer = await startServer({
@@ -202,10 +215,11 @@ const stopServer = await startServer({
   },
   // Here everything shares one address: the apps that set themselves up, and whoever tries them.
   limits: values.host === "127.0.0.1" && !values["behind-proxy"] ? { callsPerSecond: 3000, faucetPerHour: 300 } : undefined,
-  faucet: async (engine, account) => {
+  faucet: async (engine, account, own) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);
-    await fund(session.wallet, engine, 200n * TOKEN);
+    // A token pays for a megabyte of the engine's memory, which strangers must not fill.
+    await fund(session.wallet, engine, (own ? 200n : 20n) * TOKEN);
     // Most apps can do without.
     await session.giveDollars(engine).catch(onError);
   },

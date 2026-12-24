@@ -5,13 +5,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, gas, lasting, openFlyby, openHub, run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, gas, lasting, openFlyby, openHub, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { Oracle } from "./src/oracle.ts";
 import { Client as StellarOracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { load, save, topUp } from "../saved.ts";
-import { uploadCode } from "../../gateway/src/stellar.ts";
 
 const code = readFileSync(new URL("../../contracts/engine/oracle.rv32a", import.meta.url));
 const wasm = readFileSync(new URL("../../contracts/stellar/flyby_oracle.wasm", import.meta.url));
@@ -66,7 +65,7 @@ const inDollars = feeds.filter((feed) => (saved.home && saved.feeds ? saved.feed
 // Each contract it deploys takes 50 of its tokens along.
 await topUp(flyby, wallet.account.address);
 if (!saved.home) {
-  const wasmHash = await uploadCode(network, owner, "flyby_oracle");
+  const wasmHash = await uploadCode(network, owner, wasm);
   const made = await StellarOracle.deploy(
     { hub, owner: owner.publicKey(), assets: inDollars.map((feed) => feed.name.split("/")[0]!) },
     { ...clientOptions(network, owner), wasmHash },
