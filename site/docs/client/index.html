@@ -9,7 +9,7 @@
 
 const flyby = await openFlyby("http://127.0.0.1:8787");
 flyby.status.hub;       // the hub on Stellar
-flyby.status.operator;  // the operator your contract delegates to</code></pre><p>Ask <code>status</code> for addresses. Do not write them into your page, because a new session has new ones.</p>
+flyby.status.operator;  // the operator your contract delegates to</code></pre><p>Ask <code>status</code> for addresses. Do not write them into your page, because a new session has new ones. The hub is the exception: with anything of value, pass <code>{ expect: { hub, operator } }</code> as you know them. Otherwise whoever takes over the gateway's address can name a contract of their own, and your players would deposit there.</p>
 </section>
 <section id="sign-in">
 <h2>Sign in</h2>

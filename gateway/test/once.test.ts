@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Account, Asset, Keypair, Operation, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
-import { type Kept, NETWORKS, sendOnce } from "@flyby/sdk";
+import { type Kept, NETWORKS, NoAnswer, sendOnce, sendSurely } from "@flyby/sdk";
 
 const net = NETWORKS.local;
 const key = Keypair.random();
@@ -44,7 +44,7 @@ function ledger() {
   };
   let xdr: string | undefined;
   const kept: Kept = { get: () => xdr, set: (now) => (xdr = now) };
-  return { state, send: () => sendOnce(net, sign, kept, server) };
+  return { state, sign, server, kept, send: () => sendOnce(net, sign, kept, server) };
 }
 
 test("a lost answer is looked up, not sent again", async () => {
@@ -110,4 +110,21 @@ test("one that is only just too old is waited out, then replaced", async () => {
   setTimeout(() => (state.late = 100), 1500);
   await send();
   assert.equal(state.landed, 1);
+});
+
+test("a caller that is there for one answer is not told of a failure while the transaction may have landed", async () => {
+  const { state, sign, server, kept } = ledger();
+  state.lose = true;
+  await sendSurely(net, sign, kept, server);
+  assert.equal(state.landed, 1);
+
+  // Refused for good, or turned away by the one who signs, it does not ask on.
+  const bad = ledger();
+  bad.state.refuse = true;
+  await assert.rejects(sendSurely(net, bad.sign, bad.kept, bad.server), /refused/);
+  await assert.rejects(sendSurely(net, async () => { throw new Error("declined"); }, ledger().kept, bad.server), /declined/);
+
+  const gone = ledger();
+  gone.state.deaf = true;
+  await assert.rejects(sendSurely(net, gone.sign, gone.kept, gone.server, 2), NoAnswer);
 });
