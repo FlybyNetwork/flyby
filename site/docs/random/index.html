@@ -4,8 +4,8 @@
   <h1>Random values</h1>
   <p class="lede">Your contract asks for a value and gets one a few blocks later that nobody could pick.</p>
           <p>
-            The operator publishes the hash of a secret before anyone asks. Your value is made from that
-            secret, your address and your tag, so anyone can check it afterwards.
+            The operator publishes the hash of a secret before anyone asks. Your value is made from that secret, your address, your tag
+            and the player's seed, so anyone can check it afterwards.
           </p>
           <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a few blocks from now.
 /// Take `seed` from your user: without one, the operator can tell the value early.
