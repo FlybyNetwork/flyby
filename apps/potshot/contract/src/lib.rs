@@ -1,0 +1,690 @@
+//! Potshot: up to eight players in one arena, everyone for themselves, first
+//! to fifteen kills. The contract moves nobody by itself: each player's steps
+//! and shots are calls of their own, held to the same speed, walls and gun.
+//! What one player does and what is done to them are kept apart, so that all
+//! of them can act in the same block. The best players are committed to
+//! Stellar after every round.
+//!
+//! Its Stellar half is `apps/potshot/stellar`.
+#![cfg_attr(not(feature = "dev"), no_std)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+use flyby_engine::*;
+use thruput_sdk::storage::{Deletable, Map, Value};
+use thruput_sdk::*;
+
+pub mod arena;
+
+use arena::{BLOCKS, Block, EYE, JUMP, Point, SEATS, SPEED, STARTS};
+
+thruput_sdk::declare_mock_contract!();
+
+/// Kills that win a round, and how long one lasts.
+pub const KILLS: u32 = 15;
+pub const ROUND_MS: u64 = 240_000;
+/// Time to read the scores before the next round.
+pub const REST_MS: u64 = 8000;
+/// A seat whose player did nothing for this long may be taken.
+pub const AWAY_MS: u64 = 10_000;
+/// From a death to coming back, and how long nobody can hurt you then, unless you shoot.
+pub const BACK_MS: u64 = 2000;
+pub const SHIELD_MS: u64 = 1500;
+
+pub const HEALTH: u32 = 100;
+pub const BODY: u32 = 26;
+pub const HEAD: u32 = 55;
+pub const MAGAZINE: u32 = 30;
+pub const SHOT_MS: u64 = 110;
+pub const RELOAD_MS: u64 = 1500;
+/// Shots sent on time can land this much too late, and the next one on time.
+pub const BUNCH_MS: u64 = 150;
+/// Longer than a jump off the highest place takes to land.
+pub const AIR_MS: u64 = 1300;
+/// The most a player can have moved since their last call that arrived.
+pub const LEASH: i32 = 400;
+/// The most corners in one call.
+pub const PATH: usize = 16;
+/// How far back in time a shot may have been aimed, for what was on the player's screen.
+pub const REWIND_MS: u64 = 300;
+/// A page draws a move over no longer than this, however long the player stood before it.
+pub const GLIDE_MS: u64 = 100;
+/// Places kept of each player, newest first.
+const TRAIL: usize = 14;
+
+/// The standings keep this many players.
+pub const WINNERS: usize = 20;
+/// A player on Stellar and their rounds won.
+const WIN: usize = 36;
+
+#[contract_exception]
+pub enum PotshotError {
+    AlreadyInitialized = 1,
+    NotAllowed = 2,
+    /// The room came from a contract other than this game's on Stellar.
+    Stranger = 3,
+    /// This game already has its room, or has none yet.
+    WrongRoom = 4,
+    BadState = 5,
+    SeatTaken = 6,
+    AlreadySeated = 7,
+    /// Dead, or not in this round yet: `spawn` first.
+    Down = 8,
+    /// Alive already, or dead for too short a time.
+    TooSoon = 9,
+    /// Too far, or into something solid.
+    BadStep = 10,
+    /// Reloading, out of rounds, or faster than the gun.
+    NotReady = 11,
+    RoundOver = 12,
+}
+
+#[contract_type]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Config {
+    pub port: Address<FlybyPortClient>,
+    /// The game's contract on Stellar.
+    pub home: StellarAddress,
+}
+
+/// Where a player is and looks. Angles are in 65,536ths of a turn.
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pose {
+    pub at: Point,
+    pub yaw: u32,
+    pub pitch: i32,
+}
+
+/// Where a player was at a block time in milliseconds.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub time: u64,
+    pub at: Point,
+}
+
+/// What only the player's own steps write.
+#[contract_type]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Track {
+    pub player: ContractAddress,
+    /// Centimetres they may still move at once.
+    pub leash: i32,
+    pub pose: Pose,
+    /// How high they last stood, and when.
+    pub ground: i32,
+    pub grounded: u64,
+    /// Newest first.
+    pub trail: Vec<Mark>,
+    /// The round and life they last came into.
+    pub round: u32,
+    pub life: u32,
+    /// Nobody can hurt them before this, unless they shoot.
+    pub shield: u64,
+}
+
+/// What only the player's own shots write.
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gun {
+    /// The life it was last used in.
+    pub life: u32,
+    pub rounds: u32,
+    /// When it can fire again.
+    pub ready: u64,
+    pub kills: u32,
+    /// The round those were made in.
+    pub round: u32,
+}
+
+/// What the others' shots write.
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Harm {
+    pub life: u32,
+    pub taken: u32,
+    pub at: u64,
+    pub deaths: u32,
+    pub round: u32,
+}
+
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Round {
+    pub number: u32,
+    pub starts: u64,
+    pub ends: u64,
+}
+
+#[contract_type]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fighter {
+    pub seat: u32,
+    pub player: ContractAddress,
+    pub pose: Pose,
+    pub alive: bool,
+    /// Whether nobody can hurt them yet.
+    pub safe: bool,
+    pub health: u32,
+    pub rounds: u32,
+    pub kills: u32,
+    pub deaths: u32,
+}
+
+#[contract_type]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Winner {
+    pub player: ContractAddress,
+    pub wins: u32,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct SeatEvent {
+    pub seat: u32,
+    pub player: Option<ContractAddress>,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct StepEvent {
+    pub seat: u32,
+    pub pose: Pose,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct SpawnEvent {
+    pub seat: u32,
+    pub round: u32,
+    pub life: u32,
+    pub at: Point,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct ShotEvent {
+    pub seat: u32,
+    pub from: Point,
+    /// Where it ended.
+    pub to: Point,
+    pub hit: Option<Hit>,
+}
+
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub seat: u32,
+    pub head: bool,
+    pub health: u32,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct RoundEvent {
+    pub round: Round,
+    /// Who won the one before. Nobody wins a draw.
+    pub winner: Option<ContractAddress>,
+}
+
+#[thruput_sdk::storage]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Potshot {
+    config: Value<Config>,
+    /// The delegation this game runs on.
+    room: Value<u64>,
+    round: Value<Round>,
+    tracks: Map<u32, Value<Track>>,
+    guns: Map<u32, Value<Gun>>,
+    harms: Map<u32, Value<Harm>>,
+    /// The seat each player took last. Written by every `join`, so that two by
+    /// one player in one block clash.
+    joined: Map<ContractAddress, Value<u32>>,
+    /// `WIN` bytes for each winner, best first, as kept on Stellar.
+    standings: Value<State>,
+    wins: Map<ContractAddress, Value<u32>>,
+}
+
+fn millis() -> u64 {
+    *get_block_timepoint() / 1_000_000
+}
+
+fn decode(state: &State) -> Vec<Winner> {
+    let winner = |bytes: &[u8; WIN]| Winner {
+        player: ContractAddress::new(bytes[..32].try_into().unwrap()),
+        wins: u32::from_be_bytes(bytes[32..].try_into().unwrap()),
+    };
+    state.as_slice().as_chunks().0.iter().map(winner).collect()
+}
+
+fn encode(standings: &[Winner]) -> State {
+    let mut bytes = Vec::with_capacity(standings.len() * WIN);
+    for winner in standings {
+        bytes.extend_from_slice(winner.player.as_slice());
+        bytes.extend_from_slice(&winner.wins.to_be_bytes());
+    }
+    let state = bytes.as_slice().try_into().ok();
+    state.or_throw(PotshotError::BadState)
+}
+
+/// Where a player was at `then`, between the two places kept around it.
+fn rewound(trail: &[Mark], then: u64) -> Option<Point> {
+    let i = trail.iter().position(|m| m.time <= then)?;
+    let Mark { time: start, at: a } = trail[i];
+    let Some(Mark { time: end, at: b }) = i.checked_sub(1).map(|i| trail[i]) else {
+        return Some(a);
+    };
+    let start = start.max(end.saturating_sub(GLIDE_MS));
+    let part = then.saturating_sub(start) as i32;
+    let whole = (end - start).max(1) as i32;
+    let mix = |a: i32, b: i32| a + (b - a) * part / whole;
+    Some(Point {
+        x: mix(a.x, b.x),
+        y: mix(a.y, b.y),
+        z: mix(a.z, b.z),
+    })
+}
+
+impl Potshot {
+    fn track(&self, seat: u32) -> Option<Track> {
+        self.tracks.at(&seat).try_get().none_if_missing()
+    }
+
+    fn gun(&self, seat: u32) -> Gun {
+        let gun = self.guns.at(&seat).try_get().none_if_missing();
+        gun.unwrap_or_default()
+    }
+
+    fn harm(&self, seat: u32) -> Harm {
+        let harm = self.harms.at(&seat).try_get().none_if_missing();
+        harm.unwrap_or_default()
+    }
+
+    fn seated(&self) -> impl Iterator<Item = (u32, Track)> + '_ {
+        (0..SEATS).filter_map(|n| self.track(n).map(|track| (n, track)))
+    }
+
+    /// The player's own seat, in a round that is on.
+    fn mine(&self, seat: u32, now: u64) -> (Track, Round) {
+        let track = self.track(seat).or_throw(PotshotError::NotAllowed);
+        ensure(track.player == get_caller(), PotshotError::NotAllowed);
+        let round = self.round.get();
+        let on = now >= round.starts && now < round.ends;
+        ensure(on, PotshotError::RoundOver);
+        (track, round)
+    }
+
+    /// Whether a player just came back, and did not shoot since.
+    fn is_safe(&self, seat: u32, track: &Track, now: u64) -> bool {
+        now < track.shield && self.gun(seat).life != track.life
+    }
+
+    fn alive(track: &Track, harm: &Harm, round: &Round) -> bool {
+        track.round == round.number && !(harm.life == track.life && harm.taken >= HEALTH)
+    }
+
+    /// Moves the player, if they can have come this far.
+    fn go(track: &mut Track, path: &[Point], now: u64) {
+        let since = now.saturating_sub(track.trail[0].time).min(1000) as i32;
+        track.leash = LEASH.min(track.leash + SPEED * since / 1000);
+        for to in path {
+            let from = track.pose.at;
+            track.leash -= arena::distance(from, *to);
+            let fits = track.leash >= 0 && arena::passes(from, *to);
+            ensure(fits, PotshotError::BadStep);
+            let ground = arena::floor(*to);
+            if to.z <= ground {
+                track.ground = ground;
+                track.grounded = now;
+            } else {
+                let low = to.z <= ground.max(track.ground) + JUMP;
+                let brief = now <= track.grounded + AIR_MS;
+                ensure(low && brief, PotshotError::BadStep);
+            }
+            track.pose.at = *to;
+        }
+        let at = track.pose.at;
+        track.trail.insert(0, Mark { time: now, at });
+        track.trail.truncate(TRAIL);
+    }
+
+    /// Ends the round and opens the next.
+    fn finish(&mut self, round: Round, now: u64, last: Option<(u32, u32)>) {
+        let kills = |n: u32| match last {
+            // The kill that ends the round is not in the storage yet.
+            Some((seat, kills)) if seat == n => kills,
+            _ => Some(self.gun(n))
+                .filter(|g| g.round == round.number)
+                .map_or(0, |g| g.kills),
+        };
+        let scores: Vec<_> = self.seated().map(|(n, t)| (kills(n), t.player)).collect();
+        let best = scores.iter().map(|(k, _)| *k).max().unwrap_or(0);
+        let mut first = scores.iter().filter(|(k, _)| *k == best && best > 0);
+        let winner = first.next().filter(|_| first.next().is_none());
+        let winner = winner.map(|(_, player)| *player);
+        if let Some(player) = winner {
+            self.won(player);
+        }
+        let next = Round {
+            number: round.number + 1,
+            starts: now + REST_MS,
+            ends: now + REST_MS + ROUND_MS,
+        };
+        self.round.set_exclusive(&next);
+        log_event(&RoundEvent {
+            round: next,
+            winner,
+        });
+    }
+
+    fn won(&mut self, player: ContractAddress) {
+        let Some(room) = self.room.try_get().none_if_missing() else {
+            return;
+        };
+        let mut standings = decode(&self.standings.get());
+        // Standings brought from Stellar may know of wins this session has not seen.
+        let known = standings.iter().find(|w| w.player == player);
+        let mut count = self.wins.at_mut(&player);
+        let wins = count.try_get().none_if_missing().unwrap_or(0);
+        let wins = wins.max(known.map_or(0, |w| w.wins)).saturating_add(1);
+        count.set(&wins);
+        match standings.iter_mut().find(|w| w.player == player) {
+            Some(winner) => winner.wins = wins,
+            None => {
+                // Full standings make room only for someone with more wins than the last.
+                if standings.get(WINNERS - 1).is_some_and(|w| w.wins < wins) {
+                    standings.truncate(WINNERS - 1);
+                }
+                if standings.len() < WINNERS {
+                    standings.push(Winner { player, wins });
+                }
+            }
+        }
+        standings.sort_by_key(|w| core::cmp::Reverse(w.wins));
+        let state = encode(&standings);
+        self.standings.set(&state);
+        self.config.get().port.client().commit(room, state);
+    }
+}
+
+#[contract(throws = PotshotError, emits(SeatEvent, StepEvent, SpawnEvent, ShotEvent, RoundEvent))]
+impl Potshot {
+    pub fn initialize(&mut self, config: &Config) {
+        ensure(
+            self.config.try_get().none_if_missing().is_none(),
+            PotshotError::AlreadyInitialized,
+        );
+        self.config.set_exclusive(config);
+        let now = millis();
+        self.round.set(&Round {
+            number: 1,
+            starts: now,
+            ends: now + ROUND_MS,
+        });
+    }
+
+    /// Everything solid, for a page to draw and to walk by.
+    pub fn arena(&self) -> Vec<Block> {
+        BLOCKS.to_vec()
+    }
+
+    pub fn round(&self) -> Round {
+        self.round.get()
+    }
+
+    pub fn fighters(&self) -> Vec<Fighter> {
+        let round = self.round.get();
+        let fighter = |(seat, track): (u32, Track)| {
+            let (gun, harm) = (self.gun(seat), self.harm(seat));
+            let taken = if harm.life == track.life { harm.taken } else { 0 };
+            Fighter {
+                seat,
+                player: track.player,
+                pose: track.pose,
+                alive: Self::alive(&track, &harm, &round),
+                safe: self.is_safe(seat, &track, millis()),
+                health: HEALTH.saturating_sub(taken),
+                rounds: if gun.life == track.life { gun.rounds } else { MAGAZINE },
+                kills: if gun.round == round.number { gun.kills } else { 0 },
+                deaths: if harm.round == round.number { harm.deaths } else { 0 },
+            }
+        };
+        self.seated().map(fighter).collect()
+    }
+
+    /// The best players, best first.
+    pub fn standings(&self) -> Vec<Winner> {
+        let state = self.standings.try_get().none_if_missing();
+        state.map(|state| decode(&state)).unwrap_or_default()
+    }
+
+    /// Takes a seat that is empty, or whose player went away.
+    pub fn join(&mut self, seat: u32) {
+        ensure(seat < SEATS, PotshotError::SeatTaken);
+        let now = millis();
+        let old = self.track(seat);
+        let taken = old.as_ref().is_some_and(|t| now < t.trail[0].time + AWAY_MS);
+        ensure(!taken, PotshotError::SeatTaken);
+        let player = get_caller();
+        let elsewhere = self.seated().any(|(n, t)| n != seat && t.player == player);
+        ensure(!elsewhere, PotshotError::AlreadySeated);
+        self.joined.at_mut(&player).set_exclusive(&seat);
+        let mut trail = Vec::with_capacity(1);
+        trail.push(Mark { time: now, at: Point::default() });
+        // Lives go on counting, so that nothing done to the last player here counts for this one.
+        self.tracks.at_mut(&seat).set_exclusive(&Track {
+            player,
+            leash: 0,
+            ground: 0,
+            grounded: now,
+            pose: Pose::default(),
+            trail,
+            round: 0,
+            life: old.map_or(1, |t| t.life + 1),
+            shield: 0,
+        });
+        self.guns.at_mut(&seat).set_exclusive(&Gun::default());
+        let harm = Harm::default();
+        self.harms.at_mut(&seat).set_exclusive(&harm);
+        log_event(&SeatEvent {
+            seat,
+            player: Some(player),
+        });
+    }
+
+    pub fn leave(&mut self, seat: u32) {
+        let track = self.track(seat).or_throw(PotshotError::NotAllowed);
+        ensure(track.player == get_caller(), PotshotError::NotAllowed);
+        self.tracks.at_mut(&seat).delete_exclusive();
+        log_event(&SeatEvent { seat, player: None });
+    }
+
+    /// Puts the player at the start farthest from everyone, at the beginning of a round or after a death.
+    pub fn spawn(&mut self, seat: u32) {
+        let now = millis();
+        let (mut track, round) = self.mine(seat, now);
+        let harm = self.harm(seat);
+        if track.round == round.number {
+            let down = !Self::alive(&track, &harm, &round);
+            ensure(down && now >= harm.at + BACK_MS, PotshotError::TooSoon);
+        }
+        let others: Vec<_> = self
+            .seated()
+            .filter(|(n, t)| *n != seat && Self::alive(t, &self.harm(*n), &round))
+            .map(|(_, t)| t.pose.at)
+            .collect();
+        let room = |start: &Point| {
+            let near = others.iter().map(|o| arena::distance(*start, *o)).min();
+            // Nobody else here: everyone gets another start.
+            near.unwrap_or(((start.x ^ start.y ^ (seat as i32 * 977)) & 1023) + 1)
+        };
+        let at = *STARTS.iter().max_by_key(|s| room(s)).unwrap();
+        track.round = round.number;
+        track.life += 1;
+        track.pose.at = at;
+        track.leash = 0;
+        track.ground = at.z;
+        track.grounded = now;
+        track.shield = now + SHIELD_MS;
+        track.trail.clear();
+        track.trail.push(Mark { time: now, at });
+        self.tracks.at_mut(&seat).set_exclusive(&track);
+        log_event(&SpawnEvent {
+            seat,
+            round: round.number,
+            life: track.life,
+            at,
+        });
+    }
+
+    /// Moves the player along `path`, which has every corner since the last step.
+    pub fn step(&mut self, seat: u32, path: Vec<Point>, yaw: u32, pitch: i32) {
+        let now = millis();
+        let (mut track, round) = self.mine(seat, now);
+        let here = Self::alive(&track, &self.harm(seat), &round);
+        ensure(here, PotshotError::Down);
+        ensure(path.len() <= PATH, PotshotError::BadStep);
+        Self::go(&mut track, &path, now);
+        track.pose.yaw = yaw;
+        track.pose.pitch = pitch;
+        self.tracks.at_mut(&seat).set_exclusive(&track);
+        let pose = track.pose;
+        log_event(&StepEvent { seat, pose });
+    }
+
+    /// Fires from beside where the player last stepped along `ray`, which
+    /// ends where the shot would. `seen` is how many milliseconds old the others were on the
+    /// player's screen.
+    pub fn fire(&mut self, seat: u32, at: Point, ray: Point, seen: u64) {
+        let now = millis();
+        let (track, round) = self.mine(seat, now);
+        let here = Self::alive(&track, &self.harm(seat), &round);
+        ensure(here, PotshotError::Down);
+        let mut gun = self.gun(seat);
+        if gun.life != track.life {
+            gun.life = track.life;
+            gun.rounds = MAGAZINE;
+            gun.ready = 0;
+        }
+        if gun.round != round.number {
+            gun.round = round.number;
+            gun.kills = 0;
+        }
+        let ready = gun.rounds > 0 && now >= gun.ready;
+        ensure(ready, PotshotError::NotReady);
+        let long = [ray.x, ray.y, ray.z].iter().all(|v| v.abs() <= 10_000);
+        ensure(long, PotshotError::NotAllowed);
+        gun.rounds -= 1;
+        gun.ready = gun.ready.max(now.saturating_sub(BUNCH_MS)) + SHOT_MS;
+        let stands = track.pose.at;
+        let near = arena::distance(stands, at) <= LEASH && arena::passes(stands, at);
+        ensure(near, PotshotError::BadStep);
+
+        let mut from = at;
+        from.z += EYE;
+        let then = now.saturating_sub(seen.min(REWIND_MS));
+        let mut end = arena::wall(from, ray);
+        let mut struck = None;
+        for (n, other) in self.seated().filter(|(n, _)| *n != seat) {
+            let harm = self.harm(n);
+            if self.is_safe(n, &other, now) || !Self::alive(&other, &harm, &round) {
+                continue;
+            }
+            let Some(feet) = rewound(&other.trail, then) else {
+                continue;
+            };
+            if let Some((t, head)) = arena::body(from, ray, feet).filter(|(t, _)| *t < end) {
+                end = t;
+                struck = Some((n, other.life, harm, head));
+            }
+        }
+        let hit = struck.map(|(n, life, mut harm, head)| {
+            if harm.life != life {
+                harm.life = life;
+                harm.taken = 0;
+            }
+            if harm.round != round.number {
+                harm.round = round.number;
+                harm.deaths = 0;
+            }
+            harm.taken += if head { HEAD } else { BODY };
+            harm.at = now;
+            if harm.taken >= HEALTH {
+                harm.deaths += 1;
+                gun.kills += 1;
+            }
+            self.harms.at_mut(&n).set_exclusive(&harm);
+            Hit {
+                seat: n,
+                head,
+                health: HEALTH.saturating_sub(harm.taken),
+            }
+        });
+        self.guns.at_mut(&seat).set_exclusive(&gun);
+        let part = |ray: i32| ((ray as i64 * end as i64) >> 20) as i32;
+        log_event(&ShotEvent {
+            seat,
+            from,
+            to: Point {
+                x: from.x + part(ray.x),
+                y: from.y + part(ray.y),
+                z: from.z + part(ray.z),
+            },
+            hit,
+        });
+        if gun.kills >= KILLS {
+            self.finish(round, now, Some((seat, gun.kills)));
+        }
+    }
+
+    pub fn reload(&mut self, seat: u32) {
+        let now = millis();
+        let (track, round) = self.mine(seat, now);
+        let here = Self::alive(&track, &self.harm(seat), &round);
+        ensure(here, PotshotError::Down);
+        let mut gun = self.gun(seat);
+        let part = gun.life == track.life && gun.rounds < MAGAZINE;
+        ensure(part && now + BUNCH_MS >= gun.ready, PotshotError::NotReady);
+        gun.rounds = MAGAZINE;
+        gun.ready = now + RELOAD_MS;
+        self.guns.at_mut(&seat).set_exclusive(&gun);
+    }
+
+    /// Ends a round whose time is up. Anyone may call this.
+    pub fn end(&mut self) {
+        let now = millis();
+        let round = self.round.get();
+        ensure(now >= round.ends, PotshotError::TooSoon);
+        self.finish(round, now, None);
+    }
+}
+
+#[contract]
+impl FlybyApp for Potshot {
+    fn flyby_receive(
+        &mut self,
+        delegation: u64,
+        app: &StellarAddress,
+        _key: Key,
+        state: State,
+        _data: Data,
+    ) {
+        let config = self.config.get();
+        ensure(config.port == get_caller(), PotshotError::NotAllowed);
+        ensure(*app == config.home, PotshotError::Stranger);
+        let open = self.room.try_get().none_if_missing().is_some();
+        ensure(!open, PotshotError::WrongRoom);
+        let whole = state.as_slice().len().is_multiple_of(WIN);
+        ensure(whole, PotshotError::BadState);
+        self.room.set_exclusive(&delegation);
+        self.standings.set(&state);
+    }
+
+    /// The standings go home when their owner asks for them on Stellar.
+    fn flyby_release(&mut self, delegation: u64) {
+        let port = self.config.get().port;
+        let operator = get_caller() == port.client().operator();
+        ensure(operator, PotshotError::NotAllowed);
+        let room = self.room.try_get().none_if_missing();
+        ensure(room == Some(delegation), PotshotError::WrongRoom);
+        self.room.delete_exclusive();
+        port.client().release(delegation, self.standings.get());
+    }
+}

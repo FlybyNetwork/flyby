@@ -585,6 +585,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "potshot"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-port",
+ "potshot",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "predict"
 version = "0.1.0"
 dependencies = [
