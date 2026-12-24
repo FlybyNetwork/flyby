@@ -239,6 +239,26 @@ fn two_payouts_in_one_block_do_not_pay_twice() {
 }
 
 #[test]
+fn calls_in_every_block_do_not_eat_a_low_rate() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, 99, w.start + ENDS).assert_success();
+    let add = |amount| w.run("payer", move || streams().fund(ID + 1, amount));
+    w.at(1);
+    add(1000).assert_success();
+    for i in 1..=100 {
+        w.at(1 + i * 10);
+        add(1).assert_success();
+    }
+    w.at(1100);
+    let stream = w
+        .run("operator", || streams().stream(ID + 1))
+        .assert_return_as::<Option<Stream>>()
+        .unwrap();
+    assert!((98..=99).contains(&stream.owed), "owed {}", stream.owed);
+    assert_eq!(stream.owed + stream.left, 1100);
+}
+
+#[test]
 fn no_order_of_calls_makes_or_loses_money() {
     let w = World::new();
     let (mut out, mut funded, mut ms) = (0, FUNDS, 0);

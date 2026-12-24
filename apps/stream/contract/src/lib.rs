@@ -74,10 +74,18 @@ impl Stream {
     fn earn(&mut self, now: TimePoint) {
         let until = now.min(self.ends).max(self.since);
         let time = *until - *self.since;
-        let earned = (self.per_second * time as i128 / SECOND as i128).min(self.left);
+        let earned = self.per_second * time as i128 / SECOND as i128;
+        if earned >= self.left {
+            self.owed += core::mem::take(&mut self.left);
+            self.since = until;
+            return;
+        }
         self.left -= earned;
         self.owed += earned;
-        self.since = until;
+        // Only the time that was paid for: anyone may call this in every block, and
+        // what is rounded down must not be lost each time.
+        let paid = (earned * SECOND as i128 + self.per_second - 1) / self.per_second;
+        self.since = TimePoint::new(*self.since + paid as u64);
     }
 }
 

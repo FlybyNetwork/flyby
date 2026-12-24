@@ -17,7 +17,8 @@ data.push_back(from.len() as u8);</code></pre>
     <p>No call is made every second. The contract keeps the time of its last sum, and does the next one when money is added, paid out or sent back.</p>
     <pre data-src="apps/stream/contract/src/lib.rs"><code>let until = now.min(self.ends).max(self.since);
 let time = *until - *self.since;
-let earned = (self.per_second * time as i128 / SECOND as i128).min(self.left);</code></pre>
+let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
+    <p>What is rounded down is not lost: the time it stands for counts again in the next sum. Otherwise someone could call the contract in every block and round a small wage away.</p>
     <p>The page does the same sum many times a second to show the number moving, by the session's clock, which it reads from the <a href="/docs/prices/">prices</a>. If the money runs out, nothing is earned until more is added, and not for the time in between.</p>
   </section>
   <section id="collect">
