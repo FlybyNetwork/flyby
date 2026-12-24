@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { Journal } from "../src/journal.ts";
+import { Arrivals, Seen } from "../src/member.ts";
+
+const COUNT = 250;
+const place = (n: number) => `${1n << 32n}-${n}`;
+
+test("a member finds arrivals on every page, after a restart, and when its place is too old", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-arrivals-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { signal } = new AbortController();
+  const asked: (string | number)[] = [];
+  let forgotten = false;
+  // All in one ledger; a full page's cursor is its last event.
+  const stellar = {
+    getHealth: async () => ({ oldestLedger: 1 }),
+    getEvents: async ({ cursor, startLedger, limit }: { cursor?: string; startLedger?: number; limit: number }) => {
+      asked.push(cursor ?? startLedger!);
+      if (cursor && forgotten) {
+        forgotten = false;
+        throw { code: -32600, message: "startLedger must be within the ledger range: 5 - 9" };
+      }
+      const from = Number(cursor?.split("-")[1] ?? 0);
+      const events = Array.from({ length: Math.min(limit, COUNT - from) }, (_, i) => ({ topic: [], value: BigInt(from + i + 1) }));
+      return { events, cursor: place(from + events.length) };
+    },
+  };
+  const hub = {
+    options: { contractId: "hub" },
+    spec: { eventTopicFilter: () => [] },
+    parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
+  };
+  const start = (file = "seen.db") => new Arrivals(new Seen(join(root, file)), hub as never, 1, stellar as never, () => {});
+  const find = async (arrivals: Arrivals, n: number) =>
+    assert.equal(((await arrivals.find(BigInt(n), signal)).data as { arrival: bigint }).arrival, BigInt(n));
+
+  const first = start();
+  await find(first, 1);
+  await find(first, 101);
+  assert.deepEqual(asked, [11, place(100)]);
+  const second = start();
+  await find(second, 100);
+  await find(second, COUNT);
+  assert.deepEqual(asked.slice(2), [place(200)]);
+
+  const third = start("other.db");
+  await find(third, 1);
+  forgotten = true;
+  await find(third, COUNT);
+  assert.deepEqual(asked.slice(3), [11, place(100), 11, place(100), place(200)]);
+});
+
+test("a block made while others are read is not handed out without the one before it", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-gap-"));
+  const engine = createServer(async (request, response) => {
+    let body = "";
+    for await (const part of request) body += part;
+    const answers = JSON.parse(body).map(({ id, method, params }: any) => {
+      const height = Number(params.blockHeight);
+      const head = [9, 10, 12, 13].includes(height) ? { blockHeight: params.blockHeight } : null;
+      return { jsonrpc: "2.0", id, result: method === "getBlockByHeight" ? head : { transactions: [] } };
+    });
+    response.end(JSON.stringify(answers));
+  }).listen(0, "127.0.0.1");
+  await new Promise((done) => engine.once("listening", done));
+  const journal = new Journal(join(root, "journal.db"), `http://127.0.0.1:${(engine.address() as AddressInfo).port}`);
+  t.after(() => {
+    journal.close();
+    engine.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  assert.deepEqual((await journal.blocks(9, 10)).map(({ height }) => height), [9]);
+});

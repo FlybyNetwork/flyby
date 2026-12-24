@@ -120,7 +120,9 @@ export class Journal {
   async blocks(from: number, count: number): Promise<Block[]> {
     const heights = Array.from({ length: Math.min(count, MOST_BLOCKS) + 1 }, (_, i) => String(from + i));
     const heads = await this.#ask(heights.map((blockHeight) => ["getBlockByHeight", { blockHeight }]));
-    const made = heads.filter(Boolean).slice(0, -1);
+    // One may be made while they are read, and be there after one that was not yet.
+    const missing = heads.findIndex((head) => !head);
+    const made = heads.slice(0, missing < 0 ? heads.length : missing).slice(0, -1);
     const lists = await this.#callsOf(made.map((head) => head.blockHeight));
     const blocks: Block[] = [];
     let size = 0;

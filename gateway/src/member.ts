@@ -374,7 +374,7 @@ export async function checkArrivals(
 }
 
 /** What the hub said came in for this operator, read from Stellar by ourselves. */
-class Arrivals {
+export class Arrivals {
   readonly #seen: Seen;
   readonly #hub: ReturnType<typeof openHub>;
   readonly #operator: number;
@@ -444,7 +444,7 @@ class Arrivals {
 }
 
 /** Everything that may be signed, and what it rests on. */
-class Seen {
+export class Seen {
   readonly #db: DatabaseSync;
   height: number;
 
