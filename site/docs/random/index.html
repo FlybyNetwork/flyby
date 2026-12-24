@@ -2,9 +2,9 @@
 <meta name="description" content="Random values for a session contract that anyone can check afterwards." />
 <article>
   <h1>Random values</h1>
-  <p class="lede">Your contract asks for a value and gets one a few blocks later that nobody could pick.</p>
+  <p class="lede">Your contract asks for a value and gets one a few blocks later. No player can pick it, and an honest operator does not.</p>
           <p>
-            The operator publishes the hash of a secret before anyone asks. Your value is made from that secret, your address, your tag
+            The operator publishes the hash of a secret, and later calls are tied to it. Your value is made from that secret, your address, your tag
             and the player's seed, so anyone can check it afterwards.
           </p>
           <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a few blocks from now.
@@ -17,8 +17,9 @@ pub trait FlybyRandomApp {
     /// round's secret, your address, the tag (big-endian) and the seed.
     fn flyby_random(&amp;mut self, tag: u64, value: [u8; 32]);
 }</code></pre>
-          <p>The operator is bound to its secret before anyone asks, and learns the player's seed only from the call. So neither side knows the value beforehand, and neither can pick it.
-            The operator does see it first, and could refuse to take the call or to answer it. An answer that stays out is visible to everyone.
+          <p id="trust">A player never knows the operator's secret, so no player can pick a value. The operator learns the player's seed from the call, and the call is tied to its secret when it runs.
+            Our gateway takes each secret from one key and never looks at the seed. A dishonest operator could hold a call back, try secrets until one gives the value it wants, publish that hash and then run the call. Nobody could tell from the check below.
+            It could also refuse to take a call or to answer it. An answer that stays out is visible to everyone. Do not stake real money on these values with an operator you do not trust.
             If your contract keeps refusing a value, the operator tries for about a week.</p>
           <p>Others can work it out shortly before it is delivered, so take no more bets once you have asked for one.</p>
 <section id="a-roll">
@@ -55,7 +56,7 @@ await run(player, roll.invocation(app, gas(), { delegation, seed: randomSeed() }
 </section>
 <section id="check-a-value">
 <h2>Check a value</h2>
-<p>The random contract logs two events: the request, which carries the hash the operator had already published, and the answer, which carries the secret. Give both to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom } from "@flyby/sdk";
+<p>The random contract logs two events: the request, which carries the hash that was published when the call ran, and the answer, which carries the secret. Give both to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom } from "@flyby/sdk";
 
 if (!(await checkRandom(asked, answered))) warn("This value is not the one that was promised");</code></pre><p>It works the value out again from the secret and the seed, and the secret's hash, in the player's own browser. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
 </section>

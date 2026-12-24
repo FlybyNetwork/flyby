@@ -159,10 +159,11 @@ Not built: private sessions, sessions in several regions, disputes.
   ones we run are all ours. There are no stakes and no disputes.
 - **The way out covers records, not tokens.** A silent operator costs an app what
   happened since the last commit. Deposits need the operator's signature to leave.
-- **Random values:** each is made from a secret the operator is already bound to and a
-  seed from the player, so nobody knows one before it is asked for, and `checkRandom` in
-  the SDK proves it. The operator learns it first, and could refuse to take the call or to
-  answer it. Others can work it out shortly before it is delivered, so take no more bets
+- **Random values:** each is made from the operator's secret and a seed from the player, so
+  nobody knows one before it is asked for. `checkRandom` in the SDK proves that the secret
+  was fixed before the call ran, not before the operator saw the seed: a dishonest one
+  could hold the call back and swap its secret to pick the value. It also learns each value
+  first, and could refuse to take the call or to answer it. Others can work it out shortly before it is delivered, so take no more bets
   once you have asked for one.
 - **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
   price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),

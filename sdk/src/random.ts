@@ -8,8 +8,8 @@ type Answered = Pick<flyby_engine.v0_1.RandomEvent, "topics" | "fields">;
  * knows the value before the player asks. */
 export const randomSeed = () => bytes32(crypto.getRandomValues(new Uint8Array(32)));
 
-/** Whether a random value is the one that follows from the request and the secret the operator was
- * already bound to. Takes the two events of the random contract: the request, and the answer to it. */
+/** Whether a random value is the one that follows from the request and the secret whose
+ * hash was published when the call ran. Takes the two events of the random contract: the request, and the answer to it. */
 export async function checkRandom(asked: Asked, answered: Answered) {
   const { tag, seed, round } = asked.fields;
   const { secret, value } = answered.fields;
