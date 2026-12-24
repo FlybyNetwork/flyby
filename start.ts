@@ -101,7 +101,9 @@ function start(name: string, cwd: string, args: string[], ready: string, again =
   });
 }
 
-/** Runs a part that finishes by itself. If it fails, everything stops, unless it is `live`: then it is tried again. */
+/** Once all is up, a part that fails stops nothing. */
+let up = false;
+/** Runs a part that finishes by itself. If it fails, everything stops, unless it is `live` or all is up: then it is tried again. */
 function finish(name: string, cwd: string, args: string[]) {
   return new Promise<void>((done) => {
     const run = () => {
@@ -114,7 +116,7 @@ function finish(name: string, cwd: string, args: string[]) {
         if (code === 0) return done();
         if (stopping) return;
         console.error(`${name} failed (${code})`);
-        if (!live) return void stop(1);
+        if (!live && !up) return void stop(1);
         await sleep(30_000);
         if (!stopping) run();
       });
@@ -222,16 +224,17 @@ Budget    http://localhost:5179
 Stream    http://localhost:5171
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);
+up = true;
 // Run again, a setup pays for more storage, and wakes an oracle that was given up on.
-const hourly = async (step: () => Promise<unknown>) => {
+const often = async (step: () => Promise<unknown>) => {
   for (;;) {
-    await sleep(3_600_000);
+    await sleep(1_200_000);
     await step();
   }
 };
+// Each by itself, so that one that fails keeps no other waiting.
+for (const step of [setUpSite, ...Object.keys(templates).map((name) => () => setUp(name))]) void often(step);
 if (live) {
-  // Each by itself, so that one that fails keeps no other waiting.
-  for (const step of [setUpSite, ...Object.keys(templates).map((name) => () => setUp(name))]) void hourly(step);
   // A session that hangs does not exit, so nothing would start it again.
   let [last, still] = [0, 0];
   for (; still < 6; await sleep(30_000)) {
