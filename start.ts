@@ -1,10 +1,10 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
 // Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live]
-// --council runs that many members beside it, who check every block and sign too.
+// --council runs that many members beside it, who check every block and sign too. A session keeps its own.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, renameSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,12 +21,17 @@ const { values } = parseArgs({
     network: { type: "string", default: "testnet" },
     host: { type: "string", default: "127.0.0.1" },
     hub: { type: "string" },
-    council: { type: "string", default: "0" },
+    council: { type: "string" },
     live: { type: "boolean", default: false },
   },
 });
 const { network, host, hub, live } = values;
-const council = Number(values.council);
+/** A session keeps its council, so members that ran here have to run again. */
+const session = join(root, `gateway/data/${network}/session.json`);
+const saved: string[] = existsSync(session)
+  ? JSON.parse(readFileSync(session, "utf8")).council?.members.map((m: { url: string }) => new URL(m.url).hostname) ?? []
+  : [];
+const council = Number(values.council ?? saved.filter((host) => host === "127.0.0.1").length);
 if (!Number.isInteger(council) || council < 0 || council > 5) throw new Error("A council has up to five members here");
 
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
