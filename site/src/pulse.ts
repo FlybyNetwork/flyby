@@ -6,6 +6,8 @@ export const GATEWAY: string = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1
 /** Blocks are read this far back to work out the pace. */
 const WINDOW_MS = 2500;
 const GAPS = 12;
+/** Stellar closes a ledger every few seconds, so after this long without one it has stopped. */
+const STOPPED_MS = 30_000;
 
 export interface Session {
   status: Status;
@@ -41,7 +43,7 @@ export function onSession(take: Listener<Session>, everyMs = 2000) {
   }
 }
 
-/** Follows Stellar's ledgers, asking the Stellar node itself. */
+/** Follows Stellar's ledgers, asking the Stellar node itself. `undefined` means it does not answer, or stands still. */
 export function onLedger(take: Listener<Ledger>) {
   ledgers.add(take);
   if (ledgers.size === 1) void readLedgers();
@@ -100,6 +102,8 @@ async function readSession() {
 async function readLedgers() {
   const closes: { sequence: number; time: number }[] = [];
   let skew = Infinity;
+  let movedAt = 0;
+  let told: number | undefined;
   for (;;) {
     await seen();
     const rpcUrl = latest?.status.network.rpcUrl;
@@ -123,11 +127,16 @@ async function readLedgers() {
       if (last?.sequence !== sequence) {
         closes.push({ sequence, time });
         if (closes.length > GAPS) closes.shift();
+        movedAt = performance.now();
+      } else if (performance.now() - movedAt > STOPPED_MS) throw new Error("No new ledgers");
+      if (told !== sequence) {
+        told = sequence;
         const first = closes[0]!;
         const everyMs = sequence > first.sequence ? (time - first.time) / (sequence - first.sequence) : undefined;
         for (const take of ledgers) take({ sequence, at: time + skew, everyMs });
       }
     } catch {
+      told = undefined;
       for (const take of ledgers) take(undefined);
     }
     await wait(1000);

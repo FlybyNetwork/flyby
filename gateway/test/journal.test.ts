@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { calldata, contractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { connect, gas, openWallet } from "@flyby/sdk";
@@ -12,40 +12,54 @@ import { askAll, type Block, Journal } from "../src/journal.ts";
 import { runAgain } from "../src/member.ts";
 import { startNode } from "../src/node.ts";
 
-// The engine takes 1000 requests at once, and answers with 10 MB at most.
-for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30, 400_000]] as const)
-  test(`a block with ${what} than fit one request can be read and run again`, async (t) => {
-    const root = mkdtempSync(join(tmpdir(), "flyby-journal-"));
-    const key = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));
-    const operator = toBase58(key.publicKey.ed25519);
-    for (const name of ["first", "second"]) mkdirSync(join(root, name));
-    const first = await startNode({ dir: join(root, "first"), operator, port: 9670 });
-    const second = await startNode({ dir: join(root, "second"), operator, port: 9672 });
-    const journal = new Journal(join(root, "journal.db"), first.url);
-    const kept = new DatabaseSync(join(root, "journal.db"));
-    t.after(async () => {
-      kept.close();
-      journal.close();
-      await Promise.all([first.stop(), second.stop()]);
-      rmSync(root, { recursive: true, force: true });
-    });
+/** Two engines, the first with a journal, that make a block only when told to. */
+async function engines(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "flyby-journal-"));
+  const key = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));
+  const operator = toBase58(key.publicKey.ed25519);
+  for (const name of ["first", "second"]) mkdirSync(join(root, name));
+  const first = await startNode({ dir: join(root, "first"), operator, port: 9670 });
+  const second = await startNode({ dir: join(root, "second"), operator, port: 9672 });
+  const journal = new Journal(join(root, "journal.db"), first.url);
+  const kept = new DatabaseSync(join(root, "journal.db"));
+  t.after(async () => {
+    kept.close();
+    journal.close();
+    await Promise.all([first.stop(), second.stop()]);
+    rmSync(root, { recursive: true, force: true });
+  });
 
-    const client = await connect(first.url, { fetch: journal.fetch });
-    const from = Number((await client.getChainTip()).blockHeight);
-    const wallet = openWallet(client, key);
-    // They fail, there being no such contract, which is all the same for this.
-    const nowhere = contractAddress(new Uint8Array(32).fill(9));
+  const client = await connect(first.url, { fetch: journal.fetch });
+  const from = Number((await client.getChainTip()).blockHeight);
+  const wallet = openWallet(client, key);
+  const rows = kept.prepare("SELECT count(*) AS n FROM signature");
+  const signed = () => (rows.get() as { n: number }).n;
+  /** They fail, there being no such contract, which is all the same for this. */
+  const nowhere = contractAddress(new Uint8Array(32).fill(9));
+  async function send(count: number, bytes: number) {
+    const all = signed() + count;
     for (let i = 0; i < count; i++) {
-      const push = FlybyFeed.v0_1.push.invocation(nowhere, gas(), { price: BigInt(i) });
+      const push = FlybyFeed.v0_1.push.invocation(nowhere, gas(), { price: BigInt(all - i) });
       const invocation = bytes ? { ...push, calldata: calldata(new Uint8Array(bytes).fill(i)) } : push;
       wallet.execute({ invocation, gasLimit: gas(), expiryBlocks: 100n }).catch(() => {});
     }
-    const rows = kept.prepare("SELECT count(*) AS n FROM signature");
-    for (let i = 0; i < 600 && (rows.get() as { n: number }).n < count; i++) await sleep(50);
+    for (let i = 0; i < 600 && signed() < all; i++) await sleep(50);
     await sleep(500);
-    const now = BigInt(Date.now()) * 1_000_000n;
-    const make = (after: bigint) => ["dev_produceBlock", { blockTimepoint: String(now + after) }] as [string, object];
-    for (const { error } of await askAll(first.url, [make(1n), make(2n), make(3n)])) assert.equal(error, undefined);
+  }
+  let time = BigInt(Date.now()) * 1_000_000n;
+  async function make(count: number) {
+    const call = () => ["dev_produceBlock", { blockTimepoint: String(++time) }] as [string, object];
+    for (const { error } of await askAll(first.url, Array.from({ length: count }, call))) assert.equal(error, undefined);
+  }
+  return { second, journal, kept, from, send, make };
+}
+
+// The engine takes 1000 requests at once, and answers with 10 MB at most.
+for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30, 400_000]] as const)
+  test(`a block with ${what} than fit one request can be read and run again`, async (t) => {
+    const { second, journal, kept, from, send, make } = await engines(t);
+    await send(count, bytes);
+    await make(3);
     // It is told once the block after it is there too.
     let blocks: Block[] = [];
     for (let i = 0; i < 600 && !blocks.length; i++) {
@@ -59,3 +73,25 @@ for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30
     kept.exec("DELETE FROM signature WHERE call = (SELECT call FROM signature LIMIT 1)");
     await assert.rejects(journal.blocks(from + 1, 1), /The signature of \w+ is lost/);
   });
+
+test("blocks too long for one answer come in the next, none left out", async (t) => {
+  const { second, journal, from, send, make } = await engines(t);
+  const calls = [1, 9, 1, 5, 5, 1];
+  for (const count of calls) {
+    await send(count, count > 1 ? 400_000 : 0);
+    await make(1);
+  }
+  await make(2);
+  const read: Block[] = [];
+  const answers: number[] = [];
+  for (let i = 0; i < 600 && read.length < calls.length; i++) {
+    const blocks = await journal.blocks(from + 1 + read.length, calls.length - read.length);
+    if (blocks.length) answers.push(blocks.length);
+    else await sleep(50);
+    read.push(...blocks);
+  }
+  assert.deepEqual(read.map((b) => b.height), calls.map((_, i) => from + 1 + i));
+  assert.deepEqual(read.map((b) => b.calls.length), calls);
+  assert(answers.length > 1, "all of it fit one answer");
+  await runAgain(await connect(second.url), second.url, read);
+});

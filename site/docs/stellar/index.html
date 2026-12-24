@@ -72,6 +72,7 @@ pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Err
         .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
     Ok(())
 }</code></pre>
+          <p>Do not call the hub from <code>flyby_undelegate</code>. It is the hub that calls you, and Stellar does not let a contract be entered twice, so the record could only come home by <a href="#if-the-operator-goes-quiet"><code>rollback</code></a>.</p>
           </section>
 
           <section id="if-the-operator-goes-quiet">

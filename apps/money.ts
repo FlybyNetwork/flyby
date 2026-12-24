@@ -1,8 +1,8 @@
 import { TOKEN } from "@flyby/sdk";
 
-/** An amount of XLM as a person reads it. */
+/** An amount of XLM as a person reads it, rounded down: nobody is shown more than they have. */
 export const xlm = (amount: bigint) =>
-  (Number(amount) / Number(TOKEN)).toLocaleString("en", { maximumFractionDigits: 2 });
+  (Number(amount / (TOKEN / 100n)) / 100).toLocaleString("en", { maximumFractionDigits: 2 });
 
 /** What a person typed, in the smallest unit. */
 export function typed(text: string) {

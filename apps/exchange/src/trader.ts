@@ -14,7 +14,7 @@ export const steps = (how: How) => [
   }[how],
   `Deposit ${START} test XLM` + { test: "", wallet: ", which you approve in your wallet", passkey: ", which you approve with your passkey" }[how],
   "Wait for it to reach the exchange",
-  "Let the exchange take what you trade",
+  `Let the exchange take what you trade, up to ${(START * 1000).toLocaleString("en")} of each`,
 ];
 
 export interface NewOrder {

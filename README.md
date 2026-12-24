@@ -21,7 +21,7 @@ home when the app is done. Stellar stays the owner throughout.
   Its contract always holds what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
-  or about each minute. Any Stellar contract can read them through the SEP-40 interface.
+  or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.
 
 ## How to run
 

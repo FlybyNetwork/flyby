@@ -49,7 +49,7 @@ onSession((s) => {
   show("disk", freeGb >= LOW_GB, freeGb >= LOW_GB ? `${freeGb.toLocaleString("en")} GB free` : `Only ${freeGb} GB free`);
 });
 onLedger((l) =>
-  show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node does not answer from here"),
+  show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node does not answer from here, or has no new ledgers"),
 );
 
 let client: Awaited<ReturnType<typeof connect>> | undefined;
