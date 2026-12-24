@@ -9,6 +9,8 @@ export type How = "test" | "wallet" | "passkey";
 /** Beside its own reserve, an account pays the fee of its deposit. */
 const FEES = TOKEN;
 const RESERVE = TOKEN / 2n;
+/** After this long, no payment that a wallet was asked for can still land. */
+const TOO_OLD_MS = 15 * 60_000;
 
 /** The wallet's account has too little for a deposit. */
 export class TooLittle extends Error {}
@@ -34,6 +36,7 @@ export class Account {
   private coin: ContractAddress;
   private deposits: string;
   private chosenAt: string;
+  private askedAt: string;
   private queue: Promise<unknown> = Promise.resolve();
   protected since = 0n;
 
@@ -46,6 +49,7 @@ export class Account {
     this.coin = engineAddress(flyby.status.tokens[0]!.engine);
     this.deposits = `${name}-deposit-${options.start}-${flyby.status.hub}-${flyby.status.operator}`;
     this.chosenAt = `${name}-account-${flyby.status.hub}`;
+    this.askedAt = `${name}-asked-${flyby.status.hub}`;
     this.stellar = Keypair.fromRawEd25519Seed(stellar);
     this.wallet = flyby.wallet(engine);
     this.address = this.wallet.account.address;
@@ -125,7 +129,8 @@ export class Account {
       console.warn("No new funds:", e);
     });
     // Asked before the balance, as its arrival ends the wait for it.
-    const coming = !!this.chosen && !!this.kept(this.chosen).get();
+    const coming = !!this.chosen
+      && (!!this.kept(this.chosen).get() || Date.now() - Number(localStorage.getItem(this.askedAt)) < TOO_OLD_MS);
     const empty = (await this.balance()) < TOKEN;
     // Only now, as a cash-out to an account that does not exist would fail.
     if (wallet) localStorage.setItem(this.chosenAt, account);
@@ -143,12 +148,21 @@ export class Account {
       if (!wallet && !kept.get()) await refill(this.flyby.status.network, account, start + FEES + RESERVE * 2n);
       let end = Number.POSITIVE_INFINITY;
       let arrived = false;
-      const deposit = this.flyby.deposit(from, token, this.address, start, kept).then((hash) => {
+      // The wallet may answer late, and other money may arrive first and end what is kept.
+      if (wallet) localStorage.setItem(this.askedAt, String(Date.now()));
+      let signed = !!kept.get();
+      const watched = { get: kept.get, set: (xdr?: string) => ((signed = !!xdr), kept.set(xdr)) };
+      const answered = () => wallet && localStorage.removeItem(this.askedAt);
+      const deposit = this.flyby.deposit(from, token, this.address, start, watched).then((hash) => {
+        answered();
         sent(hash);
         if (!arrived) at(2);
         end = Date.now() + 90_000;
       });
-      deposit.catch(() => (end = 0));
+      deposit.catch(() => {
+        end = 0;
+        if (!signed) answered();
+      });
       const arrival = (async () => {
         while ((await this.balance()) < TOKEN) {
           if (Date.now() > end) throw new Error("The deposit has not arrived");

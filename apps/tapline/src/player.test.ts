@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import type { Flyby } from "@flyby/sdk";
+import { addressOf, type Flyby } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -27,10 +27,39 @@ test("a wallet's deposit still on its way comes back to the wallet, even if test
   await player.start(none, none);
   await player.cashOut(player.account);
   assert.deepEqual(asked.exits, [wallet]);
-  // That deposit is done with, so the next choice counts.
-  await player.balance();
+  // It may still land, until it is too old for Stellar.
+  await player.start(none, none);
+  assert.equal(player.account, wallet);
+  await player.cashOut(player.account);
+  const later = Date.now() + 16 * 60_000;
+  mock.method(Date, "now", () => later);
   await player.start(none, none);
   assert.notEqual(player.account, wallet);
+});
+
+test("a deposit the wallet has yet to approve goes back to it, though test money is chosen in another tab", async () => {
+  const { flyby, asked, balances } = session();
+  const wallet = Keypair.random().publicKey();
+  const deposit = flyby.deposit;
+  let approve = () => {};
+  let asking = () => {};
+  const asks = new Promise<void>((done) => (asking = done));
+  flyby.deposit = async (...args) => {
+    if (addressOf(args[0]) === wallet) {
+      asking();
+      await new Promise<void>((done) => (approve = done));
+    }
+    return deposit(...args);
+  };
+  const [tab, other] = [new Player(flyby, address(1)), new Player(flyby, address(1))];
+  const paying = tab.start(none, none, signer(wallet));
+  await asks;
+  await other.start(none, none);
+  balances[toBase58(address(8))] = 0n;
+  approve();
+  await paying;
+  await tab.cashOut(tab.account);
+  assert.deepEqual(asked.exits, [wallet]);
 });
 
 test("a wallet's money that is all in open bets goes back to the wallet after a start with test money", async () => {
