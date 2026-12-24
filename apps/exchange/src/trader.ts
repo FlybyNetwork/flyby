@@ -58,6 +58,11 @@ export class Trader extends Account {
     }
   }
 
+  protected override async inPlay() {
+    const { bids, asks } = await this.orders();
+    return bids.length + asks.length > 0;
+  }
+
   place({ buy, price, lots, rest }: NewOrder) {
     const { place } = Exchange.v0_1;
     const orders = [{ buy, price: BigInt(price), lots: BigInt(lots), rest }];

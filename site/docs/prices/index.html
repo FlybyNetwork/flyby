@@ -53,7 +53,8 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
             the last time. It follows the prices the session had when it was deployed, not one added later, and only those in dollars. Any Stellar contract can read them through
             <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the
             interface Reflector has too. The app is an ordinary one, two small contracts and a timer, so you can
-            run your own with other rules.
+            run your own with other rules. Ours moves to a new address when its contract changes, and the old one keeps
+            its last price, so check how old a price is before you use it.
           </p>
           <p id="oracle" hidden></p>
           <pre data-src="apps/oracle/stellar/src/test.rs, on Stellar"><code>pub fn worth(env: Env, oracle: Address, asset: Asset, amount: i128) -> i128 {

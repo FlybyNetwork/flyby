@@ -147,9 +147,10 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     const traded = Number(done.traded);
     let gaveWay = "";
     if (mineBefore.length) {
-      const { bids, asks } = await trader!.orders();
-      const left = new Set([...bids, ...asks].map((o) => o.id));
-      if (mineBefore.some((o) => !left.has(o.id))) gaveWay = "Your own offer was in the way, so it was taken back. ";
+      // The order is done by now, whether or not this gets an answer.
+      const now = await trader!.orders().catch(console.warn);
+      const left = now && new Set([...now.bids, ...now.asks].map((o) => o.id));
+      if (left && mineBefore.some((o) => !left.has(o.id))) gaveWay = "Your own offer was in the way, so it was taken back. ";
     }
     if (traded) {
       const dollars = count(units(done.quote), 2);

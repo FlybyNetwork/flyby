@@ -47,6 +47,13 @@ export class Player extends Account {
     return [recent, settlements].map((seen) => seen.map(({ event }) => event));
   }
 
+  protected override async inPlay() {
+    const [taps, settlements] = await this.history();
+    const square = (e: NonNullable<ReturnType<typeof decodeTap>>) => `${e.fields.column}/${e.fields.row}`;
+    const settled = new Set(settlements!.map(square));
+    return taps!.some((tap) => !settled.has(square(tap)));
+  }
+
   tap(column: number, row: number, stake: bigint, least: bigint) {
     const args = { column: BigInt(column), row: BigInt(row), stake, least };
     const { tap } = Tapline.v0_1;

@@ -33,6 +33,19 @@ test("a wallet's deposit still on its way comes back to the wallet, even if test
   assert.notEqual(player.account, wallet);
 });
 
+test("a wallet's money that is all in open bets goes back to the wallet after a start with test money", async () => {
+  for (const [open, back] of [[1, true], [0, false]] as const) {
+    const { flyby, balances } = session();
+    const wallet = Keypair.random().publicKey();
+    const player = new Player(flyby, address(1));
+    await player.start(none, none, signer(wallet));
+    Object.assign(flyby, { client: played(5, open).client });
+    balances[toBase58(address(8))] = 0n;
+    await player.start(none, none);
+    assert.equal(player.account === wallet, back);
+  }
+});
+
 /** A session after some taps, 20 to a column: all but the last `open` are settled, latest first. */
 function played(taps: number, open: number) {
   const made = (kind: "TapEvent" | "SettleEvent", rows: number[], from: number) =>

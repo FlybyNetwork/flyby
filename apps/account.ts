@@ -83,7 +83,14 @@ export class Account {
     return now;
   }
 
+  /** Whether the app holds more of this player's than their balances show, for apps that take wallets. */
+  protected async inPlay() {
+    return false;
+  }
+
   private async holds() {
+    // Before the balances, which have what leaves the app meanwhile.
+    if (await this.inPlay()) return true;
     const held = this.options.spends.map((token) => this.flyby.balance(token, this.address, this.since));
     return (await Promise.all(held)).some((amount) => amount >= TOKEN);
   }
@@ -123,7 +130,7 @@ export class Account {
     // Only now, as a cash-out to an account that does not exist would fail.
     if (wallet) localStorage.setItem(this.chosenAt, account);
     // What came from the wallet, or still may, goes back there, whatever it was traded for.
-    else if (!coming && !(await this.holds())) localStorage.removeItem(this.chosenAt);
+    else if (this.chosen && !coming && !(await this.holds())) localStorage.removeItem(this.chosenAt);
     const kept = this.kept(account);
     at(1);
     if (empty) {

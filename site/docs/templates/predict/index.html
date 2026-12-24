@@ -7,7 +7,7 @@
   <p>Players bet against each other and there is no house. The contract never owes more than it was given.</p>
   <section id="rounds">
     <h2>One round takes stakes while another runs</h2>
-    <p>A <a href="/docs/timers/">timer</a> turns the market. The round that was open starts to run at the current price, the one before it ends at that price, and a new one opens.</p>
+    <p>A <a href="/docs/timers/">timer</a> turns the market. The round that was open starts to run at the current price, the one before it ends at that price, and a new one opens. If the session stalls, a round ends late, at the price of that moment. One that ran for over a minute has no winner.</p>
     <p>Staking closes four seconds before a round starts, so nobody stakes on a price they have already seen.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>ensure(
     round == market.open &amp;&amp; since &lt; (ROUND_MS - CLOSED_MS) as u64 * MS,
