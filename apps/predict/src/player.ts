@@ -1,70 +1,94 @@
 // Stakes on the session, from the page's own test account.
 
 import { engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { Predict, type predict } from "./predict.ts";
 
 const { market, pots, stakeOf, result, stake, claim, wake } = Predict.v0_1;
 export const START = 100;
+/** As in contract/src/lib.rs. */
+export const LEAST = TOKEN / 10n;
+const ROUNDS = "predict-rounds-";
 
 type Pair = readonly [bigint, bigint];
 
-/** What a stake pays, as `claim` in contract/src/lib.rs works it out. */
+/** What a stake pays, as `due` in contract/src/lib.rs works it out. */
 export function due({ outcome, up, down }: predict.v0_1.Closed, [mineUp, mineDown]: Pair) {
   if (outcome === 2n) return mineUp + mineDown;
-  return outcome === 0n ? (mineUp * (up + down)) / (up || 1n) : (mineDown * (up + down)) / (down || 1n);
+  const [right, wrong, won, lost] = outcome === 0n ? [up, down, mineUp, mineDown] : [down, up, mineDown, mineUp];
+  const matched = right < wrong ? right : wrong;
+  return won + (won * matched) / right + (lost * (wrong - matched)) / wrong;
 }
 
 export class Player extends Account {
-  #rounds: string;
-
   constructor(flyby: Flyby, contracts: { app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
     super(flyby, engineAddress(contracts.app), { name: "predict", start: BigInt(START) * TOKEN, spends: [token] });
-    this.#rounds = `predict-rounds-${contracts.app}`;
   }
 
-  get #ask() {
-    return { client: this.flyby.client, address: this.app };
-  }
+  #ask = (app: ContractAddress) => ({ client: this.flyby.client, address: app });
 
-  async market() {
-    return (await market.view({ ...this.#ask, args: undefined })).value ?? undefined;
+  async market(app = this.app) {
+    return (await market.view({ ...this.#ask(app), args: undefined })).value ?? undefined;
   }
 
   /** What is on up and on down: from everyone, and from this player. */
-  async stakes(round: bigint) {
+  async stakes(round: bigint, app = this.app) {
     const [all, mine] = await Promise.all([
-      pots.view({ ...this.#ask, args: { round } }),
-      stakeOf.view({ ...this.#ask, args: { round, player: this.address } }),
+      pots.view({ ...this.#ask(app), args: { round } }),
+      stakeOf.view({ ...this.#ask(app), args: { round, player: this.address } }),
     ]);
     return { pots: all.value as Pair, mine: mine.value as Pair };
   }
 
-  async result(round: bigint) {
-    return (await result.view({ ...this.#ask, args: { round } })).value ?? undefined;
+  async result(round: bigint, app = this.app) {
+    return (await result.view({ ...this.#ask(app), args: { round } })).value ?? undefined;
   }
 
   async stake(round: bigint, up: boolean, amount: bigint) {
+    if (amount < LEAST) throw new Error("Stake at least 0.1 XLM");
     // Kept before it is sent, as a stake nobody remembers is never claimed.
-    this.rounds = [...new Set([...this.rounds, round])];
+    this.#keep(this.app, [...new Set([...this.#rounds(this.app), round])]);
     await this.call(stake.invocation(this.app, gas(), { round, up, amount }), stake);
   }
 
-  /** The rounds that owe this player something. Those that do not are forgotten. */
+  /** The rounds that owe this player something, also on contracts that this one replaced. */
   async owed() {
+    const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS)).map((key) => key.slice(ROUNDS.length));
+    const all = apps.map((app) => engineAddress(app)).map(async (app) => {
+      try {
+        return await this.#owedBy(app);
+      } catch (e) {
+        if (toBase58(app) === toBase58(this.app)) throw e;
+        // An earlier session's contract is gone with it.
+        return [];
+      }
+    });
+    return (await Promise.all(all)).flat();
+  }
+
+  /** Rounds that are over and owe nothing are forgotten. */
+  async #owedBy(app: ContractAddress) {
+    const rounds = this.#rounds(app);
+    if (!rounds.length) return [];
     // Before the stakes, so that one in a round found over is among them.
-    const open = (await this.market())?.open ?? 0n;
+    const open = (await this.market(app))?.open ?? 0n;
     const seen = await Promise.all(
-      this.rounds.map(async (round) => {
-        const [closed, { mine }] = await Promise.all([this.result(round), this.stakes(round)]);
+      rounds.map(async (round) => {
+        const [closed, { mine }] = await Promise.all([this.result(round, app), this.stakes(round, app)]);
+        const staked = mine[0] + mine[1] > 0n;
         // A round that nobody has a stake in never gets a result.
-        const over = !!closed || (round < open && mine[0] + mine[1] === 0n);
-        return { round, over, amount: closed ? due(closed, mine) : 0n };
+        const over = !!closed || (round < open && !staked);
+        return { app, round, over, staked, amount: closed ? due(closed, mine) : 0n };
       }),
     );
-    const settled = new Set(seen.filter((s) => s.over && s.amount === 0n).map((s) => s.round));
-    if (settled.size) this.rounds = this.rounds.filter((round) => !settled.has(round));
+    const settled = seen.filter((s) => s.over && s.amount === 0n);
+    this.#forget(app, settled.map((s) => s.round));
+    for (const lost of settled) {
+      // The contract pays for the storage of a lost stake until it is deleted.
+      if (lost.staked) this.claim(lost).catch((e) => console.warn("Could not delete a lost stake:", e));
+    }
     return seen.filter((s) => s.amount > 0n);
   }
 
@@ -73,14 +97,24 @@ export class Player extends Account {
     await this.call(wake.invocation(this.app, gas()), wake);
   }
 
-  async claim(round: bigint) {
-    await this.call(claim.invocation(this.app, gas(), { round }), claim);
+  async claim({ app, round }: { app: ContractAddress; round: bigint }) {
+    try {
+      await this.call(claim.invocation(app, gas(), { round }), claim);
+    } catch (e) {
+      // Another tab was first, or an older contract paid by another rule.
+      if (!(e instanceof Error) || e.message !== "NothingToClaim") throw e;
+    }
+    this.#forget(app, [round]);
   }
 
-  private get rounds(): bigint[] {
-    return JSON.parse(localStorage.getItem(this.#rounds) ?? "[]").map(BigInt);
+  #rounds = (app: ContractAddress): bigint[] => JSON.parse(localStorage.getItem(ROUNDS + toBase58(app)) ?? "[]").map(BigInt);
+
+  #keep(app: ContractAddress, rounds: bigint[]) {
+    localStorage.setItem(ROUNDS + toBase58(app), JSON.stringify(rounds.map(String)));
   }
-  private set rounds(rounds: bigint[]) {
-    localStorage.setItem(this.#rounds, JSON.stringify(rounds.map(String)));
+
+  /** From the list as it is now: a stake may have joined it meanwhile. */
+  #forget(app: ContractAddress, rounds: bigint[]) {
+    if (rounds.length) this.#keep(app, this.#rounds(app).filter((round) => !rounds.includes(round)));
   }
 }

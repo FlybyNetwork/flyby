@@ -1,8 +1,8 @@
 <title>Up or down</title>
-<meta name="description" content="How the prediction market template works: rounds on a timer, stakes that share a block, a live price, and winners who share the pot." />
+<meta name="description" content="How the prediction market template works: rounds on a timer, stakes that share a block, a live price, and winners who take what the other side matched." />
 <article>
   <h1>Up or down</h1>
-  <p class="lede">A new round every 30 seconds. Players stake on bitcoin going up or down, and the side that was right shares the whole pot.</p>
+  <p class="lede">A new round every 30 seconds. Players stake on bitcoin going up or down, and the side that was right wins as much from the other as it put up itself.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/predict</code></pre>
   <p>Players bet against each other and there is no house. The contract never owes more than it was given.</p>
   <section id="rounds">
@@ -34,12 +34,20 @@
   </section>
   <section id="claim">
     <h2>Winners collect</h2>
-    <p>The contract does not pay a list of winners, because a long list would not fit in one call. Each winner calls <code>claim</code> once and gets their share of the pot. Shares are rounded down.</p>
+    <p>Only what the other side matches is at risk. Winners get their stake back and share what was matched, and losers get back what was not. Were the whole pot at stake, someone could put next to nothing on an empty side in the last second and win everything on the other. Shares are rounded down.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>let matched = right.min(wrong);
+won + won * matched / right + lost * (wrong - matched) / wrong</code></pre>
+    <p>The contract does not pay a list of players, because a long list would not fit in one call. Each one calls <code>claim</code> once.</p>
+  </section>
+  <section id="storage">
+    <h2>A round can always end</h2>
+    <p>The contract pays for the storage of every stake, and strangers can use that up. So a stake is at least 0.1 XLM, <code>claim</code> deletes it, also a lost one, and the page claims those by itself. A round's result has its place from the first stake on, so that it can be written down even if nothing is left.</p>
   </section>
   <section id="limits">
     <h2>What to know before you copy it</h2>
     <ul>
       <li>The market is one record and belongs to the contract's owner, who can bring it home. Stakes can still be claimed on the session afterwards.</li>
+      <li>If you replace the contracts, the old ones still pay what they owe. The page looks for its player's rounds there too, as long as the session is the same.</li>
       <li>Only the last round is kept on Stellar.</li>
       <li>The operator brings the price and chooses the order of calls. Players trust it not to bet against them.</li>
     </ul>
