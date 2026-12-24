@@ -94,6 +94,10 @@ export interface Client {
         app: string | Address;
         key: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Uint8Array, Error>>>;
+    /**
+     * The first signer is the operator itself: nothing is taken without it. The
+     * others are its council. `threshold` counts all of them.
+     */
     register_operator(args: {
         owner: string | Address;
         signers: Array<Uint8Array>;

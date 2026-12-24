@@ -520,7 +520,10 @@ fn the_threshold_needs_different_signers() {
     let m = w.cash_out(op, 7, &Address::generate(&w.env), 100);
     let by = |who: &[usize]| w.pay(&m, &w.sign(who, m.clone().to_xdr(&w.env)));
     assert_eq!(by(&[0]), Err(Some(Error::NotEnoughSignatures)));
-    assert_eq!(by(&[1, 1]), Err(Some(Error::BadSignatureOrder)));
+    assert_eq!(by(&[0, 0]), Err(Some(Error::BadSignatureOrder)));
+    // The council alone, though it is enough of them.
+    assert_eq!(by(&[1, 2]), Err(Some(Error::BadSigners)));
+    assert_eq!(by(&[1, 1]), Err(Some(Error::BadSigners)));
     assert_eq!(by(&[0, 2]), Ok(100));
 }
 

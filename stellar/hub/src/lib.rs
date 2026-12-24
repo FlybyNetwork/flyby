@@ -252,6 +252,8 @@ pub struct FlybyHub;
 
 #[contractimpl]
 impl FlybyHub {
+    /// The first signer is the operator itself: nothing is taken without it. The
+    /// others are its council. `threshold` counts all of them.
     pub fn register_operator(
         env: Env,
         owner: Address,
@@ -651,7 +653,8 @@ fn has_duplicate(signers: &Vec<BytesN<32>>) -> bool {
     (0..signers.len()).any(|i| signers.last_index_of(signers.get_unchecked(i)) != Some(i))
 }
 
-/// Signatures must come in rising signer order, so none can be counted twice.
+/// Signatures must come in rising signer order, so none can be counted twice, and
+/// start with the operator's, so its council cannot pay out what it holds.
 fn check_signatures(
     env: &Env,
     operator: &Operator,
@@ -660,6 +663,9 @@ fn check_signatures(
 ) -> Result<(), Error> {
     if signatures.len() < operator.threshold {
         return Err(Error::NotEnoughSignatures);
+    }
+    if signatures.first().map(|s| s.signer) != Some(0) {
+        return Err(Error::BadSigners);
     }
     let mut next = 0;
     for s in signatures.iter() {
