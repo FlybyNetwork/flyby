@@ -14,6 +14,9 @@ run("npm", ["run", "check"]);
 const names = Object.values(apps);
 run("cargo", ["test", "-q", ...names.flatMap((name) => ["-p", name])], join(copy, "engine"));
 run("cargo", ["test", "-q", ...names.flatMap((name) => ["-p", `flyby-${name}`])], join(copy, "stellar"));
-for (const name of names) run("npx", ["vite", "build", "--logLevel", "warn"], join(copy, "apps", name));
+for (const name of names) {
+  run("npx", ["vite", "build", "--logLevel", "warn"], join(copy, "apps", name));
+  run("npm", ["test", "--if-present", "-w", `@flyby/${name}`]);
+}
 done();
 console.log("Every template works under another name.");
