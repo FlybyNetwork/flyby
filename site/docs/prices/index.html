@@ -4,7 +4,7 @@
   <h1>Prices</h1>
   <p class="lede">Live prices your session contract reads in the same call, and a slower copy for contracts on Stellar.</p>
           <p>
-            Two feeds, named in <code>status.feeds</code>. A block sees the price of the block before it.
+            Two feeds, named in <code>status.feeds</code>, and <a href="#more">any others the operator adds</a>. A block sees the price of the block before it.
           </p>
           <ul>
             <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops posting it while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left.</li>
@@ -38,6 +38,14 @@ pub struct Range {
 /// Lowest and highest price over `seconds` seconds from the Unix second
 /// `from`, or none if no price was posted in them. Goes back a week.
 fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
+          <section id="more">
+          <h2>Any other price</h2>
+          <p>An operator adds a feed with one option: a name, and the pair on Binance it follows.</p>
+          <pre data-name="In the repository"><code>npm start --workspace gateway -- --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
+          <p>Each is posted up to ten times a second, and stops while it is over 10% from Reflector, if Reflector knows it. A feed can be added to a session that already runs: stop the gateway and start it again with the option.</p>
+          <p>A page finds it by name:</p>
+          <pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>
+          </section>
           <section id="from-a-contract-on-stellar">
           <h2>From a contract on Stellar</h2>
           <p>

@@ -17,7 +17,7 @@ the app is done. An app is two contracts and a client.
 Needs Node 22.18 or newer, and Rust. From the root of the Flyby repository:
 
 ```sh
-npm start          # a session on Stellar testnet, its page and three apps
+npm start          # a session on Stellar testnet, its page and eight apps
 npm run example    # in a second terminal: one record and one token, all the way through
 ```
 
@@ -83,7 +83,7 @@ Then call the port: `commit(delegation, state)` saves and carries on,
 `release(delegation, state)` saves and sends the record home, and
 `act(delegation, contract, data)` asks for a Stellar contract to be called with the commit.
 
-Also there: timers (`schedule`, every 50 ms or slower), random values (`request`),
+Also there: timers (`schedule`, every 50 ms or slower), random values (`request`, with a seed from the player),
 BTC/USD and XLM/USD prices (`quote`, `range`) and tokens (`exit` to cash out). Others can work out
 a random value shortly before it is delivered, so take no more bets once you have asked.
 
@@ -102,7 +102,7 @@ To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call
 after your own calls. It reads again after each event, never overlaps reads and retries failed ones.
 
 Read addresses from `flyby.status`; never write them into the code. When a record may be on
-one of several sessions, `await findSession([url, …], app, key)` opens the one that holds it.
+another session, `await findSession(flyby.status, app, key)` asks Stellar and opens the one that holds it.
 
 ## Mistakes to avoid
 

@@ -23,7 +23,7 @@
         <h2>You trust the operator</h2>
         <p>
           Each session has one. It orders the calls and signs the commits, and Stellar does not check its work:
-          there are no fraud proofs. The hub limits what a bad one can reach.
+          there are no fraud proofs. The hub limits what a bad one can reach, and <a href="#council">a council</a> limits it further.
         </p>
         <div class="wide" tabindex="0" role="region" aria-label="Who can do what">
         <table class="plain reach">
@@ -31,8 +31,8 @@
           <tbody>
             <tr><td>Commit a wrong state for a record you handed to it</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not whether your rules were followed</td></tr>
             <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>The hub never pays out more for an operator than was deposited with it. A cap limits what it can hold, 1,000,000 XLM of test money here, but the operator sets that cap itself</td></tr>
-            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It knows each one first. The request stays visibly open</td></tr>
-            <tr><td>Change a random value</td><td><b>No</b></td><td>Its hash is public before anyone asks</td></tr>
+            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It learns each one first, when the player asks, and could refuse. An unanswered request stays visibly open</td></tr>
+            <tr><td>Change a random value</td><td><b>No</b></td><td>It is bound to its secret before anyone asks, and the seed comes from the player</td></tr>
             <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>Prices are the operator's word, on Stellar too. An honest one stops posting Binance's Bitcoin price while <a href="https://stellarindex.io">Stellar Index</a> is over 1% away, and both while they are over 10% from <a href="https://reflector.network">Reflector</a></td></tr>
             <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps each operator's apart</td></tr>
             <tr><td>Send an old commit again</td><td><b>No</b></td><td>The hub takes commits in order, once each</td></tr>
@@ -40,6 +40,19 @@
           </tbody>
         </table>
         </div>
+      </section>
+
+      <section id="council">
+        <h2>With a council, it cannot do it alone</h2>
+        <p>
+          A session can have <a href="/docs/council/">members who run every block again</a>. The hub then wants several
+          signatures under each commit and each cash-out, and a member signs only what came out of its own engine too.
+          A bad operator can no longer commit a wrong state or pay deposits out wrongly, unless enough members help it.
+        </p>
+        <p>
+          That is worth something only when different people run them. The ones we run are all ours, so on our
+          sessions they catch bugs and break-ins, and you still trust us. Prices stay the operator's word.
+        </p>
       </section>
 
       <section id="way-out">
@@ -58,7 +71,7 @@
       <section id="unfinished">
         <h2>What is unfinished</h2>
         <dl class="terms">
-          <div><dt>One signer</dt><dd>The hub supports several signers for each operator. The gateway uses one.</dd></div>
+          <div><dt>No stakes</dt><dd>A council member who signs something wrong loses nothing, and an operator's members are fixed when it registers.</dd></div>
           <div><dt>Commits before actions</dt><dd>If Stellar refuses a commit and its actions together, the state goes first and the actions follow. The hub runs each action once, by its number. If Stellar refuses one of several records changed together, the others land without it, with their actions. A record whose contract refuses to take it back is tried again, never more than ten minutes apart, and holds up no other. Its actions wait for it, and are dropped if a later one runs first.</dd></div>
           <div><dt>One transaction a ledger</dt><dd>An operator's commits, for all apps together, share one Stellar account. A busy app's commits are joined, so newer state replaces older before it is sent. Apps take turns. With more than about 700 busy at once, a record you ask for may still be waiting after an hour, when your contract can take it back at its last committed state.</dd></div>
           <div><dt>When an app outruns Stellar</dt><dd>Records it changed together may reach Stellar apart once 200 of its transactions wait. New actions are dropped once 1,000 transactions with actions do. A megabyte waiting has the same effect, or an equal share of 16 MB when more than 16 apps have work waiting.</dd></div>

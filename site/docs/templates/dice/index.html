@@ -7,13 +7,13 @@
   <p>Each player's score is a record of its own, so any number of games run at once without waiting for each other.</p>
   <section id="roll">
     <h2>A roll takes two calls</h2>
-    <p>The player's call only asks for a <a href="/docs/random/">random value</a>. The die lands when the value arrives, a few blocks later.</p>
-    <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64) {
+    <p>The player's call only asks for a <a href="/docs/random/">random value</a>. The die lands when the value arrives, a few blocks later. The page sends a new <code>seed</code> with each roll, so not even the operator knows the face before the player asks.</p>
+    <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64, seed: [u8; 32]) {
     let mut game = self.mine(delegation);
     ensure(!game.rolling, DiceError::StillRolling);
     game.rolling = true;
     self.put(delegation, &amp;game);
-    self.config.get().random.client().request(delegation);
+    self.config.get().random.client().request(delegation, seed);
 }</code></pre>
     <p><code>rolling</code> closes the game in between. Without it, someone who works the value out early could bank the pot before a one lands.</p>
   </section>

@@ -1,0 +1,41 @@
+<title>A council</title>
+<meta name="description" content="Let others run every block again, and have Stellar take nothing from an operator that they do not sign as well." />
+<article>
+  <h1>A council</h1>
+  <p class="lede">Members run every block again on an engine of their own. Stellar then takes nothing the operator signs alone.</p>
+  <p>Without one, a session rests on the operator's word. With one, the hub wants several signatures under each commit and each cash-out, and a member gives its own only when its engine came to the same result.</p>
+  <section id="what-a-member-checks">
+    <h2>What a member checks</h2>
+    <ol>
+      <li><b>Every call was really made.</b> It fetches <a href="/docs/reference/http/#blocks">the blocks</a> with the players' signatures, and its own engine checks them. The operator cannot make up a call.</li>
+      <li><b>Every record and deposit really came.</b> It reads the hub's events from a Stellar server of its own choice, and compares each arrival with them.</li>
+      <li><b>No token came from nowhere.</b> Tokens are made only for a deposit on Stellar. The port and the tokens have to run the code in this repository, byte for byte.</li>
+      <li><b>The past stays as it was.</b> A block it has seen cannot turn into another one later.</li>
+    </ol>
+    <p>It then signs a commit or an action only if its engine sent the very same one, and a cash-out only up to what was cashed out there. If anything differs it signs nothing more, and says why.</p>
+  </section>
+  <section id="start-one">
+    <h2>Start one</h2>
+    <p>Each member runs this on a machine of its own. It makes its key on the first start, and waits for the session:</p>
+    <pre data-name="A member, in the repository"><code>npm run member --workspace gateway -- --session https://my.gateway \
+  --network testnet --rpc https://a.stellar.server --host 0.0.0.0 --port 8790</code></pre>
+    <p>The operator names the members when it first opens the session, and how many have to sign, itself included:</p>
+    <pre data-name="The operator, in the repository"><code>npm start --workspace gateway -- --network testnet \
+  --council https://one.example,https://two.example --threshold 2</code></pre>
+    <p>The hub keeps the keys and the number for good. <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a> repeats them, and anyone can read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>.</p>
+  </section>
+  <section id="when-a-member-is-away">
+    <h2>When a member is away</h2>
+    <p>With 2 of 3, any one may be off: the session goes on, and the member catches up from where it stopped. With fewer than are needed, play goes on but nothing reaches Stellar until one is back. A record can still be <a href="/security/#way-out">taken back</a>.</p>
+    <p>A member needs as much memory and disk as the session itself. Start it with the session: Stellar keeps events for about seven days, and a member that never saw an arrival cannot vouch for it.</p>
+  </section>
+  <section id="what-it-does-not-do">
+    <h2>What it does not do</h2>
+    <ul>
+      <li><b>Members have to be different people.</b> If one person runs them all, they catch bugs and break-ins, and no lies.</li>
+      <li><b>It does not judge what the operator is trusted to say.</b> A member sees that a price was posted, not whether it was right.</li>
+      <li><b>It does not make the operator answer.</b> It can still leave a call out, or stop.</li>
+      <li><b>There are no stakes.</b> Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
+    </ul>
+  </section>
+</article>

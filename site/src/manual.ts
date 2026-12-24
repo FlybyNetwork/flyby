@@ -61,6 +61,7 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
     group: "Operate",
     pages: [
       ["/docs/operator/", "Run an operator"],
+      ["/docs/council/", "A council"],
       ["/docs/troubleshooting/", "When something goes wrong"],
       ["/docs/faq/", "Questions"],
       ["/docs/changelog/", "What changed"],

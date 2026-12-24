@@ -32,6 +32,7 @@ export const FOOTER = `<footer class="ground">
       <a href="/docs/session/">On the session</a>
       <a href="/docs/client/">TypeScript SDK</a>
       <a href="/docs/operator/">Run an operator</a>
+      <a href="/docs/council/">Join a council</a>
       <a href="/skill.md">For coding agents</a>
     </nav>
     <nav aria-label="Look around">

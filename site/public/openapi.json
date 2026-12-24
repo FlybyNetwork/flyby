@@ -3,7 +3,7 @@
   "info": {
     "title": "Flyby gateway",
     "version": "0.1.0",
-    "description": "The four endpoints of a Flyby session. Addresses on Stellar start with C or G; addresses on the session are base58.",
+    "description": "The five endpoints of a Flyby session. Addresses on Stellar start with C or G; addresses on the session are base58.",
     "license": {
       "name": "Apache 2.0",
       "identifier": "Apache-2.0"
@@ -223,6 +223,69 @@
         }
       }
     },
+    "/blocks": {
+      "get": {
+        "operationId": "getBlocks",
+        "summary": "Every call of the session, signed, so that anyone can run it again",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "The first block to give"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 100 blocks in a row, without the newest one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Block"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The first block is not named",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many. Wait and try again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session did not answer",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/faucet": {
       "post": {
         "operationId": "askFaucet",
@@ -314,6 +377,7 @@
           "network",
           "hub",
           "operator",
+          "account",
           "port",
           "tokens",
           "feeds",
@@ -351,6 +415,43 @@
           "operator": {
             "type": "integer",
             "description": "The operator to delegate to"
+          },
+          "account": {
+            "type": "string",
+            "description": "The account the operator acts with on the session"
+          },
+          "council": {
+            "type": "object",
+            "required": [
+              "threshold",
+              "members"
+            ],
+            "description": "Who else signs what goes to Stellar, if anyone",
+            "properties": {
+              "threshold": {
+                "type": "integer",
+                "description": "How many must sign, the operator included"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "url",
+                    "key"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string",
+                      "description": "The Stellar key it signs with"
+                    }
+                  }
+                }
+              }
+            }
           },
           "port": {
             "type": "string",
@@ -533,6 +634,45 @@
           },
           "tx": {
             "type": "string"
+          }
+        }
+      },
+      "Block": {
+        "type": "object",
+        "required": [
+          "height",
+          "time",
+          "txsHash",
+          "eventsHash",
+          "storageHash",
+          "calls"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer"
+          },
+          "time": {
+            "type": "string",
+            "description": "In nanoseconds since 1970"
+          },
+          "txsHash": {
+            "type": "string",
+            "description": "Of the calls in it"
+          },
+          "eventsHash": {
+            "type": "string",
+            "description": "Of the events they logged"
+          },
+          "storageHash": {
+            "type": "string",
+            "description": "Of everything stored so far. It covers the engine's own faucet too, whose key every engine makes for itself"
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each as `sendTransaction` takes it, with its signature"
           }
         }
       }

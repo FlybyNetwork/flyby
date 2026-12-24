@@ -8,23 +8,25 @@
             secret, your address and your tag, so anyone can check it afterwards.
           </p>
           <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a few blocks from now.
-fn request(&amp;mut self, tag: u64);
+/// Take `seed` from your user: without one, the operator can tell the value early.
+fn request(&amp;mut self, tag: u64, seed: [u8; 32]);
 
 /// Implemented by a contract that asks for random values.
 pub trait FlybyRandomApp {
     /// Check the caller is the random contract. `value` is the SHA-256 of the
-    /// round's secret, your address and the tag (big-endian).
+    /// round's secret, your address, the tag (big-endian) and the seed.
     fn flyby_random(&amp;mut self, tag: u64, value: [u8; 32]);
 }</code></pre>
-          <p>The operator knows each value first. It cannot change it, but it could withhold it, which leaves the request visibly open.
+          <p>The operator is bound to its secret before anyone asks, and learns the player's seed only from the call. So neither side knows the value beforehand, and neither can pick it.
+            The operator does see it first, and could refuse to take the call or to answer it. An answer that stays out is visible to everyone.
             If your contract keeps refusing a value, the operator tries for about a week.</p>
           <p>Others can work it out shortly before it is delivered, so take no more bets once you have asked for one.</p>
 <section id="a-roll">
 <h2>A roll of the counter</h2>
-<p>Ask in one call and use the value in another. The tag tells you which request it answers.</p><pre data-src="engine/counter/src/lib.rs"><code>/// Adds the roll of a die.
-pub fn roll(&amp;mut self, delegation: u64) {
+<p>Ask in one call and use the value in another. The tag tells you which request it answers.</p><pre data-src="engine/counter/src/lib.rs"><code>/// Adds the roll of a die. The player's `seed` keeps the operator from knowing it early.
+pub fn roll(&amp;mut self, delegation: u64, seed: [u8; 32]) {
     self.only_player(delegation);
-    self.config.get().random.client().request(delegation);
+    self.config.get().random.client().request(delegation, seed);
 }
 
 fn flyby_random(&amp;mut self, delegation: u64, value: [u8; 32]) {
@@ -34,7 +36,9 @@ fn flyby_random(&amp;mut self, delegation: u64, value: [u8; 32]) {
     );
     let [a, b, c, d, ..] = value;
     self.add(delegation, 1 + u32::from_be_bytes([a, b, c, d]) as i128 % 6);
-}</code></pre>
+}</code></pre><p>The page makes a new seed for every call:</p><pre data-name="Your page"><code>import { randomSeed, run } from "@flyby/sdk";
+
+await run(player, roll.invocation(app, gas(), { delegation, seed: randomSeed() }));</code></pre>
 </section>
 <section id="from-bytes-to-a-number">
 <h2>From bytes to a number</h2>
@@ -53,6 +57,6 @@ fn flyby_random(&amp;mut self, delegation: u64, value: [u8; 32]) {
 <h2>Check a value</h2>
 <p>The random contract logs two events: the request, which carries the hash the operator had already published, and the answer, which carries the secret. Give both to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom } from "@flyby/sdk";
 
-if (!(await checkRandom(asked, answered))) warn("This value is not the one that was promised");</code></pre><p>It works the value out again from the secret, and the secret's hash, in the player's own browser. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
+if (!(await checkRandom(asked, answered))) warn("This value is not the one that was promised");</code></pre><p>It works the value out again from the secret and the seed, and the secret's hash, in the player's own browser. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
 </section>
 </article>

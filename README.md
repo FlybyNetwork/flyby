@@ -67,8 +67,9 @@ No Rust? `docker compose up` does the same in a container.
 | Actions | Call a Stellar contract in the same transaction as a commit |
 | Tokens | Deposit on Stellar, move at session speed, cash out to any address |
 | Timers | Have your contract called every 50 ms or slower |
-| Random values | Fixed before they are asked for, checkable by anyone afterwards |
-| Price feeds | BTC/USD, posted as often as every block, and XLM/USD, each second |
+| Random values | From the operator's secret and the player's seed, checkable by anyone afterwards |
+| Price feeds | BTC/USD, posted as often as every block, XLM/USD, each second, and any other pair with `--feed` |
+| A council | Others run every block again, and Stellar wants their signatures too |
 | Faucet, calls and live events | Over HTTP, from a browser or a server |
 | Way out | If the operator goes quiet, the app takes its record back itself, about an hour after asking |
 
@@ -146,16 +147,22 @@ Not built: private sessions, sessions in several regions, disputes.
 
 ### Trust
 
-- **You trust the operator.** Each session has one. It orders the calls and signs
-  the commits, and Stellar does not check its work: there are no fraud proofs. A
-  bad operator could commit a wrong state or pay out wrongly what was
-  deposited with it. It cannot touch another operator's records or tokens.
+- **You trust the operator, unless the session has a council.** Each session has one
+  operator. It orders the calls and signs the commits, and Stellar does not check its
+  work: there are no fraud proofs. A bad operator could commit a wrong state or pay
+  out wrongly what was deposited with it. It cannot touch another operator's records
+  or tokens.
+- **A council** runs every block again and signs only what comes out the same, and the
+  hub then takes nothing the operator signs alone (`npm start -- --council 2` runs one
+  beside it). Its members are only worth something if different people run them. The
+  ones we run are all ours. There are no stakes and no disputes.
 - **The way out covers records, not tokens.** A silent operator costs an app what
   happened since the last commit. Deposits need the operator's signature to leave.
-- **The hub supports several signers per operator; the gateway uses one.**
-- **Random values:** the operator knows each one first. It cannot change it, which
-  `checkRandom` in the SDK proves for each value, but could withhold it, which leaves the request visibly open. Others can work it out
-  shortly before it is delivered, so take no more bets once you have asked for one.
+- **Random values:** each is made from a secret the operator is already bound to and a
+  seed from the player, so nobody knows one before it is asked for, and `checkRandom` in
+  the SDK proves it. The operator learns it first, and could refuse to take the call or to
+  answer it. Others can work it out shortly before it is delivered, so take no more bets
+  once you have asked for one.
 - **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
   price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
   which averages other exchanges, is over 1% away. If Stellar Index is silent, only

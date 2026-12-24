@@ -35,10 +35,10 @@ export async function connect(theme: object): Promise&lt;StellarSigner&gt; {
 </section>
 <section id="find-session">
 <h2>Find the session that has it</h2>
-<p>Anyone can run a session, so a player's record may be on another one than your page opened. Give <code>findSession</code> the gateways you know, and it opens the one that holds the record:</p><pre data-name="Your page"><code>import { findSession } from "@flyby/sdk";
+<p>Anyone can run a session, so a player's record may be on another one than your page opened. The hub on Stellar knows who has each record, and where they answer. <code>findSession</code> asks it, and opens that session:</p><pre data-name="Your page"><code>import { findSession } from "@flyby/sdk";
 
-const flyby = await findSession(["https://one.example", "https://two.example"], app, key);
-if (!flyby) showHandOver();  // the record is home, or with an operator you did not list</code></pre><p>It compares each session's operator with the one the hub has for the record. If a gateway does not answer and no other holds the record, it fails, as the record may be there.</p>
+const flyby = await findSession({ network, hub }, app, key);
+if (!flyby) showHandOver();  // the record is home</code></pre><p>The <code>status</code> of a session you have open already works as the first argument. It fails if the operator has not said where it answers, or if someone else answers there. An operator says it with <a href="/docs/operator/"><code>--url</code></a>.</p>
 </section>
 <section id="call-and-read">
 <h2>Call and read</h2>
