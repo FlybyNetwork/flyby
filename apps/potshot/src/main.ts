@@ -1,0 +1,436 @@
+import "@fontsource-variable/familjen-grotesk";
+import "@fontsource/bungee";
+import "./style.css";
+import { engineAddress, openFlyby, openRpc, refusal } from "@flyby/sdk";
+import { Client as Standings } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
+import { toBase58 } from "@thruputchain/client";
+import { whenMoved } from "../../moved.ts";
+import { type Point, wall } from "./arena.ts";
+import { Body } from "./body.ts";
+import {
+  BACK_MS, best, DELAY_MS, type Fighter, HEALTH, look, MAGAZINE, Match, RELOAD_MS, Shooter, type Shot,
+} from "./game.ts";
+import { COLOURS } from "./paint.ts";
+import { Stage } from "./scene.ts";
+import { Sound } from "./sound.ts";
+import type { Keys } from "./walk.ts";
+
+const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
+const KEY = "potshot-test-key";
+const SETTINGS = "potshot-settings";
+const FIRST = ["Lucky", "Dizzy", "Tin", "Sticky", "Loud", "Wobbly", "Golden", "Rusty", "Giddy", "Stray", "Velvet", "Candy", "Crooked", "Brass", "Jolly", "Sleepy"];
+const LAST = ["Duck", "Barker", "Goose", "Juggler", "Popcorn", "Teapot", "Drummer", "Goldfish", "Waltzer", "Bunting", "Toffee", "Cannon", "Pigeon", "Coconut", "Ringer", "Balloon"];
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("arena");
+const stage = new Stage(canvas);
+const sound = new Sound();
+const settings = { speed: 1, volume: 0.6, ...JSON.parse(localStorage.getItem(SETTINGS) ?? "{}") };
+
+let me: Shooter | undefined;
+let bots: string[] = [];
+let body: Body | undefined;
+let backAt = 0;
+let spawning = false;
+let ending = 0;
+let winner: { name?: string; until: number } | undefined;
+let killer = "";
+/** Since when the mouse is free. */
+let letGo = 0;
+const keys = new Set<string>();
+let trigger = false;
+let turned = { x: 0, y: 0 };
+
+const mySeat = () => (me ? [...match.fighters.values()].find((f) => f.name === me!.name)?.seat : undefined);
+
+/** From the address alone, so everybody sees the same name and it never changes. */
+function called(address: string) {
+  const [a, b, c] = engineAddress(address);
+  return `${FIRST[a! % 16]} ${LAST[b! % 16]} ${c! + 1}`;
+}
+
+function tag(address: string) {
+  const name = document.createElement("span");
+  name.textContent = called(address);
+  const small = document.createElement("small");
+  small.textContent = address === me?.name ? " you" : bots.includes(address) ? " bot" : "";
+  name.append(small);
+  return name;
+}
+
+const match = new Match({ shot: seen, spawned, round: over, seats: scores, connected: () => void standings() });
+
+function away(p: Point) {
+  const [x, y] = [p.x - stage.camera.position.x * 100, p.y + stage.camera.position.z * 100];
+  const far = Math.hypot(x, y) / 100;
+  const side = body ? (x * Math.cos(body.yaw) - y * Math.sin(body.yaw)) / 100 / Math.max(1, far) : 0;
+  return { gain: 1 / (1 + far * 0.13), side };
+}
+
+function seen(shot: Shot) {
+  const mine = shot.seat === body?.seat;
+  // One's own is on the screen already.
+  if (!mine) {
+    stage.shot(shot.seat, shot.from, shot.to, false);
+    sound.play("shot", away(shot.from));
+  }
+  if (!shot.hit) return;
+  const { seat, head, health } = shot.hit;
+  stage.burst(shot.to, health ? 14 : 90, health ? 1.6 : 3);
+  if (mine) {
+    mark(head, !health);
+    sound.bell(health ? (head ? 1500 : 1050) : 780, health ? 0.12 : 0.3);
+  }
+  if (seat === body?.seat) {
+    $("hurt").classList.remove("on");
+    void $("hurt").offsetWidth;
+    $("hurt").classList.add("on");
+    if (!health) fall(shot.seat);
+  }
+  if (!health) feed(shot.seat, seat, head);
+}
+
+function mark(head: boolean, down: boolean) {
+  const cross = $("cross");
+  cross.classList.remove("hit", "head", "down");
+  void cross.offsetWidth;
+  cross.classList.add("hit", ...(head ? ["head"] : []), ...(down ? ["down"] : []));
+}
+
+function feed(by: number, who: number, head: boolean) {
+  const [a, b] = [match.fighters.get(by), match.fighters.get(who)];
+  if (!a || !b) return;
+  const row = document.createElement("li");
+  const how = document.createElement("i");
+  how.textContent = head ? "hat off" : "popped";
+  const [x, y] = [tag(a.name), tag(b.name)];
+  x.style.color = COLOURS[by]!;
+  y.style.color = COLOURS[who]!;
+  row.append(x, how, y);
+  $("feed").prepend(row);
+  while ($("feed").children.length > 4) $("feed").lastElementChild!.remove();
+  setTimeout(() => row.remove(), 5000);
+}
+
+function fall(by: number) {
+  const f = match.fighters.get(by);
+  killer = f ? called(f.name) : "";
+  body = undefined;
+  backAt = performance.now() + BACK_MS + 50;
+}
+
+function spawned(seat: number) {
+  if (seat !== mySeat() || !me) return;
+  const f = match.fighters.get(seat)!;
+  const old = body;
+  body = new Body(match, me, seat, f.trail.at(-1)!.at, MAGAZINE);
+  // Towards the middle.
+  const { x, y } = body.walker.at;
+  body.yaw = Math.atan2(-x, -y);
+  if (old) old.reloading = false;
+  stage.arm(seat);
+}
+
+function over(name: string | undefined, block: number) {
+  winner = { name, until: match.round.starts };
+  body = undefined;
+  if (name) stage.burst({ x: 0, y: 0, z: 420 }, 500, 7);
+  if (name === me?.name) [660, 830, 990, 1320].forEach((p, i) => setTimeout(() => sound.bell(p, 0.3), i * 130));
+  if (name) void standings({ name, block });
+}
+
+function scores() {
+  const all = match.here().sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+  $("scores").replaceChildren(...all.map((f) => {
+    const row = document.createElement("li");
+    row.style.setProperty("--seat", COLOURS[f.seat]!);
+    row.classList.toggle("me", f.name === me?.name);
+    const kills = document.createElement("b");
+    kills.textContent = String(f.kills);
+    row.append(tag(f.name), kills);
+    return row;
+  }));
+  const seated = mySeat() !== undefined;
+  document.body.classList.toggle("in", seated);
+}
+
+const wanted = (): Keys => ({
+  forward: (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0),
+  right: (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0),
+  jump: keys.has("Space"),
+  slow: keys.has("ShiftLeft"),
+});
+
+const locked = () => document.pointerLockElement === canvas;
+let last = performance.now();
+let walked = 0;
+let foot = 0;
+
+function frame() {
+  const now = performance.now();
+  const seconds = Math.min(0.25, (now - last) / 1000);
+  last = now;
+  const time = match.now();
+  const shown = time - DELAY_MS;
+  const { round } = match;
+  const seat = mySeat();
+  const mine = seat === undefined ? undefined : match.fighters.get(seat);
+  const on = time >= round.starts && time < round.ends;
+
+  if (body && mine) {
+    const from = { ...body.walker.at };
+    const stood = body.walker.landed;
+    body.move(seconds, locked() ? wanted() : { forward: 0, right: 0, jump: false, slow: false });
+    const { at, landed } = body.walker;
+    stage.eye(at, body.yaw, body.pitch);
+    const far = Math.hypot(at.x - from.x, at.y - from.y);
+    walked = seconds ? far / 100 / seconds : 0;
+    foot += landed ? far : 0;
+    if (foot > 210 || (landed && !stood)) {
+      foot = 0;
+      sound.play("step", { gain: landed && !stood ? 0.7 : 0.35, side: 0 });
+    }
+    if (trigger && locked() && on) shoot(body, shown);
+  } else stage.circle(now / 1000);
+
+  // Whoever is seated comes back by themselves, and ends a round that is over.
+  if (me && seat !== undefined && mine && !mine.alive && on && !spawning && now >= backAt) {
+    spawning = true;
+    me.spawn(seat).catch((e) => {
+      if (!refusal(e)) console.warn("Could not come back:", e);
+    }).finally(() => {
+      spawning = false;
+      backAt = performance.now() + 300;
+    });
+  }
+  if (me && seat !== undefined && round.ends && time > round.ends + 200 && now > ending) {
+    ending = now + 1500 + Math.random() * 1500;
+    me.end().catch((e) => refusal(e) || console.warn("Could not end the round:", e));
+  }
+
+  // Someone who stopped playing makes room.
+  if (locked()) letGo = now;
+  else if (me && seat !== undefined && now > letGo + 45_000) {
+    letGo = now;
+    body = undefined;
+    me.leave(seat).catch((e) => refusal(e) || console.warn("Could not leave:", e));
+  }
+
+  const people = match.here().filter((f) => f.deaths || f.alive).map((f) => ({
+    seat: f.seat, name: f.name, at: Match.placed(f, shown), yaw: f.yaw, pitch: f.pitch, alive: f.alive, safe: time < f.shield,
+  }));
+  stage.people(people, body?.seat, seconds, winner && time < winner.until ? winner.name : undefined);
+  const left = body ? (body.busy - now) / RELOAD_MS : 0;
+  stage.draw(seconds, body && { speed: walked, reloading: body.reloading && left > 0 ? 1 - left : 0, turned });
+  turned = { x: turned.x * 0.7, y: turned.y * 0.7 };
+  hud(mine, on, time, now);
+  requestAnimationFrame(frame);
+}
+
+function shoot(body: Body, shown: number) {
+  const { yaw, pitch } = body;
+  const was = body.reloading;
+  if (!body.fire(shown)) {
+    if (body.reloading && !was) sound.play("open", { gain: 0.8 });
+    return;
+  }
+  // Shown at once; what it hit is for the session to say.
+  const from = { ...body.walker.at, z: body.walker.at.z + 162 };
+  const ray = look(yaw, pitch);
+  const far = wall(match.blocks, { x: Math.round(from.x), y: Math.round(from.y), z: Math.round(from.z) }, ray) / (1 << 20);
+  stage.shot(body.seat, from, { x: from.x + ray.x * far, y: from.y + ray.y * far, z: from.z + ray.z * far }, true);
+  sound.play("shot", { gain: 0.8 });
+  body.pitch = Math.min(1.5, body.pitch + 0.0055);
+  body.yaw += (Math.random() - 0.5) * 0.005;
+}
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+function say(big: string, small = "") {
+  if ($("big").textContent !== big) $("big").textContent = big;
+  if ($("small").textContent !== small) $("small").textContent = small;
+}
+
+function hud(mine: Fighter | undefined, on: boolean, time: number, now: number) {
+  const { round } = match;
+  $("clock").textContent = !round.number ? "" : on ? clock(round.ends - time) : "0:00";
+  if (!mine) return say("");
+  const health = body ? mine.health : 0;
+  $("health").style.setProperty("--left", String(health / HEALTH));
+  $("health").firstElementChild!.textContent = String(health);
+  $("rounds").textContent = body ? (body.reloading && now < body.busy ? "loading" : `${body.rounds}`) : "";
+  $("speed").textContent = body?.took ? `Last shot confirmed in ${Math.round(body.took)} ms` : "";
+  if (winner && time < winner.until) {
+    const who = winner.name === me?.name ? "You win the round" : winner.name ? `${called(winner.name)} wins` : "A draw";
+    return say(who, `Next round in ${Math.ceil((winner.until - time) / 1000)}`);
+  }
+  if (body && !locked()) return say("Click to play", "W A S D to move, space to jump, R to reload, Esc to let go");
+  if (!body && on) return say(killer ? `${killer} got you` : "Get ready", backAt > now ? `Back in ${Math.ceil((backAt - now) / 1000)}` : "");
+  say("");
+}
+
+canvas.onclick = () => {
+  if (body && !locked()) void canvas.requestPointerLock();
+};
+document.addEventListener("mousemove", (e) => {
+  if (!locked() || !body) return;
+  const by = 0.0021 * settings.speed;
+  body.yaw += e.movementX * by;
+  body.pitch = Math.max(-1.5, Math.min(1.5, body.pitch - e.movementY * by));
+  turned = { x: turned.x + e.movementX * by, y: turned.y - e.movementY * by };
+});
+document.addEventListener("mousedown", (e) => {
+  if (locked() && e.button === 0) trigger = true;
+});
+document.addEventListener("mouseup", () => (trigger = false));
+document.addEventListener("keydown", (e) => {
+  if (!locked()) return;
+  keys.add(e.code);
+  if (e.code === "KeyR" && body?.reload()) {
+    sound.play("open", { gain: 0.8 });
+    setTimeout(() => sound.play("load", { gain: 0.8 }), RELOAD_MS * 0.7);
+  }
+  if (e.code !== "Escape") e.preventDefault();
+});
+document.addEventListener("keyup", (e) => keys.delete(e.code));
+document.addEventListener("pointerlockchange", () => {
+  if (locked()) return;
+  keys.clear();
+  trigger = false;
+});
+
+for (const name of ["speed", "volume"] as const) {
+  const input = $<HTMLInputElement>(name === "speed" ? "aim" : "volume");
+  input.value = String(settings[name]);
+  input.oninput = () => {
+    settings[name] = Number(input.value);
+    localStorage.setItem(SETTINGS, JSON.stringify(settings));
+    if (name === "volume") sound.set(settings.volume);
+  };
+}
+sound.set(settings.volume);
+
+function key() {
+  const saved = localStorage.getItem(KEY);
+  if (saved) return Uint8Array.from(JSON.parse(saved));
+  const fresh = crypto.getRandomValues(new Uint8Array(32));
+  localStorage.setItem(KEY, JSON.stringify([...fresh]));
+  return fresh;
+}
+
+let standings: (win?: { name: string; block: number }) => Promise<void> = async () => {};
+
+async function open() {
+  const [flyby, game] = await Promise.all([
+    openFlyby(GATEWAY),
+    fetch("/game.json").then((r) => r.json() as Promise<{ app: string; home: string; bots: string[] }>),
+  ]);
+  bots = game.bots;
+  whenMoved("/game.json", () => location.reload(), game.app);
+  const player = new Shooter(flyby, game.app, key());
+  me = player;
+  const app = engineAddress(game.app);
+  const { network } = flyby.status;
+  const home = new Standings({
+    contractId: game.home,
+    networkPassphrase: network.passphrase,
+    rpcUrl: network.rpcUrl,
+    server: openRpc(network),
+    allowHttp: network.rpcUrl.startsWith("http:"),
+  });
+  const link = $<HTMLAnchorElement>("contract");
+  if (network.passphrase.startsWith("Test")) link.href = `https://stellar.expert/explorer/testnet/contract/${game.home}`;
+  else link.hidden = true;
+
+  let turn = 0;
+  let shown = "";
+  const listed = (all: { name: string; wins: number }[]) => JSON.stringify(all.map((w) => [w.name, w.wins]));
+  /** Shows the standings on Stellar until they match the session's, which count every win already. */
+  standings = async (win) => {
+    const now = ++turn;
+    const from = performance.now();
+    const say = (text: string) => ($("saved").textContent = text);
+    if (win) say("Writing the win to Stellar…");
+    for (;;) {
+      const [session, stellar] = await Promise.all([
+        best(flyby, app).catch(() => undefined),
+        home.standings().then((r) => r.result.unwrap().map((w) => ({ name: toBase58(w.player), wins: Number(w.wins) })))
+          .catch((e) => void console.warn("Could not read the standings:", e)),
+      ]);
+      if (now !== turn) return;
+      if (stellar && listed(stellar) !== shown) {
+        shown = listed(stellar);
+        $("standings").replaceChildren(...stellar.slice(0, 5).map((w) => {
+          const row = document.createElement("li");
+          const wins = document.createElement("b");
+          wins.textContent = String(w.wins);
+          row.append(tag(w.name), wins);
+          return row;
+        }));
+      }
+      const took = performance.now() - from;
+      if (session && stellar && session.block >= (win?.block ?? 0) && listed(session.winners) === shown) {
+        return void say(win ? `Last win on Stellar in ${(took / 1000).toFixed(1)} s` : shown === "[]" ? "Nobody has won a round yet." : "");
+      }
+      if (took > 30_000) say(stellar ? "The latest wins may be missing." : "Stellar did not answer, so past wins are missing.");
+      await new Promise((done) => setTimeout(done, took > 30_000 ? 10_000 : 500));
+    }
+  };
+
+  const loaded = stage.load();
+  match.follow(flyby, app);
+  while (!match.blocks.length) await new Promise((done) => setTimeout(done, 50));
+  stage.build(match.blocks);
+  await loaded;
+
+  const play = $<HTMLButtonElement>("play");
+  play.disabled = false;
+  play.textContent = "Step right up";
+  play.onclick = async () => {
+    play.disabled = true;
+    $("trouble").textContent = "";
+    void sound.start();
+    letGo = performance.now();
+    // Asked for now, while the click still counts.
+    const lock = canvas.requestPointerLock() as Promise<void> | undefined;
+    lock?.catch(() => {});
+    try {
+      if (mySeat() === undefined) {
+        // One who was here before has funds, and `join` tells if not.
+        await player.fund().catch((e) => console.warn("No new funds:", e));
+        for (const seat of match.free()) {
+          const done = await player.join(seat).then(() => true, (e) => {
+            if (!refusal(e)) throw e;
+            return e.message === "AlreadySeated";
+          });
+          if (done) return;
+        }
+        $("trouble").textContent = "All eight places are taken. Try again in a moment.";
+      }
+    } catch (e) {
+      console.warn(e);
+      $("trouble").textContent = "Could not get you a place. Try again.";
+    } finally {
+      play.disabled = false;
+    }
+  };
+  // Someone who leaves makes room at once.
+  addEventListener("pagehide", () => {
+    const seat = mySeat();
+    if (seat !== undefined) void player.leave(seat).catch(() => {});
+  });
+}
+
+setInterval(scores, 2000);
+if (!matchMedia("(any-pointer: fine)").matches) $("trouble").textContent = "Potshot needs a mouse and a keyboard. You can watch from here.";
+requestAnimationFrame(frame);
+let failure: unknown;
+while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
+  $("trouble").textContent = failure instanceof DOMException && failure.name === "SecurityError"
+    ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
+    : "The arena cannot be reached. Trying again.";
+  await new Promise((done) => setTimeout(done, 3000));
+  $("trouble").textContent = "";
+}

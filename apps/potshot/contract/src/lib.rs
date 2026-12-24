@@ -27,7 +27,7 @@ pub const ROUND_MS: u64 = 240_000;
 /// Time to read the scores before the next round.
 pub const REST_MS: u64 = 8000;
 /// A seat whose player did nothing for this long may be taken.
-pub const AWAY_MS: u64 = 10_000;
+pub const AWAY_MS: u64 = 15_000;
 /// From a death to coming back, and how long nobody can hurt you then, unless you shoot.
 pub const BACK_MS: u64 = 2000;
 pub const SHIELD_MS: u64 = 1500;
@@ -47,7 +47,7 @@ pub const LEASH: i32 = 400;
 /// The most corners in one call.
 pub const PATH: usize = 16;
 /// How far back in time a shot may have been aimed, for what was on the player's screen.
-pub const REWIND_MS: u64 = 300;
+pub const REWIND_MS: u64 = 400;
 /// A page draws a move over no longer than this, however long the player stood before it.
 pub const GLIDE_MS: u64 = 100;
 /// Places kept of each player, newest first.
@@ -189,6 +189,8 @@ pub struct SeatEvent {
 #[derive(Event, Clone, Debug)]
 pub struct StepEvent {
     pub seat: u32,
+    /// The block time in milliseconds.
+    pub time: u64,
     pub pose: Pose,
 }
 
@@ -197,6 +199,7 @@ pub struct SpawnEvent {
     pub seat: u32,
     pub round: u32,
     pub life: u32,
+    pub time: u64,
     pub at: Point,
 }
 
@@ -530,6 +533,7 @@ impl Potshot {
             seat,
             round: round.number,
             life: track.life,
+            time: now,
             at,
         });
     }
@@ -546,12 +550,16 @@ impl Potshot {
         track.pose.pitch = pitch;
         self.tracks.at_mut(&seat).set_exclusive(&track);
         let pose = track.pose;
-        log_event(&StepEvent { seat, pose });
+        log_event(&StepEvent {
+            seat,
+            time: now,
+            pose,
+        });
     }
 
     /// Fires from beside where the player last stepped along `ray`, which
-    /// ends where the shot would. `seen` is how many milliseconds old the others were on the
-    /// player's screen.
+    /// ends where the shot would. `seen` is the block time in milliseconds
+    /// of what was on the player's screen.
     pub fn fire(&mut self, seat: u32, at: Point, ray: Point, seen: u64) {
         let now = millis();
         let (track, round) = self.mine(seat, now);
@@ -579,7 +587,7 @@ impl Potshot {
 
         let mut from = at;
         from.z += EYE;
-        let then = now.saturating_sub(seen.min(REWIND_MS));
+        let then = seen.clamp(now.saturating_sub(REWIND_MS), now);
         let mut end = arena::wall(from, ray);
         let mut struck = None;
         for (n, other) in self.seated().filter(|(n, _)| *n != seat) {

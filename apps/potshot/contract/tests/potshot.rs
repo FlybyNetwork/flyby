@@ -94,7 +94,7 @@ impl Session {
     }
 
     /// Fires from where the player stands at `target`.
-    fn fire(&self, player: &str, seat: u32, target: Point, seen: u64) -> TransactResult {
+    fn fire(&self, player: &str, seat: u32, target: Point, ago: u64) -> TransactResult {
         let at = self.fighter(seat).pose.at;
         // Twice as far as the target, so that the shot goes through it.
         let ray = Point {
@@ -102,6 +102,7 @@ impl Session {
             y: (target.y - at.y) * 2,
             z: (target.z - at.z - EYE) * 2,
         };
+        let seen = self.now.get() / 1_000_000 - ago;
         let shot = self.run(player, move || game().fire(seat, at, ray, seen));
         // Reads see what a block did only after it.
         self.pass(10);

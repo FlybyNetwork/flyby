@@ -1,19 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type Block, distance, floor, JUMP, LEASH, passes, type Point, SPEED } from "./arena.ts";
+import { blocks, starts } from "./arena.fixture.ts";
+import { distance, floor, JUMP, LEASH, passes, type Point, SPEED } from "./arena.ts";
 import { Path } from "./path.ts";
 import { TICK, Walker } from "./walk.ts";
-
-/** Read from the contract, so that this cannot drift from it. */
-const source = readFileSync(new URL("../contract/src/arena.rs", import.meta.url), "utf8");
-const list = source.slice(source.indexOf("pub const BLOCKS"), source.indexOf("pub const STARTS"));
-const blocks: Block[] = [...list.matchAll(/^    block\(([^)]+)\)/gm)].map((found) => {
-  const [x, y, wide, deep, z, tall] = found[1]!.split(",").map(Number) as [number, number, number, number, number, number];
-  return { low: { x: x - wide / 2, y: y - deep / 2, z }, high: { x: x + wide / 2, y: y + deep / 2, z: z + tall } };
-});
-const starts = [...source.slice(source.indexOf("pub const STARTS")).matchAll(/^    at\((-?\d+), (-?\d+), 0\)/gm)]
-  .map((found) => ({ x: Number(found[1]), y: Number(found[2]), z: 0 }));
 
 const rules = readFileSync(new URL("../contract/src/lib.rs", import.meta.url), "utf8");
 const airMs = Number(/AIR_MS: u64 = (\d+)/.exec(rules)![1]);

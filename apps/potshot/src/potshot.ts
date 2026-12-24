@@ -89,7 +89,7 @@ export namespace potshot {
     export interface SpawnEvent extends __gh_client_contract.DecodedContractEvent<
       "SpawnEvent",
       {  },
-      { "seat": bigint; "round": bigint; "life": bigint; "at": __gh_codegen.potshot$v0_1$arena$Point }
+      { "seat": bigint; "round": bigint; "life": bigint; "time": bigint; "at": __gh_codegen.potshot$v0_1$arena$Point }
     > {}
 
     export type SpawnEventFilter = globalThis.Record<string, never>;
@@ -97,7 +97,7 @@ export namespace potshot {
     export interface StepEvent extends __gh_client_contract.DecodedContractEvent<
       "StepEvent",
       {  },
-      { "seat": bigint; "pose": __gh_codegen.potshot$v0_1$Pose }
+      { "seat": bigint; "time": bigint; "pose": __gh_codegen.potshot$v0_1$Pose }
     > {}
 
     export type StepEventFilter = globalThis.Record<string, never>;
@@ -524,6 +524,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("life"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+        { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
       ],
     },
@@ -534,6 +535,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       fields: [
         { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+        { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Pose") }, args: [] } } },
       ],
     },
@@ -1041,7 +1043,8 @@ export const potshot = {
         { name: "seat", type: spec.events[3]!.fields[0]!.ty },
         { name: "round", type: spec.events[3]!.fields[1]!.ty },
         { name: "life", type: spec.events[3]!.fields[2]!.ty },
-        { name: "at", type: spec.events[3]!.fields[3]!.ty },
+        { name: "time", type: spec.events[3]!.fields[3]!.ty },
+        { name: "at", type: spec.events[3]!.fields[4]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -1057,7 +1060,8 @@ export const potshot = {
       ],
       fields: [
         { name: "seat", type: spec.events[4]!.fields[0]!.ty },
-        { name: "pose", type: spec.events[4]!.fields[1]!.ty },
+        { name: "time", type: spec.events[4]!.fields[1]!.ty },
+        { name: "pose", type: spec.events[4]!.fields[2]!.ty },
       ],
       codecs: __gh_codecs,
     }),

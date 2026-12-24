@@ -31,7 +31,8 @@ def write(rows, like):
     while len(out) % 4:
         out.append(0)
     size = len(rows[0])
-    stride = (size + 3) & ~3 if "min" not in like or like["type"] != "SCALAR" else size
+    # Only vertices are padded.
+    stride = size if like["type"] == "SCALAR" else (size + 3) & ~3
     view = {"buffer": 0, "byteOffset": len(out), "byteLength": stride * len(rows)}
     if stride != size:
         view["byteStride"] = stride
