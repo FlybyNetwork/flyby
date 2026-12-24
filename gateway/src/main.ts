@@ -10,7 +10,7 @@ import { toBase58 } from "@thruputchain/client";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { checked, stellarIndex } from "./index-price.ts";
 import { startPace } from "./pace.ts";
-import { binance, postPrices, type PriceSource } from "./prices.ts";
+import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { startServer } from "./server.ts";
 import { startSession } from "./session.ts";
@@ -119,10 +119,10 @@ const FAR = 0.1;
 const btc = checked(binance("btcusdt"), stellarIndex("crypto:BTC"), 0.01);
 post("BTC/USD", checked(btc, reflector("BTC"), FAR));
 // Its source speaks every five seconds, and the feed's averages want a price each second.
-post("XLM/USD", checked(stellarIndex("native"), reflector("XLM"), FAR), 1000);
+post("XLM/USD", checked(stellarIndex("native"), reflector("XLM"), FAR), EACH_SECOND_MS);
 // Every price is history kept on disk, so these are only as quick as most apps need.
 for (const { name, symbol } of extra) {
-  post(name, checked(binance(symbol), reflector(name.split("/")[0]!), FAR), 1000, 100);
+  post(name, checked(binance(symbol), reflector(name.split("/")[0]!), FAR), EACH_SECOND_MS, 100);
 }
 const stopServer = await startServer({
   host: values.host,

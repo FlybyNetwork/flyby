@@ -1,4 +1,4 @@
-// Puts streams on Stellar and on a session: once per session, and again when their contracts change.
+// Puts streams on Stellar and on a session: once per session, and again with --replace when their contracts change.
 // Usage: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out public/app.json]
 
 import { gas } from "@flyby/sdk";

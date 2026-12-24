@@ -68,7 +68,7 @@ No Rust? `docker compose up` does the same in a container.
 | Tokens | Deposit on Stellar, move at session speed, cash out to any address |
 | Timers | Have your contract called every 50 ms or slower |
 | Random values | From the operator's secret and the player's seed, checkable by anyone afterwards |
-| Price feeds | BTC/USD, posted as often as every block, XLM/USD, each second, and any other pair with `--feed` |
+| Price feeds | BTC/USD, posted as often as every block, XLM/USD, at least once a second, and any other pair with `--feed` |
 | A council | Others run every block again, and Stellar wants their signatures too |
 | Faucet, calls and live events | Over HTTP, from a browser or a server |
 | Way out | If the operator goes quiet, the app takes its record back itself, about an hour after asking |
