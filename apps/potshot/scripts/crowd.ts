@@ -128,7 +128,7 @@ try {
         else if (left-- > 0) {
           const target = seen.find((f) => f.seat !== seat && f.alive)?.pose.at ?? { x: 0, y: 0, z: 0 };
           const ray = { x: (target.x - at.x) * 2, y: (target.y - at.y) * 2, z: (target.z + 100 - at.z - 162) * 2 };
-          shots.push(send(seat, "fire", fire, { at, ray, seen: 50 }));
+          shots.push(send(seat, "fire", fire, { at, ray, seen: Date.now() - 50 }));
         } else {
           await send(seat, "reload", reload, {});
           await sleep(1500);

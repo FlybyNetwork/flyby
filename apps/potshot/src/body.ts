@@ -150,7 +150,11 @@ export class Body {
     this.reloading = true;
     this.busy = now + RELOAD_MS;
     this.rounds = MAGAZINE;
-    this.#player.reload(this.seat).catch((e) => {
+    this.#player.reload(this.seat).then(() => {
+      // The session does not announce it, and who comes back to this seat reads it there.
+      const mine = this.#match.fighters.get(this.seat);
+      if (mine) mine.rounds = MAGAZINE;
+    }, (e) => {
       this.reloading = false;
       this.busy = 0;
       return this.#refused("Could not reload:", e);
