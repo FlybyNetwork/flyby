@@ -91,6 +91,7 @@ const session = await startSession({
   url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
   council,
   closing: values.closing,
+  holdFirst: true,
   report: log,
   onError,
   onExit: (why) => {
@@ -180,9 +181,10 @@ const count = async () => {
   // Once can be a Stellar server that is a ledger behind.
   short = lacks.length ? short + 1 : 0;
   // Paying on would give the first to ask what belongs to the others.
-  session.hold(short > 1);
+  if (short !== 1) session.hold(short > 1);
   if (short > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} in the session, so no cash-out is paid until that is right` });
 };
+void count().catch(onError);
 const counting = setInterval(() => void count().catch(onError), CHECK_MS);
 parts.push(() => clearInterval(counting));
 const stopServer = await startServer({

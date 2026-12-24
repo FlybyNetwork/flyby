@@ -196,6 +196,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         const now = await statusOf(url);
         if (now.hub !== status.hub || now.operator !== operator) throw new Error("Another session runs here now. Open it before you deposit");
         if (now.closing) throw new Error("This session is closing and takes no more deposits");
+        if (now.cashOuts.held) throw new Error("This session pays nobody out for now, so it takes no deposits either");
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
         return signFor(tx, from);

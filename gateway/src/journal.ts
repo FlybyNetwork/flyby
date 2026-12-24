@@ -147,7 +147,7 @@ export class Journal {
   }
 
   /** The blocks from `from` on, the first from its call `call` on. Not the newest one, which a crash can still undo. */
-  async blocks(from: number, count: number, call = 0): Promise<Block[]> {
+  async blocks(from: number, count: number, call = 0, signal?: AbortSignal): Promise<Block[]> {
     const tip = Number((await this.#ask([["getChainTip", {}]]))[0].blockHeight);
     const there = Math.max(0, Math.min(count, MOST_BLOCKS, tip - from));
     if (!there) return [];
@@ -156,6 +156,7 @@ export class Journal {
     // One may be made while they are read, and be there after one that was not yet.
     const missing = heads.findIndex((head) => !head);
     const made = heads.slice(0, missing < 0 ? heads.length : missing).slice(0, -1);
+    signal?.throwIfAborted();
     const lists = await this.#callsOf(made.map((head) => head.blockHeight));
     const blocks: Block[] = [];
     let size = 0;
@@ -163,6 +164,7 @@ export class Journal {
       const calls: string[] = [];
       let next = i ? 0 : call;
       for (let some = FEW; next < lists[i]!.length && size <= MOST_CHARACTERS; some = size < MOST_CHARACTERS / 8 ? some * 4 : FEW) {
+        signal?.throwIfAborted();
         const part = await this.#signed(lists[i]!.slice(next, next + some), head.blockHeight === "1");
         size += part.reduce((sum, call) => sum + call.length, 0);
         calls.push(...part);
