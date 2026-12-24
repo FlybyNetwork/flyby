@@ -34,6 +34,7 @@ export class Chart {
   #trail: Point[] = [];
   #ticks: SVGLineElement[];
   #block = 0;
+  #paused = false;
   #dots: { dot: SVGElement; path: "out" | "back"; along: number }[] = [];
   #ripple = 1;
   #rippleX = 0;
@@ -52,6 +53,18 @@ export class Chart {
     requestAnimationFrame(this.#draw);
   }
 
+  get paused() {
+    return this.#paused;
+  }
+  set paused(on: boolean) {
+    this.#paused = on;
+    // Standing still it never gets to the place where the way down starts.
+    if (on && this.#leaving) this.#go("back");
+  }
+  get #still() {
+    return still.matches || this.#paused;
+  }
+
   leave() {
     this.#go("out");
   }
@@ -61,7 +74,7 @@ export class Chart {
   /** Flies back almost to the ground, and waits there for `land`. */
   comeBack() {
     this.#landing = false;
-    if (still.matches || this.#leg !== "orbit") this.#go("back");
+    if (this.#still || this.#leg !== "orbit") this.#go("back");
     else this.#leaving = true;
   }
   land() {
@@ -81,7 +94,7 @@ export class Chart {
   }
   /** Someone's record went up, or a commit came down. */
   passBy(path: "out" | "back") {
-    if (still.matches || document.hidden || this.#dots.length > 12) return;
+    if (this.#still || document.hidden || this.#dots.length > 12) return;
     const dot = document.createElementNS(NS, "circle");
     dot.setAttribute("r", "5");
     at("traffic").append(dot);
@@ -89,7 +102,7 @@ export class Chart {
   }
   /** Stellar closed a ledger: the ground gains a layer. */
   close(ledger: number) {
-    if (this.#ledger && !still.matches) this.#sink = Math.min(4, ledger - this.#ledger);
+    if (this.#ledger && !this.#still) this.#sink = Math.min(4, ledger - this.#ledger);
     this.#ledger = ledger;
     this.#paint();
   }
@@ -191,14 +204,14 @@ export class Chart {
     place(at("craft"), craft);
     this.#trail.push(craft);
     if (this.#trail.length > TRAIL) this.#trail.shift();
-    at("trail").setAttribute("d", still.matches ? "" : `M${this.#trail.map((p) => `${p.x} ${p.y}`).join("L")}`);
+    at("trail").setAttribute("d", this.#still ? "" : `M${this.#trail.map((p) => `${p.x} ${p.y}`).join("L")}`);
     at("session").setAttribute("r", String(this.#size.r * (1 + this.#push * 0.045)));
 
     if (this.#sink > 0) {
       this.#sink = this.#sink < 0.01 ? 0 : this.#sink * Math.exp(-seconds * 3.2);
       this.#paint();
     }
-    if (!still.matches) this.#sweep(now);
+    if (!this.#still) this.#sweep(now);
 
     at("pulse").classList.toggle("on", this.#sending);
     if (this.#sending) {
@@ -207,7 +220,7 @@ export class Chart {
         this.#sent = 0;
         this.#splash();
       }
-      place(at("pulse"), point("back", still.matches ? 0.5 : this.#sent ** 1.4));
+      place(at("pulse"), point("back", this.#still ? 0.5 : this.#sent ** 1.4));
     }
     this.#dots = this.#dots.filter((d) => {
       d.along += seconds / 2.2;
@@ -231,9 +244,9 @@ export class Chart {
   };
 
   #fly(seconds: number) {
-    const near = still.matches ? 1 : 1 - Math.exp(-seconds * (this.#landing ? 5 : 0.5));
+    const near = this.#still ? 1 : 1 - Math.exp(-seconds * (this.#landing ? 5 : 0.5));
     if (this.#leg === "out") this.#along += (0.97 - this.#along) * near;
-    if (this.#leg === "orbit" && !still.matches) {
+    if (this.#leg === "orbit" && !this.#still) {
       const before = this.#along % 1;
       this.#along += seconds * (0.1 + this.#push * 0.35 + (this.#leaving ? 0.5 : 0));
       // The way down starts on the right, half a turn from where it came in.
@@ -244,7 +257,7 @@ export class Chart {
       if (this.#along >= 1) {
         this.#landing = false;
         this.#splash();
-        this.#go(still.matches ? "home" : "roll");
+        this.#go(this.#still ? "home" : "roll");
       }
     }
     if (this.#leg === "roll") {
@@ -264,7 +277,7 @@ export class Chart {
   }
 
   #splash() {
-    this.#ripple = still.matches ? 1 : 0;
+    this.#ripple = this.#still ? 1 : 0;
     this.#rippleX = this.#size.land;
   }
 
