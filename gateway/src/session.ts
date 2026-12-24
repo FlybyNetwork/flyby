@@ -28,6 +28,7 @@ import {
   type Wallet,
 } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode } from "./artifacts.ts";
 import { holdFolder, startNode } from "./node.ts";
@@ -73,6 +74,7 @@ interface Saved {
   feeds: { name: string; engine: string }[];
   tasks: string;
   random: string;
+  keys: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
   progress: Progress;
   owed: Owed;
@@ -112,6 +114,7 @@ export async function startSession(options: SessionOptions) {
     const stellar = openRpc(net);
     const tasks = engineAddress(saved.tasks);
     const random = engineAddress(saved.random);
+    const passes = engineAddress(saved.keys);
     const saver = startSaver({
       height: async () => (await client.getChainTip()).blockHeight,
       write: (text) => replace(file, text),
@@ -148,7 +151,7 @@ export async function startSession(options: SessionOptions) {
       },
       report: options.report,
     });
-    const ours = [port, tasks, random, ...[...feeds, ...tokens].map((c) => c.engine)];
+    const ours = [port, tasks, random, passes, ...[...feeds, ...tokens].map((c) => c.engine)];
     const accounts = [keys.owner, keys.payer].map((key) => key.publicKey());
     const fill = () => {
       void topUp(client, wallet, ours).catch(options.onError);
@@ -189,6 +192,7 @@ export async function startSession(options: SessionOptions) {
       feeds,
       tasks,
       random,
+      keys: passes,
       tokens,
       giveDollars: (receiver: ContractAddress) =>
         run(wallet, ERC20.v0_1.transfer.invocation(dollar.engine, gas(), { receiver, amount: GIFT })),
@@ -269,6 +273,10 @@ async function setUp(
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
     FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: draws(at).commitment(1n) }),
   );
+  const place = new TextEncoder().encode(`operator ${operator} of ${contractId}`);
+  const passes = await deploy(wallet, engineCode("flyby_keys"), STORAGE, (at) =>
+    FlybyKeys.v0_1.initialize.invocation(at, gas(), { place }),
+  );
   for (const { symbol, stellar, engine } of tokens) {
     const added = { stellar: toEngine(stellar), token: engineAddress(engine) };
     await run(wallet, FlybyPort.v0_1.addToken.invocation(port, gas(), added));
@@ -283,6 +291,7 @@ async function setUp(
     feeds,
     tasks: toBase58(tasks),
     random: toBase58(random),
+    keys: toBase58(passes),
     tokens,
     progress: { ledger, block: 0n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 0n },
     owed: { block: "0", tasks: [], requests: [] },

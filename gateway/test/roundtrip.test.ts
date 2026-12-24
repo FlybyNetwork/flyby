@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { after, before, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Address, Asset, contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
-import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
+import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
@@ -133,7 +133,7 @@ async function whole<T>(read: () => Promise<T>, tries = 20): Promise<T> {
 async function gateway(t: TestContext, operator = session.operator) {
   const server = createServer(async (req, res) => {
     if (req.url === "/status") {
-      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator }));
+      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, keys: toBase58(session.keys) }));
     }
     const body = await new Response(req as never).text();
     const answer = await fetch("http://127.0.0.1:9613", {
@@ -316,6 +316,27 @@ test("what an approval or a cash-out changed can be read at once", async (t) => 
   const before = await flyby.balance(token, to);
   await flyby.deposit({ address: user, signTransaction }, session.tokens[0]!.stellar, to, 5n);
   await until("the wallet's deposit", async () => (await flyby.balance(token, to)) >= before + 5n);
+});
+
+test("a key acts for the account that signed for it, until it is dropped or replaced", async (t) => {
+  const flyby = await openFlyby(await gateway(t));
+  const [phone, laptop] = [1, 2].map(() => flyby.wallet(randomBytes(32))) as [Wallet, Wallet];
+  for (const { account } of [phone, laptop]) await fund(session.wallet, account.address, 10n * TOKEN);
+  const whose = (key: Wallet) => flyby.accountOf(game, key.account.address);
+
+  assert.equal(await whose(phone), undefined);
+  await flyby.allowKey(phone, game, alice);
+  assert.equal(await whose(phone), user);
+  assert.equal(await flyby.accountOf(session.tasks, phone.account.address), undefined);
+
+  await sleep(1000);
+  await flyby.allowKey(laptop, game, alice);
+  assert.deepEqual(await Promise.all([phone, laptop].map(whose)), [undefined, user]);
+  await flyby.dropKey(laptop, game);
+  assert.equal(await whose(laptop), undefined);
+
+  const forged = { address: user, signMessage: async () => ({ signedMessage: Buffer.alloc(64, 1).toString("base64") }) };
+  await assert.rejects(flyby.allowKey(phone, game, forged), /BadSignature/);
 });
 
 test("a restart loses nothing and repeats nothing", async () => {

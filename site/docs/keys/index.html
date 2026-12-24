@@ -57,6 +57,31 @@ pub fn increment(&amp;mut self, delegation: u64) {
 <li>Cash-outs go to an address the call names, so a stolen key can take what is left on the session. Cash out when the player is done.</li>
 </ul>
 </section>
+<section id="own-account">
+<h2>Act for the player's own account</h2>
+<p>Above, the key is bound to one record. Some apps need to know who someone is and have no record for each player: a leaderboard, a chat, a shared canvas. For those, the player's Stellar account can lend its name to the key, for one app and until a set time.</p>
+<p>The wallet shows a text and signs it. That is no transaction, so it costs nothing, and nothing goes to Stellar.</p>
+<pre data-name="Your page"><code>const owner = { address, signMessage: (text) =&gt; StellarWalletsKit.signMessage(text, { address }) };
+await flyby.allowKey(player, app, owner, 7 * 86_400);</code></pre>
+<pre data-name="What the player reads"><code>Let a key in this page act for me.
+
+App: 4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi
+Key: 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
+Session: operator 1 of CDLZ…CYSC
+Signed: 2026-12-24 09:05:00 UTC
+Until: 2026-12-31 09:05:00 UTC</code></pre>
+<p>Your contract then asks who is calling. Give it the address <code>status.keys</code> when you deploy it.</p>
+<pre data-name="Your session contract"><code>let account = config.keys.client().account(&amp;get_current_address(), &amp;get_caller());
+let account = account.or_throw(AppError::NotSignedIn);</code></pre>
+<ul>
+<li>The key itself has to bring the signature, so nobody can make your player's key act for them.</li>
+<li>An account has one key at a time in each app. Signing in on a phone signs the laptop out, which is also what to do when a device is lost.</li>
+<li><code>flyby.dropKey</code> signs out. An older signature never works again.</li>
+<li>30 days is the longest, and a signature has to arrive within 10 minutes.</li>
+<li>The operator runs the contract that checks this, so on Stellar it is the operator's word, like all that a session commits.</li>
+<li>It works for ordinary Stellar accounts whose own key still signs. A contract account, such as one behind a passkey, cannot sign a text: name the key when you delegate instead.</li>
+</ul>
+</section>
 <section id="one-approval">
 <h2>One approval, any wallet</h2>
 <p>That one approval can come from a throwaway test account, a browser wallet or a passkey. <a href="/docs/client/#sign-in">How to offer all three</a>.</p>

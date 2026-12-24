@@ -66,6 +66,7 @@ before(async () => {
       feeds: [],
       tasks: "",
       random: "",
+      keys: "",
       blockMs: 10,
     },
     freeGb: async () => 42,

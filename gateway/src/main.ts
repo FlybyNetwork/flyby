@@ -117,6 +117,7 @@ const stopServer = await startServer({
     feeds: session.feeds.map((f) => ({ name: f.name, engine: toBase58(f.engine) })),
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),
+    keys: toBase58(session.keys),
     blockMs,
   },
   faucet: async (engine, account) => {

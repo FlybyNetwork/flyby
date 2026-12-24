@@ -1,10 +1,12 @@
 import type { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
+import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
+import { type MessageSigner, signKey } from "./keys.ts";
 import {
-  addressOf, checkHub, clientOptions, type ContractSigner, isCall, type Kept, openHub, sendOnce, signFor, type StellarNetwork,
+  addressOf, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, openHub, sendOnce, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -19,6 +21,8 @@ export interface Status {
   /** Contracts that call an app back: on a timer, and with random values. */
   tasks: string;
   random: string;
+  /** Knows which Stellar account a key acts for. */
+  keys: string;
   blockMs: number;
   block: number;
   /** Room left on the disk of the session, in GB. Its history only grows. */
@@ -160,6 +164,33 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
     async approve(wallet: Wallet, token: ContractAddress, spender: ContractAddress, amount: bigint) {
       const allow = ERC20.v0_1.adjustAllowance.invocation(token, gas(), { spender, difference: amount });
       return shown(token, await run(wallet, allow));
+    },
+
+    /** Lets a session key act for a Stellar account in one app. The owner signs a text once, which
+     * is no transaction and costs nothing; `account` then tells the app's contract whose key it is.
+     * An account has one key at a time in each app. 30 days is the longest. */
+    async allowKey(wallet: Wallet, app: ContractAddress, owner: Keypair | MessageSigner, seconds = 86_400) {
+      const { place, allow } = FlybyKeys.v0_1;
+      const address = engineAddress(status.keys);
+      const name = (await place.view({ client, address, args: undefined })).value;
+      const issued = Math.floor(Date.now() / 1000);
+      const signed = await signKey(owner, {
+        app, key: wallet.account.address, place: new TextDecoder().decode(name), issued, ends: issued + seconds,
+      });
+      return run(wallet, allow.invocation(address, gas(), signed), allow);
+    },
+
+    /** The session key no longer acts for anyone in this app. */
+    async dropKey(wallet: Wallet, app: ContractAddress) {
+      const { leave } = FlybyKeys.v0_1;
+      return run(wallet, leave.invocation(engineAddress(status.keys), gas(), { app }), leave);
+    },
+
+    /** The Stellar account a key acts for in an app right now, if any. */
+    async accountOf(app: ContractAddress, key: ContractAddress) {
+      const ask = { client, address: engineAddress(status.keys), args: { app, key } };
+      const { value } = await FlybyKeys.v0_1.account.view(ask);
+      return value ? fromEngine(value) : undefined;
     },
 
     /** What the hub keeps of a record while it is away: its delegation, how often it was

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["sdk", "port", "token", "counter", "feed", "tasks", "random", "testapp", "../apps/*/contract"]
+members = ["sdk", "port", "token", "counter", "feed", "tasks", "random", "keys", "testapp", "../apps/*/contract"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,7 @@ flyby-token = { path = "token" }
 flyby-feed = { path = "feed" }
 flyby-tasks = { path = "tasks" }
 flyby-random = { path = "random" }
+flyby-keys = { path = "keys" }
 flyby-testapp = { path = "testapp" }
 
 # The session tests run whole games; unoptimized they take minutes.

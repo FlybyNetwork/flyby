@@ -14,6 +14,9 @@
               <tr><td><code>deposit(from, token, player, amount, kept?)</code></td><td>Moves tokens from a Stellar account to a player on the session. <code>from</code> is a key, a wallet as <code>{ address, signTransaction }</code>, or a contract account, such as one behind a passkey, as a <code>ContractSigner</code>. Give it a place to keep the signed transaction, and a retry finishes that deposit instead of making a second one. Clear it once the deposit is done, before you make another</td></tr>
               <tr><td><code>withdraw(wallet, token, to, amount)</code></td><td>Sends a player's tokens out to any Stellar address. For a token other than XLM, it needs a trustline first</td></tr>
               <tr><td><code>approve(wallet, token, spender, amount)</code></td><td>Lets a contract take up to that much more of the wallet's tokens</td></tr>
+              <tr><td><code>allowKey(wallet, app, owner, seconds?)</code></td><td>Lets a session key act for a Stellar account in one app, for a day unless you say otherwise. <code>owner</code> is a key or a wallet as <code>{ address, signMessage }</code></td></tr>
+              <tr><td><code>dropKey(wallet, app)</code></td><td>Ends that</td></tr>
+              <tr><td><code>accountOf(app, key)</code></td><td>The Stellar account a key acts for in an app right now, if any</td></tr>
               <tr><td><code>balance(token, addr, since?)</code></td><td>A player's balance on the session. After a call or an event, give its block as <code>since</code> and the answer is never older</td></tr>
               <tr><td><code>watch({ contracts, read, show, take? })</code></td><td>Shows what <code>read</code> gives, and again after each event. Returns <code>again</code> and <code>stop</code></td></tr>
               <tr><td><code>follow({ contracts, take, connected })</code></td><td>Streams new events of up to 8 contracts. Returns a function that stops it</td></tr>

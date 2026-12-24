@@ -405,6 +405,67 @@ pub trait FlybyRandomApp {
     fn flyby_random(&mut self, tag: u64, value: [u8; 32]);
 }
 
+/// A key that acts for a Stellar account in one app.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pass {
+    /// The account's public key.
+    pub account: [u8; 32],
+    /// When its owner signed, and when the key stops, in Unix time.
+    pub issued: u64,
+    pub ends: u64,
+}
+
+#[contract_exception]
+pub enum KeysError {
+    AlreadyInitialized = 1,
+    /// Signed too long ago or in the future, or for more than 30 days.
+    BadTime = 2,
+    /// The account did not sign this.
+    BadSignature = 3,
+    /// The account signed something newer for this app.
+    Replaced = 4,
+    NoPass = 5,
+}
+
+/// A key started or stopped acting for an account; `ends` is zero if it stopped.
+#[derive(Event, Clone, Debug)]
+pub struct PassEvent {
+    #[topic]
+    pub app: ContractAddress,
+    #[topic]
+    pub key: ContractAddress,
+    pub account: [u8; 32],
+    pub ends: u64,
+}
+
+/// Lets a key in a page act for a Stellar account in one app, until a time the
+/// account's owner signed. They sign a message their wallet shows them, not a
+/// transaction, so it costs nothing and puts nothing on Stellar.
+///
+/// An account has one key at a time in each app: a new one ends the last.
+#[contract(throws = KeysError, emits(PassEvent))]
+pub trait FlybyKeys {
+    /// `place` tells this session from every other in what people sign.
+    #[contract(effect = "stateChanging")]
+    fn initialize(&mut self, place: types::BytesM<128>);
+
+    #[contract(effect = "readOnly")]
+    fn place(&self) -> types::BytesM<128>;
+
+    /// Called by the key itself, so that nobody can make your key act for them.
+    #[contract(effect = "stateChanging")]
+    fn allow(&mut self, app: &ContractAddress, pass: &Pass, signature: [u8; 64]);
+
+    /// The calling key stops acting for its account.
+    #[contract(effect = "stateChanging")]
+    fn leave(&mut self, app: &ContractAddress);
+
+    /// Whom `key` acts for in `app` right now. A contract asks this about its caller.
+    #[contract(effect = "readOnly")]
+    fn account(&self, app: &ContractAddress, key: &ContractAddress) -> Option<StellarAddress>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

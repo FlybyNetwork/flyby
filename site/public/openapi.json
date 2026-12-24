@@ -319,6 +319,7 @@
           "feeds",
           "tasks",
           "random",
+          "keys",
           "blockMs",
           "block",
           "freeGb"
@@ -399,6 +400,9 @@
             "type": "string"
           },
           "random": {
+            "type": "string"
+          },
+          "keys": {
             "type": "string"
           },
           "blockMs": {
