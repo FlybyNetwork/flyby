@@ -359,6 +359,26 @@ fn bidding_does_not_open_again_once_a_bid_was_shown() {
 }
 
 #[test]
+fn an_auction_without_a_timer_still_ends() {
+    let h = House::new();
+    h.bid("alice", 300, 300).assert_success();
+    // Nobody looks but by hand, every four seconds, and the timer never comes back.
+    let mut now = 0;
+    while !h.sale().over {
+        now += 4_000;
+        assert!(now < 60_000, "It never ends");
+        h.leap(now);
+        let _ = h.show("alice", 300);
+        now += 1;
+        h.leap(now);
+        let _ = h.run("bob", || house().settle(ID));
+        now += 1;
+        h.leap(now);
+    }
+    assert_eq!(h.sale().best.unwrap().amount, 300);
+}
+
+#[test]
 fn an_auction_whose_timer_stopped_can_be_ended_by_hand() {
     let h = House::new();
     h.bid("alice", 300, 300).assert_success();

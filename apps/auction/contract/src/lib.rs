@@ -19,6 +19,9 @@ const MS: u64 = 1_000_000;
 pub const BEAT_MS: u32 = 1_000;
 /// Without a look for this long, the session was away.
 pub const AWAY_MS: u64 = 3_000;
+/// How often an auction gets lost time back. It has to end even if its timer is
+/// gone, or always late.
+pub const MOST_STALLS: u32 = 3;
 
 #[contract_exception]
 pub enum AuctionError {
@@ -73,6 +76,8 @@ pub struct Sale {
     pub ends: TimePoint,
     /// The highest bid shown so far.
     pub best: Option<Best>,
+    /// How often lost time was added.
+    pub stalls: u32,
     pub over: bool,
 }
 
@@ -169,7 +174,7 @@ impl Auction {
         let last = self.looks.at(&auction).get();
         self.looks.at_mut(&auction).set(&now);
         let gap = (*now).saturating_sub(*last);
-        if gap <= AWAY_MS * MS {
+        if gap <= AWAY_MS * MS || sale.stalls >= MOST_STALLS {
             return false;
         }
         // Nobody may bid once a bid was shown.
@@ -177,6 +182,7 @@ impl Auction {
             sale.shows = TimePoint::new(*sale.shows + gap);
         }
         sale.ends = TimePoint::new(*sale.ends + gap);
+        sale.stalls += 1;
         self.sales.at_mut(&auction).set_exclusive(sale);
         true
     }
@@ -253,7 +259,10 @@ impl Auction {
         );
         // The time that was lost is still to be added, and may let others bid.
         let quiet = (*now).saturating_sub(*self.looks.at(&auction).get());
-        ensure(quiet <= AWAY_MS * MS, AuctionError::Away);
+        ensure(
+            quiet <= AWAY_MS * MS || sale.stalls >= MOST_STALLS,
+            AuctionError::Away,
+        );
         let bidder = get_caller();
         let mut bid = self.sealed(auction, bidder);
         ensure(!bid.shown, AuctionError::AlreadyShown);
@@ -332,6 +341,7 @@ impl FlybyApp for Auction {
             shows: TimePoint::new(now + phase as u64 * MS),
             ends: TimePoint::new(now + whole as u64 * MS),
             best: None,
+            stalls: 0,
             over: false,
         });
         let tasks = config.tasks.client();

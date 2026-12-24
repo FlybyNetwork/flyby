@@ -71,7 +71,14 @@ export class Bidder extends Account {
     for (const { amount, salt } of this.#secrets(auction)) {
       if (String(await this.#seal(auction, { amount, salt })) !== seal) continue;
       const args = { auction, amount, salt: bytes32(salt), buyer: toEngine(this.account) };
-      return this.call(show.invocation(this.app, gas(), args), show);
+      try {
+        return await this.call(show.invocation(this.app, gas(), args), show);
+      } catch (e) {
+        if (!(e instanceof Error) || e.message !== "Away") throw e;
+        // The timer has not looked for a while. This does the same, in case it is gone.
+        await this.settle(auction);
+        throw new Error("The session was away. Your bid is still sealed: show it again while there is time");
+      }
     }
     throw new Error("This browser no longer knows what was sealed");
   }
