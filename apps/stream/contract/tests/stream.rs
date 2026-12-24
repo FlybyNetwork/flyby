@@ -144,6 +144,11 @@ impl World {
         })
     }
 
+    fn has_timer(&self) -> bool {
+        let task = || FlybyTasksClient::new(&who("tasks")).task(&who("streams"), ID);
+        self.run("operator", task).assert_return_as::<Option<Task>>().is_some()
+    }
+
     fn stream(&self) -> Stream {
         self.run("operator", || streams().stream(ID))
             .assert_return_as::<Option<Stream>>()
@@ -211,6 +216,7 @@ fn nobody_earns_more_than_is_there() {
 fn a_payer_can_end_it_early_and_owes_what_was_earned() {
     let w = World::new();
     w.at(3000);
+    assert!(w.has_timer());
     let release = || FlybyAppClient::new(&who("streams")).flyby_release(ID);
     fails(w.run("payer", release), StreamError::NotAllowed);
     let end = w.run("operator", release);
@@ -219,10 +225,8 @@ fn a_payer_can_end_it_early_and_owes_what_was_earned() {
     w.at(3001);
     fails(w.collect(), StreamError::NotHere);
     fails(w.fund(1), StreamError::NotHere);
-    // The timer comes later, and pays nothing twice.
-    w.at(ENDS + 1);
-    assert_eq!(paid(&w.tick()), []);
-    w.at(ENDS + 2);
+    // Its timer would have kept a place until the end.
+    assert!(!w.has_timer());
     assert_eq!(w.held(), 0);
 }
 
@@ -303,6 +307,7 @@ fn nothing_is_added_after_its_time_and_anyone_can_close_it() {
     assert_eq!(paid(&end), [(TO, FUNDS)]);
     went_home(&end, FUNDS);
     w.at(ENDS + 1);
+    assert!(!w.has_timer());
     fails(w.run("anyone", close), StreamError::NotHere);
 }
 

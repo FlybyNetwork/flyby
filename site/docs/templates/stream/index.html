@@ -28,13 +28,15 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
   </section>
   <section id="end">
     <h2>It ends by itself</h2>
-    <p>A <a href="/docs/timers/">timer</a> ends the stream on time. If the timer is late, anyone may call <code>close</code>, and nothing is earned for the delay. The payer can also end it early on Stellar. The worker then gets what was earned until the session heard of it, the payer gets the rest, and the record goes home with the total.</p>
+    <p>A <a href="/docs/timers/">timer</a> ends the stream on time. If the timer is late, anyone may call <code>close</code>, and nothing is earned for the delay. The payer can also end it early on Stellar. The worker then gets what was earned until the session acted on it, the payer gets the rest, and the record goes home with the total. A stream that ends before its time also cancels its timer, as one contract can have a thousand at once.</p>
   </section>
   <section id="limits">
     <h2>What to know before you copy it</h2>
     <ul>
+      <li>If nobody is named, the page pays an account it made, whose key is only in that browser. <code>sendOn</code> in <code>apps/stream/src/earner.ts</code> moves the money out. For real pay, make the field required and leave that account out.</li>
       <li>The worker's Stellar account has to exist. For a token other than XLM it also has to accept that token.</li>
       <li>The payer can stop at any moment. If they should not, ask for the worker's signature in <code>end</code> as well.</li>
+      <li>Pay goes on until the session acts on an early end. That takes a few seconds, but if the session is away for two hours, it is two hours' pay. The operator could also wait on purpose. Nothing is earned past the end time.</li>
       <li>A stream can run for 30 days at most.</li>
       <li>The operator holds the money until the stream ends. If it goes silent, the payer can take the record back on Stellar, but not the money.</li>
     </ul>

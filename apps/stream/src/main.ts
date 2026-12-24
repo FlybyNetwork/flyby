@@ -43,6 +43,7 @@ const { on, say, draw } = buttons(() => [
   ...(left() > 0 && total() - now!.paid >= TOKEN / 10n ? ["collect"] : []),
   ...(left() > 0 ? ["end"] : []),
   ...(late() ? ["close"] : []),
+  "sendon",
 ], () => {
   $("close").hidden = !late();
   $("balance").textContent = xlm(balance);
@@ -135,6 +136,10 @@ on("collect", "Sending it to Stellar", async () => {
   await earner.collect(me.place!.session);
   await again();
   return "On its way to the worker's Stellar account. The pay keeps running.";
+});
+on("sendon", "Sending it on Stellar", async () => {
+  const to = value("away").trim();
+  return `Sent ${xlm(await earner.sendOn(to))} XLM to ${to.slice(0, 4)}…${to.slice(-4)}.`;
 });
 on("end", "Asking Stellar to end it", async () => {
   const { id, session } = me.place!;

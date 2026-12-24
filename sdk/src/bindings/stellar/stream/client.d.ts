@@ -3,8 +3,8 @@ import { Result, AssembledTransaction, Client as ContractClient, ClientOptions a
 import { Address } from '@stellar/stellar-sdk';
 export interface Client {
     /**
-     * Ends a stream early. What was earned by then is paid out, and the rest
-     * comes back.
+     * Ends a stream early. Pay builds up until the session acts on this. What was
+     * earned by then is paid out, and the rest comes back.
      */
     end(args: {
         id: bigint;
