@@ -176,6 +176,7 @@ on("show", "Showing your bid", async () => {
 on("settle", "Ending the auction", async () => {
   await me.settle(lot()!.auction);
   await again();
+  if (!seen.sale?.over) return "The session was away for a while, so the sale goes on for the time it lost.";
 });
 on("refund", "Taking back your deposit", async () => {
   await me.refund(lot()!.auction);

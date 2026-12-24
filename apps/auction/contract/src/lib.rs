@@ -15,6 +15,10 @@ use thruput_sdk::*;
 thruput_sdk::declare_mock_contract!();
 
 const MS: u64 = 1_000_000;
+/// How often the timer looks at an auction.
+pub const BEAT_MS: u32 = 1_000;
+/// Without a look for this long, the session was away.
+pub const AWAY_MS: u64 = 3_000;
 
 #[contract_exception]
 pub enum AuctionError {
@@ -61,7 +65,8 @@ pub struct Best {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sale {
     pub seller: StellarAddress,
-    /// Bids are taken until `shows`, then shown until `ends`.
+    /// Bids are taken until `shows`, then shown until `ends`. Both move on by as
+    /// long as the session was away.
     pub shows: TimePoint,
     pub ends: TimePoint,
     /// The highest bid shown so far.
@@ -107,6 +112,9 @@ pub struct Auction {
     config: Value<Config>,
     /// By delegation.
     sales: Map<u64, Value<Sale>>,
+    /// When the timer last looked. Apart from the sale, so that a look does not
+    /// clash with a bid being shown.
+    looks: Map<u64, Value<TimePoint>>,
     bids: Map<(u64, ContractAddress), Value<Bid>>,
 }
 
@@ -150,6 +158,24 @@ impl Auction {
     fn sealed(&self, auction: u64, bidder: ContractAddress) -> Bid {
         let bid = self.bids.at(&(auction, bidder)).try_get().none_if_missing();
         bid.or_throw(AuctionError::NoBid)
+    }
+
+    /// An auction stands still while the session is away, or nobody could have
+    /// shown a better bid. Says whether it was.
+    fn was_away(&mut self, auction: u64, sale: &mut Sale) -> bool {
+        let now = get_block_timepoint();
+        let last = self.looks.at(&auction).get();
+        self.looks.at_mut(&auction).set(&now);
+        let gap = (*now).saturating_sub(*last);
+        if gap <= AWAY_MS * MS {
+            return false;
+        }
+        if last < sale.shows {
+            sale.shows = TimePoint::new(*sale.shows + gap);
+        }
+        sale.ends = TimePoint::new(*sale.ends + gap);
+        self.sales.at_mut(&auction).set_exclusive(sale);
+        true
     }
 
     fn finish(&mut self, auction: u64, mut sale: Sale, best: Option<Best>) {
@@ -249,9 +275,14 @@ impl Auction {
     }
 
     /// Pays the seller and sends the result home. The timer does this; anyone
-    /// may, so that no auction hangs on it.
+    /// may, so that no auction hangs on it. If the timer had stopped, this starts
+    /// it again, and the auction goes on for the time that was lost.
     pub fn settle(&mut self, auction: u64) {
-        let sale = self.running(auction);
+        let mut sale = self.running(auction);
+        if self.was_away(auction, &mut sale) {
+            let tasks = self.config.get().tasks;
+            return tasks.client().schedule(auction, BEAT_MS, u32::MAX);
+        }
         ensure(get_block_timepoint() >= sale.ends, AuctionError::WrongTime);
         self.finish(auction, sale, sale.best);
     }
@@ -289,6 +320,7 @@ impl FlybyApp for Auction {
         let whole = phase.checked_mul(2).or_throw(AuctionError::BadState);
         let seller = StellarAddress::from_stellar(seller).or_throw(AuctionError::BadState);
         let now = *get_block_timepoint();
+        self.looks.at_mut(&delegation).set(&TimePoint::new(now));
         self.sales.at_mut(&delegation).set_exclusive(&Sale {
             seller,
             shows: TimePoint::new(now + phase as u64 * MS),
@@ -296,7 +328,8 @@ impl FlybyApp for Auction {
             best: None,
             over: false,
         });
-        config.tasks.client().schedule(delegation, whole, 1);
+        let tasks = config.tasks.client();
+        tasks.schedule(delegation, BEAT_MS, u32::MAX);
     }
 
     /// The seller called it off on Stellar, so everyone gets everything back.
@@ -319,9 +352,13 @@ impl FlybyTick for Auction {
             AuctionError::NotAllowed,
         );
         // Someone may have settled it, or the seller called it off.
-        if self.sale(auction).is_some_and(|sale| !sale.over) {
-            self.settle(auction);
+        let Some(mut sale) = self.sale(auction).filter(|sale| !sale.over) else {
+            return false;
+        };
+        if self.was_away(auction, &mut sale) || get_block_timepoint() < sale.ends {
+            return true;
         }
+        self.finish(auction, sale, sale.best);
         false
     }
 }

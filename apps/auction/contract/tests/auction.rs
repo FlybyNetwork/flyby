@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use auction::*;
 use flyby_engine::*;
 use flyby_token::ERC20Client;
@@ -8,6 +10,7 @@ const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 const SELLER: StellarAddress = StellarAddress::Account([2; 32]);
 const FUND: i128 = 1000;
 const PHASE: u64 = 10_000;
+const BEAT: u64 = BEAT_MS as u64;
 const BIDDERS: [&str; 3] = ["alice", "bob", "carol"];
 
 fn who(name: &str) -> ContractAddress {
@@ -42,6 +45,7 @@ fn salt(name: &str) -> [u8; 32] {
 struct House {
     env: TestEnvironmentHandle,
     start: u64,
+    now: Cell<u64>,
 }
 
 impl House {
@@ -52,7 +56,11 @@ impl House {
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         auction::register_mock_contract(&env).deploy_contract_to(&who("auction"));
-        let mut h = House { env, start: 0 };
+        let mut h = House {
+            env,
+            start: 0,
+            now: Cell::new(0),
+        };
         h.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
@@ -95,7 +103,18 @@ impl House {
         self.env.transact(|tx| tx.call(&who(caller)).run(f))
     }
 
+    /// Goes on to then, with the timer running.
     fn at(&self, ms: u64) {
+        while self.now.get() + BEAT < ms {
+            self.leap(self.now.get() + BEAT);
+            self.tick();
+        }
+        self.leap(ms);
+    }
+
+    /// The same with the session away until then.
+    fn leap(&self, ms: u64) {
+        self.now.set(ms);
         self.env
             .advance_block_at(TimePoint::new(self.start + ms * 1_000_000));
     }
@@ -277,9 +296,52 @@ fn an_auction_called_off_gives_everything_back() {
     assert!(result(&ended).is_empty());
     h.at(PHASE + 2);
     h.refund("alice").assert_success();
-    h.at(2 * PHASE);
+    h.at(PHASE + BEAT);
     assert_eq!(h.balance("alice"), FUND);
     h.tick().assert_success();
+}
+
+#[test]
+fn an_auction_stands_still_while_the_session_is_away() {
+    let h = House::new();
+    h.bid("alice", 700, 800).assert_success();
+    h.at(6_000);
+    // Four seconds of bidding were left, and still are.
+    h.leap(3 * PHASE);
+    h.tick().assert_success();
+    h.at(3 * PHASE + 3_000);
+    h.bid("bob", 400, 400).assert_success();
+    h.at(4 * PHASE);
+    h.show("bob", 400).assert_success();
+    // Away again, until long after the end: Alice still gets to show hers.
+    h.leap(20 * PHASE);
+    let back = h.tick();
+    back.assert_success();
+    assert!(back.filter_events::<CommitEvent>(&who("port")).is_empty());
+    h.at(20 * PHASE + 1_000);
+    h.show("alice", 700).assert_success();
+    h.at(20 * PHASE + 2_000);
+    assert!(!h.sale().over);
+    h.at(22 * PHASE);
+    assert!(h.sale().over);
+    assert_eq!(h.sale().best.unwrap().bidder, who("alice"));
+    assert_eq!(h.balance("auction"), 800 - 700 + 400);
+}
+
+#[test]
+fn an_auction_whose_timer_stopped_can_be_ended_by_hand() {
+    let h = House::new();
+    h.bid("alice", 300, 300).assert_success();
+    h.at(PHASE);
+    h.show("alice", 300).assert_success();
+    // Longer than the timer would ever take: it is gone.
+    h.leap(9 * PHASE);
+    h.run("bob", || house().settle(ID)).assert_success();
+    h.at(9 * PHASE + 1);
+    assert!(!h.sale().over);
+    h.at(11 * PHASE);
+    assert!(h.sale().over);
+    assert_eq!(h.balance("auction"), 0);
 }
 
 #[test]
