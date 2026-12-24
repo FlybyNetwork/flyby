@@ -261,6 +261,7 @@ function log(text: string, link?: string) {
   if (inner !== item) item.append(inner);
   $("log").prepend(item);
   while ($("log").children.length > 2) $("log").lastChild!.remove();
+  return inner;
 }
 
 const onTestnet = ({ status }: Flyby) => status.network.passphrase.startsWith("Test");
@@ -447,8 +448,12 @@ async function open() {
     button.disabled = true;
     try {
       const to = cashTo;
-      const sent = await player.cashOut(to);
-      log(`${count(units(sent), 2)} XLM on its way back to Stellar`, explorer(flyby, "account", to));
+      const account = explorer(flyby, "account", to);
+      let line: Node | undefined;
+      const sent = await player.cashOut(to, () => {
+        if (line) line.textContent = `${count(units(sent), 2)} XLM back on Stellar`;
+      });
+      line = log(`${count(units(sent), 2)} XLM on its way back to Stellar`, account);
     } catch (e) {
       console.error(e);
       notice(

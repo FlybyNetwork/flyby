@@ -134,9 +134,8 @@ await step("  Deposit 50 XLM", async () => {
   await until("the credit", async () => (await flyby.balance(xlm, me)) === 50n * TOKEN);
 });
 await step("  Cash 20 XLM out to a friend", async () => {
-  await flyby.withdraw(player, xlm, friend.publicKey(), 20n * TOKEN);
-  const paid = { operator, token: token.stellar, player: me, to: friend.publicKey() };
-  await until("the payment", async () => (await hub.paid(paid)).result === 20n * TOKEN);
+  const { receipt } = await flyby.withdraw(player, xlm, friend.publicKey(), 20n * TOKEN);
+  await flyby.paidOut(xlm, receipt);
 });
 
 console.log(`\nHub ${hubId}\nApp ${appId}\nPlayer ${toBase58(me)}\n`);

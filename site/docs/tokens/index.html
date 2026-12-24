@@ -32,7 +32,8 @@ await flyby.deposit(account, xlm.stellar, player.account.address, 100n * TOKEN);
 await flyby.balance(token, player.account.address);
 
 await flyby.approve(player, token, game, 50n * TOKEN);  // the game may take up to 50
-await flyby.withdraw(player, token, account.publicKey(), 20n * TOKEN);</code></pre><p><a href="/docs/client/#deposits-that-survive">Deposits that survive a reload</a>.</p>
+const { receipt } = await flyby.withdraw(player, token, account.publicKey(), 20n * TOKEN);
+await flyby.paidOut(token, receipt);  // Stellar has it now</code></pre><p><a href="/docs/client/#deposits-that-survive">Deposits that survive a reload</a>.</p>
 </section>
 <section id="in-your-contract">
 <h2>In your contract</h2>

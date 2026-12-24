@@ -2,7 +2,7 @@ import type { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
-import { ERC20, FlybyToken } from "./bindings/flyby_token.ts";
+import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
@@ -162,6 +162,24 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
       const exit = FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount });
       return shown(token, await run(wallet, exit));
+    },
+
+    /** Waits until Stellar has paid a cash-out, for ten minutes at most. Takes the token and the
+     * receipt that `withdraw` gave. */
+    async paidOut(token: ContractAddress, receipt: Awaited<ReturnType<typeof run>>["receipt"]) {
+      const { stellar } = status.tokens.find((t) => t.engine === toBase58(token))!;
+      const { topics, fields } = flyby_engine.v0_1.ExitEvent.singleFromReceipt(receipt, { address: token });
+      const paid = { operator: status.operator, token: stellar, player: topics.player, to: fromEngine(fields.to) };
+      let why: unknown;
+      for (const end = Date.now() + 600_000; Date.now() < end; await new Promise((done) => setTimeout(done, 2000))) {
+        try {
+          // Both count everything this player ever sent there.
+          if ((await hub.paid(paid)).result >= fields.total) return;
+        } catch (e) {
+          why = e;
+        }
+      }
+      throw new Error("Stellar does not show the cash-out yet", { cause: why });
     },
 
     /** Lets a contract take up to `amount` more of the wallet's tokens. */

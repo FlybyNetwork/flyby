@@ -14,7 +14,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Address, Asset, contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
-import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
+import { ERC20, FlybyToken, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import type { BridgeEvent } from "../src/bridge.ts";
 import {
@@ -293,6 +293,11 @@ test("what an approval or a cash-out changed can be read at once", async (t) => 
     return behind-- > 0 ? { ...now, stateBlockHeight: 0n } : now;
   });
   t.after(() => mock.restoreAll());
+  const cash = (await flyby.withdraw(wallet, token, user, TOKEN)).receipt;
+  await flyby.paidOut(token, cash);
+  const paid = { operator: session.operator, token: session.tokens[0]!.stellar, player: wallet.account.address, to: user };
+  const { total } = flyby_engine.v0_1.ExitEvent.singleFromReceipt(cash, { address: token }).fields;
+  assert.equal((await session.hub.paid(paid)).result, total);
   for (const send of [
     () => flyby.approve(wallet, token, game, 5n),
     () => flyby.withdraw(wallet, token, user, TOKEN),

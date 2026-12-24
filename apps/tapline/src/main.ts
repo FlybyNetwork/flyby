@@ -125,6 +125,7 @@ function log(text: string, link?: string) {
   if (inner !== item) item.append(inner);
   $("log").prepend(item);
   while ($("log").children.length > 3) $("log").lastChild!.remove();
+  return inner;
 }
 
 const short = (account: string) => `${account.slice(0, 4)}…${account.slice(-4)}`;
@@ -294,9 +295,12 @@ async function open() {
     button.disabled = true;
     try {
       const to = cashTo;
-      const amount = await player!.cashOut(to);
       const account = explorer(flyby, "account", to);
-      log(`${xlm(amount).toFixed(2)} XLM on its way back to Stellar`, account);
+      let line: Node | undefined;
+      const amount = await player!.cashOut(to, () => {
+        if (line) line.textContent = `${xlm(amount).toFixed(2)} XLM back on Stellar`;
+      });
+      line = log(`${xlm(amount).toFixed(2)} XLM on its way back to Stellar`, account);
       await showBalance();
     } catch (e) {
       console.error(e);
