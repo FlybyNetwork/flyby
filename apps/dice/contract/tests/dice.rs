@@ -1,10 +1,11 @@
 use core::cell::Cell;
 use dice::*;
 use flyby_engine::*;
+use flyby_random::prover::{key, prove, value};
 use thruput_sdk::*;
 
-/// What the player adds to each roll.
-const SEED: [u8; 32] = [3; 32];
+/// The operator's.
+const SECRET: u64 = 1234;
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 
 fn who(name: &str) -> ContractAddress {
@@ -30,7 +31,7 @@ fn user() -> Key {
 
 struct Table {
     env: TestEnvironmentHandle,
-    round: Cell<u64>,
+    rolls: Cell<u64>,
 }
 
 impl Table {
@@ -42,11 +43,11 @@ impl Table {
         dice::register_mock_contract(&env).deploy_contract_to(&who("dice"));
         let t = Table {
             env,
-            round: Cell::new(1),
+            rolls: Cell::new(0),
         };
         t.run("operator", || {
             port().initialize(&who("operator"));
-            FlybyRandomClient::new(&who("random")).initialize(&who("operator"), [3; 32]);
+            FlybyRandomClient::new(&who("random")).initialize(key(SECRET));
             dice().initialize(&Config {
                 port: Address::new(who("port")),
                 home: HOME,
@@ -77,42 +78,28 @@ impl Table {
     }
 
     fn roll(&self) -> TransactResult {
-        self.run("alice", || dice().roll(1, SEED))
+        self.run("alice", || dice().roll(1, [3; 32]))
     }
 
-    /// Starts a round of random values with the secret `secret`.
-    fn turn(&self, secret: [u8; 32]) {
-        let round = self.round.get() + 1;
-        self.round.set(round);
-        self.run("operator", move || {
-            FlybyRandomClient::new(&who("random")).turn(round, *crypto::sha256(&secret))
-        })
-        .assert_success();
-        self.env.advance_block();
-    }
-
-    /// Rolls a die that will land on `side`, and returns the secret that lands it.
-    fn aim(&self, side: u32) -> [u8; 32] {
-        let secret = self
+    /// Rolls a die that will land on `side`, and returns the proof that lands it.
+    fn aim(&self, side: u32) -> Proof {
+        let count = self.rolls.get() + 1;
+        self.rolls.set(count);
+        let (seed, proof) = self
             .run("operator", move || {
-                let lands = |secret: &[u8; 32]| {
-                    let (dice, tag) = (who("dice"), 1u64.to_be_bytes());
-                    let source = [&secret[..], dice.as_slice(), &tag, &SEED].concat();
-                    face(&crypto::sha256(&source)) == side
-                };
-                (0..=255u8).map(|n| [n; 32]).find(lands).unwrap()
+                let with = |n| ([n; 32], prove(SECRET, &who("dice"), 1, count, &[n; 32]));
+                let lands = |(_, proof): &([u8; 32], Proof)| face(&value(proof)) == side;
+                (0..=255u8).map(with).find(lands).unwrap()
             })
-            .assert_return_as();
-        self.turn(secret);
-        self.roll().assert_success();
+            .assert_return_as::<([u8; 32], Proof)>();
+        self.run("alice", move || dice().roll(1, seed)).assert_success();
         self.env.advance_block();
-        secret
+        proof
     }
 
-    fn land(&self, secret: [u8; 32]) {
-        self.turn([0; 32]);
+    fn land(&self, proof: Proof) {
         self.run("operator", move || {
-            FlybyRandomClient::new(&who("random")).fulfil(&who("dice"), 1, secret)
+            FlybyRandomClient::new(&who("random")).fulfil(&who("dice"), 1, &proof)
         })
         .assert_success();
         self.env.advance_block();
@@ -233,7 +220,7 @@ fn a_game_goes_home_without_its_pot() {
 fn strangers_get_nowhere() {
     let t = Table::new();
     fails(
-        t.run("mallory", || dice().roll(1, SEED)),
+        t.run("mallory", || dice().roll(1, [3; 32])),
         DiceError::NotAllowed,
     );
     fails(t.run("mallory", || dice().bank(1)), DiceError::NotAllowed);

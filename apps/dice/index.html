@@ -62,7 +62,7 @@
 
           <section>
             <h2>What you have to trust</h2>
-            <p>One operator runs the session, and Stellar does not check its work. Each roll mixes its secret with a seed from your browser, so neither of you knows the number before you roll. It does learn it first. A dishonest operator could refuse to roll, or swap its secret to pick the number.</p>
+            <p>One operator runs the session, and Stellar does not check its work. Its key and a seed from your browser leave one possible number for each roll, and the contract wants a proof of it. So neither of you can pick it, or knows it before you roll. The operator does learn it first, and a dishonest one could refuse to roll.</p>
             <p>If the operator goes silent, you can take back the last score that reached Stellar. This is a prototype on a test network and has not been audited. There is no money in it.</p>
           </section>
 

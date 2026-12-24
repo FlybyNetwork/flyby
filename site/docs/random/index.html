@@ -1,27 +1,27 @@
 <title>Random values</title>
-<meta name="description" content="Random values for a session contract that anyone can check afterwards." />
+<meta name="description" content="Random values for a session contract that nobody can pick, each with a proof that anyone can check." />
 <article>
   <h1>Random values</h1>
-  <p class="lede">Your contract asks for a value and gets one a few blocks later. No player can pick it, and an honest operator does not.</p>
+  <p class="lede">Your contract asks for a value and gets one a block or two later. Nobody can pick it, not even the operator, and it comes with a proof.</p>
           <p>
-            The operator publishes the hash of a secret, and later calls are tied to it. Your value is made from that secret, your address, your tag
-            and the player's seed, so anyone can check it afterwards.
+            The operator has one secret key for the whole session, and everyone knows the public half. That key, your address, your tag,
+            how often you have used it and the player's seed leave one possible value. The random contract takes it only with a proof.
+            This is called a verifiable random function, or VRF. Ours follows <a href="https://www.rfc-editor.org/rfc/rfc9381">RFC 9381</a> in design, on another curve.
           </p>
-          <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a few blocks from now.
+          <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a block or two from now.
 /// Take `seed` from your user: without one, the operator can tell the value early.
 fn request(&amp;mut self, tag: u64, seed: [u8; 32]);
 
 /// Implemented by a contract that asks for random values.
 pub trait FlybyRandomApp {
-    /// Check the caller is the random contract. `value` is the SHA-256 of the
-    /// round's secret, your address, the tag (big-endian) and the seed.
+    /// Check the caller is the random contract.
     fn flyby_random(&amp;mut self, tag: u64, value: [u8; 32]);
 }</code></pre>
-          <p id="trust">A player never knows the operator's secret, so no player can pick a value. The operator learns the player's seed from the call, and the call is tied to its secret when it runs.
-            Our gateway takes each secret from one key and never looks at the seed. A dishonest operator could hold a call back, try secrets until one gives the value it wants, publish that hash and then run the call. Nobody could tell from the check below.
-            It could also refuse to take a call or to answer it. An answer that stays out is visible to everyone. Do not stake real money on these values with an operator you do not trust.
+          <p id="trust">A player never knows the operator's key, so no player can tell a value early. The operator can, from the moment it sees the seed.
+            It cannot change the value, but it could drop a call whose value it does not like, or not answer. A request without an answer is visible to everyone.
+            It can also tell which seeds of its own would win, so an operator must not play for money itself. Our code for this has had no outside audit.
             If your contract keeps refusing a value, the operator tries for about a week.</p>
-          <p>Others can work it out shortly before it is delivered, so take no more bets once you have asked for one.</p>
+          <p>Others can read it shortly before it is delivered, so take no more bets once you have asked for one.</p>
 <section id="a-roll">
 <h2>A roll of the counter</h2>
 <p>Ask in one call and use the value in another. The tag tells you which request it answers.</p><pre data-src="engine/counter/src/lib.rs"><code>/// Adds the roll of a die. The player's `seed` keeps the operator from knowing it early.
@@ -56,8 +56,8 @@ await run(player, roll.invocation(app, gas(), { delegation, seed: randomSeed() }
 </section>
 <section id="check-a-value">
 <h2>Check a value</h2>
-<p>The random contract logs two events: the request, which carries the hash that was published when the call ran, and the answer, which carries the secret. Give both to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom } from "@flyby/sdk";
+<p>The random contract logs two events: the request, which carries the operator's public key, and the answer, which carries the proof. Give both to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom } from "@flyby/sdk";
 
-if (!(await checkRandom(asked, answered))) warn("This value is not the one that was promised");</code></pre><p>It works the value out again from the secret and the seed, and the secret's hash, in the player's own browser. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
+if (!(await checkRandom(asked, answered))) warn("This is not the value it should be");</code></pre><p>It checks the proof in the player's own browser, as the contract did. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
 </section>
 </article>

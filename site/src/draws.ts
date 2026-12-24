@@ -39,7 +39,7 @@ export async function showDraws(list: HTMLElement) {
         const line = row([
           short(toBase58(value.topics.app)),
           `${hex.slice(0, 16)}…`,
-          good ? "Matches the promise made before it was asked for" : "Does not match the promise",
+          good ? "The only value it could have" : "Not the value it should have",
           e.block.toLocaleString("en"),
         ]);
         line.title = hex;

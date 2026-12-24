@@ -15,10 +15,12 @@ import { Address, Asset, contract, Keypair, Operation, rpc, TransactionBuilder }
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
+import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import type { BridgeEvent } from "../src/bridge.ts";
 import {
   checkHub,
+  checkRandom,
   clientOptions,
   deploy,
   findSession,
@@ -36,8 +38,10 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
+import { readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 
+const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
@@ -393,4 +397,15 @@ test("timers run and dice are rolled, also across a restart", async () => {
   wallet = openWallet(session.client, player);
   assert((await read()) < start + 25n + rolled + 30n, "the timer was still running");
   await until("30 ticks", async () => (await read()) === start + 25n + rolled + 30n);
+
+  // The key is the same after a restart, and a player's own check agrees with the contract.
+  await run(wallet, roll.invocation(game, gas(), { delegation, seed: randomSeed() }));
+  await until("another die", async () => (await read()) > start + 25n + rolled + 30n);
+  const { events: drawn } = await readEvents(session.client, [session.random], 1n);
+  const asked = drawn.flatMap((e) => RandomRequestEvent.decode(e.event) ?? []);
+  const answered = drawn.flatMap((e) => RandomEvent.decode(e.event) ?? []);
+  assert.deepEqual([asked.length, answered.length], [2, 2]);
+  assert(await checkRandom(asked[0]!, answered[0]!));
+  assert(await checkRandom(asked[1]!, answered[1]!));
+  assert(!(await checkRandom(asked[0]!, answered[1]!)));
 });

@@ -1,6 +1,6 @@
 use flyby_engine::*;
 use flyby_testapp::AppClient;
-use thruput_sdk::crypto::sha256;
+use flyby_random::prover::{key, prove, value};
 use thruput_sdk::*;
 
 fn who(name: &str) -> ContractAddress {
@@ -11,9 +11,7 @@ fn random() -> FlybyRandomClient {
     FlybyRandomClient::new(&who("random"))
 }
 
-fn secret(round: u8) -> [u8; 32] {
-    [round; 32]
-}
+const SECRET: u64 = 1234;
 
 struct Chain(TestEnvironmentHandle);
 
@@ -24,7 +22,7 @@ impl Chain {
         flyby_testapp::register_mock_contract(&env).deploy_contract_to(&who("app"));
         let c = Chain(env);
         c.run("operator", || {
-            random().initialize(&who("operator"), *sha256(&secret(1)))
+            random().initialize(key(SECRET))
         })
         .assert_success();
         c.next_block();
@@ -49,16 +47,15 @@ impl Chain {
         })
     }
 
-    fn turn(&self, caller: &str, to: u8) -> TransactResult {
-        self.run(caller, move || {
-            random().turn(to as u64, *sha256(&secret(to)))
+    fn prove(&self, secret: u64, count: u64, seed: u8) -> Proof {
+        self.run("operator", move || {
+            prove(secret, &who("app"), 5, count, &[seed; 32])
         })
+        .assert_return_as()
     }
 
-    fn fulfil(&self, with: u8) -> TransactResult {
-        self.run("anyone", move || {
-            random().fulfil(&who("app"), 5, secret(with))
-        })
+    fn fulfil(&self, proof: Proof) -> TransactResult {
+        self.run("anyone", move || random().fulfil(&who("app"), 5, &proof))
     }
 
     fn value(&self) -> Option<[u8; 32]> {
@@ -72,56 +69,68 @@ fn fails(result: TransactResult, with: RandomError) {
 }
 
 #[test]
-fn a_value_comes_from_the_secret_fixed_before_the_request_and_the_seed() {
+fn a_value_follows_from_the_key_and_the_request() {
     let c = Chain::new();
+    fails(c.fulfil(c.prove(SECRET, 1, 7)), RandomError::NoRequest);
     c.ask(7).assert_success();
     c.next_block();
-    // While the round is open its secret would let others ask knowing the answer.
-    fails(c.fulfil(1), RandomError::RoundOpen);
-    c.turn("operator", 2).assert_success();
-    c.next_block();
-    fails(c.fulfil(2), RandomError::WrongSecret);
     fails(c.ask(8), RandomError::AlreadyAsked);
-    c.fulfil(1).assert_success();
+    let proof = c.prove(SECRET, 1, 7);
+    c.fulfil(proof).assert_success();
     c.next_block();
-
-    let expected = c.run("anyone", || {
-        let mut source = secret(1).to_vec();
-        source.extend_from_slice(who("app").as_slice());
-        source.extend_from_slice(&5u64.to_be_bytes());
-        source.extend_from_slice(&[7; 32]);
-        *sha256(&source)
-    });
-    assert_eq!(c.value(), Some(expected.assert_return_as()));
-    fails(c.fulfil(1), RandomError::NoRequest);
+    let expected = c.run("anyone", move || value(&proof)).assert_return_as();
+    assert_eq!(c.value(), Some(expected));
+    fails(c.fulfil(proof), RandomError::NoRequest);
 }
 
 #[test]
-fn a_request_beside_a_turn_keeps_the_old_secret() {
+fn the_operator_cannot_pick() {
     let c = Chain::new();
-    c.turn("operator", 2).assert_success();
+    c.ask(7).assert_success();
+    c.next_block();
+    let good = c.prove(SECRET, 1, 7);
+    let other = c.prove(SECRET, 1, 8);
+    for wrong in [
+        // Another key, another time asked, another seed.
+        c.prove(SECRET + 1, 1, 7),
+        c.prove(SECRET, 2, 7),
+        other,
+        // The value of one request with the rest of a good proof.
+        Proof { point: other.point, ..good },
+        Proof { challenge: [0; 16], ..good },
+        Proof { response: [1; 32], ..good },
+        // Neither a scalar nor points.
+        Proof { response: [255; 32], ..good },
+        Proof { point: [255; 32], ..good },
+        Proof { point: [0; 32], ..good },
+    ] {
+        fails(c.fulfil(wrong), RandomError::WrongProof);
+    }
+    assert_eq!(c.value(), None);
+    c.fulfil(good).assert_success();
+}
+
+#[test]
+fn a_seed_used_again_gives_another_value() {
+    let c = Chain::new();
     c.ask(0).assert_success();
     c.next_block();
-    c.fulfil(1).assert_success();
+    c.fulfil(c.prove(SECRET, 1, 0)).assert_success();
     c.next_block();
-    // Asked again, the same tag gives a new value.
     let first = c.value();
     c.ask(0).assert_success();
     c.next_block();
-    fails(c.fulfil(1), RandomError::RoundOpen);
-    c.turn("operator", 3).assert_success();
-    c.next_block();
-    c.fulfil(2).assert_success();
+    fails(c.fulfil(c.prove(SECRET, 1, 0)), RandomError::WrongProof);
+    c.fulfil(c.prove(SECRET, 2, 0)).assert_success();
     c.next_block();
     assert_ne!(c.value(), first);
 }
 
 #[test]
-fn only_the_operator_turns_the_round() {
+fn the_key_is_set_once() {
     let c = Chain::new();
-    fails(c.turn("mallory", 9), RandomError::NotOperator);
     fails(
-        c.run("mallory", || random().initialize(&who("mallory"), [0; 32])),
+        c.run("mallory", || random().initialize(key(9))),
         RandomError::AlreadyInitialized,
     );
 }

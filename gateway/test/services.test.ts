@@ -7,8 +7,8 @@ import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
-import { checkRandom, type Client, type Wallet } from "@flyby/sdk";
-import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
+import { checkRandom, type Client, randomProver, type Wallet } from "@flyby/sdk";
+import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { type Owed, startServices } from "../src/services.ts";
 
@@ -29,8 +29,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call = async 
     wallet: { executeAndWait: call } as unknown as Wallet,
     tasks: address(1),
     random: address(2),
-    secret: () => new Uint8Array(32) as any,
-    commitment: () => new Uint8Array(32) as any,
+    prove: async () => ({ point: new Uint8Array(32), challenge: new Uint8Array(16), response: new Uint8Array(32) }) as any,
     blockMs: 2,
     owed,
     save: (now) => saves.push(now),
@@ -44,7 +43,6 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call = async 
 
 /** What a view of a timer answers, and as of which block. */
 function views(answer: (tag: bigint) => { task: unknown; at: bigint }) {
-  mock.method(FlybyRandom.v0_1.round, "view", async () => ({ value: { number: 5n } }));
   mock.method(FlybyTasks.v0_1.task, "view", async ({ args }: any) => {
     const { task, at } = answer(args.tag);
     return { value: task, stateBlockHeight: at };
@@ -61,7 +59,7 @@ test("a stop while timers are still being read back forgets none of them", async
   const { saves, starting, timers } = start(t, {
     block: "50",
     tasks: ["1", "2", "3"].map((tag) => ({ app, tag })),
-    requests: [{ app, tag: "9", round: "3" }],
+    requests: [{ app, tag: "9", count: "1", seed: "00".repeat(32) }],
   });
   await sleep(1500);
   const early = saves.length;
@@ -113,7 +111,7 @@ test("an app with thousands of timers and requests is held to its share", async 
     task: { name: "TaskEvent", topics: { app: address(n) }, fields: { tag: BigInt(tag), task: { every_ms: 50n, left: 5n, due: 0n } } },
   });
   const request = (n: number, tag: number) => ({
-    request: { name: "RandomRequestEvent", topics: { app: address(n) }, fields: { tag: BigInt(tag), round: { number: 3n } } },
+    request: { name: "RandomRequestEvent", topics: { app: address(n) }, fields: { tag: BigInt(tag), count: 1n, seed: new Uint8Array(32) } },
   });
   const list = (n: number, make: typeof timer | typeof request) => Array.from({ length: n }, (_, i) => make(7, i));
   const news = [...list(600, timer), ...list(600, request), timer(8, 0)];
@@ -179,7 +177,7 @@ test("a random request survives lost calls and is dropped at its thousandth refu
   t.after(() => mock.restoreAll());
   views(() => ({ task: null, at: 60n }));
   const engine = answers(...times(20, "lost" as const), ...times(1010, "refused" as const));
-  const owed = { block: "50", tasks: [], requests: [{ app, tag: "9", round: "3" }] };
+  const owed = { block: "50", tasks: [], requests: [{ app, tag: "9", count: "1", seed: "00".repeat(32) }] };
   const { saves, starting } = start(t, owed, [], engine.call);
   const stop = await starting;
   await until(() => engine.calls >= 1020);
@@ -189,24 +187,34 @@ test("a random request survives lost calls and is dropped at its thousandth refu
 });
 
 test("anyone can check a random value, and a wrong one is caught", async () => {
-  const sha = (...parts: Uint8Array[]) => new Uint8Array(createHash("sha256").update(Buffer.concat(parts)).digest()) as FixedBytes<32>;
   const app = new Uint8Array(32).fill(3) as ContractAddress;
-  const secret = new Uint8Array(32).fill(7) as FixedBytes<32>;
-  const seed = new Uint8Array(32).fill(9) as FixedBytes<32>;
-  const asked = { topics: { app }, fields: { tag: 258n, seed, round: { number: 4n, commitment: sha(secret) } } };
-  const value = sha(secret, app, Uint8Array.of(0, 0, 0, 0, 0, 0, 1, 2), seed);
-  const answered = { topics: { app }, fields: { tag: 258n, round: 4n, secret, value } };
-  assert.equal(await checkRandom(asked, answered), true);
   const other = new Uint8Array(32).fill(8) as FixedBytes<32>;
+  const seed = new Uint8Array(32).fill(9) as FixedBytes<32>;
+  const operator = randomProver(new Uint8Array(32).fill(7));
+  const request = { tag: 258n, count: 4n, seed };
+  const asked = { topics: { app }, fields: { ...request, key: await operator.key } };
+  const answer = async (prover: typeof operator, to: typeof request) => {
+    const proof = await prover.prove({ app, ...to });
+    const value = new Uint8Array(createHash("sha256").update("flyby_random/val").update(proof.point).digest()) as FixedBytes<32>;
+    return { topics: { app }, fields: { tag: 258n, count: 4n, proof, value } };
+  };
+  const good = await answer(operator, request);
+  assert.equal(await checkRandom(asked, good), true);
+  const { fields } = good;
+  const { proof } = fields;
+  const unlike = await answer(operator, { ...request, seed: other });
   for (const wrong of [
-    { ...answered, topics: { app: other as Uint8Array as ContractAddress } },
-    { ...answered, fields: { ...answered.fields, tag: 259n } },
-    { ...answered, fields: { ...answered.fields, round: 5n } },
-    { ...answered, fields: { ...answered.fields, value: other } },
-    // A secret the operator was not bound to, with the value that follows from it.
-    { ...answered, fields: { ...answered.fields, secret: other, value: sha(other, app, Uint8Array.of(0, 0, 0, 0, 0, 0, 1, 2), seed) } },
-    // One that leaves out the player's seed, or uses another.
-    { ...answered, fields: { ...answered.fields, value: sha(secret, app, Uint8Array.of(0, 0, 0, 0, 0, 0, 1, 2)) } },
-    { ...answered, fields: { ...answered.fields, value: sha(secret, app, Uint8Array.of(0, 0, 0, 0, 0, 0, 1, 2), other) } },
+    { ...good, topics: { app: other as Uint8Array as ContractAddress } },
+    { ...good, fields: { ...fields, tag: 259n } },
+    { ...good, fields: { ...fields, count: 5n } },
+    { ...good, fields: { ...fields, value: other } },
+    // Another key, another seed, and another time asked, each with its own good proof.
+    await answer(randomProver(other), request),
+    unlike,
+    await answer(operator, { ...request, count: 5n }),
+    { ...good, fields: { ...unlike.fields, proof: { ...proof, point: unlike.fields.proof.point } } },
+    // Neither a scalar nor a point.
+    { ...good, fields: { ...fields, proof: { ...proof, response: new Uint8Array(32).fill(255) as FixedBytes<32> } } },
+    { ...good, fields: { ...fields, proof: { ...proof, point: new Uint8Array(32).fill(255) as FixedBytes<32> } } },
   ]) assert.equal(await checkRandom(asked, wrong), false);
 });

@@ -67,7 +67,7 @@ No Rust? `docker compose up` does the same in a container.
 | Actions | Call a Stellar contract in the same transaction as a commit |
 | Tokens | Deposit on Stellar, move at session speed, cash out to any address |
 | Timers | Have your contract called every 50 ms or slower |
-| Random values | From the operator's secret and the player's seed, checkable by anyone afterwards |
+| Random values | A verifiable random function: one possible value for each request, with a proof |
 | Price feeds | BTC/USD, posted as often as every block, XLM/USD, at least once a second, and any other pair with `--feed` |
 | A council | Others run every block again, and Stellar wants their signatures too |
 | Faucet, calls and live events | Over HTTP, from a browser or a server |
@@ -159,12 +159,14 @@ Not built: private sessions, sessions in several regions, disputes.
   ones we run are all ours. There are no stakes and no disputes.
 - **The way out covers records, not tokens.** A silent operator costs an app what
   happened since the last commit. Deposits need the operator's signature to leave.
-- **Random values:** each is made from the operator's secret and a seed from the player, so
-  nobody knows one before it is asked for. `checkRandom` in the SDK proves that the secret
-  was fixed before the call ran, not before the operator saw the seed: a dishonest one
-  could hold the call back and swap its secret to pick the value. It also learns each value
-  first, and could refuse to take the call or to answer it. Others can work it out shortly before it is delivered, so take no more bets
-  once you have asked for one.
+- **Random values** come from a verifiable random function, on Ristretto255 in the manner of
+  RFC 9381. The operator's key is fixed when the session begins, so each request has one
+  possible value, which the contract takes only with a proof. Nobody can pick it, and with a
+  seed from the player nobody knows it before it is asked for. The operator does learn it
+  first, and could drop a call whose value it does not like, or not answer. It can also tell
+  which seeds of its own would win, so it must not play for money itself. Others can read a
+  value shortly before it is delivered, so take no more bets once you have asked for one.
+  Our code for this has had no outside audit.
 - **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
   price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
   which averages other exchanges, is over 1% away. If Stellar Index is silent, only

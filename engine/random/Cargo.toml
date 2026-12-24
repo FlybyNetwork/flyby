@@ -19,10 +19,11 @@ bench = false
 
 [features]
 entrypoints = []
-dev = ["thruput-sdk/dev", "flyby-engine/dev"]
+dev = ["thruput-sdk/dev", "flyby-engine/dev", "dep:curve25519-dalek"]
 
 [dependencies]
 flyby-engine = { workspace = true }
+curve25519-dalek = { version = "4.1.3", optional = true }
 
 [target.'cfg(target_arch = "riscv32")'.dependencies]
 thruput-sdk = { workspace = true, features = ["alloc"] }

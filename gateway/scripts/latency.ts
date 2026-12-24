@@ -11,7 +11,7 @@ import { Ed25519Signer, fixedBytes, toBase58 } from "@thruputchain/client";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { connect, deploy, fund, gas, openWallet, run, TOKEN } from "@flyby/sdk";
+import { connect, deploy, fund, gas, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
 import { startServices } from "../src/services.ts";
@@ -32,9 +32,10 @@ try {
     FlybyPort.v0_1.initialize.invocation(at, gas(), { operator: me }),
   );
   const tasks = await deploy(operator, engineCode("flyby_tasks"), 100n * TOKEN);
-  const zero = fixedBytes(new Uint8Array(32), 32);
+  const { key, prove } = randomProver(randomBytes(32));
+  const drawn = await key;
   const random = await deploy(operator, engineCode("flyby_random"), 100n * TOKEN, (at) =>
-    FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: zero }),
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn }),
   );
   const counter = await deploy(operator, engineCode("flyby_counter"), 100n * TOKEN, (at) =>
     Counter.v0_1.initialize.invocation(at, gas(), {
@@ -98,8 +99,7 @@ try {
     wallet: operator,
     tasks,
     random,
-    secret: () => zero,
-    commitment: () => zero,
+    prove,
     blockMs,
     owed: { block: String(start), tasks: [], requests: [] },
     save: () => {},

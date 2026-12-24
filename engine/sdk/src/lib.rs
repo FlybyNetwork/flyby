@@ -355,27 +355,23 @@ pub trait FlybyTick {
     fn flyby_tick(&mut self, tag: u64) -> bool;
 }
 
-/// The operator's secret that a random value will be made from, known at
-/// request time only by its hash.
+/// Shows that a random value is the only one its request can have.
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Round {
-    pub number: u64,
-    /// SHA-256 of the round's secret.
-    pub commitment: [u8; 32],
+pub struct Proof {
+    /// The request's own point times the secret key.
+    pub point: [u8; 32],
+    pub challenge: [u8; 16],
+    pub response: [u8; 32],
 }
 
 #[contract_exception]
 pub enum RandomError {
     AlreadyInitialized = 1,
-    NotOperator = 2,
-    AlreadyAsked = 3,
-    NoRequest = 4,
-    /// The round still takes requests, so its secret must stay hidden.
-    RoundOpen = 5,
-    WrongSecret = 6,
-    /// Rounds open one by one.
-    WrongRound = 7,
+    AlreadyAsked = 2,
+    NoRequest = 3,
+    /// Made with another key, or for another request.
+    WrongProof = 4,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -383,8 +379,11 @@ pub struct RandomRequestEvent {
     #[topic]
     pub app: ContractAddress,
     pub tag: u64,
+    /// How often the app has asked with this tag.
+    pub count: u64,
     pub seed: [u8; 32],
-    pub round: Round,
+    /// The operator's public key, the same for the whole session.
+    pub key: [u8; 32],
 }
 
 #[derive(Event, Clone, Debug)]
@@ -392,43 +391,38 @@ pub struct RandomEvent {
     #[topic]
     pub app: ContractAddress,
     pub tag: u64,
-    pub round: u64,
-    pub secret: [u8; 32],
+    pub count: u64,
+    pub proof: Proof,
     pub value: [u8; 32],
 }
 
-/// Random values anyone can check. With a seed from a user, nobody knows one before
-/// it is asked for. A dishonest operator could hold the call back and swap its secret
-/// to pick the value, or refuse to reveal it, which leaves the request visibly open.
-/// Others can work a value out just before it is delivered: close bets first.
-/// Do not stake real money on them with an operator you do not trust.
+/// Random values that nobody can pick. Each follows from the operator's key, fixed when
+/// the session began, and from the request: the app, the tag, how often it was asked and
+/// the seed. The operator has to prove it, and can only refuse to, which leaves the request
+/// visibly open. It does know its own key, so it can tell the values of seeds it knows:
+/// take the seed from your user, and do not let the operator play for money.
 #[contract(throws = RandomError, emits(RandomRequestEvent, RandomEvent))]
 pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]
-    fn initialize(&mut self, operator: &ContractAddress, commitment: [u8; 32]);
+    fn initialize(&mut self, key: [u8; 32]);
 
     #[contract(effect = "readOnly")]
-    fn round(&self) -> Round;
+    fn key(&self) -> [u8; 32];
 
-    /// Asks for `flyby_random` on the calling contract, a few blocks from now.
+    /// Asks for `flyby_random` on the calling contract, a block or two from now.
     /// Take `seed` from your user: without one, the operator can tell the value early.
     #[contract(effect = "stateChanging")]
     fn request(&mut self, tag: u64, seed: [u8; 32]);
 
-    /// Closes the round to requests and opens the next, which must be `number`.
+    /// Answers a request. Anyone with the proof may.
     #[contract(effect = "stateChanging")]
-    fn turn(&mut self, number: u64, commitment: [u8; 32]);
-
-    /// Answers a request of a closed round. Anyone with the secret may.
-    #[contract(effect = "stateChanging")]
-    fn fulfil(&mut self, app: &ContractAddress, tag: u64, secret: [u8; 32]);
+    fn fulfil(&mut self, app: &ContractAddress, tag: u64, proof: &Proof);
 }
 
 /// Implemented by a contract that asks for random values.
 #[contract]
 pub trait FlybyRandomApp {
-    /// Check the caller is the random contract. `value` is the SHA-256 of the
-    /// round's secret, your address, the tag (big-endian) and the seed.
+    /// Check the caller is the random contract.
     #[contract(effect = "stateChanging")]
     fn flyby_random(&mut self, tag: u64, value: [u8; 32]);
 }

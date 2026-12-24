@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Asset, Keypair } from "@stellar/stellar-sdk";
@@ -21,6 +21,7 @@ import {
   openHub,
   openRpc,
   openWallet,
+  randomProver,
   refill,
   run,
   type StellarNetwork,
@@ -165,7 +166,7 @@ export async function startSession(options: SessionOptions) {
       wallet,
       tasks,
       random,
-      ...keys.draws(random),
+      prove: keys.draws(port).prove,
       blockMs: options.blockMs,
       owed: saved.owed,
       save: (owed) => {
@@ -311,8 +312,9 @@ async function setUp(
   const feeds: Saved["feeds"] = [];
   for (const name of FEEDS) feeds.push(await openFeed(wallet, name));
   const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
+  const drawn = await draws(port).key;
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
-    FlybyRandom.v0_1.initialize.invocation(at, gas(), { operator: me, commitment: draws(at).commitment(1n) }),
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn }),
   );
   const place = new TextEncoder().encode(`operator ${operator} of ${contractId}`);
   const passes = await deploy(wallet, engineCode("flyby_keys"), STORAGE, (at) =>
@@ -361,18 +363,10 @@ function loadKeys(file: string) {
   }
   const seeds: Record<"owner" | "payer" | "signer" | "engine", string> = load(file);
   const stellar = (seed: string) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex"));
-  /** Bound to the contract: a new session with old keys must not repeat secrets already told. */
-  const draws = (contract: ContractAddress) => {
-    const secret = (round: bigint) =>
-      createHmac("sha256", Buffer.from(seeds.engine, "hex"))
-        .update(`flyby_random/${toBase58(contract)}/${round}`)
-        .digest() as Uint8Array as FixedBytes<32>;
-    const commitment = (round: bigint) =>
-      createHash("sha256").update(secret(round)).digest() as Uint8Array as FixedBytes<32>;
-    return { secret, commitment };
-  };
   return {
-    draws,
+    /** Bound to the port: a new session with old keys must not give the values of the last one. */
+    draws: (port: ContractAddress) =>
+      randomProver(createHmac("sha256", Buffer.from(seeds.engine, "hex")).update(`flyby_random/${toBase58(port)}`).digest()),
     owner: stellar(seeds.owner),
     payer: stellar(seeds.payer),
     signer: stellar(seeds.signer),

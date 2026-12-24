@@ -13,9 +13,8 @@ const __gh_entrypoints = {
     v0_1: {
       fulfil: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("c32657149c74574f")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("f743ba47dbdd21f9")),
+      key: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("231e6527c7e64563")),
       request: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("647e9247fa0bcf75")),
-      round: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("91ab31916cd2d6c8")),
-      turn: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("5efe386d141772db")),
     },
   },
 } as const;
@@ -24,14 +23,14 @@ export namespace flyby_engine {
 
   export namespace v0_1 {
 
-    export type RandomError = 1n | 2n | 3n | 4n | 5n | 6n | 7n;
+    export interface Proof { "point": __gh_client_contract.FixedBytes<32>; "challenge": __gh_client_contract.FixedBytes<16>; "response": __gh_client_contract.FixedBytes<32>; }
 
-    export interface Round { "number": bigint; "commitment": __gh_client_contract.FixedBytes<32>; }
+    export type RandomError = 1n | 2n | 3n | 4n;
 
     export interface RandomEvent extends __gh_client_contract.DecodedContractEvent<
       "RandomEvent",
       { "app": __gh_protocol.ContractAddress },
-      { "tag": bigint; "round": bigint; "secret": __gh_client_contract.FixedBytes<32>; "value": __gh_client_contract.FixedBytes<32> }
+      { "tag": bigint; "count": bigint; "proof": __gh_codegen.flyby_engine$v0_1$Proof; "value": __gh_client_contract.FixedBytes<32> }
     > {}
 
     export interface RandomEventFilter {
@@ -41,7 +40,7 @@ export namespace flyby_engine {
     export interface RandomRequestEvent extends __gh_client_contract.DecodedContractEvent<
       "RandomRequestEvent",
       { "app": __gh_protocol.ContractAddress },
-      { "tag": bigint; "seed": __gh_client_contract.FixedBytes<32>; "round": __gh_codegen.flyby_engine$v0_1$Round }
+      { "tag": bigint; "count": bigint; "seed": __gh_client_contract.FixedBytes<32>; "key": __gh_client_contract.FixedBytes<32> }
     > {}
 
     export interface RandomRequestEventFilter {
@@ -57,30 +56,23 @@ export namespace FlybyRandom {
     export interface FulfilArgs {
       app: __gh_protocol.ContractAddress;
       tag: bigint;
-      secret: __gh_client_contract.FixedBytes<32>;
+      proof: __gh_codegen.flyby_engine$v0_1$Proof;
     }
     export type FulfilResult = void;
 
     export interface InitializeArgs {
-      operator: __gh_protocol.ContractAddress;
-      commitment: __gh_client_contract.FixedBytes<32>;
+      key: __gh_client_contract.FixedBytes<32>;
     }
     export type InitializeResult = void;
+
+    export type KeyArgs = void;
+    export type KeyResult = __gh_client_contract.FixedBytes<32>;
 
     export interface RequestArgs {
       tag: bigint;
       seed: __gh_client_contract.FixedBytes<32>;
     }
     export type RequestResult = void;
-
-    export type RoundArgs = void;
-    export type RoundResult = __gh_codegen.flyby_engine$v0_1$Round;
-
-    export interface TurnArgs {
-      number: bigint;
-      commitment: __gh_client_contract.FixedBytes<32>;
-    }
-    export type TurnResult = void;
 
     export type DeclaredException =
       {
@@ -107,7 +99,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           args: [
             { name: __gh_s("app"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("secret"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+            { name: __gh_s("proof"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("Proof") }, args: [] } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
@@ -115,11 +107,17 @@ export const spec: __gh_client_contract.ContractSpec = {
         {
           name: __gh_s("initialize"),
           args: [
-            { name: __gh_s("operator"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-            { name: __gh_s("commitment"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+            { name: __gh_s("key"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+        {
+          name: __gh_s("key"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } },
+          effect: __gh_client_contract.ContractMethodEffect.EffectReadOnly,
         },
         {
           name: __gh_s("request"),
@@ -130,49 +128,31 @@ export const spec: __gh_client_contract.ContractSpec = {
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
         },
-        {
-          name: __gh_s("round"),
-          args: [
-          ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("Round") }, args: [] } },
-          effect: __gh_client_contract.ContractMethodEffect.EffectReadOnly,
-        },
-        {
-          name: __gh_s("turn"),
-          args: [
-            { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("commitment"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
-          ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
-          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
-        },
       ],
     },
   ],
   type_defs: [
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("Proof") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("point"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          { name: __gh_s("challenge"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 16n } } },
+          { name: __gh_s("response"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+        ],
+      },
+    },
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefEnum,
       enum_def: {
         name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("RandomError") },
         variants: [
           { name: __gh_s("AlreadyInitialized"), value: 1n },
-          { name: __gh_s("NotOperator"), value: 2n },
-          { name: __gh_s("AlreadyAsked"), value: 3n },
-          { name: __gh_s("NoRequest"), value: 4n },
-          { name: __gh_s("RoundOpen"), value: 5n },
-          { name: __gh_s("WrongSecret"), value: 6n },
-          { name: __gh_s("WrongRound"), value: 7n },
-        ],
-      },
-    },
-    {
-      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
-      struct_def: {
-        name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("Round") },
-        type_params: [],
-        fields: [
-          { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("commitment"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          { name: __gh_s("AlreadyAsked"), value: 2n },
+          { name: __gh_s("NoRequest"), value: 3n },
+          { name: __gh_s("WrongProof"), value: 4n },
         ],
       },
     },
@@ -186,8 +166,8 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       fields: [
         { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-        { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-        { name: __gh_s("secret"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+        { name: __gh_s("count"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("proof"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("Proof") }, args: [] } } },
         { name: __gh_s("value"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
       ],
     },
@@ -199,8 +179,9 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       fields: [
         { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("count"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("seed"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
-        { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("Round") }, args: [] } } },
+        { name: __gh_s("key"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
       ],
     },
   ],
@@ -234,8 +215,8 @@ export const FlybyRandom = {
           type: spec.interfaces[0]!.methods[0]!.args[1]!.ty,
         },
         {
-          abiName: "secret",
-          publicName: "secret",
+          abiName: "proof",
+          publicName: "proof",
           type: spec.interfaces[0]!.methods[0]!.args[2]!.ty,
         },
       ],
@@ -263,17 +244,36 @@ export const FlybyRandom = {
       effect: spec.interfaces[0]!.methods[1]!.effect,
       args: [
         {
-          abiName: "operator",
-          publicName: "operator",
+          abiName: "key",
+          publicName: "key",
           type: spec.interfaces[0]!.methods[1]!.args[0]!.ty,
-        },
-        {
-          abiName: "commitment",
-          publicName: "commitment",
-          type: spec.interfaces[0]!.methods[1]!.args[1]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[1]!.return_type,
+      throws: [
+        {
+          selector: 0x1a9d00dcafc40f66n,
+          name: "RandomError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    /** Declared effect: readOnly. Author declaration; not compiler/runtime enforced. */
+    key: __gh_client_contract.defineContractMethod<
+      FlybyRandom.v0_1.KeyArgs,
+      FlybyRandom.v0_1.KeyResult,
+      FlybyRandom.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyRandom",
+      interfaceVersion: "0.1.0",
+      abiName: "key",
+      publicName: "key",
+      entrypoint: __gh_entrypoints.FlybyRandom.v0_1.key,
+      effect: spec.interfaces[0]!.methods[2]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[0]!.methods[2]!.return_type,
       throws: [
         {
           selector: 0x1a9d00dcafc40f66n,
@@ -294,78 +294,20 @@ export const FlybyRandom = {
       abiName: "request",
       publicName: "request",
       entrypoint: __gh_entrypoints.FlybyRandom.v0_1.request,
-      effect: spec.interfaces[0]!.methods[2]!.effect,
+      effect: spec.interfaces[0]!.methods[3]!.effect,
       args: [
         {
           abiName: "tag",
           publicName: "tag",
-          type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
         },
         {
           abiName: "seed",
           publicName: "seed",
-          type: spec.interfaces[0]!.methods[2]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[1]!.ty,
         },
-      ],
-      returnType: spec.interfaces[0]!.methods[2]!.return_type,
-      throws: [
-        {
-          selector: 0x1a9d00dcafc40f66n,
-          name: "RandomError",
-          type: spec.interfaces[0]!.throws[0]!.ty,
-        },
-      ],
-      codecs: __gh_codecs,
-    }),
-    /** Declared effect: readOnly. Author declaration; not compiler/runtime enforced. */
-    round: __gh_client_contract.defineContractMethod<
-      FlybyRandom.v0_1.RoundArgs,
-      FlybyRandom.v0_1.RoundResult,
-      FlybyRandom.v0_1.DeclaredException
-    >({
-      interfaceName: "FlybyRandom",
-      interfaceVersion: "0.1.0",
-      abiName: "round",
-      publicName: "round",
-      entrypoint: __gh_entrypoints.FlybyRandom.v0_1.round,
-      effect: spec.interfaces[0]!.methods[3]!.effect,
-      args: [
       ],
       returnType: spec.interfaces[0]!.methods[3]!.return_type,
-      throws: [
-        {
-          selector: 0x1a9d00dcafc40f66n,
-          name: "RandomError",
-          type: spec.interfaces[0]!.throws[0]!.ty,
-        },
-      ],
-      codecs: __gh_codecs,
-    }),
-    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
-    turn: __gh_client_contract.defineContractMethod<
-      FlybyRandom.v0_1.TurnArgs,
-      FlybyRandom.v0_1.TurnResult,
-      FlybyRandom.v0_1.DeclaredException
-    >({
-      interfaceName: "FlybyRandom",
-      interfaceVersion: "0.1.0",
-      abiName: "turn",
-      publicName: "turn",
-      entrypoint: __gh_entrypoints.FlybyRandom.v0_1.turn,
-      effect: spec.interfaces[0]!.methods[4]!.effect,
-      args: [
-        {
-          abiName: "number",
-          publicName: "number",
-          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
-        },
-        {
-          abiName: "commitment",
-          publicName: "commitment",
-          type: spec.interfaces[0]!.methods[4]!.args[1]!.ty,
-        },
-      ],
-      returnType: spec.interfaces[0]!.methods[4]!.return_type,
       throws: [
         {
           selector: 0x1a9d00dcafc40f66n,
@@ -382,12 +324,9 @@ export const flyby_engine = {
   v0_1: {
     RandomError: {
       "AlreadyInitialized": 1n,
-      "NotOperator": 2n,
-      "AlreadyAsked": 3n,
-      "NoRequest": 4n,
-      "RoundOpen": 5n,
-      "WrongSecret": 6n,
-      "WrongRound": 7n,
+      "AlreadyAsked": 2n,
+      "NoRequest": 3n,
+      "WrongProof": 4n,
     },
     RandomEvent: __gh_client_contract.defineContractEvent<
       "RandomEvent",
@@ -406,8 +345,8 @@ export const flyby_engine = {
       ],
       fields: [
         { name: "tag", type: spec.events[0]!.fields[0]!.ty },
-        { name: "round", type: spec.events[0]!.fields[1]!.ty },
-        { name: "secret", type: spec.events[0]!.fields[2]!.ty },
+        { name: "count", type: spec.events[0]!.fields[1]!.ty },
+        { name: "proof", type: spec.events[0]!.fields[2]!.ty },
         { name: "value", type: spec.events[0]!.fields[3]!.ty },
       ],
       codecs: __gh_codecs,
@@ -429,8 +368,9 @@ export const flyby_engine = {
       ],
       fields: [
         { name: "tag", type: spec.events[1]!.fields[0]!.ty },
-        { name: "seed", type: spec.events[1]!.fields[1]!.ty },
-        { name: "round", type: spec.events[1]!.fields[2]!.ty },
+        { name: "count", type: spec.events[1]!.fields[1]!.ty },
+        { name: "seed", type: spec.events[1]!.fields[2]!.ty },
+        { name: "key", type: spec.events[1]!.fields[3]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -445,6 +385,6 @@ export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data:
 
 // The types the namespaces above refer to, under names no declaration can capture.
 export namespace __gh_codegen {
+  export type flyby_engine$v0_1$Proof = flyby_engine.v0_1.Proof;
   export type flyby_engine$v0_1$RandomError = flyby_engine.v0_1.RandomError;
-  export type flyby_engine$v0_1$Round = flyby_engine.v0_1.Round;
 }

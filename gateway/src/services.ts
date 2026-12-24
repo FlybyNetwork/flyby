@@ -3,8 +3,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { toBase58 } from "@thruputchain/client";
-import type { FixedBytes } from "@thruputchain/client/contract";
-import { type Client, engineAddress, gas, refusal, run, type Wallet } from "@flyby/sdk";
+import { type Client, engineAddress, gas, type randomProver, refusal, run, type Wallet } from "@flyby/sdk";
 import { FlybyRandom, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { type EngineEvent, tail } from "./tail.ts";
@@ -26,7 +25,7 @@ const REFUSED_RETRY_MS = 600_000;
 export interface Owed {
   block: string;
   tasks: { app: string; tag: string }[];
-  requests: { app: string; tag: string; round: string }[];
+  requests: { app: string; tag: string; count: string; seed: string }[];
 }
 
 export interface ServiceOptions {
@@ -34,9 +33,8 @@ export interface ServiceOptions {
   wallet: Wallet;
   tasks: ContractAddress;
   random: ContractAddress;
-  /** The secret of a round and the hash that binds the operator to it. */
-  secret: (round: bigint) => FixedBytes<32>;
-  commitment: (round: bigint) => FixedBytes<32>;
+  /** Shows the one value that a request can have. */
+  prove: ReturnType<typeof randomProver>["prove"];
   blockMs: number;
   owed: Owed;
   save: (owed: Owed) => void;
@@ -58,7 +56,7 @@ interface Job {
   due: number;
 }
 type Ticking = Job & { every: number };
-type Request = Job & { round: bigint };
+type Request = Job & { count: bigint; seed: Uint8Array };
 
 const idle = { sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: 0 };
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
@@ -69,11 +67,6 @@ export async function startServices(o: ServiceOptions) {
   const requests = new Map<string, Request>();
   const working = new Set<Promise<void>>();
   let block = BigInt(o.owed.block);
-  const readRound = async () =>
-    (await FlybyRandom.v0_1.round.view({ client: o.client, address: o.random, args: undefined }))
-      .value.number;
-  let round = await patiently(readRound);
-  let turning = false;
   const sending = new Map<string, number>();
 
   function hasRoom(key: string) {
@@ -128,9 +121,9 @@ export async function startServices(o: ServiceOptions) {
       const random = randomEvent(e.event);
       if (random?.name === "RandomRequestEvent") {
         const { app } = random.topics;
-        const { tag, round: asked } = random.fields;
+        const { tag, count, seed } = random.fields;
         const key = keyOf(app, tag);
-        if (requests.has(key) || hasRoom(key)) requests.set(key, { app, tag, round: asked.number, ...idle });
+        if (requests.has(key) || hasRoom(key)) requests.set(key, { app, tag, count, seed, ...idle });
       } else if (random) {
         requests.delete(keyOf(random.topics.app, random.fields.tag));
       }
@@ -181,33 +174,11 @@ export async function startServices(o: ServiceOptions) {
     o.onError(new Error(`Dropped the timer ${key}: its app keeps refusing`));
   }
 
-  async function turn() {
-    turning = true;
-    const next = round + 1n;
-    try {
-      const { turn: method } = FlybyRandom.v0_1;
-      const args = { number: next, commitment: o.commitment(next) };
-      await run(o.wallet, method.invocation(o.random, gas(), args), method);
-      round = next;
-    } catch (e) {
-      // It may have landed all the same. A view can be behind, never ahead.
-      const seen = await readRound();
-      if (seen <= round) {
-        await sleep(1000);
-        throw e;
-      }
-      round = seen;
-    } finally {
-      turning = false;
-    }
-  }
-
   async function fulfil(job: Request) {
     const { app, tag } = job;
     const { fulfil: method } = FlybyRandom.v0_1;
-    const args = { app, tag, secret: o.secret(job.round) };
-    const ok = await attempt(job, () =>
-      run(o.wallet, method.invocation(o.random, gas(), args), method),
+    const ok = await attempt(job, async () =>
+      run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof: await o.prove(job) }), method),
     );
     const key = keyOf(app, tag);
     if ((!ok && job.refusals < MAX_ANSWERS) || requests.get(key) !== job) return;
@@ -224,12 +195,12 @@ export async function startServices(o: ServiceOptions) {
     o.save({
       block: String(block),
       tasks: [...tasks.values()].map(name),
-      requests: [...requests.values()].map((r) => ({ ...name(r), round: String(r.round) })),
+      requests: [...requests.values()].map((r) => ({ ...name(r), count: String(r.count), seed: Buffer.from(r.seed).toString("hex") })),
     });
   };
-  for (const { app, tag, round: asked } of o.owed.requests) {
+  for (const { app, tag, count, seed } of o.owed.requests) {
     const at = engineAddress(app);
-    requests.set(`${app}/${tag}`, { app: at, tag: BigInt(tag), round: BigInt(asked), ...idle });
+    requests.set(`${app}/${tag}`, { app: at, tag: BigInt(tag), count: BigInt(count), seed: Buffer.from(seed, "hex"), ...idle });
   }
   await Promise.all(
     o.owed.tasks.map((t) => patiently(() => reload(engineAddress(t.app), BigInt(t.tag)))),
@@ -244,9 +215,7 @@ export async function startServices(o: ServiceOptions) {
       work(() => tick(job));
     }
     for (const [key, job] of requests) {
-      if (job.round >= round) {
-        if (!turning) work(turn);
-      } else if (!job.sending && job.due <= now && !busy(key)) {
+      if (!job.sending && job.due <= now && !busy(key)) {
         work(() => fulfil(job));
       }
     }
