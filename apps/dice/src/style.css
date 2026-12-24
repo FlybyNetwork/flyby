@@ -1,11 +1,105 @@
-:root { color-scheme: light dark; font: 1.125rem/1.5 system-ui, sans-serif; }
-main { max-width: 34rem; margin: 8vh auto; padding: 0 1.25rem; }
-h1 { font-size: 1.5rem; }
-h2 { font-size: 1.125rem; margin-top: 2.5rem; }
-dl { display: flex; flex-wrap: wrap; gap: 1rem 3rem; }
-dd { margin: 0; font-size: 2.5rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
-#die { margin: 0; font-size: 9rem; line-height: 1; }
-#die.rolling { opacity: 0.35; }
-#notice { min-height: 3em; }
-#buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-button { font: inherit; padding: 0.5rem 1rem; }
+:root {
+  --table: #f2b5a7;
+  --ink: #2b0d12;
+  --ivory: #fff7ea;
+  --red: #c3142b;
+  --slab: Rockwell, "Rockwell Nova", "Roboto Slab", "DejaVu Serif", "Sitka Small", serif;
+  font: 1.125rem/1.55 Charter, "Bitstream Charter", Cambria, Georgia, serif;
+  color: var(--ink);
+  background: var(--ivory);
+}
+* { box-sizing: border-box; margin: 0; }
+h1, h2, dt, dd, button, #table, #notice { font-family: var(--slab); }
+h2 { font-size: 1.4rem; line-height: 1.2; margin-bottom: 0.75rem; }
+a { color: inherit; text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.lost #game :focus-visible, footer :focus-visible { outline-color: var(--ivory); }
+
+#game {
+  display: grid; grid-template: auto 1fr / 1.1fr 1fr; gap: 0 4vw; align-items: center;
+  min-height: min(100dvh, 54rem); padding: 2.5rem max(1.25rem, 50vw - 36rem) 3rem;
+  background: var(--table); transition: background-color 0.2s 0.25s, color 0.2s 0.25s;
+}
+.lost #game { color: var(--ivory); background: var(--red); }
+#game header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.5rem; }
+h1 { font-size: 3rem; line-height: 1; letter-spacing: -0.03em; }
+#game header p { font-size: 1.25rem; }
+
+/* Seen from above, so the side that counts is the one on top. */
+#die {
+  --side: clamp(7.5rem, 21vw, 16rem);
+  justify-self: center; display: grid; place-items: center; position: relative;
+  width: calc(var(--side) * 1.5); height: calc(var(--side) * 1.75);
+}
+#die::before {
+  content: ""; position: absolute; inset: 42% 0 2% 8%; border-radius: 50%;
+  background: var(--ink); opacity: 0.28; filter: blur(1.4rem);
+}
+.eye { width: var(--side); height: var(--side); transform: rotateX(-56deg) rotateY(32deg); }
+.eye, .cube { display: block; transform-style: preserve-3d; }
+.cube { position: relative; width: 100%; height: 100%; transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.cube svg { position: absolute; inset: 0; backface-visibility: hidden; filter: brightness(0.86); transition: filter 0.3s 0.2s; }
+.cube svg.top { filter: none; }
+.cube svg:nth-child(1) { transform: rotateX(90deg) translateZ(calc(var(--side) / 2)); }
+.cube svg:nth-child(2) { transform: translateZ(calc(var(--side) / 2)); }
+.cube svg:nth-child(3) { transform: rotateY(90deg) translateZ(calc(var(--side) / 2)); }
+.cube svg:nth-child(4) { transform: rotateY(-90deg) translateZ(calc(var(--side) / 2)); }
+.cube svg:nth-child(5) { transform: rotateY(180deg) translateZ(calc(var(--side) / 2)); }
+.cube svg:nth-child(6) { transform: rotateX(-90deg) translateZ(calc(var(--side) / 2)); }
+.rolling .eye { animation: rattle 0.12s linear infinite alternate; }
+@keyframes rattle { from { translate: -4px -10px; } to { translate: 4px -16px; } }
+
+.play, .about { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+#game dl { display: grid; grid-template-columns: auto auto 1fr; gap: 0 2.5rem; }
+.pot { grid-column: 1 / -1; }
+#game dd { font-size: 2rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#game .pot dd { font-size: clamp(6rem, 13vw, 10.5rem); font-weight: 700; line-height: 1.12; letter-spacing: -0.05em; }
+.run { display: flex; gap: 0.35rem; height: 2.25rem; }
+.run svg { flex: 0 1 2.25rem; min-width: 0; border-radius: 0.4rem; }
+#buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+button {
+  font-size: 1.25rem; font-weight: 700; padding: 0.7rem 1.4rem; cursor: pointer;
+  color: var(--ivory); background: var(--ink); border: 2px solid var(--ink); border-radius: 0.6rem;
+}
+button:active { translate: 0 2px; }
+button:disabled { color: inherit; background: rgb(43 13 18 / 0.13); border-color: transparent; cursor: default; }
+#roll, #start { padding-inline: 2.4rem; }
+#home:enabled { color: inherit; background: none; border-color: currentColor; }
+#buttons:has(#start:enabled) :not(#start), #buttons:not(:has(#start:enabled)) #start { display: none; }
+#notice { min-height: 3.1em; font-size: 1.125rem; }
+
+.paper {
+  display: grid; grid-template-columns: 1.1fr 1fr; gap: 3.5rem 4vw;
+  padding: 4.5rem max(1.25rem, 50vw - 36rem);
+}
+.about { gap: 2.75rem; }
+.about p + p, pre { margin-top: 0.8rem; }
+.best { align-self: start; position: sticky; top: 2.5rem; max-width: 27rem; }
+#table { padding: 0; list-style: none; counter-reset: place; font-variant-numeric: tabular-nums; }
+#table li { display: flex; align-items: baseline; padding: 0.35rem 0; border-bottom: 2px solid var(--table); counter-increment: place; }
+#table li::before { content: counter(place); width: 2.2rem; color: var(--red); font-weight: 700; }
+#table b { margin-left: auto; font-size: 1.6rem; line-height: 1.2; }
+.where { display: grid; gap: 0.8rem; }
+.where dt { font-weight: 700; color: var(--red); }
+pre { font: 1rem/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 0.9rem 1rem; white-space: pre-wrap; color: var(--ivory); background: var(--ink); border-radius: 0.6rem; }
+pre + p { margin-top: 0.8rem; }
+footer { padding: 1.5rem max(1.25rem, 50vw - 36rem); color: var(--ivory); background: var(--ink); }
+
+@media (max-width: 48rem) {
+  #game { display: block; min-height: 0; padding-block: 1.25rem 1.5rem; }
+  h1 { font-size: 2.25rem; }
+  #game header p { font-size: 1.0625rem; }
+  #die { margin: 0.5rem auto 0; }
+  .play { gap: 0.9rem; }
+  #game dl { grid-template-columns: 1fr auto auto; align-items: end; gap: 0 1.5rem; }
+  .pot { grid-column: auto; }
+  #game dd { font-size: 1.6rem; }
+  #game .pot dd { font-size: 5.5rem; }
+  #roll { flex: 1 0 100%; }
+  #bank, #home { flex: 1; padding-inline: 0.5rem; font-size: 1.1rem; }
+  .paper { grid-template-columns: minmax(0, 1fr); padding-block: 3rem; }
+  .best { position: static; max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before { animation: none !important; transition: none !important; }
+}

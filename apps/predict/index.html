@@ -3,39 +3,94 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Up or down</title>
-    <link rel="icon" href="data:," />
+    <title>Up or down: where is bitcoin in 30 seconds?</title>
+    <meta name="description" content="Stake test money on whether bitcoin rises or falls over 30 seconds. Winners share the pot. There is no house." />
+    <meta name="theme-color" content="#a9d8ee" />
+    <meta property="og:title" content="Up or down: where is bitcoin in 30 seconds?" />
+    <meta property="og:description" content="Stake test money on whether bitcoin rises or falls over 30 seconds. Winners share the pot. There is no house." />
+    <meta property="og:image" content="/social.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='16' fill='%23a9d8ee'/><rect y='16' width='32' height='16' fill='%2386c46b'/><path d='M8 14l8-10 8 10zM8 18l8 10 8-10z' fill='%230f2a33'/></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <main>
-      <h1>Up or down</h1>
-      <p>Will bitcoin rise or fall over the next round of 30 seconds? Winners share the pot. Test money only.</p>
-      <p id="price" aria-label="Bitcoin's price">–</p>
-      <p id="running"></p>
-      <p>You have <strong id="balance">0</strong> test XLM on the session.</p>
-      <div class="row">
-        <button id="start" disabled>Get 100 test XLM</button>
-        <button id="out" disabled>Cash out to Stellar</button>
-      </div>
-      <p id="notice" role="status">Looking for the session</p>
+      <div id="field">
+        <header>
+          <h1>Up or down</h1>
+          <p>Will bitcoin rise or fall over the next round of 30 seconds? Winners share the pot. Test money only.</p>
+          <p id="price" aria-label="Bitcoin's price">–</p>
+          <p id="running"></p>
+        </header>
 
-      <h2 id="next"></h2>
-      <dl>
-        <div><dt>On up</dt><dd id="up">0</dd></div>
-        <div><dt>On down</dt><dd id="down">0</dd></div>
-      </dl>
-      <p id="mine"></p>
-      <div class="row">
-        <label>Stake, in XLM <input id="amount" type="number" min="0" step="any" value="5" /></label>
-        <button id="stakeup" disabled>Up</button>
-        <button id="stakedown" disabled>Down</button>
-        <button id="claim" disabled>Collect winnings</button>
+        <div class="chart" aria-hidden="true">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="area" /><path class="line" /></svg>
+          <span class="closes">Staking closes</span>
+          <b class="head" hidden></b>
+        </div>
+
+        <section class="account" aria-label="Your money">
+          <p>You have <strong id="balance">0</strong> test XLM on the session.</p>
+          <div class="row">
+            <button id="start" disabled>Get 100 test XLM</button>
+            <button id="claim" disabled>Collect winnings</button>
+            <button id="out" disabled>Cash out to Stellar</button>
+          </div>
+          <p id="notice" role="status">Looking for the session</p>
+        </section>
+
+        <section class="next" aria-labelledby="next">
+          <h2 id="next"></h2>
+          <button id="stakeup" disabled>Up</button>
+          <label>Stake, in XLM <input id="amount" type="number" min="0" step="any" value="5" /></label>
+          <button id="stakedown" disabled>Down</button>
+          <dl>
+            <div class="onup"><dt>On up</dt><dd id="up">0</dd></div>
+            <div class="ondown"><dt>On down</dt><dd id="down">0</dd></div>
+          </dl>
+          <p id="mine"></p>
+        </section>
       </div>
 
-      <h2>Last rounds</h2>
-      <ol id="past"></ol>
+      <div class="page">
+        <section>
+          <h2>How it works</h2>
+          <p>One round takes stakes while the one before it runs. When a round starts, the price at that moment is its start price: the line where the grass meets the sky. 30 seconds later the price is above it or below it.</p>
+          <p>The side that was right shares everything staked on both sides. If the price has not moved, one side is empty, or there is no fresh price, everyone gets their own stake back.</p>
+        </section>
+
+        <div class="rounds" role="img" aria-label="Each round takes stakes for 30 seconds, then runs for 30 seconds while the next one takes stakes.">
+          <span>Round 1</span><i>takes stakes</i><i class="runs">runs</i>
+          <span>Round 2</span><i class="second">takes stakes</i><i class="runs">runs</i>
+          <span>Round 3</span><i class="third">takes stakes</i>
+        </div>
+
+        <section>
+          <h2>Last rounds</h2>
+          <ol id="past"></ol>
+        </section>
+
+        <section>
+          <h2>What is kept where</h2>
+          <p><b>On the session,</b> where blocks take 10 milliseconds: the price, the stakes, the pots, and your balance while you play.</p>
+          <p><b>On Stellar:</b> the result of the last round anyone staked on, and the test XLM behind every balance. Cashing out sends yours to your Stellar account.</p>
+        </section>
+
+        <section>
+          <h2>What you have to trust</h2>
+          <p>One operator runs the session. It brings the price, puts the calls in order and signs your cash-out, and Stellar does not check its work. You trust it to be honest and not to bet against you.</p>
+          <p>This is a prototype on a test network and has not been audited. The XLM is test money, worth nothing.</p>
+        </section>
+
+        <section>
+          <h2>Make your own</h2>
+          <p>This market is a template: two small contracts and this page. Start from a copy:</p>
+          <pre><code>npm run new -- mygame --from predict</code></pre>
+          <p><a href="http://localhost:5172/docs/templates/predict/">Read how the code works</a></p>
+        </section>
+      </div>
     </main>
+    <footer><a href="http://localhost:5172">Built on Flyby</a></footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

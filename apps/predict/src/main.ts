@@ -25,11 +25,36 @@ let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
 let price: bigint | undefined;
+/** Recent prices and their time on the session in milliseconds, to draw. */
+let trace: [at: number, price: number][] = [];
 
 const dollars = (p: bigint) =>
   (Number(p) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
 /** Milliseconds until the open round's turn. */
 const left = () => (market ? ROUND_MS - (clock.now() - Number(market.turned / 1_000_000n)) : 0);
+
+/** The running round's price against its start price, which is the middle of the chart. */
+function chart() {
+  const [area, line] = document.querySelectorAll(".chart path");
+  const head = document.querySelector<HTMLElement>(".head")!;
+  const start = Number(market?.start ?? 0);
+  const from = market ? Number(market.turned / 1_000_000n) : 0;
+  const points = start ? trace.filter(([at]) => at >= from) : [];
+  // At least 0.01% each way, so that a still price looks still.
+  const reach = 1.2 * points.reduce((most, [, p]) => Math.max(most, Math.abs(p - start)), start / 10_000);
+  const drawn = points.map(([at, p]) => [Math.min(100, (at - from) / ROUND_MS * 100), 50 - (p - start) / reach * 50] as const);
+  const path = drawn.map((point) => point.join(" ")).join("L");
+  const last = drawn.at(-1);
+  head.hidden = !last;
+  line!.setAttribute("d", last ? `M${path}` : "");
+  area!.setAttribute("d", last ? `M${drawn[0]![0]} 50L${path}L${last[0]} 50Z` : "");
+  if (!last) return;
+  const moved = points.at(-1)![1] - start;
+  head.textContent = `${moved < 0 ? "−" : moved > 0 ? "+" : ""}${dollars(BigInt(Math.abs(moved)))}`;
+  head.style.left = `${last[0]}%`;
+  head.style.top = `${last[1]}%`;
+  head.classList.toggle("late", last[0] > 60);
+}
 
 const { on, draw } = buttons(() => [
   ...(ready ? [] : ["start"]),
@@ -37,6 +62,7 @@ const { on, draw } = buttons(() => [
   ...(ready && left() > CLOSED_MS ? ["stakeup", "stakedown"] : []),
   ...(owed.length ? ["claim"] : []),
 ], () => {
+  chart();
   $("balance").textContent = xlm(balance);
   $("price").textContent = price === undefined ? "–" : dollars(price);
   $("running").textContent = !market
@@ -72,6 +98,7 @@ async function past(open: bigint) {
     const result = closed[i];
     if (!result) return [];
     const row = document.createElement("li");
+    row.className = ["up", "down", ""][Number(result.outcome)]!;
     row.textContent = result.outcome === 2n
       ? `Round ${round}: stakes given back`
       : `Round ${round}: ${result.outcome === 0n ? "up" : "down"}, ${dollars(result.start)} to ${dollars(result.end)}`;
@@ -113,6 +140,8 @@ const { again } = flyby.watch({
       else {
         clock.heard(quote.fields.at);
         price = quote.fields.price;
+        const at = Number(quote.fields.at / 1_000_000n);
+        if (at - (trace.at(-1)?.[0] ?? 0) >= 50) trace = [...trace.filter(([t]) => t > at - 2 * ROUND_MS), [at, Number(price)]];
       }
     }
     return ours;
