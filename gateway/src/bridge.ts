@@ -307,20 +307,21 @@ class Bridge {
   }
 
   private expect(offer: Offer) {
-    const app = toBase58(offer.engineApp);
-    const waiting = this.offers.get(app);
+    // Anyone may hand records to any app here, so each contract on Stellar has a line of its own.
+    const line = `${toBase58(offer.engineApp)} ${offer.app}`;
+    const waiting = this.offers.get(line);
     if (!waiting) {
-      this.offers.set(app, [offer]);
-      void this.deliver(app);
+      this.offers.set(line, [offer]);
+      void this.deliver(line);
     } else if (!waiting.some((o) => o.arrival === offer.arrival)) {
       waiting.push(offer);
     }
   }
 
-  /** Offers an app its records one by one until none are left. */
-  private async deliver(app: string) {
+  /** Offers an app the records of one contract one by one until none are left. */
+  private async deliver(line: string) {
     const { signal } = this.stop;
-    const waiting = this.offers.get(app)!;
+    const waiting = this.offers.get(line)!;
     /** Records that go back unasked, because the app did not answer for one before them. */
     let back = 0;
     while (waiting.length) {
@@ -338,7 +339,7 @@ class Bridge {
       }
       if (signal.aborted) return;
     }
-    this.offers.delete(app);
+    this.offers.delete(line);
   }
 
   /** Hands a record to its app, or sends it back. Returns whether the app gave no answer. */

@@ -1038,6 +1038,28 @@ test("a hand-back the port refuses for any reason but having it is tried again",
   assert(b.events.some((e) => e.kind === "arrived" && e.refused));
 });
 
+test("a stranger's records for an app do not hold up those of its own contract", async () => {
+  const stranger = StrKey.encodeContract(Buffer.alloc(32, 8));
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      const arrival = invocation.calldata[0];
+      if (arrival < 50) await sleep(100);
+      if (arrival < 50 && Buffer.from(FlybyPort.v0_1.receive.entrypoint).equals(Buffer.from(invocation.entrypoint))) throw no(1);
+    },
+  };
+  const offers = Array.from({ length: 50 }, (_, i) => ({
+    arrival: BigInt(i + 1),
+    engineApp: new Uint8Array(32).fill(1),
+    app: i < 49 ? stranger : app,
+    key: new Uint8Array(1),
+    state: new Uint8Array(1),
+    data: new Uint8Array(0),
+  }));
+  const b = open(new PretendHub(), { offers }, undefined, wallet);
+  await until("its own", () => b.events.some((e) => e.kind === "arrived" && e.arrival === 50n && !e.refused), 2);
+  await b.stop();
+});
+
 test("an app that took a record late is still offered the next one", async () => {
   const taken: number[] = [];
   const receive = Buffer.from(FlybyPort.v0_1.receive.entrypoint);

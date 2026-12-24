@@ -1,7 +1,7 @@
 // What the programs that run our apps share: keys and progress in one private file, and funds.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type Flyby, friendbot, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
@@ -24,6 +24,10 @@ export function save(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
   renameSync(`${file}.new`, file);
+  // Or a power cut could still bring the old one back.
+  const folder = openSync(dirname(file), "r");
+  fsyncSync(folder);
+  closeSync(folder);
 }
 
 /** Notes what an app is made from, or reports that what runs was made from something else.
