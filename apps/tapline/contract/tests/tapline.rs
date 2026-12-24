@@ -174,7 +174,7 @@ impl Game {
 }
 
 #[test]
-fn a_hit_pays_at_once_and_a_miss_pays_nothing() {
+fn a_hit_pays_before_its_column_is_over_and_a_miss_pays_nothing() {
     let g = Game::new();
     g.open(2);
     let above = ROW_NOW + 2;
@@ -191,13 +191,18 @@ fn a_hit_pays_at_once_and_a_miss_pays_nothing() {
     g.settle("alice", 2, above).fails(TaplineError::TooEarly);
     g.price(9_500, PRICE);
     g.price(10_100, PRICE + 2 * ROW);
+    g.price(11_100, PRICE);
+    g.settle("alice", 2, above).fails(TaplineError::TooEarly);
+    g.price(12_100, PRICE);
     g.settle("bob", 2, below).fails(TaplineError::TooEarly);
     g.settle("alice", 2, above).assert_success();
     g.next_block();
     assert_eq!(g.balance("alice"), FUND - 101 + payout);
     g.settle("alice", 2, above).fails(TaplineError::NoTap);
 
-    g.hold(2, PRICE);
+    for second in 13..=15 {
+        g.price(second * 1000 + 100, PRICE);
+    }
     g.settle("bob", 2, below).assert_success();
     g.close(2).assert_success();
     g.next_block();
@@ -220,8 +225,8 @@ fn missing_prices_return_the_stake() {
     assert_eq!(g.free(), FUND);
 }
 
-#[test]
-fn a_jump_over_missing_prices_touches_nothing_between() {
+/// Alice's square lies between two prices with a gap in between, Bob's is touched.
+fn over_a_gap(prices: &[(i64, u64)]) -> [i128; 3] {
     let g = Game::new();
     g.open(2);
     for (name, row) in [("alice", 2), ("bob", 3)] {
@@ -229,17 +234,28 @@ fn a_jump_over_missing_prices_touches_nothing_between() {
     }
     g.next_block();
     let payout = g.tap_of("bob", 2, ROW_NOW + 3).unwrap().payout;
-    g.price(10_000, PRICE);
-    g.price(14_000, PRICE + 3 * ROW);
-    g.settle("alice", 2, ROW_NOW + 2).fails(TaplineError::TooEarly);
-    g.settle("bob", 2, ROW_NOW + 3).assert_success();
+    for (ms, rows) in prices {
+        g.price(*ms, PRICE + rows * ROW);
+    }
     g.price(16_000, PRICE);
     g.settle("alice", 2, ROW_NOW + 2).assert_success();
+    g.settle("bob", 2, ROW_NOW + 3).assert_success();
     g.close(2).assert_success();
     g.next_block();
-    assert_eq!(g.balance("alice"), FUND);
-    assert_eq!(g.balance("bob"), FUND - 100 + payout);
     assert_eq!(g.balance("tapline"), g.free());
+    [g.balance("alice") - FUND, g.balance("bob") - FUND, payout]
+}
+
+#[test]
+fn a_second_without_a_price_counts_as_no_touch_for_everyone() {
+    let [alice, bob, payout] = over_a_gap(&[(10_000, 0), (11_000, 0), (14_000, 3)]);
+    assert_eq!((alice, bob), (-100, payout - 100));
+}
+
+#[test]
+fn a_column_with_most_prices_missing_is_void_for_everyone() {
+    let [alice, bob, _] = over_a_gap(&[(10_000, 0), (14_000, 3)]);
+    assert_eq!((alice, bob), (0, 0));
 }
 
 /// The feed keeps a week. A result nobody settled by then cannot be read.
@@ -386,6 +402,79 @@ fn a_win_may_be_an_eighth_of_a_columns_room_and_no_more() {
     g.tap("alice", 2, row, most, 0).assert_success();
 }
 
+/// Each win may take an eighth of what is left, so there is always some left.
+#[test]
+fn big_wins_leave_room_for_small_ones() {
+    let g = Game::new();
+    g.open(2);
+    for (i, pays) in g
+        .board(2)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, pays)| *pays > 0)
+    {
+        let limit = g.room(2).unwrap() / 8;
+        let stake = limit * 100 / (pays as i128 - 100);
+        g.tap("alice", 2, ROW_NOW - 6 + i as u64, stake, 0)
+            .assert_success();
+        g.next_block();
+    }
+    let room = g.room(2).unwrap();
+    assert!(room < FUND / 20 / 2 && room > 0);
+    g.tap("bob", 2, ROW_NOW + 2, 10, 0).assert_success();
+}
+
+/// The pool pays big wins column after column until no new one opens.
+#[test]
+fn a_pool_that_loses_fast_stops_opening_columns_for_a_while() {
+    let g = Game::new();
+    let row = ROW_NOW + 2;
+    let open = |ahead: u64| {
+        let column = g.column + ahead;
+        g.run("anyone", move || app().open(column))
+    };
+    let mut ahead = 2;
+    let lost = loop {
+        let free = g.free();
+        let opened = open(ahead);
+        if FUND - free > free / 10 {
+            opened.fails(TaplineError::LosingFast);
+            break FUND - free;
+        }
+        opened.assert_success();
+        g.next_block();
+        for name in PLAYERS {
+            let pays = g.board(ahead)[8] as i128;
+            let limit = g.room(ahead).unwrap() / 8;
+            g.tap(name, ahead, row, limit * 100 / (pays - 100), 0)
+                .assert_success();
+            g.next_block();
+        }
+        // The last column taken before the stop is still paid in full.
+        for second in ahead * COLUMN - 9..ahead * COLUMN + COLUMN {
+            let up = (second == ahead * COLUMN + 1) as u64 * 2;
+            g.price(second as i64 * 1000 + 100, PRICE + up * ROW);
+        }
+        for name in PLAYERS {
+            g.settle(name, ahead, row).assert_success();
+        }
+        g.close(ahead).assert_success();
+        g.next_block();
+        assert_eq!(g.balance("tapline"), g.free());
+        ahead += 3;
+    };
+    assert!(lost < FUND / 5, "{lost}");
+
+    // An hour or two later it goes on by itself.
+    let later = 7200 / COLUMN;
+    g.price(7_200_000, PRICE);
+    g.run("anyone", {
+        let column = g.column + later + 2;
+        move || app().open(column)
+    })
+    .assert_success();
+}
+
 #[test]
 fn the_owner_can_take_only_what_is_free() {
     let g = Game::new();
@@ -485,7 +574,11 @@ fn squares_beyond_the_tested_rows_are_not_sold() {
     };
     for (away, sold) in [(-13, false), (-12, true), (12, true), (13, false)] {
         let low = (12_000 + away) as u64 * row;
-        assert_eq!(multiplier(&market, 18_900, low, row).is_some(), sold, "{away}");
+        assert_eq!(
+            multiplier(&market, 18_900, low, row).is_some(),
+            sold,
+            "{away}"
+        );
     }
 }
 
