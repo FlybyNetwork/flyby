@@ -16,7 +16,7 @@ const get = async (url: string) => {
 };
 
 const pages = [
-  ...["/", "/docs/", "/docs/first-app/", "/apps/", "/use/", "/status/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
+  ...["/", "/docs/", "/docs/first-app/", "/docs/council/", "/apps/", "/use/", "/status/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
   ...["/", "/play/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   ...apps,
   ...["OVERGROW", "EXCHANGE"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
@@ -33,10 +33,16 @@ for (const page of pages) {
   console.log("ok", page);
 }
 
-const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as { block: number; hub: string; freeGb: number };
+type Status = { block: number; hub: string; freeGb: number; council?: { threshold: number; members: { url: string }[] } };
+const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as Status;
 const first = await height();
 await sleep(3000);
-const { block, hub, freeGb } = await height();
+const { block, hub, freeGb, council } = await height();
 assert(block > first.block, "The session makes no blocks");
 assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
+for (const { url } of council?.members ?? []) {
+  const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };
+  assert.equal(state, "watching", url);
+  console.log("ok", url, block - seen, "blocks behind");
+}

@@ -26,12 +26,13 @@ const { values } = parseArgs({
   },
 });
 const { network, host, hub, live } = values;
-/** A session keeps its council, so members that ran here have to run again. */
 const session = join(root, `gateway/data/${network}/session.json`);
-const saved: string[] = existsSync(session)
-  ? JSON.parse(readFileSync(session, "utf8")).council?.members.map((m: { url: string }) => new URL(m.url).hostname) ?? []
-  : [];
-const council = Number(values.council ?? saved.filter((host) => host === "127.0.0.1").length);
+const saved: { url: string }[] = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council?.members ?? [] : [];
+/** Where a member of ours is found, which visitors' browsers have to reach too. */
+const memberAt = (i: number) =>
+  live && process.env.VITE_GATEWAY ? `${process.env.VITE_GATEWAY}/council/${i + 1}/` : `http://127.0.0.1:${8790 + 2 * i}/`;
+// A session keeps its council, so members that ran here have to run again.
+const council = Number(values.council || saved.filter(({ url }, i) => url === memberAt(i)).length);
 if (!Number.isInteger(council) || council < 0 || council > 5) throw new Error("A council has up to five members here");
 
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
@@ -150,17 +151,17 @@ if (network === "local") {
 }
 
 const node = ["--disable-warning=ExperimentalWarning"];
-const members = Array.from({ length: council }, (_, i) => 8790 + 2 * i);
 if (council) say(`Starting a council of ${council}`);
-for (const port of members) {
+for (let i = 0; i < council; i++) {
+  const port = 8790 + 2 * i;
   const dir = `data/member-${network}-${port}`;
-  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", dir, "--port", String(port)];
+  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", dir, "--host", host, "--port", String(port)];
   await start(`member ${port}`, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true);
 }
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
 const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
-if (council) gateway.push("--council", members.map((port) => `http://127.0.0.1:${port}`).join());
+if (council) gateway.push("--council", Array.from({ length: council }, (_, i) => memberAt(i)).join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"');
 const vite = join(root, "node_modules/vite/bin/vite.js");
