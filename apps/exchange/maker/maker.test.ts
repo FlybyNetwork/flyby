@@ -74,7 +74,7 @@ mock.module("../src/exchange.ts", {
 });
 const saved = { stellar: "11".repeat(32), engine: "22".repeat(32), app: XLM, approved: XLM };
 mock.module("../../saved.ts", {
-  namedExports: { load: () => saved, save: () => {}, gather: async () => {} },
+  namedExports: { load: () => saved, save: () => {}, gather: async () => {}, sameCode: () => {} },
 });
 const { startMaker } = await import("./maker.ts");
 

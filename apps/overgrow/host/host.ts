@@ -11,11 +11,12 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { uploadCode } from "../../../gateway/src/stellar.ts";
-import { load, save } from "../../saved.ts";
+import { load, sameCode, save } from "../../saved.ts";
 import { around, type Board, Gardener, type Players, ROUND, SEED_MS, SIDE, watch } from "../src/garden.ts";
 import { Overgrow } from "../src/overgrow.ts";
 
 const CODE = new URL("../../../contracts/engine/overgrow.rv32a", import.meta.url);
+const WASM = new URL("../../../contracts/stellar/flyby_overgrow.wasm", import.meta.url);
 /** Bots fill the garden up to this many players. */
 const COMPANY = 4;
 
@@ -26,6 +27,8 @@ interface Saved {
   funded?: boolean;
   home?: string;
   app?: string;
+  /** What both were made from. */
+  hash?: string;
 }
 
 export async function startHost(
@@ -117,6 +120,7 @@ async function setUp(
     saved.funded = true;
     store();
   }
+  sameCode(saved, [readFileSync(CODE), readFileSync(WASM)], report);
   if (!saved.home) {
     const wasmHash = await uploadCode(network, owner, "flyby_overgrow");
     const made = await StellarOvergrow.deploy(

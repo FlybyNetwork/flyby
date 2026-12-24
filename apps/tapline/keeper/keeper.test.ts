@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { type Flyby } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
+import { sameCode } from "../../saved.ts";
 import { tapline } from "../src/tapline.ts";
 import { startKeeper } from "./keeper.ts";
 
@@ -136,4 +137,18 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   for (let i = 0; asked.length < 5 && i < 100; i++) await new Promise((done) => setTimeout(done, 50));
   assert.deepEqual(asked.slice(0, 5), [undefined, "1", undefined, "1", "2"]);
   assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
+});
+
+test("a program that goes on with a contract made from other code says so", () => {
+  const said: unknown[] = [];
+  const look = (saved: Parameters<typeof sameCode>[0], code: string) =>
+    sameCode(saved, [Buffer.from(code)], (event) => said.push(event.app));
+  const saved: Parameters<typeof sameCode>[0] = {};
+  look(saved, "one");
+  look(saved, "two");
+  saved.app = "here";
+  look(saved, "two");
+  assert.deepEqual(said, []);
+  look(saved, "three");
+  assert.deepEqual(said, ["here"]);
 });

@@ -8,7 +8,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
-import { gather, load, save } from "../../saved.ts";
+import { gather, load, sameCode, save } from "../../saved.ts";
 import { Exchange, exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
 import { close, edgeAt, type Funds, type Offer, quotes, refillAt, restocks, result, type Settings, type Trade, worth } from "./quotes.ts";
@@ -34,6 +34,8 @@ interface Saved {
   approved?: string;
   /** The deposit under way, so that a restart does not make a second one. */
   deposit?: string;
+  /** What the book was made from. */
+  hash?: string;
   /** The block today's trades are counted from, and the funds its loss is a part of. */
   day?: { date: string; block?: string; began?: Funds; stopped?: boolean };
 }
@@ -65,6 +67,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   const [base, quote] = found.map((t) => engineAddress(t!.engine)) as [typeof me, typeof me];
   const feed = engineAddress(feedAt.engine);
 
+  if (!joined) sameCode(saved, [readFileSync(CODE)], report);
   if (!saved.app) {
     await flyby.faucet(me, owner.publicKey());
     if (joined) saved.app = joined;

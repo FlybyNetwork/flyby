@@ -1,5 +1,6 @@
 // What the programs that run our apps share: keys and progress in one private file, and funds.
 
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
@@ -23,6 +24,23 @@ export function save(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
   renameSync(`${file}.new`, file);
+}
+
+/** Notes what an app is made from, or reports that what runs was made from something else.
+ * It stays, as it may hold what players left there. */
+export function sameCode(
+  saved: { home?: string; app?: string; hash?: string },
+  code: Uint8Array[],
+  report: (event: Record<string, unknown>) => void,
+) {
+  const sum = createHash("sha256");
+  for (const part of code) sum.update(part);
+  const hash = sum.digest("hex");
+  const running = saved.app ?? saved.home;
+  if (!running) saved.hash = hash;
+  else if (saved.hash && saved.hash !== hash) {
+    report({ kind: "old contract", app: running, note: "The contracts have changed. To use the new ones, move this program's data folder away." });
+  }
 }
 
 /** Friendbot gives one account 10,000 XLM, so more takes more accounts. */

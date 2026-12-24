@@ -9,7 +9,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
-import { gather, load, save } from "../../saved.ts";
+import { gather, load, sameCode, save } from "../../saved.ts";
 import { COLUMNS, columnAt, type OpenTap, ROW, tapKey, XLM } from "../src/market.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
@@ -21,6 +21,8 @@ interface Saved {
   stellar: string;
   engine: string;
   app?: string;
+  /** What it was made from. */
+  hash?: string;
   funded?: boolean;
   /** The pool's deposit, so that a restart does not make a second one. */
   deposit?: string;
@@ -227,6 +229,7 @@ async function setUp(
   const token = flyby.status.tokens[0]!;
   const coin = engineAddress(token.engine);
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+  sameCode(saved, [readFileSync(CODE)], report);
   if (!saved.app) {
     await flyby.faucet(me, owner.publicKey());
     const app = await deploy(wallet, readFileSync(CODE), 150n * TOKEN, (at) =>
