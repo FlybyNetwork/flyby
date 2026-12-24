@@ -247,9 +247,10 @@ Not built: private sessions, sessions in several regions, disputes.
   thirty days of real prices they kept 5% when fitted on every other day, but 1%
   when fitted on the first half and judged on the second. See `apps/tapline/backtest`.
 - **Exchange is for test money.** Its dollar, TESTUSD, comes from the faucet and is
-  worth nothing. Offers trade by best price, then age, up to 32 a side; a better one
-  pushes out the worst, whose tokens go back. If the market maker stops at a bad
-  moment, its offers stay at old prices until it runs again.
+  worth nothing. Offers trade by best price, then age, up to 32 a side. Past
+  that, the one that promises the least goes, and its tokens go back. An offer can carry
+  a time from which it no longer trades. The market maker's last ten seconds, so if it
+  stops at a bad moment they can still be taken for that long.
   Anyone can run another on the same book. It makes its own keys and gets its own test money:
   `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
   the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.

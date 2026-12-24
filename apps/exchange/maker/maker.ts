@@ -9,6 +9,7 @@ import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@fl
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { gather, load, sameCode, save } from "../../saved.ts";
+import { answers } from "../src/book.ts";
 import { Exchange, exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
 import { close, edgeAt, type Funds, type Offer, quotes, refillAt, restocks, result, type Settings, type Trade, worth } from "./quotes.ts";
@@ -16,6 +17,9 @@ import { close, edgeAt, type Funds, type Offer, quotes, refillAt, restocks, resu
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
 const STALE_MS = 5000;
+/** Its offers end this many seconds after the price they were made at, so that they do not
+ * outlive it by long. It makes them again when half of that is over. */
+const LASTS = 10;
 const ROUND_MS = 250;
 /** Rounds in a row that somebody traded into, before it takes its offers away to count. */
 const MISSES = 4;
@@ -91,20 +95,23 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     store();
   }
 
-  const put = (offers: Offer[]) =>
-    run(
+  /** Says how many of the new offers found no room. */
+  async function put(offers: Offer[], until = 0) {
+    const { receipt } = await run(
       wallet,
       place.invocation(app, gas(), {
-        orders: offers.map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true })),
+        orders: offers.map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true, until: BigInt(until) })),
         replace: true,
       }),
       place,
     );
+    return answers(receipt).filter((o) => !o.open && !o.traded).length;
+  }
 
   async function mine() {
     const { value } = await orders.view({ client, address: app, args: { owner: me } });
     const side = (buy: boolean, list: typeof value.bids) =>
-      list.map((o) => ({ id: Number(o.id), buy, price: Number(o.price), lots: Number(o.lots) }));
+      list.map((o) => ({ id: Number(o.id), buy, price: Number(o.price), lots: Number(o.lots), until: Number(o.until) }));
     return [...side(true, value.bids), ...side(false, value.asks)];
   }
 
@@ -230,7 +237,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
     if (restocks(funds, stock, Boolean(saved.deposit), Date.now() - restocked > RESTOCK_MS)) {
       // With nothing on offer, no trade can slip in after the count.
-      if (open.length) return put([]);
+      if (open.length) return void (await put([]));
       day.began = undefined;
       store();
       now("restocking");
@@ -254,8 +261,12 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
     const move = fromFeed(Number(latest.fast > latest.slow ? latest.fast : latest.slow));
     const wanted = quotes(price, move, funds, settings);
-    if (!close(open, wanted, price, edgeAt(price, move, settings))) await put(wanted);
-    now("quoting", { price });
+    const second = Number(latest.at / 1_000_000_000n);
+    const last = open.every((o) => o.until - second > LASTS / 2);
+    const same = last && close(open, wanted, price, edgeAt(price, move, settings));
+    const out = same ? 0 : await put(wanted, second + LASTS);
+    if (out) now("no room in the book", { offers: out });
+    else now("quoting", { price });
   }
 
   let stopping = false;

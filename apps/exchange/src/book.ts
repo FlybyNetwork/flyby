@@ -1,4 +1,12 @@
+import { DefaultWallet } from "@thruputchain/client/contracts";
 import type { Level } from "./chart.ts";
+import { Exchange } from "./exchange.ts";
+
+/** What became of each order of a `place`. An account made the call, so the answer is inside its own. */
+export function answers(receipt: Parameters<typeof DefaultWallet.v0_1.execute.decodeReceipt>[0]) {
+  const [answer] = DefaultWallet.v0_1.execute.decodeReceipt(receipt).value;
+  return Exchange.v0_1.place.decodeReturn(answer!);
+}
 
 export interface Offer extends Level {
   id: bigint;

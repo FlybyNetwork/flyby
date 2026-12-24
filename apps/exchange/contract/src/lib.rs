@@ -17,8 +17,8 @@ use thruput_sdk::*;
 
 thruput_sdk::declare_mock_contract!();
 
-/// Orders kept on each side; a better one pushes out the worst. The whole book
-/// has to fit the 4096 bytes of one storage entry.
+/// Orders kept on each side; past that, the one that promises the least goes.
+/// The whole book has to fit the 4096 bytes of one storage entry.
 pub const DEPTH: usize = 32;
 /// Open orders one account may have. They have to fit the 1024 bytes a call can
 /// return, and so do the prices below.
@@ -28,6 +28,7 @@ pub const SHOWN: usize = 24;
 /// Small enough that no sum over the book can overflow.
 const MOST_PRICE: u64 = 1 << 40;
 const MOST_LOTS: u64 = 1 << 50;
+const SECOND: u64 = 1_000_000_000;
 
 #[contract_exception]
 pub enum ExchangeError {
@@ -59,6 +60,9 @@ pub struct Order {
     pub price: u64,
     /// Lots not traded yet.
     pub lots: u64,
+    /// The second, in Unix time, from which it no longer trades, or 0. Its tokens
+    /// stay until its owner cancels it or a full side needs the room.
+    pub until: u32,
 }
 
 /// Best order first.
@@ -101,6 +105,8 @@ pub struct NewOrder {
     pub lots: u64,
     /// Keep in the book what does not trade at once.
     pub rest: bool,
+    /// As in `Order`.
+    pub until: u32,
 }
 
 #[contract_type]
@@ -128,7 +134,7 @@ pub struct TradeEvent {
     pub lots: u64,
 }
 
-/// A better order took this one's place, and its tokens went back.
+/// Another order took this one's place, and its tokens went back.
 #[derive(Event, Clone, Debug)]
 pub struct PushedOutEvent {
     #[topic]
@@ -183,9 +189,9 @@ impl Dues {
     }
 }
 
-fn levels(side: &[Order]) -> Vec<Level> {
+fn levels(side: &[Order], now: u64) -> Vec<Level> {
     let mut levels: Vec<Level> = Vec::new();
-    for &Order { price, lots, .. } in side {
+    for &Order { price, lots, .. } in side.iter().filter(|o| !over(o.until, now)) {
         if let Some(last) = levels.last_mut().filter(|l| l.price == price) {
             last.lots += lots;
         } else if levels.len() < SHOWN {
@@ -199,6 +205,14 @@ fn levels(side: &[Order]) -> Vec<Level> {
 
 fn worth(price: u64, lots: u64) -> i128 {
     price as i128 * lots as i128
+}
+
+fn now() -> u64 {
+    *get_block_timepoint() / SECOND
+}
+
+fn over(until: u32, now: u64) -> bool {
+    until != 0 && now >= until as u64
 }
 
 impl Book {
@@ -222,7 +236,7 @@ impl Book {
         }
     }
 
-    fn place(&mut self, me: &ContractAddress, new: &NewOrder, dues: &mut Dues) -> Placed {
+    fn place(&mut self, me: &ContractAddress, new: &NewOrder, now: u64, dues: &mut Dues) -> Placed {
         let mut placed = Placed {
             id: self.next,
             traded: 0,
@@ -230,7 +244,7 @@ impl Book {
             open: 0,
         };
         self.next += 1;
-        let mut left = new.lots;
+        let mut left = if over(new.until, now) { 0 } else { new.lots };
         let crosses = |price: u64| {
             if new.buy {
                 price <= new.price
@@ -239,15 +253,18 @@ impl Book {
             }
         };
         let others = self.side(!new.buy);
-        let mut gone = 0;
-        while left > 0 {
-            let Some(best) = others.get_mut(gone).filter(|o| crosses(o.price)) else {
+        for best in others.iter_mut() {
+            if left == 0 || !crosses(best.price) {
                 break;
-            };
+            }
             // Nobody trades with themselves: their older order gives way.
             if best.owner == *me {
                 dues.release(!new.buy, best);
-                gone += 1;
+                best.lots = 0;
+                continue;
+            }
+            // Left where it is, or this call would pay for sending its tokens back.
+            if over(best.until, now) {
                 continue;
             }
             let lots = left.min(best.lots);
@@ -270,11 +287,8 @@ impl Book {
                 price: best.price,
                 lots,
             });
-            if best.lots == 0 {
-                gone += 1;
-            }
         }
-        others.drain(..gone);
+        others.retain(|o| o.lots > 0);
 
         let mine = dues.of(me);
         if new.buy {
@@ -290,31 +304,23 @@ impl Book {
                 owner: *me,
                 price: new.price,
                 lots: left,
+                until: new.until,
             };
-            self.rest(new.buy, order, dues);
+            self.rest(new.buy, order, now, dues);
         }
         placed
     }
 
-    /// Leaves an order on offer, unless its side is full of better ones.
-    fn rest(&mut self, buy: bool, order: Order, dues: &mut Dues) {
+    /// Leaves an order on offer. A side that is then too full gives up the order that
+    /// promises the least, of equal ones the worse price, then the newer.
+    fn rest(&mut self, buy: bool, order: Order, now: u64, dues: &mut Dues) {
         let side = self.side(buy);
         let ahead = side.partition_point(|o| match o.price.cmp(&order.price) {
             Ordering::Equal => true,
             Ordering::Greater => buy,
             Ordering::Less => !buy,
         });
-        if ahead == DEPTH {
-            return;
-        }
-        for worst in side.split_off(side.len().min(DEPTH - 1)) {
-            dues.release(buy, &worst);
-            log_event(&PushedOutEvent {
-                owner: worst.owner,
-                order: worst.id,
-                lots: worst.lots,
-            });
-        }
+        let id = order.id;
         let mine = dues.of(&order.owner);
         if buy {
             mine.quote -= worth(order.price, order.lots);
@@ -322,6 +328,25 @@ impl Book {
             mine.lots -= order.lots as i128;
         }
         side.insert(ahead, order);
+        if side.len() <= DEPTH {
+            return;
+        }
+        // Counted in the token it holds: anyone can ask a high price for little.
+        let promise = |o: &Order| match (over(o.until, now), buy) {
+            (true, _) => 0,
+            (_, true) => worth(o.price, o.lots),
+            (_, false) => o.lots as i128,
+        };
+        let least = (0..side.len()).rev().min_by_key(|&i| promise(&side[i]));
+        let gone = side.remove(least.unwrap_or(ahead));
+        dues.release(buy, &gone);
+        if gone.id != id {
+            log_event(&PushedOutEvent {
+                owner: gone.owner,
+                order: gone.id,
+                lots: gone.lots,
+            });
+        }
     }
 }
 
@@ -391,14 +416,14 @@ impl Exchange {
 
     /// What is on offer at the best prices.
     pub fn depth(&self) -> Depth {
-        let open = self.book.get().open;
+        let (open, now) = (self.book.get().open, now());
         Depth {
-            bids: levels(&open.bids),
-            asks: levels(&open.asks),
+            bids: levels(&open.bids, now),
+            asks: levels(&open.asks, now),
         }
     }
 
-    /// An account's open orders.
+    /// An account's open orders, with those whose time is over.
     pub fn orders(&self, owner: &ContractAddress) -> Orders {
         let mut open = self.book.get().open;
         open.bids.retain(|o| o.owner == *owner);
@@ -412,6 +437,7 @@ impl Exchange {
         let least = self.config.get().least;
         let me = get_caller();
         let mut book = self.book.get();
+        let (before, now) = (book.open.clone(), now());
         let mut dues = Dues::default();
         if replace {
             book.take_all_of(&me, &mut dues);
@@ -425,7 +451,7 @@ impl Exchange {
             );
             ensure(order.lots >= least, ExchangeError::OrderTooSmall);
             ensure(order.lots <= MOST_LOTS, ExchangeError::OrderTooLarge);
-            placed.push(book.place(&me, order, &mut dues));
+            placed.push(book.place(&me, order, now, &mut dues));
         }
         let open = book.open.bids.iter().chain(&book.open.asks);
         let mine: Vec<_> = open.filter(|o| o.owner == me).collect();
@@ -433,6 +459,10 @@ impl Exchange {
         // Only now, as a later order can take an earlier one off.
         for order in &mut placed {
             order.open = mine.iter().find(|o| o.id == order.id).map_or(0, |o| o.lots);
+        }
+        // One call a block can write the book, so a call without effect must not.
+        if book.open == before {
+            return placed;
         }
         self.book.set_exclusive(&book);
         self.settle(&me, &dues);

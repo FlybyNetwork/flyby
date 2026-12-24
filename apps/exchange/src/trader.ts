@@ -1,7 +1,7 @@
 import { engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { DefaultWallet } from "@thruputchain/client/contracts";
 import { Account, type How } from "../../account.ts";
+import { answers } from "./book.ts";
 import { Exchange } from "./exchange.ts";
 
 export const START = 1000;
@@ -65,13 +65,11 @@ export class Trader extends Account {
 
   place({ buy, price, lots, rest }: NewOrder) {
     const { place } = Exchange.v0_1;
-    const orders = [{ buy, price: BigInt(price), lots: BigInt(lots), rest }];
+    const orders = [{ buy, price: BigInt(price), lots: BigInt(lots), rest, until: 0n }];
     return this.inTurn(async () => {
       const { receipt } = await run(this.wallet, place.invocation(this.app, gas(), { orders, replace: false }), place);
       this.changed(receipt.blockHeight);
-      // The account made the call, so the answer is inside its own.
-      const [answer] = DefaultWallet.v0_1.execute.decodeReceipt(receipt).value;
-      return place.decodeReturn(answer!)[0]!;
+      return answers(receipt)[0]!;
     });
   }
 

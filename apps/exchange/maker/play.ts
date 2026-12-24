@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, gas, openFlyby, run, TOKEN } from "@flyby/sdk";
-import { DefaultWallet } from "@thruputchain/client/contracts";
+import { answers } from "../src/book.ts";
 import { Exchange } from "../src/exchange.ts";
 import { LEAST, LOT } from "../src/market.ts";
 
@@ -57,11 +57,10 @@ async function trade() {
         await run(wallet, cancel.invocation(app, gas(), { order: mine.id }), cancel);
         made.cancelled++;
       } else if (lots >= LEAST) {
-        const order = { buy, price: BigInt(price), lots: BigInt(lots), rest: Math.random() < 0.6 };
+        const order = { buy, price: BigInt(price), lots: BigInt(lots), rest: Math.random() < 0.6, until: 0n };
         const { receipt } = await run(wallet, place.invocation(app, gas(), { orders: [order], replace: false }), place);
         made.orders++;
-        const [answer] = DefaultWallet.v0_1.execute.decodeReceipt(receipt).value;
-        if (place.decodeReturn(answer!)[0]!.traded) made.trades++;
+        if (answers(receipt)[0]!.traded) made.trades++;
         times.push(performance.now() - began);
       }
     } catch (e) {

@@ -11,10 +11,12 @@ const XLM = toBase58(new Uint8Array(32).fill(1) as ContractAddress);
 const ME = new Uint8Array(32).fill(3);
 const DOLLAR = toBase58(new Uint8Array(32).fill(2) as ContractAddress);
 
-type Order = { buy: boolean; price: bigint; lots: bigint; id: number };
+type Order = { buy: boolean; price: bigint; lots: bigint; until: bigint; id: number };
 const balances: Record<string, bigint> = { [XLM]: 10_000n * UNIT, [DOLLAR]: 6000n * UNIT };
 let open: Order[] = [];
 let puts = 0;
+/** Whether others fill the book with larger offers. */
+let full = false;
 /** What happens each time the maker looks at its offers. */
 let looked = () => {};
 const locks = (o: Order) => (o.buy ? ([DOLLAR, o.price * o.lots] as const) : ([XLM, o.lots * BigInt(LOT)] as const));
@@ -23,14 +25,18 @@ const locks = (o: Order) => (o.buy ? ([DOLLAR, o.price * o.lots] as const) : ([X
 function replace(orders: Omit<Order, "id">[]) {
   puts++;
   for (const [token, amount] of open.map(locks)) balances[token]! += amount;
-  open = orders.map((o, id) => ({ ...o, id }));
+  open = full ? [] : orders.map((o, id) => ({ ...o, id }));
   for (const [token, amount] of open.map(locks)) balances[token]! -= amount;
+  return orders.map((o) => ({ open: full ? 0n : o.lots, traded: 0n }));
 }
 
 const price = () => ({ price: 40_000_000n, at: BigInt(Date.now()) * 1_000_000n, fast: 1000n, slow: 1000n });
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", {
-  namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => replace(orders) },
+  namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => ({ receipt: replace(orders) }) },
+});
+mock.module("@thruputchain/client/contracts", {
+  namedExports: { DefaultWallet: { v0_1: { execute: { decodeReceipt: (receipt: unknown) => ({ value: [receipt] }) } } } },
 });
 mock.module("@flyby/sdk/bindings/flyby_feed.ts", {
   namedExports: { FlybyFeed: { v0_1: { quote: { view: async () => ({ value: price(), stateBlockHeight: height }) } } } },
@@ -61,7 +67,7 @@ mock.module("../src/exchange.ts", {
     exchange: { v0_1: { TradeEvent: { filter: () => ({}), decode: (e: Trade) => e } } },
     Exchange: {
       v0_1: {
-        place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders },
+        place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders, decodeReturn: (a: unknown) => a },
         orders: {
           view: async () => {
             looked();
@@ -186,4 +192,32 @@ test("somebody who trades with it all the time does not keep its offers where th
   };
   const before = puts;
   await until("its offers taken away", () => puts > before);
+});
+
+function afresh() {
+  Object.assign(balances, { [XLM]: 50_000n * UNIT, [DOLLAR]: 6000n * UNIT });
+  open = [];
+  trades = [];
+  delete (saved as { day?: unknown }).day;
+}
+
+test("it says when others leave its offers no room, and quotes again when there is some", async (t) => {
+  afresh();
+  full = true;
+  t.after(() => (full = false));
+  const { said } = await start(t);
+  await until("word of it", () => said.includes("no room in the book"));
+  assert(!said.includes("quoting"));
+  full = false;
+  await until("offers", () => open.length > 0 && said.at(-1) === "quoting");
+});
+
+test("its offers end soon after the price they were made at, and are made again before that", async (t) => {
+  afresh();
+  const { said } = await start(t);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  const first = Number(open[0]!.until);
+  for (const o of open) assert(Number(o.until) > Date.now() / 1000 + 5 && Number(o.until) <= Date.now() / 1000 + 10);
+  await until("new ones", () => open.length > 0 && open[0]!.until > first);
+  assert(Date.now() / 1000 < first);
 });
