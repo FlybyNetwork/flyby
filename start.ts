@@ -9,9 +9,8 @@ import { basename, delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { THRUPUT } from "./gateway/src/version.ts";
 
-/** Contracts run only on the engine version they were built for. */
-const THRUPUT = "0.49.1";
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
 process.env.PATH = `${join(tools, "bin")}${delimiter}${process.env.PATH}`;

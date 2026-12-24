@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
+import { THRUPUT } from "./version.ts";
 
 /** Where `npm start` installs the version of `thruput` that fits our contracts. */
 const TOOLS = join(import.meta.dirname, "../../.tools/bin");
@@ -18,6 +19,8 @@ export interface NodeOptions {
   port: number;
   /** Without it, blocks are made only when asked for. */
   blockMs?: number;
+  /** An engine that makes no block for this long hangs, and is ended. */
+  stuckMs?: number;
   /** The node stopped without being asked to. */
   onExit?: (log: string) => void;
 }
@@ -37,6 +40,7 @@ export function holdFolder(dir: string) {
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
 export async function startNode(options: NodeOptions) {
+  checkEngine();
   const { dir } = options;
   const index = join(dir, INDEX);
   const before = join(dir, INDEX_BEFORE);
@@ -155,7 +159,40 @@ async function copyIndex(index: string, to: string) {
   throw new Error(`${index} never stayed the same for long enough to be copied`);
 }
 
-async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
+/** Another version would only fail at the first contract, once the hub is made and paid for. */
+export function checkEngine(tools = TOOLS) {
+  const env = { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` };
+  const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
+  if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);
+}
+
+/** Calls `stuck` once the engine has made no block for that long. It counts its own tries,
+ * so that a computer that slept does not look like an engine that hangs. */
+function watchBlocks(url: string, stuckMs: number, stuck: () => void) {
+  const TRIES = 12;
+  const every = stuckMs / TRIES;
+  let [last, tries, asking] = ["", 0, false];
+  const timer = setInterval(async () => {
+    if (++tries >= TRIES) {
+      clearInterval(timer);
+      return stuck();
+    }
+    if (asking) return;
+    asking = true;
+    try {
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip" });
+      const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(Math.max(every, 5000)) });
+      const height = String((await answer.json()).result?.blockHeight);
+      if (height !== last) [last, tries] = [height, 0];
+    } catch {
+    } finally {
+      asking = false;
+    }
+  }, every);
+  return () => clearInterval(timer);
+}
+
+async function launch({ dir, operator, port, blockMs, stuckMs = 60_000, onExit }: NodeOptions) {
   const url = `http://127.0.0.1:${port}`;
   await stopLeftover(join(dir, "chain"));
   if (await answers(url)) throw new Error(`Port ${port} is taken`);
@@ -226,11 +263,19 @@ async function launch({ dir, operator, port, blockMs, onExit }: NodeOptions) {
           .catch((e) => console.warn("The event index was not copied:", e))
           .finally(() => (keeping = undefined));
       }, KEEP_MS);
-      child.once("exit", () => clearInterval(keeper));
+      const unwatch = blockMs ? watchBlocks(url, stuckMs, () => {
+        log += `\nNo new block for ${stuckMs / 1000} s`;
+        child.kill("SIGKILL");
+      }) : () => {};
+      child.once("exit", () => {
+        clearInterval(keeper);
+        unwatch();
+      });
       return {
         url,
         stop: async () => {
           stopping = true;
+          unwatch();
           clearInterval(keeper);
           await keeping;
           await stop(child);

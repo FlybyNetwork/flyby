@@ -53,6 +53,8 @@ let stopping = false;
 async function shutDown(code: number) {
   if (stopping) return;
   stopping = true;
+  // `npm start` waits for 25 seconds. A kill loses nothing, and the next start ends the engine.
+  setTimeout(() => process.exit(code), 20_000).unref();
   for (const stop of parts.reverse()) await stop();
   process.exit(code);
 }

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { connect } from "@flyby/sdk";
-import { holdFolder, keepIndex, startNode } from "../src/node.ts";
+import { checkEngine, holdFolder, keepIndex, startNode } from "../src/node.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -122,4 +122,29 @@ test("a first start that was cut short is made again, but never one that a sessi
   rmSync(join(dir, "session.json"));
   node = await start();
   assert(existsSync(last));
+});
+
+test("an engine that hangs is over too, and another version is not started", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-hang-"));
+  const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const old = join(dir, "old");
+  mkdirSync(old);
+  writeFileSync(join(old, "thruput"), "#!/bin/sh\necho 'thruput 0.48.0 (x)'\n", { mode: 0o755 });
+  assert.throws(() => checkEngine(old), /0\.48\.0/);
+
+  let over = () => {};
+  const ended = new Promise<string>((done) => (over = () => done("over")));
+  await startNode({ dir, operator, port: 9651, blockMs: 50, stuckMs: 6000, onExit: over });
+  const pids = execFileSync("pgrep", ["-f", "--", `--data-dir ${dir}/chain( |$)`], { encoding: "utf8" }).trim().split("\n").map(Number);
+  t.after(() => pids.forEach((pid) => {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {}
+  }));
+  // It runs on for longer than a hang may last.
+  assert.equal(await Promise.race([ended, sleep(8000, "runs")]), "runs");
+  for (const pid of pids) process.kill(pid, "SIGSTOP");
+  assert.equal(await Promise.race([ended, sleep(30_000, "nobody noticed")]), "over");
 });
