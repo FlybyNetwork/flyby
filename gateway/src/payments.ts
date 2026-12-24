@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { type ContractAddress } from "@thruputchain/client";
 import type { CashOut } from "./stellar.ts";
 
-type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number };
+type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number; tries: number };
 
 const WHICH = "WHERE token = ? AND player = ? AND recipient = ?";
 const which = ({ token, player, to }: CashOut) => [token, player, to] as const;
@@ -32,19 +32,31 @@ export class Payments {
         token TEXT NOT NULL, player BLOB NOT NULL, recipient TEXT NOT NULL,
         total TEXT NOT NULL, amount TEXT NOT NULL, size REAL NOT NULL,
         due INTEGER NOT NULL, refusals INTEGER NOT NULL,
+        tries INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (token, player, recipient)
       );
-      CREATE INDEX IF NOT EXISTS new_by_due ON payment (due) WHERE refusals = 0;
+    `);
+    // A folder from before these two were kept.
+    if (!this.#db.prepare("SELECT 1 FROM pragma_table_info('payment') WHERE name = 'since'").get()) {
+      this.#db.exec(`
+        ALTER TABLE payment ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE payment ADD COLUMN since INTEGER NOT NULL DEFAULT 0;
+        UPDATE payment SET since = due;
+        DROP INDEX IF EXISTS new_by_due;
+      `);
+    }
+    this.#db.exec(`
+      CREATE INDEX IF NOT EXISTS new_by_age ON payment (since) WHERE refusals = 0;
       CREATE INDEX IF NOT EXISTS new_by_size ON payment (token, size) WHERE refusals = 0;
       CREATE INDEX IF NOT EXISTS failed_by_due ON payment (due) WHERE refusals > 0;
-      UPDATE payment SET due = 0 WHERE refusals > 0;
+      UPDATE payment SET due = 0;
     `);
   }
 
   owe(outs: CashOut[]) {
     if (!outs.length) return;
     const put = this.#db.prepare(`
-      INSERT INTO payment VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+      INSERT INTO payment (token, player, recipient, total, amount, size, since, due, refusals) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)
       ON CONFLICT DO UPDATE SET total = excluded.total, amount = excluded.amount, size = excluded.size`);
     this.#db.exec("BEGIN");
     try {
@@ -63,26 +75,26 @@ export class Payments {
   }
 
   /** The one that has waited longest, or the largest of each token in turn. Those that
-   * failed before get one turn in ten while others wait: some can never be paid. */
+   * Stellar refused get one turn in ten while others wait: some can never be paid. */
   next(largest: boolean) {
     const turn = this.#turn++;
     const first = (where: string, ...args: string[]) =>
       this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(Date.now(), ...args);
-    const failed = () => first("refusals > 0 ORDER BY due, rowid");
+    const refused = () => first("refusals > 0 ORDER BY due, rowid");
     const fresh = () => {
-      if (!largest) return first("refusals = 0 ORDER BY due, rowid");
+      if (!largest) return first("refusals = 0 ORDER BY since, rowid");
       const tokens = this.#db.prepare("SELECT DISTINCT token FROM payment WHERE refusals = 0 ORDER BY token").all();
       const token = tokens[(turn >> 1) % tokens.length]?.token;
       return token === undefined ? undefined : first("refusals = 0 AND token = ? ORDER BY size DESC", String(token));
     };
-    const row = turn % 10 === 9 ? (failed() ?? fresh()) : (fresh() ?? failed());
+    const row = turn % 10 === 9 ? (refused() ?? fresh()) : (fresh() ?? refused());
     return row && read(row as Row);
   }
 
-  /** How many wait, and for how long the first of those that never failed. */
+  /** How many wait and for how long the first of them, and how many Stellar has refused. */
   health() {
     const { fresh, first, failed } = this.#db
-      .prepare("SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(due) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed FROM payment")
+      .prepare("SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(since) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed FROM payment")
       .get() as { fresh: number; first: number | null; failed: number };
     return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed };
   }
@@ -97,17 +109,19 @@ export class Payments {
     const amount = BigInt(now.amount) - out.amount;
     // The rest waits its turn behind those who are here already.
     this.#db
-      .prepare(`UPDATE payment SET amount = ?, size = ?, due = ?, refusals = 0 ${WHICH}`)
+      .prepare(`UPDATE payment SET amount = ?, size = ?, since = ?, due = 0, refusals = 0, tries = 0 ${WHICH}`)
       .run(`${amount}`, Number(amount), Date.now(), ...which(out));
   }
 
-  /** Waits longer after each failure in a row: up to ten minutes if Stellar refused it,
-   * and half a minute if Stellar could not be reached. */
+  /** Waits longer after each failure in a row: up to ten minutes if Stellar refused it, and
+   * half a minute if Stellar or the council could not be reached. That says nothing about
+   * this payment, so it keeps its place. */
   failed(out: CashOut, refused: boolean) {
-    const wait = Math.min(2000 * 2 ** (this.#find(out)?.refusals ?? 0), refused ? 600_000 : 30_000);
+    const row = this.#find(out);
+    const wait = Math.min(2000 * 2 ** ((refused ? row?.refusals : row?.tries) ?? 0), refused ? 600_000 : 30_000);
     this.#db
-      .prepare(`UPDATE payment SET refusals = refusals + 1, due = ? ${WHICH}`)
-      .run(Date.now() + wait, ...which(out));
+      .prepare(`UPDATE payment SET refusals = refusals + ?, tries = tries + 1, due = ? ${WHICH}`)
+      .run(Number(refused), Date.now() + wait, ...which(out));
   }
 
   close() {

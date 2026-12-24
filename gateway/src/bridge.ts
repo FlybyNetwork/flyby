@@ -19,6 +19,7 @@ import type { Payments } from "./payments.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
 import { type Bundle, type CashOut, type HubCalls, type Queued, Refused } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
+import { Turns } from "./turns.ts";
 
 /** How long an app may take over a record, and how often it is asked. */
 const RECEIVE_MS = 3000;
@@ -40,8 +41,11 @@ const MOST_BYTES = 1_000_000;
 const MOST_BYTES_ALL = 16_000_000;
 /** Apps with less than this waiting lose nothing and do not count in that. */
 const FEW_BYTES = 16_000;
-/** How many records are asked back from their apps at once. */
+/** Calls to apps that are out at once, of one owner and of all. Anyone can bring an app that
+ * does not answer, or hundreds of them. */
+const EACH = 4;
 const ASKING = 32;
+const OFFERING = 64;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
 /** Newer than any commit: for a record that is no longer ours. */
@@ -180,6 +184,10 @@ class Bridge {
   private readonly takenBack: Set<bigint>;
   /** By app on the engine, so that one that does not answer holds up only itself. */
   private readonly offers = new Map<string, Offer[]>();
+  private readonly offering = new Turns(EACH, OFFERING);
+  private readonly asking = new Turns(EACH, ASKING);
+  /** Records that the engine is asked about. */
+  private looking = 0;
   private changed = false;
   private saveAfter = 0;
   private largest = false;
@@ -342,7 +350,8 @@ class Bridge {
     let back = 0;
     while (waiting.length) {
       try {
-        const silent = await this.offer(waiting[0]!, back > 0);
+        const next = waiting[0]!;
+        const silent = await this.offering.run(next.app, () => this.offer(next, back > 0));
         back = silent ? waiting.length : back;
         waiting.shift();
         back = Math.max(back - 1, 0);
@@ -410,12 +419,11 @@ class Bridge {
   }
 
   async askReleases() {
-    let asking = [...this.releases.values()].filter((r) => r.asking).length;
     // Their apps do not have them yet.
     const offered = new Set([...this.offers.values()].flatMap((l) => l.map((o) => o.arrival)));
     for (const [delegation, r] of this.releases) {
       if (r.asking || r.patience.waiting || offered.has(delegation)) continue;
-      if (asking++ >= ASKING) return;
+      if (this.looking >= ASKING) return;
       r.asking = true;
       // Side by side: a busy record can keep its release waiting for seconds.
       void this.askRelease(delegation, r)
@@ -430,12 +438,14 @@ class Bridge {
   private async askRelease(delegation: bigint, r: Release) {
     const { client, port, wallet } = this.o;
     const args = { delegation };
-    const { value } = await FlybyPort.v0_1.delegation.view({ client, address: port, args });
+    this.looking++;
+    const { value } = await FlybyPort.v0_1.delegation.view({ client, address: port, args }).finally(() => this.looking--);
     // It may have come in since.
     if ([...this.offers.values()].some((l) => l.some((o) => o.arrival === delegation))) return;
     if (value) {
       r.missing = undefined;
-      await run(wallet, FlybyApp.v0_1.flybyRelease.invocation(value.engine_app, gas(), args));
+      const { engine_app } = value;
+      await this.asking.run(toBase58(engine_app), () => run(wallet, FlybyApp.v0_1.flybyRelease.invocation(engine_app, gas(), args)));
       // Asked again later if the app said yes but kept it.
       r.patience.failed();
       return;
