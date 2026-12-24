@@ -24,8 +24,12 @@ after(() => {
   server.close();
 });
 
-const update = (price: string, flags = {}) =>
-  `id: 1\nevent: tip_update\ndata: ${JSON.stringify({ data: { price }, flags: { stale: false, divergence_warning: false, ...flags } })}\n\n`;
+/** With no trade for thirty seconds it sends the last price it had, unflagged and with its old time. */
+const update = (price: string, flags = {}, observed_at: string | undefined = "2026-12-24T05:28:37.414095514Z") => {
+  const data = { price, observed_at };
+  const all = { data, as_of: "2026-12-24T05:28:37.42000077Z", flags: { stale: false, divergence_warning: false, ...flags } };
+  return `id: 1\nevent: tip_update\ndata: ${JSON.stringify(all)}\n\n`;
+};
 
 async function until(holds: () => boolean) {
   for (let i = 0; !holds(); i++) {
@@ -35,7 +39,8 @@ async function until(holds: () => boolean) {
 }
 
 test("Stellar Index's price is used only while it vouches for it and is heard", async (t) => {
-  const source = stellarIndex("crypto:BTC", api, 300);
+  // Long enough that no price below is gone for want of a newer one.
+  const source = stellarIndex("crypto:BTC", api, 60_000);
   t.after(source.stop);
   const price = () => source.latest()?.price;
   await until(() => !!stream);
@@ -52,6 +57,8 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
     update("1", { stale: true }),
     update("1", { divergence_warning: true }),
     update("0"),
+    update("1", {}, "2026-12-24T05:26:53Z"),
+    update("1", {}, ""),
     "event: price_withheld\ndata: {}\n\n",
   ]) {
     stream!.write(update("2"));
@@ -59,10 +66,15 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
     stream!.write(bad);
     await until(() => price() === undefined);
   }
+
+  stream = undefined;
+  const quiet = stellarIndex("crypto:BTC", api, 300);
+  t.after(quiet.stop);
+  await until(() => !!stream);
   stream!.write(update("3"));
-  await until(() => price() === 3);
+  await until(() => quiet.latest()?.price === 3);
   await sleep(350);
-  assert.equal(price(), undefined);
+  assert.equal(quiet.latest(), undefined);
 });
 
 test("a price is held back when the second opinion is too far off, not when there is none", () => {

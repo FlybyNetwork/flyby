@@ -4,6 +4,8 @@ const API = "https://api.stellarindex.io/v1/price/tip/stream";
 /** It says something every five seconds. */
 const SILENT_MS = 8000;
 const DEAD_MS = 20_000;
+/** An average is sent as it is made. One older than this is the last there was before trading stopped. */
+const OLD_MS = 5000;
 const RETRY_MS = 5000;
 
 /** Follows Stellar Index's average over exchanges, such as `crypto:BTC` or `native`,
@@ -18,9 +20,10 @@ export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS): Pr
     const event = field("event");
     if (event === "price_withheld") last = undefined;
     if (event !== "tip_update") return;
-    const { data, flags } = JSON.parse(field("data")!);
+    const { data, as_of, flags } = JSON.parse(field("data")!);
     const price = Number(data.price);
-    const sound = price > 0 && !flags.stale && !flags.divergence_warning;
+    const fresh = Date.parse(as_of) - Date.parse(data.observed_at) < OLD_MS;
+    const sound = price > 0 && fresh && !flags.stale && !flags.divergence_warning;
     last = sound ? { price, at: Date.now() } : undefined;
   }
 
