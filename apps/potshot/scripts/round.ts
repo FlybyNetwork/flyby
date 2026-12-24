@@ -15,9 +15,9 @@ import { BACK_MS, Match, Shooter } from "../src/game.ts";
 const flyby = await openFlyby(process.argv[2] ?? "http://127.0.0.1:8787");
 const { app, home } = JSON.parse(readFileSync(new URL("../public/game.json", import.meta.url), "utf8"));
 const onStellar = new Standings({ ...readOptions(flyby.status.network), contractId: home });
-const wins = async (name: string) => {
+const standings = async () => {
   const { result } = await onStellar.standings();
-  return Number(result.unwrap().find((w) => toBase58(w.player) === name)?.wins ?? 0);
+  return new Map(result.unwrap().map((w) => [toBase58(w.player), Number(w.wins)]));
 };
 
 let winner: string | undefined;
@@ -27,9 +27,10 @@ const unfollow = match.follow(flyby, engineAddress(app));
 while (!match.blocks.length) await sleep(100);
 const me = new Shooter(flyby, app, randomBytes(32));
 await me.fund();
-await me.join(match.free()[0]!);
+const { empty, away } = match.free();
+await me.join([...empty, ...away][0]!);
 const bot = new Bot(match, new Ways(match.blocks), me);
-const before = new Map<string, number>();
+const before = await standings();
 const mine = () => [...match.fighters.values()].find((f) => f.name === me.name);
 
 let [last, busy, next] = [performance.now(), false, 0];
@@ -38,9 +39,6 @@ for (let told = 0; !winner; await sleep(25)) {
   const now = performance.now();
   const seconds = Math.min(0.2, (now - last) / 1000);
   last = now;
-  for (const { name } of match.fighters.values()) {
-    if (!before.has(name)) before.set(name, await wins(name));
-  }
   if (now > told + 20_000) {
     told = now;
     console.log(Math.round((Date.now() - begun) / 1000), "s,", shots, "shots;", [...match.fighters.values()].map((f) => f.kills).join(" "), "kills");
@@ -68,7 +66,7 @@ const { number } = match.round;
 console.log(`${winner} won a round after ${shots} shots; round ${number} follows`);
 const had = before.get(winner) ?? 0;
 assert(had || before.size < 20, "The standings are full, so a first win is not written. Run this against a new session.");
-for (const end = Date.now() + 180_000; (await wins(winner)) <= had; await sleep(3000)) {
+for (const end = Date.now() + 180_000; ((await standings()).get(winner) ?? 0) <= had; await sleep(3000)) {
   assert(Date.now() < end, "The win did not reach Stellar in three minutes");
 }
 console.log(`Stellar has it: ${home}`);

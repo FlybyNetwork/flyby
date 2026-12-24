@@ -37,8 +37,8 @@ let winner: { name?: string; played: boolean; until: number } | undefined;
 let killer = "";
 /** Whether the player pressed the button: a seat from before the page was loaded is not enough. */
 let playing = false;
-/** Since when the mouse is free. */
-let letGo = 0;
+/** When the player last did something. */
+let active = 0;
 const keys = new Set<string>();
 let trigger = false;
 let turned = { x: 0, y: 0 };
@@ -199,6 +199,8 @@ let foot = 0;
 function frame() {
   const now = performance.now();
   const seconds = Math.min(0.25, (now - last) / 1000);
+  // A hidden page draws nothing: whoever looks at it again plays on.
+  if (now > last + 5000) active = now;
   last = now;
   const time = match.now();
   const shown = time - DELAY_MS;
@@ -239,12 +241,10 @@ function frame() {
     me.end().catch((e) => refusal(e) || console.warn("Could not end the round:", e));
   }
 
-  // Someone who stopped playing makes room.
-  if (locked()) letGo = now;
-  else if (me && mine && now > letGo + 45_000) {
-    letGo = now;
+  // Someone who stopped playing makes room: without steps from here, others may take the seat.
+  if (playing && now > active + 45_000) {
     stop();
-    me.leave(mine.seat).catch((e) => refusal(e) || console.warn("Could not leave:", e));
+    $("trouble").textContent = "You did nothing for a while. Your place and score are yours until someone needs the place.";
   }
 
   drawn = shown;
@@ -308,18 +308,23 @@ canvas.onclick = () => {
   if (body && !locked()) void canvas.requestPointerLock();
 };
 document.addEventListener("mousemove", (e) => {
-  if (!locked() || !body) return;
+  if (!locked()) return;
+  active = performance.now();
+  if (!body) return;
   const by = 0.0021 * settings.speed;
   body.yaw += e.movementX * by;
   body.pitch = Math.max(-1.5, Math.min(1.5, body.pitch - e.movementY * by));
   turned = { x: turned.x + e.movementX * by, y: turned.y - e.movementY * by };
 });
 document.addEventListener("mousedown", (e) => {
-  if (locked() && e.button === 0) trigger = true;
+  if (!locked()) return;
+  active = performance.now();
+  if (e.button === 0) trigger = true;
 });
 document.addEventListener("mouseup", () => (trigger = false));
 document.addEventListener("keydown", (e) => {
   if (!locked()) return;
+  active = performance.now();
   keys.add(e.code);
   if (e.code === "KeyR" && body?.reload()) {
     sound.play("open", { gain: 0.8 });
@@ -329,7 +334,12 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("keyup", (e) => keys.delete(e.code));
 document.addEventListener("pointerlockchange", () => {
-  if (locked()) return;
+  if (locked()) {
+    active = performance.now();
+    // The browser gave the mouse only after it turned out that this window cannot play.
+    if (!playing && !$<HTMLButtonElement>("play").disabled) document.exitPointerLock();
+    return;
+  }
   keys.clear();
   trigger = false;
 });
@@ -433,7 +443,7 @@ async function open() {
       const took = performance.now() - from;
       const counted = session && session.block >= (win?.block ?? 0) ? session.winners : undefined;
       if (win && counted && !counted.some((w) => w.name === win.name)) {
-        return void say("One win is not enough for the standings any more.");
+        return void say("The winner needs more wins to enter the standings.");
       }
       if (counted && stellar && listed(counted) === shown) {
         return void say(win ? `The last win was on Stellar ${(took / 1000).toFixed(1)} s later.` : shown === "[]" ? "Nobody has won a round yet." : "");
@@ -454,7 +464,7 @@ async function open() {
     play.disabled = true;
     $("trouble").textContent = "";
     void sound.start();
-    letGo = performance.now();
+    active = performance.now();
     // Asked for now, while the click still counts.
     const lock = canvas.requestPointerLock() as Promise<void> | undefined;
     lock?.catch(() => {});
@@ -473,7 +483,8 @@ async function open() {
       }
       // One who was here before has funds, and `join` tells if not.
       await player.fund().catch((e) => console.warn("No new funds:", e));
-      for (const seat of match.free()) {
+      const { empty, away } = match.free();
+      for (const seat of [...empty, ...away]) {
         const done = await player.join(seat).then(() => true, (e) => {
           if (!refusal(e) || e.message === "WrongRoom") throw e;
           return e.message === "AlreadySeated";

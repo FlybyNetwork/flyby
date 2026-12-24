@@ -40,9 +40,9 @@ test("nobody loses their seat while another is empty", () => {
   const sit = (seat: number, heard: number) => match.fighters.set(seat, { seat, heard } as Fighter);
   sit(0, 0);
   sit(1, Infinity);
-  assert.deepEqual(match.free(), [2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(match.free(), { empty: [2, 3, 4, 5, 6, 7], away: [0] });
   for (let seat = 2; seat < 8; seat++) sit(seat, Infinity);
-  assert.deepEqual(match.free(), [0]);
+  assert.deepEqual(match.free(), { empty: [], away: [0] });
 });
 
 test("a computer player leaves those alone who closed the page", (t) => {

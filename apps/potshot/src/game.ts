@@ -85,12 +85,11 @@ export class Match {
     return [...this.fighters.values()].filter((f) => Date.now() < f.heard + AWAY_MS);
   }
 
-  /** The seats to sit down in: empty ones, or if there are none, those of players who are away. */
+  /** The seats to sit down in. Those of players who are away can be had once all are taken. */
   free() {
     const seats = Array.from({ length: SEATS }, (_, n) => n);
-    const empty = seats.filter((n) => !this.fighters.has(n));
     const taken = new Set(this.here().map((f) => f.seat));
-    return empty.length ? empty : seats.filter((n) => !taken.has(n));
+    return { empty: seats.filter((n) => !this.fighters.has(n)), away: seats.filter((n) => this.fighters.has(n) && !taken.has(n)) };
   }
 
   /** Whether somebody could win the round. */
@@ -133,6 +132,8 @@ export class Match {
         if (!this.blocks.length) {
           this.blocks = (await arena.view(at)).value.map(({ low, high }) => ({ low: narrow(low), high: narrow(high) }));
         }
+        // A round can end between these: the kills are from the first one then, or none.
+        const before = await round.view(at);
         const all = await fighters.view(at);
         const now = await round.view(at);
         // Before the first step or shot, which nobody makes if this clock says that no round is on.
@@ -142,7 +143,7 @@ export class Match {
         this.#held = undefined;
         this.#told(Number(BigInt(blockTimepoint) / 1_000_000n));
         this.#begin(now.value);
-        this.#scored = this.round.number;
+        this.#scored = Number(before.value.number);
         this.fighters.clear();
         for (const f of all.value) {
           const seat = Number(f.seat);

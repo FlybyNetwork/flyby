@@ -443,6 +443,10 @@ fn a_leader_who_left_after_the_end_has_won() {
         if leaves {
             s.run("ann", || game().leave(0)).assert_success();
         } else {
+            for seat in 2..SEATS {
+                s.run(&format!("p{seat}"), move || game().join(seat)).assert_success();
+                s.pass(10);
+            }
             s.run("cat", || game().join(0)).assert_success();
         }
         s.pass(10);
@@ -526,6 +530,48 @@ fn a_head_shot_hurts_more_and_a_wall_stops_everything() {
     let (from, ray) = (at(-600, 700, EYE), at(0, 600, 0));
     let hidden = at(-600, 1200, 0);
     assert!(body(from, ray, hidden).unwrap().0 > wall(from, ray));
+}
+
+#[test]
+fn neither_a_step_nor_a_shot_goes_through_a_wall() {
+    let s = duel();
+    // The long wall at y 1000 is between them.
+    for (name, seat, y) in [("ann", 0, 900), ("ben", 1, 1100)] {
+        s.walk(name, seat, at(-1750, y, 0));
+        s.walk(name, seat, at(-1000, y, 0));
+    }
+    s.pass(1000);
+    s.fire("ann", 0, at(-1000, 1100, 100), 0).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH);
+    s.step("ann", 0, at(-1000, 1100, 0)).refused(PotshotError::BadStep);
+    // It is not too far.
+    s.step("ann", 0, at(-1200, 900, 0)).assert_success();
+}
+
+#[test]
+fn a_step_has_few_corners_and_a_ray_an_end() {
+    let s = duel();
+    let home = s.fighter(0).pose.at;
+    s.run("ann", move || game().step(0, vec![home; PATH + 1], 0, 0)).refused(PotshotError::BadStep);
+    s.run("ann", move || game().step(0, vec![home; PATH], 0, 0)).assert_success();
+    s.pass(10);
+    let fire = |far: i32| s.run("ann", move || game().fire(0, home, at(0, far, 0), 0));
+    fire(10_001).refused(PotshotError::NotAllowed);
+    fire(10_000).assert_success();
+}
+
+/// Even for a page that says it saw something older.
+#[test]
+fn a_shot_hits_nothing_that_was_gone_for_longer_than_it_may_look_back() {
+    let s = duel();
+    let left = s.fighter(1).pose.at;
+    s.step("ben", 1, at(left.x + 200, left.y, 0)).assert_success();
+    s.pass(REWIND_MS + 50);
+    s.fire("ann", 0, at(left.x, left.y, 100), REWIND_MS + 100).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH);
+    s.pass(SHOT_MS);
+    s.fire("ann", 0, at(left.x + 200, left.y, 100), REWIND_MS + 5000).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH - BODY);
 }
 
 #[test]
@@ -767,7 +813,16 @@ fn an_idle_seat_can_be_taken_and_a_late_round_ended() {
     let s = Session::open();
     s.enter("ann", 0);
     s.run("anyone", || game().end()).refused(PotshotError::TooSoon);
+    for seat in 1..SEATS - 1 {
+        s.run(&format!("p{seat}"), move || game().join(seat)).assert_success();
+        s.pass(10);
+    }
     s.pass(AWAY_MS + 10);
+    // Nobody loses a seat, and what they scored, while another one is empty.
+    s.run("ben", || game().join(0)).refused(PotshotError::SeatTaken);
+    s.run("cal", || game().join(SEATS - 1)).assert_success();
+    s.pass(10);
+    s.run("ben", || game().join(SEATS - 1)).refused(PotshotError::SeatTaken);
     s.enter("ben", 0);
     assert_eq!(s.fighter(0).player, who("ben"));
     s.pass(ROUND_MS);

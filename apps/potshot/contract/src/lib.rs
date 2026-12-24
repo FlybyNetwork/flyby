@@ -514,7 +514,7 @@ impl Potshot {
         state.map(|state| decode(&state)).unwrap_or_default()
     }
 
-    /// Takes a seat that is empty, or whose player went away.
+    /// Takes a seat that is empty or, once none is, one whose player went away.
     pub fn join(&mut self, seat: u32) {
         ensure(seat < SEATS, PotshotError::SeatTaken);
         // Without it nobody's win would be kept.
@@ -522,8 +522,11 @@ impl Potshot {
         ensure(open, PotshotError::WrongRoom);
         let now = millis();
         let old = self.track(seat);
-        let taken = old.as_ref().is_some_and(|t| now < t.trail[0].time + AWAY_MS);
-        ensure(!taken, PotshotError::SeatTaken);
+        if let Some(old) = &old {
+            let away = now >= old.trail[0].time + AWAY_MS;
+            let full = self.seated().count() == SEATS as usize;
+            ensure(away && full, PotshotError::SeatTaken);
+        }
         let player = get_caller();
         let elsewhere = self.seated().any(|(n, t)| n != seat && t.player == player);
         ensure(!elsewhere, PotshotError::AlreadySeated);

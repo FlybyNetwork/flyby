@@ -168,6 +168,22 @@ test("a page holds its fire while a slow session owes it too many answers", (t) 
   assert.equal(body.rounds, 22);
 });
 
+test("a gun fires as fast on a slow screen", async (t) => {
+  let now = 1000;
+  mock.method(performance, "now", () => now);
+  t.after(() => mock.restoreAll());
+  const match = new Match();
+  match.blocks = blocks;
+  const shots = [];
+  for (const frame of [1000 / 30, 1000 / 60, 1000 / 144]) {
+    const body = new Body(match, { fire: async () => {} } as unknown as Shooter, 0, starts[0]!, 30);
+    let sent = 0;
+    for (const end = now + 2200; now < end; now += frame, await null) sent += Number(body.fire(0));
+    shots.push(sent);
+  }
+  assert.deepEqual(shots, [21, 21, 21]);
+});
+
 for (const far of [15, 60, 120]) {
   for (const held of [0, 300, 600, 1200]) {
     test(`someone who runs and shoots ${far} ms away goes on after a step is held up for ${held} ms`, async (t) => {

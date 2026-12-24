@@ -63,13 +63,15 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       ending = Date.now() + 2000;
       void act(bots[0]!, bots[0]!.player.end());
     }
+    const { empty, away } = match.free();
+    const waiting = bots.slice(0, wanted).filter((bot) => seatOf(bot.player.name) === undefined);
     bots.forEach((bot, i) => {
       const seat = seatOf(bot.player.name);
       const idle = !busy.has(bot) && (next.get(bot) ?? 0) < Date.now();
       if (seat === undefined) {
         bot.body = undefined;
         // From the last seat, each its own, away from where people sit down.
-        const mine = match.free().at(-1 - i);
+        const mine = (empty.length ? empty : away).at(-1 - waiting.indexOf(bot));
         if (idle && i < wanted && mine !== undefined) void act(bot, bot.player.join(mine));
         return;
       }

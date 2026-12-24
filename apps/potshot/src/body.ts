@@ -12,6 +12,8 @@ const MOST = 16;
 
 /** More unanswered shots than this only keep a slow session busy. */
 const FLYING = 8;
+/** About a frame of a slow screen. */
+const LATE_MS = 35;
 
 export class Body {
   readonly seat: number;
@@ -127,7 +129,8 @@ export class Body {
     const at = whole(this.walker.at);
     if (!this.#near(at)) return false;
     this.rounds--;
-    this.busy = now + SHOT_MS;
+    // What a slow screen was late by, so that every gun fires as fast.
+    this.busy = Math.max(this.busy, now - LATE_MS) + SHOT_MS;
     this.#flying++;
     this.#shots.push(at);
     this.#player.fire(this.seat, at, look(from.yaw, from.pitch), seen).then(() => {
