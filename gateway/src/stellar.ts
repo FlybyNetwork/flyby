@@ -202,8 +202,9 @@ export function bundleMessage(hub: Hub, operator: number, { app, commits, action
 }
 
 /** What `FlybyHub::cash_out` wants signed. */
-export function cashOutMessage(hub: Hub, operator: number, out: CashOut) {
-  return message(hub, "flyby_cash_out_v1", "cash_out", { operator, ...out, signatures: [] });
+export function cashOutMessage(hub: Hub, operator: number, { token, player, to, total }: Omit<CashOut, "amount">) {
+  // Each by name: a claim comes from outside, and could name another operator.
+  return message(hub, "flyby_cash_out_v1", "cash_out", { operator, token, player, to, total, signatures: [] });
 }
 
 /** Both signed messages are the call's own arguments plus where they are valid. */

@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "member": "node src/member-main.ts",
-    "test": "node --test test/server.test.ts test/once.test.ts test/saver.test.ts test/node.test.ts test/journal.test.ts test/index-price.test.ts test/prices.test.ts test/arrivals.test.ts test/stock.test.ts && node --test test/bridge.test.ts test/services.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/council.test.ts",
+    "test": "node --test test/server.test.ts test/once.test.ts test/saver.test.ts test/node.test.ts test/journal.test.ts test/index-price.test.ts test/prices.test.ts test/member.test.ts test/stock.test.ts && node --test test/bridge.test.ts test/services.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/council.test.ts",
     "latency": "node scripts/latency.ts",
     "prices": "node scripts/prices.ts"
   },

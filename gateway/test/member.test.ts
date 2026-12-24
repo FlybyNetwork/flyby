@@ -5,8 +5,11 @@ import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { NETWORKS, openHub } from "@flyby/sdk";
 import { Journal } from "../src/journal.ts";
 import { Arrivals, Seen } from "../src/member.ts";
+import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 
 const COUNT = 250;
 const place = (n: number) => `${1n << 32n}-${n}`;
@@ -76,4 +79,15 @@ test("a block made while others are read is not handed out without the one befor
     rmSync(root, { recursive: true, force: true });
   });
   assert.deepEqual((await journal.blocks(9, 10)).map(({ height }) => height), [9]);
+});
+
+test("what is signed is for the operator that is watched, whatever else a claim says", () => {
+  const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
+  const hub = openHub(NETWORKS.local, contract(1));
+  const out = { token: contract(2), player: new Uint8Array(32), to: Keypair.random().publicKey(), total: 5n, amount: 5n };
+  const bundle = { app: contract(3), commits: [], actions: [] };
+  const more = { operator: 1, domain: "x", network: "x", hub: contract(4) };
+  assert.notDeepEqual(cashOutMessage(hub, 2, out), cashOutMessage(hub, 1, out));
+  assert.deepEqual(cashOutMessage(hub, 2, { ...out, ...more }), cashOutMessage(hub, 2, out));
+  assert.deepEqual(bundleMessage(hub, 2, { ...bundle, ...more }), bundleMessage(hub, 2, bundle));
 });
