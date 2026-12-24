@@ -42,9 +42,13 @@ export class Game {
       });
       this.#ready = true;
     }
-    // An earlier try may have worked without an answer.
-    const id = (await this.#record())?.delegation ?? (await this.#delegate());
-    await this.#flyby.arrived(id);
+    // An earlier try may have worked without an answer, or been sent home.
+    let id = (await this.#record())?.delegation;
+    const isHome = async () => (await this.#record())?.delegation !== id;
+    if (id === undefined || !(await this.#flyby.arrived(id, isHome))) {
+      id = await this.#delegate();
+      await this.#flyby.arrived(id);
+    }
     this.delegation = id;
   }
 

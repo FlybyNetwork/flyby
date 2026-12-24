@@ -222,10 +222,16 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       return (await hub.record({ app, key })).result;
     },
 
-    /** Waits until the session has a record that was handed to it. */
-    arrived(delegation: bigint) {
+    /** Waits until the session has a record that was handed to it. One from an earlier visit
+     * may be on its way home instead: then `left` says when it got there, and this is false. */
+    async arrived(delegation: bigint, left?: () => Promise<boolean>) {
       const ask = { client, address: engineAddress(status.port), args: { delegation } };
-      return until(100, async () => Boolean((await FlybyPort.v0_1.delegation.view(ask)).value));
+      let here = false;
+      await until(left ? 500 : 100, async () => {
+        here = Boolean((await FlybyPort.v0_1.delegation.view(ask)).value);
+        return here || Boolean(await left?.());
+      });
+      return here;
     },
 
     /** What a player holds. After a call or an event, pass its block as `since`. */

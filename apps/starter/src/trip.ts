@@ -44,8 +44,13 @@ export class Trip {
 
   async handOver() {
     // An earlier try may have worked without an answer, or been sent home.
-    this.delegation = (await this.#record())?.delegation ?? (await this.#delegate());
-    await this.flyby.arrived(this.delegation);
+    let id = (await this.#record())?.delegation;
+    const isHome = async () => (await this.#record())?.delegation !== id;
+    if (id === undefined || !(await this.flyby.arrived(id, isHome))) {
+      id = await this.#delegate();
+      await this.flyby.arrived(id);
+    }
+    this.delegation = id;
   }
 
   add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));
