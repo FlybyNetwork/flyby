@@ -1,0 +1,69 @@
+:root {
+  --red: #d8362a; --cream: #fff1cf; --ink: #2b1a14; --teal: #1f7f7a; --gold: #f0ad2d;
+  font-family: "Familjen Grotesk Variable", system-ui, sans-serif; color: var(--ink); background: var(--cream); line-height: 1.5; font-size: 1.15rem;
+}
+* { box-sizing: border-box; margin: 0; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+header, main, footer, .hello { width: min(66rem, 100% - 2.4rem); margin-inline: auto; }
+h1, h2, .name, .go, #shoot { font-family: "Bungee", sans-serif; font-weight: 400; line-height: 0.95; text-wrap: balance; }
+
+/* The tent's roof, and its scalloped edge. */
+.roof {
+  --edge: 1.5rem; padding-bottom: calc(var(--edge) + clamp(2.5rem, 7vw, 5rem));
+  background: repeating-conic-gradient(from 90deg at 50% -6rem, var(--red) 0 6deg, #c42b20 6deg 12deg); color: var(--cream);
+  mask: linear-gradient(#000 0 0) 0 0 / 100% calc(100% - var(--edge) + 1px) no-repeat,
+    radial-gradient(circle at 50% 0, #000 calc(var(--edge) - 0.5px), #0000 var(--edge)) 0 100% / calc(2 * var(--edge)) var(--edge) repeat-x;
+}
+.roof :focus-visible { outline-color: var(--cream); }
+header { display: flex; justify-content: space-between; align-items: center; padding: 1.2rem 0; }
+.name { font-size: 1.5rem; text-decoration: none; }
+.go { font-size: 1.1rem; background: var(--cream); color: var(--ink); text-decoration: none; padding: 0.85rem 1.5rem; border-radius: 0.5rem; }
+.go:hover { background: var(--gold); }
+h1 { font-size: clamp(2.7rem, 8.5vw, 6rem); max-width: 12ch; margin-top: clamp(2rem, 6vw, 4rem); }
+.lede { font-size: 1.4rem; line-height: 1.35; margin-top: 1.3rem; max-width: 34rem; }
+h2 { font-size: clamp(1.7rem, 4vw, 2.7rem); margin-bottom: 1rem; }
+section { margin-top: clamp(3.2rem, 8vw, 6rem); }
+section > p { max-width: 40rem; }
+section > p + p, .plan + p, ul + p { margin-top: 1rem; }
+
+.plan { margin-top: 1.6rem; border-radius: 1rem; overflow: hidden; background: #e9b45f; }
+.plan svg { display: block; width: 100%; }
+.wall { fill: var(--teal); }
+.low { fill: #b9793c; }
+.you { fill: var(--ink); }
+.there { fill: var(--red); }
+.seen { fill: var(--cream); fill-opacity: 0.75; stroke: var(--red); stroke-width: 14; stroke-dasharray: 34 22; }
+.plan .name { font-size: 88px; fill: var(--ink); }
+.shot { stroke-width: 16; stroke-linecap: round; opacity: 0; }
+.shot.hit { stroke: var(--cream); }
+.shot.miss { stroke: var(--ink); }
+.say { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.9rem 1.8rem; align-items: center; padding: 1.2rem 1.4rem 1.4rem; background: var(--ink); color: var(--cream); }
+.say :focus-visible { outline-color: var(--cream); }
+.say button { min-height: 3rem; border: 0; border-radius: 0.5rem; padding: 0 1.4rem; cursor: pointer; background: var(--red); color: var(--cream); font-size: 1.15rem; }
+.say button:hover { background: #e5473a; }
+.say .quiet { font: 600 1rem "Familjen Grotesk Variable", sans-serif; background: none; box-shadow: inset 0 0 0 2px #7d6354; min-width: 6rem; }
+.say .quiet:hover { background: #47302a; }
+.say label { font-weight: 600; }
+.say output { font-variant-numeric: tabular-nums; }
+.say input { display: block; width: 100%; accent-color: var(--gold); min-height: 1.6rem; }
+#verdict { grid-column: 1 / -1; min-height: 3em; font-size: 1.2rem; }
+
+.refuses ul { list-style: none; padding: 0; margin-top: 1.6rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 1.1rem 2.5rem; }
+.refuses li { padding-left: 2.6rem; position: relative; }
+.refuses li::before {
+  content: ""; position: absolute; left: 0; top: 0.2rem; width: 1.7rem; height: 1.7rem; border-radius: 50%;
+  background: radial-gradient(circle, var(--red) 0 22%, var(--cream) 23% 44%, var(--red) 45% 70%, #0000 71%);
+}
+.who { background: var(--teal); color: #fff8e6; border-radius: 1rem; padding: clamp(1.5rem, 5vw, 3.2rem); }
+.who div { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 0.2rem 2rem; padding: 0.95rem 0; border-top: 2px solid #4b9d98; }
+dt { font-weight: 700; font-size: 1.25rem; }
+dd { max-width: 36rem; }
+footer { display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; padding: 2rem 0 2.5rem; margin-top: clamp(3.2rem, 8vw, 6rem); border-top: 3px solid var(--ink); font-weight: 600; }
+footer span { margin-left: auto; font-weight: 500; }
+@media (max-width: 44rem) {
+  .say { grid-template-columns: 1fr auto; }
+  .say label { grid-column: 1 / -1; order: -1; }
+  .who div { grid-template-columns: minmax(0, 1fr); }
+  footer span { margin-left: 0; }
+}
