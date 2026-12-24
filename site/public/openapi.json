@@ -302,7 +302,7 @@
                 "properties": {
                   "engine": {
                     "type": "string",
-                    "description": "An account on the session. It gets tokens for storage and 1,000 TESTUSD"
+                    "description": "An account on the session. It gets tokens for storage, and 1,000 TESTUSD while the session has any in stock"
                   },
                   "stellar": {
                     "type": "string",
