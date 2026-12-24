@@ -15,6 +15,8 @@ type Lot = Awaited<ReturnType<Bidder["lots"]>>[number];
 let lots: Lot[] = [];
 let chosen: bigint | undefined;
 let seen: Awaited<ReturnType<Bidder["look"]>> = { sale: undefined, bid: undefined };
+/** Whether `seen` is of the chosen auction yet. */
+let looked = false;
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
@@ -23,7 +25,7 @@ const lot = () => lots.find((l) => l.id === chosen);
 /** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
 function phase() {
   const { sale } = seen;
-  if (!sale) return lot()?.over ? "gone" : "coming";
+  if (!sale) return !lot()?.over ? "coming" : looked ? "gone" : "looking";
   if (sale.over) return "over";
   const now = BigInt(Math.floor(clock.now())) * 1_000_000n;
   if (now > sale.ends + 5_000_000_000n) return "late";
@@ -94,6 +96,7 @@ function told() {
   const best = sale?.best ? `${xlm(sale.best.amount)} XLM` : undefined;
   const left = (until: bigint) => `${Math.max(0, Math.ceil(Number(until / 1_000_000n - BigInt(Math.floor(clock.now()))) / 1000))} s`;
   switch (phase()) {
+    case "looking": return "Looking it up.";
     case "gone": return "It never reached the session, so nobody could bid.";
     case "coming": return "On its way to the session.";
     case "bidding": return `Bidding is open for ${left(sale!.shows)}.`;
@@ -118,7 +121,7 @@ function list() {
 }
 
 function choose(id: bigint) {
-  if (id !== chosen) seen = { sale: undefined, bid: undefined };
+  if (id !== chosen) [seen, looked] = [{ sale: undefined, bid: undefined }, false];
   chosen = id;
   list();
   draw();
@@ -134,7 +137,7 @@ async function read() {
 
 function show({ auction, held, approved, found }: Awaited<ReturnType<typeof read>>) {
   [balance, ready] = [held, approved && held >= TOKEN];
-  if (found && lot()?.auction === auction) seen = found;
+  if (found && lot()?.auction === auction) [seen, looked] = [found, true];
   draw();
 }
 
