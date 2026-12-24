@@ -5,11 +5,13 @@ import type { ContractAddress } from "@thruputchain/client";
 import { toBase58 } from "@thruputchain/client";
 import { type Client, engineAddress, gas, type randomProver, refusal, run, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
-import { FlybyRandom, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
-import { FlybyTasks, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
+import { FlybyRandom, flyby_engine as random_engine, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
+import { FlybyTasks, flyby_engine as tasks_engine, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { allOf, type EngineEvent, groups, tail } from "./tail.ts";
 
 const { ReceiveEvent } = flyby_engine.v0_1;
+const { TaskEvent } = tasks_engine.v0_1;
+const { RandomRequestEvent, RandomEvent } = random_engine.v0_1;
 const MS = 1_000_000n;
 /** A timer whose app refuses this many calls in a row is dropped. */
 const MAX_REFUSALS = 10;
@@ -21,6 +23,12 @@ const MOST_EACH = 1000;
 /** And of all apps. Past this, the app with the most gives up its newest. Callers that no
  * record ever came to from Stellar go first: they cost nothing, so there can be any number. */
 const MOST_ALL = 20_000;
+/** All apps' events are read in one line, and anyone can put any number in it for nothing.
+ * Behind for this long, the apps that a record came to get a line of their own each, and
+ * keep it until the shared one has kept up for a while. */
+const LATE_MS = 500;
+const CALM_MS = 5000;
+const MOST_LINES = 100;
 /** How many timers are read back at once after a restart. */
 const READ_AT_ONCE = 100;
 const MOST_SENDING = 32;
@@ -168,7 +176,14 @@ export async function startServices(o: ServiceOptions) {
     const cause = "cause" in known ? known.cause : undefined;
     throw new Error("This session's random contract is not made for our key, so another version of this code opened it. Go back to that one, or move its folder away to start a new session", { cause });
   }
-  const waiting = new Waiting(o.owed.apps ?? [], (key, why) => o.onError(new Error(`Dropped ${key}: ${why}`)));
+  /** Whose loss was logged lately. */
+  const said = new Set<string>();
+  const waiting = new Waiting(o.owed.apps ?? [], (key, why) => {
+    const app = appOf(key);
+    if (said.has(app) || said.size >= 100) return;
+    said.add(app);
+    o.onError(new Error(`Dropped ${key}: ${why}. More of the same app may follow, which is not said for a minute`));
+  });
   const { tasks, requests } = waiting;
   const working = new Set<Promise<void>>();
   const proving = new Set<Promise<void>>();
@@ -176,7 +191,14 @@ export async function startServices(o: ServiceOptions) {
   /** When each app last had a value proved, counted in values. */
   const turns = new Map<string, number>();
   let turn = 0;
+  /** Up to here the shared line was read, and each of these apps' own. */
   let block = BigInt(o.owed.block);
+  const read = new Map<string, bigint>();
+  const lines = new Map<string, () => Promise<void>>();
+  const closing = new Set<Promise<void>>();
+  /** Since when the shared line is behind, and when it last was. */
+  let late: number | undefined;
+  let behindAt = 0;
   const sending = new Map<string, number>();
 
   async function reload(app: ContractAddress, tag: bigint) {
@@ -206,11 +228,46 @@ export async function startServices(o: ServiceOptions) {
     else Object.assign(old, { every, due });
   }
 
-  function take(events: EngineEvent[]) {
+  function takeAll(events: EngineEvent[], behind: boolean) {
+    take(events, (app) => read.get(app) ?? -1n);
+    block = events.at(-1)!.blockHeight;
+    for (const [app, upTo] of read) if (upTo <= block && !lines.has(app)) read.delete(app);
+    if (!behind) return void (late = undefined);
+    behindAt = Date.now();
+    late ??= behindAt;
+    if (behindAt - late > LATE_MS) for (const app of waiting.known) openLine(app);
+  }
+
+  function openLine(app: string) {
+    if (lines.has(app) || lines.size >= MOST_LINES) return;
+    const topics = { app: engineAddress(app) };
+    const filters = [
+      TaskEvent.filter({ addresses: [o.tasks], topics }),
+      RandomRequestEvent.filter({ addresses: [o.random], topics }),
+      RandomEvent.filter({ addresses: [o.random], topics }),
+    ];
+    const taken = (events: EngineEvent[]) => {
+      take(events, () => block);
+      read.set(app, events.at(-1)!.blockHeight);
+    };
+    lines.set(app, tail(o.client, () => filters, Math.max(20, o.blockMs), taken, o.onError, block + 1n));
+  }
+
+  function closeLines() {
+    for (const [app, stop] of lines) {
+      const done = stop().finally(() => closing.delete(done));
+      closing.add(done);
+      lines.delete(app);
+    }
+  }
+
+  /** Both lines have an app's events, and one it has had since may not be undone by an older one. */
+  function take(events: EngineEvent[], had: (app: string) => bigint) {
     for (const e of events) {
-      const received = ReceiveEvent.decode(e.event);
-      if (received) waiting.meet(toBase58(received.fields.engine_app));
       const task = taskEvent(e.event);
+      const random = randomEvent(e.event);
+      const app = (task ?? random)?.topics.app;
+      if (!app || e.blockHeight <= had(toBase58(app))) continue;
       if (task) {
         const { tag, task: now } = task.fields;
         // It ran or was set anew, so earlier failures no longer count.
@@ -221,7 +278,6 @@ export async function startServices(o: ServiceOptions) {
         const kept = tasks.get(keyOf(task.topics.app, tag));
         if (kept) kept.seen = e.blockHeight;
       }
-      const random = randomEvent(e.event);
       if (random?.name === "RandomRequestEvent") {
         const { app } = random.topics;
         const { tag, count, seed } = random.fields;
@@ -230,7 +286,6 @@ export async function startServices(o: ServiceOptions) {
       } else if (random) {
         waiting.delete(requests, keyOf(random.topics.app, random.fields.tag));
       }
-      block = e.blockHeight;
     }
     dirty = true;
   }
@@ -349,6 +404,7 @@ export async function startServices(o: ServiceOptions) {
   }
   const timer = setInterval(() => {
     const now = Date.now();
+    if (lines.size && now - behindAt > CALM_MS) closeLines();
     proveNext(now);
     const busy = (key: string) => (sending.get(appOf(key)) ?? 0) >= MOST_SENDING;
     // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
@@ -370,12 +426,26 @@ export async function startServices(o: ServiceOptions) {
   // Only now: a save before all that is owed was read back would forget the rest.
   // Behind by a second at most, and reading an event twice does no harm.
   const saver = setInterval(save, 1000);
-  const stopTail = tail(o.client, () => [...allOf([o.tasks, o.random]), ReceiveEvent.filter({ addresses: [o.port] })], o.blockMs, take, o.onError, block);
+  const forget = setInterval(() => said.clear(), 60_000);
+  const arrivals = [ReceiveEvent.filter({ addresses: [o.port] })];
+  const stopMeeting = tail(o.client, () => arrivals, o.blockMs, (events) => {
+    for (const e of events) {
+      const app = ReceiveEvent.decode(e.event)?.fields.engine_app;
+      if (!app) continue;
+      waiting.meet(toBase58(app));
+      if (lines.size) openLine(toBase58(app));
+      dirty = true;
+    }
+  }, o.onError, block);
+  const stopTail = tail(o.client, () => allOf([o.tasks, o.random]), o.blockMs, takeAll, o.onError, block);
 
   return async () => {
     clearInterval(timer);
     clearInterval(saver);
-    await stopTail();
+    clearInterval(forget);
+    await Promise.all([stopTail(), stopMeeting()]);
+    closeLines();
+    await Promise.all(closing);
     await Promise.all([...working, ...proving]);
     save();
   };
