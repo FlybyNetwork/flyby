@@ -640,6 +640,22 @@ test("the council reads blocks however busy the visitors are", async (t) => {
   await Promise.all(taken);
 });
 
+test("without a proxy, whoever is on this machine gets what an app needs to start, and nobody else does", async (t) => {
+  const alone = await startServer({ ...options, port: 9633, behindProxy: false, here: 3, limits: { callsPerSecond: 200, faucetPerHour: 1 } });
+  t.after(alone);
+  askers.length = 0;
+  const engine = toBase58(flyby.wallet(randomBytes(32)).account.address);
+  const ask = async (headers = {}) => {
+    const body = JSON.stringify({ engine });
+    return (await fetch("http://127.0.0.1:9633/faucet", { method: "POST", headers, body })).status;
+  };
+  for (let i = 0; i < 3; i++) assert.equal(await ask(), 200);
+  assert.equal(await ask(), 429);
+  // This came through a proxy that the gateway was not told of.
+  assert.deepEqual([await ask({ "x-forwarded-for": "1.1.1.1" }), await ask({ "x-forwarded-for": "2.2.2.2" })], [200, 429]);
+  assert.deepEqual(askers, ["own", "own", "own", "stranger"]);
+});
+
 test("blocks are read no further once whoever asked has left", async (t) => {
   let [reading, isOver] = [false, false];
   const blocks = (_from: number, _count: number, _call: number, signal: AbortSignal) => {

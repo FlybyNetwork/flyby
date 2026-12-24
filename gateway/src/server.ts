@@ -116,6 +116,8 @@ export interface ServerOptions {
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
   limits?: { callsPerSecond: number; faucetPerHour: number; streams?: number };
+  /** Without a proxy, all on this machine share one address: its apps, and whoever tries them. How many times as much they may do. */
+  here?: number;
   onError: (error: unknown) => void;
 }
 
@@ -137,9 +139,9 @@ interface Stream {
 }
 
 export async function startServer(options: ServerOptions) {
-  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 30 } } = options;
-  const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
-  const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour);
+  const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 30 }, here } = options;
+  const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
+  const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const members = (options.status.council?.members ?? []).map(({ key }) => StrKey.decodeEd25519PublicKey(key));
@@ -332,7 +334,7 @@ export async function startServer(options: ServerOptions) {
           throw new Refusal(400, "Not a Stellar account");
         }
         if (!gifts(who)) throw new Refusal(429, "Too many faucet requests; try again later");
-        await options.faucet(to, stellar, isKnown(who));
+        await options.faucet(to, stellar, isKnown(who) || who === HERE);
         return json(who, response, {});
       }
       default:
@@ -552,10 +554,13 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 const OWN = "own";
 /** Before the number of a member of the council. No address begins like this. */
 const KNOWN = "member ";
+/** Any program on this machine, when no proxy is said to stand before the gateway. */
+const HERE = "here";
 const isKnown = (who: string) => who === OWN || who.startsWith(KNOWN);
 
 function caller(request: IncomingMessage, behindProxy: boolean) {
-  if (behindProxy && !request.headers["x-forwarded-for"] && /^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? "")) return OWN;
+  // One that a proxy we were not told of passed on comes from anywhere.
+  if (!request.headers["x-forwarded-for"] && /^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? "")) return behindProxy ? OWN : HERE;
   // The last entry is the one our own proxy added; earlier ones can be made up.
   const forwarded = behindProxy && String(request.headers["x-forwarded-for"] ?? "").split(",");
   const address = (forwarded && forwarded.at(-1)?.trim()) || request.socket.remoteAddress || "";
@@ -566,8 +571,9 @@ function caller(request: IncomingMessage, behindProxy: boolean) {
   return [...start, ...zeros, ...(end ?? [])].slice(0, 4).join(":").toLowerCase();
 }
 
-/** Lets each caller but the operator and its council do `perSecond` things on average and `most` at once. */
-function allowance(perSecond: number, most: number) {
+/** Lets each caller but the operator and its council do `perSecond` things on average and `most` at once,
+ * and all who are `HERE` together some `times` as much. */
+function allowance(perSecond: number, most: number, times = 1) {
   const left = new Map<string, { count: number; at: number }>();
   /** Whether it may, for what it costs. What is `done` already is charged whatever is left. */
   return (who: string, cost = 1, done = false) => {
@@ -578,8 +584,9 @@ function allowance(perSecond: number, most: number) {
         if (count + (now - at) * perSecond >= most) left.delete(key);
       }
     }
-    const { count, at } = left.get(who) ?? { count: most, at: now };
-    const have = Math.min(most, count + (now - at) * perSecond);
+    const rate = who === HERE ? times : 1;
+    const { count, at } = left.get(who) ?? { count: most * rate, at: now };
+    const have = Math.min(most * rate, count + (now - at) * perSecond * rate);
     const may = done || have >= cost;
     left.set(who, { count: may ? have - cost : have, at: now });
     return may;
