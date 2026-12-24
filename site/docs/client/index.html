@@ -19,10 +19,13 @@ flyby.status.operator;  // the operator your contract delegates to</code></pre><
 <div><dt>A wallet</dt><dd>Anything with an <code>address</code> and a <code>signTransaction</code>. <code>apps/wallet.ts</code> gets one from Stellar Wallets Kit, which covers most wallets.</dd></div>
 <div><dt>A passkey</dt><dd>A contract account that a fingerprint or face unlocks. <code>apps/passkey.ts</code> makes one with <code>smart-account-kit</code>.</dd></div>
 </dl><pre data-src="apps/wallet.ts"><code>/** Lets the player pick a wallet and an account in it. */
-export async function connect(theme: object): Promise&lt;StellarSigner&gt; {
-  const wallet = await loaded(theme);
-  const { address } = await ask(wallet.authModal());
-  return { address, signTransaction: (xdr, options) =&gt; ask(wallet.signTransaction(xdr, options)) };
+export async function connect(theme: object): Promise&lt;StellarSigner> {
+  const { kit: wallet, close } = await loaded(theme);
+  // The list of wallets knows only the mouse.
+  const leave = (e: KeyboardEvent) => e.key === "Escape" &amp;&amp; close();
+  addEventListener("keydown", leave);
+  const { address } = await ask(wallet.authModal()).finally(() => removeEventListener("keydown", leave));
+  return { address, signTransaction: (xdr, options) => ask(wallet.signTransaction(xdr, options)) };
 }</code></pre>
 </section>
 <section id="hand-over">
