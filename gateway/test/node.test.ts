@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -96,4 +97,29 @@ test("an engine whose core dies is over, though calls to it are open", async (t)
   await sleep(500);
   process.kill(Number(core), "SIGKILL");
   assert.match(await Promise.race([exited, sleep(20_000, "still there", { ref: false })]), /exited/);
+});
+
+test("a first start that was cut short is made again, but never one that a session was opened on", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-first-"));
+  const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
+  const start = () => startNode({ dir, operator, port: 9651, blockMs: 50 });
+  let node: Awaited<ReturnType<typeof start>> | undefined;
+  t.after(async () => {
+    await node?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  node = await start();
+  await node.stop();
+  node = undefined;
+  // The engine writes these last when it makes a chain.
+  const last = join(dir, "chain/groundhog-funding.json");
+  rmSync(last);
+  rmSync(join(dir, "chain/groundhog-faucet.key"));
+  rmSync(join(dir, "chain/hog-devnode-data.json"));
+  writeFileSync(join(dir, "session.json"), "{}");
+  await assert.rejects(start(), /no public bootstrap metadata/);
+  assert(!existsSync(last));
+  rmSync(join(dir, "session.json"));
+  node = await start();
+  assert(existsSync(last));
 });

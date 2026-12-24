@@ -49,6 +49,13 @@ export async function startNode(options: NodeOptions) {
     return await launch(options);
   } catch (e) {
     if (!died(e)) throw e;
+    // Its very first start was cut short, and it takes that folder for one that lost its keys.
+    // Only while no session was opened on it is there nothing to lose.
+    if (/no public bootstrap metadata/.test(String(e))) {
+      if (existsSync(join(dir, "session.json"))) throw e;
+      for (const name of ["chain", INDEX_BEFORE, INDEX_NEXT, INDEX_OLD]) rmSync(join(dir, name), { recursive: true, force: true });
+      return await launch(options);
+    }
     if (!strayed(e)) {
       // The first start on the events of a block that never was dies without saying why.
       console.warn("The engine stopped while starting, trying once more:", e);
