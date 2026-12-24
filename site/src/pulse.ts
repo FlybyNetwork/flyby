@@ -6,6 +6,8 @@ export const GATEWAY: string = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1
 /** Blocks are read this far back to work out the pace. */
 const WINDOW_MS = 2500;
 const GAPS = 12;
+/** Whoever takes longer than this to answer counts as down. */
+export const ANSWER_MS = 4000;
 /** Stellar closes a ledger every few seconds, so after this long without one it has stopped. */
 const STOPPED_MS = 30_000;
 
@@ -76,7 +78,7 @@ async function readSession() {
   for (;;) {
     await seen();
     try {
-      const answer = await fetch(`${GATEWAY}/status`);
+      const answer = await fetch(`${GATEWAY}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
       if (!answer.ok) throw new Error(String(answer.status));
       const status = (await answer.json()) as Status;
       const at = performance.now();
@@ -104,9 +106,11 @@ async function readLedgers() {
   let skew = Infinity;
   let movedAt = 0;
   let told: number | undefined;
+  let rpcUrl: string | undefined;
   for (;;) {
     await seen();
-    const rpcUrl = latest?.status.network.rpcUrl;
+    // Stellar goes on when the session does not.
+    rpcUrl = latest?.status.network.rpcUrl ?? rpcUrl;
     if (!rpcUrl) {
       await wait(200);
       continue;
@@ -116,6 +120,7 @@ async function readLedgers() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
+        signal: AbortSignal.timeout(ANSWER_MS),
       });
       const { result } = (await answer.json()) as {
         result: { latestLedger: number; latestLedgerCloseTime: string };
