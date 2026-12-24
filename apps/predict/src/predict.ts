@@ -31,7 +31,6 @@ const __gh_entrypoints = {
       result: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("99641345e59ba731")),
       stake: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("de712c3ee11de714")),
       stakeOf: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("6f43425299306593")),
-      wake: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("0d866ae74388cc5a")),
     },
   },
 } as const;
@@ -54,7 +53,7 @@ export namespace predict {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; }
 
-    export interface Market { "id": bigint; "open": bigint; "turned": bigint; "start": bigint | null; }
+    export interface Market { "id": bigint; "open": bigint; "start": bigint | null; }
 
     export type Outcome = 0n | 1n | 2n;
 
@@ -79,14 +78,6 @@ export namespace predict {
     export interface StakeEventFilter {
       "round"?: __gh_client_contract.ContractEventFilterValue<bigint>;
     }
-
-    export interface TurnEvent extends __gh_client_contract.DecodedContractEvent<
-      "TurnEvent",
-      {  },
-      { "market": __gh_codegen.predict$v0_1$Market }
-    > {}
-
-    export type TurnEventFilter = globalThis.Record<string, never>;
   }
 }
 
@@ -166,9 +157,6 @@ export namespace Predict {
       player: __gh_protocol.ContractAddress;
     }
     export type StakeOfResult = readonly [bigint, bigint];
-
-    export type WakeArgs = void;
-    export type WakeResult = void;
 
     export type DeclaredException =
       {
@@ -292,13 +280,6 @@ export const spec: __gh_client_contract.ContractSpec = {
           return_type: { v: __gh_contract_spec.ContractTypeKind.Tuple, tuple: [{ v: __gh_contract_spec.ContractTypeKind.I128 }, { v: __gh_contract_spec.ContractTypeKind.I128 }] },
           effect: null,
         },
-        {
-          name: __gh_s("wake"),
-          args: [
-          ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
-          effect: null,
-        },
       ],
     },
   ],
@@ -358,7 +339,6 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("open"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("turned"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("start"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.U64 } } },
         ],
       },
@@ -412,15 +392,6 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
         { name: __gh_s("up"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
         { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-      ],
-    },
-    {
-      name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("TurnEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("32b5db7a2c9419cf99f9b0ab99a5fc7e9ffd6a6b10528fddf867975eb5a958c0")),
-      topics: [
-      ],
-      fields: [
-        { name: __gh_s("market"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Market") }, args: [] } } },
       ],
     },
   ],
@@ -738,29 +709,6 @@ export const Predict = {
       ],
       codecs: __gh_codecs,
     }),
-    wake: __gh_client_contract.defineContractMethod<
-      Predict.v0_1.WakeArgs,
-      Predict.v0_1.WakeResult,
-      Predict.v0_1.DeclaredException
-    >({
-      interfaceName: "Predict",
-      interfaceVersion: "0.1.0",
-      abiName: "wake",
-      publicName: "wake",
-      entrypoint: __gh_entrypoints.Predict.v0_1.wake,
-      effect: spec.interfaces[2]!.methods[7]!.effect,
-      args: [
-      ],
-      returnType: spec.interfaces[2]!.methods[7]!.return_type,
-      throws: [
-        {
-          selector: 0x8811a93af32e118bn,
-          name: "PredictError",
-          type: spec.interfaces[2]!.throws[0]!.ty,
-        },
-      ],
-      codecs: __gh_codecs,
-    }),
   },
 } as const;
 
@@ -823,28 +771,13 @@ export const predict = {
       ],
       codecs: __gh_codecs,
     }),
-    TurnEvent: __gh_client_contract.defineContractEvent<
-      "TurnEvent",
-      predict.v0_1.TurnEvent["topics"],
-      predict.v0_1.TurnEvent["fields"],
-      predict.v0_1.TurnEventFilter
-    >({
-      name: "TurnEvent",
-      signature: spec.events[2]!.signature,
-      topics: [
-      ],
-      fields: [
-        { name: "market", type: spec.events[2]!.fields[0]!.ty },
-      ],
-      codecs: __gh_codecs,
-    }),
   },
 } as const;
 
-export type FlybyAppEvent = predict.v0_1.ClosedEvent | predict.v0_1.StakeEvent | predict.v0_1.TurnEvent;
+export type FlybyAppEvent = predict.v0_1.ClosedEvent | predict.v0_1.StakeEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyAppEvent | null {
-  return predict.v0_1.ClosedEvent.decode(__gh_event) ?? predict.v0_1.StakeEvent.decode(__gh_event) ?? predict.v0_1.TurnEvent.decode(__gh_event);
+  return predict.v0_1.ClosedEvent.decode(__gh_event) ?? predict.v0_1.StakeEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.

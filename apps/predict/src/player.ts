@@ -5,7 +5,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { Predict, type predict } from "./predict.ts";
 
-const { market, pots, stakeOf, result, stake, claim, wake } = Predict.v0_1;
+const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
 export const START = 100;
 /** As in contract/src/lib.rs. */
 export const LEAST = TOKEN / 10n;
@@ -90,11 +90,6 @@ export class Player extends Account {
       if (lost.staked) this.claim(lost).catch((e) => console.warn("Could not delete a lost stake:", e));
     }
     return seen.filter((s) => s.amount > 0n);
-  }
-
-  /** Starts the market's timer again if the operator gave up on it. */
-  async wake() {
-    await this.call(wake.invocation(this.app, gas()), wake);
   }
 
   async claim({ app, round }: { app: ContractAddress; round: bigint }) {
