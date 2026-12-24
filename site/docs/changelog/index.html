@@ -12,6 +12,8 @@
 <li><b>Changes your app:</b> <a href="/docs/client/#find-session"><code>findSession</code></a> asks the hub where a record is, so it needs no list of gateways.</li>
 <li><a href="/docs/tokens/#from-the-page"><code>flyby.paidOut</code></a> tells when Stellar has paid a cash-out.</li>
 <li>An operator can post <a href="/docs/prices/#more">any price</a> with <code>--feed</code>.</li>
+<li>XLM/USD stops when nobody has traded for thirty seconds. Before, it could post an old price as a new one.</li>
+<li>A session that was off for more than about seven days no longer starts, as Stellar has forgotten what it missed.</li>
 </ul>
 </section>
 <section id="23-december-2026">
