@@ -125,7 +125,7 @@ export async function startSession(options: SessionOptions) {
     if (!existsSync(file)) {
       // Those of a session that is gone, and that the new one owes nothing.
       rmSync(numbersFile, { force: true });
-      save(file, await setUp(options, keys, wallet));
+      save(file, await setUp(options, keys, wallet, numbersFile));
     }
     const saved: Saved = load(file);
     if (options.hub && options.hub !== saved.hub) {
@@ -152,15 +152,8 @@ export async function startSession(options: SessionOptions) {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
     })), options.onError);
-    const numbers = Numbers.open(numbersFile, new Map(used));
-    const { signTransaction } = contract.basicNodeSigner(keys.owner, net.passphrase);
-    const hub = openHub(net, saved.hub, {
-      address: keys.owner.publicKey(),
-      signTransaction: (xdr, options) => {
-        numbers.sending(new Transaction(xdr, net.passphrase));
-        return signTransaction(xdr, options);
-      },
-    });
+    const numbers = Numbers.open(numbersFile, new Map(used), stellar);
+    const hub = countedHub(net, saved.hub, keys.owner, (tx) => numbers.sending(tx));
     await patiently(() => checkVersion(hub), options.onError, (e) => e instanceof WrongHub);
     const { operator } = saved;
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
@@ -327,13 +320,15 @@ async function setUp(
   { stellar: net, hub: given, council: asked }: SessionOptions,
   { owner, payer, signer, draws }: Keys,
   wallet: ReturnType<typeof openWallet>,
+  numbersFile: string,
 ): Promise<Saved> {
   // First, as a member that does not answer would cost another hub with every try.
   const council = asked && (await meetCouncil(asked.urls, asked.threshold));
   await Promise.all([owner, payer].map((k) => friendbot(net, k.publicKey())));
   const { sequence: ledger } = await openRpc(net).getLatestLedger();
   const contractId = given ?? (await deployHub(net, owner));
-  const hub = openHub(net, contractId, owner);
+  let last = 0n;
+  const hub = countedHub(net, contractId, owner, async (tx) => void (last = BigInt(tx.sequence)));
   await checkVersion(hub);
   const members = (council?.members ?? []).map((m) => Keypair.fromPublicKey(m.key).rawPublicKey());
   const registered = await hub.register_operator({
@@ -376,6 +371,8 @@ async function setUp(
     const cap = symbol === DOLLAR ? 1000n * STOCK : CAP;
     (await (await hub.set_cap({ operator, token: stellar, cap })).signAndSend()).result.unwrap();
   }
+  // A server that is behind would say an older one.
+  save(numbersFile, { [owner.publicKey()]: last });
   return {
     code: sessionCode(),
     hub: contractId,
@@ -390,6 +387,18 @@ async function setUp(
     progress: { ledger, block: 0n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 0n },
     owed: { block: "0", tasks: [], requests: [] },
   };
+}
+
+/** The hub as its operator's owner calls it, who hears of each transaction before it is sent. */
+function countedHub(net: StellarNetwork, id: string, owner: Keypair, sending: (tx: Transaction) => Promise<void>) {
+  const { signTransaction } = contract.basicNodeSigner(owner, net.passphrase);
+  return openHub(net, id, {
+    address: owner.publicKey(),
+    signTransaction: async (xdr, options) => {
+      await sending(new Transaction(xdr, net.passphrase));
+      return signTransaction(xdr, options);
+    },
+  });
 }
 
 async function openFeed(wallet: Wallet, name: string) {
