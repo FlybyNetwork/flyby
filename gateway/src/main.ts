@@ -177,12 +177,20 @@ const where = {
 let short = 0;
 /** What this operator owes is held on Stellar. Less than that is a bug or a theft, so it must not go unseen. */
 const count = async () => {
-  const lacks = (await readBacking(where, session.client)).filter((t) => t.held < t.owed);
+  // Those who wait for a cash-out are owed too, though their tokens are gone from the session. Read on both
+  // sides, as one can be asked for or paid in between.
+  const before = session.unpaid();
+  const all = await readBacking(where, session.client);
+  const after = session.unpaid();
+  const waiting = (token: string) => [before, after].map((sums) => sums.get(token) ?? 0n).reduce((a, b) => (a < b ? a : b));
+  const lacks = all
+    .map((t, i) => ({ ...t, owed: t.owed + waiting(where.tokens[i]!.stellar) }))
+    .filter((t) => t.held < t.owed);
   // Once can be a Stellar server that is a ledger behind.
   short = lacks.length ? short + 1 : 0;
   // Paying on would give the first to ask what belongs to the others.
   if (short !== 1) session.hold(short > 1);
-  if (short > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} in the session, so no cash-out is paid until that is right` });
+  if (short > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} owed, so no cash-out is paid until that is right` });
 };
 void count().catch(onError);
 const counting = setInterval(() => void count().catch(onError), CHECK_MS);

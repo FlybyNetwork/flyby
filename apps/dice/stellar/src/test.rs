@@ -87,6 +87,26 @@ fn a_silent_session_loses_only_what_was_not_banked() {
 }
 
 #[test]
+fn a_session_that_commits_nonsense_and_goes_silent_locks_nobody_out() {
+    let w = world();
+    let user = w.user();
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (500, 40), true);
+    let id = w.delegate(&user);
+    let key = user.clone().to_xdr(&w.chain);
+    let nonsense = Bytes::from_array(&w.chain, &[0]);
+    let app = &w.dice.address;
+    assert!(w.hub.commit(app, &key, id, 1, &nonsense, false, None));
+    let lent = Score { total: 500, best: 40 };
+    assert_eq!(w.dice.score(&user), lent);
+    let ready = w.dice.request_undelegation(&user);
+    w.chain.ledger().set_sequence_number(ready);
+    w.dice.rollback(&user);
+    assert_eq!(w.dice.score(&user), lent);
+    w.delegate(&user);
+}
+
+#[test]
 fn the_table_keeps_the_ten_best_and_each_player_once() {
     let w = world();
     let users: std::vec::Vec<_> = (0..12).map(|_| w.user()).collect();

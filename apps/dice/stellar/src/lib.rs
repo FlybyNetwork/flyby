@@ -91,18 +91,19 @@ impl Dice {
         hub(&env).request_undelegation(&env.current_contract_address(), &user.to_xdr(&env))
     }
 
-    /// Takes the score back from a session that did not answer the request.
+    /// Takes the score back from a session that did not answer the request. A session can commit
+    /// anything: if it is no score, the one it was lent stays.
     pub fn rollback(env: Env, user: Address) -> Result<(), Error> {
         user.require_auth();
         let state = hub(&env).rollback(&env.current_contract_address(), &user.clone().to_xdr(&env));
-        store(&env, user, &state)
+        store(&env, user, &state).or(Ok(()))
     }
 
     /// The score on Stellar: the last one banked while on a session.
     pub fn score(env: Env, user: Address) -> Result<Score, Error> {
         let key = user.clone().to_xdr(&env);
         match hub(&env).record(&env.current_contract_address(), &key) {
-            Some(record) => decode(&record.state),
+            Some(record) => decode(&record.state).or_else(|_| Ok(stored(&env, &user))),
             None => Ok(stored(&env, &user)),
         }
     }

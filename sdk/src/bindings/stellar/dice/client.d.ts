@@ -20,7 +20,8 @@ export interface Client {
         player: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     /**
-     * Takes the score back from a session that did not answer the request.
+     * Takes the score back from a session that did not answer the request. A session can commit
+     * anything: if it is no score, the one it was lent stays.
      */
     rollback(args: {
         user: string | Address;

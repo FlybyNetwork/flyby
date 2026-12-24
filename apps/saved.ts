@@ -43,7 +43,7 @@ export function sameCode(
   const running = saved.app ?? saved.home;
   if (!running) saved.hash = hash;
   else if (saved.hash && saved.hash !== hash) {
-    report({ kind: "old contract", app: running, note: "The contracts have changed. To use the new ones, move this program's data folder away." });
+    report({ kind: "old contract", app: running, note: "The contracts have changed since, so this program may not work with them. To use the new ones, move its data folder away." });
   }
 }
 
