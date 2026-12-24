@@ -12,7 +12,7 @@ import { gather, load, sameCode, save } from "../../saved.ts";
 import { answers } from "../src/book.ts";
 import { Exchange, exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
-import { close, edgeAt, type Funds, type Offer, quotes, refillAt, restocks, result, type Settings, type Trade, worth } from "./quotes.ts";
+import { close, edgeAt, type Funds, type Offer, quotes, result, scarce, type Settings, type Trade, worth } from "./quotes.ts";
 
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
@@ -26,9 +26,16 @@ const MISSES = 4;
 /** Blocks the list of trades may be behind: about two seconds. */
 const LATE = 200n;
 const RESTOCK_MS = 600_000;
+/** A price this much off the one before, as a part of it, has to hold for a while first. */
+const JUMP = 0.02;
+const HOLDS_MS = 60_000;
+/** Seconds after a gap in the prices before the feed knows again how much they move, and what
+ * is taken as the usual move until it first does. */
+const WARM = 30n;
+const UNKNOWN = 0.005;
 /** More than it will ever trade, so that it need not be asked again. */
 const ENOUGH = 1n << 100n;
-const { place, orders } = Exchange.v0_1;
+const { config, place, orders } = Exchange.v0_1;
 const { TradeEvent } = exchange.v0_1;
 
 interface Saved {
@@ -88,6 +95,12 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   }
   if (joined && joined !== saved.app) throw new Error(`${file} belongs to another book, ${saved.app}`);
   const app = engineAddress(saved.app);
+  if (joined) {
+    // In other lots its prices and amounts would all be wrong, and so would its count of a loss.
+    const { value: book } = await config.view({ client, address: app, args: undefined });
+    const ours = toBase58(book.base) === toBase58(base) && toBase58(book.quote) === toBase58(quote);
+    if (!ours || book.lot !== BigInt(LOT) || book.least !== BigInt(LEAST)) throw new Error("That book trades another pair, or in other lots");
+  }
   if (saved.approved !== saved.app) {
     for (const token of [base, quote]) await flyby.approve(wallet, token, app, ENOUGH);
     await lasting(flyby);
@@ -157,13 +170,10 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   }
 
   /** Fetches test tokens of whichever kind has run low. */
-  async function restock() {
+  async function restock(price: number) {
     await put([]);
-    const low = async () => {
-      const [b, q] = await Promise.all([flyby.balance(base, me), flyby.balance(quote, me)]);
-      return { base: b < refillAt(stock.base), quote: q < refillAt(stock.quote) };
-    };
-    const { base: needsBase, quote: needsQuote } = await low();
+    const [b, q] = await Promise.all([flyby.balance(base, me), flyby.balance(quote, me)]);
+    const { base: needsBase, quote: needsQuote } = scarce(price, { base: Number(b) / LOT, quote: Number(q) }, settings, stock);
     if (needsBase || saved.deposit) {
       if (!saved.deposit) await gather(status.network, owner, stock.base);
       const hash = await flyby.deposit(owner, found[0]!.stellar, me, stock.base, {
@@ -183,7 +193,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
     if (needsQuote) {
       // The faucet may answer without dollars, and the other apps here share its hourly limit.
-      for (let tries = 0; (await flyby.balance(quote, me)) < stock.quote; tries++) {
+      for (let tries = 0; (await flyby.balance(quote, me)) < q + stock.quote; tries++) {
         if (tries === 10) throw new Error("The faucet gives no TESTUSD");
         await flyby.faucet(me);
       }
@@ -196,6 +206,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   let missed = 0;
   let heard = { at: 0n, when: 0 };
   let restocked = 0;
+  let steady = { price: 0, from: 0 };
+  let moved: number | undefined;
   let state = "";
   /** Says each change once, not each round. */
   const now = (next: string, more: object = {}) => {
@@ -207,11 +219,16 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const { value: latest, stateBlockHeight: tip } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (latest && latest.at !== heard.at) heard = { at: latest.at, when: Date.now() };
     const old = () => Date.now() - Math.min(heard.when, Number(heard.at / 1_000_000n)) > STALE_MS;
-    const wait = async () => {
+    const wait = async (why = "no fresh price") => {
       if ((await mine()).length) await put([]);
-      now("no fresh price");
+      now(why);
     };
     if (!latest || old()) return wait();
+    const price = fromFeed(Number(latest.price));
+    // A wrong price would not even look like a loss, as trades are counted at it.
+    const jumped = steady.price > 0 && Math.abs(price / steady.price - 1) > JUMP;
+    steady = { price, from: jumped ? Date.now() + HOLDS_MS : steady.from };
+    if (Date.now() < steady.from) return wait("the price jumped");
     const held = await holdings();
     if (!held) {
       // Whoever trades with it all the time must not hold its offers at an old price.
@@ -220,7 +237,6 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
     missed = 0;
     const { open, funds } = held;
-    const price = fromFeed(Number(latest.price));
     const date = new Date().toISOString().slice(0, 10);
     if (saved.day?.date !== date) {
       // Its offers can trade while it is away, so a new day has what the last one did not count. After
@@ -236,7 +252,9 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       if (open.length) await put([]);
       return now("stopped for today");
     }
-    if (restocks(funds, stock, Boolean(saved.deposit), Date.now() - restocked > RESTOCK_MS)) {
+    const low = Object.values(scarce(price, funds, settings, stock)).includes(true);
+    // It does not trade while a deposit is on its way, or its arrival could not be told.
+    if (saved.deposit || (low && Date.now() - restocked > RESTOCK_MS)) {
       // With nothing on offer, no trade can slip in after the count.
       if (open.length) return void (await put([]));
       day.began = undefined;
@@ -244,7 +262,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       now("restocking");
       // If this fails with nothing on its way, it trades on and asks again in a minute.
       restocked = Date.now() - RESTOCK_MS + 60_000;
-      await restock();
+      await restock(price);
       restocked = Date.now();
       return;
     }
@@ -260,7 +278,10 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       store();
       return now("stopped for today", { made });
     }
-    const move = fromFeed(Number(latest.fast > latest.slow ? latest.fast : latest.slow));
+    const seen = fromFeed(Number(latest.fast > latest.slow ? latest.fast : latest.slow));
+    const warm = latest.at / 1_000_000_000n >= latest.since + WARM;
+    if (warm) moved = seen;
+    const move = warm ? seen : Math.max(seen, moved ?? price * UNKNOWN);
     const wanted = quotes(price, move, funds, settings);
     // Counting a day of trades can take longer than the price is good for.
     if (old()) return wait();

@@ -7,6 +7,7 @@ Stellar closes a ledger about every five seconds. A session is a fast chain run 
 ## Pages
 
 - [Home](/): fly a real counter from Stellar to a session and back
+- [Live prices](/prices/): the session's price and its copy on Stellar
 - [Docs](/docs/): what Flyby is, and every page below
 - [Quickstart](/docs/quickstart/), [your first app](/docs/first-app/), [how a session works](/docs/concepts/)
 - Build: [the contract on Stellar](/docs/stellar/), [the contract on the session](/docs/session/), [commits and actions](/docs/commits/), [session keys](/docs/keys/), [timers](/docs/timers/), [random values](/docs/random/), [prices](/docs/prices/), [tokens](/docs/tokens/), [the page](/docs/client/), [tests](/docs/testing/)

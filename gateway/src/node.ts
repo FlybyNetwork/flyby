@@ -213,7 +213,8 @@ async function launch({ dir, operator, port, blockMs, stuckMs = 60_000, onExit }
     "thruput",
     [
       ...["--no-ui", "--non-interactive", "node"],
-      ...["--host", "127.0.0.1", "--port", String(port)],
+      // Only this machine's programs may call it, not the pages open in its browser.
+      ...["--host", "127.0.0.1", "--port", String(port), "--no-cors"],
       ...["--bootstrap-accounts", accounts],
       ...["--data-dir", join(dir, "chain")],
       ...(blockMs

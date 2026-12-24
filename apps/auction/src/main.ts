@@ -12,8 +12,13 @@ const me = new Bidder(flyby, contracts);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 
-type Lot = Awaited<ReturnType<Bidder["lots"]>>[number];
+type Lot = Awaited<ReturnType<Bidder["lots"]>>["lots"][number];
 let lots: Lot[] = [];
+/** How many times twenty lots to list, and whether there are older ones still. */
+let pages = 1;
+let more = false;
+/** The lot in the page's address, which a seller can send to bidders. */
+const linked = /^#\d+$/.test(location.hash) ? BigInt(location.hash.slice(1)) : undefined;
 let chosen: bigint | undefined;
 let seen: Awaited<ReturnType<Bidder["look"]>> = { sale: undefined, bid: undefined };
 /** Whether `seen` is of the chosen auction yet. */
@@ -39,6 +44,7 @@ const { on, say, draw } = buttons(() => {
   return [
     ...(ready ? [] : ["start"]),
     ...(balance >= TOKEN ? ["out", "sell"] : []),
+    ...(more ? ["older"] : []),
     ...(now === "bidding" && !bid && ready ? ["bid"] : []),
     ...(now === "showing" && bid && !bid.shown ? ["show"] : []),
     ...(now === "over" && bid ? ["refund"] : []),
@@ -48,6 +54,7 @@ const { on, say, draw } = buttons(() => {
 }, () => {
   $("balance").textContent = xlm(balance);
   $("none").hidden = lots.length > 0;
+  $("older").hidden = !more;
   $("start").hidden = ready;
   $("out").hidden = balance < TOKEN;
   const open = lot();
@@ -133,6 +140,7 @@ function list() {
 function choose(id: bigint) {
   if (id !== chosen) [seen, looked] = [{ sale: undefined, bid: undefined }, false];
   chosen = id;
+  history.replaceState(null, "", `#${id}`);
   list();
   draw();
   again().catch(console.warn);
@@ -153,11 +161,12 @@ function show({ auction, held, approved, found }: Awaited<ReturnType<typeof read
 
 /** Reads what Stellar says. */
 async function stellar() {
-  const read = await me.lots();
-  const changed = JSON.stringify(read, plain) !== JSON.stringify(lots, plain);
-  lots = read;
+  const read = await me.lots(pages, chosen ?? linked);
+  const changed = JSON.stringify(read.lots, plain) !== JSON.stringify(lots, plain);
+  ({ lots, more } = read);
   if (changed) list();
-  if (chosen === undefined && lots[0]) choose(lots[0].id);
+  const first = lots.find((l) => l.id === linked) ?? lots[0];
+  if (chosen === undefined && first) choose(first.id);
 }
 const plain = (_: string, value: unknown) => (typeof value === "bigint" ? String(value) : value);
 const value = (id: string) => $<HTMLInputElement>(id).value;
@@ -175,12 +184,16 @@ on("sell", "Putting it up for sale on Stellar", async () => {
   const id = await me.sell(value("what").trim(), Number(value("time")));
   await stellar().catch(unsure);
   choose(id);
-  return "It is for sale. You are paid on Stellar if someone buys it.";
+  return "It is for sale. You are paid on Stellar if someone buys it. Send bidders this page's address, which now leads to it.";
+});
+on("older", "Looking further back", async () => {
+  pages++;
+  await stellar();
 });
 on("bid", "Sealing your bid", async () => {
   await me.bid(lot()!, typed(value("amount")), typed(value("deposit")));
   await again();
-  return "Sealed. Come back to show it when bidding is over, or it does not count.";
+  return "Sealed. Come back to show it when bidding is over, or it does not count and can cost a tenth of the deposit.";
 });
 on("show", "Showing your bid", async () => {
   await me.show(lot()!.auction);
@@ -194,7 +207,7 @@ on("settle", "Ending the auction", async () => {
 on("refund", "Taking back your deposit", async () => {
   await me.refund(lot()!.auction);
   await again();
-  return "Your deposit is back, less the price if you won.";
+  return "Your deposit is back, less the price if you won, or a tenth if you did not show your bid and someone else won.";
 });
 on("cancel", "Asking Stellar to call it off", async () => {
   const { id, auction } = lot()!;
@@ -223,6 +236,7 @@ const { again } = flyby.watch({
   },
 });
 
+addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(() => again().catch(console.warn), 3000);
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 4000));

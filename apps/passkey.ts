@@ -36,11 +36,23 @@ export async function passkey(net: StellarNetwork, name: string, enough: bigint)
   const paid = friendbot(net, payer.publicKey());
   paid.catch(() => {});
 
-  const [saved] = (await storage.getAll()).sort((a, b) => b.createdAt - a.createdAt);
+  let [saved] = (await storage.getAll()).sort((a, b) => b.createdAt - a.createdAt);
+  // The test network starts over every few months, and its accounts are gone then.
+  if (saved?.creationLedger && !(await exists(saved.contractId))) {
+    await storage.delete(saved.credentialId);
+    saved = undefined;
+  }
   let fresh: Awaited<ReturnType<typeof kit.createWallet>> | undefined;
   if (!saved) fresh = await ask(kit.createWallet(name, `${name} test account`, { autoSubmit: false }));
   const { credentialId, contractId } = saved ?? fresh!;
 
+  async function exists(contractId: string) {
+    try {
+      return await server.getContractData(contractId, xdr.ScVal.scvLedgerKeyContractInstance());
+    } catch (e) {
+      if ((e as { code?: number }).code !== 404) throw e;
+    }
+  }
   const fund = async () => {
     const { balanceEntry } = await server.getSACBalance(contractId, Asset.native(), net.passphrase);
     if (BigInt(balanceEntry?.amount ?? 0) < enough) await friendbot(net, contractId);

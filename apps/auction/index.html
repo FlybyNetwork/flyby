@@ -61,7 +61,7 @@
           <div class="row" id="terms">
             <label>Your bid, in XLM <input id="amount" type="number" min="0" step="any" value="10" /></label>
             <label>Deposit, which everyone sees <input id="deposit" type="number" min="0" step="any" value="20" /></label>
-            <p>The deposit has to cover the bid. Make it larger, so it gives less away.</p>
+            <p>The deposit has to cover the bid and be at least 1 XLM. Make it larger, so it gives less away. If you do not show your bid and someone else buys, a tenth of the deposit goes to the seller.</p>
           </div>
           <div class="row">
             <button id="bid" class="solid" disabled>Seal the bid</button>
@@ -77,6 +77,7 @@
         <section>
           <h2>For sale</h2>
           <ul id="lots"></ul>
+          <button id="older" disabled hidden>Show older ones</button>
         </section>
         <section>
           <h2>Sell something</h2>
@@ -102,9 +103,9 @@
         <ol>
           <li><strong>The seller puts it up on Stellar.</strong> That sends the auction to a fast session, which makes a block every 10 milliseconds.</li>
           <li><strong>You send a seal and a deposit.</strong> The seal is a hash of your bid and a secret number. It says nothing about the amount.</li>
-          <li><strong>Bidding ends, and you open your bid.</strong> The contract checks it against the seal, so you cannot change it. A bid that is not shown does not count.</li>
-          <li><strong>A timer ends the auction.</strong> The highest bid shown buys. The seller is paid on Stellar, and the result is kept there. If over a thousand auctions run at once, the newest may get no timer: then a button here ends it. If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most.</li>
-          <li><strong>You take back your deposit.</strong> If you won, it is less by the price.</li>
+          <li><strong>Bidding ends, and you open your bid.</strong> The contract checks it against the seal, so you cannot change it. Show it even if you were outbid: one that is not shown does not count, and costs a tenth of its deposit if someone buys.</li>
+          <li><strong>A timer ends the auction.</strong> The highest bid shown buys. The seller is paid on Stellar, and the result is kept there. If over a thousand auctions run at once, the newest may get no timer: then a button here ends it. If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most. Bidding never opens again once its time is up: then there is only more time to show.</li>
+          <li><strong>You take back your deposit.</strong> If you won, it is less by the price. If you did not show your bid and someone bought, it is less by a tenth, which the seller gets. If the session was away for over 3 seconds during the sale, that costs nothing.</li>
         </ol>
       </section>
 
@@ -129,9 +130,9 @@
       <section>
         <h2>What you have to trust</h2>
         <ul>
-          <li><strong>The operator.</strong> One operator runs the session and holds the deposits. It cannot read a sealed bid, but it could leave one out. If it goes silent, deposits cannot leave without it.</li>
+          <li><strong>The operator.</strong> One operator runs the session and holds the deposits. It cannot read a sealed bid, but it could leave one out, or call a sale off that the seller did not. If it goes silent, deposits cannot leave without it.</li>
           <li><strong>The seller.</strong> They can call the sale off until it is settled, even after bids were shown. Everyone then gets their deposit back. The contract does not deliver what was sold.</li>
-          <li><strong>The other bidders, a little.</strong> Someone who never shows their bid gets the whole deposit back.</li>
+          <li><strong>The other bidders, a little.</strong> One person can seal several bids and choose which to show. Each one kept back costs them a tenth of its deposit if someone buys, and nothing if nobody does.</li>
           <li><strong>The code.</strong> It is a prototype and nobody has audited it. Use it with test money only.</li>
         </ul>
       </section>

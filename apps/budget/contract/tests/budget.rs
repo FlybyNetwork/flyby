@@ -132,6 +132,11 @@ impl World {
         })
     }
 
+    fn has_timer(&self) -> bool {
+        let task = || FlybyTasksClient::new(&who("tasks")).task(&who("budgets"), ID);
+        self.run("operator", task).assert_return_as::<Option<Task>>().is_some()
+    }
+
     fn budget(&self) -> Budget {
         self.run("operator", || budgets().budget(ID))
             .assert_return_as::<Option<Budget>>()
@@ -261,7 +266,7 @@ fn nothing_is_spent_after_its_time() {
     w.at(ENDS + 1);
     fails(w.run("shop", close), BudgetError::NotHere);
     fails(w.fund(1), BudgetError::NotHere);
-    w.tick().assert_success();
+    assert!(!w.has_timer());
 }
 
 #[test]
@@ -276,10 +281,8 @@ fn an_owner_can_end_it_early() {
     ended(&end, 10, 990);
     w.at(4);
     fails(w.pay(1), BudgetError::NotHere);
-    // The timer comes later, and pays nothing twice.
-    w.at(ENDS + 1);
-    w.tick().assert_success();
-    w.at(ENDS + 2);
+    // Its timer would have kept a place until the end.
+    assert!(!w.has_timer());
     assert_eq!(w.balance("budgets"), 0);
 }
 

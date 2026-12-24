@@ -37,14 +37,15 @@ export const DEFAULTS: Settings = { edge: 0.0005, caution: 2, levels: 5, use: 0.
 /** Test tokens it starts with, in their smallest units: XLM and test dollars. */
 export const STOCK = { base: 500_000_000_000n, quote: 60_000_000_000n };
 
-/** Below this it fetches more. */
-export const refillAt = (full: bigint) => full / 4n;
-
-/** Whether to fetch more instead of trading. While a deposit is `owed` it does not
- * trade, or the deposit's arrival could not be told. */
-export function restocks(funds: Funds, stock: typeof STOCK, owed: boolean, rested: boolean) {
-  const low = funds.base * LOT < refillAt(stock.base) || funds.quote < refillAt(stock.quote);
-  return owed || (low && rested);
+/** Which token to fetch more of: one with a quarter of its stock left, or so small a part of
+ * its worth that `quotes` is about to offer none of it. */
+export function scarce(price: number, funds: Funds, { most }: Settings, stock: typeof STOCK) {
+  const held = (funds.base * price) / worth(funds, price);
+  const least = 1 - most + 0.05;
+  return {
+    base: funds.base * LOT < Number(stock.base) / 4 || held < least,
+    quote: funds.quote < Number(stock.quote) / 4 || 1 - held < least,
+  };
 }
 
 export const worth = ({ base, quote }: Funds, price: number) => base * price + quote;

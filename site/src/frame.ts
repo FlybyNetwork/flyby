@@ -40,6 +40,7 @@ export const FOOTER = `<footer class="ground">
       <a href="/#flight">Fly a counter</a>
       <a href="/use/">What to build</a>
       <a href="/explorer/">Explorer</a>
+      <a href="/prices/">Live prices</a>
       <a href="/status/">Status</a>
     </nav>
     <nav aria-label="Apps">

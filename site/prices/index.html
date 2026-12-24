@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Flyby prices</title>
+    <meta name="description" content="A price that moves with every block of a session, and a slower copy any Stellar contract can read. Watch both, live." />
+    <meta name="theme-color" content="#e6ebe4" />
+    <meta property="og:title" content="Flyby prices" />
+    <meta property="og:description" content="A price that moves with every block of a session, and a slower copy any Stellar contract can read. Watch both, live." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main" class="prices">
+      <div class="opening">
+        <h1>One price, at two speeds</h1>
+        <p class="lede">Contracts on the session read a price that can change with every block. Contracts on Stellar read a copy that follows when it has moved enough. This is both of them, now.</p>
+      </div>
+
+      <section class="live" aria-label="Live prices">
+        <div class="moments" id="feeds"></div>
+        <dl>
+          <div class="fast"><dt>On the session</dt><dd><b id="fast">–</b><small id="fast-note">Looking for the session</small></dd></div>
+          <div class="slow"><dt>On Stellar</dt><dd><b id="slow">–</b><small id="slow-note">Asking the contract</small></dd></div>
+        </dl>
+        <svg id="lines" viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="The last minute of both prices"><path id="stair" /><path id="run" /></svg>
+        <p class="scale"><span>A minute ago</span><span id="span"></span><span>Now</span></p>
+      </section>
+
+      <section class="pair">
+        <div>
+          <h2>In the same call</h2>
+          <p>Your contract on the session asks for the price as it settles a bet, fills an order or closes a loan. No request, no waiting, no one to pay for an update.</p>
+          <p>With the price come its time and how much it has been moving, so a contract can set its own odds or margins.</p>
+          <p class="onward"><a href="/docs/prices/">Read a price in your contract</a></p>
+        </div>
+        <div>
+          <h2>And on Stellar</h2>
+          <p>The oracle writes a price home when it has moved 0.1%, or after 45 seconds. It answers through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the interface Reflector has too, so contracts made for one can read the other.</p>
+          <p>It is an ordinary Flyby app: two small contracts and a timer. Run your own with other rules.</p>
+          <p class="onward"><a href="/docs/prices/#from-a-contract-on-stellar">Read it from Stellar</a></p>
+        </div>
+      </section>
+
+      <section>
+        <h2>When it says nothing</h2>
+        <p>A wrong price is worse than none. So a feed stops when its sources disagree, and keeps its last price with the time it had. Your contract should check that time.</p>
+        <dl class="terms">
+          <div><dt>Bitcoin</dt><dd>Binance's mid price. It stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, an average of other exchanges, is over 1% away.</dd></div>
+          <div><dt>XLM</dt><dd>Stellar Index's average of the last seconds. It stops when nobody trades, and while Binance is over 1% away.</dd></div>
+          <div><dt>Both</dt><dd>Stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar.</dd></div>
+          <div><dt>Any other pair</dt><dd>An operator can add one that Binance trades. A price in dollars is checked against Reflector, if Reflector knows it.</dd></div>
+        </dl>
+        <p class="onward">These are the operator's word. No council checks them, and no real value should hang on them alone. <a href="/security/">What else to trust</a></p>
+      </section>
+    </main>
+    <script type="module" src="/src/shell.ts"></script>
+    <script type="module" src="/src/prices.ts"></script>
+  </body>
+</html>

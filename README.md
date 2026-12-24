@@ -25,6 +25,7 @@ home when the app is done. Stellar stays the owner throughout.
   [Credits](#credits).
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
   or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.
+  `/prices/` on the session's page draws both prices side by side.
 
 ## How to run
 
@@ -238,7 +239,8 @@ Not built: private sessions, sessions in several regions, disputes.
 - **A new session starts empty.** When an operator stops one for good, its records can
   be taken home after an hour, if their app's contract asks for it. All here do
   but the auction, which could pay a seller twice. Tokens can only be cashed out while it
-  runs. Tell your users to cash out first. What they leave stays in the hub.
+  runs. Start it with `--closing` first, which ends deposits, and tell your
+  users to cash out. What they leave stays in the hub.
 - **The operator pays Stellar's fees**, for storage too, from accounts that
   refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps
   are not charged, so one that means harm can still spend up to that each ledger.
@@ -256,7 +258,9 @@ Not built: private sessions, sessions in several regions, disputes.
   that, the one that promises the least goes, and its tokens go back. An offer can carry
   a time from which it no longer trades. The market maker's last ten seconds, so if it
   stops at a bad moment they can still be taken for that long.
-  Anyone can run another on the same book. It makes its own keys and gets its own test money:
+  It trusts its price: one that is wrong for more than a minute costs it money that
+  its daily loss limit does not see. Anyone can run another on
+  the same book. It makes its own keys and gets its own test money:
   `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
   the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.
 - **A passkey account stays in one browser.** Tapline and the exchange can make a

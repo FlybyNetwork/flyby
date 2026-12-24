@@ -23,6 +23,11 @@ const CALL_GAS = 25_000_000n;
 const RESEND_MS = 20;
 /** How long the engine is taken to be the same one before each wait for a call. */
 const NETWORK_MS = 10_000;
+const OVERTAKEN = -32050;
+const TRIES = 5;
+/** The gateway refused it before the engine saw it, as this address asked for too much. */
+const TOO_MANY = 429;
+const REST_MS = 100;
 
 /** One native token, which pays for storage on the engine. */
 export const TOKEN = 10_000_000n;
@@ -36,6 +41,21 @@ class Transport extends HttpTransport {
   readonly #receipts = new Map<string, unknown>();
   #network?: { answer: unknown; until: number };
 
+  /** Asks again what the gateway had no room for, after a rest, and a read that new blocks overtook
+   * twice, which says "retry the view": a slow machine with quick blocks does so often. */
+  async #ask<T>(method: string, params?: RpcParams, options?: TransportRequestOptions): Promise<T> {
+    for (let i = 1; ; i++) {
+      try {
+        return await super.request<T>(method, params, options);
+      } catch (e) {
+        const overtaken = isThruputError(e, "rpcError") && e.context.code === OVERTAKEN && !/^(send|faucet)/.test(method);
+        const crowded = isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
+        if (i === TRIES || options?.signal?.aborted || !(overtaken || crowded)) throw e;
+        if (crowded) await new Promise((done) => setTimeout(done, REST_MS * 2 ** (i - 1) * (0.5 + Math.random())));
+      }
+    }
+  }
+
   override async request<T = unknown>(method: string, params?: RpcParams, options?: TransportRequestOptions): Promise<T> {
     const { transactionHash: hash } = (params ?? {}) as { transactionHash?: string };
     if (method === "getTransactionReceipt" && hash && this.#receipts.has(hash)) {
@@ -44,7 +64,7 @@ class Transport extends HttpTransport {
       return receipt as T;
     }
     if (method === "getNetworkInfo" && this.#network && performance.now() < this.#network.until) return this.#network.answer as T;
-    const answer = await super.request<T>(method, params, options);
+    const answer = await this.#ask<T>(method, params, options);
     if (method === "getNetworkInfo") this.#network = { answer, until: performance.now() + NETWORK_MS };
     if (method !== "sendTransaction" || !(answer as { receipt?: unknown }).receipt) return answer;
     const { receipt, ...sent } = answer as { transactionHash: string; receipt: unknown };
@@ -90,7 +110,8 @@ export function gas(limit = CALL_GAS) {
 /** The client keeps polling a dropped transaction until it times out; this gives up at once. */
 async function settled<T>(
   send: (wait: WaitForTransactionReceiptOptions) => Promise<T>,
-  timeoutMs = 8000,
+  // A session that stood still for some seconds may yet run it.
+  timeoutMs = 20_000,
 ) {
   const stop = new AbortController();
   return send({

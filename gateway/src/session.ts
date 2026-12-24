@@ -75,6 +75,8 @@ export interface SessionOptions {
   feeds?: string[];
   /** Where everyone can reach the gateway, which the hub then tells whoever looks for a record. */
   url?: string;
+  /** Take no more deposits, for good. All else goes on, so that everyone can leave. */
+  closing?: boolean;
   report: (event: BridgeEvent) => void;
   onError: (error: unknown) => void;
   /** The engine stopped by itself, and the session with it. */
@@ -163,6 +165,11 @@ export async function startSession(options: SessionOptions) {
     const { operator } = saved;
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
       (await (await hub.set_url({ operator, url: options.url })).signAndSend()).result.unwrap();
+    }
+    // On the hub, so that it counts for every program that would send a deposit.
+    for (const { stellar: token } of options.closing ? saved.tokens : []) {
+      if (!(await patiently(() => hub.pool({ operator, token }), options.onError)).result.cap) continue;
+      (await (await hub.set_cap({ operator, token, cap: 0n })).signAndSend()).result.unwrap();
     }
     const port = engineAddress(saved.port);
     for (const name of options.feeds ?? []) {

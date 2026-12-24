@@ -600,15 +600,42 @@ test("the faucet and the calls are limited per caller", async () => {
     limits: { callsPerSecond: 0.01, faucetPerHour: 1 },
   });
   // Allowed twice the rate at once, which is less than one whole call here.
-  assert.equal((await fetch("http://127.0.0.1:9623/status")).status, 429);
+  const visitor = { headers: { "x-forwarded-for": "4.4.4.4" } };
+  assert.equal((await fetch("http://127.0.0.1:9623/status", visitor)).status, 429);
+  // The operator's own programs do not come through the proxy, and share one address.
+  for (let i = 0; i < 3; i++) {
+    const asked = await fetch("http://127.0.0.1:9623/faucet", { method: "POST", body: JSON.stringify({ engine }) });
+    assert.equal(asked.status, 200);
+  }
   await stopStrict();
   // A large body takes as long as many calls, and is charged like them.
   const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } });
-  const large = { method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
+  const large = { ...visitor, method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
   assert.equal((await fetch("http://127.0.0.1:9627/rpc", large)).status, 200);
   await sleep(2500);
-  assert.equal((await fetch("http://127.0.0.1:9627/status")).status, 429);
+  assert.equal((await fetch("http://127.0.0.1:9627/status", visitor)).status, 429);
   await stopNext();
+});
+
+test("requests that never end hold only so much memory, and none once their caller is gone", async (t) => {
+  const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 1000, faucetPerHour: 1 } });
+  t.after(stopNext);
+  const answers: string[] = [];
+  const open = Array.from({ length: 20 }, () => {
+    const socket = connectSocket(9627, "127.0.0.1");
+    socket.on("error", () => {});
+    socket.on("data", (data) => answers.push(data.toString().split("\r\n")[0]!));
+    socket.write(`POST /rpc HTTP/1.1\r\nhost: x\r\ncontent-length: 900000\r\n\r\n${"x".repeat(850_000)}`);
+    return socket;
+  });
+  t.after(() => open.forEach((socket) => socket.destroy()));
+  for (const end = Date.now() + 10_000; !answers.length && Date.now() < end; ) await sleep(20);
+  assert(answers.length > 0 && answers.every((a) => a === "HTTP/1.1 429 Too Many Requests"), String(answers));
+  open.forEach((socket) => socket.destroy());
+  for (const end = Date.now() + 10_000; Date.now() < end; await sleep(20)) {
+    if ((await fetch("http://127.0.0.1:9627/rpc", { method: "POST", body: "{}" })).status === 200) return;
+  }
+  assert.fail("Callers who left still count");
 });
 
 test("bad requests are refused without upsetting the server", async () => {
@@ -762,8 +789,8 @@ test("blocks are told with every call signed, except the newest", async () => {
     const answer = await fetch(`${url}/blocks?from=${at}`);
     return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [] };
   };
-  await sleep(200);
-  const { blocks } = await ask(from);
+  let blocks: Block[] = [];
+  for (const end = Date.now() + 10_000; !blocks.some((b) => b.calls.length) && Date.now() < end; await sleep(50)) ({ blocks } = await ask(from));
   assert.deepEqual(blocks.map((b) => b.height), blocks.map((_, i) => from + i));
   const calls = blocks.flatMap((b) => b.calls);
   assert(calls.length > 0);

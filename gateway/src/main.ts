@@ -1,6 +1,6 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
-//   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]]
+//   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
 
 import { statfs } from "node:fs/promises";
 import { join } from "node:path";
@@ -28,6 +28,7 @@ const { values } = parseArgs({
     council: { type: "string" },
     threshold: { type: "string" },
     "behind-proxy": { type: "boolean", default: false },
+    closing: { type: "boolean", default: false },
   },
 });
 const { network } = values;
@@ -86,6 +87,7 @@ const session = await startSession({
   feeds: extra.map((f) => f.name),
   url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
   council,
+  closing: values.closing,
   report: log,
   onError,
   onExit: (why) => {
@@ -187,9 +189,10 @@ const stopServer = await startServer({
     random: toBase58(session.random),
     keys: toBase58(session.keys),
     blockMs,
+    closing: values.closing,
   },
   // Here everything shares one address: the apps that set themselves up, and whoever tries them.
-  limits: values.host === "127.0.0.1" && !values["behind-proxy"] ? { callsPerSecond: 300, faucetPerHour: 300 } : undefined,
+  limits: values.host === "127.0.0.1" && !values["behind-proxy"] ? { callsPerSecond: 3000, faucetPerHour: 300 } : undefined,
   faucet: async (engine, account) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);

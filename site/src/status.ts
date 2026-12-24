@@ -42,7 +42,7 @@ onSession((s) => {
     for (const name of ["blocks", "btc", "xlm", "cashouts", "money", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
     return;
   }
-  show("session", true, "It answers");
+  show("session", !s.status.closing, s.status.closing ? "It answers, and is about to end. Cash out what you have in it" : "It answers");
   if (s.perSecond !== undefined) {
     const pace = `${paceText(s)} a second`;
     show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : isResting(s) ? `Resting, ${pace}. Any call wakes it` : pace);

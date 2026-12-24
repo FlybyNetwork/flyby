@@ -15,9 +15,9 @@ export function load<T>(file: string, fresh: () => T): T {
 }
 
 /** What an app's players store is paid for from its own tokens, which run out. */
-export async function topUp({ client, faucet }: Pick<Flyby, "client" | "faucet">, app: ContractAddress) {
+export async function topUp({ client, faucet }: Pick<Flyby, "client" | "faucet">, app: ContractAddress, least = 100n * TOKEN) {
   const { rawBalance } = await client.getBalance({ address: app });
-  if (rawBalance < 100n * TOKEN) await faucet(app);
+  if (rawBalance < least) await faucet(app);
 }
 
 export function save(file: string, value: unknown) {

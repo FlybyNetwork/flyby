@@ -34,7 +34,10 @@ function replace(orders: Omit<Order, "id">[]) {
 /** When the price was posted, and how old it was at most when offers were made at it. */
 let pricedAt = () => Date.now();
 let oldest = 0;
-const price = () => ({ price: 40_000_000n, at: BigInt(pricedAt()) * 1_000_000n, fast: 1000n, slow: 1000n });
+let priced = 40_000_000n;
+/** Since when, in seconds, the feed has had prices without a gap. */
+let since = 0n;
+const price = () => ({ price: priced, at: BigInt(pricedAt()) * 1_000_000n, fast: since ? 0n : 1000n, slow: since ? 0n : 1000n, since });
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", {
   namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => ({ receipt: replace(orders) }) },
@@ -75,6 +78,7 @@ mock.module("../src/exchange.ts", {
     Exchange: {
       v0_1: {
         place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders, decodeReturn: (a: unknown) => a },
+        config: { view: async () => ({ value: book }) },
         orders: {
           view: async () => {
             looked();
@@ -106,10 +110,12 @@ const flyby = {
   balance: async (token: Uint8Array) => balances[toBase58(token as ContractAddress)],
 };
 
-async function start(t: TestContext, more: object = {}) {
+const book = { base: sdk.engineAddress(XLM), quote: sdk.engineAddress(DOLLAR), lot: BigInt(LOT), least: 100n };
+
+async function start(t: TestContext, more: object = {}, app?: string) {
   const said: string[] = [];
   const maker = await startMaker({ ...flyby, ...more } as unknown as Flyby, {
-    file: "", settings: DEFAULTS, stock: STOCK, report: (e) => said.push((e as { kind: string }).kind),
+    file: "", app, settings: DEFAULTS, stock: STOCK, report: (e) => said.push((e as { kind: string }).kind),
   });
   t.after(maker.stop);
   return { said, stop: maker.stop };
@@ -237,4 +243,35 @@ test("a price that grew old while it counted trades is not one to quote at", asy
   const { said } = await start(t);
   await until("no price", () => said.includes("no fresh price"));
   assert.equal(oldest, 0);
+});
+
+test("a price that jumps takes its offers away, until the new one has held", async (t) => {
+  const { said } = await start(t);
+  await until("its offers are in the book", () => open.length === 10);
+  priced = 20_000_000n;
+  t.after(() => (priced = 40_000_000n));
+  await until("they are gone", () => !open.length && said.at(-1) === "the price jumped");
+  await sleep(600);
+  assert.equal(open.length, 0);
+});
+
+test("after a gap in the prices it does not take silence for calm", async (t) => {
+  const gap = () => Math.min(...side(false).map((o) => Number(o.price))) - Math.max(...side(true).map((o) => Number(o.price)));
+  const calm = await start(t);
+  await until("its offers are in the book", () => open.length === 10);
+  const usual = gap();
+  await calm.stop();
+  since = BigInt(Math.floor(Date.now() / 1000));
+  t.after(() => (since = 0n));
+  replace([]);
+  await start(t);
+  await until("they are there again", () => open.length === 10);
+  assert(gap() > 3 * usual, `${gap()} is no wider than ${usual}`);
+});
+
+test("it does not quote on a book in other lots", async (t) => {
+  await start(t, {}, XLM);
+  book.lot *= 2n;
+  t.after(() => (book.lot /= 2n));
+  await assert.rejects(start(t, {}, XLM), /in other lots/);
 });

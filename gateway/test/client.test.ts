@@ -5,27 +5,35 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractAddress } from "@thruputchain/client";
-import { NETWORKS, openFlyby } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { Keypair } from "@stellar/stellar-sdk";
+import { NETWORKS, openFlyby, until } from "@flyby/sdk";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
 
+let overtaken = 2;
+let crowded = 2;
 /** Says what it is, and answers nothing else. */
 async function rpc(request: IncomingMessage, response: ServerResponse) {
   let body = "";
   for await (const part of request) body += part;
   const { id, method } = JSON.parse(body);
   const says: Record<string, object> = {
-    getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "faucet_requestAirdrop"] },
+    getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "getBalance", "faucet_requestAirdrop"] },
+    getBalance: { address: toBase58(contract), rawBalance: "0", stateBlockHeight: "1" },
     getNetworkInfo: { networkHash: "1".repeat(32) },
   };
+  if (method === "getBalance" && overtaken-- > 0) {
+    return void response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32050, message: "backend unavailable: blocks committed during the view" } }));
+  }
+  if (method === "getBalance" && crowded-- > 0) return void response.writeHead(429).end("Too many calls");
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
-async function gateway(t: TestContext, events: (response: ServerResponse) => void) {
+async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean } = { operator: 3 }) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
-    if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10 }));
+    if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", ...says, block: 1, blockMs: 10 }));
     if (request.url!.startsWith("/rpc")) return void rpc(request, response);
     open.add(response);
     response.once("close", () => open.delete(response));
@@ -47,7 +55,7 @@ test("events are followed in a browser whose streams cannot be looped over", asy
   t.mock.method(ReadableStream.prototype, "pipeThrough", function (this: ReadableStream, ...to: Parameters<typeof pipeThrough>) {
     return Object.assign(pipeThrough.apply(this, to), { [Symbol.asyncIterator]: undefined });
   });
-  const { url, open } = await gateway(t, (response) => void response.write(`: ready\n\n${event}`));
+  const { url, open } = await gateway(t, (response) => void response.write(`: ready 6\n\n${event}`));
   const flyby = await openFlyby(url);
   let ready = 0;
   const blocks: number[] = [];
@@ -76,4 +84,30 @@ test("a call that is never answered ends, and another session than the one expec
   const { client } = await openFlyby(url, { expect: { hub: "HUB", operator: 3 } });
   const ended = client.getChainTip().then(() => "answered", () => "ended");
   assert.equal(await Promise.race([ended, sleep(20_000, "still waiting", { ref: false })]), "ended");
+});
+
+test("a page left open while the session was replaced signs no deposit to the old one", async (t) => {
+  const says: { operator: number; closing?: boolean } = { operator: 3 };
+  const { url } = await gateway(t, () => {}, says);
+  const flyby = await openFlyby(url);
+  says.operator = 4;
+  const from = { address: Keypair.random().publicKey(), signTransaction: () => assert.fail("It was asked to sign") };
+  await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /Another session runs here now/);
+  Object.assign(says, { operator: 3, closing: true });
+  await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /takes no more deposits/);
+});
+
+test("one answer that is lost does not end a wait", async () => {
+  let asked = 0;
+  await until(1, async () => {
+    if (asked++ < 2) throw new Error("lost");
+    return true;
+  });
+  assert.equal(asked, 3);
+});
+
+test("a read that new blocks overtook, or that came to a crowded gateway, is asked again", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const { client } = await openFlyby(url);
+  assert.equal(await client.getBalance({ address: contract }).then(() => "read", (e) => e.message), "read");
 });

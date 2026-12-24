@@ -4,25 +4,20 @@ import { $, buttons } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
-import { past } from "../../past.ts";
 import { ended } from "../../send.ts";
-import { budget } from "./budget.ts";
 import { Owner } from "./owner.ts";
-import { Program } from "./program.ts";
+import { PRICE, Shop } from "./shop.ts";
 
-/** What the shop asks for one look at the price. */
-const PRICE = TOKEN / 20n;
 const SHOWN = 8;
 
 const { flyby, contracts } = await join();
 const app = engineAddress(contracts.app);
 const me = new Owner(flyby, contracts);
-const program = new Program(flyby, app, key("program"));
-const shop = flyby.wallet(key("shop")).account.address;
+const till = flyby.wallet(shopKey()).account.address;
+const shop = new Shop(flyby, contracts.app, till);
 const feed = engineAddress(flyby.status.feeds[0]!.engine);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
-const { PayEvent } = budget.v0_1;
 
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
@@ -33,7 +28,6 @@ let price: bigint | undefined;
 let running = false;
 /** The loop that spends. One that was stopped may still be asleep when the next starts. */
 let working: symbol | undefined;
-const served = new Set<bigint>();
 
 /** Seconds until the program has to stop. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
@@ -83,9 +77,9 @@ function picture() {
   $("close").hidden = !late();
 }
 
-/** A key of its own, kept in this browser. */
-function key(name: string) {
-  const place = `budget-key-${name}`;
+/** The shop's own key, kept in this browser. */
+function shopKey() {
+  const place = "budget-key-shop";
   const saved = localStorage.getItem(place);
   if (saved) return Uint8Array.from(JSON.parse(saved));
   const fresh = crypto.getRandomValues(new Uint8Array(32));
@@ -95,21 +89,21 @@ function key(name: string) {
 
 async function read() {
   const place = me.place;
-  const [mine, approved, shops, found, paid, quote] = await Promise.all([
+  const [mine, approved, shops, found, , quote] = await Promise.all([
     me.balance(),
     me.approved(),
-    flyby.balance(engineAddress(flyby.status.tokens[0]!.engine), shop),
+    flyby.balance(engineAddress(flyby.status.tokens[0]!.engine), till),
     place && me.look(place.session),
-    orders(),
+    shop.look(SHOWN),
     // The stream only has what comes next, and prices may have stopped for now.
     price === undefined ? FlybyFeed.v0_1.quote.view({ client: flyby.client, address: feed, args: undefined }) : undefined,
   ]);
-  return { mine, approved, shops, found, paid, stored: quote?.value?.price };
+  return { mine, approved, shops, found, stored: quote?.value?.price };
 }
 
-function show({ mine, approved, shops, found, paid, stored }: Awaited<ReturnType<typeof read>>) {
+function show({ mine, approved, shops, found, stored }: Awaited<ReturnType<typeof read>>) {
   price ??= stored;
-  paid.forEach(serve);
+  if (price !== undefined) for (const { amount, order } of shop.take()) receipt(amount, order, price);
   [balance, ready, earned, now] = [mine, approved && mine >= TOKEN, shops, found];
   draw();
 }
@@ -117,10 +111,11 @@ function show({ mine, approved, shops, found, paid, stored }: Awaited<ReturnType
 /** Buys as fast as it is let, until it is stopped or its budget is done. */
 async function work(id: bigint) {
   const mine = (working = Symbol());
+  const { program } = me;
   while (running && working === mine) {
     const order = BigInt(Date.now());
     try {
-      await program.pay(id, shop, PRICE, order);
+      await program.pay(id, till, PRICE, order);
       $("pace").textContent = "Buying as fast as it can.";
     } catch (e) {
       const why = (e as Error).message;
@@ -136,22 +131,8 @@ async function work(id: bigint) {
   await again();
 }
 
-/** What the shop was paid for and has not answered yet, oldest first. Read from the session's
- * history, so an order paid while this page was cut off is answered too. */
-async function orders() {
-  const found = await past(
-    flyby.client,
-    [PayEvent.filter({ addresses: [app], topics: { to: shop } })],
-    (event) => PayEvent.decode(event)?.fields,
-    (seen) => seen.length >= SHOWN && (served.size === 0 || served.has(seen.at(-1)!.order)),
-  );
-  return found.filter(({ order }) => !served.has(order)).reverse();
-}
-
-/** The shop answers an order once it sees the money, which needs no account or API key. */
-function serve({ amount, order }: { amount: bigint; order: bigint }) {
-  if (amount < PRICE || served.has(order) || price === undefined) return;
-  served.add(order);
+/** The shop's answer to an order. */
+function receipt(amount: bigint, order: bigint, price: bigint) {
   const row = document.createElement("li");
   const dollars = (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
   row.append(line("Receipt", `No. ${order % 100_000n}`), line("Bitcoin is at", dollars, "b"), line("Paid", `${xlm(amount)} XLM`));
@@ -182,8 +163,7 @@ on("open", "Signing the limits on Stellar", async () => {
   const [amount, perMinute] = [typed(value("amount")), typed(value("limit"))];
   if (amount > balance) throw new Error("You do not have that much");
   if (perMinute < PRICE) throw new Error(`One purchase costs ${xlm(PRICE)} XLM, so allow at least that`);
-  await program.ready();
-  const id = await me.open(program.address, perMinute, Math.floor(clock.now() / 1000) + Number(value("time")));
+  const id = await me.open(perMinute, Math.floor(clock.now() / 1000) + Number(value("time")));
   await me.fund(id, amount);
   await again();
   return "The program can spend now, within your limits.";

@@ -28,6 +28,8 @@ export interface Status {
   /** Knows which Stellar account a key acts for. */
   keys: string;
   blockMs: number;
+  /** It is about to end: it takes no more deposits, and everyone should cash out. */
+  closing?: boolean;
   block: number;
   /** Room left on the disk of the session, in GB. Its history only grows. */
   freeGb: number;
@@ -78,11 +80,15 @@ export interface OpenOptions {
 const ANSWER_MS = 10_000;
 const FRESH_MS = 2000;
 
-/** Connects to a Flyby gateway. */
-export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
+async function statusOf(url: string): Promise<Status> {
   const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
-  const status: Status = await answer.json();
+  return answer.json();
+}
+
+/** Connects to a Flyby gateway. */
+export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
+  const status = await statusOf(url);
   if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
@@ -121,7 +127,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       for (const { block } of events) saw(BigInt(block));
       options.take(events);
     };
-    return follow(url, { ...options, take }, background);
+    return follow(url, { ...options, take }, background, saw);
   }
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
@@ -183,6 +189,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       // A person has to read and approve it.
       const timeoutInSeconds = "address" in from ? 300 : 60;
       const sign = async () => {
+        // A session that was replaced can neither credit it nor give it back.
+        const now = await statusOf(url);
+        if (now.hub !== status.hub || now.operator !== operator) throw new Error("Another session runs here now. Open it before you deposit");
+        if (now.closing) throw new Error("This session is closing and takes no more deposits");
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
         return signFor(tx, from);
@@ -258,9 +268,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
     /** What the hub keeps of a record while it is away: its delegation, how often it was
      * committed and the last state. Nothing once it is home. `key` is what the app's
-     * contract on Stellar names it by. */
+     * contract on Stellar names it by. Throws if another session has it, as its number means
+     * another record here. */
     async record(app: string, key: Uint8Array) {
-      return (await hub.record({ app, key })).result;
+      const held = (await hub.record({ app, key })).result;
+      if (held && held.operator !== status.operator) throw new Error("Another session has this record: open it with `findSession`");
+      return held;
     },
 
     /** Waits until the session has a record that was handed to it. One from an earlier visit
@@ -304,6 +317,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         connected: soon,
         take: (events) => void (take?.(events) !== false && soon()),
       });
+      // A gateway that is full may refuse the stream, and still answer this.
+      soon();
       const stop = () => {
         stopped = true;
         unfollow();
@@ -365,12 +380,18 @@ export async function findSession(on: Pick<Status, "network" | "hub">, app: stri
   return flyby;
 }
 
-/** Asks again every so many milliseconds, for a minute and a half at most. */
+/** Asks again every so many milliseconds, for a minute and a half at most. An ask that fails is only one more try. */
 export async function until(every: number, met: () => Promise<boolean>) {
-  for (const end = Date.now() + 90_000; !(await met()); ) {
-    if (Date.now() > end) throw new Error("This is taking longer than it should");
-    await new Promise((done) => setTimeout(done, every));
+  let why: unknown;
+  for (const end = Date.now() + 90_000; Date.now() < end; await new Promise((done) => setTimeout(done, every))) {
+    try {
+      if (await met()) return;
+      why = undefined;
+    } catch (e) {
+      why = e;
+    }
   }
+  throw new Error("This is taking longer than it should", { cause: why });
 }
 
 export function engineAddress(base58: string) {
@@ -386,6 +407,7 @@ function follow(
   url: string,
   { contracts, take, connected }: FollowOptions,
   background: boolean,
+  saw: (block: bigint) => void,
 ) {
   const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
   const page = globalThis.document as Document | undefined;
@@ -428,7 +450,11 @@ function follow(
           const lines = (rest + value).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
-            if (line === ": ready") void ready();
+            if (line.startsWith(": ready")) {
+              // No event of that block or before will come, so what is read now has to show it.
+              saw(BigInt(line.slice(7).trim() || 0));
+              void ready();
+            }
             if (line.startsWith("data: ")) take(JSON.parse(line.slice(6)).map(fromWire));
           }
         }

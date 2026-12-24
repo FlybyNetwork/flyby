@@ -74,7 +74,8 @@ pub struct FundEvent {
     pub amount: i128,
 }
 
-/// `order` is the payer's own number for what this pays for.
+/// `order` is the payer's own number for what this pays for, so another budget may
+/// use the same one.
 #[derive(Event, Clone, Debug)]
 pub struct PayEvent {
     #[topic]
@@ -192,6 +193,7 @@ impl Budgets {
         let budget = self.running(id);
         ensure(get_block_timepoint() >= budget.ends, BudgetError::NotOver);
         self.finish(id, budget);
+        self.config.get().tasks.client().cancel(id);
     }
 }
 
@@ -242,6 +244,8 @@ impl FlybyApp for Budgets {
         );
         let budget = self.running(delegation);
         self.finish(delegation, budget);
+        // A timer takes one of the 1,000 places that this contract has.
+        self.config.get().tasks.client().cancel(delegation);
     }
 }
 
@@ -253,8 +257,8 @@ impl FlybyTick for Budgets {
             BudgetError::NotAllowed,
         );
         // Someone may have closed it, or the owner ended it.
-        if self.budget(id).is_some_and(|budget| !budget.over) {
-            self.close(id);
+        if let Some(budget) = self.budget(id).filter(|budget| !budget.over) {
+            self.finish(id, budget);
         }
         false
     }

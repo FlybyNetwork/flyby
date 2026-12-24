@@ -1,4 +1,4 @@
-import { Address, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, contract, Keypair, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -85,12 +85,22 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
   return new Hub({ ...(key ? clientOptions(net, key) : readOptions(net)), contractId });
 }
 
-/** Throws the name of the hub's error if Stellar would refuse the call. */
-export function checkHub({ simulation, result }: contract.AssembledTransaction<contract.Result<unknown>>) {
+/** What Stellar's own token contract says most. */
+const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11: "the account may not use it", 13: "the account has no trustline for it" };
+
+/** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. */
+export function checkHub({ simulation, result, options }: contract.AssembledTransaction<contract.Result<unknown>>) {
   // The library's own message comes from the contract's comments, and these have none.
-  const code = simulation && "error" in simulation && /Error\(Contract, #(\d+)\)/.exec(simulation.error)?.[1];
-  const known = code && HUB_ERRORS[Number(code) as keyof typeof HUB_ERRORS];
-  if (known) throw new Error(`The hub refused: ${known.message}`);
+  const error = simulation && "error" in simulation ? simulation.error : "";
+  const code = Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
+  // The first contract that says so is the one that refused: a token can, too.
+  const refused = simulation?.events.map(({ event }) => event).find(({ body }) => scValToNative(body.v0.topics[0]!) === "error");
+  const by = refused?.contractId && StrKey.encodeContract(Buffer.from(String(refused.contractId), "hex"));
+  if (by && by !== options.contractId) {
+    throw new Error(`The token refused: ${TOKEN_ERRORS[code] ?? `error ${code}`}`, { cause: error });
+  }
+  const known = HUB_ERRORS[code as keyof typeof HUB_ERRORS];
+  if (known) throw new Error(`The hub refused: ${known.message}`, { cause: error });
   result.unwrap();
 }
 

@@ -6,10 +6,17 @@
 <section id="24-december-2026">
 <h2>24 December 2026</h2>
 <ul>
+<li>A call and its receipt take one trip to the gateway instead of seven, which is most of the wait for someone far away.</li>
+<li>An operator can <a href="/docs/operator/#close">end a session</a> in good order: with <code>--closing</code> it takes no more deposits, and everything else goes on.</li>
+<li>The SDK rests and tries again when <a href="/docs/troubleshooting/#429">the gateway says 429</a>, instead of asking faster.</li>
+<li>A page left open while its session was replaced no longer deposits to the old one.</li>
+<li><b>Changes your page:</b> <a href="/docs/reference/typescript/"><code>flyby.record</code></a> throws if another session has the record. <code>findSession</code> opens that one.</li>
+<li><b>Changes your client:</b> <a href="/docs/reference/http/#events"><code>GET /events</code></a> says <code>: ready 4190</code> instead of <code>: ready</code>, with the block after which you miss nothing.</li>
 <li><a href="/docs/random/">Random values</a> come from a verifiable random function. Not even the operator can pick one, and each comes with a proof. A contract that asks for them does not change, but it needs a new session.</li>
 <li><b>Changes your page:</b> <a href="/docs/random/#check-a-value"><code>checkRandom</code></a> takes the operator's key too, as read before the request.</li>
 <li><a href="/docs/council/#what-a-member-checks">Council members</a> check the contracts for timers, random values and keys as well.</li>
 <li>A session does not start from <a href="/docs/operator/">an older copy</a> of its folder.</li>
+<li>Templates: <a href="/docs/templates/predict/">up or down</a> puts at risk only what the other side matches, and in <a href="/docs/templates/auction/">the auction</a> a bid that is not shown costs a tenth of its deposit when someone buys. A copy you made keeps the old rules.</li>
 <li><a href="/docs/council/">A council</a>: others run every block again, and Stellar takes nothing the operator signs alone.</li>
 <li><a href="/docs/reference/http/#blocks"><code>GET /blocks</code></a> gives every call of a session as it was signed.</li>
 <li><b>Changes your app:</b> <a href="/docs/random/"><code>request</code></a> takes a seed too, and <code>randomSeed</code> makes one. With it, not even the operator knows a value before the player asks.</li>

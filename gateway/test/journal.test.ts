@@ -38,12 +38,14 @@ async function engines(t: TestContext) {
   const nowhere = contractAddress(new Uint8Array(32).fill(9));
   async function send(count: number, bytes: number) {
     const all = signed() + count;
+    const sent: Promise<unknown>[] = [];
     for (let i = 0; i < count; i++) {
       const push = FlybyFeed.v0_1.push.invocation(nowhere, gas(), { price: BigInt(all - i), seen: 0n, until: 0n });
       const invocation = bytes ? { ...push, calldata: calldata(new Uint8Array(bytes).fill(i)) } : push;
-      wallet.execute({ invocation, gasLimit: gas(), expiryBlocks: 100n }).catch(() => {});
+      sent.push(wallet.execute({ invocation, gasLimit: gas(), expiryBlocks: 100n }));
     }
-    for (let i = 0; i < 600 && signed() < all; i++) await sleep(50);
+    await Promise.allSettled(sent);
+    assert.equal(signed(), all);
     await sleep(500);
   }
   let time = BigInt(Date.now()) * 1_000_000n;

@@ -121,7 +121,7 @@
         </a>
         <div>
           <h2><a data-app="predict">Up or down</a></h2>
-          <p class="line">Will bitcoin rise or fall over the next 30 seconds? Winners share the pot.</p>
+          <p class="line">Will bitcoin rise or fall over the next 30 seconds? Winners take what the other side matched.</p>
           <p>One round takes stakes while another runs. There is no house: what the losing side staked goes to the winning side.</p>
           <dl class="terms">
             <div><dt>Uses</dt><dd>Prices, a repeating timer, many players in one block</dd></div>
@@ -160,6 +160,22 @@
             <div><dt>On Stellar</dt><dd>The terms, every payout, and the total once it is over</dd></div>
           </dl>
           <p class="see"><a href="/docs/templates/stream/">How it works</a>, or start your own: <code>npm run new -- myapp --from stream</code></p>
+        </div>
+      </section>
+
+      <section id="oracle" class="project">
+        <a class="app" href="/prices/">
+          <img src="/src/shots/oracle.jpg" width="1800" height="1140" loading="lazy" alt="Live prices: a line that moves with every block of the session, and the steps of its copy on Stellar." />
+        </a>
+        <div>
+          <h2><a href="/prices/">Oracle</a></h2>
+          <p class="line">The session's prices, for any contract on Stellar to read.</p>
+          <p>It writes a price home when it has moved 0.1%, or after 45 seconds. It answers as Reflector does, so a contract made for one can read the other.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>Live prices, a repeating timer, commits that the app decides on itself</dd></div>
+            <div><dt>On Stellar</dt><dd>The last price of Bitcoin and XLM, with its time</dd></div>
+          </dl>
+          <p class="see"><a href="/docs/prices/#from-a-contract-on-stellar">How to read it</a>. Source: <code>apps/oracle</code></p>
         </div>
       </section>
 

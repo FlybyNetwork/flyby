@@ -121,8 +121,8 @@ impl Streams {
         Ok(id)
     }
 
-    /// Ends a stream early. What was earned by then is paid out, and the rest
-    /// comes back.
+    /// Ends a stream early. Pay builds up until the session acts on this. What was
+    /// earned by then is paid out, and the rest comes back.
     pub fn end(env: Env, id: u64) -> Result<u32, Error> {
         Self::stream(env.clone(), id)?.payer.require_auth();
         Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key(&env, id)))

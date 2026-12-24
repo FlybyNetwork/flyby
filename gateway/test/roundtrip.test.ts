@@ -48,8 +48,8 @@ const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
-const open = (at = dir) =>
-  startSession({ dir: at, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: console.error });
+const open = (at = dir, closing = false) =>
+  startSession({ dir: at, closing, stellar: net, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: console.error });
 
 const alice = Keypair.random();
 const user = alice.publicKey();
@@ -84,14 +84,15 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function until<T>(what: string, read: () => T | Promise<T>, seconds = 20) {
+async function until<T>(what: string, read: () => T | undefined | Promise<T | undefined>, seconds = 90) {
   const end = Date.now() + seconds * 1000;
   for (;;) {
-    const value = await read();
+    let failed = "";
+    const value = await (async () => read())().catch((e) => void (failed = `, last error: ${e}`));
     if (value) return value;
     if (Date.now() > end) {
       const seen = JSON.stringify(events.slice(-5), (_, v) => (typeof v === "bigint" ? `${v}` : v));
-      throw new Error(`Timed out waiting for ${what}; last events: ${seen.slice(0, 2000)}`);
+      throw new Error(`Timed out waiting for ${what}${failed}; last events: ${seen.slice(0, 2000)}`);
     }
     await sleep(100);
   }
@@ -142,7 +143,7 @@ async function gateway(t: TestContext, operator = session.operator) {
   const server = createServer(async (req, res) => {
     if (req.url === "/status") {
       const tokens = session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) }));
-      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, keys: toBase58(session.keys), tokens }));
+      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, keys: toBase58(session.keys), tokens, block: 1, blockMs: 10 }));
     }
     const body = await new Response(req as never).text();
     const answer = await fetch("http://127.0.0.1:9613", {
@@ -192,7 +193,7 @@ test("whoever knows the hub finds the session that holds a record", async (t) =>
   await say(`${mine}/`);
   assert.equal((await find())?.url, mine);
   await say(other);
-  await assert.rejects(find(), /is not operator/);
+  await assert.rejects(find(), /not the session that was expected/);
 
   await (await counter.request_undelegation({ user })).signAndSend();
   await until("the hand-back", async () => !(await isAway()));
@@ -271,6 +272,11 @@ test("tokens go in, move at engine speed, and come out once", async () => {
     clientOptions(net, alice),
   );
   assert.throws(() => checkHub(over), /OverCap/);
+  const poor = await session.hub.deposit(
+    { from: user, operator: session.operator, token: token.stellar, player: me, amount: 500_000n * TOKEN },
+    clientOptions(net, alice),
+  );
+  assert.throws(() => checkHub(poor), /The token refused: the balance is too low/);
 });
 
 test("the faucet's test dollars go back out to Stellar", async () => {
@@ -460,4 +466,23 @@ test("a new session starts with the keys of an old one", async () => {
   session = await open(next);
   await session.stop();
   session = await open(next);
+});
+
+test("a session that closes takes no deposits, and still pays out", async () => {
+  const [token] = session.tokens;
+  const deposit = () => session.hub.deposit(
+    { from: user, operator: session.operator, token: token!.stellar, player: wallet.account.address, amount: 2n * TOKEN },
+    clientOptions(net, alice),
+  );
+  (await (await deposit()).signAndSend()).result.unwrap();
+  await session.stop();
+  session = await open(join(dir, "next"), true);
+  const late = await deposit();
+  assert.throws(() => checkHub(late), /OverCap/);
+  wallet = openWallet(session.client, player);
+  await until("the deposit", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: token!.engine, args: { addr: wallet.account.address } }))).value === 2n * TOKEN);
+  await fund(session.wallet, wallet.account.address, 10n * TOKEN);
+  await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 2n * TOKEN }));
+  const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };
+  await until("the cash-out", async () => (await session.hub.paid(paid)).result === 2n * TOKEN);
 });
