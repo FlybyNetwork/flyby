@@ -26,7 +26,7 @@ home when the app is done. Stellar stays the owner throughout.
 ## How to run
 
 You need Node 22.18 or newer and Rust. One command starts a session on Stellar
-testnet, with its page and seven apps:
+testnet, with its page and eight apps:
 
 ```sh
 npm start
@@ -42,9 +42,9 @@ press "Play with test money". Squares go on sale after the first minute of
 prices. Overgrow is at <http://localhost:5174>; labelled computer
 players keep you company until enough people join. Exchange is at
 <http://localhost:5175>: press "Trade with test money", then tap a price.
-Four smaller apps are templates for your own: dice at <http://localhost:5176>, a sealed-bid
-auction at <http://localhost:5177>, up or down at <http://localhost:5178>, and a budget for a
-program at <http://localhost:5179>.
+Five smaller apps are templates for your own: dice at <http://localhost:5176>, a sealed-bid
+auction at <http://localhost:5177>, up or down at <http://localhost:5178>, a budget for a
+program at <http://localhost:5179>, and pay by the second at <http://localhost:5171>.
 
 With the session running, this takes one record and one token all the way through
 and prints each transaction on Stellar:

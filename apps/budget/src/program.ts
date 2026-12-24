@@ -1,4 +1,4 @@
-import { type Flyby, gas, run } from "@flyby/sdk";
+import { type Flyby, gas, run, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { Budgets } from "./budget.ts";
 
@@ -20,8 +20,9 @@ export class Program {
   }
 
   /** Gets it what its calls cost on the session, which is worth nothing elsewhere. */
-  ready() {
-    return this.#flyby.faucet(this.address);
+  async ready() {
+    const { rawBalance } = await this.#flyby.client.getBalance({ address: this.address });
+    if (rawBalance < TOKEN) await this.#flyby.faucet(this.address);
   }
 
   /** Pays for `order`. "TooFast" means wait, and any other refusal that this budget is done. */

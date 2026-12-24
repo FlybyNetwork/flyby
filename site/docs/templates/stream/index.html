@@ -1,0 +1,41 @@
+<title>Pay by the second</title>
+<meta name="description" content="How the stream template works: a rate and an end signed on Stellar, pay that builds up on the session, and payouts at any moment." />
+<article>
+  <h1>Pay by the second</h1>
+  <p class="lede">Set what someone earns a second, and until when. The pay builds up on the session, and can be sent to their Stellar account at any moment. What is not earned comes back.</p>
+  <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/stream</code></pre>
+  <p>The page shows both ends: you pay, and a second account made for the page earns. Copy it for wages, rent, a parking meter, or access that stops when the money does.</p>
+  <section id="terms">
+    <h2>The payer signs the terms on Stellar</h2>
+    <p>Each stream is one record. The contract on Stellar sends the rate, the end and both addresses along when it hands the record over. An account and a contract have addresses of different lengths, so the length of the first goes with them.</p>
+    <pre data-src="apps/stream/stellar/src/lib.rs"><code>let from = payer.clone().to_xdr(&amp;env);
+// Accounts and contracts differ in length.
+data.push_back(from.len() as u8);</code></pre>
+  </section>
+  <section id="sum">
+    <h2>The sum is done when it is needed</h2>
+    <p>No call is made every second. The contract keeps the time of its last sum, and does the next one when money is added, paid out or sent back.</p>
+    <pre data-src="apps/stream/contract/src/lib.rs"><code>let until = now.min(self.ends).max(self.since);
+let time = *until - *self.since;
+let earned = (self.per_second * time as i128 / SECOND as i128).min(self.left);</code></pre>
+    <p>The page does the same sum many times a second to show the number moving, by the session's clock, which it reads from the <a href="/docs/prices/">prices</a>. If the money runs out, nothing is earned until more is added, and not for the time in between.</p>
+  </section>
+  <section id="collect">
+    <h2>Paid out at any moment</h2>
+    <p><code>collect</code> sends what was earned so far to the worker on Stellar. Anyone may call it, because the money can go nowhere else. A payout has to be at least 0.1 XLM, as each one costs a transaction on Stellar.</p>
+    <pre data-src="apps/stream/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).exit(&amp;stream.to, amount);</code></pre>
+  </section>
+  <section id="end">
+    <h2>It ends by itself</h2>
+    <p>A <a href="/docs/timers/">timer</a> ends the stream on time. If the timer is late, anyone may call <code>close</code>, and nothing is earned for the delay. The payer can also end it early on Stellar. The worker then gets what was earned until the session heard of it, the payer gets the rest, and the record goes home with the total.</p>
+  </section>
+  <section id="limits">
+    <h2>What to know before you copy it</h2>
+    <ul>
+      <li>The worker's Stellar account has to exist. For a token other than XLM it also has to accept that token.</li>
+      <li>The payer can stop at any moment. If they should not, ask for the worker's signature in <code>end</code> as well.</li>
+      <li>A stream can run for 30 days at most.</li>
+      <li>The operator holds the money until the stream ends. If it goes silent, the payer can take the record back on Stellar, but not the money.</li>
+    </ul>
+  </section>
+</article>

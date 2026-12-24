@@ -8,6 +8,7 @@ export const HEADER = `<header class="top">
   <a class="brand" href="/">${MARK}Flyby</a>
   <nav aria-label="Main">
     <a href="/docs/">Docs</a>
+    <a href="/apps/">Apps</a>
     <a href="/use/">What to build</a>
     <a href="/explorer/">Explorer</a>
     <a href="/security/">Security</a>
@@ -31,6 +32,7 @@ export const FOOTER = `<footer class="ground">
       <a href="/docs/session/">On the session</a>
       <a href="/docs/client/">TypeScript SDK</a>
       <a href="/docs/operator/">Run an operator</a>
+      <a href="/skill.md">For coding agents</a>
     </nav>
     <nav aria-label="Look around">
       <h2>Look around</h2>
@@ -38,20 +40,23 @@ export const FOOTER = `<footer class="ground">
       <a href="/use/">What to build</a>
       <a href="/explorer/">Explorer</a>
       <a href="/status/">Status</a>
+    </nav>
+    <nav aria-label="Apps">
+      <h2><a href="/apps/">Apps</a></h2>
       <a data-app="tapline">Tapline</a>
       <a data-app="overgrow">Overgrow</a>
       <a data-app="exchange">Exchange</a>
+      <a data-app="dice">Dice</a>
+      <a data-app="auction">Auction</a>
+      <a data-app="predict">Up or down</a>
+      <a data-app="budget">Budget</a>
+      <a data-app="stream">Stream</a>
     </nav>
     <nav aria-label="Decide">
       <h2>Decide</h2>
       <a href="/security/">Security</a>
       <a href="/security/#unfinished">What is unfinished</a>
       <a href="/docs/changelog/">What changed</a>
-    </nav>
-    <nav aria-label="For coding agents">
-      <h2>For coding agents</h2>
-      <a href="/skill.md">skill.md</a>
-      <a href="/llms.txt">llms.txt</a>
     </nav>
     <p class="legal">Apache 2.0. Sessions run on <a href="https://github.com/thruputchain">Thruput</a>, also Apache 2.0.</p>
   </div>

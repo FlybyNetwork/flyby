@@ -41,6 +41,7 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
       ["/docs/templates/auction/", "Sealed-bid auction"],
       ["/docs/templates/predict/", "Up or down"],
       ["/docs/templates/budget/", "A budget for a program"],
+      ["/docs/templates/stream/", "Pay by the second"],
     ],
   },
   {

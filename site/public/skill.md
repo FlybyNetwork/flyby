@@ -37,6 +37,7 @@ Or start from something closer to your idea, tests included:
 - `npm run new -- garden --from auction`: sealed bids that nobody sees until the end
 - `npm run new -- garden --from predict`: rounds on the price of bitcoin, where winners share the pot
 - `npm run new -- garden --from budget`: a program that spends money by itself, within a limit and an end time
+- `npm run new -- garden --from stream`: pay that builds up by the second, sent to a Stellar account at any moment
 
 [What each one does](/docs/templates/). The counter itself is also in the repository:
 

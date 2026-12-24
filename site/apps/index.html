@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Apps on Flyby</title>
+    <meta name="description" content="Eight apps that run on Flyby: games, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
+    <meta name="theme-color" content="#e6ebe4" />
+    <meta property="og:title" content="Apps on Flyby" />
+    <meta property="og:description" content="Eight apps that run on Flyby: games, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main" class="projects">
+      <div class="opening">
+        <h1>Eight apps, one platform</h1>
+        <p class="lede">Each is two small contracts and a page, built on what every other app gets. Play them with test money, then copy the one closest to your idea.</p>
+      </div>
+
+      <section id="tapline" class="project">
+        <a class="app" data-app="tapline">
+          <img src="/src/shots/tapline.jpg" width="1800" height="1140" loading="lazy" alt="Tapline: a live Bitcoin price line running towards a grid of squares, each with what it pays." />
+        </a>
+        <div>
+          <h2><a data-app="tapline">Tapline</a></h2>
+          <p class="line">Tap the square the Bitcoin price will touch in the next few seconds.</p>
+          <p>A tap becomes a bet in the next block, at odds fixed when it lands. The contract sets aside the most it could owe before it takes one.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>Tokens, prices, a timer, events, session keys</dd></div>
+            <div><dt>On Stellar</dt><dd>Every bet sits in one contract, with the pool that pays it. Deposits and cash-outs are Stellar transactions</dd></div>
+          </dl>
+          <p class="see">Source: <code>apps/tapline</code></p>
+        </div>
+      </section>
+
+      <section id="overgrow" class="project">
+        <a class="app" data-app="overgrow">
+          <img src="/src/shots/overgrow.jpg" width="1800" height="1140" loading="lazy" alt="Overgrow: coloured gardens spreading over a dark bed, with the players' shares beside it." />
+        </a>
+        <div>
+          <h2><a data-app="overgrow">Overgrow</a></h2>
+          <p class="line">A garden game for eight. Plant seeds, crowd the others out, hold the most when the minute is up.</p>
+          <p>The garden grows four times a second with nobody pressing anything: a timer calls the contract. It holds no money at all.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>A timer, random values, actions, computer players that use the same calls as you</dd></div>
+            <div><dt>On Stellar</dt><dd>The best twenty players, written after every round won</dd></div>
+          </dl>
+          <p class="see">Source: <code>apps/overgrow</code></p>
+        </div>
+      </section>
+
+      <section id="exchange" class="project">
+        <a class="app" data-app="exchange">
+          <img src="/src/shots/exchange.jpg" width="1800" height="1140" loading="lazy" alt="Exchange: the XLM price as a line, with the offers to buy and sell as bars beside it on the same scale." />
+        </a>
+        <div>
+          <h2><a data-app="exchange">Exchange</a></h2>
+          <p class="line">An order book where you tap a price to leave an offer.</p>
+          <p>Matching happens inside the contract, best price first, then oldest. A market maker keeps prices on both sides, and the page says how much of the trading is its own.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>Two tokens, prices, a program with its own key, wallets and passkeys</dd></div>
+            <div><dt>On Stellar</dt><dd>Deposits and cash-outs. The contract holds exactly what the open offers promise</dd></div>
+          </dl>
+          <p class="see">Source: <code>apps/exchange</code></p>
+        </div>
+      </section>
+
+      <section id="dice" class="project">
+        <a class="app" data-app="dice">
+          <img src="/src/shots/dice.jpg" width="1800" height="1140" loading="lazy" alt="Dice: a die, the pot at stake, and the best pots kept on Stellar." />
+        </a>
+        <div>
+          <h2><a data-app="dice">Dice</a></h2>
+          <p class="line">Roll as often as you dare. A one loses the pot.</p>
+          <p>Each roll is a random value the operator was bound to before you asked. Your browser can check it.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>Random values, and an action that updates a table on Stellar</dd></div>
+            <div><dt>On Stellar</dt><dd>Your score, and the ten best pots anyone banked</dd></div>
+          </dl>
+          <p class="see"><a href="/docs/templates/dice/">How it works</a>, or start your own: <code>npm run new -- myapp --from dice</code></p>
+        </div>
+      </section>
+
+      <section id="auction" class="project">
+        <a class="app" data-app="auction">
+          <img src="/src/shots/auction.jpg" width="1800" height="1140" loading="lazy" alt="Auction: lots for sale, with sealed bids waiting to be opened." />
+        </a>
+        <div>
+          <h2><a data-app="auction">Auction</a></h2>
+          <p class="line">Sealed bids: nobody sees yours until bidding is over.</p>
+          <p>A bid goes in as a hash and a deposit. When time is up everyone shows what they bid, the best one wins, and the other deposits go back.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>Sealed values, deposits, a timer that ends the sale</dd></div>
+            <div><dt>On Stellar</dt><dd>The lot, who bought it and for how much. The seller is paid there</dd></div>
+          </dl>
+          <p class="see"><a href="/docs/templates/auction/">How it works</a>, or start your own: <code>npm run new -- myapp --from auction</code></p>
+        </div>
+      </section>
+
+      <section id="predict" class="project">
+        <a class="app" data-app="predict">
+          <img src="/src/shots/predict.jpg" width="1800" height="1140" loading="lazy" alt="Up or down: bitcoin's price during a round, against the price it started from." />
+        </a>
+        <div>
+          <h2><a data-app="predict">Up or down</a></h2>
+          <p class="line">Will bitcoin rise or fall over the next 30 seconds? Winners share the pot.</p>
+          <p>One round takes stakes while another runs. There is no house: what the losing side staked goes to the winning side.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>Prices, a repeating timer, many players in one block</dd></div>
+            <div><dt>On Stellar</dt><dd>How the last round ended, and what was staked on each side</dd></div>
+          </dl>
+          <p class="see"><a href="/docs/templates/predict/">How it works</a>, or start your own: <code>npm run new -- myapp --from predict</code></p>
+        </div>
+      </section>
+
+      <section id="budget" class="project">
+        <a class="app" data-app="budget">
+          <img src="/src/shots/budget.jpg" width="1800" height="1140" loading="lazy" alt="Budget: what is left of an allowance, and the receipts of what a program bought with it." />
+        </a>
+        <div>
+          <h2><a data-app="budget">Budget</a></h2>
+          <p class="line">Let a program spend for you, but only so much, only so fast, and only until you say.</p>
+          <p>The program holds its own key and pays by itself. The contract refuses it once it goes over a limit you signed.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>A key with limits, payments by the request, an end time</dd></div>
+            <div><dt>On Stellar</dt><dd>Your limits, what was spent once it is over, and what was left, back in your account</dd></div>
+          </dl>
+          <p class="see"><a href="/docs/templates/budget/">How it works</a>, or start your own: <code>npm run new -- myapp --from budget</code></p>
+        </div>
+      </section>
+
+      <section id="stream" class="project">
+        <a class="app" data-app="stream">
+          <img src="/src/shots/stream.jpg" width="1800" height="1140" loading="lazy" alt="Stream: a large sum counting up, with what was already sent to Stellar marked on a tape below it." />
+        </a>
+        <div>
+          <h2><a data-app="stream">Stream</a></h2>
+          <p class="line">Pay that builds up by the second, and can be sent to Stellar at any moment.</p>
+          <p>Nothing happens every second: the contract knows the rate and does the sum when someone asks. If the payer stops early, what was earned is still paid.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>Block times, a timer that ends it, payouts to another account while it runs</dd></div>
+            <div><dt>On Stellar</dt><dd>The terms, every payout, and the total once it is over</dd></div>
+          </dl>
+          <p class="see"><a href="/docs/templates/stream/">How it works</a>, or start your own: <code>npm run new -- myapp --from stream</code></p>
+        </div>
+      </section>
+
+      <section id="yours" class="project">
+        <div>
+          <h2>Yours next</h2>
+          <p>Make an app with both contracts, their tests and a page, then change it to suit you. <a href="/docs/first-app/">Build your first one</a>, or look at <a href="/use/">what fits a session</a> and what does not.</p>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/shell.ts"></script>
+  </body>
+</html>
