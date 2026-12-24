@@ -39,7 +39,7 @@
           </p>
           <div>
             <a class="button big" href="/play/">Play with test money</a>
-            <p>Test money only. The odds aim to keep <a href="/odds/">5% for the house</a>.</p>
+            <p>Test money only. The odds aim to keep <a href="/odds/">at least 8% for the house</a>.</p>
           </div>
         </div>
         <div id="practice">
@@ -76,7 +76,7 @@
         <ol id="steps">
           <li><button type="button">Tap</button><p>Your browser signs a call to Tapline's contract with a key it made for you. The stake moves and the full payout is set aside.</p></li>
           <li><button type="button">Confirmed</button><p>The session puts it in a block. Signing to confirmed took 29&nbsp;ms at the median on a laptop running both sides. Distance adds to that.</p></li>
-          <li><button type="button">Settled</button><p>The moment the price touches your square, anyone may call for it to be paid. If the column ends untouched, the stake goes to the pool.</p></li>
+          <li><button type="button">Settled</button><p>Once the price touches your square, anyone may call for it to be paid, from the column's third second on. If the column ends untouched, the stake goes to the pool.</p></li>
           <li><button type="button">Cashed out</button><p>Your balance goes back to Stellar as a real transaction. Cash-outs leave one per ledger, so a queue takes longer.</p></li>
         </ol>
         <p class="note">An example tap. Only the 29&nbsp;ms is a measurement. The rest depends on the price, on you, and on Stellar.</p>
@@ -96,7 +96,7 @@
             <div><dt>1 second</dt><dd>How long before a column starts that taps on it close.</dd></div>
             <div><dt>8 columns</dt><dd>The most on sale at once. That is as far ahead as you can tap.</dd></div>
             <div><dt>1/20</dt><dd>The most of its free pool the game can lose on one column. That share is set aside first.</dd></div>
-            <div><dt>5%</dt><dd>The house edge the odds aim for. Expect to get back less than you stake.</dd></div>
+            <div><dt>8%</dt><dd>The least the odds aim to keep for the house. In our test on real prices it was about twice that. Expect to get back less than you stake.</dd></div>
           </dl>
         </div>
       </section>
@@ -130,7 +130,7 @@
               <path d="M0 150H40V138H76V146H110V134H140" /><path class="gone" d="M150 134H250" /><path d="M260 128H284" /><circle cx="284" cy="128" r="6" />
             </svg>
             <h3>Nobody can tell</h3>
-            <p>At least one second of the column had no price, and the rest never touched it. The contract returns your stake.</p>
+            <p>More than two of the column's five seconds had no price. The column is void, and everyone gets their stake back, touched or not.</p>
           </li>
         </ul>
       </section>

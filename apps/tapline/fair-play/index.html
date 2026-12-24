@@ -46,7 +46,7 @@
             <li>A touch is judged by the price feed's own record of each second, not by whoever asks for the payout.</li>
             <li>Anyone may ask for any tap to be settled. It does not have to be us.</li>
             <li>The pool's owner can withdraw only what is not set aside for open columns and taps.</li>
-            <li>If a whole second or more has no price and no touch was seen, your stake comes back.</li>
+            <li>A second without a price counts as one without a touch, for every tap alike. If more than two of a column's five seconds have no price, the column is void, and every stake on it comes back, touched or not.</li>
             <li>The feed keeps one week of prices. A tap nobody settles within that week gets its stake back, even if it won. Our keeper settles taps as they end. If it stopped, anyone could call <code>settle</code> on the contract instead, but this site has no button for it.</li>
             <li>On Stellar, Flyby's hub caps what this operator can pay out, and keeps other operators' tokens out of its reach.</li>
           </ul>
@@ -55,8 +55,8 @@
           <h2>You trust the operator for this</h2>
           <ul>
             <li>It runs the session. Stellar does not check its work, and there are no fraud proofs. It could record a wrong result.</li>
-            <li>We set the odds. They aim to keep 5% for the house, and <a href="/odds/#month">on some days they missed</a>.</li>
-            <li>It posts the price. It could post a wrong one, or a late one.</li>
+            <li>We set the odds. They aim to keep at least 8% for the house. <a href="/odds/#tested">See how they were tested</a>.</li>
+            <li>It posts the price. It could post a wrong one, a late one, or none. A second it leaves out can cost you a touch, just as a wrong price could. Three left out void the column for everyone.</li>
             <li>It puts calls in order. It could hold back a tap, a settlement or a cash-out.</li>
             <li>It signs every cash-out on Stellar. It could refuse, or pay out wrongly what was deposited with it, but nothing beyond that.</li>
           </ul>
@@ -98,6 +98,12 @@
             The feed keeps the lowest and highest price of each second. A square is touched if that range reaches it, including the price
             already in force as the second began. It is Binance's price that counts, not the one on another exchange.
           </p>
+          <p id="brake">
+            Our feed is always a little behind Binance. <strong>Someone who reads Binance faster than the board can tap on a move the odds do
+            not know yet</strong>, and that pays well. Nothing here prevents it. A brake limits it: while the pool is down more than a tenth of
+            what it has free, counted over this clock hour and the one before, no new column opens. Columns already open go on, so the
+            loss can pass that mark by what they have set aside, about a third of the pool at most. Bets already made are always paid in full.
+          </p>
         </div>
       </section>
 
@@ -108,7 +114,7 @@
             <ol aria-label="The life of a column">
               <li class="sale"><b>On sale</b>Up to 8 columns ahead</li>
               <li class="shut"><b>Closed</b>Last 1 s</li>
-              <li><b>Live</b>5 s, paid on touch</li>
+              <li><b>Live</b>5 s, touches paid from the third</li>
               <li><b>Over</b>The rest settle</li>
             </ol>
           </div>
@@ -116,10 +122,12 @@
           <ul>
             <li>the price is old: the operator stops posting half a second after its source goes quiet, and the contract refuses a price posted over half a second ago;</li>
             <li>prices began, or came back after more than three seconds away, within the last minute;</li>
+            <li>the price moves by more than $40 every five seconds, on average;</li>
             <li>the square is more than 12 rows above or below the price;</li>
             <li>the square would pay under 1.05× or over 25×;</li>
             <li>the payout fell by more than a tenth between what you saw and what the contract would give;</li>
-            <li>the win would be more than the column has set aside, or more than an eighth of what it started with;</li>
+            <li>the win would be more than an eighth of what the column still has set aside;</li>
+            <li>the column did not open, because the pool <a href="#brake">lost too much lately</a>;</li>
             <li>you already have a tap on that square.</li>
           </ul>
           <p>A refused tap costs you nothing from your balance.</p>
@@ -131,8 +139,8 @@
         <div>
           <h3>It stops and comes back</h3>
           <p>
-            The gateway is built to stop and restart without losing or repeating a deposit or a cash-out. A sudden crash can undo the last moment of play, and a tap made in it is as if it never happened: no stake taken, no bet. Taps on a column with missing prices are
-            settled then: paid if a touch was recorded, and returned if none was.
+            The gateway is built to stop and restart without losing or repeating a deposit or a cash-out. A sudden crash can undo the last moment of play, and a tap made in it is as if it never happened: no stake taken, no bet. Columns with missing prices are
+            settled then. If at least three of its seconds have a price, those decide. If fewer do, every stake on it comes back.
           </p>
           <h3>It is replaced</h3>
           <p>

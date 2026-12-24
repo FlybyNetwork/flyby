@@ -9,7 +9,8 @@ import { whenMoved } from "../../moved.ts";
 import { passkey } from "../../passkey.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, remember, XLM } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, remember, ROW, XLM } from "./market.ts";
+import { FASTEST } from "./odds.ts";
 import { Player, steps as setUp } from "./player.ts";
 import { Tapline } from "./tapline.ts";
 import { decodeTap, undone } from "./taps.ts";
@@ -351,7 +352,9 @@ async function open() {
     if (left > 0) return `Squares open in ${left} s`;
     // It takes no taps on a price older than half a second.
     const late = engineNow() - Number(value!.at / 1_000_000n) > 500;
-    return late ? "Paused while prices arrive late" : "No squares are on sale right now";
+    if (late) return "Paused while prices arrive late";
+    const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * ROW);
+    return racing ? "Paused while the price moves this fast" : "No squares are on sale right now";
   };
 
   let asking = false;

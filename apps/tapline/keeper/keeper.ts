@@ -10,12 +10,17 @@ import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@fl
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { gather, load, sameCode, save } from "../../saved.ts";
-import { COLUMNS, columnAt, type OpenTap, ROW, tapKey, XLM } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, ENOUGH, type OpenTap, ROW, tapKey, XLM } from "../src/market.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
 const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url);
 /** Opening is refused within a second of the start; this leaves time to spare. */
 const FIRST = 2;
+/** Settlements under way at once. The gateway answers only so many calls a second,
+ * and a rush of taps must leave room to open and close columns. */
+const MOST_SETTLING = 32;
+/** Wait this long to open a column after the contract said that the pool loses too fast. */
+const REST_MS = 10_000;
 
 interface Saved {
   stellar: string;
@@ -47,10 +52,13 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const { client } = flyby;
   const view = { client, address: app };
 
-  const taps = new Map<string, OpenTap & { block: number }>();
+  /** `hit` once a price touched the tap's square. */
+  const taps = new Map<string, OpenTap & { block: number; hit?: boolean }>();
   /** Open columns, and the block each opened in. */
   const columns = new Map<number, number>();
   const busy = new Set<string>();
+  let settling = 0;
+  let resting = 0;
   const report = options.report;
 
   /** Does a job unless it is under way; a failed one is due again next round.
@@ -64,7 +72,9 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       done();
       return false;
     } catch (e) {
-      report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
+      const why = e instanceof Error ? e.message : String(e);
+      if (why.includes("LosingFast")) resting = Date.now() + REST_MS;
+      report({ kind: "retrying", job, why });
       await sleep(200);
       return true;
     } finally {
@@ -75,14 +85,20 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   function settle(tap: OpenTap) {
     const { column, row, player } = tap;
     const key = tapKey(tap);
+    if (settling >= MOST_SETTLING || busy.has(`settle ${key}`)) return;
+    settling++;
     const invocation = Tapline.v0_1.settle.invocation(app, gas(), { column, row, player });
     void once(`settle ${key}`, invocation, () => taps.delete(key)).then(async (failed) => {
+      const mine = taps.get(key);
+      if (!failed || !mine) return;
+      // To the back of the queue, so that one that keeps failing holds up no other.
+      taps.delete(key);
+      taps.set(key, mine);
       // Someone else may have settled it first.
-      if (!failed || !taps.has(key)) return;
       const left = await Tapline.v0_1.tapOf.view({ ...view, args: { column, row, player } });
       reached(left.stateBlockHeight);
       if (!left.value) taps.delete(key);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => settling--);
   }
 
   function take(event: ReturnType<typeof decodeEvent>, block: number) {
@@ -153,13 +169,18 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
           take(decodeEvent({ topics, data }), block);
           continue;
         }
-        const price = flyby_engine.v0_1.PriceEvent.decode({ topics, data })?.fields.price;
-        if (price === undefined) continue;
+        const quote = flyby_engine.v0_1.PriceEvent.decode({ topics, data });
+        if (!quote) continue;
+        const { price, at } = quote.fields;
         const [low, high] = last && last < price ? [last, price] : [price, last || price];
         last = price;
-        const now = BigInt(columnAt(Date.now()));
+        const second = Number(at / 1_000_000_000n);
+        const now = BigInt(Math.floor(second / COLUMN));
         for (const tap of taps.values()) {
-          if (tap.column === now && tap.row >= low / ROW && tap.row <= high / ROW) settle(tap);
+          if (tap.column !== now) continue;
+          tap.hit ||= tap.row >= low / ROW && tap.row <= high / ROW;
+          // The contract waits until enough of the column has a price.
+          if (tap.hit && second % COLUMN >= ENOUGH - 1) settle(tap);
         }
       }
     },
@@ -168,7 +189,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const timer = setInterval(() => {
     const now = columnAt(Date.now());
     for (let column = now + FIRST; column <= now + COLUMNS; column++) {
-      if (columns.has(column)) continue;
+      if (columns.has(column) || Date.now() < resting) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
         if (!columns.has(column)) columns.set(column, newest);

@@ -139,6 +139,43 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
 });
 
+test("a rush of ended taps leaves room to open columns, and a pool that loses fast is left to rest", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+  const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
+
+  let now = 0;
+  let most = 0;
+  let connected = () => {};
+  const flyby = {
+    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async () => {
+        most = Math.max(most, ++now);
+        await new Promise((done) => setTimeout(done, 100));
+        now--;
+        throw new Error("LosingFast");
+      },
+    }),
+    client: {
+      getEvents: async () => ({ events: Array.from({ length: 200 }, (_, i) => event("TapEvent", i, ended)), nextCursor: null }),
+    },
+    follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
+  } as unknown as Flyby;
+  const tried: string[] = [];
+  const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 1n, report: ({ job }) => tried.push(String(job)) });
+  connected();
+  await new Promise((done) => setTimeout(done, 3000));
+  await keeper.stop();
+  assert.ok(most <= 32 + 7, `${most} at once`);
+  assert.equal(tried.filter((job) => job.startsWith("open")).length, 7, "each column once, then a rest");
+  assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
+});
+
 test("a program that goes on with a contract made from other code says so", () => {
   const said: unknown[] = [];
   const look = (saved: Parameters<typeof sameCode>[0], code: string) =>

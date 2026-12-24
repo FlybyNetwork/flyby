@@ -23,14 +23,15 @@ export interface Range {
   complete: boolean;
 }
 
-/** What the contract's `settle` would find: a touch, a miss, or prices missing. */
+/** A column counts once this many of its seconds have a price. */
+export const ENOUGH = 3;
+
+/** What the contract's `settle` would find: a touch, a miss, or most prices missing. */
 export function outcome(range: (from: number, seconds: number) => Range, column: number, low: number, row: number) {
-  const touched = (r: Range) => r.high >= low && r.low < low + row;
-  const from = column * COLUMN;
-  const whole = range(from, COLUMN);
-  if (whole.complete) return touched(whole) ? "won" : "lost";
-  // Over a gap the range also spans prices nobody saw, so look at each second.
-  return Array.from({ length: COLUMN }, (_, i) => range(from + i, 1)).some(touched) ? "won" : "back";
+  // Over a gap the whole range would also span prices nobody saw, so look at each second.
+  const seen = Array.from({ length: COLUMN }, (_, i) => range(column * COLUMN + i, 1)).filter((r) => r.complete);
+  if (seen.length < ENOUGH) return "back";
+  return seen.some((r) => r.high >= low && r.low < low + row) ? "won" : "lost";
 }
 
 /** Adds a price to those the chart draws. Hidden pages draw nothing, so old ones go here. */

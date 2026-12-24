@@ -1,37 +1,42 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CURVE, LEAST, LEVELS, MOST, multiplier, REACH, TOUCH, WEIGHTS } from "./odds.ts";
+import { CHANCES, FAIR, FASTEST, LEAST, LEVELS, MOST, multiplier, PERCENTS, REACH, TOUCH, WAITS, WEIGHTS } from "./odds.ts";
 
 const rust = readFileSync(new URL("../contract/src/odds.rs", import.meta.url), "utf8");
 const numbers = (name: string) => {
   const body = rust.match(new RegExp(`const ${name}: [^=]*= ([^;]*);`))![1]!;
-  return body.match(/\d+/g)!.map(BigInt);
+  return body.replaceAll("_", "").match(/\d+/g)!.map(BigInt);
 };
 
 test("the tables are the contract's", () => {
   assert.deepEqual(TOUCH, numbers("TOUCH"));
   assert.deepEqual(WEIGHTS, numbers("WEIGHTS"));
-  assert.deepEqual(CURVE.flat(2), numbers("CURVE"));
-  assert.deepEqual(LEVELS, numbers("LEVELS"));
-  assert.deepEqual([LEAST, MOST, REACH].map(BigInt), ["LEAST", "MOST", "REACH"].flatMap(numbers));
+  assert.deepEqual(CHANCES.flat(2), numbers("CHANCES"));
+  assert.deepEqual([PERCENTS, WAITS, LEVELS], ["PERCENTS", "WAITS", "LEVELS"].map(numbers));
+  assert.deepEqual([FAIR, LEAST, MOST, REACH, FASTEST].map(BigInt), ["FAIR", "LEAST", "MOST", "REACH", "FASTEST"].flatMap(numbers));
 });
 
-/** Price, level, wait in ms, row, and what `odds::multiplier` returned. */
+/** Price, level, the range of five seconds, wait in ms, row, and what `odds::multiplier` returned. */
 const PRICED = [
-  [4007575888327, 1952051652, 3743, 8010, 300],
-  [5502095420092, 1711612905, 28938, 11002, 484],
-  [4766376891602, 390711803, 14500, 9531, 401],
-  [4203584156890, 216955251, 1733, 8396, 0],
-  [5454201759791, 1970751231, 22186, 10900, 550],
-  [4179543944712, 462885268, 6215, 8360, 348],
-  [5827651246354, 5411678752, 6252, 11660, 239],
-  [4800000000000, 9900000000, 9000, 9601, 263],
-  [4800200000000, 1200000000, 9000, 9600, 286],
+  [5194112110882, 128750838, 5193988913663, 5194855085671, 27215, 10389, 466],
+  [5580371856689, 137578663, 5579819899419, 5580515341735, 8821, 11159, 407],
+  [5532658100128, 245778106, 5532585112263, 5532852887393, 10902, 11059, 0],
+  [5215749561786, 1253564806, 5214239397819, 5215750580663, 35924, 10430, 458],
+  [5061172485351, 504903333, 5058901067940, 5063623960284, 37363, 10124, 523],
+  [4494775772094, 827889048, 4490019447567, 4499239037795, 26273, 8994, 550],
+  [4562723696231, 1196764174, 4557441435342, 4564219351605, 26230, 9133, 648],
 ] as const;
 
 test("squares are priced as the contract prices them", () => {
-  for (const [price, level, wait, row, pays] of PRICED) {
-    assert.equal(multiplier({ price, level }, wait, row), pays);
+  for (const [price, level, low, high, wait, row, pays] of PRICED) {
+    assert.equal(multiplier({ price, level, low, high }, wait, row), pays);
   }
+});
+
+test("nothing is sold while the price races", () => {
+  const price = 5e12;
+  const at = (level: number) => multiplier({ price, level, low: price, high: price }, 9000, 10_002);
+  assert.ok(at(40e8) > 0);
+  assert.equal(at(41e8), 0);
 });
