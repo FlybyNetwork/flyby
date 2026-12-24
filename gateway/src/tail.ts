@@ -61,8 +61,10 @@ export function tail(
     let from = start;
     while (!stop.signal.aborted) {
       try {
+        // First, as whoever `contracts` names may be told that nothing from now on is missed.
+        from ??= (await client.getChainTip()).blockHeight + 1n;
         const wanted = contracts();
-        if (!wanted.length || from === undefined) {
+        if (!wanted.length) {
           from = (await client.getChainTip()).blockHeight + 1n;
           await sleep(everyMs);
           continue;
