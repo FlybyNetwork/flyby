@@ -23,6 +23,9 @@ const READ_AT_ONCE = 100;
 const MOST_SENDING = 32;
 /** And for all apps: each call holds a connection to the engine, and a machine has a limited number. */
 const MOST_SENDING_ALL = 2000;
+/** How many values the thread that proves them is given for each 10 ms until it is asked again.
+ * The rest wait here for their app's turn. */
+const MOST_PROVING = 4;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
 const REFUSED_RETRY_MS = 600_000;
@@ -64,7 +67,7 @@ interface Job {
   due: number;
 }
 type Ticking = Job & { every: number };
-type Request = Job & { count: bigint; seed: Uint8Array; proof?: Awaited<ReturnType<ServiceOptions["prove"]>> };
+type Request = Job & { count: bigint; seed: Uint8Array; proving?: boolean; proof?: Awaited<ReturnType<ServiceOptions["prove"]>> };
 
 const idle = () => ({ sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: Date.now() });
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
@@ -123,6 +126,11 @@ export async function startServices(o: ServiceOptions) {
   const waiting = new Waiting((key, why) => o.onError(new Error(`Dropped ${key}: ${why}`)));
   const { tasks, requests } = waiting;
   const working = new Set<Promise<void>>();
+  const proving = new Set<Promise<void>>();
+  const mostProving = MOST_PROVING * Math.ceil(o.blockMs / 10);
+  /** When each app last had a value proved, counted in values. */
+  const turns = new Map<string, number>();
+  let turn = 0;
   let block = BigInt(o.owed.block);
   const sending = new Map<string, number>();
 
@@ -180,11 +188,50 @@ export async function startServices(o: ServiceOptions) {
     dirty = true;
   }
 
-  function work(job: () => Promise<void>) {
+  function work(job: () => Promise<void>, among = working) {
     const done = job()
       .catch(o.onError)
-      .finally(() => working.delete(done));
-    working.add(done);
+      .finally(() => among.delete(done));
+    among.add(done);
+  }
+
+  function failed(job: Job) {
+    const most = job.refusals > MAX_REFUSALS ? REFUSED_RETRY_MS : MAX_RETRY_MS;
+    job.due = Date.now() + Math.min(RETRY_MS * 2 ** job.failures++, most);
+  }
+
+  /** Before its call goes out, so that no request holds a call's place while others are proved. */
+  async function prove(job: Request) {
+    job.proving = true;
+    try {
+      job.proof = await o.prove(job);
+    } catch (e) {
+      failed(job);
+      throw e;
+    } finally {
+      job.proving = false;
+    }
+  }
+
+  /** One value for each app in turn, so that an app with many holds up only itself. */
+  function proveNext(now: number) {
+    const free = mostProving - proving.size;
+    if (free <= 0) return;
+    if (!requests.size) turns.clear();
+    const found = new Map<string, Request[]>();
+    for (const [key, job] of requests) {
+      if (job.proof || job.proving || job.due > now) continue;
+      const app = appOf(key);
+      const jobs = found.get(app);
+      if (!jobs) found.set(app, [job]);
+      else if (jobs.length < free) jobs.push(job);
+    }
+    const next = [...found].flatMap(([app, jobs]) => jobs.map((job, nth) => ({ app, job, nth, last: turns.get(app) ?? 0 })));
+    next.sort((a, b) => a.nth - b.nth || a.last - b.last);
+    for (const { app, job } of next.slice(0, free)) {
+      turns.set(app, ++turn);
+      work(() => prove(job), proving);
+    }
   }
 
   async function attempt(job: Job, call: () => Promise<unknown>) {
@@ -197,8 +244,7 @@ export async function startServices(o: ServiceOptions) {
       return true;
     } catch (e) {
       if (refusal(e)) job.refusals++;
-      const most = job.refusals > MAX_REFUSALS ? REFUSED_RETRY_MS : MAX_RETRY_MS;
-      job.due = Date.now() + Math.min(RETRY_MS * 2 ** job.failures++, most);
+      failed(job);
       return false;
     } finally {
       job.sending = false;
@@ -225,9 +271,8 @@ export async function startServices(o: ServiceOptions) {
   async function fulfil(job: Request) {
     const { app, tag } = job;
     const { fulfil: method } = FlybyRandom.v0_1;
-    const ok = await attempt(job, async () =>
-      run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof: (job.proof ??= await o.prove(job)) }), method),
-    );
+    const proof = job.proof!;
+    const ok = await attempt(job, () => run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof }), method));
     const key = keyOf(app, tag);
     if ((!ok && job.refusals < MAX_ANSWERS) || requests.get(key) !== job) return;
     waiting.delete(requests, key);
@@ -255,11 +300,13 @@ export async function startServices(o: ServiceOptions) {
   }
   const timer = setInterval(() => {
     const now = Date.now();
+    proveNext(now);
     const busy = (key: string) => (sending.get(appOf(key)) ?? 0) >= MOST_SENDING;
     // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
     const ready = (jobs: Map<string, Job>) => [...jobs].filter(([key, j]) => j.due <= now && !j.sending && !busy(key));
     // The longest wait first, or an app's fast timers would take all of its places.
-    for (const [key, job] of [...ready(tasks), ...ready(requests)].sort(([, a], [, b]) => a.due - b.due)) {
+    const proved = ready(requests).filter(([, j]) => (j as Request).proof);
+    for (const [key, job] of [...ready(tasks), ...proved].sort(([, a], [, b]) => a.due - b.due)) {
       if (working.size >= MOST_SENDING_ALL) break;
       if (busy(key)) continue;
       const ticking = tasks.get(key);
@@ -280,7 +327,7 @@ export async function startServices(o: ServiceOptions) {
     clearInterval(timer);
     clearInterval(saver);
     await stopTail();
-    await Promise.all(working);
+    await Promise.all([...working, ...proving]);
     save();
   };
 }
