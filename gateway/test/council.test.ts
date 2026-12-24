@@ -21,7 +21,7 @@ import {
   clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { type Claim, askCouncil, meetCouncil } from "../src/council.ts";
+import { type Claim, askCouncil, isCouncil, meetCouncil } from "../src/council.ts";
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
@@ -175,6 +175,10 @@ test("a claim too long for the council is refused, so that it is made smaller", 
 
 test("a member that watches one session does not join another", async () => {
   await assert.rejects(meetCouncil([members[0]!.url], 2), /watches another session/);
+  const council = { threshold: 2, members: members.map((m) => ({ url: m.url, key: m.key })) };
+  const urls = members.map((m) => m.url.slice(0, -1));
+  assert(isCouncil(council, { urls, threshold: 2 }));
+  assert(!isCouncil(council, { urls, threshold: 3 }) && !isCouncil(council, { urls: urls.slice(1), threshold: 2 }));
 });
 
 test("a member stops for good when a block is not what its calls make", async () => {

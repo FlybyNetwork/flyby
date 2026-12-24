@@ -65,13 +65,19 @@ export async function reachedBy({ threshold, members }: Council) {
   return heights.filter((h) => h !== undefined).sort((a, b) => b - a)[threshold - 2];
 }
 
+const place = (url: string) => url.replace(/\/*$/, "/");
+
+export function isCouncil({ threshold, members }: Council, asked: { urls: string[]; threshold: number }) {
+  return threshold === asked.threshold && members.map((m) => m.url).join() === asked.urls.map(place).join();
+}
+
 /** Asks each for the key it signs with, which the hub then keeps for good. */
 export async function meetCouncil(urls: string[], threshold: number): Promise<Council> {
   if (!(threshold >= 1 && threshold <= urls.length + 1)) {
     throw new Error(`${threshold} signatures cannot come from ${urls.length + 1} signers`);
   }
   const members = await Promise.all(urls.map(async (given) => {
-    const url = given.replace(/\/*$/, "/");
+    const url = place(given);
     for (let tries = 60; ; tries--) {
       try {
         const { key, hub } = await (await fetch(url, { signal: AbortSignal.timeout(5000) })).json() as { key: string; hub?: string };

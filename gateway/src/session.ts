@@ -31,7 +31,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode } from "./artifacts.ts";
-import { type Council, meetCouncil } from "./council.ts";
+import { type Council, isCouncil, meetCouncil } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Payments } from "./payments.ts";
@@ -120,6 +120,9 @@ export async function startSession(options: SessionOptions) {
     }
     if (options.council && !saved.council) {
       throw new Error(`${dir} was opened without a council, which the hub cannot change; use another folder`);
+    }
+    if (options.council && !isCouncil(saved.council!, options.council)) {
+      throw new Error(`${dir} was opened with another council or threshold, which the hub cannot change. If a member moved, change its url in session.json`);
     }
     const hub = openHub(net, saved.hub, keys.owner);
     await checkVersion(hub);
