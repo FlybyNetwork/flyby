@@ -1,4 +1,5 @@
 import { openFlyby } from "@flyby/sdk";
+import { able } from "../../buttons.ts";
 import { Trip } from "./trip.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -10,7 +11,8 @@ const trip = new Trip(flyby, await (await fetch("/app.json")).json());
 /** One button at a time. `next` are the ones that make sense once this one is done. */
 function on(id: string, doing: string, work: () => Promise<unknown>, next: string[]) {
   $(id).addEventListener("click", async () => {
-    const before = [...document.querySelectorAll<HTMLButtonElement>("button:enabled")].map((b) => b.id);
+    if ($(id).ariaDisabled === "true") return;
+    const before = [...document.querySelectorAll('[aria-disabled="false"]')].map((b) => b.id);
     enable([]);
     say(doing);
     try {
@@ -24,7 +26,7 @@ function on(id: string, doing: string, work: () => Promise<unknown>, next: strin
   });
 }
 function enable(ids: string[]) {
-  for (const b of document.querySelectorAll("button")) b.disabled = !ids.includes(b.id);
+  for (const b of document.querySelectorAll("button")) able(b, ids.includes(b.id));
 }
 
 const show = async () => { $("here").textContent = String(await trip.here()); };

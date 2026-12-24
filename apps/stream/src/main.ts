@@ -6,6 +6,7 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
+import { ended } from "../../send.ts";
 import { Earner } from "./earner.ts";
 import { earned, Payer } from "./payer.ts";
 import { stream } from "./stream.ts";
@@ -34,7 +35,7 @@ const all = () => (now ? now.left + now.owed + now.paid : 0n);
 const total = () => (now?.over ? now.paid : now ? earned(now, clock.now()) : 0n);
 const value = (id: string) => $<HTMLInputElement>(id).value;
 
-const { on, draw } = buttons(() => [
+const { on, say, draw } = buttons(() => [
   ...(ready ? [] : ["start"]),
   ...(balance >= TOKEN ? ["out"] : []),
   ...(ready && (!now || now.over) ? ["open"] : []),
@@ -135,9 +136,14 @@ on("collect", "Sending it to Stellar", async () => {
   await again();
   return "On its way to the worker's Stellar account. The pay keeps running.";
 });
-on("end", "Ending it on Stellar", async () => {
-  await me.end(me.place!.id);
-  return "Ended. The worker gets what was earned by then, and the rest comes back to you.";
+on("end", "Asking Stellar to end it", async () => {
+  const { id, session } = me.place!;
+  await me.end(id);
+  say("Stellar has your request. Waiting for the session to act on it.");
+  const over = await ended(() => me.look(session));
+  if (!over) return "Stellar has your request, but the session has not acted on it. Until it does, the worker goes on earning.";
+  await again();
+  return `It is over. The worker earned ${xlm(over.paid)} XLM in all, and the rest is on its way back to you.`;
 });
 
 on("close", "Paying what was earned", async () => {

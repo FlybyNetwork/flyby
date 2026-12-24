@@ -5,6 +5,7 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
+import { ended } from "../../send.ts";
 import { budget } from "./budget.ts";
 import { Owner } from "./owner.ts";
 import { Program } from "./program.ts";
@@ -200,9 +201,15 @@ on("close", "Taking back what is left", async () => {
   await me.close(me.place!.session);
   await again();
 });
-on("end", "Ending it on Stellar", async () => {
-  await me.end(me.place!.id);
-  return "Ended. What is left is on its way to you on Stellar.";
+on("end", "Asking Stellar to end it", async () => {
+  const { id, session } = me.place!;
+  await me.end(id);
+  say("Stellar has your request. Waiting for the session to act on it.");
+  if (!(await ended(() => me.look(session)))) {
+    return "Stellar has your request, but the session has not acted on it. Until it does, the program can go on spending within your limits.";
+  }
+  await again();
+  return "It is over. What was left is on its way to you on Stellar.";
 });
 
 const { again } = flyby.watch({

@@ -30,15 +30,22 @@ const { flyby, contracts } = await join();
 const game = new Game(flyby, contracts, keys("dice-test-keys"));
 
 let now: Awaited<ReturnType<Game["now"]>>;
+/** What Stellar says of the loan, also when the session says nothing. */
+let loan = { away: false, late: false };
 
 const { on, say, draw } = buttons(
   () => {
-    if (!now) return ["start"];
+    const back = loan.late ? ["back"] : [];
+    if (!now) return ["start", ...(loan.away ? ["home"] : []), ...back];
     // The operator may never answer. The score can still go home.
-    if (now.rolling) return ["home"];
-    return now.pot > 0n ? ["roll", "bank", "home"] : ["roll", "home"];
+    if (now.rolling) return ["home", ...back];
+    return [...(now.pot > 0n ? ["roll", "bank", "home"] : ["roll", "home"]), ...back];
   },
   () => {
+    $("start").hidden = !!now;
+    $("roll").hidden = $("bank").hidden = !now;
+    $("home").hidden = !now && !loan.away;
+    $("back").hidden = !loan.late;
     $("die").classList.toggle("rolling", !!now?.rolling);
     $("pot").textContent = String(now?.pot ?? 0);
     $("score").textContent = String(now?.score ?? "–");
@@ -48,7 +55,9 @@ const { on, say, draw } = buttons(
 );
 
 async function stellar() {
-  const { score, table } = await game.onStellar();
+  const [{ score, table }, lent] = await Promise.all([game.onStellar(), game.loan()]);
+  loan = lent;
+  draw();
   $("there").textContent = String(score.total);
   $("table").replaceChildren(
     ...table.map(({ user, best }) => {
@@ -78,7 +87,15 @@ on("bank", "", async () => {
   return "Banked. Stellar has it in a few seconds.";
 });
 on("home", "Taking your score home", async () => {
-  await game.bringHome();
+  if (!(await game.bringHome())) {
+    return "Stellar has your request, but the session does not answer. If that lasts, keep this page open: about an hour after you first asked, a button here takes back the last score that reached Stellar.";
+  }
+  rolls = [];
+  await Promise.all([again(), stellar()]);
+  return "Your score is home on Stellar.";
+});
+on("back", "Taking back the last score that reached Stellar", async () => {
+  await game.takeBack();
   rolls = [];
   await Promise.all([again(), stellar()]);
   return "Your score is home on Stellar.";
