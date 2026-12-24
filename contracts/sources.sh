@@ -1,0 +1,11 @@
+#!/bin/sh
+# Prints a hash of the source of the built contracts, by folder. The build keeps it in
+# sources.txt, and CI compares: a contract changed without a build would ship as it was.
+set -eu
+cd "$(dirname "$0")/.."
+for dir in engine stellar apps/*/contract apps/*/stellar; do
+  # Files that git tracks, or would, without the tests. Sorted by byte on every system.
+  files=$(git ls-files --cached --others --exclude-standard "$dir" |
+    grep -Ev '/tests?/|/test\.rs$|/testapp/|/test_snapshots/' | LC_ALL=C sort)
+  echo "$(for f in $files; do echo "$f"; cat "$f"; done | git hash-object --stdin) $dir"
+done | LC_ALL=C sort -k2

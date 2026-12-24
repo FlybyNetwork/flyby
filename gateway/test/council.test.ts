@@ -220,6 +220,29 @@ test("a member that watches one session does not join another", async () => {
   await assert.rejects(meetCouncil(urls, 2), /from 3 to 3, not 2/);
 });
 
+test("a member killed before it compared its blocks does so when it is back", async () => {
+  const lying = { session: `${shown}lies/` };
+  const first = await watch("hasty", 9666, lying);
+  const height = async () => (await (await fetch(first.url)).json()).block as number;
+  await until("some blocks", async () => (await height()) > 30);
+  await first.stop();
+  // As a kill leaves it: its engine has made blocks whose hashes were never looked at.
+  const seen = new DatabaseSync(join(root, "hasty", "seen.db"));
+  const known = Number(seen.prepare("SELECT value FROM note WHERE name = 'height'").get()!.value) - 10;
+  seen.prepare("UPDATE note SET value = ? WHERE name = 'height'").run(String(known));
+  seen.prepare("DELETE FROM past WHERE height > ?").run(known);
+  seen.close();
+  tamper = (blocks) => blocks.map((b) => (b.height === known + 3 ? { ...b, eventsHash: b.storageHash } : b));
+  const again = await watch("hasty", 9666, lying);
+  try {
+    await until("the difference", () => log.some((e: any) => e.name === "hasty" && new RegExp(`Block ${known + 3} `).test(e.why ?? "")));
+    assert.equal(again.state, "stopped");
+  } finally {
+    tamper = (blocks) => blocks;
+    await again.stop();
+  }
+});
+
 test("a member stops for good when a block is not what its calls make", async () => {
   // Not the hash of its calls: a block without any has the same one for both.
   const [real] = await session.journal.blocks(40, 1);

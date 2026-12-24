@@ -1,4 +1,5 @@
-import { renameSync, writeFileSync, readFileSync } from "node:fs";
+import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 /** JSON that keeps big numbers and bytes. */
 export const toText = (value: unknown) =>
@@ -21,4 +22,8 @@ export const save = (file: string, value: unknown) => replace(file, toText(value
 export function replace(file: string, text: string) {
   writeFileSync(`${file}.new`, text, { mode: 0o600, flush: true });
   renameSync(`${file}.new`, file);
+  // Or a power cut could still bring the old one back.
+  const folder = openSync(dirname(file), "r");
+  fsyncSync(folder);
+  closeSync(folder);
 }

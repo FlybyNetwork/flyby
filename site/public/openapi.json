@@ -151,7 +151,7 @@
       "get": {
         "operationId": "followEvents",
         "summary": "New events of 1 to 8 contracts",
-        "description": "A server-sent stream. `: ready` comes once every later event will reach you, and a lone `:` every 25 seconds. Each data line is a JSON list of Event.",
+        "description": "A server-sent stream. `: ready` comes once every later event will reach you, and a lone `:` every 25 seconds. Each data line is a JSON list of Event. A crash can still undo the newest block: before you act outside the session on an event, wait until the session is two blocks further.",
         "parameters": [
           {
             "name": "contract",

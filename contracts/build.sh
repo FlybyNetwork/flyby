@@ -45,3 +45,9 @@ for name in $stellar; do
   npx --no-install tsc --ignoreConfig --target es2024 --module nodenext --declaration \
     --skipLibCheck --outDir "sdk/src/bindings/stellar/$name" "$tmp"/src/*.ts
 done
+
+now=$(sh contracts/sources.sh)
+if [ $# -gt 0 ]; then
+  now=$(echo "$now" | grep "apps/$1/"; grep -v "apps/$1/" contracts/sources.txt)
+fi
+echo "$now" | LC_ALL=C sort -k2 > contracts/sources.txt

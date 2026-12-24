@@ -49,7 +49,7 @@ const VIEW_TRIES = 20;
  * so callers need not ask over and over. */
 const HOLD_MS = 500;
 /** What the node says when a block lands while it runs a view. */
-const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
+export const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
 const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 /** What the node says of a call that lost to another in its block. It soon forgets
  * such a call, so the gateway sends it again; one signed call never runs twice. */

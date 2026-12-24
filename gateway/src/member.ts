@@ -172,8 +172,9 @@ export async function startMember(options: MemberOptions) {
     following = { hub, session };
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
-    let height = tip;
-    let past = seen.past(tip);
+    // A kill can leave blocks that our engine made and nobody compared yet.
+    let height = Math.min(tip, seen.height);
+    let past = seen.past(height);
     let checked = false;
 
     /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
@@ -185,7 +186,7 @@ export async function startMember(options: MemberOptions) {
         await sleep(2, undefined, { signal });
         read = await readEvents(client, [port, ...tokens.map((t) => t.engine)], from);
       }
-      const { events } = read;
+      const events = read.events.filter((e) => e.blockHeight <= BigInt(height));
       if (events.length && !checked) {
         await checkCode(client, [
           [port, "flyby_port"],
@@ -226,7 +227,7 @@ export async function startMember(options: MemberOptions) {
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
           const some = blocks.slice(i, i + STEP);
-          await runAgain(client, node!.url, some);
+          await runAgain(client, node!.url, some, tip);
           ran = true;
           height = some.at(-1)!.height;
           await take();
@@ -351,9 +352,9 @@ function checkOrder(blocks: Block[], height: number) {
   }
 }
 
-/** Runs the calls of the blocks, and compares what came of them. */
-export async function runAgain(client: Client, url: string, blocks: Block[]) {
-  const answers = await askAll(url, blocks.flatMap((block) => [
+/** Runs the calls of the blocks past `tip`, and compares what came of all of them. */
+export async function runAgain(client: Client, url: string, blocks: Block[], tip = 0) {
+  const answers = await askAll(url, blocks.filter((block) => block.height > tip).flatMap((block) => [
     ...block.calls.map((signedTransaction) => ["sendTransaction", { signedTransaction }] as [string, object]),
     ["dev_produceBlock", { blockTimepoint: block.time }] as [string, object],
   ]));
@@ -363,6 +364,8 @@ export async function runAgain(client: Client, url: string, blocks: Block[]) {
     const head = await made(client, block.height);
     if (head.txsHash !== block.txsHash || head.eventsHash !== block.eventsHash) {
       if (JSON.stringify(failed ?? "").includes("backendUnavailable")) throw new Unfit(`Our engine did not take a call: ${failed!.message}`);
+      // Whether our engine took every call then, nobody knows any more.
+      if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
       throw new Disagreement(`Block ${block.height} comes out differently${failed ? ` (${failed.message})` : ""}`);
     }
   }

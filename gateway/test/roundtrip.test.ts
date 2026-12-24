@@ -38,6 +38,7 @@ import {
   type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
+import { TORN } from "../src/server.ts";
 import { startSession } from "../src/session.ts";
 import { readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
@@ -130,7 +131,7 @@ async function whole<T>(read: () => Promise<T>, tries = 20): Promise<T> {
   try {
     return await read();
   } catch (e) {
-    if (tries === 0 || !String(e).includes("retry the view")) throw e;
+    if (tries === 0 || !TORN.test(String(e))) throw e;
     return whole(read, tries - 1);
   }
 }
