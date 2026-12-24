@@ -1,4 +1,4 @@
-// Puts an app on Stellar and on a session: once per session, and again when its contracts change.
+// Puts an app on Stellar and on a session: once per session, and again with --replace when its contracts change.
 // Usage, in the app's folder: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out public/app.json]
 
 import { createHash, randomBytes } from "node:crypto";
@@ -75,7 +75,8 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
 
   const hash = createHash("sha256").update(code).update(wasm).digest("hex");
   const old = saved.hash !== hash && saved.app && `${saved.home} on Stellar and ${saved.app} on the session`;
-  if (old && !values.replace) {
+  const stays = !!old && !values.replace;
+  if (stays) {
     console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace to deploy the new ones.`);
   } else if (saved.hash !== hash) {
     if (old) console.log(`Replacing ${old}. What users left there stays there.`);
@@ -114,12 +115,13 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   const home = new Home({ ...clientOptions(network, owner), contractId: saved.home });
   if (!(joined ? await joined(flyby, saved.home) : saved.joined)) {
     const tx = await joinSession(home, { operator, engine_app: Buffer.from(engineAddress(saved.app)) });
-    await tx.signAndSend();
+    // This throws if Stellar took the transaction and it then failed.
+    void (await tx.signAndSend()).result;
     saved.joined = true;
     save(file, saved);
   }
 
   mkdirSync(dirname(values.out), { recursive: true });
-  writeFileSync(values.out, JSON.stringify({ home: saved.home, app: saved.app }));
+  writeFileSync(values.out, JSON.stringify({ home: saved.home, app: saved.app, ...(stays && { old: true }) }));
   console.log(`Contracts: ${saved.home} on Stellar, ${saved.app} on the session`);
 }

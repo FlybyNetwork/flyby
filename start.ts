@@ -20,19 +20,29 @@ const { values } = parseArgs({
     network: { type: "string", default: "testnet" },
     host: { type: "string", default: "127.0.0.1" },
     hub: { type: "string" },
-    council: { type: "string" },
+    council: { type: "string", default: "" },
     live: { type: "boolean", default: false },
   },
 });
 const { network, host, hub, live } = values;
 const session = join(root, `gateway/data/${network}/session.json`);
 const saved: { url: string }[] = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council?.members ?? [] : [];
+const portOf = (i: number) => 8790 + 2 * i;
+const folderOf = (i: number) => `data/member-${network}-${portOf(i)}`;
+const here = (i: number) => `http://127.0.0.1:${portOf(i)}/`;
 /** Where a member of ours is found, which visitors' browsers have to reach too. */
-const memberAt = (i: number) =>
-  live && process.env.VITE_GATEWAY ? `${process.env.VITE_GATEWAY}/council/${i + 1}/` : `http://127.0.0.1:${8790 + 2 * i}/`;
-// A session keeps its council, so members that ran here have to run again.
-const council = Number(values.council || saved.filter(({ url }, i) => url === memberAt(i)).length);
+const memberAt = (i: number) => (live && process.env.VITE_GATEWAY ? `${process.env.VITE_GATEWAY}/council/${i + 1}/` : here(i));
+const council = Number(values.council);
 if (!Number.isInteger(council) || council < 0 || council > 5) throw new Error("A council has up to five members here");
+// A session keeps its council and where each member is, so members that ran here have to run again.
+const ours = ({ url }: { url: string }, i: number) => url === memberAt(i) || url === here(i);
+const elsewhere = saved.filter((member, i) => !ours(member, i));
+const moved = saved.findIndex((m, i) => !ours(m, i) && m.url.endsWith(`/council/${i + 1}/`) && existsSync(join(root, "gateway", folderOf(i))));
+if (moved >= 0) {
+  console.error(`Member ${moved + 1} of this session's council ran here as ${saved[moved]!.url}, and is now at ${memberAt(moved)}. The session would look for it at the old address, and nothing would go to Stellar. Change its url in ${session}, or go back to the old address.`);
+  process.exit(1);
+}
+const members = values.council ? Array.from({ length: council }, (_, i) => i) : [...saved.keys()].filter((i) => ours(saved[i]!, i));
 
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
 const output = (command: string, ...args: string[]) => {
@@ -75,9 +85,11 @@ process.stderr.on("error", () => {});
 /**
  * Runs a part and waits until it prints a line that has `ready` in it. If it
  * stops, everything does, unless it is `again`: then only it is started again.
+ * Gives whether it said that its contracts are older than this code.
  */
 function start(name: string, cwd: string, args: string[], ready: string, again = false) {
-  return new Promise<void>((done) => {
+  return new Promise<boolean>((done) => {
+    let old = false;
     const run = () => {
       const child = spawn(process.execPath, ["--import", ORPHANED, ...args], {
         cwd: join(root, cwd),
@@ -94,7 +106,8 @@ function start(name: string, cwd: string, args: string[], ready: string, again =
       });
       createInterface(child.stdout!).on("line", (line) => {
         console.log(`${name}: ${line}`);
-        if (line.includes(ready)) done();
+        old ||= line.includes('"kind":"old contract"');
+        if (line.includes(ready)) done(old);
       });
     };
     run();
@@ -152,22 +165,19 @@ if (network === "local") {
   }
 }
 
-const elsewhere = saved.filter(({ url }, i) => url !== memberAt(i));
 if (elsewhere.length) {
   say(`This session's council has members that do not run here: ${elsewhere.map((m) => m.url).join(", ")}. Until enough of them answer, nothing goes to Stellar. If one moved, change its url in ${session}`);
 }
 const node = ["--disable-warning=ExperimentalWarning"];
-if (council) say(`Starting a council of ${council}`);
-for (let i = 0; i < council; i++) {
-  const port = 8790 + 2 * i;
-  const dir = `data/member-${network}-${port}`;
-  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", dir, "--host", host, "--port", String(port)];
-  await start(`member ${port}`, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true);
+if (members.length) say(`Starting the members of the council that run here: ${members.length}`);
+for (const i of members) {
+  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i))];
+  await start(`member ${portOf(i)}`, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true);
 }
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
 const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
-if (council) gateway.push("--council", Array.from({ length: council }, (_, i) => memberAt(i)).join());
+if (council) gateway.push("--council", members.map((i) => (saved[i] && ours(saved[i], i) ? saved[i].url : memberAt(i))).join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"');
 const vite = join(root, "node_modules/vite/bin/vite.js");
@@ -184,10 +194,20 @@ async function build(name: string, cwd: string) {
   renameSync(made, served);
   rmSync(old, { recursive: true, force: true });
 }
-const page = (name: string, cwd: string, port: string) =>
-  live
-    ? build(`${name} page`, cwd)
-    : start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
+/** A page is made for the contracts in this code. While older ones are in use, the page that is up stays. */
+async function page(name: string, cwd: string, port: string, old: boolean) {
+  const stays = old && live && existsSync(join(root, "dist", basename(cwd)));
+  if (old) {
+    say(`${name}: its contracts are from before the ones in this code, and stay in use. ${
+      stays ? "So the page that is up stays too, and is not made again" : "The page is made for the new ones, so it may not work"
+    }.`);
+  }
+  if (stays) return;
+  if (live) return build(`${name} page`, cwd);
+  await start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
+}
+/** Whether a setup left contracts in use that are older than this code. */
+const isOld = (file: string) => !!JSON.parse(readFileSync(join(root, file), "utf8")).old;
 const at = ["--dir", `data/${network}`];
 /** The apps made from templates. Their contracts run by themselves, so once they are deployed only their pages are left. */
 const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171" };
@@ -198,16 +218,16 @@ const setUpSite = () => Promise.all([
 const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 await Promise.all([
-  setUpSite().then(() => page("flyby", "site", "5172")),
+  setUpSite().then(() => page("flyby", "site", "5172", ["counter", "oracle"].some((name) => isOld(`site/public/${name}.json`)))),
   start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
-    .then(() => page("tapline", "apps/tapline", "5173")),
+    .then((old) => page("tapline", "apps/tapline", "5173", old)),
   start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
-    .then(() => page("overgrow", "apps/overgrow", "5174")),
+    .then((old) => page("overgrow", "apps/overgrow", "5174", old)),
   start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
-    .then(() => page("exchange", "apps/exchange", "5175")),
+    .then((old) => page("exchange", "apps/exchange", "5175", old)),
   ...Object.entries(templates).map(async ([name, port]) => {
     await setUp(name);
-    await page(name, `apps/${name}`, port);
+    await page(name, `apps/${name}`, port, isOld(`apps/${name}/public/app.json`));
   }),
 ]);
 say(live ? "Live: the pages are in dist/" : `
