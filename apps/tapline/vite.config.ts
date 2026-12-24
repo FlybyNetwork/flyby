@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
+import { server } from "../preview.ts";
 
 const page = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -7,6 +8,7 @@ export default defineConfig(({ mode }) => {
   /** Where the sites are served from; link previews need the picture's full address. */
   const { VITE_TAPLINE = "", VITE_FLYBY = "http://localhost:5172" } = loadEnv(mode, page("."), "VITE_");
   return {
+    server,
     build: {
       rolldownOptions: {
         input: ["index.html", "play/index.html", "odds/index.html", "fair-play/index.html"].map(page),
