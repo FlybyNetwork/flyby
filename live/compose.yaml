@@ -10,6 +10,7 @@ x-names: &names
   VITE_AUCTION: https://auction.flyby.network
   VITE_PREDICT: https://predict.flyby.network
   VITE_BUDGET: https://budget.flyby.network
+  VITE_STREAM: https://stream.flyby.network
   VITE_GATEWAY: https://session.flyby.network
 services:
   flyby:
@@ -28,6 +29,7 @@ services:
       - auction:/flyby/apps/auction/data
       - predict:/flyby/apps/predict/data
       - budget:/flyby/apps/budget/data
+      - stream:/flyby/apps/stream/data
       - site:/flyby/site/data
       - dist:/flyby/dist
   web:
@@ -48,6 +50,7 @@ volumes:
   auction:
   predict:
   budget:
+  stream:
   site:
   dist:
   certificates:

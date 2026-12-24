@@ -1,0 +1,324 @@
+use flyby_engine::*;
+use flyby_token::ERC20Client;
+use stream::*;
+use thruput_sdk::*;
+
+const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
+const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
+const PAYER: StellarAddress = StellarAddress::Account([2; 32]);
+/// A contract, whose address is shorter than an account's.
+const TO: StellarAddress = StellarAddress::Contract([3; 32]);
+/// Deliveries number everything that arrives, so the stream is the second.
+const ID: u64 = 2;
+/// 0.2 XLM a second.
+const RATE: i128 = 2_000_000;
+const FUNDS: i128 = 10 * RATE;
+const ENDS: u64 = 60_000;
+
+fn who(name: &str) -> ContractAddress {
+    ContractAddress::named(name)
+}
+
+fn port() -> FlybyPortClient {
+    FlybyPortClient::new(&who("port"))
+}
+
+fn token() -> ERC20Client {
+    ERC20Client::new(&who("token"))
+}
+
+fn streams() -> StreamsClient {
+    StreamsClient::new(&who("streams"))
+}
+
+fn bytes<const N: u32>(bytes: &[u8]) -> types::BytesM<N> {
+    bytes.try_into().unwrap()
+}
+
+struct World {
+    env: TestEnvironmentHandle,
+    /// In milliseconds, on a whole second.
+    start: u64,
+}
+
+impl World {
+    /// Stream 2 opened, and at 0 ms the payer put ten seconds' pay in it.
+    fn new() -> Self {
+        let env = TestEnvironment::no_cost();
+        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
+        stream::register_mock_contract(&env).deploy_contract_to(&who("streams"));
+        let mut w = World { env, start: 0 };
+        w.run("operator", || {
+            port().initialize(&who("operator"));
+            token().initialize(&who("port"));
+            streams().initialize(&Config {
+                port: Address::new(who("port")),
+                home: HOME,
+                tasks: Address::new(who("tasks")),
+                token: Address::new(who("token")),
+            });
+        })
+        .assert_success();
+        w.env.advance_block();
+        w.run("operator", || port().add_token(&XLM, &who("token")))
+            .assert_success();
+        w.env.advance_block();
+        w.run("operator", || {
+            port().credit(1, &XLM, &who("payer"), 100 * RATE)
+        })
+        .assert_success();
+        w.env.advance_block();
+        w.run("payer", || {
+            token().adjust_allowance(&who("streams"), 100 * RATE)
+        })
+        .assert_success();
+        let now = w
+            .run("operator", get_block_timepoint)
+            .assert_return_as::<TimePoint>();
+        w.start = (*now / 1_000_000_000 + 2) * 1000;
+        w.env
+            .advance_block_at(TimePoint::new((w.start - 500) * 1_000_000));
+        w.receive(ID, HOME, RATE, w.start + ENDS).assert_success();
+        w.at(0);
+        w.fund(FUNDS).assert_success();
+        w
+    }
+
+    fn run<R: xdr::WriteXDR + 'static>(
+        &self,
+        caller: &str,
+        f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
+    ) -> TransactResult {
+        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+    }
+
+    fn at(&self, ms: u64) {
+        self.env
+            .advance_block_at(TimePoint::new((self.start + ms) * 1_000_000));
+    }
+
+    fn held(&self) -> i128 {
+        self.run("operator", || token().get_balance_of(&who("streams")))
+            .assert_return_as()
+    }
+
+    fn receive(
+        &self,
+        arrival: u64,
+        app: StellarAddress,
+        rate: i128,
+        ends_ms: u64,
+    ) -> TransactResult {
+        let payer = PAYER.to_stellar();
+        let data = [
+            &rate.to_be_bytes(),
+            &(ends_ms / 1000).to_be_bytes()[..],
+            &[payer.len() as u8],
+            payer.as_slice(),
+            TO.to_stellar().as_slice(),
+        ]
+        .concat();
+        self.receive_raw(arrival, app, data)
+    }
+
+    fn receive_raw(&self, arrival: u64, app: StellarAddress, data: Vec<u8>) -> TransactResult {
+        self.run("operator", move || {
+            let (key, state) = (bytes(&[0; 8]), bytes(&[]));
+            port().receive(arrival, &who("streams"), &app, key, state, bytes(&data))
+        })
+    }
+
+    fn fund(&self, amount: i128) -> TransactResult {
+        self.run("payer", move || streams().fund(ID, amount))
+    }
+
+    fn collect(&self) -> TransactResult {
+        self.run("anyone", || streams().collect(ID))
+    }
+
+    fn tick(&self) -> TransactResult {
+        self.run("operator", || {
+            FlybyTasksClient::new(&who("tasks")).run(&who("streams"), ID)
+        })
+    }
+
+    fn stream(&self) -> Stream {
+        self.run("operator", || streams().stream(ID))
+            .assert_return_as::<Option<Stream>>()
+            .unwrap()
+    }
+}
+
+fn fails(result: TransactResult, with: StreamError) {
+    assert_eq!(result.assert_abort_as::<StreamError>(), with);
+}
+
+/// What went out to Stellar, and to whom.
+fn paid(result: &TransactResult) -> Vec<(StellarAddress, i128)> {
+    result.assert_success();
+    let exits = result.filter_events::<ExitEvent>(&who("token"));
+    exits
+        .iter()
+        .map(|e| (e.payload().to, e.payload().amount))
+        .collect()
+}
+
+/// The stream went home with all that was ever `earned`.
+fn went_home(result: &TransactResult, earned: i128) {
+    let commits = result.filter_events::<CommitEvent>(&who("port"));
+    assert_eq!(commits.len(), 1);
+    assert!(commits[0].payload().release);
+    assert_eq!(commits[0].payload().state.as_slice(), earned.to_be_bytes());
+}
+
+#[test]
+fn pay_builds_up_by_the_moment_and_goes_only_to_who_earns_it() {
+    let w = World::new();
+    w.at(1500);
+    assert_eq!(paid(&w.collect()), [(TO, RATE * 3 / 2)]);
+    w.at(1501);
+    // A thousandth of a second later there is too little for a payout.
+    fails(w.collect(), StreamError::TooLittle);
+    w.at(4000);
+    assert_eq!(paid(&w.collect()), [(TO, RATE * 5 / 2)]);
+    w.at(4001);
+    assert_eq!(w.held(), FUNDS - 4 * RATE);
+}
+
+#[test]
+fn nobody_earns_more_than_is_there() {
+    let w = World::new();
+    w.at(ENDS / 2);
+    assert_eq!(paid(&w.collect()), [(TO, FUNDS)]);
+    w.at(ENDS / 2 + 1);
+    fails(w.collect(), StreamError::TooLittle);
+    // What is added later is earned from then on, not for the time it was empty.
+    w.at(ENDS - 5000);
+    w.fund(FUNDS).assert_success();
+    w.at(ENDS - 4000);
+    assert_eq!(paid(&w.collect()), [(TO, RATE)]);
+    w.at(ENDS + 1);
+    let end = w.tick();
+    assert_eq!(paid(&end), [(TO, 4 * RATE), (PAYER, 5 * RATE)]);
+    went_home(&end, FUNDS + 5 * RATE);
+    w.at(ENDS + 2);
+    assert_eq!(w.held(), 0);
+}
+
+#[test]
+fn a_payer_can_end_it_early_and_owes_what_was_earned() {
+    let w = World::new();
+    w.at(3000);
+    let release = || FlybyAppClient::new(&who("streams")).flyby_release(ID);
+    fails(w.run("payer", release), StreamError::NotAllowed);
+    let end = w.run("operator", release);
+    assert_eq!(paid(&end), [(TO, 3 * RATE), (PAYER, 7 * RATE)]);
+    went_home(&end, 3 * RATE);
+    w.at(3001);
+    fails(w.collect(), StreamError::NotHere);
+    fails(w.fund(1), StreamError::NotHere);
+    // The timer comes later, and pays nothing twice.
+    w.at(ENDS + 1);
+    assert_eq!(paid(&w.tick()), []);
+    w.at(ENDS + 2);
+    assert_eq!(w.held(), 0);
+}
+
+#[test]
+fn two_payouts_in_one_block_do_not_pay_twice() {
+    let w = World::new();
+    w.at(2000);
+    assert_eq!(paid(&w.collect()), [(TO, 2 * RATE)]);
+    // The session sends it again in a later block, where nothing is owed.
+    assert!(!w.collect().is_success());
+    w.at(2001);
+    fails(w.collect(), StreamError::TooLittle);
+    assert_eq!(w.held(), FUNDS - 2 * RATE);
+}
+
+#[test]
+fn no_order_of_calls_makes_or_loses_money() {
+    let w = World::new();
+    let (mut out, mut funded, mut ms) = (0, FUNDS, 0);
+    for i in 0..60u64 {
+        ms += 1 + i * i * 37 % 1700;
+        if ms >= ENDS {
+            break;
+        }
+        w.at(ms);
+        let call = if i % 3 == 0 {
+            let more = (i as i128 * 777_777) % RATE + 1;
+            funded += more;
+            w.fund(more)
+        } else {
+            w.collect()
+        };
+        if call.is_success() {
+            out += paid(&call).iter().map(|p| p.1).sum::<i128>();
+        }
+        w.at(ms + 1);
+        let stream = w.stream();
+        assert_eq!(w.held(), stream.left + stream.owed);
+        assert_eq!((stream.paid, w.held() + out), (out, funded));
+        assert!(out + stream.owed <= RATE * (ms as i128 + 1) / 1000);
+    }
+    w.at(ENDS);
+    let end = paid(&w.run("anyone", || streams().close(ID)));
+    assert_eq!(out + end.iter().map(|p| p.1).sum::<i128>(), funded);
+    w.at(ENDS + 1);
+    assert_eq!(w.held(), 0);
+}
+
+#[test]
+fn nothing_is_added_after_its_time_and_anyone_can_close_it() {
+    let w = World::new();
+    w.at(ENDS - 1);
+    let close = || streams().close(ID);
+    fails(w.run("anyone", close), StreamError::NotOver);
+    w.at(ENDS);
+    fails(w.fund(1), StreamError::TooLate);
+    let end = w.run("anyone", close);
+    assert_eq!(paid(&end), [(TO, FUNDS)]);
+    went_home(&end, FUNDS);
+    w.at(ENDS + 1);
+    fails(w.run("anyone", close), StreamError::NotHere);
+}
+
+#[test]
+fn one_stream_never_pays_for_another() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, RATE, w.start + ENDS)
+        .assert_success();
+    w.at(5000);
+    let other = w.run("anyone", || streams().collect(ID + 1));
+    fails(other, StreamError::TooLittle);
+}
+
+#[test]
+fn records_that_make_no_sense_are_refused() {
+    let w = World::new();
+    w.at(1);
+    let (next, ends) = (ID + 1, w.start + ENDS);
+    let elsewhere = w.receive(next, StellarAddress::Contract([9; 32]), 1, ends);
+    fails(elsewhere, StreamError::Stranger);
+    fails(w.receive(next, HOME, 0, ends), StreamError::BadTerms);
+    fails(w.receive(next, HOME, MOST + 1, ends), StreamError::BadTerms);
+    fails(w.receive(next, HOME, 1, u64::MAX), StreamError::BadTerms);
+    let mut data = [&RATE.to_be_bytes()[..], &(ends / 1000).to_be_bytes()].concat();
+    fails(
+        w.receive_raw(next, HOME, data.clone()),
+        StreamError::BadTerms,
+    );
+    // A length that points past the end.
+    data.extend([200, 0, 0]);
+    fails(w.receive_raw(next, HOME, data), StreamError::BadTerms);
+    fails(w.fund(0), StreamError::BadAmount);
+    fails(w.fund(-1), StreamError::BadAmount);
+    fails(w.fund(MOST), StreamError::BadAmount);
+    let tick = || FlybyTickClient::new(&who("streams")).flyby_tick(ID);
+    fails(w.run("anyone", tick), StreamError::NotAllowed);
+    // One that arrives after its time still ends.
+    w.receive(next, HOME, 1, w.start - 5000).assert_success();
+}

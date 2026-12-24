@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
 const root = import.meta.dirname;
-const TEMPLATES = ["dice", "auction", "predict", "budget"];
+const TEMPLATES = ["dice", "auction", "predict", "budget", "stream"];
 const { values: { from }, positionals: [name = ""] } = parseArgs({ allowPositionals: true, options: { from: { type: "string" } } });
 const app = join(root, "apps", name);
 if (!/^[a-z][a-z0-9]*$/.test(name)) fail("Give it a name in small letters and digits: npm run new -- garden");

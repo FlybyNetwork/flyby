@@ -164,7 +164,7 @@ const page = (name: string, cwd: string, port: string) =>
     : start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
 const at = ["--dir", `data/${network}`];
 /** The apps made from templates. Their contracts run by themselves, so once they are deployed only their pages are left. */
-const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179" };
+const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171" };
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 await Promise.all([
   Promise.all([
@@ -191,5 +191,6 @@ Dice      http://localhost:5176
 Auction   http://localhost:5177
 Predict   http://localhost:5178
 Budget    http://localhost:5179
+Stream    http://localhost:5171
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);

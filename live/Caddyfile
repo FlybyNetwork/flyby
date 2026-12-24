@@ -56,6 +56,11 @@
 	import page
 }
 
+{$VITE_STREAM} {
+	root {$DIST:/dist}/stream
+	import page
+}
+
 {$VITE_GATEWAY} {
 	reverse_proxy {$BEHIND:flyby:8787}
 }

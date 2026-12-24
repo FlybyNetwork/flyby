@@ -1,0 +1,270 @@
+//! Stream: pay that builds up by the second. A payer signed the rate and the end
+//! on Stellar and adds the money here. Whoever earns it can have it sent to their
+//! Stellar account at any moment, and what was not earned by the end goes back.
+//! Its Stellar half is `apps/stream/stellar`.
+//!
+//! The tokens held are always exactly what is owed and left in the streams not
+//! yet over.
+#![cfg_attr(not(feature = "dev"), no_std)]
+
+use flyby_engine::*;
+use thruput_erc20_if::ERC20Client;
+use thruput_sdk::storage::{Map, Value};
+use thruput_sdk::*;
+
+thruput_sdk::declare_mock_contract!();
+
+const MS: u64 = 1_000_000;
+const SECOND: u64 = 1000 * MS;
+/// The soonest a timer can call.
+const SOON_MS: u64 = 50;
+/// Small enough that no sum here can overflow.
+pub const MOST: i128 = 1 << 50;
+/// The smallest payout before the end, 0.1 XLM: each one costs a transaction on Stellar.
+pub const LEAST: i128 = 1_000_000;
+
+#[contract_exception]
+pub enum StreamError {
+    AlreadyInitialized = 1,
+    NotAllowed = 2,
+    /// The record came from a contract other than this one's on Stellar.
+    Stranger = 3,
+    /// There is no such stream, or it is over.
+    NotHere = 4,
+    BadTerms = 5,
+    BadAmount = 6,
+    /// Its time is up.
+    TooLate = 7,
+    /// Not enough was earned for a payout yet.
+    TooLittle = 8,
+    NotOver = 9,
+}
+
+#[contract_type]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Config {
+    pub port: Address<FlybyPortClient>,
+    /// The streams' contract on Stellar.
+    pub home: StellarAddress,
+    pub tasks: Address<FlybyTasksClient>,
+    pub token: Address<ERC20Client>,
+}
+
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stream {
+    /// Gets what is not earned, on Stellar.
+    pub payer: StellarAddress,
+    /// Earns, and is paid on Stellar.
+    pub to: StellarAddress,
+    pub per_second: i128,
+    pub ends: TimePoint,
+    /// Not earned yet, as of `since`.
+    pub left: i128,
+    /// Earned and not paid out yet, as of `since`.
+    pub owed: i128,
+    pub paid: i128,
+    pub since: TimePoint,
+    pub over: bool,
+}
+
+impl Stream {
+    /// Moves what was earned since the last time from `left` to `owed`. Nothing is
+    /// earned while nothing is left, also not once more is added.
+    fn earn(&mut self, now: TimePoint) {
+        let until = now.min(self.ends).max(self.since);
+        let time = *until - *self.since;
+        let earned = (self.per_second * time as i128 / SECOND as i128).min(self.left);
+        self.left -= earned;
+        self.owed += earned;
+        self.since = until;
+    }
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct FundEvent {
+    #[topic]
+    pub stream: u64,
+    pub amount: i128,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct CollectEvent {
+    #[topic]
+    pub stream: u64,
+    pub amount: i128,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct OverEvent {
+    #[topic]
+    pub stream: u64,
+    /// In all, with what was collected before.
+    pub earned: i128,
+    pub returned: i128,
+}
+
+#[thruput_sdk::storage]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Streams {
+    config: Value<Config>,
+    /// By delegation.
+    streams: Map<u64, Value<Stream>>,
+}
+
+impl Streams {
+    fn running(&self, id: u64) -> Stream {
+        let stream = self.stream(id).or_throw(StreamError::NotHere);
+        ensure(!stream.over, StreamError::NotHere);
+        stream
+    }
+
+    fn finish(&mut self, id: u64, mut stream: Stream) {
+        stream.earn(get_block_timepoint());
+        let owed = core::mem::take(&mut stream.owed);
+        let returned = core::mem::take(&mut stream.left);
+        stream.paid += owed;
+        stream.over = true;
+        self.streams.at_mut(&id).set_exclusive(&stream);
+        let Config { port, token, .. } = self.config.get();
+        for (to, amount) in [(stream.to, owed), (stream.payer, returned)] {
+            if amount > 0 {
+                FlybyTokenClient::new(&token).exit(&to, amount);
+            }
+        }
+        let state = stream.paid.to_be_bytes()[..].try_into().ok();
+        port.client()
+            .release(id, state.or_throw(StreamError::BadTerms));
+        log_event(&OverEvent {
+            stream: id,
+            earned: stream.paid,
+            returned,
+        });
+    }
+}
+
+#[contract(throws = StreamError, emits(FundEvent, CollectEvent, OverEvent))]
+impl Streams {
+    pub fn initialize(&mut self, config: &Config) {
+        ensure(
+            self.config.try_get().none_if_missing().is_none(),
+            StreamError::AlreadyInitialized,
+        );
+        self.config.set_exclusive(config);
+    }
+
+    /// As of the last call that changed it: a page counts on from `since`.
+    pub fn stream(&self, id: u64) -> Option<Stream> {
+        self.streams.at(&id).try_get().none_if_missing()
+    }
+
+    /// Adds money to a stream. Anyone may, but what is not earned goes to its payer.
+    pub fn fund(&mut self, id: u64, amount: i128) {
+        let mut stream = self.running(id);
+        let now = get_block_timepoint();
+        ensure(now < stream.ends, StreamError::TooLate);
+        ensure(amount > 0 && amount <= MOST, StreamError::BadAmount);
+        stream.earn(now);
+        stream.left += amount;
+        let all = stream.left + stream.owed + stream.paid;
+        ensure(all <= MOST, StreamError::BadAmount);
+        self.streams.at_mut(&id).set_exclusive(&stream);
+        let token = self.config.get().token;
+        token
+            .client()
+            .transfer_from(&get_caller(), &get_current_address(), amount);
+        log_event(&FundEvent { stream: id, amount });
+    }
+
+    /// Sends what was earned so far to whoever earned it, on Stellar. Anyone may
+    /// ask, as it can go nowhere else.
+    pub fn collect(&mut self, id: u64) {
+        let mut stream = self.running(id);
+        stream.earn(get_block_timepoint());
+        let amount = core::mem::take(&mut stream.owed);
+        ensure(amount >= LEAST, StreamError::TooLittle);
+        stream.paid += amount;
+        // Exclusive, so two calls in one block cannot both pay the same money.
+        self.streams.at_mut(&id).set_exclusive(&stream);
+        let token = self.config.get().token;
+        FlybyTokenClient::new(&token).exit(&stream.to, amount);
+        log_event(&CollectEvent { stream: id, amount });
+    }
+
+    /// Pays everyone what is theirs, once the time is up. The timer does this;
+    /// anyone may, so that no money hangs on it.
+    pub fn close(&mut self, id: u64) {
+        let stream = self.running(id);
+        ensure(get_block_timepoint() >= stream.ends, StreamError::NotOver);
+        self.finish(id, stream);
+    }
+}
+
+#[contract]
+impl FlybyApp for Streams {
+    fn flyby_receive(
+        &mut self,
+        delegation: u64,
+        app: &StellarAddress,
+        _key: Key,
+        _state: State,
+        data: Data,
+    ) {
+        let config = self.config.get();
+        ensure(config.port == get_caller(), StreamError::NotAllowed);
+        ensure(*app == config.home, StreamError::Stranger);
+        // The rate, the last second in Unix time, the length of the payer's address, and both addresses.
+        let terms = data.as_slice().split_first_chunk();
+        let (per_second, rest) = terms.or_throw(StreamError::BadTerms);
+        let (ends, rest) = rest.split_first_chunk().or_throw(StreamError::BadTerms);
+        let (length, rest) = rest.split_first().or_throw(StreamError::BadTerms);
+        let both = rest.split_at_checked(*length as usize);
+        let (payer, to) = both.or_throw(StreamError::BadTerms);
+        let address = |bytes| StellarAddress::from_stellar(bytes).or_throw(StreamError::BadTerms);
+        let per_second = i128::from_be_bytes(*per_second);
+        ensure(per_second > 0 && per_second <= MOST, StreamError::BadTerms);
+        let ends = u64::from_be_bytes(*ends).checked_mul(SECOND);
+        let ends = ends.or_throw(StreamError::BadTerms);
+        let now = get_block_timepoint();
+        let wait = (ends.saturating_sub(*now) / MS + 1).max(SOON_MS);
+        let wait = u32::try_from(wait).ok().or_throw(StreamError::BadTerms);
+        self.streams.at_mut(&delegation).set_exclusive(&Stream {
+            payer: address(payer),
+            to: address(to),
+            per_second,
+            ends: TimePoint::new(ends),
+            left: 0,
+            owed: 0,
+            paid: 0,
+            since: now,
+            over: false,
+        });
+        config.tasks.client().schedule(delegation, wait, 1);
+    }
+
+    /// The payer ended it early, on Stellar.
+    fn flyby_release(&mut self, delegation: u64) {
+        let port = self.config.get().port;
+        ensure(
+            get_caller() == port.client().operator(),
+            StreamError::NotAllowed,
+        );
+        let stream = self.running(delegation);
+        self.finish(delegation, stream);
+    }
+}
+
+#[contract]
+impl FlybyTick for Streams {
+    fn flyby_tick(&mut self, id: u64) -> bool {
+        ensure(
+            self.config.get().tasks == get_caller(),
+            StreamError::NotAllowed,
+        );
+        // Someone may have closed it, or the payer ended it.
+        if self.stream(id).is_some_and(|stream| !stream.over) {
+            self.close(id);
+        }
+        false
+    }
+}

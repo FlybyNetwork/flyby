@@ -1,0 +1,162 @@
+import "@fontsource-variable/archivo/wdth.css";
+import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { $, buttons } from "../../buttons.ts";
+import { sessionClock } from "../../clock.ts";
+import { typed, xlm } from "../../money.ts";
+import { past } from "../../past.ts";
+import { Earner } from "./earner.ts";
+import { earned, Payer } from "./payer.ts";
+import { stream } from "./stream.ts";
+
+const SHOWN = 6;
+
+const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
+const contracts = await (await fetch("/app.json")).json();
+const app = engineAddress(contracts.app);
+const me = new Payer(flyby, contracts);
+const earner = new Earner(flyby, app);
+const clock = sessionClock();
+const { PriceEvent } = flyby_engine.v0_1;
+const { CollectEvent, OverEvent } = stream.v0_1;
+
+let balance = 0n;
+/** The deposit and the approval are both done: a reload can come between them. */
+let ready = false;
+let now: Awaited<ReturnType<Payer["look"]>>;
+
+/** Seconds until it ends. */
+const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
+/** What it holds and ever held. */
+const all = () => (now ? now.left + now.owed + now.paid : 0n);
+const total = () => (now?.over ? now.paid : now ? earned(now, clock.now()) : 0n);
+const value = (id: string) => $<HTMLInputElement>(id).value;
+
+const { on, draw } = buttons(() => [
+  ...(ready ? [] : ["start"]),
+  ...(balance >= TOKEN ? ["out"] : []),
+  ...(ready && (!now || now.over) ? ["open"] : []),
+  ...(ready && left() > 0 && all() === 0n ? ["fund"] : []),
+  ...(left() > 0 && total() - now!.paid >= TOKEN / 10n ? ["collect"] : []),
+  ...(left() > 0 ? ["end"] : []),
+], () => {
+  $("balance").textContent = xlm(balance);
+  $("fund").hidden = !(left() > 0 && all() === 0n);
+  $("state").textContent = !now
+    ? "Nobody is being paid yet."
+    : now.over ? `It is over. ${xlm(now.paid)} XLM went to the worker, and the rest came back.`
+    : all() === 0n ? "Signed. It pays once there is money in it."
+    : left() > 0 ? `Pays for another ${left()} s.` : "Its time is up.";
+  $("paid").textContent = xlm(now?.paid ?? 0n);
+});
+
+/** Between two calls nothing reaches the page, and nothing has to: the rate is known. */
+function count() {
+  const sum = total();
+  $("earned").textContent = (Number(sum) / Number(TOKEN)).toFixed(4);
+  const share = (part: bigint) => (all() ? String(Number((part * 10_000n) / all()) / 10_000) : "0");
+  $("tape").style.setProperty("--earned", share(sum));
+  $("tape").style.setProperty("--paid", share(now?.paid ?? 0n));
+  requestAnimationFrame(count);
+}
+
+async function read() {
+  const place = me.place;
+  const [mine, approved, found, sent] = await Promise.all([
+    me.balance(),
+    me.approved(),
+    place && me.look(place.session),
+    place ? payouts(place.session) : [],
+  ]);
+  return { mine, approved, found, sent };
+}
+
+function show({ mine, approved, found, sent }: Awaited<ReturnType<typeof read>>) {
+  [balance, ready, now] = [mine, approved && mine >= TOKEN, found];
+  $("payouts").replaceChildren(...sent.slice(0, SHOWN).map((amount) => {
+    const row = document.createElement("li");
+    row.textContent = `${xlm(amount)} XLM sent to Stellar`;
+    return row;
+  }));
+  draw();
+}
+
+/** What was sent to the worker so far, newest first. */
+async function payouts(id: bigint) {
+  const topics = { stream: id };
+  const over = await past(
+    flyby.client,
+    [OverEvent.filter({ addresses: [app], topics })],
+    (event) => OverEvent.decode(event)?.fields.earned,
+    () => true,
+  );
+  const collected = await past(
+    flyby.client,
+    [CollectEvent.filter({ addresses: [app], topics })],
+    (event) => CollectEvent.decode(event)?.fields.amount,
+    (seen) => !over.length && seen.length >= SHOWN,
+  );
+  const last = (over[0] ?? 0n) - collected.reduce((sum, amount) => sum + amount, 0n);
+  return over.length && last > 0n ? [last, ...collected] : collected;
+}
+
+/** Enough to pay until the end. */
+async function fund(id: bigint) {
+  const amount = typed(value("rate")) * BigInt(Math.max(1, left()));
+  await me.fund(id, amount);
+}
+
+on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
+  await me.start(() => {}, () => {});
+  await again();
+});
+on("out", "Cashing out", async () => {
+  const amount = await me.cashOut(me.account);
+  await again();
+  return `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
+});
+on("open", "Signing the terms on Stellar", async () => {
+  const [rate, time] = [typed(value("rate")), Math.round(Number(value("time")))];
+  if (!(time > 0)) throw new Error("Enter how long it runs");
+  if (rate * BigInt(time) > balance) throw new Error("You do not have that much");
+  await earner.ready();
+  const id = await me.open(value("to").trim() || earner.account, rate, Math.floor(clock.now() / 1000) + time);
+  await again();
+  await fund(id);
+  await again();
+  return "The pay is running.";
+});
+on("fund", "Adding the money", async () => {
+  await fund(me.place!.session);
+  await again();
+});
+on("collect", "Sending it to Stellar", async () => {
+  await earner.collect(me.place!.session);
+  await again();
+  return "On its way to the worker's Stellar account. The pay keeps running.";
+});
+on("end", "Ending it on Stellar", async () => {
+  await me.end(me.place!.id);
+  return "Ended. The worker gets what was earned by then, and the rest comes back to you.";
+});
+
+const { again } = flyby.watch({
+  contracts: [app, engineAddress(flyby.status.feeds[0]!.engine)],
+  read,
+  show,
+  take: (events) => {
+    let ours = false;
+    for (const e of events) {
+      const quote = PriceEvent.decode(e);
+      if (quote) clock.heard(quote.fields.at);
+      else ours = true;
+    }
+    return ours;
+  },
+});
+
+setInterval(draw, 250);
+$("notice").textContent = "";
+$<HTMLInputElement>("to").placeholder = `${earner.account.slice(0, 6)}…${earner.account.slice(-6)}, made for this page`;
+draw();
+count();

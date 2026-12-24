@@ -1,0 +1,85 @@
+import { Stream } from './types.js';
+import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
+import { Address } from '@stellar/stellar-sdk';
+export interface Client {
+    /**
+     * Ends a stream early. What was earned by then is paid out, and the rest
+     * comes back.
+     */
+    end(args: {
+        id: bigint;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
+    /**
+     * Lets `to` earn on the session until `ends`, and returns the stream's
+     * number. The money is added there.
+     */
+    open(args: {
+        payer: string | Address;
+        to: string | Address;
+        per_second: bigint;
+        ends: bigint;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    stream(args: {
+        id: bigint;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<Stream, Error>>>;
+    /**
+     * How many streams there have been. The next one gets this number.
+     */
+    streams(options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
+    /**
+     * Ends a stream whose session did not answer `end`. This brings back no money.
+     */
+    rollback(args: {
+        id: bigint;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * Chooses where streams go. Whoever runs the session decides what becomes of
+     * them there, so this is not up to the user.
+     */
+    set_session(args: {
+        operator: number;
+        engine_app: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<void>>;
+    flyby_undelegate(args: {
+        key: Uint8Array;
+        state: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+}
+export declare class Client extends ContractClient {
+    readonly options: ContractClientOptions;
+    constructor(options: ContractClientOptions);
+    static deploy<T = Client>(args: {
+        hub: string | Address;
+        owner: string | Address;
+    }, options: MethodOptions & Omit<ContractClientOptions, 'contractId'> & {
+        salt?: Uint8Array;
+        address?: string;
+    } & ({
+        wasmHash: Uint8Array | string;
+        format?: "hex" | "base64";
+        externalRef?: never;
+    } | {
+        externalRef: ExternalExecutableRef;
+        wasmHash?: never;
+        format?: never;
+    })): Promise<AssembledTransaction<T>>;
+    readonly fromJson: {
+        end: (json: string) => AssembledTransaction<Result<number, Error>>;
+        open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        stream: (json: string) => AssembledTransaction<Result<Stream, Error>>;
+        streams: (json: string) => AssembledTransaction<bigint>;
+        rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
+        set_session: (json: string) => AssembledTransaction<void>;
+        flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
+    };
+    /** @deprecated Use fromJson instead. */
+    readonly fromJSON: {
+        end: (json: string) => AssembledTransaction<Result<number, Error>>;
+        open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        stream: (json: string) => AssembledTransaction<Result<Stream, Error>>;
+        streams: (json: string) => AssembledTransaction<bigint>;
+        rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
+        set_session: (json: string) => AssembledTransaction<void>;
+        flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
+    };
+}
