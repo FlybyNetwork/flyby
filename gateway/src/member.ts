@@ -467,7 +467,7 @@ export async function checkRests(
 ) {
   for (const action of actions) {
     const rest = seen.rest(app, action.number);
-    if (!rest) continue;
+    if (!rest) throw new Disagreement(`Action ${action.number} rests on no commit`);
     const { delegation, number, key } = rest;
     if (commits.some((c) => c.delegation === delegation && c.number >= number)) continue;
     const { result: record, simulation } = await hub.record({ app, key });

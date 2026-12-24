@@ -162,7 +162,7 @@ pub trait FlybyPort {
     fn release(&mut self, delegation: u64, state: State);
 
     /// Asks for `flyby_action` to be called on a Stellar contract after a
-    /// commit made in this same transaction. Call it before a `release`.
+    /// commit of the same record, made in this same transaction. Call it before a `release`.
     #[contract(effect = "stateChanging")]
     fn act(&mut self, delegation: u64, contract: &StellarAddress, data: Data);
 
