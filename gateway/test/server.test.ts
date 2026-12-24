@@ -157,7 +157,7 @@ test("anyone can deploy, call and follow a contract with only the faucet's token
   await sleep(50);
   await run(operator, push(other, 5n));
   for (const price of [1n, 2n, 3n]) await run(wallet, push(feed, price));
-  await sleep(200);
+  for (const end = Date.now() + 10_000; seen.length < 3 && Date.now() < end; ) await sleep(5);
   unfollow();
   assert.deepEqual(
     seen.map((e) => decodeEvent(e)?.fields.price),
