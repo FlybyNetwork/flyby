@@ -5,6 +5,7 @@ import { type ContractSigner, engineAddress, type Flyby, openFlyby, refusal, typ
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type How, TooLittle } from "../../account.ts";
 import { clockGap } from "../../clock.ts";
+import { whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { passkey } from "../../passkey.ts";
 import { connect, WalletError } from "../../wallet.ts";
@@ -283,6 +284,7 @@ async function open() {
   const { client } = flyby;
   player = new Player(flyby, app);
   whenMoved("/market.json", () => location.reload(), market.app);
+  whenClosing(flyby);
   const me = player.address.join();
   void showBalance();
   $("play").onclick = () => void begin(flyby, "test");
