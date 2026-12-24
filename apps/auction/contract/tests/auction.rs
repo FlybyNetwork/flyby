@@ -329,6 +329,36 @@ fn an_auction_stands_still_while_the_session_is_away() {
 }
 
 #[test]
+fn bidding_does_not_open_again_once_a_bid_was_shown() {
+    let h = House::new();
+    h.bid("alice", 300, 300).assert_success();
+    h.at(PHASE - 1_000);
+    h.tick().assert_success();
+    // The timer stalls just as bidding ends. Shown now, Alice's bid would help Bob.
+    h.leap(PHASE + 4_000);
+    fails(h.show("alice", 300), AuctionError::Away);
+    h.tick().assert_success();
+    h.at(PHASE + 6_000);
+    h.show("alice", 300).assert_success();
+    // Later stalls only leave more time to show.
+    h.leap(PHASE + 11_000);
+    h.tick().assert_success();
+    h.at(PHASE + 11_001);
+    fails(h.bid("bob", 301, 301), AuctionError::WrongTime);
+
+    let h = House::new();
+    h.bid("alice", 300, 300).assert_success();
+    h.at(PHASE - 1_000);
+    h.tick().assert_success();
+    h.leap(PHASE + 1_000);
+    h.show("alice", 300).assert_success();
+    h.leap(PHASE + 3_000);
+    h.tick().assert_success();
+    h.at(PHASE + 3_001);
+    fails(h.bid("bob", 301, 301), AuctionError::WrongTime);
+}
+
+#[test]
 fn an_auction_whose_timer_stopped_can_be_ended_by_hand() {
     let h = House::new();
     h.bid("alice", 300, 300).assert_success();

@@ -39,6 +39,8 @@ pub enum AuctionError {
     AlreadyShown = 11,
     /// Deposits come back once the auction is over.
     NotOver = 12,
+    /// The session was away. Again in a second.
+    Away = 13,
 }
 
 #[contract_type]
@@ -170,7 +172,8 @@ impl Auction {
         if gap <= AWAY_MS * MS {
             return false;
         }
-        if last < sale.shows {
+        // Nobody may bid once a bid was shown.
+        if last < sale.shows && sale.best.is_none() {
             sale.shows = TimePoint::new(*sale.shows + gap);
         }
         sale.ends = TimePoint::new(*sale.ends + gap);
@@ -248,6 +251,9 @@ impl Auction {
             now >= sale.shows && now < sale.ends,
             AuctionError::WrongTime,
         );
+        // The time that was lost is still to be added, and may let others bid.
+        let quiet = (*now).saturating_sub(*self.looks.at(&auction).get());
+        ensure(quiet <= AWAY_MS * MS, AuctionError::Away);
         let bidder = get_caller();
         let mut bid = self.sealed(auction, bidder);
         ensure(!bid.shown, AuctionError::AlreadyShown);
