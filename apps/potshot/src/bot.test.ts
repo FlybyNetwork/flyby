@@ -35,6 +35,16 @@ test("nobody sees through the long walls", () => {
   assert(sees(blocks, { x: 1700, y: 1700, z: 0 }, { x: 0, y: 1700, z: 0 }));
 });
 
+test("nobody loses their seat while another is empty", () => {
+  const match = new Match();
+  const sit = (seat: number, heard: number) => match.fighters.set(seat, { seat, heard } as Fighter);
+  sit(0, 0);
+  sit(1, Infinity);
+  assert.deepEqual(match.free(), [2, 3, 4, 5, 6, 7]);
+  for (let seat = 2; seat < 8; seat++) sit(seat, Infinity);
+  assert.deepEqual(match.free(), [0]);
+});
+
 test("a computer player leaves those alone who closed the page", (t) => {
   let now = 1e6;
   mock.method(performance, "now", () => now);

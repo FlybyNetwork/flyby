@@ -58,7 +58,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     const wanted = people ? Math.max(0, COMPANY - people) : 0;
     const { round } = match;
     const now = match.now();
-    if (people && now > round.ends + 500 && Date.now() > ending) {
+    // A win is kept even if its winner closed the page.
+    if ((people || match.contested()) && now > round.ends + 500 && Date.now() > ending) {
       ending = Date.now() + 2000;
       void act(bots[0]!, bots[0]!.player.end());
     }

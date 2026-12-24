@@ -173,6 +173,10 @@ function scores() {
     return row;
   }));
   const seated = playing && mySeat() !== undefined;
+  if (playing && !seated && document.body.classList.contains("in")) {
+    $("trouble").textContent = "You were away, and someone took your place.";
+    return stop();
+  }
   if (!seated) body = undefined;
   document.body.classList.toggle("in", seated);
 }
@@ -288,7 +292,7 @@ function hud(mine: Fighter | undefined, on: boolean, time: number, now: number) 
   $("rounds").textContent = body ? (body.reloading && now < body.busy ? "loading" : `${body.rounds}`) : "";
   $("speed").textContent = body?.took ? `Last shot confirmed in ${Math.round(body.took)} ms` : "";
   if (winner && time < winner.until) {
-    const who = winner.name === me?.name ? "You win the round" : winner.name ? `${called(winner.name)} wins` : "A draw";
+    const who = winner.name === me?.name ? "You win the round" : winner.name ? `${called(winner.name)} wins` : "No winner this round";
     return say(who, `Next round in ${Math.ceil((winner.until - time) / 1000)}`);
   }
   if (body && !locked()) return say("Click to play", "W A S D to move, space to jump, R to reload, Esc to let go");

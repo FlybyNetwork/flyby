@@ -85,10 +85,17 @@ export class Match {
     return [...this.fighters.values()].filter((f) => Date.now() < f.heard + AWAY_MS);
   }
 
-  /** A seat to sit down in, if there is one. */
+  /** The seats to sit down in: empty ones, or if there are none, those of players who are away. */
   free() {
+    const seats = Array.from({ length: SEATS }, (_, n) => n);
+    const empty = seats.filter((n) => !this.fighters.has(n));
     const taken = new Set(this.here().map((f) => f.seat));
-    return Array.from({ length: SEATS }, (_, n) => n).filter((n) => !taken.has(n));
+    return empty.length ? empty : seats.filter((n) => !taken.has(n));
+  }
+
+  /** Whether somebody could win the round. */
+  contested() {
+    return this.#scored === this.round.number && [...this.fighters.values()].some((f) => f.kills > 0);
   }
 
   /** The session's clock, as of the news that came fastest. */
