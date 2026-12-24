@@ -22,6 +22,37 @@ export const MOST_BLOCKS = 100;
 const MOST_CHARACTERS = 4_000_000;
 
 type Ask = [method: string, params: object];
+type Answer = { id: number; result?: any; error?: { message: string } };
+
+/** The engine takes 1000 requests at once, and some 10 MB. */
+const MOST_ASKED = 500;
+const MOST_ASKED_CHARACTERS = 2_000_000;
+
+/** What was asked at once is more than it takes, or than it wants to answer. */
+class TooMuch extends Error {}
+
+/** Asks the engine all of it, in this order, and gives the answers in the same one. */
+export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
+  const answers: Answer[] = [];
+  const bodies = calls.map(([method, params], id) => JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+  for (let from = 0, to; from < bodies.length; from = to) {
+    let size = 0;
+    for (to = from; to < bodies.length && to - from < MOST_ASKED; to++) {
+      size += bodies[to]!.length;
+      if (to > from && size > MOST_ASKED_CHARACTERS) break;
+    }
+    const answer = await fetch(node, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: `[${bodies.slice(from, to).join()}]`,
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
+    });
+    const found = await answer.json() as Answer[] | Answer;
+    if (!Array.isArray(found)) throw new TooMuch(`The engine takes none of it: ${found.error?.message}`);
+    for (const one of found) answers[one.id] = one;
+  }
+  return answers;
+}
 
 export class Journal {
   readonly #db: DatabaseSync;
@@ -33,7 +64,7 @@ export class Journal {
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = NORMAL;
+      PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS signature (
         call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)
       ) WITHOUT ROWID;
@@ -94,7 +125,7 @@ export class Journal {
     const blocks: Block[] = [];
     let size = 0;
     for (const [i, head] of made.entries()) {
-      const calls = await this.#signed(lists[i]!);
+      const calls = await this.#signed(lists[i]!, head.blockHeight === "1");
       size += calls.reduce((sum, call) => sum + call.length, 0);
       if (blocks.length && size > MOST_CHARACTERS) break;
       const { blockHeight, blockTimepoint: time, txsHash, eventsHash, storageHash } = head;
@@ -121,30 +152,30 @@ export class Journal {
     return calls;
   }
 
-  async #signed(calls: string[]) {
+  async #signed(calls: string[], unsigned: boolean) {
     const inputs = await this.#ask(calls.map((transactionHash) => ["getTransactionInput", { transactionHash }]));
     const find = this.#db.prepare("SELECT signature FROM signature WHERE call = ?");
     return inputs.map(({ transactionXdr }, i) => {
       const signature = find.get(fromBase58(calls[i]!, 32))?.signature as Uint8Array | undefined;
+      // Only the engine's first block has a call that nobody signed.
+      if (!signature && !unsigned) throw new Error(`The signature of ${calls[i]} is lost`);
       return signature ? transactionXdr + Buffer.from(signature).toString("hex") : transactionXdr;
     });
   }
 
   async #ask(calls: Ask[]): Promise<any[]> {
-    if (!calls.length) return [];
-    const body = calls.map(([method, params], id) => ({ jsonrpc: "2.0", id, method, params }));
-    const answer = await fetch(this.#node, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
-    });
-    const results: any[] = [];
-    for (const { id, result, error } of await answer.json() as any[]) {
-      if (error) throw new Error(`The engine refused ${calls[id]?.[0]}: ${error.message}`);
-      results[id] = result;
+    try {
+      const answers = await askAll(this.#node, calls, 10_000);
+      return answers.map(({ result, error }, i) => {
+        if (error) throw new Error(`The engine refused ${calls[i]?.[0]}: ${error.message}`);
+        return result;
+      });
+    } catch (e) {
+      // Only the engine knows how long its answers are.
+      if (!(e instanceof TooMuch) || calls.length < 2) throw e;
+      const half = Math.ceil(calls.length / 2);
+      return [...await this.#ask(calls.slice(0, half)), ...await this.#ask(calls.slice(half))];
     }
-    return results;
   }
 }
 

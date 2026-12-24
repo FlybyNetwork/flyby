@@ -21,7 +21,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
 import { type Claim, MOST_BODY } from "./council.ts";
-import type { Block } from "./journal.ts";
+import { askAll, type Block } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { sentIn } from "./sent.ts";
 import { bundleMessage, cashOutMessage } from "./stellar.ts";
@@ -57,6 +57,8 @@ interface Session {
 
 /** The operator, or its engine, did something it could not have done honestly. */
 class Disagreement extends Error {}
+/** Our own engine did not do its part, so it has to begin again. */
+class Unfit extends Error {}
 
 const digest = (value: unknown) => createHash("sha256").update(toText(value)).digest("hex");
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -247,6 +249,7 @@ export async function startMember(options: MemberOptions) {
     if (signal.aborted) return;
     state = "stopped";
     why = e instanceof Error ? e.message : String(e);
+    if (e instanceof Unfit) seen.spoiled = true;
     if (!(e instanceof Disagreement)) return options.onExit(why);
     // Started again, it begins from the first block: what is really wrong shows again.
     seen.spoiled = true;
@@ -280,21 +283,17 @@ function checkOrder(blocks: Block[], height: number) {
 }
 
 /** Runs the calls of the blocks, and compares what came of them. */
-async function runAgain(client: Client, url: string, blocks: Block[]) {
-  const steps = blocks.flatMap((block) => [
-    ...block.calls.map((signedTransaction) => ({ method: "sendTransaction", params: { signedTransaction } })),
-    { method: "dev_produceBlock", params: { blockTimepoint: block.time } },
-  ]);
-  const answer = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(steps.map((step, id) => ({ jsonrpc: "2.0", id, ...step }))),
-  });
+export async function runAgain(client: Client, url: string, blocks: Block[]) {
+  const answers = await askAll(url, blocks.flatMap((block) => [
+    ...block.calls.map((signedTransaction) => ["sendTransaction", { signedTransaction }] as [string, object]),
+    ["dev_produceBlock", { blockTimepoint: block.time }] as [string, object],
+  ]));
   // A call it will not take makes the block come out differently, which is seen below.
-  const failed = (await answer.json() as { error?: { message: string } }[]).find((a) => a.error)?.error;
+  const failed = answers.find((a) => a.error)?.error;
   for (const block of blocks) {
     const head = await made(client, block.height);
     if (head.txsHash !== block.txsHash || head.eventsHash !== block.eventsHash) {
+      if (JSON.stringify(failed ?? "").includes("backendUnavailable")) throw new Unfit(`Our engine did not take a call: ${failed!.message}`);
       throw new Disagreement(`Block ${block.height} comes out differently${failed ? ` (${failed.message})` : ""}`);
     }
   }
