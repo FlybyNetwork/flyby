@@ -1,4 +1,4 @@
-import { Address, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
@@ -65,6 +65,15 @@ export function openRpc(net: StellarNetwork) {
     allowHttp: net.rpcUrl.startsWith("http://"),
     timeout: 30_000,
   });
+}
+
+/** Whether an account asks that payments to it say who they are for, as those of exchanges
+ * do (SEP-29). What the hub pays out cannot, so it would be lost to its owner there. */
+export async function needsMemo(net: StellarNetwork, account: string) {
+  if (!StrKey.isValidEd25519PublicKey(account)) return false;
+  const accountId = Keypair.fromPublicKey(account).xdrAccountId();
+  const key = xdr.LedgerKey.data(new xdr.LedgerKeyData({ accountId, dataName: "config.memo_required" }));
+  return (await openRpc(net).getLedgerEntries(key)).entries.length > 0;
 }
 
 /** Without a key it can only read. */

@@ -12,8 +12,8 @@
               <tr><td>Data sent with a hand-over or an action</td><td>768 bytes</td></tr>
               <tr><td>Timer</td><td>Every 50 ms or slower</td></tr>
               <tr><td>Timers and random requests waiting, one app</td><td>1,000. More are dropped, and <a href="/docs/timers/">not picked up later</a>. 32 are called at once</td></tr>
-              <tr><td>Commits and cash-outs</td><td>One Stellar transaction a ledger for each operator. Commits are joined; cash-outs go one at a time, by turns the longest waiting and the largest</td></tr>
-              <tr><td>Transactions waiting for Stellar, one app</td><td>After 200, records changed together may arrive apart. After 1,000 with actions, new actions are dropped. A megabyte waiting does the same, or an equal share of 16 MB when more than 16 apps have work waiting</td></tr>
+              <tr><td>Commits and cash-outs</td><td>One Stellar transaction a ledger for each operator. Commits are joined; cash-outs go one at a time, by turns the longest waiting and the largest of each token. Refused ones get one turn in ten while others wait</td></tr>
+              <tr><td>Transactions waiting for Stellar, one app</td><td>After 200, records changed together may arrive apart. After 1,000 with actions, new actions are dropped. A megabyte waiting does the same, or an equal share of 16 MB when more than 16 apps have over 16 KB waiting</td></tr>
               <tr><td>Your contract's answer when a record arrives</td><td>Nine seconds, then that record and those behind it go home</td></tr>
               <tr><td>Way out</td><td>720 ledgers after asking, about an hour</td></tr>
               <tr><td>Price history</td><td>A week</td></tr>

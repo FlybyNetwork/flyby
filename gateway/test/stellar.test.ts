@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { before, test } from "node:test";
-import { Address, contract, Keypair } from "@stellar/stellar-sdk";
-import { clientOptions, friendbot, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner } from "@flyby/sdk";
+import { Address, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { clientOptions, friendbot, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { assetContract, bundleMessage, hubCalls, Refused, uploadCode } from "../src/stellar.ts";
+import { assetContract, bundleMessage, hubCalls, payRent, Refused, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -204,4 +204,37 @@ test("a bundle of any size too large for Stellar is refused, so that it is made 
     const commits = Array.from({ length: records }, (_, i) => commit(i, BigInt(i + 1), Buffer.alloc(4096), false));
     await assert.rejects(calls.commit({ app, commits, actions: [] }), Refused, `${records} records`);
   }
+});
+
+test("the hub's rent is paid before a commit or a cash-out would have to, and only then", async () => {
+  const { contractId } = probe.options;
+  const server = openRpc(net);
+  const lives = async () => {
+    const { entries, latestLedger } = await server.getLedgerEntries(new Contract(contractId).getFootprint());
+    return entries[0]!.liveUntilLedgerSeq! - latestLedger;
+  };
+  // A longer life than it has, whatever this network gives a new contract.
+  const most = (await lives()) * 2;
+  let sent = 0;
+  await payRent(net, payer!, contractId, () => sent++, most);
+  assert.equal(sent, 1);
+  assert((await lives()) > most * 0.9);
+  await payRent(net, payer!, contractId, () => sent++, most);
+  assert.equal(sent, 1);
+});
+
+test("an exchange's account that needs a memo is told apart", async () => {
+  const exchange = Keypair.random();
+  await friendbot(net, exchange.publicKey());
+  assert.equal(await needsMemo(net, exchange.publicKey()), false);
+  const server = openRpc(net);
+  const tx = new TransactionBuilder(await server.getAccount(exchange.publicKey()), { fee: "1000", networkPassphrase: net.passphrase })
+    .addOperation(Operation.manageData({ name: "config.memo_required", value: "1" }))
+    .setTimeout(60)
+    .build();
+  tx.sign(exchange);
+  assert.equal((await server.pollTransaction((await server.sendTransaction(tx)).hash)).status, "SUCCESS");
+  assert.equal(await needsMemo(net, exchange.publicKey()), true);
+  assert.equal(await needsMemo(net, probe.options.contractId), false);
+  assert.equal(await needsMemo(net, Keypair.random().publicKey()), false);
 });

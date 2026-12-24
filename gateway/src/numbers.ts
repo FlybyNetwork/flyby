@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import type { rpc, Transaction } from "@stellar/stellar-sdk";
 import { load, save } from "./text.ts";
 
+const ELSEWHERE = "This session's accounts on Stellar are in use elsewhere: another copy of its folder is running. Stop one of them, or both would pay the same cash-outs";
+
 /** The number of the last transaction each of our accounts on Stellar may have sent, on disk
  * before it is sent. If Stellar knows a later one, this folder is an old copy: its engine
  * still holds tokens that were paid out since, and would pay them again. */
@@ -29,7 +31,10 @@ export class Numbers {
 
   sending(tx: Transaction) {
     const number = BigInt(tx.sequence);
-    if (number <= this.#last[tx.source]!) return;
+    const last = this.#last[tx.source]!;
+    if (number <= last) return;
+    // Nothing is sent past this, as the other copy may have paid what we are about to.
+    if (number > last + 1n) throw new Error(ELSEWHERE);
     this.#last[tx.source] = number;
     save(this.#file, this.#last);
   }

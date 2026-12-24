@@ -6,7 +6,7 @@ import { toBase58 } from "@thruputchain/client";
 import { type Client, engineAddress, gas, type randomProver, refusal, run, type Wallet } from "@flyby/sdk";
 import { FlybyRandom, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
-import { type EngineEvent, tail } from "./tail.ts";
+import { type EngineEvent, groups, tail } from "./tail.ts";
 
 const MS = 1_000_000n;
 /** A timer whose app refuses this many calls in a row is dropped. */
@@ -16,6 +16,10 @@ const MAX_ANSWERS = 1000;
 /** Timers and random requests of one app: how many may wait, and how many calls for
  * them are out at once, so that its thousands do not hold up other apps'. */
 const MOST_EACH = 1000;
+/** And of all apps. Past this, the app with the most gives up its newest. */
+const MOST_ALL = 20_000;
+/** How many timers are read back at once after a restart. */
+const READ_AT_ONCE = 100;
 const MOST_SENDING = 32;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
@@ -58,11 +62,54 @@ interface Job {
   due: number;
 }
 type Ticking = Job & { every: number };
-type Request = Job & { count: bigint; seed: Uint8Array };
+type Request = Job & { count: bigint; seed: Uint8Array; proof?: Awaited<ReturnType<ServiceOptions["prove"]>> };
 
-const idle = { sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: 0 };
+const idle = () => ({ sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: Date.now() });
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
 const appOf = (key: string) => key.slice(0, key.indexOf("/"));
+
+/** The timers and random requests that wait, and how many of them each app has. */
+class Waiting {
+  readonly tasks = new Map<string, Ticking>();
+  readonly requests = new Map<string, Request>();
+  readonly #apps = new Map<string, Set<{ from: Map<string, Job>; key: string }>>();
+  readonly #places = new Map<Job, { from: Map<string, Job>; key: string }>();
+  readonly #dropped: (key: string, why: string) => void;
+
+  constructor(dropped: (key: string, why: string) => void) {
+    this.#dropped = dropped;
+  }
+
+  add<J extends Job>(to: Map<string, J>, key: string, job: J) {
+    this.delete(to, key);
+    const app = appOf(key);
+    const mine = this.#apps.get(app)?.size ?? 0;
+    if (mine >= MOST_EACH) return this.#dropped(key, `its app has ${MOST_EACH} timers and random requests waiting`);
+    if (this.#places.size >= MOST_ALL) {
+      let most: Set<{ from: Map<string, Job>; key: string }> | undefined;
+      for (const places of this.#apps.values()) if (places.size > (most?.size ?? 0)) most = places;
+      const crowded = "too many timers and random requests are waiting";
+      if (!most || most.size <= mine + 1) return this.#dropped(key, crowded);
+      const newest = [...most].at(-1)!;
+      this.delete(newest.from, newest.key);
+      this.#dropped(newest.key, crowded);
+    }
+    const place = { from: to as Map<string, Job>, key };
+    to.set(key, job);
+    this.#places.set(job, place);
+    this.#apps.set(app, (this.#apps.get(app) ?? new Set()).add(place));
+  }
+
+  delete(from: Map<string, Job>, key: string) {
+    const job = from.get(key);
+    if (!job) return;
+    from.delete(key);
+    const places = this.#apps.get(appOf(key))!;
+    places.delete(this.#places.get(job)!);
+    if (!places.size) this.#apps.delete(appOf(key));
+    this.#places.delete(job);
+  }
+}
 
 export async function startServices(o: ServiceOptions) {
   const known = await patiently(() => FlybyRandom.v0_1.key.view({ client: o.client, address: o.random, args: undefined }))
@@ -71,20 +118,11 @@ export async function startServices(o: ServiceOptions) {
     const cause = "cause" in known ? known.cause : undefined;
     throw new Error("This session's random contract is not made for our key, so another version of this code opened it. Go back to that one, or move its folder away to start a new session", { cause });
   }
-  const tasks = new Map<string, Ticking>();
-  const requests = new Map<string, Request>();
+  const waiting = new Waiting((key, why) => o.onError(new Error(`Dropped ${key}: ${why}`)));
+  const { tasks, requests } = waiting;
   const working = new Set<Promise<void>>();
   let block = BigInt(o.owed.block);
   const sending = new Map<string, number>();
-
-  function hasRoom(key: string) {
-    const app = appOf(key);
-    let waiting = 0;
-    for (const jobs of [tasks, requests]) for (const other of jobs.keys()) if (appOf(other) === app) waiting++;
-    if (waiting < MOST_EACH) return true;
-    o.onError(new Error(`Dropped ${key}: its app has ${MOST_EACH} timers and random requests waiting`));
-    return false;
-  }
 
   async function reload(app: ContractAddress, tag: bigint) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
@@ -102,12 +140,12 @@ export async function startServices(o: ServiceOptions) {
     task: { every_ms: bigint; due: bigint } | null,
   ) {
     const key = keyOf(app, tag);
-    if (!task) return void tasks.delete(key);
+    if (!task) return waiting.delete(tasks, key);
     const old = tasks.get(key);
     const every = Number(task.every_ms);
     // The block that runs a tick must be stamped after it is due.
     const due = Number(task.due / MS) + o.blockMs;
-    if (!old) hasRoom(key) && tasks.set(key, { app, tag, ...idle, every, due });
+    if (!old) waiting.add(tasks, key, { app, tag, ...idle(), every, due });
     // This may be news of a tick older than the one last sent.
     else if (old.every === every) old.due = Math.max(old.due, due);
     else Object.assign(old, { every, due });
@@ -131,9 +169,9 @@ export async function startServices(o: ServiceOptions) {
         const { app } = random.topics;
         const { tag, count, seed } = random.fields;
         const key = keyOf(app, tag);
-        if (requests.has(key) || hasRoom(key)) requests.set(key, { app, tag, count, seed, ...idle });
+        waiting.add(requests, key, { app, tag, count, seed, ...idle() });
       } else if (random) {
-        requests.delete(keyOf(random.topics.app, random.fields.tag));
+        waiting.delete(requests, keyOf(random.topics.app, random.fields.tag));
       }
       block = e.blockHeight;
     }
@@ -177,7 +215,7 @@ export async function startServices(o: ServiceOptions) {
     const key = keyOf(app, tag);
     if (ok || tasks.get(key) !== job) return;
     if (job.refusals < MAX_REFUSALS) return reload(app, tag);
-    tasks.delete(key);
+    waiting.delete(tasks, key);
     dirty = true;
     o.onError(new Error(`Dropped the timer ${key}: its app keeps refusing`));
   }
@@ -186,11 +224,11 @@ export async function startServices(o: ServiceOptions) {
     const { app, tag } = job;
     const { fulfil: method } = FlybyRandom.v0_1;
     const ok = await attempt(job, async () =>
-      run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof: await o.prove(job) }), method),
+      run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof: (job.proof ??= await o.prove(job)) }), method),
     );
     const key = keyOf(app, tag);
     if ((!ok && job.refusals < MAX_ANSWERS) || requests.get(key) !== job) return;
-    requests.delete(key);
+    waiting.delete(requests, key);
     dirty = true;
     if (!ok) o.onError(new Error(`Dropped the random value ${key}: its app keeps refusing`));
   }
@@ -199,32 +237,33 @@ export async function startServices(o: ServiceOptions) {
   const save = () => {
     if (!dirty) return;
     dirty = false;
-    const name = ({ app, tag }: Job) => ({ app: toBase58(app), tag: String(tag) });
+    const name = (key: string) => ({ app: appOf(key), tag: key.slice(key.indexOf("/") + 1) });
     o.save({
       block: String(block),
-      tasks: [...tasks.values()].map(name),
-      requests: [...requests.values()].map((r) => ({ ...name(r), count: String(r.count), seed: Buffer.from(r.seed).toString("hex") })),
+      tasks: [...tasks.keys()].map(name),
+      requests: [...requests].map(([key, r]) => ({ ...name(key), count: String(r.count), seed: Buffer.from(r.seed).toString("hex") })),
     });
   };
   for (const { app, tag, count, seed } of o.owed.requests) {
     const at = engineAddress(app);
-    requests.set(`${app}/${tag}`, { app: at, tag: BigInt(tag), count: BigInt(count), seed: Buffer.from(seed, "hex"), ...idle });
+    waiting.add(requests, `${app}/${tag}`, { app: at, tag: BigInt(tag), count: BigInt(count), seed: Buffer.from(seed, "hex"), ...idle() });
   }
-  await Promise.all(
-    o.owed.tasks.map((t) => patiently(() => reload(engineAddress(t.app), BigInt(t.tag)))),
-  );
+  for (const some of groups(o.owed.tasks, READ_AT_ONCE)) {
+    await Promise.all(some.map((t) => patiently(() => reload(engineAddress(t.app), BigInt(t.tag)))));
+  }
   const timer = setInterval(() => {
     const now = Date.now();
     const busy = (key: string) => (sending.get(appOf(key)) ?? 0) >= MOST_SENDING;
-    for (const [key, job] of tasks) {
-      // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
-      if (job.due > now || job.sending || busy(key)) continue;
-      job.due = Math.max(job.due + job.every, now);
-      work(() => tick(job));
-    }
-    for (const [key, job] of requests) {
-      if (!job.sending && job.due <= now && !busy(key)) {
-        work(() => fulfil(job));
+    // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
+    const ready = (jobs: Map<string, Job>) => [...jobs].filter(([key, j]) => j.due <= now && !j.sending && !busy(key));
+    // The longest wait first, or an app's fast timers would take all of its places.
+    for (const [key, job] of [...ready(tasks), ...ready(requests)].sort(([, a], [, b]) => a.due - b.due)) {
+      if (busy(key)) continue;
+      const ticking = tasks.get(key);
+      if (ticking !== job) work(() => fulfil(job as Request));
+      else {
+        ticking.due = Math.max(ticking.due + ticking.every, now);
+        work(() => tick(ticking));
       }
     }
   }, o.blockMs);

@@ -7,7 +7,10 @@ export type EngineEvent = Page["events"][number];
 
 /** The engine's limits for one query: 5 filters of 5 contracts each. */
 const PER_FILTER = 5;
-const PER_QUERY = 25;
+const FILTERS = 5;
+const PER_PAGE = 200;
+/** One read stops at the end of a block after this many, whoever makes more meanwhile. */
+const MOST_AT_ONCE = 5000;
 
 export function groups<T>(items: T[], size: number) {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
@@ -15,35 +18,49 @@ export function groups<T>(items: T[], size: number) {
   );
 }
 
-/** Every event of the contracts from block `from` up to and including `upTo`. */
-export async function readEvents(client: Client, contracts: ContractAddress[], from: bigint) {
+type Filter = Parameters<Client["getEvents"]>[0]["filters"][number];
+export const allOf = (contracts: ContractAddress[]): Filter[] =>
+  groups(contracts, PER_FILTER).map((addresses) => ({ addresses }));
+
+/** Every event that fits a filter, in whole blocks from `from` up to and including `upTo`,
+ * which is before the newest one, `tip`, if there are very many. */
+export async function readEvents(client: Client, wanted: Filter[], from: bigint) {
   const parts = await Promise.all(
-    groups(contracts, PER_QUERY).map(async (group) => {
-      const filters = groups(group, PER_FILTER).map((addresses) => ({ addresses }));
+    groups(wanted, FILTERS).map(async (filters) => {
       const events: EngineEvent[] = [];
       let seen: bigint | undefined;
+      let tip: bigint | undefined;
       let cursor: string | null = null;
       do {
         const page: Page = await client.getEvents(
           cursor
-            ? { filters, cursor }
+            ? { filters, limit: PER_PAGE, cursor }
             : {
                 filters,
+                limit: PER_PAGE,
                 start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: from } },
               },
         );
         events.push(...page.events);
-        seen ??= page.latestIndexedBlockHeight;
+        seen = tip ??= page.latestIndexedBlockHeight;
         cursor = page.nextCursor;
+        const last = events.at(-1)?.blockHeight ?? 0n;
+        // More of the block `last` may follow, but none of one before it.
+        if (last > tip) break;
+        if (cursor && events.length >= MOST_AT_ONCE && last > events[0]!.blockHeight) {
+          seen = last - 1n;
+          break;
+        }
       } while (cursor);
-      return { events, seen: seen ?? from - 1n };
+      return { events, seen: seen ?? from - 1n, tip: tip ?? from - 1n };
     }),
   );
-  const upTo = parts.map((p) => p.seen).reduce((a, b) => (a < b ? a : b));
+  const least = (all: bigint[]) => all.reduce((a, b) => (a < b ? a : b));
+  const upTo = least(parts.map((p) => p.seen));
   // Later pages may include newer blocks; those come again next time.
   const events = parts.flatMap((p) => p.events).filter((e) => e.blockHeight <= upTo);
   if (parts.length > 1) events.sort((a, b) => Number(a.blockHeight - b.blockHeight));
-  return { events, upTo };
+  return { events, upTo, tip: least(parts.map((p) => p.tip)) };
 }
 
 /** Calls `take` with each new event of the contracts, each contract's in order, until
@@ -69,7 +86,7 @@ export function tail(
           await sleep(everyMs);
           continue;
         }
-        const { events, upTo } = await readEvents(client, wanted, from);
+        const { events, upTo } = await readEvents(client, allOf(wanted), from);
         if (upTo >= from) from = upTo + 1n;
         if (events.length) take(events);
       } catch (e) {

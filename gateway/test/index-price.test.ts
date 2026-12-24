@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { checked, stellarIndex } from "../src/index-price.ts";
+import { backed, checked, stellarIndex } from "../src/index-price.ts";
 import type { PriceSource } from "../src/prices.ts";
 import { reflector } from "../src/reflector.ts";
 
@@ -77,14 +77,22 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
   assert.equal(quiet.latest(), undefined);
 });
 
+const says = (price?: number): PriceSource => ({ latest: () => (price ? { price, at: 0 } : undefined), stop: () => {} });
+
 test("a price is held back when the second opinion is too far off, not when there is none", () => {
-  const says = (price?: number): PriceSource => ({ latest: () => (price ? { price, at: 0 } : undefined), stop: () => {} });
   const seen = (first?: number, second?: number) => checked(says(first), says(second), 0.01).latest()?.price;
   assert.equal(seen(100, 100.9), 100);
   assert.equal(seen(100, 102), undefined);
   assert.equal(seen(100, 98), undefined);
   assert.equal(seen(100), 100);
   assert.equal(seen(undefined, 100), undefined);
+});
+
+test("one exchange alone is not believed", () => {
+  const seen = (...others: (number | undefined)[]) => backed(says(100), ...others.map(says)).latest()?.price;
+  assert.equal(seen(undefined, undefined), undefined);
+  assert.equal(seen(99, undefined), 100);
+  assert.equal(seen(undefined, 99), 100);
 });
 
 test("Reflector's last answer holds through a failure, until it is too old", async (t) => {

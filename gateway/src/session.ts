@@ -21,7 +21,6 @@ import {
   openHub,
   openRpc,
   openWallet,
-  randomProver,
   refill,
   run,
   type StellarNetwork,
@@ -41,7 +40,8 @@ import { Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { startStock } from "./stock.ts";
-import { assetContract, hubCalls, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, payRent, uploadCode } from "./stellar.ts";
+import { startProver } from "./prover.ts";
 import { load, replace, save, toText } from "./text.ts";
 
 /** Most of a token the hub will hold for this operator. */
@@ -213,6 +213,7 @@ export async function startSession(options: SessionOptions) {
     const fill = () => {
       void topUp(client, wallet, ours).catch(options.onError);
       for (const account of accounts) void refill(options.stellar, account).catch(options.onError);
+      void payRent(net, keys.payer, saved.hub, (tx) => numbers.sending(tx)).catch(options.onError);
     };
     fill();
     const dollar = tokens.find((t) => t.symbol === DOLLAR)!;
@@ -235,6 +236,7 @@ export async function startSession(options: SessionOptions) {
       clearInterval(filling);
       stock.stop();
       await Promise.all([stopBridge(), stopServices(), saver.stop()]);
+      await prover.stop();
       payments.close();
       journal.close();
       await node.stop();
@@ -382,7 +384,7 @@ function loadKeys(file: string) {
   return {
     /** Bound to the port: a new session with old keys must not give the values of the last one. */
     draws: (port: ContractAddress) =>
-      randomProver(createHmac("sha256", Buffer.from(seeds.engine, "hex")).update(`flyby_random/${toBase58(port)}`).digest()),
+      startProver(createHmac("sha256", Buffer.from(seeds.engine, "hex")).update(`flyby_random/${toBase58(port)}`).digest()),
     owner: stellar(seeds.owner),
     payer: stellar(seeds.payer),
     signer: stellar(seeds.signer),

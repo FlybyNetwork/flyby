@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { ContractAddress } from "@thruputchain/client";
 import type { Client } from "@flyby/sdk";
-import { tail } from "../src/tail.ts";
+import { readEvents, tail } from "../src/tail.ts";
 
 test("nobody is told that it follows before the block to begin from is known", async () => {
   let tips = 0;
@@ -17,4 +18,44 @@ test("nobody is told that it follows before the block to begin from is known", a
   while (known.length < 2) await sleep(5);
   await stop();
   assert(known[0]! >= 2, `asked after ${known[0]} looks at the tip, the first of which failed`);
+});
+
+const any = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
+
+test("a flood of events is taken in parts that end with whole blocks", async () => {
+  const blocks = Array.from({ length: 30_000 }, (_, i) => BigInt(i < 9000 ? 1 : 1 + Math.floor(i / 300)));
+  let pages = 0;
+  const client = {
+    async getEvents({ cursor, start, limit = 50 }: any) {
+      pages++;
+      const from = cursor ? Number(cursor) : blocks.findIndex((b) => b >= start.anchor.blockHeight);
+      const events = blocks.slice(from, from + limit).map((blockHeight) => ({ blockHeight }));
+      const next = from + events.length;
+      return { events, latestIndexedBlockHeight: 101n, nextCursor: next < blocks.length ? String(next) : null };
+    },
+  } as unknown as Client;
+  let [from, count] = [1n, 0];
+  for (let turn = 0; from <= 100n; turn++) {
+    const { events, upTo, tip } = await readEvents(client, any, from);
+    assert(turn < 20 && upTo >= from, `stuck at block ${from}`);
+    assert.equal(tip, 101n);
+    // The first block alone has more than one part should.
+    assert(events.length <= (from === 1n ? 9200 : 5200), `${events.length} at once`);
+    assert.equal(events.length, blocks.filter((b) => b >= from && b <= upTo).length);
+    count += events.length;
+    from = upTo + 1n;
+  }
+  assert.equal(count, blocks.length);
+  assert(pages < 200, `${pages} pages`);
+});
+
+test("reading ends at the block that was the last one when it began", async () => {
+  let pages = 0;
+  // An engine that makes events faster than they are read.
+  const client = {
+    getEvents: async () => ({ events: [{ blockHeight: BigInt(++pages) }], latestIndexedBlockHeight: BigInt(pages + 2), nextCursor: "more" }),
+  } as unknown as Client;
+  const { events, upTo } = await Promise.race([readEvents(client, any, 1n), sleep(1000).then(() => assert.fail(`still reading after ${pages} pages`))]);
+  assert.equal(upTo, 3n);
+  assert.equal(events.length, 3);
 });

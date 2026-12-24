@@ -79,3 +79,10 @@ export function checked(first: PriceSource, second: PriceSource, most: number): 
     },
   };
 }
+
+/** The price only while at least one of the others has one too, so that a single exchange
+ * is never believed alone. They are stopped by whoever compares them. */
+export const backed = (source: PriceSource, ...others: PriceSource[]): PriceSource => ({
+  latest: () => (others.some((other) => other.latest()) ? source.latest() : undefined),
+  stop: source.stop,
+});

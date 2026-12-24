@@ -6,7 +6,9 @@ export const xlm = (amount: bigint) =>
 
 /** What a person typed, in the smallest unit. */
 export function typed(text: string) {
-  const amount = Number(text);
-  if (!(amount > 0) || amount > 1e9) throw new Error("Enter an amount above zero");
-  return BigInt(Math.round(amount * Number(TOKEN)));
+  const [, whole = "", part = ""] = /^\s*(\d*)\.?(\d*)\s*$/.exec(text) ?? [];
+  if (part.length > 7) throw new Error("Use at most seven decimal places");
+  const amount = BigInt(whole || "0") * TOKEN + BigInt(part.padEnd(7, "0"));
+  if (amount <= 0n || amount > 1_000_000_000n * TOKEN) throw new Error("Enter an amount above zero");
+  return amount;
 }

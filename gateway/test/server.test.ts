@@ -375,6 +375,13 @@ test("a session waits for a council that cannot keep up, and hurries again once 
   // Without enough of them there, waiting would help nobody.
   behind = undefined;
   await becomes(10);
+  // Little room is left on the disk, whoever is there.
+  pace.spare(true);
+  await becomes(500);
+  await pace.called();
+  assert.equal(ms, 500);
+  pace.spare(false);
+  await becomes(10);
 });
 
 test("an engine that fails or hangs gives callers an error, and soon", async (t) => {
@@ -437,8 +444,16 @@ test("streams are bounded in contracts, in number, and in what a slow reader lea
     assert(got.every((r) => r.status === 200));
     kept.push(...got);
   }
-  assert.equal((await open(21, [names[1]!])).status, 503);
   assert.equal(kept.length, 1000);
+  // A newcomer gets a place from whoever has the most, and nobody gets more than the others.
+  const cut = kept[1]!.text().then(() => "ended", () => "cut");
+  const late = await open(21, [names[1]!]);
+  assert.equal(late.status, 200);
+  assert.equal(await Promise.race([cut, sleep(3000).then(() => "still open")]), "cut");
+  // Forty-nine different contracts more than its own one, and then one too many.
+  const some = () => Array.from({ length: 7 }, () => toBase58(randomBytes(32) as Uint8Array as ContractAddress));
+  for (let i = 0; i < 7; i++) assert.equal((await open(21, some())).status, 200);
+  assert.equal((await open(21, [names[2]!])).status, 429);
   stop.abort();
 
   const slow = connectSocket(9623, "127.0.0.1");

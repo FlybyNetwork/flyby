@@ -3,11 +3,17 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
 import { fromEngine } from "@flyby/sdk";
 import type { CashOut, Queued } from "./stellar.ts";
-import type { EngineEvent } from "./tail.ts";
+import { allOf, type EngineEvent } from "./tail.ts";
 
 export interface Token {
   stellar: string;
   engine: ContractAddress;
+}
+
+/** The events that `sentIn` needs. Anyone can fill a token with transfers for nothing. */
+export function toStellar(port: ContractAddress, tokens: Token[], ...more: { signature: Uint8Array }[]) {
+  const topic0 = [token_events.v0_1.ExitEvent, ...more].map((e) => e.signature);
+  return [{ addresses: [port] }, ...allOf(tokens.map((t) => t.engine)).map((f) => ({ ...f, topics: { topic0 } }))];
 }
 
 /** What the port and the tokens sent to Stellar, out of all their events of some blocks. */

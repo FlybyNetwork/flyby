@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { Journal } from "../src/journal.ts";
-import { Arrivals, Seen } from "../src/member.ts";
+import { Arrivals, checkRests, Seen } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 
 const COUNT = 250;
@@ -166,4 +166,42 @@ test("a member that begins again far behind can be stopped on the way", (t) => {
   assert.throws(() => seen.past(300), /not known/);
   assert.equal(seen.keep(blocks(2, 25_000), ""), past);
   assert.throws(() => seen.keep(blocks(2, 25_000, "other"), ""), /was another one before/);
+});
+
+test("an action is signed only while the commit it rests on is on Stellar or goes with it", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-rest-"));
+  const seen = new Seen(join(root, "seen.db"));
+  t.after(() => {
+    seen.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const app = StrKey.encodeContract(Buffer.alloc(32, 3));
+  const key = Buffer.from([1]);
+  const commit = { key, delegation: 7n, after: 0n, number: 2n, state: Buffer.alloc(8), release: false };
+  const action = { delegation: 7n, number: 40n, contract: app, data: Buffer.alloc(1) };
+  seen.add(5, { bundles: [{ app, commits: [commit], actions: [action] }], exits: [] });
+  let record: { delegation: bigint; commits: bigint } | undefined;
+  const hub = { record: async () => ({ result: record, simulation: { latestLedger: 9 } }) } as never;
+  let heard = 0;
+  /** What Stellar tells by the time it is asked. */
+  let news: { name: string; data: { delegation: bigint } }[] = [];
+  const hear = async (ledger: number) => {
+    heard = ledger;
+    seen.arrived(news as never, "1");
+  };
+  const ask = (commits: object[]) => checkRests({ app, commits, actions: [action] } as never, seen, hub, hear);
+
+  await ask([commit]);
+  await ask([{ ...commit, number: 3n }]);
+  record = { delegation: 7n, commits: 1n };
+  await assert.rejects(ask([{ ...commit, delegation: 8n }]), /is not on Stellar/);
+  await assert.rejects(ask([]), /is not on Stellar/);
+  await assert.rejects(ask([{ ...commit, number: 1n }]), /is not on Stellar/);
+  record = { delegation: 7n, commits: 2n };
+  await ask([]);
+  // It went home with its last commit, and may even be here again.
+  for (record of [undefined, { delegation: 12n, commits: 9n }]) await ask([]);
+  assert.equal(heard, 9);
+  news = [{ name: "RolledBack", data: { delegation: 7n } }];
+  await assert.rejects(ask([]), /was taken back/);
 });

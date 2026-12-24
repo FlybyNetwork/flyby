@@ -39,6 +39,11 @@ const ALLOWED = new Set([
 const MAX_BODY = 1_000_000;
 const MAX_STREAMS = 1000;
 const MAX_STREAMS_EACH = 50;
+/** Different contracts watched from one place: each 25 cost a query every few milliseconds. */
+const MAX_WATCHED_EACH = 50;
+/** Reads of whole blocks at once, each of which is hundreds of questions to the engine. */
+const MAX_BLOCK_READS = 32;
+const MAX_BLOCK_READS_EACH = 8;
 const ALIVE_MS = 25_000;
 const MAX_CONTRACTS = 8;
 /** A reader this far behind is cut off; it reconnects and reads the state afresh. */
@@ -73,7 +78,7 @@ export interface ServerOptions {
   faucet: (engine: ContractAddress, stellar?: string) => Promise<void>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
-  limits?: { callsPerSecond: number; faucetPerHour: number };
+  limits?: { callsPerSecond: number; faucetPerHour: number; streams?: number };
   onError: (error: unknown) => void;
 }
 
@@ -98,6 +103,9 @@ export async function startServer(options: ServerOptions) {
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour);
   const streams = new Set<Stream>();
+  const maxStreams = limits.streams ?? MAX_STREAMS;
+  /** Where each read of blocks going on was asked from. */
+  const readers: string[] = [];
 
   /** Calls sent lately, by hash, oldest first. */
   const sent = new Map<string, { params: unknown; until: number; next: number }>();
@@ -120,8 +128,7 @@ export async function startServer(options: ServerOptions) {
       for (const stream of streams) {
         const mine = wire.filter((e) => stream.wanted.has(e.contract));
         if (!mine.length) continue;
-        stream.response.write(`data: ${JSON.stringify(mine)}\n\n`);
-        if (stream.response.writableLength > MAX_BACKLOG) stream.response.destroy();
+        write(stream.response, `data: ${JSON.stringify(mine)}\n\n`);
       }
     },
     options.onError,
@@ -161,7 +168,15 @@ export async function startServer(options: ServerOptions) {
       case "GET /blocks": {
         const from = Number(url.searchParams.get("from"));
         if (!Number.isSafeInteger(from) || from < 1) throw new Refusal(400, "Name the first block with from=");
-        return json(response, await options.journal.blocks(from, MOST_BLOCKS));
+        if (readers.length >= MAX_BLOCK_READS || readers.filter((r) => r === who).length >= MAX_BLOCK_READS_EACH) {
+          throw new Refusal(429, "Too many reads of blocks at once");
+        }
+        readers.push(who);
+        try {
+          return json(response, await options.journal.blocks(from, MOST_BLOCKS));
+        } finally {
+          readers.splice(readers.indexOf(who), 1);
+        }
       }
       case "GET /events":
         return open(who, url.searchParams.getAll("contract"), response, background);
@@ -233,11 +248,20 @@ export async function startServer(options: ServerOptions) {
     if (!names.length || names.length > MAX_CONTRACTS) {
       throw new Refusal(400, `Name 1 to ${MAX_CONTRACTS} contracts`);
     }
-    if (streams.size >= MAX_STREAMS) throw new Refusal(503, "Too many streams");
-    if ([...streams].filter((s) => s.who === who).length >= MAX_STREAMS_EACH) {
+    const contracts = names.map(parseAddress);
+    const of = Map.groupBy(streams, (s) => s.who);
+    const mine = of.get(who) ?? [];
+    const watched = new Set([...mine.flatMap((s) => [...s.wanted]), ...contracts.map((c) => toBase58(c))]);
+    if (mine.length >= MAX_STREAMS_EACH || watched.size > MAX_WATCHED_EACH) {
       throw new Refusal(429, "Too many streams from one place");
     }
-    const contracts = names.map(parseAddress);
+    if (streams.size >= maxStreams) {
+      // Whoever has the most makes room, so that a few places cannot keep everyone else out.
+      const most = [...of.values()].reduce((a, b) => (b.length > a.length ? b : a));
+      if (most.length <= mine.length + 1) throw new Refusal(503, "Too many streams");
+      streams.delete(most[0]!);
+      most[0]!.response.destroy();
+    }
     const stream = { who, contracts, wanted: new Set(contracts.map((c) => toBase58(c))), response, ready: false };
     response.writeHead(200, {
       "content-type": "text/event-stream",
@@ -247,7 +271,7 @@ export async function startServer(options: ServerOptions) {
     streams.add(stream);
     if (!background) void pace.called();
     // Anything between here and there may cut a stream that stays silent.
-    const alive = setInterval(() => response.write(":\n\n"), ALIVE_MS);
+    const alive = setInterval(() => write(response, ":\n\n"), ALIVE_MS);
     response.on("close", () => {
       clearInterval(alive);
       streams.delete(stream);
@@ -264,6 +288,11 @@ export async function startServer(options: ServerOptions) {
     server.closeAllConnections();
     await stopTail();
   };
+}
+
+function write(response: ServerResponse, text: string) {
+  response.write(text);
+  if (response.writableLength > MAX_BACKLOG) response.destroy();
 }
 
 function json(response: ServerResponse, value: unknown) {
