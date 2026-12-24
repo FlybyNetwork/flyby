@@ -1,13 +1,13 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
-//   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 --threshold 2]
+//   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]]
 
 import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
-import { reachedBy } from "./council.ts";
+import { leastThreshold, reachedBy } from "./council.ts";
 import { checked, stellarIndex } from "./index-price.ts";
 import { startPace } from "./pace.ts";
 import { binance, postPrices, type PriceSource } from "./prices.ts";
@@ -71,7 +71,7 @@ const extra = values.feed.map((given) => {
 });
 const urls = values.council?.split(",").filter(Boolean) ?? [];
 // Unless told otherwise, everyone has to agree.
-const council = urls.length ? { urls, threshold: Number(values.threshold ?? urls.length + 1) } : undefined;
+const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
 const dir = values.dir ?? join("data", network);
 const session = await startSession({
   dir,

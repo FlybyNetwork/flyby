@@ -253,7 +253,9 @@ pub struct FlybyHub;
 #[contractimpl]
 impl FlybyHub {
     /// The first signer is the operator itself: nothing is taken without it. The
-    /// others are its council. `threshold` counts all of them.
+    /// others are its council. `threshold` counts all of them. An operator could show
+    /// its members different histories and have each signed by some, so any two sets
+    /// of signers must share two members, or be everyone.
     pub fn register_operator(
         env: Env,
         owner: Address,
@@ -261,7 +263,9 @@ impl FlybyHub {
         threshold: u32,
     ) -> Result<u32, Error> {
         owner.require_auth();
-        if threshold == 0 || threshold > signers.len() || has_duplicate(&signers) {
+        let all = signers.len();
+        let enough = threshold == 1 || threshold == all || 2 * threshold as u64 >= all as u64 + 3;
+        if threshold == 0 || threshold > all || !enough || has_duplicate(&signers) {
             return Err(Error::BadSigners);
         }
         let instance = env.storage().instance();

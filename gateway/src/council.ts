@@ -80,10 +80,15 @@ export function isCouncil({ threshold, members }: Council, asked: { urls: string
   return threshold === asked.threshold && members.map((m) => m.url).join() === asked.urls.map(place).join();
 }
 
+/** The fewest signatures the hub takes, the operator's included: any two sets of signers
+ * share two members, so an operator needs two of them to have two histories signed. */
+export const leastThreshold = (members: number) => Math.min(members + 1, Math.ceil(members / 2) + 2);
+
 /** Asks each for the key it signs with, which the hub then keeps for good. */
 export async function meetCouncil(urls: string[], threshold: number): Promise<Council> {
-  if (!(threshold >= 2 && threshold <= urls.length + 1)) {
-    throw new Error(`The threshold counts the operator, so it is from 2 to ${urls.length + 1}, not ${threshold}`);
+  const [least, most] = [leastThreshold(urls.length), urls.length + 1];
+  if (!(threshold >= least && threshold <= most)) {
+    throw new Error(`The threshold counts the operator, so with ${urls.length} members it is from ${least} to ${most}, not ${threshold}`);
   }
   const members = await Promise.all(urls.map(async (given) => {
     const url = place(given);

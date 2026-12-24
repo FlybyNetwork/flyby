@@ -69,7 +69,7 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
         hub: FlybyHubClient::new(&amp;env, &amp;hub),
         counter: CounterClient::new(&amp;env, &amp;counter),
         token,
-        keys: [1u8, 2, 3].map(|b| SigningKey::from_bytes(&amp;[b; 32])),
+        keys: [1u8, 2, 3, 4, 5].map(|b| SigningKey::from_bytes(&amp;[b; 32])),
         env,
         alice,
     }

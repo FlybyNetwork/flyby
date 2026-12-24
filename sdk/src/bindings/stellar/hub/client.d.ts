@@ -96,7 +96,9 @@ export interface Client {
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Uint8Array, Error>>>;
     /**
      * The first signer is the operator itself: nothing is taken without it. The
-     * others are its council. `threshold` counts all of them.
+     * others are its council. `threshold` counts all of them. An operator could show
+     * its members different histories and have each signed by some, so any two sets
+     * of signers must share two members, or be everyone.
      */
     register_operator(args: {
         owner: string | Address;

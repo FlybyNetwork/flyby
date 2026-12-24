@@ -160,8 +160,7 @@ for (const port of members) {
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
 const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : [])];
-// More than half have to sign, so one may be away.
-if (council) gateway.push("--council", members.map((port) => `http://127.0.0.1:${port}`).join(), "--threshold", String(Math.floor((council + 1) / 2) + 1));
+if (council) gateway.push("--council", members.map((port) => `http://127.0.0.1:${port}`).join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"');
 const vite = join(root, "node_modules/vite/bin/vite.js");

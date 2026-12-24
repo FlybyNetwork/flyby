@@ -75,7 +75,7 @@ before(async () => {
   await once(server, "listening");
   shown = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   members = await Promise.all([watch("one", 9660), watch("two", 9662)]);
-  const council = { urls: members.map((m) => m.url), threshold: 2 };
+  const council = { urls: members.map((m) => m.url), threshold: 3 };
   [session] = await Promise.all([
     startSession({
       dir: join(root, "session"), stellar: net, port: 9664, blockMs: 100, council,
@@ -112,7 +112,7 @@ const exit = (from: Wallet, to: string, amount: bigint) =>
 
 test("Stellar takes nothing the operator signs alone", async () => {
   const { signers, threshold } = (await session.hub.operator({ operator: session.operator })).result.unwrap();
-  assert.equal(threshold, 2);
+  assert.equal(threshold, 3);
   assert.deepEqual(
     signers.slice(1).map((key) => Buffer.from(key).toString("hex")),
     members.map((m) => Buffer.from(Keypair.fromPublicKey(m.key).rawPublicKey()).toString("hex")),
@@ -149,28 +149,28 @@ test("a record and tokens come home with the council's signatures", async () => 
   await until("the cash-out", async () => (await paid(user)) === 20n * TOKEN);
 });
 
-test("one member may be away, and picks up where it stopped", async () => {
+test("nothing is paid while a member is away, and it picks up where it stopped", async () => {
   await members[0]!.stop();
   await exit(wallet, user, TOKEN);
-  await until("the cash-out", async () => (await paid(user)) === 21n * TOKEN);
+  await until("a refusal", () => log.some((e: any) => /Only 2 of 3 signatures/.test(e.why ?? "")));
+  assert.equal(await paid(user), 20n * TOKEN);
   // As if it had been away for so long that Stellar's server no longer knows its place.
   const seen = new DatabaseSync(join(root, "one", "seen.db"));
   assert.equal(seen.prepare("UPDATE note SET value = ? WHERE name = 'cursor'").run(`${999_999_999n << 32n}-0000000000`).changes, 1);
   seen.close();
   members[0] = await watch("one", 9660);
-  await members[1]!.stop();
+  await until("the cash-out", async () => (await paid(user)) === 21n * TOKEN);
   const args = { from: user, operator: session.operator, token: xlm().stellar, player: Buffer.from(wallet.account.address), amount: 3n * TOKEN };
   (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
   await until("the credit", () => log.some((e: any) => e.kind === "credited" && e.amount === 3n * TOKEN));
   await exit(wallet, user, TOKEN);
   await until("the cash-out", async () => (await paid(user)) === 22n * TOKEN);
-  members[1] = await watch("two", 9662);
 });
 
 test("a member signs neither more than was cashed out nor another state", async () => {
-  const council = { threshold: 2, members: members.map(({ url, key }) => ({ url, key })) };
+  const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 23n * TOKEN, amount: TOKEN };
-  await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /Only 1 of 2 signatures; .*Not seen/);
+  await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /Only 1 of 3 signatures; .*Not seen/);
   const committed = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
@@ -179,7 +179,7 @@ test("a member signs neither more than was cashed out nor another state", async 
 
 test("a member looks into nothing that its operator did not ask", async () => {
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: TOKEN, amount: TOKEN };
-  const council = { threshold: 2, members: members.map(({ url, key }) => ({ url, key })) };
+  const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   await assert.rejects(askCouncil(council, Keypair.random(), { out }, Buffer.alloc(1)), /Only the operator may ask/);
   const { url } = members[0]!;
   assert.equal((await fetch(new URL("sign", url), { method: "POST", body: toText({ out }) })).status, 401);
@@ -190,17 +190,19 @@ test("a member looks into nothing that its operator did not ask", async () => {
 });
 
 test("a claim too long for the council is refused, so that it is made smaller", async () => {
-  const council = { threshold: 2, members: members.map((m) => ({ url: m.url, key: m.key })) };
+  const council = { threshold: 3, members: members.map((m) => ({ url: m.url, key: m.key })) };
   const bundle = { app: "x".repeat(1_000_000), commits: [], actions: [] };
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), Refused);
 });
 
 test("a member that watches one session does not join another", async () => {
   await assert.rejects(meetCouncil([members[0]!.url], 2), /watches another session/);
-  const council = { threshold: 2, members: members.map((m) => ({ url: m.url, key: m.key })) };
+  const council = { threshold: 3, members: members.map((m) => ({ url: m.url, key: m.key })) };
   const urls = members.map((m) => m.url.slice(0, -1));
-  assert(isCouncil(council, { urls, threshold: 2 }));
-  assert(!isCouncil(council, { urls, threshold: 3 }) && !isCouncil(council, { urls: urls.slice(1), threshold: 2 }));
+  assert(isCouncil(council, { urls, threshold: 3 }));
+  assert(!isCouncil(council, { urls, threshold: 2 }) && !isCouncil(council, { urls: urls.slice(1), threshold: 3 }));
+  // The operator could have each member sign another history.
+  await assert.rejects(meetCouncil(urls, 2), /from 3 to 3, not 2/);
 });
 
 test("a member stops for good when a block is not what its calls make", async () => {
@@ -234,7 +236,7 @@ test("a deposit the operator makes up is never paid out", async () => {
   const friend = Keypair.random().publicKey();
   await friendbot(net, friend);
   await exit(mallory, friend, 5n * TOKEN);
-  await until("a refusal", () => log.some((e: any) => /Only 1 of 2 signatures/.test(e.why ?? "")), 90);
+  await until("a refusal", () => log.some((e: any) => /Only 1 of 3 signatures/.test(e.why ?? "")), 90);
   assert.equal(await paid(friend, mallory), 0n);
 
   // Once Stellar has another arrival under that number, the members know, and say so.

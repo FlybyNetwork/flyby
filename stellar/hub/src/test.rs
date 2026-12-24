@@ -15,7 +15,7 @@ struct World {
     hub: FlybyHubClient<'static>,
     counter: CounterClient<'static>,
     token: Address,
-    keys: [SigningKey; 3],
+    keys: [SigningKey; 5],
     alice: Address,
 }
 
@@ -33,7 +33,7 @@ fn world() -> World {
         hub: FlybyHubClient::new(&env, &hub),
         counter: CounterClient::new(&env, &counter),
         token,
-        keys: [1u8, 2, 3].map(|b| SigningKey::from_bytes(&[b; 32])),
+        keys: [1u8, 2, 3, 4, 5].map(|b| SigningKey::from_bytes(&[b; 32])),
         env,
         alice,
     }
@@ -515,16 +515,17 @@ fn a_statement_works_only_for_what_it_names() {
 #[test]
 fn the_threshold_needs_different_signers() {
     let w = world();
-    let op = w.operator(3, 2);
+    let op = w.operator(5, 4);
     w.deposit(op, 7, 500).unwrap();
     let m = w.cash_out(op, 7, &Address::generate(&w.env), 100);
     let by = |who: &[usize]| w.pay(&m, &w.sign(who, m.clone().to_xdr(&w.env)));
     assert_eq!(by(&[0]), Err(Some(Error::NotEnoughSignatures)));
-    assert_eq!(by(&[0, 0]), Err(Some(Error::BadSignatureOrder)));
+    assert_eq!(by(&[0, 2, 4]), Err(Some(Error::NotEnoughSignatures)));
+    assert_eq!(by(&[0, 0, 1, 2]), Err(Some(Error::BadSignatureOrder)));
     // The council alone, though it is enough of them.
-    assert_eq!(by(&[1, 2]), Err(Some(Error::BadSigners)));
-    assert_eq!(by(&[1, 1]), Err(Some(Error::BadSigners)));
-    assert_eq!(by(&[0, 2]), Ok(100));
+    assert_eq!(by(&[1, 2, 3, 4]), Err(Some(Error::BadSigners)));
+    assert_eq!(by(&[1, 1, 2, 3]), Err(Some(Error::BadSigners)));
+    assert_eq!(by(&[0, 2, 3, 4]), Ok(100));
 }
 
 #[test]
@@ -586,6 +587,27 @@ fn bad_signer_sets_are_refused() {
             w.hub.try_register_operator(&w.alice, &list, &threshold),
             Err(Ok(Error::BadSigners))
         );
+    }
+}
+
+/// Two histories signed by honest members need two dishonest ones in both sets.
+#[test]
+fn an_operator_with_one_member_cannot_have_two_histories_signed() {
+    let w = world();
+    for all in 2..=7u32 {
+        let mut list = vec![&w.env];
+        (0..all).for_each(|i| list.push_back(w.id(i as u8 + 1)));
+        for threshold in 2..=all {
+            let taken = w.hub.try_register_operator(&w.alice, &list, &threshold);
+            // Every choice of members that signs beside the operator.
+            let sets = (0u32..1 << (all - 1)).filter(|s| s.count_ones() == threshold - 1);
+            let sets: std::vec::Vec<u32> = sets.collect();
+            let shared = sets
+                .iter()
+                .flat_map(|a| sets.iter().filter(move |b| a != *b).map(move |b| a & b));
+            let safe = shared.map(u32::count_ones).all(|members| members >= 2);
+            assert_eq!(taken.is_ok(), safe, "{threshold} of {all}");
+        }
     }
 }
 

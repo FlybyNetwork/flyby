@@ -20,16 +20,27 @@
     <p>Each member runs this on a machine of its own. It makes its key on the first start, and waits for the session:</p>
     <pre data-name="A member, in the repository"><code>npm run member --workspace gateway -- --session https://my.gateway \
   --network testnet --rpc https://a.stellar.server --host 0.0.0.0 --port 8790</code></pre>
-    <p>The operator names the members when it first opens the session, and how many have to sign, itself included:</p>
+    <p>The operator names the members when it first opens the session, itself not included:</p>
     <pre data-name="The operator, in the repository"><code>npm start --workspace gateway -- --network testnet \
-  --council https://one.example,https://two.example --threshold 2</code></pre>
+  --council https://one.example,https://two.example,https://three.example,https://four.example</code></pre>
     <p>Anyone can reach a member and see how far it is. It only looks into questions that carry the operator's signature, so strangers cannot keep it busy with made-up ones.</p>
+    <p>A dishonest operator could show its members different histories and have each signed by some of them. So the hub takes no council of two or more where the operator and one member could do that. Two members who help it still can. <code>--threshold</code> can ask for more signatures than the fewest it takes, which are these:</p>
+    <table>
+      <thead><tr><th>Members</th><th>That have to sign</th><th>That may be away</th><th><code>--threshold</code>, with the operator</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>1</td><td>0</td><td>2</td></tr>
+        <tr><td>2</td><td>2</td><td>0</td><td>3</td></tr>
+        <tr><td>3</td><td>3</td><td>0</td><td>4</td></tr>
+        <tr><td>4</td><td>3</td><td>1</td><td>4</td></tr>
+        <tr><td>5</td><td>4</td><td>1</td><td>5</td></tr>
+      </tbody>
+    </table>
     <p>A member watches one session for good. For a new session, start it with an empty folder. Its <code>key.json</code> may stay.</p>
     <p>The hub keeps the keys and the number for good. <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a> repeats them, and anyone can read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>.</p>
   </section>
   <section id="when-a-member-is-away">
     <h2>When a member is away</h2>
-    <p>With 2 of 3, any one may be off: the session goes on, and the member catches up from where it stopped. With fewer than are needed, play goes on but nothing reaches Stellar until one is back. A record can still be <a href="/security/#way-out">taken back</a>.</p>
+    <p>With four or more members, any one may be off: the session goes on, and the member catches up from where it stopped. With fewer than are needed, play goes on but nothing reaches Stellar until one is back. A record can still be <a href="/security/#way-out">taken back</a>.</p>
     <p>If the members it needs fall behind, the session waits for them. It slows down, to ten blocks a second at the least, until they have caught up.</p>
     <p>A member needs as much memory, disk and speed as the session itself. Start it with the session: Stellar keeps events for about seven days, and a member that never saw an arrival cannot vouch for it.</p>
   </section>
