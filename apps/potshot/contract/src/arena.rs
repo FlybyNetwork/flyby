@@ -47,6 +47,9 @@ const fn block(x: i32, y: i32, wide: i32, deep: i32, z: i32, tall: i32) -> Block
 /// Nobody leaves the floor, which reaches this far from the middle.
 pub const EDGE: i32 = 1900;
 
+/// No jump gets anyone on a block this high, so it stops them at any height.
+const WALL: i32 = 300;
+
 /// Every half has its twin on the other side, so no start is better than another.
 pub const BLOCKS: [Block; 24] = [
     // The deck in the middle, with a way up on two sides and cover on top.
@@ -164,7 +167,8 @@ pub fn passes(from: Point, to: Point) -> bool {
     let half = RADIUS - 2;
     BLOCKS.iter().all(|b| {
         let low = at(b.low.x - half, b.low.y - half, b.low.z - TALL);
-        let high = at(b.high.x + half, b.high.y + half, b.high.z - STEP_UP);
+        let top = if b.high.z >= WALL { i32::MAX } else { b.high.z - STEP_UP };
+        let high = at(b.high.x + half, b.high.y + half, top);
         let stands = overlaps(low.x, high.x, to.x, to.x + 1)
             && overlaps(low.y, high.y, to.y, to.y + 1)
             && overlaps(low.z, high.z, to.z, to.z + 1);

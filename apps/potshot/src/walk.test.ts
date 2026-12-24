@@ -113,6 +113,13 @@ test("jumping without end while running is taken whole", () => {
   }
 });
 
+test("the page knows that a long wall stops a player at any height", () => {
+  const [wall] = blocks.filter((b) => b.high.z === 300 && b.high.x - b.low.x > b.high.y - b.low.y);
+  const x = (wall!.low.x + wall!.high.x) / 2;
+  const y = (wall!.low.y + wall!.high.y) / 2;
+  assert(!passes(blocks, { x, y: y - 100, z: 280 + JUMP }, { x, y: y + 100, z: 280 + JUMP }));
+});
+
 test("a page that stood still in the middle of a jump goes on from where the session has it", async (t) => {
   let now = 0;
   mock.method(performance, "now", () => now);

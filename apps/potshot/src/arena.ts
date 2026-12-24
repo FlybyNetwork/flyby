@@ -45,6 +45,9 @@ const under = (b: Block, p: Point) =>
 export const floor = (blocks: Block[], p: Point) =>
   blocks.reduce((top, b) => (under(b, p) && b.high.z <= p.z + STEP_UP ? Math.max(top, b.high.z) : top), 0);
 
+/** Blocks this high stop a player at any height. */
+const WALL = 300;
+
 /** Whether the contract lets a player go from one whole place to another. */
 export function passes(blocks: Block[], from: Point, to: Point): boolean {
   const most = EDGE - RADIUS;
@@ -53,7 +56,7 @@ export function passes(blocks: Block[], from: Point, to: Point): boolean {
   const half = RADIUS - 2;
   return blocks.every((b) => {
     const low = { x: b.low.x - half, y: b.low.y - half, z: b.low.z - TALL };
-    const high = { x: b.high.x + half, y: b.high.y + half, z: b.high.z - STEP_UP };
+    const high = { x: b.high.x + half, y: b.high.y + half, z: b.high.z >= WALL ? Infinity : b.high.z - STEP_UP };
     const stands = (["x", "y", "z"] as const).every((a) => overlaps(low[a], high[a], to[a], to[a] + 1));
     return !stands && enters(from, ray, low, high) === undefined;
   });

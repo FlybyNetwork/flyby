@@ -286,6 +286,16 @@ fn a_jump_has_a_height_and_an_end() {
 }
 
 #[test]
+fn no_jump_gets_anyone_over_a_long_wall() {
+    // From the deck to the wall at y 1000, and as high as anybody gets: on the cover in the middle.
+    for z in [160 + JUMP, 280 + JUMP] {
+        assert!(passes(at(-300, 312, z), at(-300, 600, z)));
+        assert!(!passes(at(-300, 900, z), at(-300, 985, z)));
+        assert!(!passes(at(-300, 900, z), at(-300, 1100, z)));
+    }
+}
+
+#[test]
 fn many_short_corners_are_no_faster_than_one_long_step() {
     let s = duel();
     let from = s.fighter(0).pose.at;
