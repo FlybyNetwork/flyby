@@ -1,5 +1,6 @@
 // Asks the council, whose members run every block again by themselves, to sign too.
 
+import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type Bundle, type CashOut, Refused } from "./stellar.ts";
@@ -20,11 +21,19 @@ export const MOST_BODY = 1_000_000;
 /** A member may have to catch up first. */
 const ANSWER_MS = 15_000;
 
+/** What the operator signs so that a member listens: anyone can reach it, and looking into a
+ * question takes time. No message of the hub's begins like this. */
+export const question = (body: string) => Buffer.from(`flyby question ${createHash("sha256").update(body).digest("hex")}`);
+export const ASKED_BY = "x-flyby-operator";
+
 /** The signatures that are needed besides the operator's, in the order the hub wants them. */
-export async function askCouncil({ threshold, members }: Council, claim: Claim, message: Uint8Array, signal?: AbortSignal) {
+export async function askCouncil(
+  { threshold, members }: Council, operator: Keypair, claim: Claim, message: Uint8Array, signal?: AbortSignal,
+) {
   const missing = threshold - 1;
   const body = toText(claim);
   if (missing > 0 && body.length > MOST_BODY) throw new Refused("It is too large for the council");
+  const headers = { [ASKED_BY]: Buffer.from(operator.sign(question(body))).toString("base64") };
   const signatures: { signer: number; signature: Buffer }[] = [];
   const refusals: string[] = [];
   const enough = new AbortController();
@@ -32,7 +41,7 @@ export async function askCouncil({ threshold, members }: Council, claim: Claim, 
   await Promise.all(
     members.map(async ({ url, key }, i) => {
       try {
-        const answer = await fetch(new URL("sign", url), { method: "POST", body, signal: until });
+        const answer = await fetch(new URL("sign", url), { method: "POST", headers, body, signal: until });
         const { signature, error } = await answer.json() as { signature?: string; error?: string };
         if (!signature) throw new Error(error);
         const raw = Buffer.from(signature, "base64");

@@ -116,3 +116,28 @@ test("a block that was seen cannot come back as another one", (t) => {
   }
   seen.keep([block(5, { eventsHash: "right this time" })], seen.past(4));
 });
+
+test("a member that begins again far behind can be stopped on the way", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-behind-"));
+  const seen = new Seen(join(root, "seen.db"));
+  t.after(() => {
+    seen.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const blocks = (from: number, to: number, eventsHash = "none") => Array.from({ length: to - from + 1 }, (_, i) =>
+    ({ height: from + i, time: String(from + i), txsHash: "none", eventsHash, storageHash: "", calls: [] }));
+  let past = seen.keep(blocks(2, 15_000), "");
+  seen.add(15_000, { bundles: [], exits: [] });
+  past = seen.keep(blocks(15_001, 25_000), past);
+  seen.add(25_000, { bundles: [], exits: [] });
+  assert.equal(seen.past(25_000), past);
+
+  seen.forget();
+  const early = seen.keep(blocks(2, 300), "");
+  assert.equal(seen.past(300), early);
+  // What came out wrong on the way is no more held against the right one than at the end.
+  seen.forget();
+  assert.throws(() => seen.past(300), /not known/);
+  assert.equal(seen.keep(blocks(2, 25_000), ""), past);
+  assert.throws(() => seen.keep(blocks(2, 25_000, "other"), ""), /was another one before/);
+});

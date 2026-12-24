@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair, type rpc } from "@stellar/stellar-sdk";
+import { Keypair, type rpc, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, hashContract, rv32Contract, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -20,7 +20,7 @@ import {
   type Client, connect, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
-import { type Claim, MOST_BODY } from "./council.ts";
+import { ASKED_BY, type Claim, MOST_BODY, question } from "./council.ts";
 import { askAll, type Block } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { sentIn } from "./sent.ts";
@@ -59,6 +59,8 @@ interface Session {
   account: string;
   port: string;
   tokens: { stellar: string; engine: string }[];
+  /** The operator's own key, the first the hub knows. */
+  signer?: string;
 }
 
 /** The operator, or its engine, did something it could not have done honestly. */
@@ -101,10 +103,17 @@ export async function startMember(options: MemberOptions) {
         return void answer(200, { key: signer.publicKey(), hub, operator, state, why, block: seen.height });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
+      const asked = request.headers[ASKED_BY];
+      if (typeof asked !== "string") return void answer(401, { error: "Only the operator may ask" });
+      const by = session?.signer;
+      if (!by) throw new Error("Not watching yet");
       let text = "";
       for await (const chunk of request.setEncoding("utf8")) {
         text += chunk;
         if (text.length > MOST_BODY) return void answer(413, { error: "Too large" });
+      }
+      if (!Keypair.fromPublicKey(by).verify(question(text), Buffer.from(asked, "base64"))) {
+        return void answer(401, { error: "Only the operator may ask" });
       }
       answer(200, { signature: Buffer.from(await agree(fromText(text))).toString("base64") });
     } catch (e) {
@@ -117,9 +126,13 @@ export async function startMember(options: MemberOptions) {
 
   /** Signs once our own engine has said the same. */
   async function agree(claim: Claim) {
+    let looked = 0;
     for (const end = Date.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
       if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
-      if (following && seen.supports(claim)) break;
+      if (following && looked !== seen.height) {
+        looked = seen.height;
+        if (seen.supports(claim)) break;
+      }
       if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, session: { operator } } = following;
@@ -131,6 +144,11 @@ export async function startMember(options: MemberOptions) {
   async function follow() {
     const session = await firstLook();
     const hub = openHub(options.stellar, session.hub);
+    if (!session.signer) {
+      const { signers } = await patiently(async () => (await hub.operator({ operator: session.operator })).result.unwrap());
+      session.signer = StrKey.encodeEd25519PublicKey(Buffer.from(signers[0]!));
+      save(sessionFile, session);
+    }
     const tokens = session.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
     const port = engineAddress(session.port);
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report);
@@ -529,16 +547,18 @@ export class Seen {
         past = digest([past, time, txsHash, eventsHash]);
         const before = known.get(height)?.digest;
         if (before && before !== past) throw new Disagreement(`Block ${height}, or one before it, was another one before`);
-        if (!before && height > this.height - KEPT) put.run(height, past);
+        if (!before) put.run(height, past);
       }
-      this.#db.prepare("DELETE FROM past WHERE height <= ?").run(this.height - KEPT);
+      // Our engine can be far behind what we have seen, and has to know its own place too.
+      const last = Math.min(this.height, blocks.at(-1)!.height);
+      this.#db.prepare("DELETE FROM past WHERE height <= ?").run(last - KEPT);
     });
     return past;
   }
 
-  /** Blocks that never came out right: nothing we signed rests on them. */
+  /** The engine begins again. Only the last blocks up to where we signed did come out right. */
   forget() {
-    this.#db.prepare("DELETE FROM past WHERE height > ?").run(this.height);
+    this.#db.prepare("DELETE FROM past WHERE height > ? OR height <= ?").run(this.height, this.height - KEPT);
   }
 
   arrived(events: ContractEvent[], cursor: string) {

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -22,7 +22,7 @@ import {
   clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { type Claim, askCouncil, isCouncil, meetCouncil } from "../src/council.ts";
+import { ASKED_BY, type Claim, askCouncil, isCouncil, meetCouncil, question } from "../src/council.ts";
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
@@ -103,6 +103,8 @@ async function until<T>(what: string, read: () => T | Promise<T>, seconds = 150)
 }
 
 const xlm = () => session.tokens[0]!;
+const operator = () =>
+  Keypair.fromRawEd25519Seed(Buffer.from(JSON.parse(readFileSync(join(root, "session", "keys.json"), "utf8")).signer, "hex"));
 const paid = async (to: string, player = wallet) =>
   (await session.hub.paid({ operator: session.operator, token: xlm().stellar, player: Buffer.from(player.account.address), to })).result;
 const exit = (from: Wallet, to: string, amount: bigint) =>
@@ -168,17 +170,29 @@ test("one member may be away, and picks up where it stopped", async () => {
 test("a member signs neither more than was cashed out nor another state", async () => {
   const council = { threshold: 2, members: members.map(({ url, key }) => ({ url, key })) };
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 23n * TOKEN, amount: TOKEN };
-  await assert.rejects(askCouncil(council, { out }, Buffer.alloc(1)), /Only 1 of 2 signatures; .*Not seen/);
+  await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /Only 1 of 2 signatures; .*Not seen/);
   const committed = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
-  await assert.rejects(askCouncil(council, { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+  await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+});
+
+test("a member looks into nothing that its operator did not ask", async () => {
+  const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: TOKEN, amount: TOKEN };
+  const council = { threshold: 2, members: members.map(({ url, key }) => ({ url, key })) };
+  await assert.rejects(askCouncil(council, Keypair.random(), { out }, Buffer.alloc(1)), /Only the operator may ask/);
+  const { url } = members[0]!;
+  assert.equal((await fetch(new URL("sign", url), { method: "POST", body: toText({ out }) })).status, 401);
+  // The operator's word for one question is not good for another.
+  const headers = { [ASKED_BY]: Buffer.from(operator().sign(question(toText({ out })))).toString("base64") };
+  const other = toText({ out: { ...out, total: 2n * TOKEN } });
+  assert.equal((await fetch(new URL("sign", url), { method: "POST", headers, body: other })).status, 401);
 });
 
 test("a claim too long for the council is refused, so that it is made smaller", async () => {
   const council = { threshold: 2, members: members.map((m) => ({ url: m.url, key: m.key })) };
   const bundle = { app: "x".repeat(1_000_000), commits: [], actions: [] };
-  await assert.rejects(askCouncil(council, { bundle } as Claim, Buffer.alloc(1)), Refused);
+  await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), Refused);
 });
 
 test("a member that watches one session does not join another", async () => {

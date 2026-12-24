@@ -23,6 +23,7 @@
     <p>The operator names the members when it first opens the session, and how many have to sign, itself included:</p>
     <pre data-name="The operator, in the repository"><code>npm start --workspace gateway -- --network testnet \
   --council https://one.example,https://two.example --threshold 2</code></pre>
+    <p>Anyone can reach a member and see how far it is. It only looks into questions that carry the operator's signature, so strangers cannot keep it busy with made-up ones.</p>
     <p>A member watches one session for good. For a new session, start it with an empty folder. Its <code>key.json</code> may stay.</p>
     <p>The hub keeps the keys and the number for good. <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a> repeats them, and anyone can read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>.</p>
   </section>

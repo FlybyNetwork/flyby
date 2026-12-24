@@ -180,7 +180,7 @@ export function hubCalls(o: {
   };
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },
-    ...(o.council ? await askCouncil(o.council, what, message, signal) : []),
+    ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
   ];
   return {
     hub,
