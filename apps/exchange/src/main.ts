@@ -469,7 +469,7 @@ async function open() {
   $("closed").textContent = "";
   setInterval(() => {
     const quiet = !document.hidden && prices.length > 0 && engineNow() - prices.at(-1)!.at > 6000;
-    const text = quiet ? "The price has stopped. Offers stay where they are." : "";
+    const text = quiet ? "The price has stopped. Your offers stay where they are." : "";
     if ($("closed").textContent !== text) $("closed").textContent = text;
   }, 1000);
 }
