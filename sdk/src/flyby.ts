@@ -78,11 +78,15 @@ export interface OpenOptions {
 const ANSWER_MS = 10_000;
 const FRESH_MS = 2000;
 
-/** Connects to a Flyby gateway. */
-export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
+async function statusOf(url: string): Promise<Status> {
   const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
-  const status: Status = await answer.json();
+  return answer.json();
+}
+
+/** Connects to a Flyby gateway. */
+export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
+  const status = await statusOf(url);
   if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
@@ -183,6 +187,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       // A person has to read and approve it.
       const timeoutInSeconds = "address" in from ? 300 : 60;
       const sign = async () => {
+        // A session that was replaced can neither credit it nor give it back.
+        const now = await statusOf(url);
+        if (now.hub !== status.hub || now.operator !== operator) throw new Error("Another session runs here now. Open it before you deposit");
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
         return signFor(tx, from);
@@ -258,9 +265,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
     /** What the hub keeps of a record while it is away: its delegation, how often it was
      * committed and the last state. Nothing once it is home. `key` is what the app's
-     * contract on Stellar names it by. */
+     * contract on Stellar names it by. Throws if another session has it, as its number means
+     * another record here. */
     async record(app: string, key: Uint8Array) {
-      return (await hub.record({ app, key })).result;
+      const held = (await hub.record({ app, key })).result;
+      if (held && held.operator !== status.operator) throw new Error("Another session has this record: open it with `findSession`");
+      return held;
     },
 
     /** Waits until the session has a record that was handed to it. One from an earlier visit
@@ -367,12 +377,18 @@ export async function findSession(on: Pick<Status, "network" | "hub">, app: stri
   return flyby;
 }
 
-/** Asks again every so many milliseconds, for a minute and a half at most. */
+/** Asks again every so many milliseconds, for a minute and a half at most. An ask that fails is only one more try. */
 export async function until(every: number, met: () => Promise<boolean>) {
-  for (const end = Date.now() + 90_000; !(await met()); ) {
-    if (Date.now() > end) throw new Error("This is taking longer than it should");
-    await new Promise((done) => setTimeout(done, every));
+  let why: unknown;
+  for (const end = Date.now() + 90_000; Date.now() < end; await new Promise((done) => setTimeout(done, every))) {
+    try {
+      if (await met()) return;
+      why = undefined;
+    } catch (e) {
+      why = e;
+    }
   }
+  throw new Error("This is taking longer than it should", { cause: why });
 }
 
 export function engineAddress(base58: string) {

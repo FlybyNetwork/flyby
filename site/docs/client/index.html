@@ -93,8 +93,11 @@ useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</
   get: () =&gt; localStorage.getItem("deposit") ?? undefined,
   set: (tx?: string) =&gt; (tx ? localStorage.setItem("deposit", tx) : localStorage.removeItem("deposit")),
 };
-await flyby.deposit(from, token, player.account.address, 10n * TOKEN, kept);
-kept.set(undefined);  // done: the next deposit is a new one</code></pre><p>Save the player's key first too. The deposit belongs to it, so a page that makes a new key on each load loses the tokens.</p><p>Then wait for the balance to change on the session, before you let the player spend it.</p>
+async function deposit() {
+  await flyby.deposit(from, token, player.account.address, 10n * TOKEN, kept);
+  kept.set(undefined);  // done: the next deposit is a new one
+}
+if (kept.get()) await deposit();  // when the page loads</code></pre><p>Finish a kept one when the page loads, before the player can ask for another: until then a new one counts as the same. It has to be the same account and amount, so if those can change, save them too.</p><p>Save the player's key first too. The deposit belongs to it, so a page that makes a new key on each load loses the tokens.</p><p>Then wait for the balance to change on the session, before you let the player spend it.</p>
 </section>
 <section id="bindings">
 <h2>Typed calls for your contracts</h2>

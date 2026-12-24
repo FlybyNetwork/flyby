@@ -6,7 +6,8 @@ import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
-import { NETWORKS, openFlyby } from "@flyby/sdk";
+import { Keypair } from "@stellar/stellar-sdk";
+import { NETWORKS, openFlyby, until } from "@flyby/sdk";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
 
@@ -22,10 +23,10 @@ async function rpc(request: IncomingMessage, response: ServerResponse) {
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
-async function gateway(t: TestContext, events: (response: ServerResponse) => void) {
+async function gateway(t: TestContext, events: (response: ServerResponse) => void, says = { operator: 3 }) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
-    if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10 }));
+    if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", ...says, block: 1, blockMs: 10 }));
     if (request.url!.startsWith("/rpc")) return void rpc(request, response);
     open.add(response);
     response.once("close", () => open.delete(response));
@@ -76,4 +77,22 @@ test("a call that is never answered ends, and another session than the one expec
   const { client } = await openFlyby(url, { expect: { hub: "HUB", operator: 3 } });
   const ended = client.getChainTip().then(() => "answered", () => "ended");
   assert.equal(await Promise.race([ended, sleep(20_000, "still waiting", { ref: false })]), "ended");
+});
+
+test("a page left open while the session was replaced signs no deposit to the old one", async (t) => {
+  const says = { operator: 3 };
+  const { url } = await gateway(t, () => {}, says);
+  const flyby = await openFlyby(url);
+  says.operator = 4;
+  const from = { address: Keypair.random().publicKey(), signTransaction: () => assert.fail("It was asked to sign") };
+  await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /Another session runs here now/);
+});
+
+test("one answer that is lost does not end a wait", async () => {
+  let asked = 0;
+  await until(1, async () => {
+    if (asked++ < 2) throw new Error("lost");
+    return true;
+  });
+  assert.equal(asked, 3);
 });
