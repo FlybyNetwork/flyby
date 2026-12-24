@@ -22,6 +22,10 @@ pub const AWAY_MS: u64 = 3_000;
 /// How often an auction gets lost time back. It has to end even if its timer is
 /// gone, or always late.
 pub const MOST_STALLS: u32 = 3;
+/// The smallest deposit, 1 XLM: the contract pays for the storage of each bid.
+pub const LEAST: i128 = 10_000_000;
+/// The seller gets this part of the deposit of a bid that was not shown.
+pub const FORFEIT: i128 = 10;
 
 #[contract_exception]
 pub enum AuctionError {
@@ -42,8 +46,6 @@ pub enum AuctionError {
     AlreadyShown = 11,
     /// Deposits come back once the auction is over.
     NotOver = 12,
-    /// The session was away. Again in a second.
-    Away = 13,
 }
 
 #[contract_type]
@@ -71,7 +73,7 @@ pub struct Best {
 pub struct Sale {
     pub seller: StellarAddress,
     /// Bids are taken until `shows`, then shown until `ends`. Both move on by as
-    /// long as the session was away.
+    /// long as the session was away, but `shows` not once it has passed.
     pub shows: TimePoint,
     pub ends: TimePoint,
     /// The highest bid shown so far.
@@ -177,8 +179,8 @@ impl Auction {
         if gap <= AWAY_MS * MS || sale.stalls >= MOST_STALLS {
             return false;
         }
-        // Nobody may bid once a bid was shown.
-        if last < sale.shows && sale.best.is_none() {
+        // Bidding never opens again: a call to `show` is public, also one that was refused.
+        if now < sale.shows {
             sale.shows = TimePoint::new(*sale.shows + gap);
         }
         sale.ends = TimePoint::new(*sale.ends + gap);
@@ -227,7 +229,7 @@ impl Auction {
     pub fn bid(&mut self, auction: u64, seal: [u8; 32], deposit: i128) {
         let sale = self.running(auction);
         ensure(get_block_timepoint() < sale.shows, AuctionError::WrongTime);
-        ensure(deposit > 0, AuctionError::BadAmount);
+        ensure(deposit >= LEAST, AuctionError::BadAmount);
         let bidder = get_caller();
         ensure(
             self.bid_of(auction, &bidder).is_none(),
@@ -256,12 +258,6 @@ impl Auction {
         ensure(
             now >= sale.shows && now < sale.ends,
             AuctionError::WrongTime,
-        );
-        // The time that was lost is still to be added, and may let others bid.
-        let quiet = (*now).saturating_sub(*self.looks.at(&auction).get());
-        ensure(
-            quiet <= AWAY_MS * MS || sale.stalls >= MOST_STALLS,
-            AuctionError::Away,
         );
         let bidder = get_caller();
         let mut bid = self.sealed(auction, bidder);
@@ -302,15 +298,24 @@ impl Auction {
         self.finish(auction, sale, sale.best);
     }
 
-    /// Gives back the caller's deposit, less the price if they bought.
+    /// Gives back the caller's deposit, less the price if they bought. If someone
+    /// bought and the caller never showed their bid, a part goes to the seller: else
+    /// one person could seal many bids, and show only the cheapest that wins.
     pub fn refund(&mut self, auction: u64) {
-        ensure(self.find(auction).over, AuctionError::NotOver);
+        let sale = self.find(auction);
+        ensure(sale.over, AuctionError::NotOver);
         let bidder = get_caller();
-        let bid = self.sealed(auction, bidder);
+        let Bid { deposit, shown, .. } = self.sealed(auction, bidder);
         self.bids.at_mut(&(auction, bidder)).delete_exclusive();
-        if bid.deposit > 0 {
-            let token = self.config.get().token;
-            token.client().transfer(&bidder, bid.deposit);
+        // Whoever could not show theirs because the session was away loses nothing.
+        let kept_back = !shown && sale.best.is_some() && sale.stalls == 0;
+        let forfeit = if kept_back { deposit / FORFEIT } else { 0 };
+        let token = self.config.get().token;
+        if forfeit > 0 {
+            FlybyTokenClient::new(&token).exit(&sale.seller, forfeit);
+        }
+        if deposit > forfeit {
+            token.client().transfer(&bidder, deposit - forfeit);
         }
     }
 }
@@ -348,7 +353,8 @@ impl FlybyApp for Auction {
         tasks.schedule(delegation, BEAT_MS, u32::MAX);
     }
 
-    /// The seller called it off on Stellar, so everyone gets everything back.
+    /// The seller called it off on Stellar, so everyone gets everything back. That
+    /// the seller asked is the operator's word: nothing here can check it.
     fn flyby_release(&mut self, delegation: u64) {
         let port = self.config.get().port;
         ensure(
