@@ -5,25 +5,30 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Keypair } from "@stellar/stellar-sdk";
 import { NETWORKS, openFlyby, until } from "@flyby/sdk";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
 
+let overtaken = 3;
 /** Says what it is, and answers nothing else. */
 async function rpc(request: IncomingMessage, response: ServerResponse) {
   let body = "";
   for await (const part of request) body += part;
   const { id, method } = JSON.parse(body);
   const says: Record<string, object> = {
-    getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "faucet_requestAirdrop"] },
+    getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "getBalance", "faucet_requestAirdrop"] },
+    getBalance: { address: toBase58(contract), rawBalance: "0", stateBlockHeight: "1" },
     getNetworkInfo: { networkHash: "1".repeat(32) },
   };
+  if (method === "getBalance" && overtaken-- > 0) {
+    return void response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32050, message: "backend unavailable: blocks committed during the view" } }));
+  }
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
-async function gateway(t: TestContext, events: (response: ServerResponse) => void, says = { operator: 3 }) {
+async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean } = { operator: 3 }) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", ...says, block: 1, blockMs: 10 }));
@@ -80,12 +85,14 @@ test("a call that is never answered ends, and another session than the one expec
 });
 
 test("a page left open while the session was replaced signs no deposit to the old one", async (t) => {
-  const says = { operator: 3 };
+  const says: { operator: number; closing?: boolean } = { operator: 3 };
   const { url } = await gateway(t, () => {}, says);
   const flyby = await openFlyby(url);
   says.operator = 4;
   const from = { address: Keypair.random().publicKey(), signTransaction: () => assert.fail("It was asked to sign") };
   await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /Another session runs here now/);
+  Object.assign(says, { operator: 3, closing: true });
+  await assert.rejects(flyby.deposit(from, "TOKEN", contract, 1n), /takes no more deposits/);
 });
 
 test("one answer that is lost does not end a wait", async () => {
@@ -95,4 +102,10 @@ test("one answer that is lost does not end a wait", async () => {
     return true;
   });
   assert.equal(asked, 3);
+});
+
+test("a read that new blocks overtook is asked again", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const { client } = await openFlyby(url);
+  assert.equal(await client.getBalance({ address: contract }).then(() => "read", (e) => e.message), "read");
 });

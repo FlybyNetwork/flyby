@@ -18,6 +18,7 @@
               <tr><td><code>--url</code></td><td>Where everyone can reach the gateway. The hub then tells <a href="/docs/client/#find-session">whoever looks for a record</a></td></tr>
               <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
               <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from the proxy, for the limits above</td></tr>
+              <tr><td><code>--closing</code></td><td>Take no more deposits. See <a href="#close">how to end a session</a></td></tr>
             </tbody>
           </table>
           </div>
@@ -36,4 +37,11 @@
             <li>The operator pays Stellar's fees from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
           </ul>
           <p>Read <a href="/security/">what users trust you with</a> before you invite any.</p>
+          <h2 id="close">End a session</h2>
+          <p>What is left in a session when it stops for good stays in the hub, so give everyone time to leave:</p>
+          <ol>
+            <li>Start the gateway again with <code>--closing</code>. The hub then refuses deposits to this session, for good, and <code>/status</code> says <code>"closing": true</code>. Playing, commits and cash-outs go on.</li>
+            <li>Tell your users to cash out. The status page shows what Stellar still holds for them.</li>
+            <li>Stop it once that is next to nothing. Then move its folder away, and start a new session.</li>
+          </ol>
 </article>

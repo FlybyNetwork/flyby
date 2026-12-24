@@ -6,6 +6,11 @@
 <section id="24-december-2026">
 <h2>24 December 2026</h2>
 <ul>
+<li>A call and its receipt take one trip to the gateway instead of seven, which is most of the wait for someone far away.</li>
+<li>An operator can <a href="/docs/operator/#close">end a session</a> in good order: with <code>--closing</code> it takes no more deposits, and everything else goes on.</li>
+<li>A page left open while its session was replaced no longer deposits to the old one.</li>
+<li><b>Changes your page:</b> <a href="/docs/reference/typescript/"><code>flyby.record</code></a> throws if another session has the record. <code>findSession</code> opens that one.</li>
+<li><b>Changes your client:</b> <a href="/docs/reference/http/#events"><code>GET /events</code></a> says <code>: ready 4190</code> instead of <code>: ready</code>, with the block after which you miss nothing.</li>
 <li><a href="/docs/random/">Random values</a> come from a verifiable random function. Not even the operator can pick one, and each comes with a proof. A contract that asks for them does not change, but it needs a new session.</li>
 <li><b>Changes your page:</b> <a href="/docs/random/#check-a-value"><code>checkRandom</code></a> takes the operator's key too, as read before the request.</li>
 <li><a href="/docs/council/#what-a-member-checks">Council members</a> check the contracts for timers, random values and keys as well.</li>

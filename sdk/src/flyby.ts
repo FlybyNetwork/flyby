@@ -28,6 +28,8 @@ export interface Status {
   /** Knows which Stellar account a key acts for. */
   keys: string;
   blockMs: number;
+  /** It is about to end: it takes no more deposits, and everyone should cash out. */
+  closing?: boolean;
   block: number;
   /** Room left on the disk of the session, in GB. Its history only grows. */
   freeGb: number;
@@ -190,6 +192,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         // A session that was replaced can neither credit it nor give it back.
         const now = await statusOf(url);
         if (now.hub !== status.hub || now.operator !== operator) throw new Error("Another session runs here now. Open it before you deposit");
+        if (now.closing) throw new Error("This session is closing and takes no more deposits");
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
         return signFor(tx, from);

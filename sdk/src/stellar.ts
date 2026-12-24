@@ -1,4 +1,4 @@
-import { Address, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, contract, Keypair, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -93,8 +93,9 @@ export function checkHub({ simulation, result, options }: contract.AssembledTran
   // The library's own message comes from the contract's comments, and these have none.
   const error = simulation && "error" in simulation ? simulation.error : "";
   const code = Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
-  // The newest comes first, so the last one is from the contract that refused: a token can, too.
-  const by = [...error.matchAll(/contract:(C[A-Z2-7]{55}), topics:\[error/g)].at(-1)?.[1];
+  // The first contract that says so is the one that refused: a token can, too.
+  const refused = simulation?.events.map(({ event }) => event).find(({ body }) => scValToNative(body.v0.topics[0]!) === "error");
+  const by = refused?.contractId && StrKey.encodeContract(Buffer.from(String(refused.contractId), "hex"));
   if (by && by !== options.contractId) {
     throw new Error(`The token refused: ${TOKEN_ERRORS[code] ?? `error ${code}`}`, { cause: error });
   }

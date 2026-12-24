@@ -23,6 +23,8 @@ const CALL_GAS = 25_000_000n;
 const RESEND_MS = 20;
 /** How long the engine is taken to be the same one before each wait for a call. */
 const NETWORK_MS = 10_000;
+const OVERTAKEN = -32050;
+const OVERTAKEN_TRIES = 5;
 
 /** One native token, which pays for storage on the engine. */
 export const TOKEN = 10_000_000n;
@@ -36,6 +38,18 @@ class Transport extends HttpTransport {
   readonly #receipts = new Map<string, unknown>();
   #network?: { answer: unknown; until: number };
 
+  /** A read that new blocks overtook twice says "retry the view", which a slow machine with quick blocks does often. */
+  async #ask<T>(method: string, params?: RpcParams, options?: TransportRequestOptions): Promise<T> {
+    for (let i = 1; ; i++) {
+      try {
+        return await super.request<T>(method, params, options);
+      } catch (e) {
+        const again = isThruputError(e, "rpcError") && e.context.code === OVERTAKEN && !/^(send|faucet)/.test(method);
+        if (!again || i === OVERTAKEN_TRIES) throw e;
+      }
+    }
+  }
+
   override async request<T = unknown>(method: string, params?: RpcParams, options?: TransportRequestOptions): Promise<T> {
     const { transactionHash: hash } = (params ?? {}) as { transactionHash?: string };
     if (method === "getTransactionReceipt" && hash && this.#receipts.has(hash)) {
@@ -44,7 +58,7 @@ class Transport extends HttpTransport {
       return receipt as T;
     }
     if (method === "getNetworkInfo" && this.#network && performance.now() < this.#network.until) return this.#network.answer as T;
-    const answer = await super.request<T>(method, params, options);
+    const answer = await this.#ask<T>(method, params, options);
     if (method === "getNetworkInfo") this.#network = { answer, until: performance.now() + NETWORK_MS };
     if (method !== "sendTransaction" || !(answer as { receipt?: unknown }).receipt) return answer;
     const { receipt, ...sent } = answer as { transactionHash: string; receipt: unknown };

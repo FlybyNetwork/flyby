@@ -560,6 +560,10 @@
             "type": "number",
             "description": "The time a block aims for"
           },
+          "closing": {
+            "type": "boolean",
+            "description": "It is about to end, and takes no more deposits"
+          },
           "block": {
             "type": "integer",
             "description": "The last block"

@@ -234,7 +234,8 @@ Not built: private sessions, sessions in several regions, disputes.
 - **A new session starts empty.** When an operator stops one for good, its records can
   be taken home after an hour, if their app's contract asks for it. All here do
   but the auction, which could pay a seller twice. Tokens can only be cashed out while it
-  runs. Tell your users to cash out first. What they leave stays in the hub.
+  runs. Start it with `--closing` first, which ends deposits, and tell your
+  users to cash out. What they leave stays in the hub.
 - **The operator pays Stellar's fees**, for storage too, from accounts that
   refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps
   are not charged, so one that means harm can still spend up to that each ledger.
