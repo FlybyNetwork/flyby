@@ -109,6 +109,7 @@ function finish(name: string, cwd: string, args: string[]) {
       const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
       children.push(child);
       child.once("exit", async (code) => {
+        if (!stopping) children.splice(children.indexOf(child), 1);
         if (code === 0) return done();
         if (stopping) return;
         console.error(`${name} failed (${code})`);
@@ -185,12 +186,14 @@ const page = (name: string, cwd: string, port: string) =>
 const at = ["--dir", `data/${network}`];
 /** The apps made from templates. Their contracts run by themselves, so once they are deployed only their pages are left. */
 const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171" };
+const setUpSite = () => Promise.all([
+  finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]),
+  finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...at]),
+]);
+const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 await Promise.all([
-  Promise.all([
-    finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]),
-    finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...at]),
-  ]).then(() => page("flyby", "site", "5172")),
+  setUpSite().then(() => page("flyby", "site", "5172")),
   start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
     .then(() => page("tapline", "apps/tapline", "5173")),
   start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
@@ -198,7 +201,7 @@ await Promise.all([
   start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
     .then(() => page("exchange", "apps/exchange", "5175")),
   ...Object.entries(templates).map(async ([name, port]) => {
-    await finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
+    await setUp(name);
     await page(name, `apps/${name}`, port);
   }),
 ]);
@@ -214,3 +217,9 @@ Budget    http://localhost:5179
 Stream    http://localhost:5171
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);
+// Run again, a setup pays for more storage, and wakes an oracle that was given up on.
+while (live) {
+  await sleep(3_600_000);
+  await setUpSite();
+  for (const name of Object.keys(templates)) await setUp(name);
+}
