@@ -498,13 +498,18 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
     response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...(asked % 3 ? torn : result) }));
   }).listen(9625);
   const stopIt = await startServer({ ...options, port: 9624, node: "http://127.0.0.1:9625" });
-  const ask = async (method: string) => {
-    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: {} });
+  const from = Number((await options.client.getChainTip()).blockHeight);
+  await run(operator, push(await feedOf(operator), 7n));
+  await sleep(100);
+  const [signedTransaction] = (await options.journal.blocks(from, 100)).flatMap((b) => b.calls);
+  assert(signedTransaction);
+  const ask = async (method: string, params = {}) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
     return (await fetch("http://127.0.0.1:9624/rpc", { method: "POST", body })).json();
   };
   assert.equal((await ask("simulateInvocation")).result, "read");
   assert.equal(asked, 3);
-  assert.equal((await ask("sendTransaction")).error.code, -32050);
+  assert.equal((await ask("sendTransaction", { signedTransaction })).error.code, -32050);
   assert.equal(asked, 4);
   asked = 0;
   assert.equal((await ask("getTransactionStatus")).result.status, "committed");
@@ -584,6 +589,14 @@ test("blocks are told with every call signed, except the newest", async () => {
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: { signedTransaction } });
   await (await fetch(`${url}/rpc`, { method: "POST", body })).text();
   assert.deepEqual((await ask(from)).blocks.slice(0, blocks.length), blocks);
+  // Nor one that the engine turns away before it looks at the signature.
+  const forged = signedTransaction.slice(0, -140) + "0".repeat(136) + signedTransaction.slice(-4);
+  for (const signedTransaction of [forged, call.slice(0, -2), `${call}00`]) {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "sendTransaction", params: { signedTransaction, more: 1 } });
+    const { id, error } = await (await fetch(`${url}/rpc`, { method: "POST", body })).json() as { id: number; error: { message: string } };
+    assert.equal(id, 7);
+    assert.match(error.message, /not signed by the key/);
+  }
   const kept = new DatabaseSync(join(dir, "journal.db"), { readOnly: true });
   const { n } = kept.prepare("SELECT count(*) - count(DISTINCT call) AS n FROM signature").get() as { n: number };
   kept.close();

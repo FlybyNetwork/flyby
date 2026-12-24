@@ -188,7 +188,7 @@ export async function startServer(options: ServerOptions) {
     const hold = Date.now() + HOLD_MS;
     const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
-      const answer = await options.journal.fetch(options.node, {
+      const answer = await options.journal.fetchChecked(options.node, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),

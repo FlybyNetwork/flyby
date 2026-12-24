@@ -2,7 +2,9 @@
 // the session's blocks again and see for themselves that each call was really made.
 
 import { DatabaseSync } from "node:sqlite";
-import { deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, serializeTransaction } from "@thruputchain/client";
+import { deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, serializeTransaction, toBase58, toHex0x } from "@thruputchain/client";
+import { verifySignTransactionResult } from "@thruputchain/client/provider";
+import { AuthClaimType, CryptographicScheme } from "@thruputchain/protocol";
 
 /** What the engine says of a block, and the calls in it, signed, as `0x…`. */
 export interface Block {
@@ -19,14 +21,12 @@ export interface Block {
 export const MOST_BLOCKS = 100;
 const MOST_CHARACTERS = 4_000_000;
 
-/** The engine will not run the call. Of others that failed it cannot be told. */
-const REFUSED = /"admission":"(notAttempted|rejected)"/;
-
 type Ask = [method: string, params: object];
 
 export class Journal {
   readonly #db: DatabaseSync;
   readonly #node: string;
+  #network?: string;
 
   constructor(file: string, node: string) {
     this.#node = node;
@@ -40,18 +40,50 @@ export class Journal {
     `);
   }
 
-  /** `fetch` for everything that sends calls to the engine. Keeps a call's signature first, so
-   * that none can be in a block without it, and drops it if the engine refused the call. */
+  /** `fetch` for our own calls. Keeps a call's signature first, so that none can be in a
+   * block without it. Never dropped: another copy of a call that was refused may have run. */
   fetch: typeof fetch = async (url, request) => {
-    const row = signatureIn(request?.body);
-    if (!row) return fetch(url, request);
-    const { changes } = this.#db.prepare("INSERT OR IGNORE INTO signature VALUES (?, ?)").run(...row);
-    const answer = await fetch(url, request);
-    if (changes && REFUSED.test(await answer.clone().text())) {
-      this.#db.prepare("DELETE FROM signature WHERE call = ? AND signature = ?").run(...row);
-    }
-    return answer;
+    const signed = signedIn(request?.body);
+    if (signed) this.#keep(signed);
+    return fetch(url, request);
   };
+
+  /** `fetch` for calls of strangers. The council runs what is kept here, so a signature
+   * the engine would not take must be neither kept nor passed on. */
+  fetchChecked: typeof fetch = async (url, request) => {
+    if (!sends(request?.body)) return fetch(url, request);
+    const signed = signedIn(request?.body);
+    if (!signed || !(this.#has(signed) || await this.#isValid(signed))) {
+      const error = { code: -32602, message: "The call is not signed by the key of the account it is for" };
+      return Response.json({ jsonrpc: "2.0", id: JSON.parse(request!.body as string).id, error });
+    }
+    this.#keep(signed);
+    return fetch(url, request);
+  };
+
+  #keep({ hash, signature }: Signed) {
+    this.#db.prepare("INSERT OR IGNORE INTO signature VALUES (?, ?)").run(hash, signature);
+  }
+
+  #has({ hash, signature }: Signed) {
+    return !!this.#db.prepare("SELECT 1 FROM signature WHERE call = ? AND signature = ?").get(hash, signature);
+  }
+
+  async #isValid({ text, tx, hash, key, nonce }: Signed) {
+    this.#network ??= (await this.#ask([["getNetworkInfo", {}]]))[0].networkHash as string;
+    const account = { address: toBase58(tx.invocation.invoked_address), publicKey: key, nonce };
+    try {
+      await verifySignTransactionResult(
+        { signedTransaction: text, hash: toBase58(hash) },
+        toHex0x(serializeTransaction(tx)),
+        account,
+        this.#network,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   /** The blocks from `from` on. Not the newest one, which a crash can still undo. */
   async blocks(from: number, count: number): Promise<Block[]> {
@@ -116,15 +148,28 @@ export class Journal {
   }
 }
 
-/** Of a request that sends a call: the call's hash and its signature, which follows it. */
-function signatureIn(body: unknown) {
-  if (typeof body !== "string" || !body.includes('"sendTransaction"')) return;
+const sends = (body: unknown) => typeof body === "string" && body.includes('"sendTransaction"');
+
+type Signed = NonNullable<ReturnType<typeof signedIn>>;
+
+/** Of a request that sends a call: the call, and its signature, which follows it. */
+function signedIn(body: unknown) {
+  if (!sends(body)) return;
   try {
-    const { signedTransaction } = JSON.parse(body).params;
-    const signed = fromHex0x(signedTransaction);
-    const { tx } = deserializeSignedTransaction(signed);
-    return [hashTransaction(tx), signed.slice(serializeTransaction(tx).length)] as const;
+    const text = JSON.parse(body as string).params.signedTransaction;
+    const signed = fromHex0x(text);
+    const { tx, pubkey_claim_key: claimed } = deserializeSignedTransaction(signed);
+    const claim = tx.auth_claim;
+    if (claim.claim_type !== AuthClaimType.kPubkeySignature || claimed?.scheme !== CryptographicScheme.Ed25519) return;
+    return {
+      text,
+      tx,
+      hash: hashTransaction(tx),
+      signature: signed.slice(serializeTransaction(tx).length),
+      key: toBase58(claimed.ed25519),
+      nonce: String(claim.pubkey_preimage.nonce),
+    };
   } catch {
-    // The engine will say what is wrong with it.
+    return;
   }
 }

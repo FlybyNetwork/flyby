@@ -21,11 +21,11 @@ import {
   clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { type Claim, askCouncil } from "../src/council.ts";
+import { type Claim, askCouncil, meetCouncil } from "../src/council.ts";
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
-import { uploadCode } from "../src/stellar.ts";
+import { Refused, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
 
 const net = NETWORKS.local;
@@ -165,6 +165,16 @@ test("a member signs neither more than was cashed out nor another state", async 
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
   await assert.rejects(askCouncil(council, { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+});
+
+test("a claim too long for the council is refused, so that it is made smaller", async () => {
+  const council = { threshold: 2, members: members.map((m) => ({ url: m.url, key: m.key })) };
+  const bundle = { app: "x".repeat(1_000_000), commits: [], actions: [] };
+  await assert.rejects(askCouncil(council, { bundle } as Claim, Buffer.alloc(1)), Refused);
+});
+
+test("a member that watches one session does not join another", async () => {
+  await assert.rejects(meetCouncil([members[0]!.url], 2), /watches another session/);
 });
 
 test("a member stops for good when a block is not what its calls make", async () => {

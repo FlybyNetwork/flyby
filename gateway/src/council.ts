@@ -2,7 +2,7 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import type { Bundle, CashOut } from "./stellar.ts";
+import { type Bundle, type CashOut, Refused } from "./stellar.ts";
 import { toText } from "./text.ts";
 
 export interface Council {
@@ -15,6 +15,8 @@ export interface Council {
 /** What a member is asked to agree with. */
 export type Claim = { bundle: Bundle } | { out: CashOut };
 
+/** The longest question a member reads. */
+export const MOST_BODY = 1_000_000;
 /** A member may have to catch up first. */
 const ANSWER_MS = 15_000;
 
@@ -22,6 +24,7 @@ const ANSWER_MS = 15_000;
 export async function askCouncil({ threshold, members }: Council, claim: Claim, message: Uint8Array, signal?: AbortSignal) {
   const missing = threshold - 1;
   const body = toText(claim);
+  if (missing > 0 && body.length > MOST_BODY) throw new Refused("It is too large for the council");
   const signatures: { signer: number; signature: Buffer }[] = [];
   const refusals: string[] = [];
   const enough = new AbortController();
@@ -71,14 +74,18 @@ export async function meetCouncil(urls: string[], threshold: number): Promise<Co
     const url = given.replace(/\/*$/, "/");
     for (let tries = 60; ; tries--) {
       try {
-        const { key } = await (await fetch(url, { signal: AbortSignal.timeout(5000) })).json() as { key: string };
+        const { key, hub } = await (await fetch(url, { signal: AbortSignal.timeout(5000) })).json() as { key: string; hub?: string };
         Keypair.fromPublicKey(key);
-        return { url, key };
+        return { url, key, hub };
       } catch (e) {
         if (tries <= 0) throw new Error(`The council member at ${url} does not answer`, { cause: e });
         await sleep(1000);
       }
     }
   }));
-  return { threshold, members };
+  for (const { url, hub } of members) {
+    // It would never sign for this one, and the hub keeps its signers for good.
+    if (hub) throw new Error(`The council member at ${url} watches another session. Start it with an empty folder; it may keep its key.json`);
+  }
+  return { threshold, members: members.map(({ url, key }) => ({ url, key })) };
 }

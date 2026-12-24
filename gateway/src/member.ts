@@ -20,7 +20,7 @@ import {
   type Client, connect, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
-import type { Claim } from "./council.ts";
+import { type Claim, MOST_BODY } from "./council.ts";
 import type { Block } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { sentIn } from "./sent.ts";
@@ -30,7 +30,6 @@ import { fromText, load, save, toText } from "./text.ts";
 
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
-const MOST_BODY = 1_000_000;
 const LOOK_MS = 50;
 /** Blocks run at once. */
 const STEP = 20;
@@ -78,6 +77,8 @@ export async function startMember(options: MemberOptions) {
   let why: string | undefined;
   /** Our engine has made a block since it started. */
   let ran = false;
+  const sessionFile = join(dir, "session.json");
+  let session: Session | undefined = existsSync(sessionFile) ? load(sessionFile) : undefined;
   let following: { hub: ReturnType<typeof openHub>; session: Session } | undefined;
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
 
@@ -88,7 +89,7 @@ export async function startMember(options: MemberOptions) {
         .end(JSON.stringify(value));
     try {
       if (request.method === "GET") {
-        const { hub, operator } = following?.session ?? {};
+        const { hub, operator } = session ?? {};
         return void answer(200, { key: signer.publicKey(), hub, operator, state, why, block: seen.height });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
@@ -124,7 +125,7 @@ export async function startMember(options: MemberOptions) {
     const hub = openHub(options.stellar, session.hub);
     const tokens = session.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
     const port = engineAddress(session.port);
-    const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar));
+    const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report);
     const { client, tip } = await startEngine(session);
     following = { hub, session };
     state = "watching";
@@ -199,8 +200,7 @@ export async function startMember(options: MemberOptions) {
   }
 
   async function firstLook(): Promise<Session> {
-    const file = join(dir, "session.json");
-    if (existsSync(file)) return load(file);
+    if (session) return session;
     const status = await patiently(async () => {
       const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
       if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
@@ -208,8 +208,8 @@ export async function startMember(options: MemberOptions) {
     });
     const { hub, operator, account, port, tokens } = status;
     if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
-    const session = { hub, operator, account, port, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
-    save(file, session);
+    session = { hub, operator, account, port, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
+    save(sessionFile, session);
     return session;
   }
 
@@ -376,20 +376,27 @@ class Arrivals {
   readonly #hub: ReturnType<typeof openHub>;
   readonly #operator: number;
   readonly #stellar: rpc.Server;
+  readonly #report: (event: object) => void;
 
-  constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server) {
+  constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void) {
     this.#seen = seen;
     this.#hub = hub;
     this.#operator = operator;
     this.#stellar = stellar;
+    this.#report = report;
   }
 
   /** Waits for it as long as it takes: our server may be behind the operator's. */
   async find(arrival: bigint, signal: AbortSignal): Promise<ContractEvent> {
-    for (;;) {
+    for (let tries = 1; ; tries++) {
       const found = this.#seen.arrival(arrival);
       if (found) return found;
-      if (!(await this.#read().catch(() => false))) await sleep(1000, undefined, { signal });
+      let why = "Stellar does not show it";
+      const more = await this.#read().catch((e) => void (why = e instanceof Error ? e.message : String(e.message ?? e)));
+      if (!more) {
+        if (tries % 60 === 10) this.#report({ kind: "retrying", what: `arrival ${arrival}`, why });
+        await sleep(1000, undefined, { signal });
+      }
       signal.throwIfAborted();
     }
   }
