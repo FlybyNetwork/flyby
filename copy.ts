@@ -12,7 +12,7 @@ export function repositoryCopy(name: string) {
   rmSync(copy, { recursive: true, force: true });
   mkdirSync(copy, { recursive: true });
   const list = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" });
-  for (const file of list.split("\0").filter(Boolean)) cpSync(join(root, file), join(copy, file));
+  for (const file of list.split("\0").filter(Boolean)) cpSync(join(root, file), join(copy, file), { verbatimSymlinks: true });
   // Shares what is already built, so only the new app is compiled.
   for (const side of ["engine", "stellar"]) {
     mkdirSync(join(root, side, "target"), { recursive: true });
