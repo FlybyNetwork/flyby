@@ -7,7 +7,7 @@
             Two feeds, named in <code>status.feeds</code>, and <a href="#more">any others the operator adds</a>. A block sees the price of the block before it.
           </p>
           <ul>
-            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left.</li>
+            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left. If both are, nothing is posted.</li>
             <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, or of the last thirty when nobody traded in five. It is posted at least once a second. The gateway stops when nobody traded in thirty seconds, or when Stellar Index flags the price or is silent for eight. Until then it posts the last price again with a new time, so the trades behind a price can be up to about 40 seconds older than <code>at</code>.</li>
             <li><b>Both</b> also stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is up to a few minutes behind. That check is skipped while Reflector has no price from the last 15 minutes.</li>
           </ul>
