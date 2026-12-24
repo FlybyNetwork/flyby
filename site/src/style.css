@@ -179,7 +179,7 @@ pre .note { color: #9db3a8; }
 /* Tables */
 .wide { position: relative; overflow-x: auto; margin: 1.4rem 0 1rem; }
 table { border-collapse: collapse; width: 100%; min-width: 44rem; font-variant-numeric: tabular-nums; }
-table:has(td[colspan]) { min-width: 0; }
+table:has(td[colspan]), table.few { min-width: 0; }
 th { text-align: left; font-weight: 650; }
 thead th { color: var(--soft); border-bottom: 2px solid var(--ink); }
 th, td { padding: 0.65rem 1.2rem 0.65rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }

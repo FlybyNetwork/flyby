@@ -22,11 +22,11 @@
   --network testnet --rpc https://a.stellar.server --host 0.0.0.0 --port 8790</code></pre>
     <p>The operator names the members when it first opens the session, itself not included:</p>
     <pre data-name="The operator, in the repository"><code>npm start --workspace gateway -- --network testnet \
-  --council https://one.example,https://two.example,https://three.example,https://four.example</code></pre>
+  --council https://a.example,https://b.example,https://c.example,https://d.example</code></pre>
     <p>Anyone can reach a member and see how far it is. It only looks into questions that carry the operator's signature, so strangers cannot keep it busy with made-up ones.</p>
-    <p>A dishonest operator could show its members different histories and have each signed by some of them. So the hub takes no council of two or more where the operator and one member could do that. Two members who help it still can. <code>--threshold</code> can ask for more signatures than the fewest it takes, which are these:</p>
-    <table>
-      <thead><tr><th>Members</th><th>That have to sign</th><th>That may be away</th><th><code>--threshold</code>, with the operator</th></tr></thead>
+    <p>A dishonest operator could show its members different histories and have each signed by some of them. So the hub takes no council of two or more where the operator and one member could do that. Two members who help it still can. <code>--threshold</code> can ask for more signatures than the fewest it takes, which are these. The threshold counts the operator too:</p>
+    <table class="few">
+      <thead><tr><th>Members</th><th>Must sign</th><th>May be away</th><th>Threshold</th></tr></thead>
       <tbody>
         <tr><td>1</td><td>1</td><td>0</td><td>2</td></tr>
         <tr><td>2</td><td>2</td><td>0</td><td>3</td></tr>
