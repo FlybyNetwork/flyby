@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -158,6 +158,16 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
   const seen = new DatabaseSync(join(root, "one", "seen.db"));
   assert.equal(seen.prepare("UPDATE note SET value = ? WHERE name = 'cursor'").run(`${999_999_999n << 32n}-0000000000`).changes, 1);
   seen.close();
+  // Something else has its engine's port. It gives up, and keeps what its engine has.
+  const kept = join(root, "one", "engine", "kept");
+  writeFileSync(kept, "");
+  const squatter = createServer((_, response) => response.end('{"jsonrpc":"2.0","id":1,"result":{}}')).listen(9661, "127.0.0.1");
+  await once(squatter, "listening");
+  const refused = await watch("one", 9660);
+  await until("the refusal", () => log.some((e: any) => /Port 9661 is taken/.test(e.why ?? "")));
+  await refused.stop();
+  squatter.closeAllConnections();
+  squatter.close();
   members[0] = await watch("one", 9660);
   await until("the cash-out", async () => (await paid(user)) === 21n * TOKEN);
   const args = { from: user, operator: session.operator, token: xlm().stellar, player: Buffer.from(wallet.account.address), amount: 3n * TOKEN };
@@ -165,6 +175,7 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
   await until("the credit", () => log.some((e: any) => e.kind === "credited" && e.amount === 3n * TOKEN));
   await exit(wallet, user, TOKEN);
   await until("the cash-out", async () => (await paid(user)) === 22n * TOKEN);
+  assert(existsSync(kept));
 });
 
 test("a member signs neither more than was cashed out nor another state", async () => {

@@ -22,7 +22,7 @@ import {
 import { engineCode } from "./artifacts.ts";
 import { ASKED_BY, type Claim, MOST_BODY, question } from "./council.ts";
 import { askAll, type Block } from "./journal.ts";
-import { holdFolder, startNode } from "./node.ts";
+import { died, holdFolder, startNode } from "./node.ts";
 import { sentIn } from "./sent.ts";
 import { bundleMessage, cashOutMessage } from "./stellar.ts";
 import { type EngineEvent, readEvents } from "./tail.ts";
@@ -276,6 +276,8 @@ export async function startMember(options: MemberOptions) {
     try {
       node = await start();
     } catch (e) {
+      // Its port may be taken, which says nothing about what it holds.
+      if (!died(e)) throw e;
       options.report({ kind: "retrying", why: `Starting from the first block: ${e}` });
       rmSync(own, { recursive: true, force: true });
       node = await start();

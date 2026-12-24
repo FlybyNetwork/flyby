@@ -72,7 +72,7 @@ export async function startNode(options: NodeOptions) {
 }
 
 const NOT_STARTED = "The Thruput node did not start";
-const died = (e: unknown) => String(e).includes(NOT_STARTED);
+export const died = (e: unknown) => String(e).includes(NOT_STARTED);
 /** How the engine says that its index and its records disagree. */
 const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with retained outbox/.test(String(e));
 
