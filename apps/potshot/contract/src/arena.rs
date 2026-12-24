@@ -172,6 +172,16 @@ pub fn passes(from: Point, to: Point) -> bool {
     })
 }
 
+pub const COST: i32 = 64;
+
+/// What a move costs, in 64ths of a centimetre: how far it goes along the floor, or up or down if
+/// that is more. Nobody jumps or falls much faster than they run.
+pub fn cost(from: Point, to: Point) -> i32 {
+    let square = |a: i32, b: i32| ((a - b) as i64 * (a - b) as i64) as u64;
+    let flat = (square(from.x, to.x) + square(from.y, to.y)) * COST as u64 * COST as u64;
+    (flat.isqrt() as i32).max((from.z - to.z).abs() * COST)
+}
+
 /// The whole part of the distance.
 pub fn distance(a: Point, b: Point) -> i32 {
     let square = |a: i32, b: i32| ((a - b) as i64 * (a - b) as i64) as u64;

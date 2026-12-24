@@ -30,6 +30,7 @@ impl Refused for TransactResult {
 struct Session {
     chain: TestEnvironmentHandle,
     now: std::cell::Cell<u64>,
+    seated: std::cell::RefCell<Vec<(String, u32)>>,
 }
 
 impl Session {
@@ -43,6 +44,7 @@ impl Session {
         let s = Session {
             chain,
             now: std::cell::Cell::new(*now),
+            seated: Default::default(),
         };
         s.run("operator", || {
             port().initialize(&who("operator"));
@@ -77,7 +79,16 @@ impl Session {
         self.chain.advance_block_at(TimePoint::new(self.now.get()));
     }
 
+    /// Everyone says that they are still there.
+    fn stay(&self) {
+        for (player, seat) in self.seated.borrow().clone() {
+            self.run(&player, move || game().step(seat, vec![], 0, 0));
+        }
+        self.pass(10);
+    }
+
     fn enter(&self, player: &str, seat: u32) {
+        self.seated.borrow_mut().push((player.into(), seat));
         self.run(player, move || game().join(seat)).assert_success();
         self.pass(10);
         self.run(player, move || game().spawn(seat)).assert_success();
@@ -87,6 +98,30 @@ impl Session {
     fn fighter(&self, seat: u32) -> Fighter {
         let all: Vec<Fighter> = self.run("anyone", || game().fighters()).assert_return_as();
         all.into_iter().find(|f| f.seat == seat).unwrap()
+    }
+
+    fn round(&self) -> Round {
+        self.run("anyone", || game().round()).assert_return_as()
+    }
+
+    fn standings(&self) -> Vec<Winner> {
+        self.run("anyone", || game().standings()).assert_return_as()
+    }
+
+    /// Walks from a start to a place at the left edge, along the outer edge, where nothing stands.
+    fn put(&self, player: &str, seat: u32, to: Point) {
+        let from = self.fighter(seat).pose.at;
+        if from.x != 0 && from.y != 0 {
+            self.walk(player, seat, at(1750 * from.x.signum(), 1750 * from.y.signum(), 0));
+        }
+        let now = self.fighter(seat).pose.at;
+        if now.y.abs() == 1750 {
+            self.walk(player, seat, at(-1750, now.y, 0));
+        } else {
+            self.walk(player, seat, at(now.x.signum() * 1750, 1750, 0));
+            self.walk(player, seat, at(-1750, 1750, 0));
+        }
+        self.walk(player, seat, to);
     }
 
     fn step(&self, player: &str, seat: u32, at: Point) -> TransactResult {
@@ -124,8 +159,11 @@ impl Session {
                 z: 0,
             };
             self.pass(400);
+            self.stay();
             let next = if part == far { to } else { next };
             self.step(player, seat, next).assert_success();
+            // Else the next look finds them where they were.
+            self.pass(10);
         }
     }
 }
@@ -134,31 +172,36 @@ fn at(x: i32, y: i32, z: i32) -> Point {
     Point { x, y, z }
 }
 
+/// Ann keeps shooting Ben until a round is won, and is back at full rounds after.
+fn win(s: &Session) {
+    let number = s.round().number;
+    while s.round().number == number {
+        if s.fighter(0).rounds == 0 {
+            s.run("ann", || game().reload(0)).assert_success();
+            s.pass(RELOAD_MS);
+        }
+        if !s.fighter(1).alive {
+            s.pass(BACK_MS);
+            s.run("ben", || game().spawn(1)).assert_success();
+            s.pass(10);
+            // No further than Ann can see, as a round has no time to spare. His shield is over by then.
+            let y = s.fighter(1).pose.at.y;
+            s.put("ben", 1, at(-1750, if y < 0 { -1750 } else { 1750 }, 0));
+        }
+        let ben = s.fighter(1).pose.at;
+        s.fire("ann", 0, at(ben.x, ben.y, 100), 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+}
+
 /// Ann and Ben a few metres apart on open floor, past Ben's shield.
 fn duel() -> Session {
     let s = Session::open();
     s.enter("ann", 0);
     s.enter("ben", 1);
-    let (a, b) = (s.fighter(0).pose.at, s.fighter(1).pose.at);
-    assert_ne!(a, b);
-    // Along the outer edge, where nothing stands.
-    let edge = |p: Point| at(1750 * p.x.signum(), 1750 * p.y.signum(), 0);
-    let round = |name: &str, seat: u32, to: Point| {
-        let from = s.fighter(seat).pose.at;
-        if from.x != 0 && from.y != 0 {
-            s.walk(name, seat, edge(from));
-        }
-        let now = s.fighter(seat).pose.at;
-        if now.y.abs() == 1750 {
-            s.walk(name, seat, at(-1750, now.y, 0));
-        } else {
-            s.walk(name, seat, at(now.x.signum() * 1750, 1750, 0));
-            s.walk(name, seat, at(-1750, 1750, 0));
-        }
-        s.walk(name, seat, to);
-    };
-    round("ann", 0, at(-1750, 600, 0));
-    round("ben", 1, at(-1750, 1000, 0));
+    assert_ne!(s.fighter(0).pose.at, s.fighter(1).pose.at);
+    s.put("ann", 0, at(-1750, 600, 0));
+    s.put("ben", 1, at(-1750, 1000, 0));
     s.pass(2000);
     s
 }
@@ -219,10 +262,36 @@ fn a_jump_has_a_height_and_an_end() {
     s.step("ann", 0, up(JUMP + 1)).refused(PotshotError::BadStep);
     s.step("ann", 0, up(JUMP)).assert_success();
     s.pass(AIR_MS);
-    s.step("ann", 0, up(JUMP - 1)).refused(PotshotError::BadStep);
-    s.step("ann", 0, up(0)).assert_success();
+    s.step("ann", 0, up(JUMP - 1)).assert_success();
+    s.pass(10);
+    // Whoever stays up for longer than a jump takes is on the floor, also one who says nothing new.
+    s.run("ann", || game().step(0, vec![], 0, 0)).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(0).pose.at.z, JUMP - 1);
+    s.pass(AIR_MS);
+    s.run("ann", || game().step(0, vec![], 0, 0)).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(0).pose.at.z, 0);
     s.pass(100);
     s.step("ann", 0, up(40)).assert_success();
+}
+
+#[test]
+fn many_short_corners_are_no_faster_than_one_long_step() {
+    let s = duel();
+    let from = s.fighter(0).pose.at;
+    let mut far = 0;
+    for _ in 0..40 {
+        s.pass(15);
+        // Each corner is 1.41 cm on.
+        let path: Vec<Point> = (1..=16).map(|i| at(from.x + far + i, from.y - far - i, 0)).collect();
+        s.run("ann", move || game().step(0, path, 0, 0));
+        s.pass(10);
+        far = from.y - s.fighter(0).pose.at.y;
+    }
+    // In the second that took, and with all they had saved.
+    let went = far * 1414 / 1000;
+    assert!(went <= LEASH + SPEED, "{went}");
 }
 
 #[test]
@@ -245,6 +314,17 @@ fn nobody_shoots_from_where_they_are_not_or_through_their_shield() {
     let far = at(me.x, me.y - LEASH - 1, 0);
     s.run("ann", move || game().fire(0, far, at(0, 1000, 0), 0))
         .refused(PotshotError::BadStep);
+    // Nor from higher than they can jump, or farther than they can have come.
+    let high = at(me.x, me.y, JUMP + 1);
+    s.run("ann", move || game().fire(0, high, at(0, 1000, 0), 0))
+        .refused(PotshotError::BadStep);
+    s.step("ann", 0, at(me.x, me.y - LEASH, 0)).assert_success();
+    s.pass(10);
+    s.run("ann", move || game().fire(0, me, at(0, 1000, 0), 0))
+        .refused(PotshotError::BadStep);
+    s.pass(1000);
+    s.step("ann", 0, me).assert_success();
+    s.pass(10);
     for _ in 0..4 {
         s.fire("ann", 0, at(ben.x, ben.y, 100), 0).assert_success();
         s.pass(SHOT_MS);
@@ -357,6 +437,73 @@ fn a_shot_hits_what_was_on_the_screen() {
     s.pass(SHOT_MS);
     s.fire("ann", 0, aim, 210 + SHOT_MS).assert_success();
     assert_eq!(s.fighter(1).health, HEALTH - BODY);
+}
+
+#[test]
+fn a_player_who_steps_in_every_block_can_be_hit() {
+    let s = duel();
+    let p = s.fighter(1).pose.at;
+    for _ in 0..60 {
+        s.run("ben", || game().step(1, vec![], 0, 0)).assert_success();
+        s.pass(10);
+    }
+    for (shots, ago) in [0, 150, REWIND_MS].into_iter().enumerate() {
+        s.fire("ann", 0, at(p.x, p.y, 100), ago).assert_success();
+        assert_eq!(s.fighter(1).health, HEALTH - BODY * (shots as u32 + 1), "{ago} ms ago");
+        s.pass(SHOT_MS);
+    }
+}
+
+#[test]
+fn a_player_who_went_away_is_not_there() {
+    let s = duel();
+    let p = s.fighter(1).pose.at;
+    s.pass(AWAY_MS);
+    let me = s.fighter(0).pose.at;
+    // Ann was silent as long, and comes back as from a death.
+    s.step("ann", 0, me).refused(PotshotError::Down);
+    s.run("ann", || game().spawn(0)).assert_success();
+    s.pass(10);
+    s.seated.borrow_mut().retain(|(name, _)| name == "ann");
+    s.put("ann", 0, me);
+    assert!(!s.fighter(1).alive);
+    s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
+    assert_eq!((s.fighter(0).kills, s.fighter(1).health), (0, HEALTH));
+    s.run("ben", || game().spawn(1)).assert_success();
+}
+
+#[test]
+fn a_round_won_is_kept_on_stellar() {
+    let s = duel();
+    win(&s);
+    assert_eq!(s.round().number, 2);
+    // Nobody plays while the scores are read.
+    s.run("ann", || game().spawn(0)).refused(PotshotError::RoundOver);
+    assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 1 }]);
+    let sent = s.run("anyone", || port().delegation(1)).assert_return_as::<Option<Delegation>>();
+    assert_eq!(sent.unwrap().commits, 1);
+    s.pass(REST_MS);
+    for (name, seat) in [("ann", 0), ("ben", 1)] {
+        s.run(name, move || game().spawn(seat)).assert_success();
+        s.pass(10);
+    }
+    assert_eq!((s.fighter(0).kills, s.fighter(1).deaths), (0, 0));
+    // One kill is enough when the time is up, and a draw is nobody's.
+    s.put("ann", 0, at(-1750, 600, 0));
+    s.put("ben", 1, at(-1750, 1000, 0));
+    while s.fighter(1).alive {
+        s.fire("ann", 0, at(-1750, 1000, 100), 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+    s.pass(ROUND_MS);
+    s.run("anyone", || game().end()).assert_success();
+    s.pass(10);
+    assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 2 }]);
+    s.run("anyone", || FlybyAppClient::new(&who("game")).flyby_release(1)).refused(PotshotError::NotAllowed);
+    s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(1)).assert_success();
+    s.pass(10);
+    // With no room on Stellar to keep a win in, nobody sits down.
+    s.run("cat", || game().join(2)).refused(PotshotError::WrongRoom);
 }
 
 #[test]

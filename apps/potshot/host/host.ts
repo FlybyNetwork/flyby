@@ -14,6 +14,8 @@ const CODE = new URL("../../../contracts/engine/potshot.rv32a", import.meta.url)
 /** Bots fill the arena up to this many players. */
 const COMPANY = 4;
 const BEAT_MS = 25;
+/** Bots tell where they are half as often as people. */
+const STEP_MS = 66;
 
 export async function startHost(flyby: Flyby, file: string, report: (event: Record<string, unknown>) => void) {
   const seed = () => randomBytes(32).toString("hex");
@@ -77,7 +79,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       const me = match.fighters.get(seat)!;
       if (me.alive) {
         if (bot.body?.seat !== seat || !bot.up) {
-          bot.body = new Body(match, bot.player, seat, me.trail.at(-1)!.at, me.rounds);
+          bot.body = new Body(match, bot.player, seat, me.trail.at(-1)!.at, me.rounds, STEP_MS);
           bot.up = true;
         }
         bot.play(seconds, round);

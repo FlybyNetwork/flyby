@@ -8,7 +8,7 @@ import { whenMoved } from "../../moved.ts";
 import { type Point, wall } from "./arena.ts";
 import { Body } from "./body.ts";
 import {
-  BACK_MS, best, DELAY_MS, type Fighter, HEALTH, look, MAGAZINE, Match, RELOAD_MS, Shooter, type Shot,
+  BACK_MS, best, DELAY_MS, type Fighter, HEALTH, look, Match, RELOAD_MS, Shooter, type Shot,
 } from "./game.ts";
 import { COLOURS } from "./paint.ts";
 import { Stage } from "./scene.ts";
@@ -25,7 +25,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const canvas = $<HTMLCanvasElement>("arena");
 const stage = new Stage(canvas);
 const sound = new Sound();
-const settings = { speed: 1, volume: 0.6, ...JSON.parse(localStorage.getItem(SETTINGS) ?? "{}") };
+const settings = { speed: 1, volume: 0.6, ...remembered() };
 
 let me: Shooter | undefined;
 let bots: string[] = [];
@@ -40,6 +40,15 @@ let letGo = 0;
 const keys = new Set<string>();
 let trigger = false;
 let turned = { x: 0, y: 0 };
+
+function remembered() {
+  try {
+    return JSON.parse(localStorage.getItem(SETTINGS) ?? "{}");
+  } catch {
+    // `open` says so if the browser keeps nothing.
+    return {};
+  }
+}
 
 const mySeat = () => (me ? [...match.fighters.values()].find((f) => f.name === me!.name)?.seat : undefined);
 
@@ -58,7 +67,24 @@ function tag(address: string) {
   return name;
 }
 
-const match = new Match({ shot: seen, spawned, round: over, seats: scores, connected: () => void standings() });
+const match = new Match({ shot: seen, spawned, round: over, seats: scores, connected });
+
+function connected() {
+  void standings();
+  const f = match.fighters.get(mySeat() ?? -1);
+  // Here from before the page was loaded, or the stream was lost.
+  if (!f?.alive) body = undefined;
+  else if (body?.seat !== f.seat) enter(f);
+}
+
+/** Puts the player on this page where the session has them. */
+function enter(f: Fighter) {
+  body = new Body(match, me!, f.seat, f.trail.at(-1)!.at, f.rounds);
+  // Towards the middle.
+  const { x, y } = body.walker.at;
+  body.yaw = Math.atan2(-x, -y);
+  stage.arm(f.seat);
+}
 
 function away(p: Point) {
   const [x, y] = [p.x - stage.camera.position.x * 100, p.y + stage.camera.position.z * 100];
@@ -121,14 +147,7 @@ function fall(by: number) {
 
 function spawned(seat: number) {
   if (seat !== mySeat() || !me) return;
-  const f = match.fighters.get(seat)!;
-  const old = body;
-  body = new Body(match, me, seat, f.trail.at(-1)!.at, MAGAZINE);
-  // Towards the middle.
-  const { x, y } = body.walker.at;
-  body.yaw = Math.atan2(-x, -y);
-  if (old) old.reloading = false;
-  stage.arm(seat);
+  enter(match.fighters.get(seat)!);
 }
 
 function over(name: string | undefined, block: number) {
@@ -151,6 +170,7 @@ function scores() {
     return row;
   }));
   const seated = mySeat() !== undefined;
+  if (!seated) body = undefined;
   document.body.classList.toggle("in", seated);
 }
 
@@ -177,6 +197,7 @@ function frame() {
   const mine = seat === undefined ? undefined : match.fighters.get(seat);
   const on = time >= round.starts && time < round.ends;
 
+  if (!mine?.alive) body = undefined;
   if (body && mine) {
     const from = { ...body.walker.at };
     const stood = body.walker.landed;
@@ -306,7 +327,11 @@ for (const name of ["speed", "volume"] as const) {
   input.value = String(settings[name]);
   input.oninput = () => {
     settings[name] = Number(input.value);
-    localStorage.setItem(SETTINGS, JSON.stringify(settings));
+    try {
+      localStorage.setItem(SETTINGS, JSON.stringify(settings));
+    } catch {
+      // Then they last as long as the page.
+    }
     if (name === "volume") sound.set(settings.volume);
   };
 }
@@ -326,10 +351,11 @@ async function open() {
   const [flyby, game] = await Promise.all([
     openFlyby(GATEWAY),
     fetch("/game.json").then((r) => r.json() as Promise<{ app: string; home: string; bots: string[] }>),
+    stage.load(),
   ]);
   bots = game.bots;
-  whenMoved("/game.json", () => location.reload(), game.app);
   const player = new Shooter(flyby, game.app, key());
+  whenMoved("/game.json", () => location.reload(), game.app);
   me = player;
   const app = engineAddress(game.app);
   const { network } = flyby.status;
@@ -372,18 +398,16 @@ async function open() {
       }
       const took = performance.now() - from;
       if (session && stellar && session.block >= (win?.block ?? 0) && listed(session.winners) === shown) {
-        return void say(win ? `Last win on Stellar in ${(took / 1000).toFixed(1)} s` : shown === "[]" ? "Nobody has won a round yet." : "");
+        return void say(win ? `The last win was on Stellar ${(took / 1000).toFixed(1)} s later.` : shown === "[]" ? "Nobody has won a round yet." : "");
       }
       if (took > 30_000) say(stellar ? "The latest wins may be missing." : "Stellar did not answer, so past wins are missing.");
       await new Promise((done) => setTimeout(done, took > 30_000 ? 10_000 : 500));
     }
   };
 
-  const loaded = stage.load();
   match.follow(flyby, app);
   while (!match.blocks.length) await new Promise((done) => setTimeout(done, 50));
   stage.build(match.blocks);
-  await loaded;
 
   const play = $<HTMLButtonElement>("play");
   play.disabled = false;
@@ -416,11 +440,6 @@ async function open() {
       play.disabled = false;
     }
   };
-  // Someone who leaves makes room at once.
-  addEventListener("pagehide", () => {
-    const seat = mySeat();
-    if (seat !== undefined) void player.leave(seat).catch(() => {});
-  });
 }
 
 setInterval(scores, 2000);

@@ -44,7 +44,7 @@ and back, with a link to each transaction. Tapline is at <http://localhost:5173>
 press "Play with test money". Squares go on sale after the first minute of
 prices. Overgrow is at <http://localhost:5174>; labelled computer
 players keep you company until enough people join, as they do in Potshot at
-<http://localhost:5180>. Exchange is at
+<http://localhost:5181>. Exchange is at
 <http://localhost:5175>: press "Trade with test money", then tap a price.
 Five smaller apps are templates for your own: dice at <http://localhost:5176>, a sealed-bid
 auction at <http://localhost:5177>, up or down at <http://localhost:5178>, a budget for a

@@ -206,7 +206,7 @@ await Promise.all([
   start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
     .then(() => page("exchange", "apps/exchange", "5175")),
   start("potshot", "apps/potshot", ["host/main.ts", ...at], '"kind":"ready"', live)
-    .then(() => page("potshot", "apps/potshot", "5180")),
+    .then(() => page("potshot", "apps/potshot", "5181")),
   ...Object.entries(templates).map(async ([name, port]) => {
     await setUp(name);
     await page(name, `apps/${name}`, port);
@@ -222,7 +222,7 @@ Auction   http://localhost:5177
 Predict   http://localhost:5178
 Budget    http://localhost:5179
 Stream    http://localhost:5171
-Potshot   http://localhost:5180
+Potshot   http://localhost:5181
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);
 // Run again, a setup pays for more storage, and wakes an oracle that was given up on.

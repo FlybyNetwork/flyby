@@ -1,12 +1,10 @@
 // Someone's own body: walks at once, and tells the session about it as fast as it answers.
 
-import type { Point } from "./arena.ts";
+import { floor, type Point } from "./arena.ts";
 import { look, MAGAZINE, type Match, RELOAD_MS, type Shooter, SHOT_MS } from "./game.ts";
 import { Path, whole } from "./path.ts";
 import { type Keys, TICK, Walker } from "./walk.ts";
 
-/** No faster than this, so that a step carries some way. */
-const STEP_MS = 33;
 /** One who stands still only says that they are there. */
 const STILL_MS = 400;
 /** The most corners the contract takes at once. */
@@ -29,10 +27,15 @@ export class Body {
   #sentAt = 0;
   #spare = 0;
   #told = "";
+  /** Shots on their way to the session. */
+  #flying = 0;
+  readonly #stepMs: number;
   readonly #match: Match;
   readonly #player: Shooter;
 
-  constructor(match: Match, player: Shooter, seat: number, at: Point, rounds: number) {
+  /** `stepMs` is the least time between two steps, so that each carries some way. */
+  constructor(match: Match, player: Shooter, seat: number, at: Point, rounds: number, stepMs = 33) {
+    this.#stepMs = stepMs;
     this.#match = match;
     this.#player = player;
     this.seat = seat;
@@ -55,7 +58,7 @@ export class Body {
     if (this.#sending) return;
     const { at } = this.walker;
     const news = [at.x, at.y, at.z, this.yaw, this.pitch].join();
-    if (performance.now() - this.#sentAt < (news === this.#told ? STILL_MS : STEP_MS)) return;
+    if (performance.now() - this.#sentAt < (news === this.#told ? STILL_MS : this.#stepMs)) return;
     this.#told = news;
     void this.#tell();
   }
@@ -72,17 +75,21 @@ export class Body {
       // Back to where the session has them.
       const at = this.me?.trail.at(-1)?.at;
       if (why === "BadStep" && at) this.#put(at);
-      else if (why !== "Down" && why !== "RoundOver") console.warn("A step was lost:", e);
+      // Silent for too long to still be there, if no shot says so in a moment: `spawn` brings them back.
+      else if (why === "Down" && this.me) this.me.alive = false;
+      else if (why !== "RoundOver") console.warn("A step was lost:", e);
     } finally {
       this.#sending = false;
     }
   }
 
-  #put(at: Point) {
-    this.#late = [];
+  #put(last: Point) {
+    // On the floor below, where the contract puts whoever was in the air for too long.
+    const at = { ...last, z: floor(this.#match.blocks, last) };
+    this.#late = [at];
     this.walker.at = { ...at };
     this.walker.speed = { x: 0, y: 0, z: 0 };
-    this.walker.landed = false;
+    this.walker.landed = true;
     this.#path = new Path(this.#match.blocks, at);
   }
 
@@ -97,11 +104,10 @@ export class Body {
     }
     this.rounds--;
     this.busy = now + SHOT_MS;
+    this.#flying++;
     this.#player.fire(this.seat, whole(this.walker.at), look(from.yaw, from.pitch), seen).then(() => {
       this.took = performance.now() - now;
-    }, (e) => {
-      if (!["Down", "NotReady", "RoundOver"].includes(e.message)) console.warn("A shot was lost:", e);
-    });
+    }, (e) => this.#refused("A shot was lost:", e)).finally(() => this.#flying--);
     return true;
   }
 
@@ -112,11 +118,18 @@ export class Body {
     this.busy = now + RELOAD_MS;
     this.rounds = MAGAZINE;
     this.#player.reload(this.seat).catch((e) => {
-      // The session counts the rounds.
+      this.reloading = false;
       this.busy = 0;
-      this.rounds = this.me?.rounds ?? 0;
-      if (!["Down", "NotReady", "RoundOver"].includes(e.message)) console.warn("Could not reload:", e);
+      return this.#refused("Could not reload:", e);
     });
     return true;
+  }
+
+  /** The session counts the rounds, and a call it refused changed nothing. */
+  async #refused(what: string, e: Error) {
+    if (e.message === "Down" || e.message === "RoundOver") return;
+    if (e.message !== "NotReady" && e.message !== "BadStep") console.warn(what, e);
+    const left = await this.#player.rounds(this.seat).catch(() => undefined);
+    if (left !== undefined) this.rounds = Math.max(0, left - this.#flying);
   }
 }

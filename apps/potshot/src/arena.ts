@@ -59,4 +59,9 @@ export function passes(blocks: Block[], from: Point, to: Point): boolean {
   });
 }
 
+export const COST = 64;
+/** What the contract takes a move for, in 64ths of a centimetre. */
+export const cost = (a: Point, b: Point) =>
+  Math.max(Math.floor(Math.hypot(a.x - b.x, a.y - b.y) * COST), Math.abs(a.z - b.z) * COST);
+
 export const distance = (a: Point, b: Point) => Math.floor(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));

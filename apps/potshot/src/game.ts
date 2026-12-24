@@ -5,6 +5,8 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import type { Block, Point } from "./arena.ts";
 import { decodeEvent, Potshot } from "./potshot.ts";
 
+type News = { event: NonNullable<ReturnType<typeof decodeEvent>>; block: number };
+
 // As in the contract.
 export const SEATS = 8;
 export const KILLS = 15;
@@ -67,6 +69,10 @@ export class Match {
   blocks: Block[] = [];
   /** How far the session's clock is ahead of this one, in milliseconds. */
   #ahead = Number.NEGATIVE_INFINITY;
+  /** What happened while everything is read afresh. */
+  #held?: News[];
+  /** The round that the kills shown are from. */
+  #scored = 0;
   readonly #on: Watcher;
 
   constructor(on: Watcher = {}) {
@@ -109,45 +115,49 @@ export class Match {
 
   follow(flyby: Flyby, app: ContractAddress) {
     const at = { client: flyby.client, address: app, args: undefined };
-    let moves = 0;
     return flyby.follow({
       contracts: [app],
       connected: async () => {
+        const held: News[] = [];
+        this.#held = held;
         if (!this.blocks.length) {
           this.blocks = (await arena.view(at)).value.map(({ low, high }) => ({ low: narrow(low), high: narrow(high) }));
         }
-        this.#begin((await round.view(at)).value);
-        // Someone who sits down during the read may be missing from it.
-        for (let before = -1; before !== moves; ) {
-          before = moves;
-          const all = (await fighters.view(at)).value;
-          this.fighters.clear();
-          for (const f of all) {
-            const seat = Number(f.seat);
-            this.fighters.set(seat, {
-              seat,
-              name: toBase58(f.player),
-              alive: f.alive,
-              health: Number(f.health),
-              rounds: Number(f.rounds),
-              kills: Number(f.kills),
-              deaths: Number(f.deaths),
-              shield: 0,
-              heard: Date.now(),
-              yaw: fromYaw(f.pose.yaw),
-              pitch: fromYaw(f.pose.pitch),
-              trail: [{ time: 0, at: narrow(f.pose.at) }],
-            });
-          }
+        const all = await fighters.view(at);
+        const now = await round.view(at);
+        // A newer connection reads for itself.
+        if (this.#held !== held) return;
+        this.#held = undefined;
+        this.#begin(now.value);
+        this.#scored = this.round.number;
+        this.fighters.clear();
+        for (const f of all.value) {
+          const seat = Number(f.seat);
+          this.fighters.set(seat, {
+            seat,
+            name: toBase58(f.player),
+            alive: f.alive,
+            health: Number(f.health),
+            rounds: Number(f.rounds),
+            kills: Number(f.kills),
+            deaths: Number(f.deaths),
+            shield: 0,
+            heard: Date.now() - Number(f.away),
+            yaw: fromYaw(f.pose.yaw),
+            pitch: fromYaw(f.pose.pitch),
+            trail: [{ time: 0, at: narrow(f.pose.at) }],
+          });
         }
+        for (const { event, block } of held) if (block > all.stateBlockHeight) this.#take(event, block);
         this.#on.seats?.();
         this.#on.connected?.();
       },
       take: (events) => {
         for (const { topics, data, block } of events) {
           const event = decodeEvent({ topics, data });
-          if (event?.name === "SeatEvent") moves++;
-          if (event) this.#take(event, block);
+          if (!event) continue;
+          if (this.#held) this.#held.push({ event, block });
+          else this.#take(event, block);
         }
       },
     });
@@ -157,7 +167,7 @@ export class Match {
     this.round = { number: Number(number), starts: Number(starts), ends: Number(ends) };
   }
 
-  #take(event: NonNullable<ReturnType<typeof decodeEvent>>, block: number) {
+  #take(event: News["event"], block: number) {
     if (event.name === "StepEvent") {
       const { seat, time, pose } = event.fields;
       const f = this.fighters.get(Number(seat));
@@ -179,7 +189,7 @@ export class Match {
       const other = struck && this.fighters.get(struck.seat);
       if (struck && other) {
         other.health = struck.health;
-        if (!struck.health && other.alive) {
+        if (!struck.health) {
           other.alive = false;
           other.deaths++;
           if (shooter) shooter.kills++;
@@ -188,10 +198,16 @@ export class Match {
       this.#on.shot?.({ seat: Number(seat), from: narrow(from), to: narrow(to), hit: struck ?? undefined });
       if (struck && !struck.health) this.#on.seats?.();
     } else if (event.name === "SpawnEvent") {
-      const { seat, time, at } = event.fields;
+      const { seat, time, at, round } = event.fields;
       const f = this.fighters.get(Number(seat));
       this.#told(Number(time));
-      if (!f) return;
+      // One in the very block that ended their round came too late.
+      if (!f || Number(round) !== this.round.number) return;
+      if (this.#scored !== this.round.number) {
+        this.#scored = this.round.number;
+        for (const g of this.fighters.values()) Object.assign(g, { kills: 0, deaths: 0 });
+        this.#on.seats?.();
+      }
       Object.assign(f, { alive: true, health: HEALTH, rounds: MAGAZINE, shield: Number(time) + SHIELD_MS, heard: Date.now() });
       f.trail = [{ time: Number(time), at: narrow(at) }];
       this.#on.spawned?.(f.seat);
@@ -208,7 +224,8 @@ export class Match {
       this.#on.seats?.();
     } else if (event.name === "RoundEvent") {
       this.#begin(event.fields.round);
-      for (const f of this.fighters.values()) Object.assign(f, { kills: 0, deaths: 0, alive: false });
+      // The scores stay to be read until the next round has its first player.
+      for (const f of this.fighters.values()) f.alive = false;
       this.#on.round?.(event.fields.winner ? toBase58(event.fields.winner) : undefined, block);
       this.#on.seats?.();
     }
@@ -259,6 +276,13 @@ export class Shooter {
 
   reload(seat: number) {
     return run(this.#wallet, reload.invocation(this.#app, gas(), { seat: BigInt(seat) }), reload);
+  }
+
+  /** How many rounds the session says are left. */
+  async rounds(seat: number) {
+    const { value } = await fighters.view({ client: this.#flyby.client, address: this.#app, args: undefined });
+    const mine = value.find((f) => Number(f.seat) === seat);
+    return mine && Number(mine.rounds);
   }
 
   /** Ends a round whose time is up. */

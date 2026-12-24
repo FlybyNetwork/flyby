@@ -5,7 +5,7 @@
 //! of them can act in the same block. The best players are committed to
 //! Stellar after every round.
 //!
-//! Its Stellar half is `apps/potshot/stellar`.
+//! Its Stellar half is the one Overgrow has: a room that keeps the best players.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -17,7 +17,7 @@ use thruput_sdk::*;
 
 pub mod arena;
 
-use arena::{BLOCKS, Block, EYE, JUMP, Point, SEATS, SPEED, STARTS};
+use arena::{BLOCKS, Block, COST, EYE, JUMP, Point, SEATS, SPEED, STARTS};
 
 thruput_sdk::declare_mock_contract!();
 
@@ -26,7 +26,7 @@ pub const KILLS: u32 = 15;
 pub const ROUND_MS: u64 = 240_000;
 /// Time to read the scores before the next round.
 pub const REST_MS: u64 = 8000;
-/// A seat whose player did nothing for this long may be taken.
+/// A player who did nothing for this long is not there: nobody can hurt them, and their seat may be taken.
 pub const AWAY_MS: u64 = 15_000;
 /// From a death to coming back, and how long nobody can hurt you then, unless you shoot.
 pub const BACK_MS: u64 = 2000;
@@ -50,8 +50,10 @@ pub const PATH: usize = 16;
 pub const REWIND_MS: u64 = 400;
 /// A page draws a move over no longer than this, however long the player stood before it.
 pub const GLIDE_MS: u64 = 100;
-/// Places kept of each player, newest first.
-const TRAIL: usize = 14;
+/// Places kept of each player, newest first, and the least time between them: together they always
+/// reach back over `REWIND_MS`, however often a player steps.
+const TRAIL: usize = 16;
+const GAP_MS: u64 = REWIND_MS.div_ceil(TRAIL as u64 - 2);
 
 /// The standings keep this many players.
 pub const WINNERS: usize = 20;
@@ -165,6 +167,8 @@ pub struct Fighter {
     pub player: ContractAddress,
     pub pose: Pose,
     pub alive: bool,
+    /// Milliseconds since their last step.
+    pub away: u64,
     /// Whether nobody can hurt them yet.
     pub safe: bool,
     pub health: u32,
@@ -319,19 +323,27 @@ impl Potshot {
         now < track.shield && self.gun(seat).life != track.life
     }
 
-    fn alive(track: &Track, harm: &Harm, round: &Round) -> bool {
-        track.round == round.number && !(harm.life == track.life && harm.taken >= HEALTH)
+    fn alive(track: &Track, harm: &Harm, round: &Round, now: u64) -> bool {
+        let killed = harm.life == track.life && harm.taken >= HEALTH;
+        track.round == round.number && !killed && now < track.trail[0].time + AWAY_MS
     }
 
     /// Moves the player, if they can have come this far.
     fn go(track: &mut Track, path: &[Point], now: u64) {
         let since = now.saturating_sub(track.trail[0].time).min(1000) as i32;
         track.leash = LEASH.min(track.leash + SPEED * since / 1000);
+        // Whoever was up for longer than a jump takes has come down, also if their page stood still.
+        let under = arena::floor(track.pose.at);
+        if track.pose.at.z > under && now > track.grounded + AIR_MS {
+            track.pose.at.z = under;
+            track.ground = under;
+            track.grounded = now;
+        }
+        let mut cost = 0;
         for to in path {
             let from = track.pose.at;
-            track.leash -= arena::distance(from, *to);
-            let fits = track.leash >= 0 && arena::passes(from, *to);
-            ensure(fits, PotshotError::BadStep);
+            cost += arena::cost(from, *to);
+            ensure(arena::passes(from, *to), PotshotError::BadStep);
             let ground = arena::floor(*to);
             if to.z <= ground {
                 track.ground = ground;
@@ -343,8 +355,13 @@ impl Potshot {
             }
             track.pose.at = *to;
         }
-        let at = track.pose.at;
-        track.trail.insert(0, Mark { time: now, at });
+        track.leash -= (cost + COST - 1) / COST;
+        ensure(track.leash >= 0, PotshotError::BadStep);
+        let mark = Mark { time: now, at: track.pose.at };
+        match track.trail.as_mut_slice() {
+            [last, before, ..] if last.time < before.time + GAP_MS => *last = mark,
+            _ => track.trail.insert(0, mark),
+        }
         track.trail.truncate(TRAIL);
     }
 
@@ -434,6 +451,7 @@ impl Potshot {
 
     pub fn fighters(&self) -> Vec<Fighter> {
         let round = self.round.get();
+        let now = millis();
         let fighter = |(seat, track): (u32, Track)| {
             let (gun, harm) = (self.gun(seat), self.harm(seat));
             let taken = if harm.life == track.life { harm.taken } else { 0 };
@@ -441,8 +459,9 @@ impl Potshot {
                 seat,
                 player: track.player,
                 pose: track.pose,
-                alive: Self::alive(&track, &harm, &round),
-                safe: self.is_safe(seat, &track, millis()),
+                alive: Self::alive(&track, &harm, &round, now),
+                away: now - track.trail[0].time,
+                safe: self.is_safe(seat, &track, now),
                 health: HEALTH.saturating_sub(taken),
                 rounds: if gun.life == track.life { gun.rounds } else { MAGAZINE },
                 kills: if gun.round == round.number { gun.kills } else { 0 },
@@ -461,6 +480,9 @@ impl Potshot {
     /// Takes a seat that is empty, or whose player went away.
     pub fn join(&mut self, seat: u32) {
         ensure(seat < SEATS, PotshotError::SeatTaken);
+        // Without it nobody's win would be kept.
+        let open = self.room.try_get().none_if_missing().is_some();
+        ensure(open, PotshotError::WrongRoom);
         let now = millis();
         let old = self.track(seat);
         let taken = old.as_ref().is_some_and(|t| now < t.trail[0].time + AWAY_MS);
@@ -505,12 +527,12 @@ impl Potshot {
         let (mut track, round) = self.mine(seat, now);
         let harm = self.harm(seat);
         if track.round == round.number {
-            let down = !Self::alive(&track, &harm, &round);
+            let down = !Self::alive(&track, &harm, &round, now);
             ensure(down && now >= harm.at + BACK_MS, PotshotError::TooSoon);
         }
         let others: Vec<_> = self
             .seated()
-            .filter(|(n, t)| *n != seat && Self::alive(t, &self.harm(*n), &round))
+            .filter(|(n, t)| *n != seat && Self::alive(t, &self.harm(*n), &round, now))
             .map(|(_, t)| t.pose.at)
             .collect();
         let room = |start: &Point| {
@@ -542,7 +564,7 @@ impl Potshot {
     pub fn step(&mut self, seat: u32, path: Vec<Point>, yaw: u32, pitch: i32) {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
-        let here = Self::alive(&track, &self.harm(seat), &round);
+        let here = Self::alive(&track, &self.harm(seat), &round, now);
         ensure(here, PotshotError::Down);
         ensure(path.len() <= PATH, PotshotError::BadStep);
         Self::go(&mut track, &path, now);
@@ -557,13 +579,13 @@ impl Potshot {
         });
     }
 
-    /// Fires from beside where the player last stepped along `ray`, which
-    /// ends where the shot would. `seen` is the block time in milliseconds
+    /// Fires along `ray`, which ends where the shot would, from `at`, where the player
+    /// can have come since their last step. `seen` is the block time in milliseconds
     /// of what was on the player's screen.
     pub fn fire(&mut self, seat: u32, at: Point, ray: Point, seen: u64) {
         let now = millis();
-        let (track, round) = self.mine(seat, now);
-        let here = Self::alive(&track, &self.harm(seat), &round);
+        let (mut track, round) = self.mine(seat, now);
+        let here = Self::alive(&track, &self.harm(seat), &round, now);
         ensure(here, PotshotError::Down);
         let mut gun = self.gun(seat);
         if gun.life != track.life {
@@ -581,9 +603,8 @@ impl Potshot {
         ensure(long, PotshotError::NotAllowed);
         gun.rounds -= 1;
         gun.ready = gun.ready.max(now.saturating_sub(BUNCH_MS)) + SHOT_MS;
-        let stands = track.pose.at;
-        let near = arena::distance(stands, at) <= LEASH && arena::passes(stands, at);
-        ensure(near, PotshotError::BadStep);
+        // Not kept, as only the player's own steps move them.
+        Self::go(&mut track, &[at], now);
 
         let mut from = at;
         from.z += EYE;
@@ -592,7 +613,7 @@ impl Potshot {
         let mut struck = None;
         for (n, other) in self.seated().filter(|(n, _)| *n != seat) {
             let harm = self.harm(n);
-            if self.is_safe(n, &other, now) || !Self::alive(&other, &harm, &round) {
+            if self.is_safe(n, &other, now) || !Self::alive(&other, &harm, &round, now) {
                 continue;
             }
             let Some(feet) = rewound(&other.trail, then) else {
@@ -645,13 +666,14 @@ impl Potshot {
     pub fn reload(&mut self, seat: u32) {
         let now = millis();
         let (track, round) = self.mine(seat, now);
-        let here = Self::alive(&track, &self.harm(seat), &round);
+        let here = Self::alive(&track, &self.harm(seat), &round, now);
         ensure(here, PotshotError::Down);
         let mut gun = self.gun(seat);
         let part = gun.life == track.life && gun.rounds < MAGAZINE;
         ensure(part && now + BUNCH_MS >= gun.ready, PotshotError::NotReady);
         gun.rounds = MAGAZINE;
-        gun.ready = now + RELOAD_MS;
+        // The next shot may come as much sooner than this call did.
+        gun.ready = now + RELOAD_MS - BUNCH_MS;
         self.guns.at_mut(&seat).set_exclusive(&gun);
     }
 
