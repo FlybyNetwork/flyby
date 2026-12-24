@@ -97,7 +97,7 @@ fn odd_lots_and_strangers_are_refused() {
     assert!(open("", 10_000));
     assert!(open(core::str::from_utf8(&[b'a'; 81]).unwrap(), 10_000));
     assert!(open("Too short", 9_999));
-    assert!(open("Too long", 86_400_001));
+    assert!(open("Too long", 3_600_001));
     w.chain.set_auths(&[]);
     assert!(open("Not mine", 10_000));
     assert!(w.house.try_cancel(&lamp).is_err());

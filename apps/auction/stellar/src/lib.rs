@@ -15,9 +15,10 @@ mod test;
 /// Longest title, in bytes.
 const TITLE: u32 = 80;
 /// Shortest and longest time for bidding, in milliseconds. Showing bids takes
-/// as long again.
+/// as long again. Both have to fit in what is left of a session, or a deposit
+/// could be stuck in one that has ended.
 const SHORTEST: u32 = 10_000;
-const LONGEST: u32 = 86_400_000;
+const LONGEST: u32 = 3_600_000;
 /// Most lots in one answer.
 const PAGE: u64 = 20;
 
