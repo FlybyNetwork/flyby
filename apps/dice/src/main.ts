@@ -34,7 +34,8 @@ let now: Awaited<ReturnType<Game["now"]>>;
 const { on, say, draw } = buttons(
   () => {
     if (!now) return ["start"];
-    if (now.rolling) return [];
+    // The operator may never answer. The score can still go home.
+    if (now.rolling) return ["home"];
     return now.pot > 0n ? ["roll", "bank", "home"] : ["roll", "home"];
   },
   () => {
