@@ -50,7 +50,7 @@ export namespace potshot {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
 
-    export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.potshot$v0_1$Pose; "alive": boolean; "safe": boolean; "health": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
+    export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.potshot$v0_1$Pose; "alive": boolean; "away": bigint; "safe": boolean; "health": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
 
     export interface Hit { "seat": bigint; "head": boolean; "health": bigint; }
 
@@ -383,6 +383,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Pose") }, args: [] } } },
           { name: __gh_s("alive"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("away"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("safe"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           { name: __gh_s("health"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("rounds"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
