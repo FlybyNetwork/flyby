@@ -31,6 +31,9 @@ export interface Status {
   block: number;
   /** Room left on the disk of the session, in GB. Its history only grows. */
   freeGb: number;
+  /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
+   * of them has waited, and those that failed and are tried again. */
+  cashOuts: { waiting: number; seconds: number; failed: number };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

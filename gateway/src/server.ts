@@ -72,8 +72,9 @@ export interface ServerOptions {
   journal: Journal;
   client: Client;
   pace: Pace;
-  status: Omit<Status, "block" | "freeGb">;
+  status: Omit<Status, "block" | "freeGb" | "cashOuts">;
   freeGb: () => Promise<number>;
+  cashOuts: () => Status["cashOuts"];
   /** Funds an engine account, and a Stellar one if given. */
   faucet: (engine: ContractAddress, stellar?: string) => Promise<void>;
   /** Take the caller's address from the proxy in front of this server. */
@@ -106,6 +107,12 @@ export async function startServer(options: ServerOptions) {
   const maxStreams = limits.streams ?? MAX_STREAMS;
   /** Where each read of blocks going on was asked from. */
   const readers: string[] = [];
+  /** Counted once a second at most, as there can be a million. */
+  let counted: { at: number; value: Status["cashOuts"] } | undefined;
+  const cashOuts = () => {
+    if (!counted || performance.now() > counted.at + 1000) counted = { at: performance.now(), value: options.cashOuts() };
+    return counted.value;
+  };
 
   /** Calls sent lately, by hash, oldest first. */
   const sent = new Map<string, { params: unknown; until: number; next: number }>();
@@ -160,7 +167,7 @@ export async function startServer(options: ServerOptions) {
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
         const [{ blockHeight }, freeGb] = await Promise.all([client.getChainTip(), options.freeGb()]);
-        return json(response, { ...options.status, block: Number(blockHeight), freeGb });
+        return json(response, { ...options.status, block: Number(blockHeight), freeGb, cashOuts: cashOuts() });
       }
       case "POST /rpc":
         if (!background) await pace.called();

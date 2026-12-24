@@ -137,6 +137,7 @@ const stopServer = await startServer({
   pace,
   behindProxy: values["behind-proxy"],
   freeGb,
+  cashOuts: session.cashOuts,
   onError,
   status: {
     network: stellar,

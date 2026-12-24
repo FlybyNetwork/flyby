@@ -10,6 +10,8 @@ const STUCK_MS = 20_000;
 const EVERY_MS = 5000;
 /** The operator is warned below this too. */
 const LOW_GB = 10;
+/** They go one a ledger, so a minute or two is only a queue. */
+const SLOW_S = 300;
 
 const results = new Map<string, boolean>();
 const rows = [...document.querySelectorAll<HTMLElement>("[data-check]")];
@@ -37,7 +39,7 @@ onSession((s) => {
   status = s?.status;
   if (!s) {
     show("session", false, "It does not answer from here");
-    for (const name of ["blocks", "btc", "xlm", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
+    for (const name of ["blocks", "btc", "xlm", "cashouts", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
     return;
   }
   show("session", true, "It answers");
@@ -45,7 +47,14 @@ onSession((s) => {
     const pace = `${paceText(s)} a second`;
     show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : isResting(s) ? `Resting, ${pace}. Any call wakes it` : pace);
   }
-  const { freeGb } = s.status;
+  const { freeGb, cashOuts } = s.status;
+  // An older gateway does not say.
+  if (!cashOuts) show("cashouts", true, "It does not say how many wait");
+  else {
+    const { waiting, seconds, failed } = cashOuts;
+    const again = failed ? `, ${failed.toLocaleString("en")} tried again after a refusal` : "";
+    show("cashouts", seconds < SLOW_S, waiting ? `${waiting.toLocaleString("en")} waiting, the first for ${seconds} s${again}` : `None waiting${again}`);
+  }
   show("disk", freeGb >= LOW_GB, freeGb >= LOW_GB ? `${freeGb.toLocaleString("en")} GB free` : `Only ${freeGb} GB free`);
 });
 onLedger((l) =>

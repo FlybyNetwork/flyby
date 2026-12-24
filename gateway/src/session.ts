@@ -257,6 +257,7 @@ export async function startSession(options: SessionOptions) {
       random,
       keys: passes,
       tokens,
+      cashOuts: () => payments.health(),
       giveDollars: (receiver: ContractAddress) =>
         run(wallet, ERC20.v0_1.transfer.invocation(dollar.engine, gas(), { receiver, amount: GIFT })),
       stop,

@@ -76,6 +76,7 @@ before(async () => {
       blockMs: 10,
     },
     freeGb: async () => 42,
+    cashOuts: () => ({ waiting: 1, seconds: 5, failed: 2 }),
     faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),
   };
   stop.unshift(await startServer(options));
@@ -118,9 +119,10 @@ test("an app that runs low on storage is given more, and only then", async () =>
 });
 
 test("the status says where the session is and what room it has left", async () => {
-  const { block, freeGb } = (await (await fetch(url + "/status")).json()) as { block: number; freeGb: number };
+  const { block, freeGb, cashOuts } = (await (await fetch(url + "/status")).json()) as { block: number; freeGb: number; cashOuts: object };
   assert(block > 0);
   assert.equal(freeGb, 42);
+  assert.deepEqual(cashOuts, { waiting: 1, seconds: 5, failed: 2 });
 });
 
 test("the node's developer calls cannot be reached", async () => {

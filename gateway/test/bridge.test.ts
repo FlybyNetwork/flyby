@@ -569,10 +569,12 @@ test("payments that were refused before get one turn in ten, also after a restar
   const file = owing(Array.from({ length: 50 }, (_, i) => cashOut(`closed${i}`, 100n + BigInt(i))));
   const before = new Payments(file);
   for (let i = 0; i < 50; i++) before.failed(cashOut(`closed${i}`, 1n), true);
+  assert.deepEqual(before.health(), { waiting: 0, seconds: 0, failed: 50 });
   before.close();
   const payments = new Payments(file);
   t.after(() => payments.close());
   payments.owe(Array.from({ length: 27 }, (_, i) => cashOut(`new${i}`, 1n)));
+  assert.equal(payments.health().waiting, 27);
   const tried: string[] = [];
   for (let turn = 0; turn < 30; turn++) {
     const out = payments.next(turn % 2 === 1)!;

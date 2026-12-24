@@ -79,6 +79,14 @@ export class Payments {
     return row && read(row as Row);
   }
 
+  /** How many wait, and for how long the first of those that never failed. */
+  health() {
+    const { fresh, first, failed } = this.#db
+      .prepare("SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(due) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed FROM payment")
+      .get() as { fresh: number; first: number | null; failed: number };
+    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed };
+  }
+
   paid(out: CashOut) {
     const now = this.#find(out);
     if (!now) return;
