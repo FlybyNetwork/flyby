@@ -502,8 +502,9 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
     });
 
   // Held while there is nothing to say, but only so many, and asked about ever less often.
-  assert((await Promise.all(Array.from({ length: 200 }, () => ask(1, "getTransactionStatus")))).every((r) => r.status === 200));
-  assert(asked < 32 * 60 + 200, `${asked} questions to the engine`);
+  // Fewer than the 128 that macOS lets wait to connect.
+  assert((await Promise.all(Array.from({ length: 120 }, () => ask(1, "getTransactionStatus")))).every((r) => r.status === 200));
+  assert(asked < 32 * 60 + 120, `${asked} questions to the engine`);
 
   // These get no answer. Whoever leaves makes room at once.
   const leave = new AbortController();
@@ -682,7 +683,7 @@ test("a call and its answer take one trip to the gateway", async (t) => {
     asked = [];
     await assert.rejects(run(stranger, push(feed, 1n), FlybyFeed.v0_1.push), { message: "NotKeeper" });
   }
-  assert.equal(asked.length, 1);
+  assert.deepEqual(asked, ["sendTransaction"]);
 });
 
 test("the gateway waits out unfinished answers and never sends twice", async () => {
