@@ -132,7 +132,7 @@ function choose(address: string) {
   history.replaceState(null, "", address ? `?contract=${address}#lookup` : location.pathname);
   draw();
   if (!address) return;
-  $("found").textContent = "Asking the hub";
+  $("found").textContent = hub ? "Asking the hub" : "Waiting for the session.";
   lookUp().catch((e) => {
     console.error(e);
     if (contract === address) $("found").textContent = "Stellar did not answer. Try again in a moment.";
@@ -181,9 +181,32 @@ onLedger((l) => {
   ledger = Math.max(ledger, l.sequence);
   drawBars();
 });
+const LAST = "flyby-session";
+/** The session this browser saw last, for when it is gone: what it held is on Stellar still. */
+function remembered(): Status | undefined {
+  try {
+    return JSON.parse(localStorage.getItem(LAST) ?? "null") ?? undefined;
+  } catch {
+    return;
+  }
+}
+
 onSession((s) => {
-  if (!s || status) return;
-  status = s.status;
+  if (s && status && s.status.hub !== status.hub) return location.reload();
+  if (status) return;
+  const found = s?.status ?? remembered();
+  if (!found) {
+    const none = row(["The session is not answering, and this browser has not seen it before, so this page cannot tell where to look on Stellar. It goes on once the session is back."]);
+    none.firstElementChild!.setAttribute("colspan", "6");
+    $("entries").replaceChildren(none);
+    return;
+  }
+  try {
+    localStorage.setItem(LAST, JSON.stringify(found));
+  } catch {
+    // Only the next visit without a session needs it.
+  }
+  status = found;
   hub = openHub(status.network, status.hub);
   $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
   void learnNames(status).then(draw, (e) => console.warn("Names are missing:", e));
