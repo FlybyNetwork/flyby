@@ -600,14 +600,20 @@ test("the faucet and the calls are limited per caller", async () => {
     limits: { callsPerSecond: 0.01, faucetPerHour: 1 },
   });
   // Allowed twice the rate at once, which is less than one whole call here.
-  assert.equal((await fetch("http://127.0.0.1:9623/status")).status, 429);
+  const visitor = { headers: { "x-forwarded-for": "4.4.4.4" } };
+  assert.equal((await fetch("http://127.0.0.1:9623/status", visitor)).status, 429);
+  // The operator's own programs do not come through the proxy, and share one address.
+  for (let i = 0; i < 3; i++) {
+    const asked = await fetch("http://127.0.0.1:9623/faucet", { method: "POST", body: JSON.stringify({ engine }) });
+    assert.equal(asked.status, 200);
+  }
   await stopStrict();
   // A large body takes as long as many calls, and is charged like them.
   const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } });
-  const large = { method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
+  const large = { ...visitor, method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
   assert.equal((await fetch("http://127.0.0.1:9627/rpc", large)).status, 200);
   await sleep(2500);
-  assert.equal((await fetch("http://127.0.0.1:9627/status")).status, 429);
+  assert.equal((await fetch("http://127.0.0.1:9627/status", visitor)).status, 429);
   await stopNext();
 });
 

@@ -459,7 +459,11 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
   };
 }
 
+/** The operator's own programs, which run beside the gateway and do not come through its proxy. */
+const OWN = "own";
+
 function caller(request: IncomingMessage, behindProxy: boolean) {
+  if (behindProxy && !request.headers["x-forwarded-for"] && /^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? "")) return OWN;
   // The last entry is the one our own proxy added; earlier ones can be made up.
   const forwarded = behindProxy && String(request.headers["x-forwarded-for"] ?? "").split(",");
   const address = (forwarded && forwarded.at(-1)?.trim()) || request.socket.remoteAddress || "";
@@ -470,11 +474,12 @@ function caller(request: IncomingMessage, behindProxy: boolean) {
   return [...start, ...zeros, ...(end ?? [])].slice(0, 4).join(":").toLowerCase();
 }
 
-/** Lets each caller do `perSecond` things on average and `most` at once. */
+/** Lets each caller but the operator do `perSecond` things on average and `most` at once. */
 function allowance(perSecond: number, most: number) {
   const left = new Map<string, { count: number; at: number }>();
   /** Whether it may, for what it costs. What is `done` already is charged whatever is left. */
   return (who: string, cost = 1, done = false) => {
+    if (who === OWN) return true;
     const now = Date.now() / 1000;
     if (left.size > 10_000) {
       for (const [key, { count, at }] of left) {

@@ -192,7 +192,7 @@ const stopServer = await startServer({
     closing: values.closing,
   },
   // Here everything shares one address: the apps that set themselves up, and whoever tries them.
-  limits: values.host === "127.0.0.1" && !values["behind-proxy"] ? { callsPerSecond: 300, faucetPerHour: 300 } : undefined,
+  limits: values.host === "127.0.0.1" && !values["behind-proxy"] ? { callsPerSecond: 3000, faucetPerHour: 300 } : undefined,
   faucet: async (engine, account) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);

@@ -8,6 +8,7 @@
 <ul>
 <li>A call and its receipt take one trip to the gateway instead of seven, which is most of the wait for someone far away.</li>
 <li>An operator can <a href="/docs/operator/#close">end a session</a> in good order: with <code>--closing</code> it takes no more deposits, and everything else goes on.</li>
+<li>The SDK rests and tries again when <a href="/docs/troubleshooting/#429">the gateway says 429</a>, instead of asking faster.</li>
 <li>A page left open while its session was replaced no longer deposits to the old one.</li>
 <li><b>Changes your page:</b> <a href="/docs/reference/typescript/"><code>flyby.record</code></a> throws if another session has the record. <code>findSession</code> opens that one.</li>
 <li><b>Changes your client:</b> <a href="/docs/reference/http/#events"><code>GET /events</code></a> says <code>: ready 4190</code> instead of <code>: ready</code>, with the block after which you miss nothing.</li>

@@ -11,7 +11,8 @@ import { NETWORKS, openFlyby, until } from "@flyby/sdk";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
 
-let overtaken = 3;
+let overtaken = 2;
+let crowded = 2;
 /** Says what it is, and answers nothing else. */
 async function rpc(request: IncomingMessage, response: ServerResponse) {
   let body = "";
@@ -25,6 +26,7 @@ async function rpc(request: IncomingMessage, response: ServerResponse) {
   if (method === "getBalance" && overtaken-- > 0) {
     return void response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32050, message: "backend unavailable: blocks committed during the view" } }));
   }
+  if (method === "getBalance" && crowded-- > 0) return void response.writeHead(429).end("Too many calls");
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
@@ -104,7 +106,7 @@ test("one answer that is lost does not end a wait", async () => {
   assert.equal(asked, 3);
 });
 
-test("a read that new blocks overtook is asked again", async (t) => {
+test("a read that new blocks overtook, or that came to a crowded gateway, is asked again", async (t) => {
   const { url } = await gateway(t, () => {});
   const { client } = await openFlyby(url);
   assert.equal(await client.getBalance({ address: contract }).then(() => "read", (e) => e.message), "read");
