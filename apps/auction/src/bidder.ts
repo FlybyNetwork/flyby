@@ -3,6 +3,7 @@
 import { bytes32, clientOptions, engineAddress, type Flyby, gas, readOptions, toEngine, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import { Account } from "../../account.ts";
+import { send } from "../../send.ts";
 import { Auction } from "./auction.ts";
 
 const { sale, bidOf, bid, show, refund, settle } = Auction.v0_1;
@@ -47,11 +48,11 @@ export class Bidder extends Account {
 
   async sell(title: string, phaseMs: number) {
     const tx = await this.#seller.open({ seller: this.stellar.publicKey(), title, phase_ms: phaseMs });
-    return (await tx.signAndSend()).result.unwrap();
+    return (await send(tx)).unwrap();
   }
 
   async cancel(id: bigint) {
-    (await (await this.#seller.cancel({ id })).signAndSend()).result.unwrap();
+    (await send(await this.#seller.cancel({ id }))).unwrap();
   }
 
   isSeller = (lot: { seller: string }) => lot.seller === this.stellar.publicKey();
