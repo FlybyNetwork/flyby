@@ -1,0 +1,131 @@
+// Both speeds of a price, side by side: the session's feed as it is posted, and the oracle's copy on Stellar.
+
+import { engineAddress, openFlyby } from "@flyby/sdk";
+import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
+import { GATEWAY } from "./pulse.ts";
+
+const SPAN_MS = 60_000;
+const ASK_MS = 3000;
+/** The least the picture is high, as a part of the price, so that a still market looks still. */
+const LEAST = 0.0004;
+/** A price not posted for this long has stopped. */
+const QUIET_MS = 5000;
+
+interface Mark { at: number; price: number }
+const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+const dollars = (price: number) =>
+  `$${price.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: price < 10 ? 5 : 2 })}`;
+
+const flyby = await openFlyby(GATEWAY, { background: true });
+const { feeds, network } = flyby.status;
+const home = await fetch("/oracle.json").then(async (r) => ((await r.json()) as { home: string }).home).catch(() => undefined);
+const oracle = home
+  ? new Oracle({ contractId: home, rpcUrl: network.rpcUrl, networkPassphrase: network.passphrase, allowHttp: true })
+  : undefined;
+
+/** Draws one feed until the visitor picks another. */
+function show(feed: (typeof feeds)[number]) {
+  let run: Mark[] = [];
+  let stair: Mark[] = [];
+  let posted: { price: number; seconds: number } | undefined;
+  let open = true;
+  $("fast").textContent = $("slow").textContent = "–";
+  $("fast-note").textContent = "Waiting for a price";
+  $("slow-note").textContent = "Asking the contract";
+
+  const address = engineAddress(feed.engine);
+  const hear = (price: bigint) => {
+    if (open) run.push({ at: performance.now(), price: Number(price) / 1e8 });
+  };
+  const unfollow = flyby.follow({
+    contracts: [address],
+    connected: async () => {
+      const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address, args: undefined });
+      if (value) hear(value.price);
+    },
+    take: (events) => {
+      for (const e of events) {
+        const found = flyby_engine.v0_1.PriceEvent.decode(e);
+        if (found) hear(found.fields.price);
+      }
+    },
+  });
+
+  const [base, quote] = feed.name.split("/") as [string, string];
+  async function ask() {
+    while (open) {
+      if (!document.hidden) {
+        try {
+          const last = quote === "USD" ? (await oracle?.lastprice({ asset: { tag: "Other", values: [base] } }))?.result : undefined;
+          if (!open) return;
+          if (last) {
+            posted = { price: Number(last.price) / 1e8, seconds: Number(last.timestamp) };
+            const before = stair.at(-1);
+            if (before?.price !== posted.price) stair.push({ at: performance.now(), price: posted.price });
+          } else $("slow-note").textContent = "The oracle does not carry this one";
+        } catch {
+          if (open && !posted) $("slow-note").textContent = "Stellar does not answer from here";
+        }
+      }
+      await new Promise((done) => setTimeout(done, ASK_MS));
+    }
+  }
+  void ask();
+
+  const beat = setInterval(() => {
+    const now = performance.now();
+    // Each line needs its last point from before the picture begins.
+    const keep = (marks: Mark[]) => marks.slice(Math.max(0, marks.findLastIndex((m) => m.at < now - SPAN_MS)));
+    run = keep(run);
+    stair = keep(stair);
+    const last = run.at(-1);
+    if (last) {
+      $("fast").textContent = dollars(last.price);
+      const lately = run.filter((m) => m.at > now - 1000).length;
+      $("fast-note").textContent = now - last.at > QUIET_MS
+        ? `Not posted for ${Math.round((now - last.at) / 1000)} seconds`
+        : `${lately} ${lately === 1 ? "price" : "prices"} in the last second`;
+    }
+    if (posted) {
+      $("slow").textContent = dollars(posted.price);
+      const age = Math.max(0, Math.round(Date.now() / 1000 - posted.seconds));
+      $("slow-note").textContent = `Its time is ${age} ${age === 1 ? "second" : "seconds"} ago`;
+    }
+    const all = [...run, ...stair].map((m) => m.price);
+    if (!all.length) return;
+    const [low, high] = [Math.min(...all), Math.max(...all)];
+    const tall = Math.max(high - low, high * LEAST);
+    const middle = (low + high) / 2;
+    const x = (at: number) => (1000 * Math.max(0, at - now + SPAN_MS)) / SPAN_MS;
+    const y = (price: number) => 150 - (250 * (price - middle)) / tall;
+    const steps = (marks: Mark[]) =>
+      marks.map((m, i) => `${i ? "H" : "M"}${x(m.at).toFixed(1)}${i ? "V" : " "}${y(m.price).toFixed(1)}`).join("") + (marks.length ? "H1000" : "");
+    $("run").setAttribute("d", steps(run));
+    $("stair").setAttribute("d", steps(stair));
+    $("span").textContent = `${dollars(tall)} from top to bottom`;
+  }, 100);
+
+  return () => {
+    open = false;
+    unfollow();
+    clearInterval(beat);
+  };
+}
+
+let stop = () => {};
+const buttons = feeds.map((feed) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = feed.name;
+  button.onclick = () => {
+    stop();
+    for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+    $("run").removeAttribute("d");
+    $("stair").removeAttribute("d");
+    stop = show(feed);
+  };
+  return button;
+});
+$("feeds").append(...buttons);
+buttons[0]?.click();
