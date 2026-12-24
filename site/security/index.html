@@ -34,6 +34,7 @@
             <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It learns each one first, when the player asks, and could refuse. An unanswered request stays visibly open</td></tr>
             <tr><td>Change a random value</td><td><b>No</b></td><td>It is bound to its secret before anyone asks, and the seed comes from the player</td></tr>
             <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>Prices are the operator's word, on Stellar too. An honest one stops posting Binance's Bitcoin price while <a href="https://stellarindex.io">Stellar Index</a> is over 1% away, and both while they are over 10% from <a href="https://reflector.network">Reflector</a></td></tr>
+            <tr><td>Set the session's clock wrong</td><td><b class="yes">Yes</b></td><td>Time is the operator's word. With a council it can run late, but not over five seconds ahead</td></tr>
             <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps each operator's apart</td></tr>
             <tr><td>Send an old commit again</td><td><b>No</b></td><td>The hub takes commits in order, once each</td></tr>
             <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract takes it back itself</td></tr>
@@ -51,7 +52,7 @@
         </p>
         <p>
           That is worth something only when different people run them. The ones we run are all ours, so on our
-          sessions they catch bugs and break-ins, and you still trust us. Prices stay the operator's word.
+          sessions they catch bugs and break-ins, and you still trust us. Prices stay the operator's word, and its clock can be late.
         </p>
       </section>
 

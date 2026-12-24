@@ -200,6 +200,16 @@ test("a member stops for good when a block is not what its calls make", async ()
   assert.match(wary.why!, /Block 40 comes out differently/);
 });
 
+test("a member does not follow a session into the future", async () => {
+  const hour = 3_600_000_000_000n;
+  tamper = (blocks) => blocks.map((b) => (b.height >= 40 ? { ...b, time: String(BigInt(b.time) + hour) } : b));
+  const calm = await watch("calm", 9668, { session: `${shown}lies/` });
+  members.push(calm);
+  await until("the wait", () => log.some((e: any) => e.name === "calm" && /clock is \d+ ms ahead/.test(e.why ?? "")));
+  assert.equal(calm.state, "watching");
+  assert((await (await fetch(calm.url)).json()).block < 40);
+});
+
 test("a deposit the operator makes up is never paid out", async () => {
   const mallory = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
   await fund(session.wallet, mallory.account.address, 10n * TOKEN);

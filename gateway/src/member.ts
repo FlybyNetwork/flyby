@@ -35,6 +35,10 @@ const LOOK_MS = 50;
 const KEEP_UP_MS = 60_000;
 /** Blocks run at once. */
 const STEP = 20;
+/** How far a block may be ahead of our own clock: time alone pays out money and ends sales. */
+const AHEAD_MS = 5000;
+/** Blocks whose digest is kept: far more than an engine can be behind after a crash. */
+const KEPT = 10_000;
 
 export interface MemberOptions {
   /** The gateway of the session to watch over. */
@@ -135,6 +139,7 @@ export async function startMember(options: MemberOptions) {
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
     let height = tip;
+    let past = seen.past(tip);
     let checked = false;
 
     /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
@@ -176,7 +181,8 @@ export async function startMember(options: MemberOptions) {
         // The next ones are on their way while these run.
         coming = after(blocks.at(-1)!.height);
         checkOrder(blocks, height);
-        for (const block of blocks) seen.keep(block);
+        await untilTime(blocks);
+        past = seen.keep(blocks, past);
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
           const some = blocks.slice(i, i + STEP);
@@ -189,6 +195,15 @@ export async function startMember(options: MemberOptions) {
         await sleep(LOOK_MS, undefined, { signal });
         coming = after(height);
       }
+    }
+  }
+
+  /** Waits rather than disagrees, as it may be our clock that is wrong. */
+  async function untilTime(blocks: Block[]) {
+    const last = Math.max(...blocks.map(({ time }) => Number(BigInt(time) / 1_000_000n)));
+    for (let tries = 0; last - AHEAD_MS > Date.now(); tries++) {
+      if (tries % 60 === 1) options.report({ kind: "retrying", why: `The session's clock is ${last - Date.now()} ms ahead of ours` });
+      await sleep(Math.min(1000, last - AHEAD_MS - Date.now() + 1), undefined, { signal });
     }
   }
 
@@ -223,7 +238,10 @@ export async function startMember(options: MemberOptions) {
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
   async function startEngine({ account }: Session) {
     const own = join(dir, "engine");
-    if (seen.spoiled) rmSync(own, { recursive: true, force: true });
+    if (seen.spoiled) {
+      rmSync(own, { recursive: true, force: true });
+      seen.forget();
+    }
     const start = async () => {
       mkdirSync(own, { recursive: true });
       return await startNode({
@@ -455,7 +473,7 @@ export class Seen {
       PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS said (what TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS arrival (number TEXT PRIMARY KEY, event TEXT NOT NULL) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS block (height INTEGER PRIMARY KEY, calls TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS past (height INTEGER PRIMARY KEY, digest TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `);
     this.height = Number(this.#note("height") ?? 1);
@@ -492,13 +510,35 @@ export class Seen {
     return this.#note("cursor");
   }
 
-  /** A block can be run again, but never become another one. Empty ones are not kept. */
-  keep({ height, calls, txsHash }: Block) {
-    const kept = this.#db.prepare("SELECT calls FROM block WHERE height = ?").get(height)?.calls;
-    if (kept ? kept !== txsHash : height <= this.height && calls.length > 0) {
-      throw new Disagreement(`Block ${height} was another one before`);
-    }
-    if (!kept && calls.length) this.#db.prepare("INSERT INTO block VALUES (?, ?)").run(height, txsHash);
+  /** A digest of everything up to a block that our engine has already run. */
+  past(height: number) {
+    if (height === 1) return "";
+    const digest = this.#db.prepare("SELECT digest FROM past WHERE height = ?").get(height)?.digest;
+    // Without it nothing after could be compared, so the engine begins again.
+    if (!digest) throw new Unfit(`Block ${height} is not known`);
+    return digest as string;
+  }
+
+  /** Blocks can be run again, but never become other ones: each digest covers all before
+   * it, so the last few thousand are enough. Takes and returns the digest of the past. */
+  keep(blocks: Block[], past: string) {
+    this.#together(() => {
+      const known = this.#db.prepare("SELECT digest FROM past WHERE height = ?");
+      const put = this.#db.prepare("INSERT INTO past VALUES (?, ?)");
+      for (const { height, time, txsHash, eventsHash } of blocks) {
+        past = digest([past, time, txsHash, eventsHash]);
+        const before = known.get(height)?.digest;
+        if (before && before !== past) throw new Disagreement(`Block ${height}, or one before it, was another one before`);
+        if (!before && height > this.height - KEPT) put.run(height, past);
+      }
+      this.#db.prepare("DELETE FROM past WHERE height <= ?").run(this.height - KEPT);
+    });
+    return past;
+  }
+
+  /** Blocks that never came out right: nothing we signed rests on them. */
+  forget() {
+    this.#db.prepare("DELETE FROM past WHERE height > ?").run(this.height);
   }
 
   arrived(events: ContractEvent[], cursor: string) {

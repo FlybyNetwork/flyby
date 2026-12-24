@@ -91,3 +91,28 @@ test("what is signed is for the operator that is watched, whatever else a claim 
   assert.deepEqual(cashOutMessage(hub, 2, { ...out, ...more }), cashOutMessage(hub, 2, out));
   assert.deepEqual(bundleMessage(hub, 2, { ...bundle, ...more }), bundleMessage(hub, 2, bundle));
 });
+
+test("a block that was seen cannot come back as another one", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-past-"));
+  const seen = new Seen(join(root, "seen.db"));
+  t.after(() => {
+    seen.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const block = (height: number, more = {}) =>
+    ({ height, time: String(height), txsHash: "none", eventsHash: "none", storageHash: "", calls: [], ...more });
+  const blocks = [2, 3, 4, 5].map((height) => block(height));
+  const past = seen.keep(blocks, seen.past(1));
+  seen.add(4, { bundles: [], exits: [] });
+  assert.equal(seen.past(5), past);
+  assert.throws(() => seen.past(6), /not known/);
+
+  // The engine begins again: the same ones may come, up to where we signed.
+  seen.forget();
+  assert.throws(() => seen.past(5), /not known/);
+  assert.equal(seen.keep(blocks.slice(0, 3), ""), seen.past(4));
+  for (const change of [{ time: "9" }, { eventsHash: "other" }, { txsHash: "other" }]) {
+    assert.throws(() => seen.keep([block(2, change), ...blocks.slice(1)], ""), /was another one before/);
+  }
+  seen.keep([block(5, { eventsHash: "right this time" })], seen.past(4));
+});

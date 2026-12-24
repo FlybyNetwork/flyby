@@ -11,6 +11,7 @@
       <li><b>Every record and deposit really came.</b> It reads the hub's events from a Stellar server of its own choice, and compares each arrival with them.</li>
       <li><b>No token came from nowhere.</b> Tokens are made only for a deposit on Stellar. The port and the tokens have to run the code in this repository, byte for byte.</li>
       <li><b>The past stays as it was.</b> A block it has seen cannot turn into another one later.</li>
+      <li><b>Time does not run ahead.</b> A block from more than five seconds in the future waits until the member's own clock gets there, so nobody is paid early. The session's clock can be late, though.</li>
     </ol>
     <p>It then signs a commit or an action only if its engine sent the very same one, and a cash-out only up to what was cashed out there. If anything differs it signs nothing more, and says why.</p>
   </section>
