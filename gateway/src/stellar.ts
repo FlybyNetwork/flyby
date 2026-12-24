@@ -138,7 +138,7 @@ async function asked<T>(answer: Promise<T>) {
 }
 
 export interface HubCalls {
-  hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options">;
+  hub: Pick<Hub, "operator" | "record" | "paid" | "parseEvent" | "spec" | "options">;
   operator: number;
   /** Both throw `Refused`, or something else when it may work later or has worked unseen. */
   commit(bundle: Bundle, signal?: AbortSignal): Promise<string>;

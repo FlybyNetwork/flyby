@@ -7,7 +7,7 @@ import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { type BridgeEvent, type Progress, startBridge } from "./bridge.ts";
+import { type BridgeEvent, type Progress, placeToRead, startBridge } from "./bridge.ts";
 import {
   type Client,
   clientOptions,
@@ -165,10 +165,13 @@ export async function startSession(options: SessionOptions) {
     });
     // Named after the port: a new session in this folder does not owe what an old one did.
     const payments = new Payments(join(dir, `payments-${saved.port}.db`));
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, ...keys });
+    // Before the session is served: one that lacks an arrival must not be sent more.
+    Object.assign(saved.progress, await placeToRead({ stellar, calls, client, port }, saved.progress));
     const stopBridge = startBridge({
       payments,
       stellar,
-      calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, ...keys }),
+      calls,
       client,
       wallet,
       port,

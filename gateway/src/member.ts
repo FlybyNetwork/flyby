@@ -21,6 +21,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
 import { ASKED_BY, type Claim, MOST_BODY, question } from "./council.ts";
+import { forgotten } from "./bridge.ts";
 import { askAll, type Block } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { sentIn } from "./sent.ts";
@@ -469,7 +470,7 @@ export class Arrivals {
     const page = await (cursor
       ? this.#stellar.getEvents({ filters, cursor, limit: 100 }).catch((e) => {
           // We were away for too long. An arrival that is gone by now is missed when it is looked for.
-          if (!/within the ledger range/.test(String(e?.message))) throw e;
+          if (!forgotten(e)) throw e;
           return oldest();
         })
       : oldest());

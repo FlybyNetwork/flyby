@@ -13,7 +13,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
-import { type BridgeEvent, type BridgeOptions, type Progress, startBridge } from "../src/bridge.ts";
+import { type BridgeEvent, type BridgeOptions, placeToRead, type Progress, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
 import {
   type Bundle,
@@ -908,6 +908,38 @@ test("more Stellar events than one read holds are all taken in, across a restart
   await second.stop();
   assert.deepEqual(second.saved.current!.takenBack, wanted);
   assert.deepEqual(asked.slice(0, 2), [1, `${1n << 32n}-100`]);
+});
+
+test("after an outage longer than Stellar remembers, only a session that missed no arrival goes on", async () => {
+  const OLDEST = 1000;
+  const at = (ledger: number, n = 0) => `${BigInt(ledger) << 32n}-${n}`;
+  const arrived = Array.from({ length: 150 }, (_, i) => BigInt(i + 101));
+  const read = (next: bigint, arrivals: bigint, place: Pick<Progress, "ledger" | "cursor">) => {
+    mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next }));
+    const hub = {
+      options: { contractId: "hub" },
+      spec: { eventTopicFilter: () => [] },
+      operator: async () => ({ result: { unwrap: () => ({ arrivals }) } }),
+      parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
+    };
+    const stellar = {
+      getHealth: async () => ({ oldestLedger: OLDEST }),
+      getEvents: async ({ cursor, limit }: { cursor?: string; limit: number }) => {
+        const from = Number(cursor?.split("-")[1] ?? 0);
+        const events = arrived.slice(from, from + limit).map((value) => ({ topic: [], value }));
+        return { events, cursor: at(OLDEST + 50, from + events.length) };
+      },
+    };
+    return placeToRead({ stellar, calls: { hub, operator: 1 }, client: {}, port: new Uint8Array(32) } as never, place);
+  };
+  const late = { ledger: 5, cursor: at(OLDEST - 1) };
+  const oldest = { ledger: OLDEST + 10, cursor: undefined };
+  const kept = { ledger: 5, cursor: at(OLDEST) };
+  assert.deepEqual(await read(100n, 250n, kept), kept);
+  assert.deepEqual(await read(251n, 250n, late), oldest);
+  assert.deepEqual(await read(240n, 250n, late), oldest);
+  assert.deepEqual(await read(251n, 250n, { ledger: 5, cursor: undefined }), oldest);
+  await assert.rejects(read(100n, 250n, late), /Arrival 100 came while this session was off/);
 });
 
 /** An app with room for one record, which takes a while to let go of it. */

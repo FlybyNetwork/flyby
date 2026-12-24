@@ -220,8 +220,9 @@ Not built: private sessions, sessions in several regions, disputes.
 - **The operator pays Stellar's fees**, for storage too, from accounts that
   refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps
   are not charged, so one that means harm can still spend up to that each ledger.
-- **Stellar keeps events for about seven days.** A gateway that is off for longer
-  cannot catch up.
+- **Stellar keeps events for about seven days.** A gateway that was off for
+  longer goes on if it missed no record or deposit. Else it does not start again, and
+  what was deposited stays in the hub.
 
 ### The apps
 
