@@ -35,7 +35,7 @@ export interface Status {
   freeGb: number;
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. */
-  cashOuts: { waiting: number; seconds: number; failed: number };
+  cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

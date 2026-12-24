@@ -1,39 +1,111 @@
 // Two copies of one session must not both pay. Needs nothing running.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test } from "node:test";
-import type { Transaction } from "@stellar/stellar-sdk";
+import { dirname, join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
+import { startSession } from "../src/session.ts";
+import { save } from "../src/text.ts";
 
-test("a session whose accounts another copy uses sends nothing more", (t) => {
+const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
+
+function world(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
   t.after(() => rmSync(dir, { recursive: true }));
-  const sent = (source: string, sequence: number) => ({ source, sequence: String(sequence) }) as Transaction;
-  const file = join(dir, "numbers.json");
-  const numbers = Numbers.open(file, new Map([["G1", 10n], ["G2", 5n]]));
-  numbers.sending(sent("G1", 11));
+  /** What landed, by hash, and since when Stellar remembers. */
+  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0 }];
+  const server = {
+    getTransaction: async (hash: string) => {
+      stellar.asked++;
+      return { status: landed.has(hash) ? SUCCESS : NOT_FOUND, oldestLedgerCloseTime: stellar.since };
+    },
+  } as unknown as rpc.Server;
+  const tx = (source: string, sequence: number, name = `${source}/${sequence}`) =>
+    ({ source, sequence: String(sequence), hash: () => Buffer.from(name) }) as unknown as Transaction;
+  const land = (...all: Transaction[]) => all.forEach((one) => landed.add(Buffer.from(one.hash()).toString("hex")));
+  const open = (used: [string, bigint][], file = join(dir, "numbers.json")) => Numbers.open(file, new Map(used), server);
+  return { file: join(dir, "numbers.json"), stellar, tx, land, open };
+}
+
+test("a session whose accounts another copy uses sends nothing more", async (t) => {
+  const { tx, land, open } = world(t);
+  const numbers = open([["G1", 10n], ["G2", 5n]]);
+  await numbers.sending(tx("G1", 11, "lost"));
   // The same number again, after a try that was lost.
-  numbers.sending(sent("G1", 11));
-  numbers.sending(sent("G1", 12));
-  assert.throws(() => numbers.sending(sent("G1", 14)), /another copy/);
-  assert.throws(() => numbers.sending(sent("G1", 14)), /another copy/);
-  numbers.sending(sent("G2", 6));
-  assert.throws(() => Numbers.open(file, new Map([["G1", 14n]])), /older copy/);
+  await numbers.sending(tx("G1", 11, "again"));
+  land(tx("G1", 11, "again"));
+  await numbers.sending(tx("G1", 12));
+  await assert.rejects(numbers.sending(tx("G1", 14)), /another copy/);
+  await assert.rejects(numbers.sending(tx("G1", 14)), /another copy/);
+  await numbers.sending(tx("G2", 6));
+  assert.throws(() => open([["G1", 14n]]), /older copy/);
 });
 
-test("a number that could not be written down is written by the next try", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-  t.after(() => rmSync(dir, { recursive: true }));
-  const file = join(dir, "numbers.json");
-  const numbers = Numbers.open(file, new Map([["G1", 10n]]));
-  const tx = { source: "G1", sequence: "11" } as Transaction;
+test("of two copies that send at the same moment, the one that lost sends nothing more", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const { tx, land, open, file, stellar } = world(t);
+  const [one, two] = [open([["G1", 10n]]), open([["G1", 10n]], `${file}.copy`)];
+  await one.sending(tx("G1", 11, "one"));
+  await two.sending(tx("G1", 11, "two"));
+  land(tx("G1", 11, "one"));
+  await one.sending(tx("G1", 12, "one again"));
+  const refused = assert.rejects(two.sending(tx("G1", 12, "two again")), /another copy/);
+  // Not before a server that is behind had time to hear of it.
+  while (stellar.asked < 2) await new Promise((done) => setImmediate(done));
+  t.mock.timers.tick(20_000);
+  await refused;
+  // Also after a restart.
+  const back = open([["G1", 11n]], `${file}.copy`);
+  const still = assert.rejects(back.sending(tx("G1", 12, "two at last")), /another copy/);
+  while (stellar.asked < 4) await new Promise((done) => setImmediate(done));
+  t.mock.timers.tick(20_000);
+  await still;
+});
+
+test("a transaction that Stellar has forgotten holds up nothing", async (t) => {
+  const { tx, open, stellar } = world(t);
+  const numbers = open([["G1", 10n]]);
+  await numbers.sending(tx("G1", 11));
+  stellar.since = Date.now() / 1000 + 60;
+  await numbers.sending(tx("G1", 12));
+});
+
+test("two of our own that take the same number are both ours", async (t) => {
+  const { tx, land, open } = world(t);
+  const numbers = open([["G1", 10n]]);
+  await numbers.sending(tx("G1", 11));
+  land(tx("G1", 11));
+  await Promise.all([numbers.sending(tx("G1", 12, "rent")), numbers.sending(tx("G1", 12, "cash-out"))]);
+  land(tx("G1", 12, "rent"));
+  await numbers.sending(tx("G1", 13));
+});
+
+test("a number that could not be written down is written by the next try", async (t) => {
+  const { tx, open, file } = world(t);
+  const numbers = open([["G1", 10n]]);
   // In the way of the write.
   mkdirSync(`${file}.new`);
-  assert.throws(() => numbers.sending(tx));
+  await assert.rejects(numbers.sending(tx("G1", 11)));
   rmdirSync(`${file}.new`);
-  numbers.sending(tx);
-  Numbers.open(file, new Map([["G1", 11n]]));
+  await numbers.sending(tx("G1", 11));
+  open([["G1", 11n]]);
+});
+
+test("the last number of the set-up counts, also if a server is behind it", async (t) => {
+  const { tx, open, file } = world(t);
+  save(file, { G1: 12n });
+  const numbers = open([["G1", 11n], ["G2", 5n]]);
+  await numbers.sending(tx("G1", 13));
+  await numbers.sending(tx("G2", 6));
+});
+
+test("a session whose keys are gone is not opened with new ones", async (t) => {
+  const { file } = world(t);
+  const dir = dirname(file);
+  save(join(dir, "session.json"), {});
+  await assert.rejects(startSession({ dir } as Parameters<typeof startSession>[0]), /keys\.json is missing/);
+  assert(!existsSync(join(dir, "keys.json")));
 });

@@ -92,7 +92,7 @@ async function submit(
   operation: xdr.Operation,
   signal?: AbortSignal,
   maxFee?: bigint,
-  sending?: (tx: Transaction) => void,
+  sending?: (tx: Transaction) => Promise<void>,
   footprint?: xdr.SorobanTransactionData,
 ) {
   const builder = new TransactionBuilder(await server.getAccount(key.publicKey()), {
@@ -111,7 +111,8 @@ async function submit(
   const ready = rpc.assembleTransaction(tx, simulated).build();
   ready.sign(key);
   signal?.throwIfAborted();
-  sending?.(ready);
+  await sending?.(ready);
+  signal?.throwIfAborted();
   const sent = await asked(server.sendTransaction(ready));
   if (sent.status === "ERROR") {
     const why = sent.errorResult?.result.type ?? "unknown";
@@ -150,7 +151,7 @@ export async function payRent(
   net: StellarNetwork,
   key: Keypair,
   contractId: string,
-  sending?: (tx: Transaction) => void,
+  sending?: (tx: Transaction) => Promise<void>,
   most = RENT,
 ) {
   const server = openRpc(net);
@@ -181,7 +182,7 @@ export function hubCalls(o: {
   signer: Keypair;
   council?: Council;
   /** Told of each transaction before it is sent. */
-  sending?: (tx: Transaction) => void;
+  sending?: (tx: Transaction) => Promise<void>;
 }): HubCalls {
   const { hub, operator } = o;
   const { contractId, networkPassphrase } = hub.options;

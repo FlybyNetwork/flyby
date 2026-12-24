@@ -36,7 +36,9 @@ pub struct Budget {
     pub per_minute: i128,
     /// The second it ends, in Unix time.
     pub ends: u64,
-    /// The budget's number on the session.
+    /// Whose session it went to. Another one uses the same numbers for its own.
+    pub operator: u32,
+    /// The budget's number on that session.
     pub session: u64,
     pub over: bool,
     /// None while it runs, and if the session never said.
@@ -111,6 +113,7 @@ impl Budgets {
             agent,
             per_minute,
             ends,
+            operator,
             session,
             over: false,
             spent: None,

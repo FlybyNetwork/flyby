@@ -136,7 +136,7 @@ export class Bidder extends Account {
     localStorage.setItem(this.#lots, JSON.stringify([...new Set([...this.#mine, id])].map(String)));
   }
 
-  #place = (auction: bigint) => `auction-bids-${this.#home}-${auction}`;
+  #place = (auction: bigint) => `auction-bids-${this.#home}-${this.flyby.status.operator}-${auction}`;
 
   #secrets(auction: bigint): Secret[] {
     const saved: { amount: string; salt: number[] }[] = JSON.parse(localStorage.getItem(this.#place(auction)) ?? "[]");

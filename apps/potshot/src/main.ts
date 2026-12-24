@@ -4,6 +4,7 @@ import "./style.css";
 import { engineAddress, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as Standings } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
+import { whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { type Point, wall } from "./arena.ts";
 import { Body } from "./body.ts";
@@ -401,6 +402,7 @@ async function open() {
   bots = game.bots;
   const player = new Shooter(flyby, game.app, key());
   whenMoved("/game.json", () => location.reload(), game.app);
+  whenClosing(flyby);
   me = player;
   const app = engineAddress(game.app);
   const { network } = flyby.status;

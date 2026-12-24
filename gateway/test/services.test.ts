@@ -10,13 +10,14 @@ import type { FixedBytes } from "@thruputchain/client/contract";
 import { checkRandom, type Client, randomProver, type Wallet } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine } from "@flyby/sdk/bindings/flyby_tasks.ts";
+import { flyby_engine as port_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type Owed, startServices } from "../src/services.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const app = toBase58(address(7));
 
 /** Starts the services with an engine that has these events and accepts these calls. */
-function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}) {
+function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client) {
   mock.method(FlybyRandom.v0_1.key, "view", async () => {
     if (theirs === null) throw new Error("No such method");
     return { value: address(theirs) };
@@ -24,7 +25,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
   const proved: unknown[] = [];
   const saves: Owed[] = [];
   const starting = startServices({
-    client: {
+    client: engine ?? {
       getEvents: async ({ start }: any) => ({
         events: start.anchor.blockHeight <= 60n ? events : [],
         latestIndexedBlockHeight: 60n,
@@ -34,6 +35,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
     wallet: { executeAndWait: call } as unknown as Wallet,
     tasks: address(1),
     random: address(2),
+    port: address(3),
     key: address(5),
     prove: async (request: any) => {
       proved.push(request);
@@ -216,6 +218,73 @@ test("timers of any number of apps are held to a total, and a full session opens
   await stop();
   assert.equal(saves.at(-1)!.tasks.length, 20_000);
   assert(performance.now() - begun < 20_000);
+});
+
+test("callers without a record from Stellar take no place from an app that has one", async (t) => {
+  t.after(() => mock.restoreAll());
+  const task = { every_ms: 60_000n, left: 5n, due: 1n << 61n };
+  views(() => ({ task, at: 60n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task ?? null);
+  mock.method(port_engine.v0_1.ReceiveEvent, "decode", (e: any) => e.received ?? null);
+  const one = (n: number) => {
+    const app = new Uint8Array(32).fill(9) as ContractAddress;
+    new DataView(app.buffer).setUint32(0, n);
+    return app;
+  };
+  const timers = (n: number, many: number) => Array.from({ length: many }, (_, tag) => ({ task: { name: "TaskEvent", topics: { app: one(n) }, fields: { tag: BigInt(tag), task } } }));
+  const joins = (n: number) => ({ received: { fields: { engine_app: one(n) } } });
+  const strangers = (from: number) => Array.from({ length: 21_000 }, (_, i) => timers(from + i, 1)).flat();
+  // One app was there first, and one comes when every place is taken.
+  const news = [joins(1), ...timers(1, 900), ...strangers(100_000), joins(2), ...timers(2, 900), ...strangers(200_000)];
+  const { saves, starting } = start(t, { block: "50", tasks: [], requests: [] }, news.map((e) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), ...e } })));
+  const stop = await starting;
+  await sleep(1500);
+  await stop();
+  const { tasks, apps } = saves.at(-1)!;
+  const has = (n: number) => tasks.filter((j) => j.app === toBase58(one(n))).length;
+  assert.deepEqual([has(1), has(2), tasks.length], [900, 900, 20_000]);
+  assert.deepEqual(apps, [1, 2].map((n) => toBase58(one(n))));
+});
+
+test("a flood of events does not hold up the timers and requests of an app with a record", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  const [mine, theirs] = [address(7), address(8)];
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task ?? null);
+  mock.method(random_engine.v0_1.RandomRequestEvent, "decode", (e: any) => e.request ?? null);
+  mock.method(random_engine.v0_1.RandomEvent, "decode", (e: any) => e.answer ?? null);
+  // Each filter says whose events it wants.
+  mock.method(flyby_engine.v0_1.TaskEvent, "filter", (f: any) => f);
+  mock.method(random_engine.v0_1.RandomRequestEvent, "filter", (f: any) => f);
+  mock.method(random_engine.v0_1.RandomEvent, "filter", (f: any) => f);
+  const of = (block: number, what: object) => ({ blockHeight: BigInt(block), event: { topics: [], data: new Uint8Array(), ...what } });
+  const request = (count: bigint) => ({ request: { name: "RandomRequestEvent", topics: { app: mine }, fields: { tag: 1n, count, seed: new Uint8Array(32) } } });
+  const answer = { answer: { name: "RandomEvent", topics: { app: mine }, fields: { tag: 1n } } };
+  // A stranger fills every block with more than one read takes, and ours asks in a far one.
+  const [start0, tip] = [51, 100_000];
+  const ours = [of(90_000, request(1n)), of(90_001, answer), of(90_002, request(2n))];
+  const junk = Array.from({ length: 6000 }, (_, tag) => ({ task: { name: "TaskEvent", topics: { app: theirs }, fields: { tag: BigInt(tag), task: null } } }));
+  let pages = 0;
+  const client = {
+    getEvents: async ({ start, cursor, filters }: any) => {
+      const page = (events: object[], nextCursor: string | null = null) => ({ events, latestIndexedBlockHeight: BigInt(tip), nextCursor });
+      const from = Number(start?.anchor.blockHeight ?? 0);
+      if (filters[0].topics) return page(filters[0].topics.app[0] === 7 ? ours.filter((e) => e.blockHeight >= from) : []);
+      // Of the port, which nobody floods.
+      if (filters[0].addresses?.[0]?.[0] !== 1) return page([]);
+      pages++;
+      const block = cursor ? Number(cursor) : Math.max(from, start0);
+      return block > tip ? page([]) : page(junk.map((e) => of(block, e)), String(block + 1));
+    },
+  } as unknown as Client;
+  const { saves, starting, proved } = start(t, { block: "50", tasks: [], requests: [], apps: [app] }, [], async () => sleep(10_000), 5, undefined, client);
+  const stop = await starting;
+  await until(() => proved.length > 0);
+  assert.equal((proved.at(-1) as any).count, 2n);
+  await stop();
+  assert.ok(pages > 2);
+  // The flood's own place is what a restart reads on from.
+  assert.ok(Number(saves.at(-1)!.block) < 90_000);
 });
 
 /** An engine that answers each call with the next of these, on a clock that leaps past every wait. */

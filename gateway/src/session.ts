@@ -110,7 +110,7 @@ export async function startSession(options: SessionOptions) {
   let keys: Keys;
   let node: Awaited<ReturnType<typeof startNode>>;
   try {
-    keys = loadKeys(join(dir, "keys.json"));
+    keys = loadKeys(dir);
     node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
@@ -125,7 +125,7 @@ export async function startSession(options: SessionOptions) {
     if (!existsSync(file)) {
       // Those of a session that is gone, and that the new one owes nothing.
       rmSync(numbersFile, { force: true });
-      save(file, await setUp(options, keys, wallet));
+      save(file, await setUp(options, keys, wallet, numbersFile));
     }
     const saved: Saved = load(file);
     if (options.hub && options.hub !== saved.hub) {
@@ -152,15 +152,8 @@ export async function startSession(options: SessionOptions) {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
     })), options.onError);
-    const numbers = Numbers.open(numbersFile, new Map(used));
-    const { signTransaction } = contract.basicNodeSigner(keys.owner, net.passphrase);
-    const hub = openHub(net, saved.hub, {
-      address: keys.owner.publicKey(),
-      signTransaction: (xdr, options) => {
-        numbers.sending(new Transaction(xdr, net.passphrase));
-        return signTransaction(xdr, options);
-      },
-    });
+    const numbers = Numbers.open(numbersFile, new Map(used), stellar);
+    const hub = countedHub(net, saved.hub, keys.owner, (tx) => numbers.sending(tx));
     await patiently(() => checkVersion(hub), options.onError, (e) => e instanceof WrongHub);
     const { operator } = saved;
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
@@ -194,6 +187,7 @@ export async function startSession(options: SessionOptions) {
       wallet,
       tasks,
       random,
+      port,
       key: await prover.key,
       prove: prover.prove,
       blockMs: options.blockMs,
@@ -206,7 +200,9 @@ export async function startSession(options: SessionOptions) {
     });
     // Named after the port: a new session in this folder does not owe what an old one did.
     const payments = new Payments(join(dir, `payments-${saved.port}.db`));
+    let held = false;
     const stopBridge = startBridge({
+      held: () => held,
       payments,
       stellar,
       calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys }),
@@ -270,7 +266,9 @@ export async function startSession(options: SessionOptions) {
       random,
       keys: passes,
       tokens,
-      cashOuts: () => payments.health(),
+      cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
+      /** Pays nobody until told otherwise. What is owed is kept. */
+      hold: (yes: boolean) => void (held = yes),
       giveDollars: (receiver: ContractAddress) =>
         run(wallet, ERC20.v0_1.transfer.invocation(dollar.engine, gas(), { receiver, amount: GIFT })),
       stop,
@@ -326,13 +324,15 @@ async function setUp(
   { stellar: net, hub: given, council: asked }: SessionOptions,
   { owner, payer, signer, draws }: Keys,
   wallet: ReturnType<typeof openWallet>,
+  numbersFile: string,
 ): Promise<Saved> {
   // First, as a member that does not answer would cost another hub with every try.
   const council = asked && (await meetCouncil(asked.urls, asked.threshold));
   await Promise.all([owner, payer].map((k) => friendbot(net, k.publicKey())));
   const { sequence: ledger } = await openRpc(net).getLatestLedger();
   const contractId = given ?? (await deployHub(net, owner));
-  const hub = openHub(net, contractId, owner);
+  let last = 0n;
+  const hub = countedHub(net, contractId, owner, async (tx) => void (last = BigInt(tx.sequence)));
   await checkVersion(hub);
   const members = (council?.members ?? []).map((m) => Keypair.fromPublicKey(m.key).rawPublicKey());
   const registered = await hub.register_operator({
@@ -375,6 +375,8 @@ async function setUp(
     const cap = symbol === DOLLAR ? 1000n * STOCK : CAP;
     (await (await hub.set_cap({ operator, token: stellar, cap })).signAndSend()).result.unwrap();
   }
+  // A server that is behind would say an older one.
+  save(numbersFile, { [owner.publicKey()]: last });
   return {
     code: sessionCode(),
     hub: contractId,
@@ -391,6 +393,18 @@ async function setUp(
   };
 }
 
+/** The hub as its operator's owner calls it, who hears of each transaction before it is sent. */
+function countedHub(net: StellarNetwork, id: string, owner: Keypair, sending: (tx: Transaction) => Promise<void>) {
+  const { signTransaction } = contract.basicNodeSigner(owner, net.passphrase);
+  return openHub(net, id, {
+    address: owner.publicKey(),
+    signTransaction: async (xdr, options) => {
+      await sending(new Transaction(xdr, net.passphrase));
+      return signTransaction(xdr, options);
+    },
+  });
+}
+
 async function openFeed(wallet: Wallet, name: string) {
   const engine = await deploy(wallet, engineCode("flyby_feed"), STORAGE, (at) =>
     FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }),
@@ -404,8 +418,10 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
   return (await tx.signAndSend()).result.options.contractId;
 }
 
-function loadKeys(file: string) {
+function loadKeys(dir: string) {
+  const file = join(dir, "keys.json");
   if (!existsSync(file)) {
+    if (existsSync(join(dir, "session.json"))) throw new Error(`${file} is missing. Only its keys can pay out what this session holds, so put it back from a copy`);
     const fresh = () => randomBytes(32).toString("hex");
     save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
   }

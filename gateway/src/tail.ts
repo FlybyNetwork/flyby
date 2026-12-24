@@ -18,7 +18,7 @@ export function groups<T>(items: T[], size: number) {
   );
 }
 
-type Filter = Parameters<Client["getEvents"]>[0]["filters"][number];
+export type Filter = Parameters<Client["getEvents"]>[0]["filters"][number];
 export const allOf = (contracts: ContractAddress[]): Filter[] =>
   groups(contracts, PER_FILTER).map((addresses) => ({ addresses }));
 
@@ -63,12 +63,12 @@ export async function readEvents(client: Client, wanted: Filter[], from: bigint)
   return { events, upTo, tip: least(parts.map((p) => p.tip)) };
 }
 
-/** Calls `take` with each new event of the contracts, each contract's in order, until
- * stopped. Starts from the next block unless given one. `contracts` hears up to which block
+/** Calls `take` with each new event that fits a filter, each contract's in order, until
+ * stopped. Starts from the next block unless given one. `filters` hears up to which block
  * the events were told, as it is asked before each read. */
 export function tail(
   client: Client,
-  contracts: (told: bigint) => ContractAddress[],
+  filters: (told: bigint) => Filter[],
   everyMs: number,
   take: (events: EngineEvent[], behind: boolean) => void,
   onError: (error: unknown) => void,
@@ -79,15 +79,15 @@ export function tail(
     let from = start;
     while (!stop.signal.aborted) {
       try {
-        // First, as whoever `contracts` names may be told that nothing from now on is missed.
+        // First, as whoever `filters` names may be told that nothing from now on is missed.
         from ??= (await client.getChainTip()).blockHeight + 1n;
-        const wanted = contracts(from - 1n);
+        const wanted = filters(from - 1n);
         if (!wanted.length) {
           from = (await client.getChainTip()).blockHeight + 1n;
           await sleep(everyMs);
           continue;
         }
-        const { events, upTo, tip } = await readEvents(client, allOf(wanted), from);
+        const { events, upTo, tip } = await readEvents(client, wanted, from);
         if (upTo >= from) from = upTo + 1n;
         if (events.length) take(events, upTo < tip);
       } catch (e) {

@@ -33,11 +33,15 @@ export interface Stream {
      * The second it ends, in Unix time.
      */
     ends: bigint;
+    /**
+     * Whose session it went to. Another one uses the same numbers for its own.
+     */
+    operator: number;
     over: boolean;
     payer: string;
     per_second: bigint;
     /**
-     * The stream's number on the session.
+     * The stream's number on that session.
      */
     session: bigint;
     /**

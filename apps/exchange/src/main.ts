@@ -8,6 +8,7 @@ import { type How, TooLittle } from "../../account.ts";
 import { past } from "../../past.ts";
 import { inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 import { clockGap } from "../../clock.ts";
+import { whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { passkey } from "../../passkey.ts";
 import { connect, WalletError } from "../../wallet.ts";
@@ -351,6 +352,7 @@ async function open() {
   trader = player;
   const me = player.address.join();
   whenMoved("/market.json", () => location.reload(), market.app);
+  whenClosing(flyby);
 
   const readTrade = (e: Parameters<typeof TradeEvent.decode>[0], block: number, at: number): Seen | undefined => {
     const event = TradeEvent.decode(e);

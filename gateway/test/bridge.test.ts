@@ -231,6 +231,7 @@ function open(
   engine = new PretendEngine(),
   wallet = {},
   file = owing([]),
+  held = () => false,
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -246,6 +247,7 @@ function open(
     ...work,
   };
   const stopBridge = startBridge({
+    held,
     stellar: { getEvents: hub.getEvents },
     client: engine,
     calls: hub.calls,
@@ -548,6 +550,19 @@ test("an engine whose chain is older than what was read is not read on from", as
   assert.equal(b.saved.current?.block ?? 100n, 100n);
 });
 
+test("while cash-outs are held none is paid, and none is lost", async () => {
+  const hub = new PretendHub();
+  let held = true;
+  const file = owing([cashOut("one", 5n), cashOut("two", 3n)]);
+  const b = open(hub, {}, undefined, {}, file, () => held);
+  await sleep(500);
+  assert.equal(hub.paid.size, 0);
+  assert.deepEqual(waiting(file), ["one", "two"]);
+  held = false;
+  await until("both", () => hub.paid.size === 2);
+  await b.stop();
+});
+
 test("payments nobody can take do not keep a small one from its turn", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const hub = new PretendHub();
@@ -662,6 +677,52 @@ test("after an hour without Stellar a payment is tried within half a minute", (t
     t.mock.timers.tick(30_000);
     assert(payments.next(false));
   }
+});
+
+test("those who waited while Stellar could not be reached stay first, and are said to wait", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const file = owing([]);
+  let payments = new Payments(file);
+  t.after(() => payments.close());
+  const day = 86_400_000;
+  for (const to of ["first", "second"]) {
+    payments.owe([cashOut(to, 1n)]);
+    t.mock.timers.tick(1000);
+  }
+  for (let passed = 0; passed < day; passed += 1_800_000) {
+    for (let out; (out = payments.next(false)); ) payments.failed(out, false);
+    t.mock.timers.tick(1_800_000);
+  }
+  payments.close();
+  payments = new Payments(file);
+  payments.owe([cashOut("late", 1n)]);
+  assert.deepEqual(payments.health(), { waiting: 3, seconds: day / 1000 + 2, failed: 0 });
+  const paid = [1, 2, 3].map(() => {
+    const out = payments.next(false)!;
+    payments.paid(out);
+    return out.to;
+  });
+  assert.deepEqual(paid, ["first", "second", "late"]);
+});
+
+test("cash-outs kept by an older version are paid", () => {
+  const file = owing([]);
+  const old = new DatabaseSync(file);
+  old.exec(`
+    DROP TABLE payment;
+    CREATE TABLE payment (
+      token TEXT NOT NULL, player BLOB NOT NULL, recipient TEXT NOT NULL,
+      total TEXT NOT NULL, amount TEXT NOT NULL, size REAL NOT NULL,
+      due INTEGER NOT NULL, refusals INTEGER NOT NULL,
+      PRIMARY KEY (token, player, recipient)
+    );
+    CREATE INDEX new_by_due ON payment (due) WHERE refusals = 0;`);
+  const { token, player } = cashOut("a", 5n);
+  old.prepare("INSERT INTO payment VALUES (?, ?, 'a', '5', '5', 5, 1000, 0)").run(token, player);
+  old.close();
+  const payments = new Payments(file);
+  assert.deepEqual(payments.next(false), cashOut("a", 5n));
+  payments.close();
 });
 
 test("one who exits again during each of their payments does not keep the others waiting", (t) => {
@@ -1199,6 +1260,53 @@ test("records that wait for their app do not keep others from being asked home",
   const b = open(new PretendHub(), { offers, releases: [...theirs, 99n] }, undefined, wallet);
   await until("the asking", () => asked, 5);
   await b.stop();
+});
+
+test("an app that never gives its records back does not keep others from being asked", async (t) => {
+  t.after(() => mock.restoreAll());
+  mock.method(FlybyPort.v0_1.delegation, "view", async ({ args }: any) => ({
+    value: { engine_app: new Uint8Array(32).fill(args.delegation === 99n ? 1 : 2) },
+  }));
+  let [out, most, asked] = [0, 0, false];
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      if (invocation.calldata.at(-1) === 99) asked = true;
+      else {
+        most = Math.max(most, ++out);
+        await sleep(20_000, undefined, { ref: false });
+      }
+    },
+  };
+  const releases = [...Array.from({ length: 200 }, (_, i) => BigInt(1000 + i)), 99n];
+  const b = open(new PretendHub(), { releases }, undefined, wallet);
+  await until("the other app's", () => asked, 5);
+  await b.stop();
+  assert.equal(most, 4);
+});
+
+test("a stranger with hundreds of silent apps does not flood the engine or hold up an app", async () => {
+  const some = new Uint8Array(1);
+  let [out, most] = [0, 0];
+  const wallet = {
+    executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
+      if (invocation.calldata[0] === 7) return;
+      most = Math.max(most, ++out);
+      await sleep(timeoutMs, undefined, { ref: false });
+      out--;
+      throw new Error("no answer");
+    },
+  };
+  const offer = (n: number, app: string, arrival = n) => {
+    const engineApp = new Uint8Array(32).fill(9);
+    new DataView(engineApp.buffer).setUint32(0, n);
+    return { arrival: BigInt(arrival), engineApp, app, key: some, state: some, data: some };
+  };
+  const stranger = StrKey.encodeContract(Buffer.alloc(32, 8));
+  const offers = [...Array.from({ length: 300 }, (_, i) => offer(100 + i, stranger)), offer(1, app, 7)];
+  const b = open(new PretendHub(), { offers }, undefined, wallet);
+  await until("the good app's", () => b.events.some((e) => e.kind === "arrived" && e.arrival === 7n), 2);
+  await b.stop();
+  assert.equal(most, 4);
 });
 
 test("an app that took a record late is still offered the next one", async () => {

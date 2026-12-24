@@ -216,10 +216,10 @@ test("the hub's rent is paid before a commit or a cash-out would have to, and on
   // A longer life than it has, whatever this network gives a new contract.
   const most = (await lives()) * 2;
   let sent = 0;
-  await payRent(net, payer!, contractId, () => sent++, most);
+  await payRent(net, payer!, contractId, async () => void sent++, most);
   assert.equal(sent, 1);
   assert((await lives()) > most * 0.9);
-  await payRent(net, payer!, contractId, () => sent++, most);
+  await payRent(net, payer!, contractId, async () => void sent++, most);
   assert.equal(sent, 1);
 });
 

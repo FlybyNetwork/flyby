@@ -8,7 +8,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { type Journal, MOST_BLOCKS } from "./journal.ts";
 import type { Pace } from "./pace.ts";
-import { type EngineEvent, tail } from "./tail.ts";
+import { allOf, type EngineEvent, tail } from "./tail.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
  * these get through. */
@@ -101,6 +101,8 @@ export interface ServerOptions {
   cashOuts: () => Status["cashOuts"];
   /** Whether little of the disk is left. */
   isLow: () => boolean;
+  /** Whether it is too full for any call. */
+  isFull: () => boolean;
   /** Funds an engine account, and a Stellar one if given. */
   faucet: (engine: ContractAddress, stellar?: string) => Promise<void>;
   /** Take the caller's address from the proxy in front of this server. */
@@ -159,7 +161,7 @@ export async function startServer(options: ServerOptions) {
         if (!stream.ready) stream.response.write(`: ready ${told}\n\n`);
         stream.ready = true;
       }
-      return [...all.values()];
+      return allOf([...all.values()]);
     },
     POLL_MS,
     (events, behind) => {
@@ -303,6 +305,7 @@ export async function startServer(options: ServerOptions) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
     if (method === "sendTransaction") {
+      if (options.isFull()) throw new Refusal(503, "The disk of this session is nearly full, so it takes no more calls until its operator makes room");
       const size = JSON.stringify(params ?? null).length;
       if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
     }

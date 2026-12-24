@@ -66,6 +66,24 @@ fn a_lot_is_sold_once() {
 }
 
 #[test]
+fn a_lot_says_whose_session_it_went_to() {
+    let w = world();
+    let lamp = w.open();
+    let other = w.hub.hub.register_operator(
+        &Address::generate(&w.chain),
+        &soroban_sdk::vec![&w.chain, BytesN::from_array(&w.chain, &[7; 32])],
+        &1,
+    );
+    w.house
+        .set_session(&other, &BytesN::from_array(&w.chain, &[8; 32]));
+    let vase = w.open();
+    let (lamp, vase) = (w.house.lot(&lamp), w.house.lot(&vase));
+    // The number alone would lead to the other one.
+    assert_eq!(lamp.auction, vase.auction);
+    assert_eq!((lamp.operator, vase.operator), (w.hub.operator, other));
+}
+
+#[test]
 fn a_seller_cannot_take_back_a_lot_that_may_have_been_paid_for() {
     let w = world();
     let lamp = w.open();

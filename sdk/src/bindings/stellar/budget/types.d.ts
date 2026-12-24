@@ -33,6 +33,10 @@ export interface Budget {
      * The second it ends, in Unix time.
      */
     ends: bigint;
+    /**
+     * Whose session it went to. Another one uses the same numbers for its own.
+     */
+    operator: number;
     over: boolean;
     owner: string;
     /**
@@ -40,7 +44,7 @@ export interface Budget {
      */
     per_minute: bigint;
     /**
-     * The budget's number on the session.
+     * The budget's number on that session.
      */
     session: bigint;
     /**
