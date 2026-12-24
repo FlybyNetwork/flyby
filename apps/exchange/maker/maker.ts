@@ -179,6 +179,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
   }
 
+  /** The block up to which its trades were last counted. */
+  let counted: bigint | undefined;
   let heard = { at: 0n, when: 0 };
   let restocked = 0;
   let state = "";
@@ -201,10 +203,16 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const { open, funds } = held;
     const price = fromFeed(Number(latest.price));
     const date = new Date().toISOString().slice(0, 10);
-    if (saved.day?.date !== date) saved.day = { date };
+    if (saved.day?.date !== date) {
+      // Its offers can trade while it is away, so a new day has what the last one did not count. After
+      // a restart that is not known, and it has all of a day that did not end in a stop.
+      const last = saved.day?.stopped ? undefined : saved.day?.block;
+      saved.day = { date, block: counted === undefined ? last : String(counted) };
+    }
     const { day } = saved;
     day.block ??= String(tip);
     if (day.stopped) {
+      counted = tip;
       // The engine can lose its newest block, and with it the call that took these away.
       if (open.length) await put([]);
       return now("stopped for today");
@@ -226,6 +234,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       store();
     }
     const made = result(await tradesSince(BigInt(day.block), tip), price);
+    counted = tip;
     if (made < -settings.loss * worth(day.began, price)) {
       if (open.length) await put([]);
       day.stopped = true;

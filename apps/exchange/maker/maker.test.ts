@@ -138,3 +138,27 @@ test("tokens somebody sends it do not hide a loss, before a restart or after it"
   await until("the stop", () => later.includes("stopped for today"));
   assert.equal(open.length, 0);
 });
+
+test("a loss that no round of the old day saw counts in the new one", async (t) => {
+  const today = saved as { day?: { date: string } };
+  for (const away of [true, false]) {
+    Object.assign(balances, { [XLM]: 50_000n * UNIT, [DOLLAR]: 6000n * UNIT });
+    open = [];
+    trades = [];
+    delete today.day;
+    let { said, stop } = await start(t);
+    await until("offers", () => open.length > 0 && said.includes("quoting"));
+    if (away) await stop();
+    trade(true, 1n, 800_000n);
+    today.day!.date = "2026-01-01";
+    if (away) ({ said, stop } = await start(t));
+    await until("the stop", () => said.includes("stopped for today"));
+    assert.equal(open.length, 0);
+    // That loss is not held against the day after.
+    height++;
+    await sleep(600);
+    today.day!.date = "2026-01-01";
+    await until("offers the day after", () => open.length > 0);
+    await stop();
+  }
+});
