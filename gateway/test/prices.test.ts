@@ -12,7 +12,7 @@ test("a price is not passed on once its source has been quiet for half a second"
   const source = binance("btcusdt");
   t.after(() => source.stop());
   const say = (b: string, a: string) =>
-    sockets[0]!.onmessage!.call(null as never, { data: JSON.stringify({ b, a }) } as MessageEvent);
+    sockets[0]!.onmessage!.call(null as never, { data: JSON.stringify({ s: "BTCUSDT", b, a }) } as MessageEvent);
 
   assert.equal(source.latest(), undefined);
   say("100", "102");
@@ -23,11 +23,39 @@ test("a price is not passed on once its source has been quiet for half a second"
   say("104", "106");
   assert.equal(source.latest()?.price, 105);
   // None of these is a price, and none may stop the session.
-  for (const data of ["<html>", "null", "{}", "7", new Blob(["x"]), JSON.stringify({ b: "104", a: "0" }), JSON.stringify({ b: "0", a: "106" }), JSON.stringify({ b: "107", a: "106" })]) {
+  for (const data of ["<html>", "null", "{}", "7", new Blob(["x"]), JSON.stringify({ s: "BTCUSDT", b: "104", a: "0" }), JSON.stringify({ s: "BTCUSDT", b: "0", a: "106" }), JSON.stringify({ s: "BTCUSDT", b: "107", a: "106" })]) {
     sockets[0]!.onmessage!.call(null as never, { data } as MessageEvent);
   }
   assert.equal(source.latest()?.price, 105);
   t.mock.timers.tick(500);
+  assert.equal(source.latest(), undefined);
+});
+
+test("a pair whose offers stand still has a price for as long as the busiest one is heard", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const sockets: Partial<WebSocket>[] = [];
+  const urls: string[] = [];
+  t.mock.property(globalThis, "WebSocket", class { constructor(url: string) { sockets.push(this); urls.push(url); } close() {} } as never);
+  const source = binance("ethusdt");
+  t.after(() => source.stop());
+  const say = (s: string, b: string, a: string) =>
+    sockets.at(-1)!.onmessage!.call(null as never, { data: JSON.stringify({ s, b, a }) } as MessageEvent);
+  assert.match(urls[0]!, /\/ethusdt@bookTicker\/btcusdt@bookTicker$/);
+  say("BTCUSDT", "100", "102");
+  assert.equal(source.latest(), undefined);
+  say("ETHUSDT", "3", "5");
+  for (let i = 0; i < 10; i++) {
+    t.mock.timers.tick(400);
+    say("BTCUSDT", "100", "102");
+  }
+  assert.deepEqual(source.latest(), { price: 4, at: Date.now() });
+  t.mock.timers.tick(500);
+  assert.equal(source.latest(), undefined);
+  // On a new connection the old offers may be gone.
+  sockets[0]!.onclose!.call(null as never, {} as CloseEvent);
+  t.mock.timers.tick(1000);
+  assert.equal(sockets.length, 2);
+  say("BTCUSDT", "100", "102");
   assert.equal(source.latest(), undefined);
 });
 

@@ -80,6 +80,19 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
   assert.equal(quiet.latest(), undefined);
 });
 
+test("a stream that only shows it is alive is given up", async (t) => {
+  stream = undefined;
+  const source = stellarIndex("crypto:BTC", api, 60_000, 300);
+  t.after(source.stop);
+  await until(() => !!stream);
+  let isOver = false;
+  stream!.on("close", () => (isOver = true));
+  stream!.write(update("3"));
+  const pings = setInterval(() => stream!.write(": ping\n\n"), 50);
+  t.after(() => clearInterval(pings));
+  await until(() => isOver);
+});
+
 const says = (price?: number): PriceSource => ({ latest: () => (price ? { price, at: 0 } : undefined), stop: () => {} });
 
 test("a price is held back when the second opinion is too far off, not when there is none", () => {

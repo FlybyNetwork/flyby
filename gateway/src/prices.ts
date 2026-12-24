@@ -25,29 +25,37 @@ export interface PriceSource {
 
 function offers(data: unknown) {
   try {
-    const { b, a } = JSON.parse(String(data));
-    return [Number(b), Number(a)] as const;
+    const { s, b, a } = JSON.parse(String(data));
+    return { pair: String(s).toLowerCase(), bid: Number(b), ask: Number(a) };
   } catch {
-    return [0, 0] as const;
+    return;
   }
 }
 
+/** Binance speaks only when an offer changes. This pair is never quiet, so while it is heard, a quieter one's last offers stand. */
+const BUSIEST = "btcusdt";
+
 /** Follows the middle of the best bid and offer on Binance's public market data. */
-export function binance(symbol: string, silentMs = SILENT_MS): PriceSource {
+export function binance(symbol: string): PriceSource {
   let last: { price: number; at: number } | undefined;
   let socket: WebSocket | undefined;
   let retry: NodeJS.Timeout;
   const open = () => {
     socket?.close();
-    const mine = new WebSocket(`wss://data-stream.binance.vision/ws/${symbol}@bookTicker`);
+    const pairs = [...new Set([symbol, BUSIEST])].map((pair) => `${pair}@bookTicker`);
+    const mine = new WebSocket(`wss://data-stream.binance.vision/ws/${pairs.join("/")}`);
+    // What it said before may have changed since.
+    let said: number | undefined;
     socket = mine;
     retry = setTimeout(open, DEAD_MS);
     mine.onmessage = ({ data }) => {
       if (mine !== socket) return;
       retry.refresh();
       // What cannot be read, or has no offers on one side, is no price.
-      const [bid, ask] = offers(data);
-      if (bid > 0 && ask >= bid) last = { price: (bid + ask) / 2, at: Date.now() };
+      const now = offers(data);
+      if (!now) return;
+      if (now.pair === symbol) said = now.bid > 0 && now.ask >= now.bid ? (now.bid + now.ask) / 2 : undefined;
+      if (said !== undefined) last = { price: said, at: Date.now() };
     };
     mine.onclose = () => {
       if (mine !== socket) return;
@@ -57,7 +65,7 @@ export function binance(symbol: string, silentMs = SILENT_MS): PriceSource {
   };
   open();
   return {
-    latest: () => (last && Date.now() - last.at < silentMs ? last : undefined),
+    latest: () => (last && Date.now() - last.at < SILENT_MS ? last : undefined),
     stop: () => {
       clearTimeout(retry);
       const last = socket;

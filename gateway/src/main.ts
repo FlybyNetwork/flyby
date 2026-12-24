@@ -99,8 +99,9 @@ const session = await startSession({
 });
 parts.push(session.stop);
 const freeGb = async () => {
-  const { bavail, bsize } = await statfs(dir);
-  return Math.floor((bavail * bsize) / 1e9);
+  const { bavail, bsize, files, ffree } = await statfs(dir);
+  // Some disks can hold only so many files. A block is two, and about 12 KB.
+  return Math.floor(Math.min(bavail * bsize, files ? ffree * 6000 : Infinity) / 1e9);
 };
 const { council: signers, client } = session;
 const behind = signers && signers.threshold > 1
@@ -141,13 +142,14 @@ const noticed = (name: string, source: PriceSource, gone = "without one of the s
   parts.push(() => clearInterval(timer));
   return source;
 };
-const [average, oracle] = [noticed("BTC/USD", stellarIndex("crypto:BTC")), noticed("BTC/USD", reflector("BTC"))];
-post("BTC/USD", backed(checked(checked(binance("btcusdt"), average, 0.01), oracle, FAR), average, oracle));
-// Its source speaks every five seconds, and the feed's averages want a price each second.
-// Often only one exchange traded in them, so Binance, which is not among them, has to agree.
-const [xlm, xlmOracle] = [noticed("XLM/USD", binance("xlmusdt", 10_000)), noticed("XLM/USD", reflector("XLM"))];
-post("XLM/USD", backed(checked(checked(stellarIndex("native"), xlm, 0.01), xlmOracle, FAR), xlm, xlmOracle), EACH_SECOND_MS);
-// Every price is history kept on disk, so these are only as quick as most apps need.
+/** Binance is quick, and Stellar Index, an average of other exchanges, has to agree. */
+const agreed = (name: string, symbol: string, asset: string, code: string) => {
+  const [average, oracle] = [noticed(name, stellarIndex(asset)), noticed(name, reflector(code))];
+  return backed(checked(checked(binance(symbol), average, 0.01), oracle, FAR), average, oracle);
+};
+post("BTC/USD", agreed("BTC/USD", "btcusdt", "crypto:BTC", "BTC"));
+// Every price is history kept on disk, so the others are only as quick as most apps need.
+post("XLM/USD", agreed("XLM/USD", "xlmusdt", "native", "XLM"), EACH_SECOND_MS, 100);
 for (const { name, symbol } of extra) {
   const [of, inside] = name.split("/") as [string, string];
   // Reflector has prices in dollars only.
