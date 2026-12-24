@@ -1151,6 +1151,34 @@ test("a stranger's records for an app do not hold up those of its own contract",
   await b.stop();
 });
 
+test("a deposit of a token the session lacks does not hold up what comes after it", async (t) => {
+  t.after(() => mock.restoreAll());
+  let next = 1n;
+  mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next }));
+  const defer = Buffer.from(FlybyPort.v0_1.defer.entrypoint);
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      if (defer.equals(Buffer.from(invocation.entrypoint))) next++;
+    },
+  };
+  const hub = new PretendHub();
+  let events: object[] = [
+    { name: "Deposited", data: { arrival: 1n, token: app, player: new Uint8Array(32), amount: 5n } },
+    { name: "UndelegationRequested", data: { delegation: 7n } },
+  ];
+  hub.getEvents = (async () => {
+    const page = events.map((value) => ({ topic: [], value, ledger: 1 }));
+    events = [];
+    return { events: page, cursor: "1-1" };
+  }) as never;
+  hub.calls.hub.parseEvent = ((_: never, value: never) => value) as never;
+  const b = open(hub, {}, undefined, wallet);
+  await until("the next event", () => !!b.saved.current?.releases.length, 5);
+  await b.stop();
+  assert.equal(next, 2n);
+  assert(b.events.some((e) => e.kind === "stuck" && e.what === "deposit 1"));
+});
+
 test("records that wait for their app do not keep others from being asked home", async (t) => {
   t.after(() => mock.restoreAll());
   const stranger = StrKey.encodeContract(Buffer.alloc(32, 8));

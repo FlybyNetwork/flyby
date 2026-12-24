@@ -287,7 +287,11 @@ class Bridge {
         amount: amount!,
       });
       await this.arrive(arrival, async () => {
-        if (!tokens.some((t) => t.stellar === token)) throw new Error(`Unknown token ${token}`);
+        if (!tokens.some((t) => t.stellar === token)) {
+          // The operator allowed it on Stellar only. Its tokens stay in the hub, and all others go on.
+          await this.must(FlybyPort.v0_1.defer.invocation(port, gas(), { arrival }));
+          return report({ kind: "stuck", what: `deposit ${arrival}`, why: `the session does not have the token ${token}` });
+        }
         await this.must(credit);
         report({ kind: "credited", arrival, player: toBase58(player!), token, amount: amount! });
       });
