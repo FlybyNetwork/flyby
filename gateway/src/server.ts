@@ -37,6 +37,10 @@ const ALLOWED = new Set([
 ]);
 
 const MAX_BODY = 1_000_000;
+/** Bytes of requests not yet whole, from one place and from all, and how long one may take. */
+const MAX_UNREADY_EACH = 16_000_000;
+const MAX_UNREADY = 200_000_000;
+const WHOLE_MS = 15_000;
 /** A longer body counts as more calls, as it takes longer to read and write out again. */
 const BYTES_A_CALL = 20_000;
 const MAX_STREAMS = 1000;
@@ -128,6 +132,7 @@ export async function startServer(options: ServerOptions) {
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
   const held = tally();
   const asked = tally();
+  const unready = tally();
   const unread = tally();
   /** Contracts that logged more than can be passed on, and until when they are left alone. */
   const busy = new Map<string, number>();
@@ -264,8 +269,31 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
+  async function body(who: string, request: IncomingMessage): Promise<{ value: Record<string, any>; size: number }> {
+    const parts: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const part of request) {
+        size += part.length;
+        unready.add(who, part.length);
+        if (size > MAX_BODY) throw new Refusal(413, "Too large");
+        if (unready.of(who) > MAX_UNREADY_EACH || unready.all() > MAX_UNREADY) {
+          throw new Refusal(429, "Too many requests are still arriving");
+        }
+        parts.push(part);
+      }
+    } finally {
+      unready.add(who, -size);
+    }
+    try {
+      const value = JSON.parse(Buffer.concat(parts).toString());
+      if (value && typeof value === "object" && !Array.isArray(value)) return { value, size };
+    } catch {}
+    throw new Refusal(400, "Expected one JSON object");
+  }
+
   async function read(who: string, request: IncomingMessage) {
-    const { value, size } = await body(request);
+    const { value, size } = await body(who, request);
     calls(who, size / BYTES_A_CALL, true);
     return value;
   }
@@ -396,6 +424,7 @@ export async function startServer(options: ServerOptions) {
     response.flushHeaders();
   }
 
+  server.requestTimeout = WHOLE_MS;
   await new Promise<void>((done, fail) => {
     server.once("error", fail);
     server.listen(options.port, options.host, done);
@@ -410,21 +439,6 @@ export async function startServer(options: ServerOptions) {
 function write(response: ServerResponse, text: string) {
   response.write(text);
   if (response.writableLength > MAX_BACKLOG) response.destroy();
-}
-
-async function body(request: IncomingMessage): Promise<{ value: Record<string, any>; size: number }> {
-  const parts: Buffer[] = [];
-  let size = 0;
-  for await (const part of request) {
-    size += part.length;
-    if (size > MAX_BODY) throw new Refusal(413, "Too large");
-    parts.push(part);
-  }
-  try {
-    const value = JSON.parse(Buffer.concat(parts).toString());
-    if (value && typeof value === "object" && !Array.isArray(value)) return { value, size };
-  } catch {}
-  throw new Refusal(400, "Expected one JSON object");
 }
 
 function parseAddress(text: unknown) {

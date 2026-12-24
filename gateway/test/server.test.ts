@@ -611,6 +611,27 @@ test("the faucet and the calls are limited per caller", async () => {
   await stopNext();
 });
 
+test("requests that never end hold only so much memory, and none once their caller is gone", async (t) => {
+  const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 1000, faucetPerHour: 1 } });
+  t.after(stopNext);
+  const answers: string[] = [];
+  const open = Array.from({ length: 20 }, () => {
+    const socket = connectSocket(9627, "127.0.0.1");
+    socket.on("error", () => {});
+    socket.on("data", (data) => answers.push(data.toString().split("\r\n")[0]!));
+    socket.write(`POST /rpc HTTP/1.1\r\nhost: x\r\ncontent-length: 900000\r\n\r\n${"x".repeat(850_000)}`);
+    return socket;
+  });
+  t.after(() => open.forEach((socket) => socket.destroy()));
+  for (const end = Date.now() + 10_000; !answers.length && Date.now() < end; ) await sleep(20);
+  assert(answers.length > 0 && answers.every((a) => a === "HTTP/1.1 429 Too Many Requests"), String(answers));
+  open.forEach((socket) => socket.destroy());
+  for (const end = Date.now() + 10_000; Date.now() < end; await sleep(20)) {
+    if ((await fetch("http://127.0.0.1:9627/rpc", { method: "POST", body: "{}" })).status === 200) return;
+  }
+  assert.fail("Callers who left still count");
+});
+
 test("bad requests are refused without upsetting the server", async () => {
   assert.equal((await call("/faucet", { engine: "nope" })).status, 400);
   assert.equal((await call("/faucet", "not json")).status, 400);
