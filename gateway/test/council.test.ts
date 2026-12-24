@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
@@ -150,8 +151,15 @@ test("one member may be away, and picks up where it stopped", async () => {
   await members[0]!.stop();
   await exit(wallet, user, TOKEN);
   await until("the cash-out", async () => (await paid(user)) === 21n * TOKEN);
+  // As if it had been away for so long that Stellar's server no longer knows its place.
+  const seen = new DatabaseSync(join(root, "one", "seen.db"));
+  assert.equal(seen.prepare("UPDATE note SET value = ? WHERE name = 'cursor'").run(`${999_999_999n << 32n}-0000000000`).changes, 1);
+  seen.close();
   members[0] = await watch("one", 9660);
   await members[1]!.stop();
+  const args = { from: user, operator: session.operator, token: xlm().stellar, player: Buffer.from(wallet.account.address), amount: 3n * TOKEN };
+  (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
+  await until("the credit", () => log.some((e: any) => e.kind === "credited" && e.amount === 3n * TOKEN));
   await exit(wallet, user, TOKEN);
   await until("the cash-out", async () => (await paid(user)) === 22n * TOKEN);
   members[1] = await watch("two", 9662);

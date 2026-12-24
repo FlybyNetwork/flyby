@@ -31,6 +31,8 @@ import { fromText, load, save, toText } from "./text.ts";
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
 const LOOK_MS = 50;
+/** Stellar's servers forget events after about a week, and refuse a place in them from before. */
+const KEEP_UP_MS = 60_000;
 /** Blocks run at once. */
 const STEP = 20;
 
@@ -165,6 +167,7 @@ export async function startMember(options: MemberOptions) {
       blocks.catch(() => {});
       return blocks;
     };
+    void stellar.keepUp(signal);
     await take();
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
@@ -376,6 +379,7 @@ class Arrivals {
   readonly #operator: number;
   readonly #stellar: rpc.Server;
   readonly #report: (event: object) => void;
+  #reading?: Promise<boolean>;
 
   constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void) {
     this.#seen = seen;
@@ -400,8 +404,22 @@ class Arrivals {
     }
   }
 
+  /** Reads on while nothing comes in too, so that our place never gets too old. */
+  async keepUp(signal: AbortSignal) {
+    while (!signal.aborted) {
+      while (await this.#read().catch(() => false)) signal.throwIfAborted();
+      await sleep(KEEP_UP_MS, undefined, { signal });
+    }
+  }
+
   /** Whether there was more to read. */
-  async #read() {
+  #read() {
+    return (this.#reading ??= this.#page().finally(() => {
+      this.#reading = undefined;
+    }));
+  }
+
+  async #page() {
     const topics = ["Delegated", "Deposited"].map((name) =>
       this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }),
     );
@@ -409,11 +427,15 @@ class Arrivals {
       { type: "contract", contractIds: [this.#hub.options.contractId], topics },
     ];
     const cursor = this.#seen.cursor;
-    const page = await this.#stellar.getEvents(
-      cursor
-        ? { filters, cursor, limit: 100 }
-        : { filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + 10, limit: 100 },
-    );
+    const oldest = async () =>
+      this.#stellar.getEvents({ filters, startLedger: (await this.#stellar.getHealth()).oldestLedger + 10, limit: 100 });
+    const page = await (cursor
+      ? this.#stellar.getEvents({ filters, cursor, limit: 100 }).catch((e) => {
+          // We were away for too long. An arrival that is gone by now is missed when it is looked for.
+          if (!/within the ledger range/.test(String(e?.message))) throw e;
+          return oldest();
+        })
+      : oldest());
     const events = page.events.flatMap(({ topic, value }) => this.#hub.parseEvent(topic, value) ?? []);
     this.#seen.arrived(events, page.cursor);
     return page.cursor !== cursor;

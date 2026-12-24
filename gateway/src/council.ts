@@ -73,8 +73,8 @@ export function isCouncil({ threshold, members }: Council, asked: { urls: string
 
 /** Asks each for the key it signs with, which the hub then keeps for good. */
 export async function meetCouncil(urls: string[], threshold: number): Promise<Council> {
-  if (!(threshold >= 1 && threshold <= urls.length + 1)) {
-    throw new Error(`${threshold} signatures cannot come from ${urls.length + 1} signers`);
+  if (!(threshold >= 2 && threshold <= urls.length + 1)) {
+    throw new Error(`The threshold counts the operator, so it is from 2 to ${urls.length + 1}, not ${threshold}`);
   }
   const members = await Promise.all(urls.map(async (given) => {
     const url = place(given);
