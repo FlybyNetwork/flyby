@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { close, DEFAULTS, edgeAt, type Funds, quotes, refillAt, restocks, result, STOCK, worth } from "./quotes.ts";
+import { close, DEFAULTS, edgeAt, type Funds, quotes, result, scarce, STOCK, worth } from "./quotes.ts";
 import { LOT } from "../src/market.ts";
 
 const PRICE = 11_360;
@@ -52,27 +52,25 @@ test("with too much of one token it only offers that one, and nearer the fair pr
   assert.ok(asks[0]!.price < sides(even)[1][0]!.price);
 });
 
-test("running down one token brings a refill before that side of the book goes empty", () => {
-  const lots = (amount: bigint) => Number(amount) / LOT;
-  for (const funds of [
-    { base: lots(STOCK.base), quote: Number(refillAt(STOCK.quote)) },
-    { base: lots(refillAt(STOCK.base)), quote: Number(STOCK.quote) },
-  ]) {
-    const [bids, asks] = sides(funds);
-    assert.deepEqual([bids.length, asks.length], [5, 5]);
+test("trading one way brings a refill before that side of the book goes empty", () => {
+  for (const dollars of [0.05, 0.07, 0.114, 0.2, 0.4, 0.9]) {
+    for (const buy of [true, false]) {
+      const price = dollars * LOT;
+      const funds = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
+      const refill = () => scarce(price, funds, DEFAULTS, STOCK)[buy ? "quote" : "base"];
+      for (let i = 0; i < 100 && !refill(); i++) {
+        const taken = sides(funds, 0, price)[buy ? 0 : 1];
+        assert.equal(taken.length, 5, `$${dollars}, ${buy ? "bids" : "asks"} after ${i} rounds`);
+        for (const o of taken) {
+          funds.base += buy ? o.lots : -o.lots;
+          funds.quote += (buy ? -1 : 1) * o.lots * o.price;
+        }
+      }
+      assert(refill());
+    }
   }
-});
-
-test("it does not trade while a deposit is on its way, however long that takes", () => {
-  const plenty = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
-  const short = { ...plenty, base: 0 };
-  for (const funds of [plenty, short]) {
-    assert(restocks(funds, STOCK, true, false));
-    assert(restocks(funds, STOCK, true, true));
-  }
-  assert(restocks(short, STOCK, false, true));
-  assert(!restocks(short, STOCK, false, false));
-  assert(!restocks(plenty, STOCK, false, true));
+  const full = { base: Number(STOCK.base) / LOT, quote: Number(STOCK.quote) };
+  assert.deepEqual(scarce(PRICE, full, DEFAULTS, STOCK), { base: false, quote: false });
 });
 
 test("no price and no funds mean no offers", () => {

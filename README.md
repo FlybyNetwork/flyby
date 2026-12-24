@@ -252,7 +252,9 @@ Not built: private sessions, sessions in several regions, disputes.
   that, the one that promises the least goes, and its tokens go back. An offer can carry
   a time from which it no longer trades. The market maker's last ten seconds, so if it
   stops at a bad moment they can still be taken for that long.
-  Anyone can run another on the same book. It makes its own keys and gets its own test money:
+  It trusts its price: one that is wrong for more than a minute costs it money that
+  its daily loss limit does not see. Anyone can run another on
+  the same book. It makes its own keys and gets its own test money:
   `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
   the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.
 - **A passkey account stays in one browser.** Tapline and the exchange can make a
