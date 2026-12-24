@@ -50,6 +50,7 @@
         <ul class="facts">
           <li>Its prices follow XLM's price from Stellar Index.</li>
           <li>It moves its offers further out when the price moves fast.</li>
+          <li>Its offers end after ten seconds unless it makes them again, so they do not stay for long if it stops.</li>
           <li>It stops for the day once its trades have lost 5% of its funds.</li>
           <li>The app marks its trades and says how much of the trading is its own.</li>
         </ul>
@@ -58,7 +59,7 @@
       <section>
         <h2>Limits worth knowing</h2>
         <dl>
-          <div><dt>32</dt><dd>Offers kept on each side. A better one pushes out the worst, whose owner gets the money back.</dd></div>
+          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the one that promises the least goes, and its owner gets the money back.</dd></div>
           <div><dt>16</dt><dd>Open offers one account may have.</dd></div>
           <div><dt>0.2%</dt><dd>The furthest past the quote that the Buy and Sell buttons go if the best offers move first.</dd></div>
         </dl>
