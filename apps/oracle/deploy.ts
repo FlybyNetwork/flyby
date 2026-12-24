@@ -61,6 +61,8 @@ if (!saved.funded) {
 }
 /** What the contract on Stellar says all its prices are in. */
 const inDollars = feeds.filter((feed) => feed.name.endsWith("/USD"));
+// Each contract it deploys takes 50 of its tokens along.
+await topUp(flyby, wallet.account.address);
 if (!saved.home) {
   const wasmHash = await uploadCode(network, owner, "flyby_oracle");
   const made = await StellarOracle.deploy(

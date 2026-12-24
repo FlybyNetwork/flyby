@@ -88,6 +88,8 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
     saved.funded = true;
     save(file, saved);
   }
+  // Each contract it deploys takes 50 of its tokens along.
+  await topUp(flyby, wallet.account.address);
   if (!saved.home) {
     const wasmHash = await uploadCode(network, owner, stellar);
     const made = await Home.deploy({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });

@@ -35,7 +35,11 @@ export class Game {
   async start() {
     if (!this.#ready) {
       const exists = await openRpc(this.#flyby.status.network).getAccount(this.user).then(() => true, () => false);
-      await this.#flyby.faucet(this.#player.account.address, exists ? undefined : this.user);
+      await this.#flyby.faucet(this.#player.account.address, exists ? undefined : this.user).catch((e) => {
+        // One who was here before has what it takes, and may have a pot waiting.
+        if (!exists) throw e;
+        console.warn("No new funds:", e);
+      });
       this.#ready = true;
     }
     // An earlier try may have worked without an answer.
