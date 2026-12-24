@@ -5,7 +5,7 @@
 import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { friendbot, fund, NETWORKS, TOKEN } from "@flyby/sdk";
+import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
@@ -149,6 +149,22 @@ for (const { name, symbol } of extra) {
   const live = binance(symbol);
   post(name, inside === "USD" ? checked(live, noticed(name, reflector(of)), FAR) : live, EACH_SECOND_MS, 100);
 }
+const where = {
+  network: stellar,
+  hub: session.hub.options.contractId,
+  operator: session.operator,
+  tokens: session.tokens.map((t) => ({ symbol: t.symbol, stellar: t.stellar, engine: toBase58(t.engine) })),
+};
+let short = 0;
+/** What this operator owes is held on Stellar. Less than that is a bug or a theft, so it must not go unseen. */
+const count = async () => {
+  const lacks = (await readBacking(where, session.client)).filter((t) => t.held < t.owed);
+  // Once can be a Stellar server that is a ledger behind.
+  short = lacks.length ? short + 1 : 0;
+  if (short > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} in the session` });
+};
+const counting = setInterval(() => void count().catch(onError), CHECK_MS);
+parts.push(() => clearInterval(counting));
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
@@ -162,17 +178,10 @@ const stopServer = await startServer({
   isLow: () => isLow,
   onError,
   status: {
-    network: stellar,
-    hub: session.hub.options.contractId,
-    operator: session.operator,
+    ...where,
     account: session.account,
     council: session.council,
     port: toBase58(session.port),
-    tokens: session.tokens.map((t) => ({
-      symbol: t.symbol,
-      stellar: t.stellar,
-      engine: toBase58(t.engine),
-    })),
     feeds: session.feeds.map((f) => ({ name: f.name, engine: toBase58(f.engine) })),
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),

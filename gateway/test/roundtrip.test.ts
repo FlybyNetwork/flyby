@@ -32,6 +32,7 @@ import {
   openFlyby,
   openWallet,
   randomSeed,
+  readBacking,
   run,
   toEngine,
   TOKEN,
@@ -254,6 +255,16 @@ test("tokens go in, move at engine speed, and come out once", async () => {
   assert.equal(await balance(), 25n * TOKEN);
   const pool = (await session.hub.pool({ operator: session.operator, token: token.stellar })).result;
   assert.deepEqual([pool.deposited, pool.paid], [50n * TOKEN, 25n * TOKEN]);
+  // With nothing on its way, what Stellar holds is what all accounts have, to the last unit.
+  const where = {
+    network: net,
+    hub: session.hub.options.contractId,
+    operator: session.operator,
+    tokens: session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) })),
+  };
+  const behind = await readBacking(where, session.client);
+  assert.deepEqual(behind[0], { symbol: "XLM", held: 25n * TOKEN, owed: 25n * TOKEN });
+  assert(behind[1]!.owed > 0n && behind[1]!.held === behind[1]!.owed);
 
   const over = await session.hub.deposit(
     { from: user, operator: session.operator, token: token.stellar, player: me, amount: 2_000_000n * TOKEN },

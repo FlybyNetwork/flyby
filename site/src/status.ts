@@ -1,6 +1,6 @@
 // Asks every part of Flyby whether it works, for as long as the page is open.
 
-import { connect, engineAddress, type Status } from "@flyby/sdk";
+import { connect, engineAddress, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
 import { APPS } from "./shell.ts";
@@ -39,7 +39,7 @@ onSession((s) => {
   status = s?.status;
   if (!s) {
     show("session", false, "It does not answer from here");
-    for (const name of ["blocks", "btc", "xlm", "cashouts", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
+    for (const name of ["blocks", "btc", "xlm", "cashouts", "money", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
     return;
   }
   show("session", true, "It answers");
@@ -83,6 +83,25 @@ async function price(name: string, feed: string) {
   }
 }
 
+let short = 0;
+/** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. */
+async function money() {
+  if (!status) return;
+  try {
+    client ??= await connect(`${GATEWAY}/rpc?background`);
+    const all = await readBacking(status, client);
+    const lacks = all.find((t) => t.held < t.owed);
+    // Once can be a Stellar server that is a ledger behind.
+    short = lacks ? short + 1 : 0;
+    if (lacks && short === 1) return;
+    const whole = (n: bigint) => (n / 10_000_000n).toLocaleString("en");
+    const say = (t: (typeof all)[number]) => `${whole(t.held)} ${t.symbol} held on Stellar for ${whole(t.owed)} in the session`;
+    show("money", !lacks, lacks ? `Only ${say(lacks)}` : all.map(say).join(", "));
+  } catch {
+    if (status) show("money", false, "It cannot be read");
+  }
+}
+
 async function council() {
   if (!status) return;
   if (!status.council) return show("council", true, "It has none: the operator signs alone");
@@ -107,7 +126,7 @@ async function app(name: string) {
 
 for (;;) {
   if (!document.hidden) {
-    await Promise.all([price("btc", "BTC/USD"), price("xlm", "XLM/USD"), council(), ...Object.keys(APPS).map(app)]);
+    await Promise.all([price("btc", "BTC/USD"), price("xlm", "XLM/USD"), money(), council(), ...Object.keys(APPS).map(app)]);
   }
   await new Promise((done) => setTimeout(done, EVERY_MS));
 }
