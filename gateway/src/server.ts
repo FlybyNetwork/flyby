@@ -8,7 +8,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { type Journal, MOST_BLOCKS } from "./journal.ts";
 import type { Pace } from "./pace.ts";
-import { type EngineEvent, tail } from "./tail.ts";
+import { allOf, type EngineEvent, tail } from "./tail.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
  * these get through. */
@@ -159,7 +159,7 @@ export async function startServer(options: ServerOptions) {
         if (!stream.ready) stream.response.write(`: ready ${told}\n\n`);
         stream.ready = true;
       }
-      return [...all.values()];
+      return allOf([...all.values()]);
     },
     POLL_MS,
     (events, behind) => {

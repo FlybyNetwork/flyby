@@ -4,10 +4,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { toBase58 } from "@thruputchain/client";
 import { type Client, engineAddress, gas, type randomProver, refusal, run, type Wallet } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { FlybyRandom, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
-import { type EngineEvent, groups, tail } from "./tail.ts";
+import { allOf, type EngineEvent, groups, tail } from "./tail.ts";
 
+const { ReceiveEvent } = flyby_engine.v0_1;
 const MS = 1_000_000n;
 /** A timer whose app refuses this many calls in a row is dropped. */
 const MAX_REFUSALS = 10;
@@ -16,7 +18,8 @@ const MAX_ANSWERS = 1000;
 /** Timers and random requests of one app: how many may wait, and how many calls for
  * them are out at once, so that its thousands do not hold up other apps'. */
 const MOST_EACH = 1000;
-/** And of all apps. Past this, the app with the most gives up its newest. */
+/** And of all apps. Past this, the app with the most gives up its newest. Callers that no
+ * record ever came to from Stellar go first: they cost nothing, so there can be any number. */
 const MOST_ALL = 20_000;
 /** How many timers are read back at once after a restart. */
 const READ_AT_ONCE = 100;
@@ -35,6 +38,8 @@ export interface Owed {
   block: string;
   tasks: { app: string; tag: string }[];
   requests: { app: string; tag: string; count: string; seed: string }[];
+  /** Those that a record came to from Stellar. Older versions did not save them. */
+  apps?: string[];
 }
 
 export interface ServiceOptions {
@@ -42,6 +47,7 @@ export interface ServiceOptions {
   wallet: Wallet;
   tasks: ContractAddress;
   random: ContractAddress;
+  port: ContractAddress;
   /** The key that our proofs are made with. */
   key: Uint8Array;
   /** Shows the one value that a request can have. */
@@ -73,16 +79,50 @@ const idle = () => ({ sending: false, failures: 0, refusals: 0, news: 0, seen: 0
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
 const appOf = (key: string) => key.slice(0, key.indexOf("/"));
 
+/** Apps by how many places they have. */
+class Ranks {
+  readonly #levels = new Map<number, Set<string>>();
+  #top = 0;
+
+  move(app: string, from: number, to: number) {
+    const old = this.#levels.get(from);
+    old?.delete(app);
+    if (old && !old.size) this.#levels.delete(from);
+    if (to) this.#levels.set(to, (this.#levels.get(to) ?? new Set()).add(app));
+    this.#top = Math.max(this.#top, to);
+    while (this.#top && !this.#levels.has(this.#top)) this.#top--;
+  }
+
+  /** One with the most. */
+  first(): { app?: string; places: number } {
+    return { app: this.#levels.get(this.#top)?.values().next().value, places: this.#top };
+  }
+}
+
 /** The timers and random requests that wait, and how many of them each app has. */
 class Waiting {
   readonly tasks = new Map<string, Ticking>();
   readonly requests = new Map<string, Request>();
+  /** Apps with a record from Stellar. */
+  readonly known = new Set<string>();
+  readonly #ranks = { known: new Ranks(), others: new Ranks() };
   readonly #apps = new Map<string, Set<{ from: Map<string, Job>; key: string }>>();
   readonly #places = new Map<Job, { from: Map<string, Job>; key: string }>();
   readonly #dropped: (key: string, why: string) => void;
 
-  constructor(dropped: (key: string, why: string) => void) {
+  constructor(known: string[], dropped: (key: string, why: string) => void) {
+    for (const app of known) this.known.add(app);
     this.#dropped = dropped;
+  }
+
+  #rank = (app: string) => this.#ranks[this.known.has(app) ? "known" : "others"];
+
+  meet(app: string) {
+    if (this.known.has(app)) return;
+    const places = this.#apps.get(app)?.size ?? 0;
+    this.#ranks.others.move(app, places, 0);
+    this.known.add(app);
+    this.#ranks.known.move(app, 0, places);
   }
 
   add<J extends Job>(to: Map<string, J>, key: string, job: J) {
@@ -91,11 +131,13 @@ class Waiting {
     const mine = this.#apps.get(app)?.size ?? 0;
     if (mine >= MOST_EACH) return this.#dropped(key, `its app has ${MOST_EACH} timers and random requests waiting`);
     if (this.#places.size >= MOST_ALL) {
-      let most: Set<{ from: Map<string, Job>; key: string }> | undefined;
-      for (const places of this.#apps.values()) if (places.size > (most?.size ?? 0)) most = places;
       const crowded = "too many timers and random requests are waiting";
-      if (!most || most.size <= mine + 1) return this.#dropped(key, crowded);
-      const newest = [...most].at(-1)!;
+      const comes = this.known.has(app);
+      const other = this.#ranks.others.first();
+      const { app: from, places } = comes && !other.app ? this.#ranks.known.first() : other;
+      const yields = from && ((comes && from === other.app) || places > mine + 1);
+      if (!yields) return this.#dropped(key, crowded);
+      const newest = [...this.#apps.get(from)!].at(-1)!;
       this.delete(newest.from, newest.key);
       this.#dropped(newest.key, crowded);
     }
@@ -103,15 +145,18 @@ class Waiting {
     to.set(key, job);
     this.#places.set(job, place);
     this.#apps.set(app, (this.#apps.get(app) ?? new Set()).add(place));
+    this.#rank(app).move(app, mine, mine + 1);
   }
 
   delete(from: Map<string, Job>, key: string) {
     const job = from.get(key);
     if (!job) return;
     from.delete(key);
-    const places = this.#apps.get(appOf(key))!;
+    const app = appOf(key);
+    const places = this.#apps.get(app)!;
     places.delete(this.#places.get(job)!);
-    if (!places.size) this.#apps.delete(appOf(key));
+    this.#rank(app).move(app, places.size + 1, places.size);
+    if (!places.size) this.#apps.delete(app);
     this.#places.delete(job);
   }
 }
@@ -123,7 +168,7 @@ export async function startServices(o: ServiceOptions) {
     const cause = "cause" in known ? known.cause : undefined;
     throw new Error("This session's random contract is not made for our key, so another version of this code opened it. Go back to that one, or move its folder away to start a new session", { cause });
   }
-  const waiting = new Waiting((key, why) => o.onError(new Error(`Dropped ${key}: ${why}`)));
+  const waiting = new Waiting(o.owed.apps ?? [], (key, why) => o.onError(new Error(`Dropped ${key}: ${why}`)));
   const { tasks, requests } = waiting;
   const working = new Set<Promise<void>>();
   const proving = new Set<Promise<void>>();
@@ -163,6 +208,8 @@ export async function startServices(o: ServiceOptions) {
 
   function take(events: EngineEvent[]) {
     for (const e of events) {
+      const received = ReceiveEvent.decode(e.event);
+      if (received) waiting.meet(toBase58(received.fields.engine_app));
       const task = taskEvent(e.event);
       if (task) {
         const { tag, task: now } = task.fields;
@@ -226,8 +273,9 @@ export async function startServices(o: ServiceOptions) {
       if (!jobs) found.set(app, [job]);
       else if (jobs.length < free) jobs.push(job);
     }
-    const next = [...found].flatMap(([app, jobs]) => jobs.map((job, nth) => ({ app, job, nth, last: turns.get(app) ?? 0 })));
-    next.sort((a, b) => a.nth - b.nth || a.last - b.last);
+    const next = [...found].flatMap(([app, jobs]) =>
+      jobs.map((job, nth) => ({ app, job, nth, last: turns.get(app) ?? 0, other: Number(!waiting.known.has(app)) })));
+    next.sort((a, b) => a.nth - b.nth || a.other - b.other || a.last - b.last);
     for (const { app, job } of next.slice(0, free)) {
       turns.set(app, ++turn);
       work(() => prove(job), proving);
@@ -289,6 +337,7 @@ export async function startServices(o: ServiceOptions) {
       block: String(block),
       tasks: [...tasks.keys()].map(name),
       requests: [...requests].map(([key, r]) => ({ ...name(key), count: String(r.count), seed: Buffer.from(r.seed).toString("hex") })),
+      apps: [...waiting.known],
     });
   };
   for (const { app, tag, count, seed } of o.owed.requests) {
@@ -321,7 +370,7 @@ export async function startServices(o: ServiceOptions) {
   // Only now: a save before all that is owed was read back would forget the rest.
   // Behind by a second at most, and reading an event twice does no harm.
   const saver = setInterval(save, 1000);
-  const stopTail = tail(o.client, () => [o.tasks, o.random], o.blockMs, take, o.onError, block);
+  const stopTail = tail(o.client, () => [...allOf([o.tasks, o.random]), ReceiveEvent.filter({ addresses: [o.port] })], o.blockMs, take, o.onError, block);
 
   return async () => {
     clearInterval(timer);

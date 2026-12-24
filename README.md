@@ -219,8 +219,10 @@ Not built: private sessions, sessions in several regions, disputes.
   week. The timer still reads as set, so set it again rather than checking for it.
   One app can have 1,000 of the two waiting. More are dropped and not picked up later, so
   the templates let anyone do by hand what a timer should have done. All apps together can
-  have 20,000: past that, the app with the most loses its newest. A dropped random
-  request cannot be answered by anyone else, and its tag stays taken.
+  have 20,000. Past that, contracts that no record ever came to from Stellar lose theirs
+  first, then the app with the most loses its newest. Moving a record costs one Stellar
+  transaction, so someone who pays for hundreds can still crowd others out. A dropped
+  random request cannot be answered by anyone else, and its tag stays taken.
 
 ### Running a session
 

@@ -10,6 +10,7 @@ import type { FixedBytes } from "@thruputchain/client/contract";
 import { checkRandom, type Client, randomProver, type Wallet } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine } from "@flyby/sdk/bindings/flyby_tasks.ts";
+import { flyby_engine as port_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type Owed, startServices } from "../src/services.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -34,6 +35,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
     wallet: { executeAndWait: call } as unknown as Wallet,
     tasks: address(1),
     random: address(2),
+    port: address(3),
     key: address(5),
     prove: async (request: any) => {
       proved.push(request);
@@ -216,6 +218,32 @@ test("timers of any number of apps are held to a total, and a full session opens
   await stop();
   assert.equal(saves.at(-1)!.tasks.length, 20_000);
   assert(performance.now() - begun < 20_000);
+});
+
+test("callers without a record from Stellar take no place from an app that has one", async (t) => {
+  t.after(() => mock.restoreAll());
+  const task = { every_ms: 60_000n, left: 5n, due: 1n << 61n };
+  views(() => ({ task, at: 60n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task ?? null);
+  mock.method(port_engine.v0_1.ReceiveEvent, "decode", (e: any) => e.received ?? null);
+  const one = (n: number) => {
+    const app = new Uint8Array(32).fill(9) as ContractAddress;
+    new DataView(app.buffer).setUint32(0, n);
+    return app;
+  };
+  const timers = (n: number, many: number) => Array.from({ length: many }, (_, tag) => ({ task: { name: "TaskEvent", topics: { app: one(n) }, fields: { tag: BigInt(tag), task } } }));
+  const joins = (n: number) => ({ received: { fields: { engine_app: one(n) } } });
+  const strangers = (from: number) => Array.from({ length: 21_000 }, (_, i) => timers(from + i, 1)).flat();
+  // One app was there first, and one comes when every place is taken.
+  const news = [joins(1), ...timers(1, 900), ...strangers(100_000), joins(2), ...timers(2, 900), ...strangers(200_000)];
+  const { saves, starting } = start(t, { block: "50", tasks: [], requests: [] }, news.map((e) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), ...e } })));
+  const stop = await starting;
+  await sleep(1500);
+  await stop();
+  const { tasks, apps } = saves.at(-1)!;
+  const has = (n: number) => tasks.filter((j) => j.app === toBase58(one(n))).length;
+  assert.deepEqual([has(1), has(2), tasks.length], [900, 900, 20_000]);
+  assert.deepEqual(apps, [1, 2].map((n) => toBase58(one(n))));
 });
 
 /** An engine that answers each call with the next of these, on a clock that leaps past every wait. */

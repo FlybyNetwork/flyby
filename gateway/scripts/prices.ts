@@ -12,7 +12,7 @@ import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
 import { binance, postPrices } from "../src/prices.ts";
-import { tail } from "../src/tail.ts";
+import { allOf, tail } from "../src/tail.ts";
 
 const blockMs = Number(process.argv[2] ?? 10);
 const seconds = Number(process.argv[3] ?? 20);
@@ -47,7 +47,7 @@ try {
   const blocks = new Set<bigint>();
   const stopTail = tail(
     client,
-    () => [feed],
+    () => allOf([feed]),
     5,
     (events) => {
       for (const { event, blockHeight } of events) {

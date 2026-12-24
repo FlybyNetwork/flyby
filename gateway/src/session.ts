@@ -194,6 +194,7 @@ export async function startSession(options: SessionOptions) {
       wallet,
       tasks,
       random,
+      port,
       key: await prover.key,
       prove: prover.prove,
       blockMs: options.blockMs,

@@ -99,6 +99,7 @@ try {
     wallet: operator,
     tasks,
     random,
+    port,
     key: drawn,
     prove,
     blockMs,
