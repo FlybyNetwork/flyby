@@ -16,8 +16,9 @@ pub const LOOK_MS: u32 = 2_000;
 pub const GIVEN_UP_MS: u64 = 60_000;
 /// Saves at once when a price has moved by one part in this many.
 pub const MOVE: u64 = 1_000;
-/// Saves at least this often while prices arrive.
-pub const EVERY_S: u64 = 60;
+/// Saves at least this often while prices arrive: soon enough to be on Stellar
+/// within the 60 seconds that it promises there.
+pub const EVERY_S: u64 = 45;
 const SECOND: u64 = 1_000_000_000;
 
 #[contract_exception]

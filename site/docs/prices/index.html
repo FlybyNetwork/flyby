@@ -49,7 +49,7 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
           <section id="from-a-contract-on-stellar">
           <h2>From a contract on Stellar</h2>
           <p>
-            <code>apps/oracle</code> commits both prices to Stellar when either has moved 0.1%, or about a minute after
+            <code>apps/oracle</code> commits both prices to Stellar when either has moved 0.1%, or 45 seconds after
             the last time. It follows the prices the session had when it was deployed, not one added later, and only those in dollars. Any Stellar contract can read them through
             <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the
             interface Reflector has too. The app is an ordinary one, two small contracts and a timer, so you can

@@ -128,7 +128,7 @@ fn saves_the_first_prices_and_then_only_moves() {
 }
 
 #[test]
-fn a_still_price_is_saved_every_minute() {
+fn a_still_price_is_saved_within_the_minute() {
     let s = Session::new();
     let first = s.post(BTC, XLM);
     s.tick().unwrap();

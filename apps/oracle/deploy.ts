@@ -30,6 +30,8 @@ interface Saved {
   hash?: string;
   funded?: boolean;
   home?: string;
+  /** The prices `home` was made for, which `app` has to have too. */
+  feeds?: string[];
   app?: string;
 }
 
@@ -60,7 +62,7 @@ if (!saved.funded) {
   save(file, saved);
 }
 /** What the contract on Stellar says all its prices are in. */
-const inDollars = feeds.filter((feed) => feed.name.endsWith("/USD"));
+const inDollars = feeds.filter((feed) => (saved.home && saved.feeds ? saved.feeds.includes(feed.name) : feed.name.endsWith("/USD")));
 // Each contract it deploys takes 50 of its tokens along.
 await topUp(flyby, wallet.account.address);
 if (!saved.home) {
@@ -70,6 +72,7 @@ if (!saved.home) {
     { ...clientOptions(network, owner), wasmHash },
   );
   saved.home = (await made.signAndSend()).result.options.contractId;
+  saved.feeds = inDollars.map((feed) => feed.name);
   save(file, saved);
 }
 if (!saved.app) {
