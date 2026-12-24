@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
-import { startPace } from "./pace.ts";
+import { reachedBy } from "./council.ts";
 import { checked, stellarIndex } from "./index-price.ts";
+import { startPace } from "./pace.ts";
 import { binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { startServer } from "./server.ts";
@@ -100,7 +101,14 @@ const checkDisk = async () => {
 void checkDisk().catch(onError);
 const checking = setInterval(() => void checkDisk().catch(onError), 600_000);
 parts.push(() => clearInterval(checking));
-const pace = startPace(session.url, blockMs, onError);
+const { council: signers, client } = session;
+const behind = signers && signers.threshold > 1
+  ? async () => {
+      const at = await reachedBy(signers);
+      return at === undefined ? undefined : Number((await client.getChainTip()).blockHeight) - at;
+    }
+  : undefined;
+const pace = startPace(session.url, blockMs, onError, undefined, behind);
 parts.push(pace.stop);
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;

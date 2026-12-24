@@ -342,6 +342,36 @@ test("an engine that slowed down without saying so is sped up by the next call",
   assert.equal(ms, 10);
 });
 
+test("a session waits for a council that cannot keep up, and hurries again once it has", async (t) => {
+  let ms = 10;
+  const engine = createServer(async (req, res) => {
+    const { params } = JSON.parse(Buffer.concat(await req.toArray()).toString());
+    ms = Number(params.intervalMilliseconds);
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: null }));
+  }).listen(9624, "127.0.0.1");
+  let behind: number | undefined = 5000;
+  const pace = startPace("http://127.0.0.1:9624", 10, () => {}, 60_000, async () => behind);
+  t.after(async () => {
+    await pace.stop();
+    engine.close();
+  });
+  const becomes = async (wanted: number) => {
+    for (let i = 0; i < 300 && ms !== wanted; i++) await sleep(50);
+    assert.equal(ms, wanted);
+  };
+  await becomes(100);
+  await pace.called();
+  await sleep(2500);
+  assert.equal(ms, 100, "a call, or more time, changed the speed");
+  behind = 20;
+  await becomes(10);
+  behind = 5000;
+  await becomes(100);
+  // Without enough of them there, waiting would help nobody.
+  behind = undefined;
+  await becomes(10);
+});
+
 test("an engine that fails or hangs gives callers an error, and soon", async (t) => {
   let hangs = false;
   const engine = createServer(async (_, res) => {

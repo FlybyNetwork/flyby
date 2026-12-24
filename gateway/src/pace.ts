@@ -5,21 +5,29 @@ const IDLE_MS = 500;
 /** How long a call, or starting to follow events, counts as someone being there.
  * Longer than most timers run, but a page left open must not fill the disk. */
 const LINGER_MS = 300_000;
+/** A council this many blocks behind is waited for, until it is within a third of that. */
+const FAR_BEHIND = 300;
+/** It is not waited for longer than this between blocks, which is still quick to play at. */
+const WAIT_MS = 100;
 
 export type Pace = ReturnType<typeof startPace>;
 
 /** Runs the engine at full speed while someone uses it and slowly otherwise:
- * every block is history kept on disk, even an empty one. */
+ * every block is history kept on disk, even an empty one. `behind` says how many blocks
+ * the council has yet to run, without which nothing can go out to Stellar. */
 export function startPace(
   node: string,
   fastMs: number,
   onError: (error: unknown) => void,
   lingerMs = LINGER_MS,
+  behind?: () => Promise<number | undefined>,
 ) {
   const idleMs = Math.max(IDLE_MS, fastMs);
   const stop = new AbortController();
   let until = Date.now() + lingerMs;
   let blockMs = fastMs;
+  /** The most that the council can keep up with, as far as we know. */
+  let quickMs = fastMs;
   /** A change without an answer may have been made. */
   let unsure = false;
   let change = Promise.resolve();
@@ -44,9 +52,17 @@ export function startPace(
     return change;
   }
 
+  async function wait() {
+    const blocks = await behind?.().catch(onError);
+    if (blocks === undefined) quickMs = fastMs;
+    else if (blocks > FAR_BEHIND) quickMs = Math.max(fastMs, Math.min(WAIT_MS, Math.ceil(quickMs * 1.5)));
+    else if (blocks < FAR_BEHIND / 3) quickMs = Math.max(fastMs, Math.floor(quickMs / 1.5));
+  }
+
   const checking = (async () => {
     while (!stop.signal.aborted) {
-      await set(Date.now() < until ? fastMs : idleMs);
+      await wait();
+      await set(Date.now() < until ? quickMs : idleMs);
       await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
     }
   })();
@@ -56,8 +72,8 @@ export function startPace(
     /** Someone made a call or began to follow events. */
     async called() {
       until = Date.now() + lingerMs;
-      if (blockMs === fastMs && !unsure) return;
-      speedUp ??= set(fastMs).finally(() => (speedUp = undefined));
+      if (blockMs === quickMs && !unsure) return;
+      speedUp ??= set(quickMs).finally(() => (speedUp = undefined));
       await speedUp;
     },
     async stop() {

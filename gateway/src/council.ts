@@ -48,6 +48,20 @@ export async function askCouncil({ threshold, members }: Council, claim: Claim, 
   return signatures.sort((a, b) => a.signer - b.signer).slice(0, missing);
 }
 
+/** The block that enough of them have come to, if enough of them are at work. */
+export async function reachedBy({ threshold, members }: Council) {
+  const heights = await Promise.all(members.map(async ({ url }) => {
+    try {
+      const answer = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      const { state, block } = await answer.json() as { state: string; block: number };
+      return state === "watching" ? block : undefined;
+    } catch {
+      return undefined;
+    }
+  }));
+  return heights.filter((h) => h !== undefined).sort((a, b) => b - a)[threshold - 2];
+}
+
 /** Asks each for the key it signs with, which the hub then keeps for good. */
 export async function meetCouncil(urls: string[], threshold: number): Promise<Council> {
   if (!(threshold >= 1 && threshold <= urls.length + 1)) {

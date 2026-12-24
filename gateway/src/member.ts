@@ -32,6 +32,8 @@ import { fromText, load, save, toText } from "./text.ts";
 const HOLD_MS = 10_000;
 const MOST_BODY = 1_000_000;
 const LOOK_MS = 50;
+/** Blocks run at once. */
+const STEP = 20;
 
 export interface MemberOptions {
   /** The gateway of the session to watch over. */
@@ -168,10 +170,14 @@ export async function startMember(options: MemberOptions) {
         coming = after(blocks.at(-1)!.height);
         checkOrder(blocks, height);
         for (const block of blocks) seen.keep(block);
-        await runAgain(client, node!.url, blocks);
-        ran = true;
-        height = blocks.at(-1)!.height;
-        await take();
+        // In small steps, so that what they hold is signed soon.
+        for (let i = 0; i < blocks.length; i += STEP) {
+          const some = blocks.slice(i, i + STEP);
+          await runAgain(client, node!.url, some);
+          ran = true;
+          height = some.at(-1)!.height;
+          await take();
+        }
       } else {
         await sleep(LOOK_MS, undefined, { signal });
         coming = after(height);
