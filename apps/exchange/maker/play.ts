@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, gas, openFlyby, run, TOKEN } from "@flyby/sdk";
+import { DefaultWallet } from "@thruputchain/client/contracts";
 import { Exchange } from "../src/exchange.ts";
 import { LEAST, LOT } from "../src/market.ts";
 
@@ -57,11 +58,10 @@ async function trade() {
         made.cancelled++;
       } else if (lots >= LEAST) {
         const order = { buy, price: BigInt(price), lots: BigInt(lots), rest: Math.random() < 0.6 };
-        const { result } = await run(wallet, place.invocation(app, gas(), { orders: [order], replace: false }), place) as {
-          result?: { traded: bigint }[];
-        };
+        const { receipt } = await run(wallet, place.invocation(app, gas(), { orders: [order], replace: false }), place);
         made.orders++;
-        if (result?.[0]?.traded) made.trades++;
+        const [answer] = DefaultWallet.v0_1.execute.decodeReceipt(receipt).value;
+        if (place.decodeReturn(answer!)[0]!.traded) made.trades++;
         times.push(performance.now() - began);
       }
     } catch (e) {
@@ -71,7 +71,6 @@ async function trade() {
     await sleep(200);
   }
 }
-await Promise.all(Array.from({ length: Number(traders) }, trade));
 
 /** The tokens held, less what every open order would pay out. */
 async function gap() {
@@ -81,8 +80,20 @@ async function gap() {
   return [xlm, bids.reduce((left, o) => left - o.lots * o.price, money)] as const;
 }
 // The reads are of different blocks, so one taken while the maker moves its offers is off.
+const settled = async () => {
+  for (let i = 0, last = await gap(); ; i++) {
+    await sleep(500);
+    const now = await gap();
+    if (i >= 20 || (now[0] === last[0] && now[1] === last[1])) return now;
+    last = now;
+  }
+};
+// Anyone can send the contract more than its offers promise, but trading must not change by how much.
+const before = await settled();
+await Promise.all(Array.from({ length: Number(traders) }, trade));
+const wrong = (now: Awaited<ReturnType<typeof gap>>) => now.some((n, i) => n < 0n || n !== before[i]);
 let left = await gap();
-for (let i = 0; left.some((n) => n !== 0n) && i < 20; i++) {
+for (let i = 0; wrong(left) && i < 20; i++) {
   await sleep(500);
   left = await gap();
 }
@@ -94,8 +105,8 @@ if (!made.trades) {
   console.log("FAILED: nothing traded");
   process.exit(1);
 }
-if (left.some((n) => n !== 0n)) {
-  console.log(`FAILED: books off by ${left[0]} XLM and ${left[1]} TESTUSD units`);
+if (wrong(left)) {
+  console.log(`FAILED: ${left[0]} XLM and ${left[1]} TESTUSD units over what the offers promise, and ${before[0]} and ${before[1]} before`);
   process.exit(1);
 }
 console.log(`books balance: ${Number(await flyby.balance(base, app)) / Number(TOKEN)} XLM held for open orders`);
