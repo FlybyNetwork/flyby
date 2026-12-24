@@ -59,6 +59,32 @@ test("a member finds arrivals on every page, after a restart, and when its place
   assert.deepEqual(asked.slice(3), [11, place(100), 11, place(100), place(200)]);
 });
 
+test("a member says so when Stellar has forgotten an arrival it never saw", { timeout: 20_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-missed-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  // It was off after the fifth, and the next three are gone.
+  let left = [1, 2, 3, 4, 5];
+  const stellar = {
+    getHealth: async () => ({ oldestLedger: 1 }),
+    getEvents: async ({ cursor }: { cursor?: string }) => {
+      if (cursor === "5" && left[0] === 9) throw { code: -32600, message: "startLedger must be within the ledger range: 5 - 9" };
+      const events = left.filter((n) => n > Number(cursor ?? 0)).map((n) => ({ topic: [], value: BigInt(n) }));
+      return { events, cursor: String(events.at(-1)?.value ?? cursor) };
+    },
+  };
+  const hub = {
+    options: { contractId: "hub" },
+    spec: { eventTopicFilter: () => [] },
+    parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
+  };
+  const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
+  const { signal } = new AbortController();
+  await arrivals.find(5n, signal);
+  left = [9, 10, 11, 12];
+  await arrivals.find(12n, signal);
+  await assert.rejects(arrivals.find(7n, signal), /Stellar has forgotten/);
+});
+
 test("a block made while others are read is not handed out without the one before it", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-gap-"));
   const engine = createServer(async (request, response) => {

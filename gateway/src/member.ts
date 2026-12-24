@@ -74,6 +74,8 @@ type OurName = (typeof OUR_NAMES)[number];
 
 /** The operator, or its engine, did something it could not have done honestly. */
 class Disagreement extends Error {}
+/** We were off when it came, and it is gone. Nothing after it can ever be vouched for. */
+class Missed extends Error {}
 /** Our own engine did not do its part, so it has to begin again. */
 class Unfit extends Error {}
 
@@ -92,7 +94,7 @@ export async function startMember(options: MemberOptions) {
   const signer = Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex"));
   const seen = new Seen(join(dir, "seen.db"));
 
-  let state: "waiting" | "watching" | "stopped" = "waiting";
+  let state: "waiting" | "watching" | "stuck" | "stopped" = "waiting";
   let why: string | undefined;
   /** Our engine has made a block since it started. */
   let ran = false;
@@ -309,8 +311,13 @@ export async function startMember(options: MemberOptions) {
 
   const done = follow().catch((e) => {
     if (signal.aborted) return;
-    state = "stopped";
     why = e instanceof Error ? e.message : String(e);
+    if (e instanceof Missed) {
+      // It still signs what came before.
+      state = "stuck";
+      return options.report({ kind: "stuck", why });
+    }
+    state = "stopped";
     if (e instanceof Unfit) seen.spoiled = true;
     if (!(e instanceof Disagreement)) return options.onExit(why);
     // Started again, it begins from the first block: what is really wrong shows again.
@@ -453,6 +460,10 @@ export class Arrivals {
     for (let tries = 1; ; tries++) {
       const found = this.#seen.arrival(arrival);
       if (found) return found;
+      // They are read in order, so one with a later one here was gone before we came.
+      if (this.#seen.isPast(arrival)) {
+        throw new Missed(`Stellar has forgotten arrival ${arrival}, which came while this member was off. It can sign nothing from then on`);
+      }
       let why = "Stellar does not show it";
       const more = await this.#read().catch((e) => void (why = e instanceof Error ? e.message : String(e.message ?? e)));
       if (!more) {
@@ -594,6 +605,10 @@ export class Seen {
   arrival(number: bigint): ContractEvent | undefined {
     const row = this.#db.prepare("SELECT event FROM arrival WHERE number = ?").get(String(number));
     return row && fromText(row.event as string);
+  }
+
+  isPast(number: bigint) {
+    return !!this.#db.prepare("SELECT 1 FROM arrival WHERE CAST(number AS INTEGER) > ? LIMIT 1").get(number);
   }
 
   add(height: number, { bundles, exits }: ReturnType<typeof sentIn>) {

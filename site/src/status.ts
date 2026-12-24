@@ -83,8 +83,8 @@ async function council() {
     return await answer?.json().catch(() => undefined) as { state: string; why?: string } | undefined;
   }));
   if (!status) return;
-  const stopped = states.find((s) => s?.state === "stopped");
-  if (stopped) return show("council", false, `A member signs nothing more: ${stopped.why}`);
+  const lost = states.find((s) => s?.state === "stopped" || s?.state === "stuck");
+  if (lost) return show("council", false, `A member can sign nothing new: ${lost.why}`);
   const watching = states.filter((s) => s?.state === "watching").length;
   // The operator is one of those who sign.
   show("council", watching >= threshold - 1, `${watching} of ${members.length} members watching, ${threshold - 1} needed`);
