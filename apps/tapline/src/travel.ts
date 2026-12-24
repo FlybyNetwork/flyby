@@ -108,8 +108,8 @@ export function startTravel() {
       pen.globalAlpha = 1;
     }
     if (zoom > 0.97) text("Lands on Stellar", x(PAID) - 20, stellar + 38, mark, 700);
-    text("Session", 12, small ? 18 : 22, paper, 700);
-    text("Stellar", 12, stellar - 26, paper, 700);
+    text("Session", left - 6, small ? 18 : 22, paper, 700);
+    text("Stellar", left - 6, stellar - 26, paper, 700);
 
     const blocks = Math.round(span / BLOCK).toLocaleString("en-US");
     const ledgers = Math.max(0, Math.floor((span - FIRST_LEDGER) / LEDGER) + 1);

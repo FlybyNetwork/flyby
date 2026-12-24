@@ -33,6 +33,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
   position: absolute; left: max(1rem, 4vw); bottom: max(1rem, 5vh); width: min(26rem, calc(100% - 2rem));
   padding: 1.4rem; background: var(--paper); border: 2px solid var(--ink); display: grid; gap: 0.9rem;
 }
+#start #meanwhile a { margin-right: 0; }
 #start h2 { font-size: 1.65rem; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
 #start p { color: var(--faint); line-height: 1.45; }
 #play { font-size: 1.05rem; min-height: 3.1rem; }
@@ -42,6 +43,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 #steps .now { font-weight: 700; }
 #steps .todo { color: var(--faint); }
 #notice, #closed {
+  text-wrap: balance;
   position: absolute; top: 0.8rem; left: 50%; translate: -50% 0; background: var(--ink); color: var(--paper);
   padding: 0.5rem 0.9rem; opacity: 0; transition: opacity 0.15s; pointer-events: none; text-align: center;
 }

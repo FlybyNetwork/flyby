@@ -264,6 +264,11 @@ function explorer(flyby: Flyby, kind: string, id: string) {
 }
 
 const SILENT = "The game is not running right now. Trying again.";
+/** Why nobody can tap, if so. */
+function closed(why: string) {
+  if ($("closed").textContent !== why) $("closed").textContent = why;
+  $("meanwhile").hidden = why !== SILENT;
+}
 
 async function open() {
   const [flyby, market] = await Promise.all([
@@ -351,7 +356,7 @@ async function open() {
     // A stuck session may leave a question open for a minute.
     if (performance.now() - answered > 3000) {
       board = undefined;
-      $("closed").textContent = SILENT;
+      closed(SILENT);
     }
     if (asking) return;
     asking = true;
@@ -361,8 +366,7 @@ async function open() {
       const args = { column: BigInt(column), columns: BigInt(COLUMNS), row: BigInt(row), rows: BigInt(ROWS) };
       const { value } = await Tapline.v0_1.board.view({ client, address: app, args });
       board = { column, row, pays: value.map(Number) };
-      const text = board.pays.some(Boolean) ? "" : await whyClosed();
-      if ($("closed").textContent !== text) $("closed").textContent = text;
+      closed(board.pays.some(Boolean) ? "" : await whyClosed());
       answered = performance.now();
     } catch (e) {
       console.warn(e);
@@ -374,8 +378,8 @@ async function open() {
 
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
-  $("closed").textContent = failure instanceof DOMException && failure.name === "SecurityError"
+  closed(failure instanceof DOMException && failure.name === "SecurityError"
     ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
-    : SILENT;
+    : SILENT);
   await new Promise((done) => setTimeout(done, 3000));
 }
