@@ -190,3 +190,7 @@ input[type="range"]::-moz-range-thumb { width: 1.6rem; height: 1.6rem; backgroun
   .top nav { gap: 0.8rem; }
   .top .button { font-size: 0.9rem; padding: 0 0.7rem; }
 }
+@media (max-width: 365px) {
+  .top { flex-wrap: wrap; row-gap: 0; }
+  .top nav { order: 1; width: 100%; }
+}
