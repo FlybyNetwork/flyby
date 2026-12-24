@@ -26,16 +26,13 @@ export interface Client {
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Array<Lot>, Error>>>;
     /**
      * Calls the auction off. Nobody buys, and bidders get everything back.
+     *
+     * There is no `rollback`: the session may have paid the seller already, who
+     * could then take the lot back as unsold as well.
      */
     cancel(args: {
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
-    /**
-     * Ends an auction whose session did not answer `cancel`.
-     */
-    rollback(args: {
-        id: bigint;
-    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
      * Chooses where auctions go. Whoever runs the session decides what becomes of
      * them there, so this is not up to the user.
@@ -73,7 +70,6 @@ export declare class Client extends ContractClient {
         open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         page: (json: string) => AssembledTransaction<Result<Lot[], Error>>;
         cancel: (json: string) => AssembledTransaction<Result<number, Error>>;
-        rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
@@ -84,7 +80,6 @@ export declare class Client extends ContractClient {
         open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         page: (json: string) => AssembledTransaction<Result<Lot[], Error>>;
         cancel: (json: string) => AssembledTransaction<Result<number, Error>>;
-        rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };

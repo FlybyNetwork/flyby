@@ -66,16 +66,15 @@ fn a_lot_is_sold_once() {
 }
 
 #[test]
-fn a_silent_session_cannot_keep_a_lot() {
+fn a_seller_cannot_take_back_a_lot_that_may_have_been_paid_for() {
     let w = world();
     let lamp = w.open();
     let ready = w.house.cancel(&lamp);
-    assert!(w.house.try_rollback(&lamp).is_err());
-    w.chain.ledger().set_sequence_number(ready);
-    w.house.rollback(&lamp);
-    assert!(w.house.lot(&lamp).over);
-    assert!(!w.end(lamp, &w.sold(&w.seller, 1)));
-    assert_eq!(w.house.lot(&lamp).buyer, None);
+    w.chain.ledger().set_sequence_number(ready + 1);
+    // However late it comes, what the session made of it counts.
+    assert!(!w.house.lot(&lamp).over);
+    assert!(w.end(lamp, &w.sold(&w.seller, 1)));
+    assert_eq!(w.house.lot(&lamp).buyer, Some(w.seller.clone()));
 }
 
 #[test]
@@ -102,7 +101,6 @@ fn odd_lots_and_strangers_are_refused() {
     w.chain.set_auths(&[]);
     assert!(open("Not mine", 10_000));
     assert!(w.house.try_cancel(&lamp).is_err());
-    assert!(w.house.try_rollback(&lamp).is_err());
     let state = w.sold(&w.seller, 1);
     assert!(w
         .house

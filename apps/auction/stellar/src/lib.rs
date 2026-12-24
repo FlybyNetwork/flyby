@@ -112,16 +112,12 @@ impl Auction {
     }
 
     /// Calls the auction off. Nobody buys, and bidders get everything back.
+    ///
+    /// There is no `rollback`: the session may have paid the seller already, who
+    /// could then take the lot back as unsold as well.
     pub fn cancel(env: Env, id: u64) -> Result<u32, Error> {
         Self::lot(env.clone(), id)?.seller.require_auth();
         Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key(&env, id)))
-    }
-
-    /// Ends an auction whose session did not answer `cancel`.
-    pub fn rollback(env: Env, id: u64) -> Result<(), Error> {
-        Self::lot(env.clone(), id)?.seller.require_auth();
-        let state = hub(&env).rollback(&env.current_contract_address(), &key(&env, id));
-        close(&env, id, &state)
     }
 
     /// How many lots there have been. The next one gets this number.
