@@ -54,7 +54,28 @@ const { on, say, draw } = buttons(() => [
   $("left").textContent = xlm(now?.left ?? 0n);
   $("spent").textContent = xlm(now?.spent ?? 0n);
   $("earned").textContent = xlm(earned);
+  picture();
 });
+
+/** What the program may spend at this moment, counted as `pay` in contract/src/lib.rs does. */
+function allowed({ per_minute, full_at, left }: NonNullable<typeof now>) {
+  const wait = Math.max(0, Number(full_at / 1_000_000n) - clock.now());
+  return Math.max(0, Math.min(Number(per_minute) * (1 - wait / 60_000), Number(left)));
+}
+
+/** Draws the tank, and leaves out the fields and buttons that make no sense now. */
+function picture() {
+  const open = !!now && !now.over;
+  const can = open && left() > 0 ? allowed(now!) : 0;
+  document.querySelector(".can")!.textContent = `${(can / Number(TOKEN)).toFixed(2)} XLM`;
+  document.querySelector(".most")!.textContent = open ? `Full at ${xlm(now!.per_minute)} XLM` : "";
+  document.querySelector<HTMLElement>(".water")!.style.setProperty("--full", String(open ? can / Number(now!.per_minute) : 0));
+  for (const label of document.querySelectorAll<HTMLElement>(".limit")) label.hidden = open;
+  $("start").hidden = ready;
+  $("out").hidden = balance < TOKEN;
+  $("open").hidden = open;
+  $("add").hidden = $("end").hidden = left() <= 0;
+}
 
 /** A key of its own, kept in this browser. */
 function key(name: string) {
@@ -127,9 +148,17 @@ function serve({ amount, order }: { amount: bigint; order: bigint }) {
   served.add(order);
   const row = document.createElement("li");
   const dollars = (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
-  row.textContent = `Paid ${xlm(amount)} XLM, was told bitcoin is at ${dollars}`;
+  row.append(line("Receipt", `No. ${order % 100_000n}`), line("Bitcoin is at", dollars, "b"), line("Paid", `${xlm(amount)} XLM`));
   $("orders").prepend(row);
   while ($("orders").children.length > SHOWN) $("orders").lastElementChild!.remove();
+}
+
+/** A line of a receipt. */
+function line(what: string, much: string, tag = "span") {
+  const [row, end] = [document.createElement("span"), document.createElement(tag)];
+  end.textContent = much;
+  row.append(`${what} `, end);
+  return row;
 }
 
 const value = (id: string) => $<HTMLInputElement>(id).value;

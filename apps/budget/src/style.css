@@ -1,11 +1,111 @@
-:root { color-scheme: light dark; font: 1.125rem/1.5 system-ui, sans-serif; }
-main { max-width: 40rem; margin: 6vh auto; padding: 0 1.25rem; }
-h1 { font-size: 1.5rem; }
-h2 { font-size: 1.125rem; margin-top: 2.5rem; }
-#notice, #pace { min-height: 1.5em; }
-dl { display: flex; gap: 3rem; }
-dd { margin: 0; font-size: 2rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin: 0.75rem 0; }
-label { display: grid; gap: 0.25rem; font-size: 1rem; }
-button, input, select { font: inherit; padding: 0.5rem 1rem; max-width: 100%; box-sizing: border-box; }
-#orders { padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+:root {
+  --aqua: #a3e2d6;
+  --glass: #f3fcfa;
+  --water: #2fb3ad;
+  --ink: #062f36;
+  --soft: #1d525a;
+  --coral: #ff8d73;
+  --numbers: "DIN Alternate", Bahnschrift, "Roboto Condensed", "Avenir Next", system-ui, sans-serif;
+  font: 1.0625rem/1.5 "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--aqua);
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+h1, h2, h3 { font-family: var(--numbers); line-height: 1.1; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 4.2vw, 3.3rem); letter-spacing: -0.02em; margin-bottom: 0.4rem; }
+h2 { font-size: 1.6rem; }
+h3 { font-size: 1.35rem; }
+ul, ol { padding: 0; }
+a { color: inherit; text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+button, input, select { font: inherit; color: inherit; min-height: 3rem; padding: 0.4rem 1.1rem; border: 2px solid var(--ink); border-radius: 0.7rem; max-width: 100%; }
+button { background: none; font-weight: 700; cursor: pointer; }
+button:hover:enabled { background: var(--glass); }
+.solid { background: var(--ink); color: var(--glass); }
+.solid:hover:enabled { background: var(--soft); }
+button:disabled { background: none; color: var(--soft); border: 2px dotted var(--soft); cursor: default; }
+input, select { width: 100%; background: var(--glass); font-weight: 600; }
+label { display: grid; gap: 0.25rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.small { font-size: 1rem; color: var(--soft); }
+
+header, main, footer, article > section { max-width: 86rem; margin: auto; padding: 1.5rem clamp(1.25rem, 4vw, 3.5rem); }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem 2rem; }
+.purse { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.strip { position: sticky; top: 0; z-index: 9; padding: 0.55rem 1.25rem; background: var(--coral); font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+#notice:not(:empty) + .idle { display: none; }
+
+main { display: grid; grid-template-columns: 17rem 1fr 20rem; gap: 2rem clamp(1.75rem, 3.5vw, 3.5rem); padding-block: 2rem 4rem; }
+main > section { display: grid; gap: 1rem; align-content: start; min-width: 0; }
+#state { font-weight: 700; }
+
+dl { display: flex; justify-content: space-between; font-size: 1.1rem; }
+dl div { display: flex; gap: 0.5rem; align-items: baseline; }
+dd { margin: 0; font: 700 1.6rem/1 var(--numbers); }
+dd::after { content: " XLM"; font-size: 1rem; }
+.tank { position: relative; overflow: hidden; height: clamp(17rem, 44vh, 25rem); border: 4px solid var(--ink); border-radius: 0.6rem 0.6rem 2.5rem 2.5rem; background: var(--glass); display: grid; place-content: center; text-align: center; }
+/* The scale on the glass: a line at each quarter. */
+.tank::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 1.6rem; background: linear-gradient(var(--ink) 2px, #0000 0) 0 -2px / 100% 25%; }
+.tank p { position: relative; }
+.can { display: block; font: 700 clamp(3.2rem, 7vw, 5.6rem)/1 var(--numbers); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; white-space: nowrap; }
+.most { position: absolute; top: 0.6rem; right: 1rem; }
+.water { position: absolute; inset: 0; background: var(--water); transform: translateY(calc((1 - var(--full, 0)) * (100% + 0.7rem))); transition: transform 0.3s linear; }
+.water::before {
+  content: ""; position: absolute; inset: -0.65rem -6rem 100% 0; height: 0.7rem; animation: lap 3s linear infinite;
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='96' height='12' preserveAspectRatio='none'><path d='M0 6q24-10 48 0t48 0v6H0z' fill='%232fb3ad'/></svg>") 0 0 / 6rem 100% repeat-x;
+}
+@keyframes lap { to { transform: translateX(-6rem); } }
+#pace { flex: 1 1 12rem; }
+
+/* Paper comes out of a slot, newest first. */
+.printer { width: 100%; max-width: 24rem; border-top: 0.9rem solid var(--ink); border-radius: 0.5rem 0.5rem 0 0; padding: 0 1rem; min-height: 6rem; }
+#orders { list-style: none; max-height: 27rem; overflow: hidden auto; overflow-anchor: none; background: #fffdf6; font: 0.9rem/1.5 ui-monospace, Menlo, Consolas, monospace; box-shadow: 0 0.5rem 0.8rem #062f3633; }
+#orders:empty::before { content: "Receipts come out here."; display: block; padding: 1.4rem 0.9rem; }
+#orders li { padding: 0.7rem 0.9rem; border-bottom: 2px dashed #9fb3b0; animation: print 0.22s ease-out; }
+#orders li span { display: flex; justify-content: space-between; }
+#orders li b { font-size: 1.05rem; }
+@keyframes print { from { margin-top: -6rem; } }
+
+article { background: var(--glass); }
+article > section { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+article h2 { font-size: clamp(1.8rem, 3.4vw, 2.7rem); }
+article p, article li { max-width: 40rem; }
+.limits { display: grid; grid-template-columns: minmax(9rem, 1fr) 2fr; gap: 1.5rem 2rem; align-items: baseline; }
+.limits h2 { grid-column: 1 / -1; margin-bottom: 0.75rem; }
+.limits h3 { font-size: clamp(1.8rem, 3vw, 2.4rem); color: #0b6f74; }
+.limits .stolen { grid-column: 2; font-weight: 700; }
+.buying { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 3rem; border-top: 2px solid var(--ink); }
+article .where { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem 0; }
+.where h2 { grid-column: 1 / -1; }
+.where div { padding: 1.5rem; background: var(--aqua); }
+.where div + div { background: var(--water); }
+.where h3 { margin-bottom: 0.5rem; }
+.trust { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem 2rem; }
+.trust ul { display: grid; gap: 0.9rem; padding-left: 1.2rem; }
+article .own { max-width: none; background: var(--ink); color: var(--glass); display: grid; justify-items: center; gap: 1rem; text-align: center; }
+.own :focus-visible { outline-color: var(--coral); }
+pre { max-width: 100%; overflow-x: auto; padding: 0.9rem 1.4rem; background: #fffdf6; color: var(--ink); font: 1rem/1.5 ui-monospace, Menlo, Consolas, monospace; }
+footer { font-weight: 700; }
+
+@media (max-width: 72rem) {
+  main { grid-template-columns: 16rem 1fr; }
+  .shop { grid-column: 1 / -1; }
+}
+@media (max-width: 44rem) {
+  header { padding-block: 1.1rem; }
+  main, .limits, .buying, article .where, .trust { grid-template-columns: 1fr; }
+  main { padding-top: 1.25rem; }
+  .terms { grid-template-columns: 1fr 1fr; }
+  .terms > * { grid-column: 1 / -1; }
+  .terms .limit { grid-column: auto; align-content: end; }
+  .limits { gap: 0.5rem; }
+  .limits h3:not(:first-of-type), .limits .stolen { margin-top: 1rem; }
+  .limits .stolen { grid-column: 1; }
+  .tank { height: 15rem; }
+  pre { padding-inline: 0.8rem; font-size: 0.88rem; }
+  /* Once a budget is open, its tank matters more than the form. */
+  main:has(.limit[hidden]) .works { order: -1; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }

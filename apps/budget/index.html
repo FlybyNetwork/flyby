@@ -3,51 +3,131 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>A budget for a program</title>
-    <link rel="icon" href="data:," />
+    <title>Pocket money for a program: a budget it cannot overspend</title>
+    <meta name="description" content="Let a program spend for you, but only so much, only so fast, and only until a time you set. Test money only." />
+    <meta name="theme-color" content="#a3e2d6" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Pocket money" />
+    <meta property="og:title" content="Pocket money for a program: a budget it cannot overspend" />
+    <meta property="og:description" content="Let a program spend for you, but only so much, only so fast, and only until a time you set. Test money only." />
+    <meta property="og:image" content="/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A tank of money, partly drained, beside a strip of receipts" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='26' height='26' rx='5' fill='%23f3fcfa' stroke='%23062f36' stroke-width='3'/><path d='M5 17q5-4 11 0t11 0v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z' fill='%232fb3ad'/></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <main>
-      <h1>A budget for a program</h1>
-      <p>Let a program spend for you, but only so much, only so fast, and only until a time you set. Test money only.</p>
-      <p>You have <strong id="balance">0</strong> test XLM on the session.</p>
-      <div class="row">
-        <button id="start" disabled>Get 100 test XLM</button>
+    <header>
+      <div>
+        <h1>Pocket money for a program</h1>
+        <p>Let it spend for you, but only so much, only so fast, and only until a time you set.</p>
+      </div>
+      <div class="purse">
+        <p>You have <strong id="balance">0</strong> test XLM on the session.</p>
+        <button id="start" class="solid" disabled>Get 100 test XLM</button>
         <button id="out" disabled>Cash out to Stellar</button>
       </div>
-      <p id="notice" role="status">Looking for the session</p>
+    </header>
 
-      <h2>The budget</h2>
-      <div class="row">
+    <div class="strip">
+      <p id="notice" role="status">Looking for the session</p>
+      <p class="idle">Test money only, on a test network.</p>
+    </div>
+
+    <main>
+      <section class="terms">
+        <h2>The budget</h2>
         <label>Amount, in XLM <input id="amount" type="number" min="0" step="any" value="5" /></label>
-        <label>Most at once, in XLM <input id="limit" type="number" min="0" step="any" value="1" /></label>
-        <label>Time
+        <label class="limit">Most at once, in XLM <input id="limit" type="number" min="0" step="any" value="1" /></label>
+        <label class="limit">Time
           <select id="time">
             <option value="30">30 seconds</option>
             <option value="300" selected>5 minutes</option>
             <option value="3600">1 hour</option>
           </select>
         </label>
-      </div>
-      <p>What the program spends of "most at once" comes back over the next minute. So its first minute can cost up to twice that.</p>
-      <div class="row">
-        <button id="open" disabled>Open the budget</button>
-        <button id="add" disabled>Add the amount</button>
-        <button id="end" disabled>End it now</button>
-      </div>
-      <p id="state">No budget yet.</p>
-      <dl>
-        <div><dt>Left</dt><dd id="left">0</dd></div>
-        <div><dt>Spent</dt><dd id="spent">0</dd></div>
-      </dl>
+        <div class="row">
+          <button id="open" class="solid" disabled>Open the budget</button>
+          <button id="add" disabled>Add the amount</button>
+          <button id="end" disabled>End it now</button>
+        </div>
+        <p id="state">No budget yet.</p>
+        <p class="small">What the program spends of "most at once" comes back over the next minute. So its first minute can cost up to twice that.</p>
+      </section>
 
-      <h2>The program</h2>
-      <p>It buys bitcoin's price from a shop, for 0.05 XLM a look. The shop has earned <strong id="earned">0</strong> XLM.</p>
-      <button id="run" disabled>Start the program</button>
-      <p id="pace"></p>
-      <ol id="orders"></ol>
+      <section class="works" aria-label="What the program can spend">
+        <dl>
+          <div><dt>Left</dt><dd id="left">0</dd></div>
+          <div><dt>Spent</dt><dd id="spent">0</dd></div>
+        </dl>
+        <div class="tank">
+          <div class="water"></div>
+          <p><b class="can">0 XLM</b> <span>it can spend right now</span></p>
+          <span class="most"></span>
+        </div>
+        <div class="row">
+          <button id="run" class="solid" disabled>Start the program</button>
+          <p id="pace"></p>
+        </div>
+      </section>
+
+      <section class="shop">
+        <h2>The shop</h2>
+        <p>The program buys bitcoin's price here, for 0.05 XLM a look. No account, no API key. The shop has earned <strong id="earned">0</strong> XLM.</p>
+        <div class="printer"><ol id="orders" aria-label="Receipts, newest first"></ol></div>
+      </section>
     </main>
+
+    <article>
+      <section class="limits">
+        <h2>Three limits, checked at every payment</h2>
+        <h3>So much</h3>
+        <p>The budget holds what you put in. The program cannot touch the rest of your money.</p>
+        <h3>So fast</h3>
+        <p>"Most at once" is the tank above. Each purchase drains it, and it refills over a minute. Spend all of it, and half is back after 30 seconds.</p>
+        <h3>Until then</h3>
+        <p>When the time is up, a timer closes the budget and sends what is left to you on Stellar. You can end it sooner. A budget can run for 30 days at most.</p>
+        <p class="stolen">The program has a key of its own. If someone steals it, they can spend what these limits allow, and nothing after the end.</p>
+      </section>
+
+      <section class="buying">
+        <h2>How it buys without an account</h2>
+        <p>The program pays with an order number. The shop watches the payments on the session. When it sees that number paid, it answers with the price. Here the program and the shop both run in this page, each with its own key.</p>
+      </section>
+
+      <section class="where">
+        <h2>What lives where</h2>
+        <div>
+          <h3>On Stellar</h3>
+          <p>Your signature on the limits: which key may spend, how fast, and until when. Afterwards, how much was spent. What is left arrives here.</p>
+        </div>
+        <div>
+          <h3>On the session</h3>
+          <p>The money while the budget runs, and every payment. The session makes a block every 10 milliseconds, and one budget can make one payment in each.</p>
+        </div>
+      </section>
+
+      <section class="trust">
+        <h2>What you have to trust</h2>
+        <ul>
+          <li>One operator runs the session and holds the money until the budget ends. If it goes silent, you can take the record back on Stellar, but not the money.</li>
+          <li>The program can pay anyone, not only this shop. The limits cap how much, not whom.</li>
+          <li>The shop is paid first and answers after. Nothing makes it answer.</li>
+          <li>This is a prototype and nobody has audited it. Use it with test money only.</li>
+        </ul>
+      </section>
+
+      <section class="own">
+        <h2>Build your own</h2>
+        <p>Copy this for anything paid by the request or by the second. One command in the Flyby repository copies the page and both contracts:</p>
+        <pre tabindex="0"><code>npm run new -- myapp --from budget</code></pre>
+        <p><a href="http://localhost:5172/docs/templates/budget/">Read how this one is made</a></p>
+      </section>
+    </article>
+
+    <footer><a href="http://localhost:5172">Built on Flyby</a></footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

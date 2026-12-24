@@ -43,6 +43,8 @@ const { on, draw } = buttons(() => {
 }, () => {
   $("balance").textContent = xlm(balance);
   $("none").hidden = lots.length > 0;
+  $("start").hidden = ready;
+  $("out").hidden = balance < TOKEN;
   const open = lot();
   $("lot").hidden = !open;
   if (!open) return;
@@ -50,7 +52,39 @@ const { on, draw } = buttons(() => {
   $("phase").textContent = told();
   const { bid } = seen;
   $("mine").textContent = !bid ? "" : `Your deposit is ${xlm(bid.deposit)} XLM. ${bid.shown ? "Your bid is shown." : "Your bid is sealed."}`;
+  picture();
 });
+
+/** Draws the envelope, and leaves out the buttons that this bid has no use for. */
+function picture() {
+  const { sale, bid } = seen;
+  const now = phase();
+  const state = bid && !bid.shown ? "sealed" : bid || sale?.best ? "shown" : now === "bidding" ? "writing" : "empty";
+  const slip = (label: string, amount: string) => {
+    document.querySelector(".slip span")!.textContent = label;
+    document.querySelector(".slip b")!.textContent = amount;
+  };
+  if (state === "writing") slip("Your bid", `${value("amount") || "?"} XLM`);
+  if (state === "shown" && sale?.best) {
+    const { best, over } = sale;
+    const mine = String(best.bidder) === String(me.address);
+    slip(mine ? (over ? "You won with" : "Yours is the highest") : over ? "Sold for" : "Highest shown", `${xlm(best.amount)} XLM`);
+  } else if (state === "shown") slip("Nobody bought it", "Called off");
+  const drawn = document.querySelector<HTMLElement>(".envelope")!;
+  const was = drawn.dataset.state;
+  drawn.dataset.state = state;
+  // On a phone the button that closes or opens it is a screen further down.
+  if ((was === "writing" && state === "sealed") || (was === "sealed" && state === "shown")) drawn.scrollIntoView({ block: "nearest" });
+  for (const step of document.querySelectorAll<HTMLElement>(".steps li")) {
+    if (step.dataset.phase === now) step.setAttribute("aria-current", "step");
+    else step.removeAttribute("aria-current");
+  }
+  document.querySelector<HTMLElement>(".past")!.hidden = !!bid || !["over", "gone"].includes(now);
+  $("terms").hidden = $("bid").hidden = state !== "writing";
+  $("show").hidden = !bid || bid.shown || now === "over";
+  $("refund").hidden = !bid || !(bid.shown || now === "over");
+  $("cancel").hidden = !me.isSeller(lot()!) || lot()!.over || now === "over";
+}
 
 function told() {
   const { sale } = seen;
