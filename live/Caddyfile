@@ -67,6 +67,11 @@
 	import page
 }
 
+{$VITE_POTSHOT} {
+	root {$DIST:/dist}/potshot
+	import page
+}
+
 (member) {
 	handle_path /council/{args[0]}/* {
 		reverse_proxy {$BEHIND:flyby}:{args[1]}

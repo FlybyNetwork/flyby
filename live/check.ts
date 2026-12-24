@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
-const apps = ["OVERGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM"].map((name) => {
+const apps = ["OVERGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "POTSHOT"].map((name) => {
   const at = process.env[`VITE_${name}`];
   assert(at, `VITE_${name} is not set`);
   return `${at}/`;

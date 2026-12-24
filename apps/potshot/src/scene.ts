@@ -3,7 +3,7 @@
 
 import {
   AdditiveBlending, AmbientLight, AnimationAction, type AnimationClip, AnimationMixer, BackSide, BoxGeometry, BufferGeometry,
-  Color, CircleGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, DynamicDrawUsage, Euler, Fog, Group,
+  CapsuleGeometry, Color, CircleGeometry, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, DynamicDrawUsage, Euler, Fog, Group,
   HemisphereLight, InstancedMesh, LoopOnce, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D,
   PCFShadowMap, PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, Scene, SphereGeometry, type Texture, Vector3, WebGLRenderer,
 } from "three";
@@ -320,18 +320,24 @@ export class Stage {
   arm(seat: number) {
     this.#gun?.removeFromParent();
     const gun = popgun(COLOURS[seat]!);
-    const skin = new MeshStandardMaterial({ color: COLOURS[seat]!, roughness: 0.55 });
-    const cuff = new MeshStandardMaterial({ color: INK, roughness: 0.7 });
-    const fist = new Mesh(new SphereGeometry(0.036, 18, 14), skin);
-    fist.scale.set(0.8, 1.2, 1);
-    fist.position.set(0, -0.045, 0.05);
-    const wrist = new Mesh(new CylinderGeometry(0.027, 0.03, 0.04, 16), cuff);
-    wrist.position.set(0.004, -0.066, 0.09);
-    const arm = new Mesh(new CylinderGeometry(0.03, 0.046, 0.34, 16), skin);
-    arm.position.set(0.02, -0.15, 0.255);
-    wrist.rotation.x = arm.rotation.x = 1.15;
-    wrist.rotation.z = arm.rotation.z = 0.08;
-    gun.add(fist, wrist, arm);
+    const sleeve = new MeshStandardMaterial({ color: COLOURS[seat]!, roughness: 0.7 });
+    const glove = new MeshStandardMaterial({ color: CREAM, roughness: 0.6 });
+    const put = (shape: BufferGeometry, material: MeshStandardMaterial, x: number, y: number, z: number) => {
+      const part = new Mesh(shape, material);
+      part.position.set(x, y, z);
+      gun.add(part);
+      return part;
+    };
+    put(new SphereGeometry(0.034, 18, 14), glove, 0, -0.045, 0.058).scale.set(0.85, 1.15, 0.9);
+    for (const y of [-0.02, -0.043, -0.066]) {
+      put(new CapsuleGeometry(0.0125, 0.034, 6, 12), glove, 0, y, 0.022 + y * -0.2).rotation.z = Math.PI / 2;
+    }
+    put(new CapsuleGeometry(0.011, 0.03, 6, 12), glove, -0.024, 0.002, 0.03).rotation.x = Math.PI / 2;
+    // From the hand back and down to an elbow out of sight.
+    for (const part of [
+      put(new CylinderGeometry(0.036, 0.036, 0.03, 18), glove, 0.004, -0.07, 0.1),
+      put(new CylinderGeometry(0.031, 0.05, 0.34, 18), sleeve, 0.018, -0.14, 0.255),
+    ]) part.rotation.set(-1.15, 0, 0.08);
     this.#gun = gun;
     this.#hands.add(gun);
   }

@@ -14,6 +14,7 @@ export const APPS: Record<string, string> = {
   predict: import.meta.env.VITE_PREDICT ?? "http://localhost:5178",
   budget: import.meta.env.VITE_BUDGET ?? "http://localhost:5179",
   stream: import.meta.env.VITE_STREAM ?? "http://localhost:5171",
+  potshot: import.meta.env.VITE_POTSHOT ?? "http://localhost:5180",
 };
 const TOKENS =
   /((?<!:)\/\/.*|(?<=^|\s)#(?!\[).*)|("(?:[^"\\\n]|\\.)*"|`[^`]*`)|\b(pub|fn|let|mut|impl|trait|struct|enum|const|await|async|return|import|from|if|for|new|match|use|self|Self|export)\b/gm;

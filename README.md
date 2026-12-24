@@ -20,13 +20,16 @@ home when the app is done. Stellar stays the owner throughout.
 - **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
   Its contract always holds what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
+- **Potshot**, a first-person shooter for eight in `apps/potshot`. The contract decides every
+  step and shot. Where its sounds and player moves come from is under
+  [Credits](#credits).
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
   or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.
 
 ## How to run
 
 You need Node 22.18 or newer and Rust. One command starts a session on Stellar
-testnet, with its page and eight apps:
+testnet, with its page and nine apps:
 
 ```sh
 npm start
@@ -266,3 +269,14 @@ npm run latency --workspace gateway           # tap and timer speeds on your mac
 ## Licence
 
 Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately.
+
+## Credits
+
+These files in `apps/potshot/public` come from others:
+
+| File | From | Licence |
+| --- | --- | --- |
+| `player.glb` | Quaternius, Universal Animation Library, cut down to what the game uses by `scripts/player.py` | CC0 |
+| `sounds/shot-*`, `open`, `load`, `empty` | Free Firearm Sound Library, as cut in RetroFleshed Arsenal 128, mixed for Holdfast | CC0 |
+| `sounds/step-*` | Fantozzi's footsteps, cut for Holdfast | CC0 |
+
