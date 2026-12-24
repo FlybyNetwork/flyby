@@ -204,7 +204,8 @@ Not built: private sessions, sessions in several regions, disputes.
 - **A timer or random value your app keeps refusing** is given up: a timer after ten
   refusals in a row, about a minute, and a random value after a thousand, about a
   week. The timer still reads as set, so set it again rather than checking for it.
-  One app can have 1,000 of the two waiting; more are dropped.
+  One app can have 1,000 of the two waiting. More are dropped and not picked up later, so
+  the templates let anyone do by hand what a timer should have done.
 
 ### Running a session
 

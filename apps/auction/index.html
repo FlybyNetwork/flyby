@@ -102,7 +102,7 @@
           <li><strong>The seller puts it up on Stellar.</strong> That sends the auction to a fast session, which makes a block every 10 milliseconds.</li>
           <li><strong>You send a seal and a deposit.</strong> The seal is a hash of your bid and a secret number. It says nothing about the amount.</li>
           <li><strong>Bidding ends, and you open your bid.</strong> The contract checks it against the seal, so you cannot change it. A bid that is not shown does not count.</li>
-          <li><strong>A timer ends the auction.</strong> The highest bid shown buys. The seller is paid on Stellar, and the result is kept there. If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most.</li>
+          <li><strong>A timer ends the auction.</strong> The highest bid shown buys. The seller is paid on Stellar, and the result is kept there. If over a thousand auctions run at once, the newest may get no timer: then a button here ends it. If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most.</li>
           <li><strong>You take back your deposit.</strong> If you won, it is less by the price.</li>
         </ol>
       </section>
