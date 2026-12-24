@@ -19,16 +19,16 @@ data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
     <pre data-src="apps/budget/contract/src/lib.rs"><code>let full_at = *budget.full_at.max(now) + time as u64;
 ensure(full_at &lt;= *now + MINUTE, BudgetError::TooFast);
 ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
-    <p>A stolen key can spend what the limit allows until the end time, and nothing after it.</p>
+    <p>A stolen key can spend what the limit allows until the end time, and nothing after it. The page makes a new key for each budget, so it cannot spend the next one either.</p>
   </section>
   <section id="end">
     <h2>It ends by itself</h2>
-    <p>A <a href="/docs/timers/">timer</a> closes the budget when its time is up. If the timer is late, anyone may call <code>close</code>. The owner can also end it early on Stellar. Either way the contract sends what is left to the owner's Stellar account, and the record goes home with the amount spent.</p>
+    <p>A <a href="/docs/timers/">timer</a> closes the budget when its time is up. If the timer is late, anyone may call <code>close</code>. The owner can also end it early on Stellar, which cancels the timer. Either way the contract sends what is left to the owner's Stellar account, and the record goes home with the amount spent.</p>
     <pre data-src="apps/budget/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).exit(&amp;owner, returned);</code></pre>
   </section>
   <section id="program">
     <h2>The program</h2>
-    <p><code>apps/budget/src/program.ts</code> holds only its own key, so the same file runs in Node or in a page. Each payment carries an order number. The shop reads the contract's payment events and delivers when it sees that number paid, also for one paid while its page was cut off.</p>
+    <p><code>apps/budget/src/program.ts</code> holds only its own key, so the same file runs in Node or in a page. Each payment carries an order number. The shop reads the contract's payment events and delivers when it sees that number paid, also for one paid while its page was cut off. The number is the payer's own, so <code>apps/budget/src/shop.ts</code> knows a payment by its budget and its number together.</p>
     <pre data-src="apps/budget/src/program.ts"><code>await run(this.#wallet, pay.invocation(this.#app, gas(), { id, to, amount, order }), pay);</code></pre>
   </section>
   <section id="limits">

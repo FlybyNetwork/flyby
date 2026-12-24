@@ -1,9 +1,9 @@
 import { clientOptions, engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
-import type { ContractAddress } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { send, unsure } from "../../send.ts";
 import { Budgets } from "./budget.ts";
+import { Program } from "./program.ts";
 
 const { budget: read, fund, close } = Budgets.v0_1;
 export const START = 100;
@@ -12,6 +12,8 @@ export const START = 100;
 interface Place {
   id: bigint;
   session: bigint;
+  /** What its program signs with. */
+  key: Uint8Array;
 }
 
 export class Owner extends Account {
@@ -27,17 +29,26 @@ export class Owner extends Account {
   get place(): Place | undefined {
     const saved = localStorage.getItem(this.#saved);
     if (!saved) return undefined;
-    const { id, session } = JSON.parse(saved);
-    return { id: BigInt(id), session: BigInt(session) };
+    const { id, session, key } = JSON.parse(saved);
+    return { id: BigInt(id), session: BigInt(session), key: Uint8Array.from(key) };
   }
 
-  /** Signs the limits on Stellar, and waits until the session has them. `ends` is in Unix time. */
-  async open(program: ContractAddress, perMinute: bigint, ends: number) {
+  /** The program that spends it. */
+  get program() {
+    return new Program(this.flyby, this.app, this.place!.key);
+  }
+
+  /** Signs the limits on Stellar, and waits until the session has them. `ends` is in Unix time. The
+   * program gets a new key each time, or one that was stolen could spend this budget too. */
+  async open(perMinute: bigint, ends: number) {
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    const program = new Program(this.flyby, this.app, key);
+    await program.ready();
     const home = this.#home;
-    const terms = { owner: this.stellar.publicKey(), agent: program, per_minute: perMinute, ends: BigInt(ends) };
+    const terms = { owner: this.stellar.publicKey(), agent: program.address, per_minute: perMinute, ends: BigInt(ends) };
     const id = (await send(await home.open(terms))).unwrap();
     const { session } = (await home.budget({ id }).catch(unsure)).result.unwrap();
-    localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session) }));
+    localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), key: [...key] }));
     await this.flyby.arrived(session).catch(unsure);
     return session;
   }
@@ -62,7 +73,7 @@ export class Owner extends Account {
   }
 
   get #saved() {
-    return `budget-last-${this.#contract}`;
+    return `budget-open-${this.#contract}`;
   }
 
   get #home() {
