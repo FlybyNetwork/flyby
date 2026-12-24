@@ -116,7 +116,7 @@ export class Game {
 
   async #delegate() {
     const tx = await this.#home.delegate({ user: this.user, player: this.#player.account.address });
-    return (await tx.signAndSend()).result.unwrap();
+    return (await send(tx)).unwrap();
   }
 
   #record() {
