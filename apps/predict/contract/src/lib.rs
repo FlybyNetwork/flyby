@@ -2,6 +2,9 @@
 //! or down, and the side that is right wins from the other as much as it put up
 //! itself. There is no house. Its Stellar half is `apps/predict/stellar`.
 //!
+//! The clock makes the rounds, and the feed's history decides them: whoever ends a
+//! round, and however late, the result is the same.
+//!
 //! The tokens held always cover every stake that is not claimed yet.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
@@ -13,18 +16,12 @@ use thruput_sdk::*;
 thruput_sdk::declare_mock_contract!();
 
 const MS: u64 = 1_000_000;
-/// Stakes are taken for one round, which then runs for as long again.
-pub const ROUND_MS: u32 = 30_000;
-/// Stakes stop this long before the start price is read. It is longer than the
-/// feed repeats a silent source (0.5 s) and `STALE_MS` together, so nobody can
-/// stake on a move the feed has yet to show.
-pub const CLOSED_MS: u32 = 4_000;
-/// An older price is not used.
-pub const STALE_MS: u64 = 1_000;
-/// A turn may come this much early, as one can be late by less than the next.
-const SLACK_MS: u64 = 500;
-/// A turn this late has been given up by the operator, though its task still stands.
-pub const GIVEN_UP_MS: u64 = 60_000;
+/// Round `n` takes stakes from `n` times this after 1970, and then runs for as long again.
+pub const ROUND_MS: u64 = 30_000;
+/// Stakes stop this long before a round starts to run. The price of a second can be from two
+/// seconds before it, and be of a source that was silent for half a second more.
+pub const CLOSED_MS: u64 = 4_000;
+const SECOND_MS: u64 = 1_000;
 /// The smallest stake, 0.1 XLM: the contract pays for the storage of each one.
 pub const LEAST: i128 = 1_000_000;
 /// Small enough that no share of a pot can overflow.
@@ -64,8 +61,6 @@ pub struct Market {
     /// The delegation it runs on.
     pub id: u64,
     pub open: u64,
-    /// When this round opened and the one before it started to run.
-    pub turned: TimePoint,
     /// The price the running round started from, if there was one.
     pub start: Option<u64>,
 }
@@ -114,12 +109,6 @@ pub struct StakeEvent {
     pub amount: i128,
 }
 
-/// A round opened, and the one before it runs from `start`.
-#[derive(Event, Clone, Debug)]
-pub struct TurnEvent {
-    pub market: Market,
-}
-
 #[derive(Event, Clone, Debug)]
 pub struct ClosedEvent {
     #[topic]
@@ -131,21 +120,21 @@ pub struct ClosedEvent {
 #[cfg_attr(feature = "dev", derive(Debug))]
 pub struct Predict {
     config: Value<Config>,
-    market: Value<Market>,
+    /// The delegation of the market.
+    market: Value<u64>,
     /// False once the market has gone home.
     here: Value<bool>,
     /// By round and side. Balances, so any number of stakes fit in one block.
     pots: Map<(u64, bool), Balance>,
     stakes: Map<(u64, bool), Map<ContractAddress, Balance>>,
-    /// From a round's first stake on.
+    /// From a round's first stake on. Empty until the round has ended.
     closed: Map<u64, Value<Closed>>,
     /// The last round with stakes, as Stellar keeps it.
     last: Value<State>,
 }
 
-/// Nanoseconds since then.
-fn past(then: TimePoint) -> u64 {
-    (*get_block_timepoint()).saturating_sub(*then)
+fn now_ms() -> u64 {
+    *get_block_timepoint() / MS
 }
 
 /// Nobody can win when a side is empty or the price did not move.
@@ -172,45 +161,54 @@ fn encode(round: u64, closed: &Closed) -> State {
 }
 
 impl Predict {
-    fn running(&self) -> Option<Market> {
+    fn here(&self) -> Option<u64> {
         let here = self.here.try_get().none_if_missing().unwrap_or(false);
         here.then(|| self.market.get())
     }
 
-    fn price(&self) -> Option<u64> {
-        let quote = self.config.get().feed.client().quote()?;
-        (past(quote.at) <= STALE_MS * MS).then_some(quote.price)
+    /// The middle of the prices in the second that starts at `ms`, once it is over.
+    fn price(&self, ms: u64) -> Option<u64> {
+        if now_ms() < ms + SECOND_MS {
+            return None;
+        }
+        let feed = self.config.get().feed;
+        let range = feed.client().range(ms / SECOND_MS, 1)?;
+        Some(range.low + (range.high - range.low) / 2)
     }
 
-    /// Writes down how a round ended, and returns it for Stellar.
-    fn close(&mut self, round: u64, start: u64, end: u64) -> State {
-        let (up, down) = self.pots(round);
-        let closed = Closed {
-            outcome: outcome(start, end, up, down),
-            start,
-            end,
-            up,
-            down,
-        };
+    /// Writes down how a round ended, tells Stellar, and gives what it is owed for the round.
+    fn end(&mut self, round: u64, closed: Closed) -> State {
         self.closed.at_mut(&round).set_exclusive(&closed);
-        for (side, pot) in [(true, up), (false, down)] {
+        for (side, pot) in [(true, closed.up), (false, closed.down)] {
             if pot > 0 {
                 self.pots.at_mut(&(round, side)).delete_exclusive();
             }
         }
         log_event(&ClosedEvent { round, closed });
+        let last = self.last.get();
+        // Rounds can be ended out of order, and Stellar keeps the newest.
+        if last.as_slice().first_chunk().is_some_and(|n| u64::from_be_bytes(*n) > round) {
+            return last;
+        }
         let state = encode(round, &closed);
         self.last.set_exclusive(&state);
         state
     }
 
-    fn start_timer(&self, market: u64) {
-        let tasks = self.config.get().tasks;
-        tasks.client().schedule(market, ROUND_MS, u32::MAX);
+    /// Ends a round that is over, if nobody did yet, and gives its result.
+    fn settle(&mut self, round: u64) -> Option<Closed> {
+        let closed = self.result(round)?;
+        if self.pots(round) != (0, 0) {
+            let state = self.end(round, closed);
+            if let Some(market) = self.here() {
+                self.config.get().port.client().commit(market, state);
+            }
+        }
+        Some(closed)
     }
 }
 
-#[contract(throws = PredictError, emits(StakeEvent, TurnEvent, ClosedEvent))]
+#[contract(throws = PredictError, emits(StakeEvent, ClosedEvent))]
 impl Predict {
     pub fn initialize(&mut self, config: &Config) {
         ensure(
@@ -221,7 +219,9 @@ impl Predict {
     }
 
     pub fn market(&self) -> Option<Market> {
-        self.running()
+        let open = now_ms() / ROUND_MS;
+        let start = self.price(open * ROUND_MS);
+        self.here().map(|id| Market { id, open, start })
     }
 
     /// What is staked on up and on down in a round that is not over.
@@ -230,10 +230,26 @@ impl Predict {
         (side(true), side(false))
     }
 
+    /// How a round with stakes went, from the moment that it is over.
     pub fn result(&self, round: u64) -> Option<Closed> {
-        let over = self.running().is_none_or(|m| round + 1 < m.open);
-        let closed = self.closed.at(&round).try_get().none_if_missing();
-        closed.filter(|_| over)
+        let (up, down) = self.pots(round);
+        if up + down == 0 {
+            let closed = self.closed.at(&round).try_get().none_if_missing();
+            return closed.filter(|c| c.up + c.down > 0);
+        }
+        let ends = (round + 2) * ROUND_MS;
+        if now_ms() < ends + SECOND_MS {
+            return None;
+        }
+        let start = self.price(ends - ROUND_MS).unwrap_or(0);
+        let end = self.price(ends).unwrap_or(0);
+        Some(Closed {
+            outcome: outcome(start, end, up, down),
+            start,
+            end,
+            up,
+            down,
+        })
     }
 
     /// What a player has on up and on down in a round, and has not claimed.
@@ -244,24 +260,29 @@ impl Predict {
 
     /// Stakes on the open round.
     pub fn stake(&mut self, round: u64, up: bool, amount: i128) {
-        let market = self.running().or_throw(PredictError::WrongMarket);
-        let since = past(market.turned);
-        ensure(
-            round == market.open && since < (ROUND_MS - CLOSED_MS) as u64 * MS,
-            PredictError::Closed,
-        );
+        ensure(self.here().is_some(), PredictError::WrongMarket);
+        let now = now_ms();
+        let open = round == now / ROUND_MS && now % ROUND_MS < ROUND_MS - CLOSED_MS;
+        ensure(open, PredictError::Closed);
         ensure((LEAST..=MOST).contains(&amount), PredictError::BadAmount);
         let player = get_caller();
-        // Its place is taken now, so that the round can end even if storage runs out.
         let mut closed = self.closed.at_mut(&round);
-        if closed.try_get().none_if_missing().is_none() {
-            closed.set(&Closed {
-                outcome: Outcome::Void,
-                start: 0,
-                end: 0,
-                up: 0,
-                down: 0,
-            });
+        match closed.try_get().none_if_missing() {
+            // The market went home during this round, and came back.
+            Some(closed) => ensure(closed.up + closed.down == 0, PredictError::Closed),
+            None => {
+                // Its place is taken now, so that the round can end even if storage runs out.
+                closed.set(&Closed {
+                    outcome: Outcome::Void,
+                    start: 0,
+                    end: 0,
+                    up: 0,
+                    down: 0,
+                });
+                let ends = (round + 2) * ROUND_MS + SECOND_MS;
+                let tasks = self.config.get().tasks;
+                tasks.client().schedule(round, (ends - now) as u32, 1);
+            }
         }
         self.pots.at_mut(&(round, up)).increase(amount);
         self.stakes
@@ -283,7 +304,7 @@ impl Predict {
     /// Pays the caller what a round owes them, and deletes their stake. One that is
     /// owed nothing can be deleted too, so that it does not take up storage.
     pub fn claim(&mut self, round: u64) {
-        let closed = self.result(round).or_throw(PredictError::NotOver);
+        let closed = self.settle(round).or_throw(PredictError::NotOver);
         let player = get_caller();
         let (up, down) = self.stake_of(round, &player);
         ensure(up + down > 0, PredictError::NothingToClaim);
@@ -301,17 +322,6 @@ impl Predict {
             token.client().transfer(&player, due);
         }
     }
-
-    /// Starts the timer again if the operator gave up on it. Anyone may; a
-    /// running timer is left alone.
-    pub fn wake(&mut self) {
-        let market = self.running().or_throw(PredictError::WrongMarket);
-        let tasks = self.config.get().tasks;
-        let task = tasks.client().task(&get_current_address(), market.id);
-        if task.is_none_or(|t| past(t.due) > GIVEN_UP_MS * MS) {
-            self.start_timer(market.id);
-        }
-    }
 }
 
 #[contract]
@@ -327,21 +337,13 @@ impl FlybyApp for Predict {
         let config = self.config.get();
         ensure(config.port == get_caller(), PredictError::NotAllowed);
         ensure(*app == config.home, PredictError::Stranger);
-        ensure(self.running().is_none(), PredictError::WrongMarket);
-        // A market that was here before left results under its last two numbers.
-        let before = self.market.try_get().none_if_missing();
-        self.market.set_exclusive(&Market {
-            id: delegation,
-            open: before.map_or(1, |m| m.open + 2),
-            turned: get_block_timepoint(),
-            start: None,
-        });
+        ensure(self.here().is_none(), PredictError::WrongMarket);
+        self.market.set_exclusive(&delegation);
         self.here.set_exclusive(&true);
         self.last.set_exclusive(&state);
-        self.start_timer(delegation);
     }
 
-    /// The market goes home when its owner asks for it on Stellar. Both rounds
+    /// The market goes home when its owner asks for it on Stellar. Rounds that are not over
     /// are void, so everyone can still claim their stake here.
     fn flyby_release(&mut self, delegation: u64) {
         let port = self.config.get().port;
@@ -349,58 +351,36 @@ impl FlybyApp for Predict {
             get_caller() == port.client().operator(),
             PredictError::NotAllowed,
         );
-        let market = self.running().filter(|m| m.id == delegation);
-        let open = market.or_throw(PredictError::WrongMarket).open;
-        let mut last = self.last.get();
+        ensure(
+            self.here() == Some(delegation),
+            PredictError::WrongMarket,
+        );
         self.here.set_exclusive(&false);
-        for round in [open - 1, open] {
-            if self.pots(round) != (0, 0) {
-                last = self.close(round, 0, 0);
+        let open = now_ms() / ROUND_MS;
+        for round in open - 2..=open {
+            let (up, down) = self.pots(round);
+            if up + down > 0 {
+                let closed = self.result(round).unwrap_or(Closed {
+                    outcome: Outcome::Void,
+                    start: 0,
+                    end: 0,
+                    up,
+                    down,
+                });
+                self.end(round, closed);
             }
         }
-        port.client().release(delegation, last);
+        port.client().release(delegation, self.last.get());
     }
 }
 
 #[contract]
 impl FlybyTick for Predict {
-    /// Ends the running round, starts the open one, and opens the next.
-    fn flyby_tick(&mut self, id: u64) -> bool {
-        let config = self.config.get();
-        ensure(config.tasks == get_caller(), PredictError::NotAllowed);
-        let Some(market) = self.running().filter(|m| m.id == id) else {
-            return false;
-        };
-        let now = *get_block_timepoint();
-        let ran = past(market.turned);
-        let round = ROUND_MS as u64 * MS;
-        let late = ran.saturating_sub(round);
-        // Stakes must have been closed for a while, also after a late turn.
-        if ran < round - SLACK_MS * MS {
-            return true;
-        }
-        let price = self.price();
-        let running = market.open - 1;
-        if self.pots(running) != (0, 0) {
-            // A round that ran far too long is not the one people staked on.
-            let end = price.filter(|_| ran <= round * 2).unwrap_or(0);
-            let state = self.close(running, market.start.unwrap_or(0), end);
-            config.port.client().commit(id, state);
-        }
-        let market = Market {
-            id,
-            open: market.open + 1,
-            // The timer keeps its beat after a late turn, and no round may be cut short. So
-            // this one lasts until the beat after the next.
-            turned: TimePoint::new(match late {
-                _ if late <= SLACK_MS * MS => now - late,
-                _ if late < round => now - late + round,
-                _ => now,
-            }),
-            start: price,
-        };
-        self.market.set_exclusive(&market);
-        log_event(&TurnEvent { market });
-        true
+    /// Ends a round when it is over. Should this never come, the first claim does the same.
+    fn flyby_tick(&mut self, round: u64) -> bool {
+        let tasks = self.config.get().tasks;
+        ensure(tasks == get_caller(), PredictError::NotAllowed);
+        self.settle(round);
+        false
     }
 }

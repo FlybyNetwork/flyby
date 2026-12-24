@@ -6,11 +6,11 @@ import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { Player } from "./player.ts";
 
-/** As in contract/src/lib.rs: a round's length, and how long before its end staking stops. */
+/** As in contract/src/lib.rs: a round's length, and how long before it runs staking stops. */
 const ROUND_MS = 30_000;
 const CLOSED_MS = 4_000;
-/** The contract starts a timer again once a turn is this late. */
-const GIVEN_UP_MS = 60_000;
+/** The price of a second is known once it is over, and a little later here. */
+const KNOWN_MS = 1200;
 const PAST = 6;
 
 const { flyby, contracts } = await join();
@@ -19,9 +19,9 @@ const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 
 let market: Awaited<ReturnType<Player["market"]>>;
-let stakes: Awaited<ReturnType<Player["stakes"]>> = { pots: [0n, 0n], mine: [0n, 0n] };
-/** Whether this player has been set up, with money left or not. */
-let here = false;
+const NOTHING: Awaited<ReturnType<Player["stakes"]>> = { pots: [0n, 0n], mine: [0n, 0n] };
+/** On the round that `market` has open. */
+let stakes = NOTHING;
 let owed: Awaited<ReturnType<Player["owed"]>> = [];
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
@@ -32,15 +32,18 @@ let trace: [at: number, price: number][] = [];
 
 const dollars = (p: bigint) =>
   (Number(p) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
-/** Milliseconds until the open round's turn. */
-const left = () => (market ? ROUND_MS - (clock.now() - Number(market.turned / 1_000_000n)) : 0);
+/** The clock makes the rounds: which one takes stakes, and the milliseconds until it runs. */
+const open = () => Math.floor(clock.now() / ROUND_MS);
+const left = () => (market ? ROUND_MS - (clock.now() % ROUND_MS) : 0);
+/** A round goes by the time at which it starts to run. */
+const named = (round: number | bigint) => new Date((Number(round) + 1) * ROUND_MS).toLocaleTimeString("en-GB");
 
 /** The running round's price against its start price, which is the middle of the chart. */
 function chart() {
   const [area, line] = document.querySelectorAll(".chart path");
   const head = document.querySelector<HTMLElement>(".head")!;
   const start = Number(market?.start ?? 0);
-  const from = market ? Number(market.turned / 1_000_000n) : 0;
+  const from = Number(market?.open ?? 0) * ROUND_MS;
   const points = start ? trace.filter(([at]) => at >= from) : [];
   // At least 0.01% each way, so that a still price looks still.
   const reach = 1.2 * points.reduce((most, [, p]) => Math.max(most, Math.abs(p - start)), start / 10_000);
@@ -69,13 +72,14 @@ const { on, draw } = buttons(() => [
   $("price").textContent = price === undefined ? "–" : dollars(price);
   $("running").textContent = !market
     ? "The market is not on the session."
-    : market.start === null ? "" : `Round ${market.open - 1n} started at ${dollars(market.start)}.`;
+    : market.start === null ? "" : `The ${named(market.open - 1n)} round started at ${dollars(market.start)}.`;
   const closes = Math.ceil((left() - CLOSED_MS) / 1000);
-  $("next").textContent = !market ? "" : `Round ${market.open}: ${closes > 0 ? `stake within ${closes} s` : "staking is closed"}`;
-  const [up, down] = stakes.pots;
+  $("next").textContent = !market ? "" : closes > 0 ? `Stake on ${named(open())}: ${closes}\u00a0s left` : `${named(open())}: staking is closed`;
+  const { pots, mine: own } = market && open() === Number(market.open) ? stakes : NOTHING;
+  const [up, down] = pots;
   $("up").textContent = xlm(up);
   $("down").textContent = xlm(down);
-  const [mineUp, mineDown] = stakes.mine;
+  const [mineUp, mineDown] = own;
   const mine = [mineUp && `${xlm(mineUp)} on up`, mineDown && `${xlm(mineDown)} on down`].filter(Boolean);
   $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.` : "";
 });
@@ -88,7 +92,6 @@ async function read() {
 
 function show({ now, held, approved, due, found, before }: Awaited<ReturnType<typeof read>>) {
   [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
-  here = approved;
   if (found) stakes = found;
   if (before) $("past").replaceChildren(...before);
   draw();
@@ -103,8 +106,8 @@ async function past(open: bigint) {
     const row = document.createElement("li");
     row.className = ["up", "down", ""][Number(result.outcome)]!;
     row.textContent = result.outcome === 2n
-      ? `Round ${round}: stakes given back`
-      : `Round ${round}: ${result.outcome === 0n ? "up" : "down"}, ${dollars(result.start)} to ${dollars(result.end)}`;
+      ? `${named(round)}: stakes given back`
+      : `${named(round)}: ${result.outcome === 0n ? "up" : "down"}, ${dollars(result.start)} to ${dollars(result.end)}`;
     return [row];
   });
 }
@@ -120,7 +123,7 @@ on("out", "Cashing out", async () => {
 });
 for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
-    await me.stake(market!.open, up, typed($<HTMLInputElement>("amount").value));
+    await me.stake(BigInt(open()), up, typed($<HTMLInputElement>("amount").value));
     await again();
   });
 }
@@ -150,9 +153,14 @@ const { again } = flyby.watch({
   },
 });
 
-setInterval(draw, 100);
+let known = 0;
 setInterval(() => {
-  if (here && market && left() < -GIVEN_UP_MS) me.wake().catch((e) => console.warn("Could not wake the market:", e));
-}, 5000);
+  draw();
+  // Nothing on the session says that a round started, and its first price comes a second later.
+  const now = Math.floor(clock.now() / ROUND_MS) + Math.floor((clock.now() - KNOWN_MS) / ROUND_MS);
+  if (now === known) return;
+  known = now;
+  again().catch((e) => console.warn("Could not read the market:", e));
+}, 100);
 $("notice").textContent = "";
 draw();

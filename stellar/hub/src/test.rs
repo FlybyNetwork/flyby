@@ -453,6 +453,21 @@ fn the_same_or_an_older_statement_pays_nothing() {
     assert_eq!(w.balance(&to), 200);
 }
 
+/// Stellar archives an entry that nobody writes, and hands it back with what it held.
+#[test]
+fn an_old_statement_pays_nothing_after_the_hub_was_archived() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.deposit(op, 7, 500).unwrap();
+    let to = Address::generate(&w.env);
+    let old = w.cash_out(op, 7, &to, 100);
+    assert_eq!(w.pay_signed(&old), Ok(100));
+    w.env.ledger().with_mut(|l| l.sequence_number += 3 * TTL);
+    assert_eq!(w.pay_signed(&old), Err(Some(Error::NothingDue)));
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 150)), Ok(50));
+    assert_eq!(w.balance(&to), 150);
+}
+
 #[test]
 fn payments_to_two_places_land_in_any_order() {
     let w = world();

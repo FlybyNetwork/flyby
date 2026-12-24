@@ -151,8 +151,14 @@ export async function run(
   } catch (e) {
     const name = method && reason(e, method);
     if (name) throw new Error(name, { cause: e });
-    throw refusal(e) ? e : new NoAnswer(`No answer to the call: ${e instanceof Error ? e.message : e}`, { cause: e });
+    throw refusal(e) ? e : new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
   }
+}
+
+/** An error's message with those of what caused it, as a page or a log shows no more than that. */
+function messages(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  return e.cause === undefined ? e.message : `${e.message}: ${messages(e.cause)}`;
 }
 
 /** Whether a contract said no, rather than the call not getting through. */

@@ -16,7 +16,7 @@ const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const app = toBase58(address(7));
 
 /** Starts the services with an engine that has these events and accepts these calls. */
-function start(t: TestContext, owed: Owed, events: unknown[] = [], call = async () => ({}), theirs: number | null = 5) {
+function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}) {
   mock.method(FlybyRandom.v0_1.key, "view", async () => {
     if (theirs === null) throw new Error("No such method");
     return { value: address(theirs) };
@@ -37,6 +37,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call = async 
     key: address(5),
     prove: async (request: any) => {
       proved.push(request);
+      await proving();
       return { point: new Uint8Array(32), challenge: new Uint8Array(16), response: new Uint8Array(32) } as any;
     },
     blockMs: 2,
@@ -163,6 +164,38 @@ test("the calls of many apps together are held to a total", async (t) => {
   await sleep(1500);
   await stop();
   assert.equal(most, 2000);
+});
+
+test("a burst of random requests holds up neither timers nor another app's request", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  mock.method(random_engine.v0_1.RandomRequestEvent, "decode", (e: any) => e.request);
+  let ticks = 0;
+  const { invocation } = FlybyTasks.v0_1.run;
+  mock.method(FlybyTasks.v0_1.run, "invocation", (...all: Parameters<typeof invocation>) => (ticks++, invocation(...all)));
+  const ask = (n: number, tag: number) => ({
+    request: { name: "RandomRequestEvent", topics: { app: address(n) }, fields: { tag: BigInt(tag), count: 1n, seed: new Uint8Array(32) } },
+  });
+  const timer = { name: "TaskEvent", topics: { app: address(8) }, fields: { tag: 0n, task: { every_ms: 50n, left: 99n, due: 0n } } };
+  const news = [...Array.from({ length: 100 * 40 }, (_, i) => ask(100 + (i % 100), i)), ask(9, 0), { task: timer }];
+  // One proof after another, as the thread makes them.
+  let last = Promise.resolve();
+  const proving = () => (last = last.then(() => sleep(5)));
+  const { starting, proved } = start(
+    t,
+    { block: "50", tasks: [], requests: [] },
+    news.map((n) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), ...n } })),
+    undefined,
+    undefined,
+    proving,
+  );
+  const stop = await starting;
+  await until(() => proved.length > 150);
+  await stop();
+  assert(ticks > 5, `${ticks} ticks`);
+  const turn = (proved as { app: ContractAddress }[]).findIndex((one) => toBase58(one.app) === toBase58(address(9)));
+  assert(turn >= 0 && turn <= 101, `proved at ${turn}`);
 });
 
 test("timers of any number of apps are held to a total, and a full session opens fast", async (t) => {

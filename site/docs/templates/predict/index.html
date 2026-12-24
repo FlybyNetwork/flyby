@@ -1,5 +1,5 @@
 <title>Up or down</title>
-<meta name="description" content="How the prediction market template works: rounds on a timer, stakes that share a block, a live price, and winners who take what the other side matched." />
+<meta name="description" content="How the prediction market template works: rounds on the clock, stakes that share a block, a price from the feed's history, and winners who take what the other side matched." />
 <article>
   <h1>Up or down</h1>
   <p class="lede">A new round every 30 seconds. Players stake on bitcoin going up or down, and the side that was right wins as much from the other as it put up itself.</p>
@@ -7,12 +7,10 @@
   <p>Players bet against each other and there is no house. The contract never owes more than it was given.</p>
   <section id="rounds">
     <h2>One round takes stakes while another runs</h2>
-    <p>A <a href="/docs/timers/">timer</a> turns the market. The round that was open starts to run at the current price, the one before it ends at that price, and a new one opens. If a turn comes late, the round that starts then lasts up to a minute, so that the market is back on the timer's beat and no round is cut short. If the next turn is late too, it can last longer still. One that ran for over 60 seconds, or over 90 after a late start, has no winner.</p>
+    <p>The clock makes the rounds: one starts on every minute and half minute. No call has to come at the right moment, so a session that stalls cannot make a round longer or shorter.</p>
     <p>Staking closes four seconds before a round starts, so nobody stakes on a price they have already seen.</p>
-    <pre data-src="apps/predict/contract/src/lib.rs"><code>ensure(
-    round == market.open &amp;&amp; since &lt; (ROUND_MS - CLOSED_MS) as u64 * MS,
-    PredictError::Closed,
-);</code></pre>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>let open = round == now / ROUND_MS &amp;&amp; now % ROUND_MS &lt; ROUND_MS - CLOSED_MS;
+ensure(open, PredictError::Closed);</code></pre>
   </section>
   <section id="many">
     <h2>Any number of stakes in one block</h2>
@@ -20,8 +18,11 @@
     <pre data-src="apps/predict/contract/src/lib.rs"><code>self.pots.at_mut(&amp;(round, up)).increase(amount);</code></pre>
   </section>
   <section id="price">
-    <h2>When there is no good price</h2>
-    <p>The contract does not use a <a href="/docs/prices/">price</a> older than one second. A round with a missing price has no winner, and neither has one with an unchanged price or an empty side. Everyone then claims their own stake back.</p>
+    <h2>The feed's history decides</h2>
+    <p>The <a href="/docs/prices/">price feed</a> keeps the lowest and highest price of every second for a week. The contract takes the middle of the two for the second in which a round started, and for the one in which it ended. So the result is the same whoever works it out, and however late.</p>
+    <pre data-src="apps/predict/contract/src/lib.rs"><code>let range = feed.client().range(ms / SECOND_MS, 1)?;
+Some(range.low + (range.high - range.low) / 2)</code></pre>
+    <p>A round with a missing price has no winner, and neither has one with an unchanged price or an empty side. Everyone then claims their own stake back.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>fn outcome(start: u64, end: u64, up: i128, down: i128) -> Outcome {
     if start == 0 || end == 0 || start == end || up == 0 || down == 0 {
         Outcome::Void
@@ -37,6 +38,7 @@
     <p>Only what the other side matches is at risk. Winners get their stake back and share what was matched, and losers get back what was not. Were the whole pot at stake, someone could put next to nothing on an empty side in the last second and win everything on the other. Shares are rounded down.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>let matched = right.min(wrong);
 won + won * matched / right + lost * (wrong - matched) / wrong</code></pre>
+    <p>A round's first stake sets a <a href="/docs/timers/">timer</a> for its end, which writes the result down and sends it to Stellar. Should the timer never come, the first <code>claim</code> does the same.</p>
     <p>The contract does not pay a list of players, because a long list would not fit in one call. Each one calls <code>claim</code> once.</p>
   </section>
   <section id="storage">
@@ -49,6 +51,7 @@ won + won * matched / right + lost * (wrong - matched) / wrong</code></pre>
       <li>The market is one record and belongs to the contract's owner, who can bring it home. Stakes can still be claimed on the session afterwards.</li>
       <li>If you replace the contracts, the old ones still pay what they owe. The page looks for its player's rounds there too, as long as the session is the same.</li>
       <li>Only the last round is kept on Stellar.</li>
+      <li>A round that nobody ends within a week has lost its prices, and gives every stake back.</li>
       <li>The operator brings the price and chooses the order of calls. Players trust it not to bet against them.</li>
     </ul>
   </section>
