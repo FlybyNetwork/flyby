@@ -146,12 +146,12 @@ export async function startServer(options: ServerOptions) {
 
   const stopTail = tail(
     client,
-    () => {
+    (told) => {
       const all = new Map<string, ContractAddress>();
       for (const stream of streams) {
         for (const c of stream.contracts) all.set(toBase58(c), c);
         // Said only now that every later read includes this stream's contracts.
-        if (!stream.ready) stream.response.write(": ready\n\n");
+        if (!stream.ready) stream.response.write(`: ready ${told}\n\n`);
         stream.ready = true;
       }
       return [...all.values()];

@@ -762,8 +762,8 @@ test("blocks are told with every call signed, except the newest", async () => {
     const answer = await fetch(`${url}/blocks?from=${at}`);
     return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [] };
   };
-  await sleep(200);
-  const { blocks } = await ask(from);
+  let blocks: Block[] = [];
+  for (const end = Date.now() + 10_000; !blocks.some((b) => b.calls.length) && Date.now() < end; await sleep(50)) ({ blocks } = await ask(from));
   assert.deepEqual(blocks.map((b) => b.height), blocks.map((_, i) => from + i));
   const calls = blocks.flatMap((b) => b.calls);
   assert(calls.length > 0);

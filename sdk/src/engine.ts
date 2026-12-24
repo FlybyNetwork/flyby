@@ -90,7 +90,8 @@ export function gas(limit = CALL_GAS) {
 /** The client keeps polling a dropped transaction until it times out; this gives up at once. */
 async function settled<T>(
   send: (wait: WaitForTransactionReceiptOptions) => Promise<T>,
-  timeoutMs = 8000,
+  // A session that stood still for some seconds may yet run it.
+  timeoutMs = 20_000,
 ) {
   const stop = new AbortController();
   return send({

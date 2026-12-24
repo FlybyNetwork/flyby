@@ -85,12 +85,21 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
   return new Hub({ ...(key ? clientOptions(net, key) : readOptions(net)), contractId });
 }
 
-/** Throws the name of the hub's error if Stellar would refuse the call. */
-export function checkHub({ simulation, result }: contract.AssembledTransaction<contract.Result<unknown>>) {
+/** What Stellar's own token contract says most. */
+const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11: "the account may not use it", 13: "the account has no trustline for it" };
+
+/** Throws why Stellar would refuse the call, by the name of the hub's error if it is one. */
+export function checkHub({ simulation, result, options }: contract.AssembledTransaction<contract.Result<unknown>>) {
   // The library's own message comes from the contract's comments, and these have none.
-  const code = simulation && "error" in simulation && /Error\(Contract, #(\d+)\)/.exec(simulation.error)?.[1];
-  const known = code && HUB_ERRORS[Number(code) as keyof typeof HUB_ERRORS];
-  if (known) throw new Error(`The hub refused: ${known.message}`);
+  const error = simulation && "error" in simulation ? simulation.error : "";
+  const code = Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
+  // The newest comes first, so the last one is from the contract that refused: a token can, too.
+  const by = [...error.matchAll(/contract:(C[A-Z2-7]{55}), topics:\[error/g)].at(-1)?.[1];
+  if (by && by !== options.contractId) {
+    throw new Error(`The token refused: ${TOKEN_ERRORS[code] ?? `error ${code}`}`, { cause: error });
+  }
+  const known = HUB_ERRORS[code as keyof typeof HUB_ERRORS];
+  if (known) throw new Error(`The hub refused: ${known.message}`, { cause: error });
   result.unwrap();
 }
 

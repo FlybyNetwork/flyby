@@ -47,7 +47,7 @@ test("events are followed in a browser whose streams cannot be looped over", asy
   t.mock.method(ReadableStream.prototype, "pipeThrough", function (this: ReadableStream, ...to: Parameters<typeof pipeThrough>) {
     return Object.assign(pipeThrough.apply(this, to), { [Symbol.asyncIterator]: undefined });
   });
-  const { url, open } = await gateway(t, (response) => void response.write(`: ready\n\n${event}`));
+  const { url, open } = await gateway(t, (response) => void response.write(`: ready 6\n\n${event}`));
   const flyby = await openFlyby(url);
   let ready = 0;
   const blocks: number[] = [];

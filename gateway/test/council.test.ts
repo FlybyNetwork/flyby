@@ -56,6 +56,8 @@ const server = createServer(async (request, response) => {
       random: toBase58(url.pathname.startsWith("/swapped/") ? session.tasks : session.random),
       keys: toBase58(session.keys),
       tokens: session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) })),
+      block: 1,
+      blockMs: 10,
     }));
   }
   const blocks = await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS);

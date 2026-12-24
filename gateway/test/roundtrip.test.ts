@@ -142,7 +142,7 @@ async function gateway(t: TestContext, operator = session.operator) {
   const server = createServer(async (req, res) => {
     if (req.url === "/status") {
       const tokens = session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) }));
-      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, keys: toBase58(session.keys), tokens }));
+      return res.end(JSON.stringify({ network: net, hub: session.hub.options.contractId, operator, keys: toBase58(session.keys), tokens, block: 1, blockMs: 10 }));
     }
     const body = await new Response(req as never).text();
     const answer = await fetch("http://127.0.0.1:9613", {
@@ -271,6 +271,11 @@ test("tokens go in, move at engine speed, and come out once", async () => {
     clientOptions(net, alice),
   );
   assert.throws(() => checkHub(over), /OverCap/);
+  const poor = await session.hub.deposit(
+    { from: user, operator: session.operator, token: token.stellar, player: me, amount: 500_000n * TOKEN },
+    clientOptions(net, alice),
+  );
+  assert.throws(() => checkHub(poor), /The token refused: the balance is too low/);
 });
 
 test("the faucet's test dollars go back out to Stellar", async () => {

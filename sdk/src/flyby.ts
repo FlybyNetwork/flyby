@@ -121,7 +121,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       for (const { block } of events) saw(BigInt(block));
       options.take(events);
     };
-    return follow(url, { ...options, take }, background);
+    return follow(url, { ...options, take }, background, saw);
   }
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
@@ -304,6 +304,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         connected: soon,
         take: (events) => void (take?.(events) !== false && soon()),
       });
+      // A gateway that is full may refuse the stream, and still answer this.
+      soon();
       const stop = () => {
         stopped = true;
         unfollow();
@@ -386,6 +388,7 @@ function follow(
   url: string,
   { contracts, take, connected }: FollowOptions,
   background: boolean,
+  saw: (block: bigint) => void,
 ) {
   const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
   const page = globalThis.document as Document | undefined;
@@ -428,7 +431,11 @@ function follow(
           const lines = (rest + value).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
-            if (line === ": ready") void ready();
+            if (line.startsWith(": ready")) {
+              // No event of that block or before will come, so what is read now has to show it.
+              saw(BigInt(line.slice(7).trim() || 0));
+              void ready();
+            }
             if (line.startsWith("data: ")) take(JSON.parse(line.slice(6)).map(fromWire));
           }
         }

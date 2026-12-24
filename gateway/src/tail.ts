@@ -64,10 +64,11 @@ export async function readEvents(client: Client, wanted: Filter[], from: bigint)
 }
 
 /** Calls `take` with each new event of the contracts, each contract's in order, until
- * stopped. Starts from the next block unless given one. */
+ * stopped. Starts from the next block unless given one. `contracts` hears up to which block
+ * the events were told, as it is asked before each read. */
 export function tail(
   client: Client,
-  contracts: () => ContractAddress[],
+  contracts: (told: bigint) => ContractAddress[],
   everyMs: number,
   take: (events: EngineEvent[], behind: boolean) => void,
   onError: (error: unknown) => void,
@@ -80,7 +81,7 @@ export function tail(
       try {
         // First, as whoever `contracts` names may be told that nothing from now on is missed.
         from ??= (await client.getChainTip()).blockHeight + 1n;
-        const wanted = contracts();
+        const wanted = contracts(from - 1n);
         if (!wanted.length) {
           from = (await client.getChainTip()).blockHeight + 1n;
           await sleep(everyMs);
