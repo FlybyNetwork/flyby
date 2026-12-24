@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { calldata, contractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { connect, gas, openWallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { askAll, Journal } from "../src/journal.ts";
+import { askAll, type Block, Journal } from "../src/journal.ts";
 import { runAgain } from "../src/member.ts";
 import { startNode } from "../src/node.ts";
 
@@ -46,9 +46,12 @@ for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30
     const now = BigInt(Date.now()) * 1_000_000n;
     const make = (after: bigint) => ["dev_produceBlock", { blockTimepoint: String(now + after) }] as [string, object];
     for (const { error } of await askAll(first.url, [make(1n), make(2n), make(3n)])) assert.equal(error, undefined);
-    for (let i = 0; i < 100 && Number((await client.getChainTip()).blockHeight) < from + 3; i++) await sleep(50);
-
-    const blocks = await journal.blocks(from + 1, 1);
+    // It is told once the block after it is there too.
+    let blocks: Block[] = [];
+    for (let i = 0; i < 600 && !blocks.length; i++) {
+      await sleep(50);
+      blocks = await journal.blocks(from + 1, 1);
+    }
     assert.equal(blocks[0]!.calls.length, count);
     await runAgain(await connect(second.url), second.url, blocks);
 

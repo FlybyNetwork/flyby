@@ -529,12 +529,14 @@ test("calls that clash in one block all land, each of them once", async (t) => {
     t.after(flyby.follow({ contracts: [feed], take }));
     await sleep(300);
     const prices = Array.from({ length: 24 }, (_, i) => BigInt(1000 + sent + i));
+    // They take up to 100 blocks, of which a busy machine makes 10 a second.
+    const timeoutMs = 30_000;
     const keeper = openWallet(client, key);
     // The gateway serves callers that send for themselves, so nothing here resends.
     const tell = (p: bigint) =>
       sent
-        ? run(keeper, push(feed, p))
-        : keeper.executeAndWait({ invocation: push(feed, p), gasLimit: gas() }, { timeoutMs: 8000, pollingIntervalMs: 5 });
+        ? run(keeper, push(feed, p), undefined, timeoutMs)
+        : keeper.executeAndWait({ invocation: push(feed, p), gasLimit: gas() }, { timeoutMs, pollingIntervalMs: 5 });
     const lost = (await Promise.allSettled(prices.map(tell))).filter((r) => r.status === "rejected");
     assert.equal(lost.length, 0, `${lost.length} were lost: ${lost[0]?.reason}`);
     for (let i = 0; i < 40 && seen.length < prices.length; i++) await sleep(50);
