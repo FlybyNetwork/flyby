@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Keypair } from "@stellar/stellar-sdk";
-import { NETWORKS, openFlyby, until } from "@flyby/sdk";
+import { NETWORKS, NoAnswer, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
 
@@ -110,4 +110,15 @@ test("a read that new blocks overtook, or that came to a crowded gateway, is ask
   const { url } = await gateway(t, () => {});
   const { client } = await openFlyby(url);
   assert.equal(await client.getBalance({ address: contract }).then(() => "read", (e) => e.message), "read");
+});
+
+test("a call without an answer says why", async () => {
+  const lost = async () => {
+    throw new Error("Could not complete it", { cause: new Error("The engine dropped it") });
+  };
+  await assert.rejects(run({ executeAndWait: lost } as unknown as Wallet, {} as never), (e) => {
+    assert(e instanceof NoAnswer);
+    assert.equal(e.message, "No answer to the call: Could not complete it: The engine dropped it");
+    return true;
+  });
 });
