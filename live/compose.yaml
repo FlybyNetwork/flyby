@@ -1,5 +1,6 @@
 # The public site on a machine of its own, with these names pointing to it:
 # docker compose -f live/compose.yaml up -d --build
+# With CLOSING=--closing in front, the session takes no more deposits, for good.
 # With COUNCIL=2 in front, its first start makes a council of two for good, which runs beside it.
 name: flyby-live
 x-names: &names
@@ -16,7 +17,8 @@ x-names: &names
 services:
   flyby:
     build: ..
-    command: ["node", "start.ts", "--host", "0.0.0.0", "--live", "--council=${COUNCIL:-}"]
+    # A list would pass an empty CLOSING on as an argument.
+    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-}
     init: true
     restart: unless-stopped
     stop_grace_period: 120s
