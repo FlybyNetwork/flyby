@@ -138,48 +138,15 @@ const patience = () => new Patience(1000, 60_000);
 const longPatience = () => new Patience(2000, 600_000);
 const recordId = (app: string, key: Uint8Array) => `${app}/${Buffer.from(key).toString("hex")}`;
 
-/** Where to read Stellar's events from. It forgets them after about a week. If nothing came
- * meanwhile that the engine lacks, all that is left is read; else the session cannot go on,
- * as arrivals are taken in order and none may be skipped. */
-export async function placeToRead(
-  { stellar, calls: { hub, operator }, client, port }: Pick<BridgeOptions, "stellar" | "calls" | "client" | "port">,
-  place: Pick<Progress, "ledger" | "cursor">,
-): Promise<Pick<Progress, "ledger" | "cursor">> {
-  const { oldestLedger } = await stellar.getHealth();
-  // A server that is behind refuses our place too, but has forgotten nothing.
-  if ((place.cursor ? heardUpTo(place.cursor) + 1 : place.ledger) >= oldestLedger) return place;
-  // Not the very oldest, which may be gone by the next call.
-  const oldest = { ledger: oldestLedger + 10, cursor: undefined };
-  const { value: next } = await FlybyPort.v0_1.nextArrival.view({ client, address: port });
-  if ((await hub.operator({ operator })).result.unwrap().arrivals < next) return oldest;
-  const filters = arrivalsAndMore(hub, operator);
-  let page = await stellar.getEvents({ filters, startLedger: oldest.ledger, limit: 100 });
-  for (let before = ""; page.cursor !== before; ) {
-    for (const { topic, value } of page.events) {
-      const data = hub.parseEvent(topic, value)?.data;
-      if (data && "arrival" in data && data.arrival === next) return oldest;
-    }
-    before = page.cursor;
-    page = await stellar.getEvents({ filters, cursor: before, limit: 100 });
-  }
-  throw new Error(
-    `Arrival ${next} came while this session was off, and Stellar no longer has its event. The session cannot go on; open a new one in another folder`,
-  );
-}
+/** Whether Stellar still has every event that is to be read. It forgets them after about a week. */
+export const remembered = ({ cursor, ledger }: Pick<Progress, "ledger" | "cursor">, oldestLedger: number) =>
+  (cursor ? heardUpTo(cursor) + 1 : ledger) >= oldestLedger;
 
 /** The last ledger whose events have all been read. */
 function heardUpTo(cursor: string | undefined) {
   const position = /^\d+/.exec(cursor ?? "")?.[0] ?? "0";
   return Number((BigInt(position) + 1n) >> 32n) - 1;
 }
-
-export const forgotten = (e: unknown) => /within the ledger range/.test(message(e));
-
-const arrivalsAndMore = (hub: HubCalls["hub"], operator: number): rpc.Api.EventFilter[] => [{
-  type: "contract",
-  contractIds: [hub.options.contractId],
-  topics: ["Delegated", "Deposited", "UndelegationRequested", "RolledBack"].map((name) => hub.spec.eventTopicFilter(name, { operator })),
-}];
 
 export function startBridge(options: BridgeOptions) {
   const bridge = new Bridge(options);
@@ -260,14 +227,16 @@ class Bridge {
   async bringIn() {
     const { stellar, calls } = this.o;
     const { hub, operator } = calls;
-    const filters = arrivalsAndMore(hub, operator);
+    const topics = ["Delegated", "Deposited", "UndelegationRequested", "RolledBack"].map((name) =>
+      hub.spec.eventTopicFilter(name, { operator }),
+    );
+    const filters: rpc.Api.EventFilter[] = [
+      { type: "contract", contractIds: [hub.options.contractId], topics },
+    ];
     const { cursor, ledger } = this.read;
     const page = await stellar.getEvents(
       cursor ? { filters, cursor, limit: 100 } : { filters, startLedger: ledger, limit: 100 },
-    ).catch(async (e) => {
-      if (forgotten(e)) Object.assign(this.read, await placeToRead(this.o, this.read));
-      throw e;
-    });
+    );
     for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
       this.read.ledger = Math.max(this.read.ledger, ledger);

@@ -7,7 +7,7 @@ import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { type BridgeEvent, type Progress, placeToRead, startBridge } from "./bridge.ts";
+import { type BridgeEvent, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
   type Client,
   clientOptions,
@@ -125,6 +125,13 @@ export async function startSession(options: SessionOptions) {
     if (options.council && !isCouncil(saved.council!, options.council)) {
       throw new Error(`${dir} was opened with another council or threshold, which the hub cannot change. If a member moved, change its url in session.json`);
     }
+    const stellar = openRpc(net);
+    // It would miss deposits, and records asked for or taken back, while the hub sent it more.
+    if (!remembered(saved.progress, (await stellar.getHealth()).oldestLedger)) {
+      throw new Error(
+        `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
+      );
+    }
     const hub = openHub(net, saved.hub, keys.owner);
     await checkVersion(hub);
     const { operator } = saved;
@@ -140,7 +147,6 @@ export async function startSession(options: SessionOptions) {
     }
     const feeds = saved.feeds.map((f) => ({ name: f.name, engine: engineAddress(f.engine) }));
     const tokens = saved.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
-    const stellar = openRpc(net);
     const tasks = engineAddress(saved.tasks);
     const random = engineAddress(saved.random);
     const passes = engineAddress(saved.keys);
@@ -165,13 +171,10 @@ export async function startSession(options: SessionOptions) {
     });
     // Named after the port: a new session in this folder does not owe what an old one did.
     const payments = new Payments(join(dir, `payments-${saved.port}.db`));
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, ...keys });
-    // Before the session is served: one that lacks an arrival must not be sent more.
-    Object.assign(saved.progress, await placeToRead({ stellar, calls, client, port }, saved.progress));
     const stopBridge = startBridge({
       payments,
       stellar,
-      calls,
+      calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, ...keys }),
       client,
       wallet,
       port,
