@@ -53,13 +53,17 @@ export class Player extends Account {
 
   /** The rounds that owe this player something. Those that do not are forgotten. */
   async owed() {
+    // Before the stakes, so that one in a round found over is among them.
+    const open = (await this.market())?.open ?? 0n;
     const seen = await Promise.all(
       this.rounds.map(async (round) => {
         const [closed, { mine }] = await Promise.all([this.result(round), this.stakes(round)]);
-        return { round, closed, amount: closed ? due(closed, mine) : 0n };
+        // A round that nobody has a stake in never gets a result.
+        const over = !!closed || (round < open && mine[0] + mine[1] === 0n);
+        return { round, over, amount: closed ? due(closed, mine) : 0n };
       }),
     );
-    const settled = new Set(seen.filter((s) => s.closed && s.amount === 0n).map((s) => s.round));
+    const settled = new Set(seen.filter((s) => s.over && s.amount === 0n).map((s) => s.round));
     if (settled.size) this.rounds = this.rounds.filter((round) => !settled.has(round));
     return seen.filter((s) => s.amount > 0n);
   }
