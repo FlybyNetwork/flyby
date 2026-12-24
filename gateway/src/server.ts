@@ -96,9 +96,10 @@ export interface ServerOptions {
   journal: Journal;
   client: Client;
   pace: Pace;
-  status: Omit<Status, "block" | "freeGb" | "cashOuts">;
+  status: Omit<Status, "block" | "freeGb" | "cashOuts" | "link">;
   freeGb: () => Promise<number>;
   cashOuts: () => Status["cashOuts"];
+  link: () => Status["link"];
   /** Whether little of the disk is left. */
   isLow: () => boolean;
   /** Whether it is too full for any call. */
@@ -233,7 +234,7 @@ export async function startServer(options: ServerOptions) {
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
         const [{ blockHeight }, freeGb] = await Promise.all([client.getChainTip(), options.freeGb()]);
-        return json(who, response, { ...options.status, block: Number(blockHeight), freeGb, cashOuts: cashOuts() });
+        return json(who, response, { ...options.status, block: Number(blockHeight), freeGb, cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc":
         if (!background) await pace.called();

@@ -77,6 +77,7 @@ before(async () => {
     },
     freeGb: async () => 42,
     cashOuts: () => ({ waiting: 1, seconds: 5, failed: 2 }),
+    link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,
     isFull: () => false,
     faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),

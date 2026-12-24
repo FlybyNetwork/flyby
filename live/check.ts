@@ -35,13 +35,14 @@ for (const page of pages) {
   console.log("ok", page);
 }
 
-type Status = { block: number; hub: string; freeGb: number; council?: { threshold: number; members: { url: string }[] } };
+type Status = { block: number; hub: string; freeGb: number; link: { seconds: number; heard: number }; council?: { threshold: number; members: { url: string }[] } };
 const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as Status;
 const first = await height();
 await sleep(3000);
-const { block, hub, freeGb, council } = await height();
+const { block, hub, freeGb, link, council } = await height();
 assert(block > first.block, "The session makes no blocks");
 assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
+assert(link.seconds < 120 && link.heard < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
 for (const { url } of council?.members ?? []) {
   const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };

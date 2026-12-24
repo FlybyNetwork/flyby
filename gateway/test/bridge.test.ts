@@ -246,7 +246,7 @@ function open(
     delegated: 2n ** 60n,
     ...work,
   };
-  const stopBridge = startBridge({
+  const bridge = startBridge({
     held,
     stellar: { getEvents: hub.getEvents },
     client: engine,
@@ -264,10 +264,10 @@ function open(
     report: (e: BridgeEvent) => events.push(e),
   } as unknown as BridgeOptions);
   const stop = async () => {
-    await stopBridge();
+    await bridge.stop();
     payments.close();
   };
-  return { events, saved, stop };
+  return { events, saved, stop, health: bridge.health };
 }
 
 async function until(what: string, met: () => boolean, seconds = 10) {
@@ -548,6 +548,25 @@ test("an engine whose chain is older than what was read is not read on from", as
   await until("the report", () => b.events.some((e) => e.kind === "retrying" && /older copy/.test(e.why)));
   await b.stop();
   assert.equal(b.saved.current?.block ?? 100n, 100n);
+});
+
+test("the link's health tells a silent Stellar from one app's refused record", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  hub.give("b", 1n);
+  hub.refuses = (b) => b.app === "b" && "app trapped";
+  const b = open(hub, { bundles: [bundle("a", 1n, 1n), bundle("b", 1n, 1n)] });
+  await until("the refusal", () => b.health().refused === 1, 20);
+  assert.deepEqual([b.health().waiting, b.health().seconds], [0, 0]);
+  await b.stop();
+
+  const silent = new PretendHub();
+  silent.give("a", 1n);
+  silent.trouble = () => "before";
+  const down = open(silent, { bundles: [bundle("a", 1n, 1n)] });
+  await until("some seconds without a landing", () => down.health().seconds >= 2);
+  assert.equal(down.health().waiting, 1);
+  await down.stop();
 });
 
 test("while cash-outs are held none is paid, and none is lost", async () => {

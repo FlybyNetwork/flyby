@@ -587,6 +587,33 @@
               "failed": {
                 "type": "integer",
                 "description": "Cash-outs that Stellar refused, which are tried again"
+              },
+              "held": {
+                "type": "boolean",
+                "description": "True while nobody is paid, because Stellar holds less than the session owes. Otherwise left out"
+              }
+            }
+          },
+          "link": {
+            "type": "object",
+            "description": "The link to Stellar. Older gateways leave it out",
+            "required": ["waiting", "seconds", "refused", "heard"],
+            "properties": {
+              "waiting": {
+                "type": "integer",
+                "description": "Bundles of commits not on Stellar yet"
+              },
+              "seconds": {
+                "type": "integer",
+                "description": "For how long some have waited without any landing"
+              },
+              "refused": {
+                "type": "integer",
+                "description": "Records whose own contract refuses their commits. They hold up no others"
+              },
+              "heard": {
+                "type": "integer",
+                "description": "Seconds since the hub's events were last read"
               }
             }
           }

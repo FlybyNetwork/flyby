@@ -39,7 +39,7 @@ onSession((s) => {
   status = s?.status;
   if (!s) {
     show("session", false, "It does not answer from here");
-    for (const name of ["blocks", "btc", "xlm", "cashouts", "money", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
+    for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
     return;
   }
   show("session", !s.status.closing, s.status.closing ? "It answers, and is about to end. Cash out what you have in it" : "It answers");
@@ -47,7 +47,7 @@ onSession((s) => {
     const pace = `${paceText(s)} a second`;
     show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : isResting(s) ? `Resting, ${pace}. Any call wakes it` : pace);
   }
-  const { freeGb, cashOuts } = s.status;
+  const { freeGb, cashOuts, link } = s.status;
   // An older gateway does not say.
   if (!cashOuts) show("cashouts", true, "It does not say how many wait");
   else {
@@ -55,6 +55,16 @@ onSession((s) => {
     const again = failed ? `, ${failed.toLocaleString("en")} tried again after a refusal` : "";
     if (held) show("cashouts", false, `None is paid for now, as Stellar holds less than it should. ${waiting.toLocaleString("en")} are waiting`);
     else show("cashouts", seconds < SLOW_S, waiting ? `${waiting.toLocaleString("en")} waiting, the first for ${seconds} s${again}` : `None waiting${again}`);
+  }
+  if (!link) show("link", true, "It does not say");
+  else {
+    const { waiting, seconds, refused, heard } = link;
+    // One app's fault, which holds up nobody else.
+    const own = refused ? `. ${refused === 1 ? "1 record is" : `${refused.toLocaleString("en")} records are`} refused by their own app` : "";
+    show("link", seconds < SLOW_S && heard < SLOW_S,
+      heard >= SLOW_S ? `It has heard nothing from Stellar for ${heard} s`
+      : seconds >= SLOW_S ? `${waiting.toLocaleString("en")} commits waiting, and none has landed for ${seconds} s`
+      : waiting ? `On its way: ${waiting.toLocaleString("en")}${own}` : `All saved${own}`);
   }
   show("disk", freeGb >= LOW_GB, freeGb >= LOW_GB ? `${freeGb.toLocaleString("en")} GB free` : `Only ${freeGb} GB free`);
 });

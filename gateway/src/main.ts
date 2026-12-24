@@ -182,6 +182,7 @@ const stopServer = await startServer({
   behindProxy: values["behind-proxy"],
   freeGb,
   cashOuts: session.cashOuts,
+  link: session.link,
   isLow: () => isLow,
   isFull: () => isFull,
   onError,

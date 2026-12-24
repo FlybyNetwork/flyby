@@ -201,7 +201,7 @@ export async function startSession(options: SessionOptions) {
     // Named after the port: a new session in this folder does not owe what an old one did.
     const payments = new Payments(join(dir, `payments-${saved.port}.db`));
     let held = false;
-    const stopBridge = startBridge({
+    const bridge = startBridge({
       held: () => held,
       payments,
       stellar,
@@ -244,7 +244,7 @@ export async function startSession(options: SessionOptions) {
     const stop = async () => {
       clearInterval(filling);
       stock.stop();
-      await Promise.all([stopBridge(), stopServices(), saver.stop()]);
+      await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
       await prover.stop();
       payments.close();
       journal.close();
@@ -267,6 +267,7 @@ export async function startSession(options: SessionOptions) {
       keys: passes,
       tokens,
       cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
+      link: bridge.health,
       /** Pays nobody until told otherwise. What is owed is kept. */
       hold: (yes: boolean) => void (held = yes),
       giveDollars: (receiver: ContractAddress) =>

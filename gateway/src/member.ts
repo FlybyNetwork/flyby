@@ -25,7 +25,7 @@ import { ASKED_BY, type Claim, hashOf, MOST_BODY, said, whatIsAsked } from "./co
 import { askAll, type Block } from "./journal.ts";
 import { died, holdFolder, startNode } from "./node.ts";
 import { sentIn, toStellar } from "./sent.ts";
-import { bundleMessage, cashOutMessage } from "./stellar.ts";
+import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
 
@@ -176,6 +176,10 @@ export async function startMember(options: MemberOptions) {
       save(sessionFile, session);
     }
     if (!session.code) {
+      // Another hub could pay out whatever its maker likes, with our signature or without.
+      if (!(await patiently(() => runsOurs(openRpc(options.stellar), session.hub, "flyby_hub")))) {
+        throw new Disagreement(`${session.hub} on Stellar is not our flyby_hub`);
+      }
       const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
       session.code = Object.fromEntries(OUR_NAMES.map((name) => [name, hash(name)])) as Record<OurName, string>;
       save(sessionFile, session);
