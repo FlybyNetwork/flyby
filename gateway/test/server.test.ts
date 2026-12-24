@@ -567,6 +567,17 @@ test("the engine slows down for background programs and speeds up for people", a
   // The stream is still open, but a page left open must not fill the disk.
   for (let i = 0; i < 100 && options.pace.blockMs() === 10; i++) await sleep(100);
   assert.equal(options.pace.blockMs(), 500);
+
+  // Nor must the reads of a page that nobody looks at.
+  const page = { hidden: true };
+  Object.assign(globalThis, { document: page });
+  t.after(() => Reflect.deleteProperty(globalThis, "document"));
+  const { client } = await openFlyby(url);
+  await client.getChainTip();
+  assert.equal(options.pace.blockMs(), 500);
+  page.hidden = false;
+  await client.getChainTip();
+  assert.equal(options.pace.blockMs(), 10);
 });
 
 test("blocks are told with every call signed, except the newest", async () => {

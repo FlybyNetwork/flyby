@@ -14,10 +14,14 @@ const DOLLAR = toBase58(new Uint8Array(32).fill(2) as ContractAddress);
 type Order = { buy: boolean; price: bigint; lots: bigint; id: number };
 const balances: Record<string, bigint> = { [XLM]: 10_000n * UNIT, [DOLLAR]: 6000n * UNIT };
 let open: Order[] = [];
+let puts = 0;
+/** What happens each time the maker looks at its offers. */
+let looked = () => {};
 const locks = (o: Order) => (o.buy ? ([DOLLAR, o.price * o.lots] as const) : ([XLM, o.lots * BigInt(LOT)] as const));
 
 /** The book: new offers replace the old ones, whose tokens come back. */
 function replace(orders: Omit<Order, "id">[]) {
+  puts++;
   for (const [token, amount] of open.map(locks)) balances[token]! += amount;
   open = orders.map((o, id) => ({ ...o, id }));
   for (const [token, amount] of open.map(locks)) balances[token]! -= amount;
@@ -58,7 +62,12 @@ mock.module("../src/exchange.ts", {
     Exchange: {
       v0_1: {
         place: { invocation: (_: unknown, _gas: unknown, { orders }: { orders: Order[] }) => orders },
-        orders: { view: async () => ({ value: { bids: side(true), asks: side(false) } }) },
+        orders: {
+          view: async () => {
+            looked();
+            return { value: { bids: side(true), asks: side(false) } };
+          },
+        },
       },
     },
   },
@@ -161,4 +170,20 @@ test("a loss that no round of the old day saw counts in the new one", async (t) 
     await until("offers the day after", () => open.length > 0);
     await stop();
   }
+});
+
+test("somebody who trades with it all the time does not keep its offers where they are", async (t) => {
+  Object.assign(balances, { [XLM]: 50_000n * UNIT, [DOLLAR]: 6000n * UNIT });
+  open = [];
+  trades = [];
+  delete (saved as { day?: unknown }).day;
+  t.after(() => (looked = () => {}));
+  const { said } = await start(t);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  looked = () => {
+    const best = open.find((o) => !o.buy);
+    if (best) best.lots--;
+  };
+  const before = puts;
+  await until("its offers taken away", () => puts > before);
 });

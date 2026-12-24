@@ -265,12 +265,16 @@ async function watchPrice() {
   if (!feed) return;
   const ask = { client: quiet.client, address: engineAddress(feed.engine) };
   let visible = false;
+  let last = { at: 0n, heard: 0 };
   new IntersectionObserver(([e]) => (visible = e!.isIntersecting)).observe($("price"));
   for (;;) {
     if (visible && !document.hidden) {
       const value = await FlybyFeed.v0_1.quote.view(ask).then((q) => q.value, () => null);
+      if (value && value.at !== last.at) last = { at: value.at, heard: performance.now() };
+      // Some clocks are off by seconds, and a price that stopped long ago is new to this page.
+      const stopped = performance.now() - last.heard > 5000 || Date.now() - Number(last.at / 1_000_000n) > 60_000;
       $("price").textContent = value
-        ? `${feed.name} ${(Number(value.price) / 1e8).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        ? `${feed.name} ${stopped ? "has stopped. It was " : ""}${(Number(value.price) / 1e8).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${stopped ? "." : ""}`
         : `${feed.name}: waiting for a price`;
     }
     await new Promise((done) => setTimeout(done, 1000));

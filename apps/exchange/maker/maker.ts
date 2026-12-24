@@ -17,6 +17,8 @@ const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url
 /** A price older than this is not one to trade at. */
 const STALE_MS = 5000;
 const ROUND_MS = 250;
+/** Rounds in a row that somebody traded into, before it takes its offers away to count. */
+const MISSES = 4;
 /** Blocks the list of trades may be behind: about two seconds. */
 const LATE = 200n;
 const RESTOCK_MS = 600_000;
@@ -181,6 +183,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
 
   /** The block up to which its trades were last counted. */
   let counted: bigint | undefined;
+  let missed = 0;
   let heard = { at: 0n, when: 0 };
   let restocked = 0;
   let state = "";
@@ -199,7 +202,12 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       return now("no fresh price");
     }
     const held = await holdings();
-    if (!held) return;
+    if (!held) {
+      // Whoever trades with it all the time must not hold its offers at an old price.
+      if (++missed % MISSES === 0) await put([]);
+      return;
+    }
+    missed = 0;
     const { open, funds } = held;
     const price = fromFeed(Number(latest.price));
     const date = new Date().toISOString().slice(0, 10);

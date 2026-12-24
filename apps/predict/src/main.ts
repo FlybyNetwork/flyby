@@ -20,6 +20,8 @@ const { PriceEvent } = flyby_engine.v0_1;
 
 let market: Awaited<ReturnType<Player["market"]>>;
 let stakes: Awaited<ReturnType<Player["stakes"]>> = { pots: [0n, 0n], mine: [0n, 0n] };
+/** Whether this player has been set up, with money left or not. */
+let here = false;
 let owed: Awaited<ReturnType<Player["owed"]>> = [];
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
@@ -86,6 +88,7 @@ async function read() {
 
 function show({ now, held, approved, due, found, before }: Awaited<ReturnType<typeof read>>) {
   [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
+  here = approved;
   if (found) stakes = found;
   if (before) $("past").replaceChildren(...before);
   draw();
@@ -150,7 +153,7 @@ const { again } = flyby.watch({
 
 setInterval(draw, 100);
 setInterval(() => {
-  if (ready && market && left() < -GIVEN_UP_MS) me.wake().catch((e) => console.warn("Could not wake the market:", e));
+  if (here && market && left() < -GIVEN_UP_MS) me.wake().catch((e) => console.warn("Could not wake the market:", e));
 }, 5000);
 $("notice").textContent = "";
 draw();

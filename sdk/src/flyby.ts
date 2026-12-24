@@ -73,7 +73,11 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
   const answer = await fetch(`${url}/status`);
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
   const status: Status = await answer.json();
-  const client = await connect(`${url}/rpc${background ? "?background" : ""}`);
+  const page = globalThis.document as Document | undefined;
+  const client = await connect(`${url}/rpc`, {
+    // A page nobody looks at must not keep the engine at full speed.
+    fetch: (rpc, init) => fetch(background || page?.hidden ? `${rpc}?background` : rpc, init),
+  });
   const saw = readFrom(client);
   const hub = openHub(status.network, status.hub);
 
