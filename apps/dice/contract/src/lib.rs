@@ -108,7 +108,7 @@ impl Dice {
     }
 
     /// Asks for a die. It lands in `flyby_random`, a few blocks later. With a `seed`
-    /// from the player, nobody knows the face before then.
+    /// from the player, nobody knows the face before they ask.
     pub fn roll(&mut self, delegation: u64, seed: [u8; 32]) {
         let mut game = self.mine(delegation);
         ensure(!game.rolling, DiceError::StillRolling);

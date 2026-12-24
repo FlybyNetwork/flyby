@@ -13,7 +13,7 @@ import { startPace } from "./pace.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { startServer } from "./server.ts";
-import { startSession } from "./session.ts";
+import { FEEDS, startSession } from "./session.ts";
 
 const { values } = parseArgs({
   options: {
@@ -67,6 +67,8 @@ if (await fetch(`http://127.0.0.1:${values.port}/status`).then(() => true, () =>
 const extra = values.feed.map((given) => {
   const [, name, symbol] = /^([A-Z0-9]+\/[A-Z]+)=([a-z0-9]+)$/.exec(given) ?? [];
   if (!name || !symbol) throw new Error(`Write a feed as ETH/USD=ethusdt, not ${given}`);
+  // Two sources would post to one feed, and the second is checked less.
+  if (FEEDS.includes(name)) throw new Error(`Every session has ${name} already`);
   return { name, symbol };
 });
 const urls = values.council?.split(",").filter(Boolean) ?? [];

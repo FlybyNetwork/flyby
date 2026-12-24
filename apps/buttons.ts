@@ -1,3 +1,5 @@
+import { NoAnswer } from "@flyby/sdk";
+
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** What a template's page does with its buttons: one at a time, and each only while
@@ -23,7 +25,10 @@ export function buttons(works: () => string[], drawn: () => void) {
       try {
         say((await work()) ?? "");
       } catch (e) {
-        say(`That did not work: ${(e as Error).message}`);
+        // Whoever presses again after a call that did land pays twice.
+        say(e instanceof NoAnswer
+          ? "No answer to that. If it went through, it will show here in a few seconds, so look before you try again."
+          : `That did not work: ${(e as Error).message}`);
       } finally {
         busy = false;
         draw();

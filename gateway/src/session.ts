@@ -55,7 +55,7 @@ const GIFT = 1000n * TOKEN;
 const STORAGE = 1_000_000n * TOKEN;
 
 /** In the order `status.feeds` lists them, which apps may rely on. */
-const FEEDS = ["BTC/USD", "XLM/USD"] as const;
+export const FEEDS: readonly string[] = ["BTC/USD", "XLM/USD"];
 
 export interface SessionOptions {
   /** Keys, addresses and the engine's chain live here; reusing it resumes the session. */

@@ -246,22 +246,22 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
 
     /** Keeps `show` up to date with what `read` gives: at first, and after events of the contracts.
      * Reads never overlap, so an older state never replaces a newer one. `again` reads once more,
-     * and is done once a read that began after it is shown. */
+     * and is done once a read that began after it is shown. One that fails is tried again each second. */
     watch<T>({ contracts, read, show, take }: WatchOptions<T>) {
       let stopped = false;
-      let retry: ReturnType<typeof setTimeout> | undefined;
       const again = oneAtATime(async () => {
-        const state = await read();
-        if (!stopped) show(state);
+        while (!stopped) {
+          try {
+            const state = await read();
+            if (!stopped) show(state);
+            return;
+          } catch (e) {
+            console.warn("Could not read the state, trying once more:", e);
+            await new Promise((done) => setTimeout(done, 1000));
+          }
+        }
       });
-      const soon = () => {
-        if (stopped) return;
-        again().catch((e) => {
-          console.warn("Could not read the state, trying once more:", e);
-          clearTimeout(retry);
-          retry = setTimeout(soon, 1000);
-        });
-      };
+      const soon = () => void again();
       const unfollow = followed({
         contracts,
         connected: soon,
@@ -269,7 +269,6 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       });
       const stop = () => {
         stopped = true;
-        clearTimeout(retry);
         unfollow();
       };
       return { again, stop };

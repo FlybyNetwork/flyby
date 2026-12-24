@@ -78,6 +78,9 @@ async function settled<T>(
   });
 }
 
+/** Nobody said what became of a call. It may have run, so look before you send it again. */
+export class NoAnswer extends Error {}
+
 /** Sends one call and waits for it; throws if the contract refuses it. Given
  * the contract's `method`, the error's message is the refusal's name. */
 export async function run(
@@ -97,7 +100,8 @@ export async function run(
     );
   } catch (e) {
     const name = method && reason(e, method);
-    throw name ? new Error(name, { cause: e }) : e;
+    if (name) throw new Error(name, { cause: e });
+    throw refusal(e) ? e : new NoAnswer(`No answer to the call: ${e instanceof Error ? e.message : e}`, { cause: e });
   }
 }
 

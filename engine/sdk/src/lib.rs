@@ -397,11 +397,11 @@ pub struct RandomEvent {
     pub value: [u8; 32],
 }
 
-/// Random values anyone can check. The operator is bound to its secret before it
-/// is asked, and learns the seed only then, so with a seed from a user nobody
-/// knows or picks the value. The operator could still refuse to reveal it, which
-/// leaves the request visibly open. Others can work a value out just before it
-/// is delivered: close bets first.
+/// Random values anyone can check. With a seed from a user, nobody knows one before
+/// it is asked for. A dishonest operator could hold the call back and swap its secret
+/// to pick the value, or refuse to reveal it, which leaves the request visibly open.
+/// Others can work a value out just before it is delivered: close bets first.
+/// Do not stake real money on them with an operator you do not trust.
 #[contract(throws = RandomError, emits(RandomRequestEvent, RandomEvent))]
 pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]

@@ -246,6 +246,10 @@ test("what is watched is read again after events, one read at a time, until it i
   fail = true;
   await run(operator, push(feed, 5n));
   await showing(5n);
+  // A read that fails is not the failure of what was done before it.
+  fail = true;
+  await again();
+  assert.equal(fail, false);
   // Several who ask at once share one read, begun after they asked.
   const count = asked;
   await Promise.all([again(), again(), again()]);
