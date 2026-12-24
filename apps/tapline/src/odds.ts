@@ -4,7 +4,7 @@
 import { COLUMN, ROW } from "./market.ts";
 
 const ONE = 1n << 20n;
-const FAIR = 95n;
+export const FAIR = 92n;
 export const LEAST = 105;
 export const MOST = 2500;
 /** Rows sold above and below the price. */
@@ -22,27 +22,36 @@ export const WEIGHTS = [
   1162n, 532n, 229n, 92n, 35n,
 ];
 
-/** Speeds the curve was fitted at: the average five-second move, in fifths of a row. */
-export const LEVELS = [3n, 6n, 12n, 24n, 48n];
+/** Nothing is sold while the average five-second move is above this many rows. */
+export const FASTEST = 8;
 
-/** Formula's chance in percent, and the real one at each speed, in 20 binary places. */
-export const CURVE: [bigint, bigint[]][] = [
-  [0n, [8068n, 5722n, 6222n, 8299n, 8886n]],
-  [1n, [52451n, 19817n, 17048n, 16978n, 21851n]],
-  [2n, [52451n, 25327n, 20273n, 29480n, 31247n]],
-  [4n, [71397n, 38981n, 27315n, 40038n, 41615n]],
-  [7n, [89046n, 56438n, 41561n, 49697n, 54986n]],
-  [10n, [103299n, 75600n, 55194n, 68656n, 74738n]],
-  [15n, [125644n, 102970n, 87509n, 92335n, 96315n]],
-  [20n, [148362n, 128065n, 126701n, 150753n, 177495n]],
-  [30n, [178478n, 185082n, 213514n, 230348n, 276852n]],
-  [40n, [219788n, 247521n, 283922n, 314040n, 363731n]],
-  [50n, [284793n, 320024n, 360201n, 399351n, 445445n]],
-  [60n, [371674n, 402505n, 438685n, 491479n, 576187n]],
-  [70n, [495355n, 476535n, 540777n, 610840n, 677742n]],
-  [80n, [657667n, 621869n, 652256n, 689993n, 723899n]],
-  [90n, [892838n, 887732n, 897241n, 836085n, 826927n]],
-  [100n, [977090n, 951490n, 946404n, 946389n, 946389n]],
+/** The table's sides: the formula's chance in percent, milliseconds to wait, and
+ * the average five-second move in thousandths of a fifth of a row. */
+export const PERCENTS = [0n, 3n, 10n, 25n, 50n, 75n, 100n];
+export const WAITS = [1000n, 6000n, 36_000n];
+export const LEVELS = [3000n, 8000n, 24_000n];
+
+/** The real chance, in 20 binary places: first for rows the price is not in, then for
+ * the one it is in. By percent down, by wait and then level across. */
+export const CHANCES = [
+  [
+    [7141n, 5185n, 13821n, 6472n, 7405n, 18762n, 16618n, 12399n, 34793n],
+    [80039n, 33826n, 28957n, 88553n, 32362n, 20339n, 77270n, 27197n, 34793n],
+    [80039n, 65825n, 64839n, 112703n, 71050n, 59602n, 108448n, 69540n, 34793n],
+    [147297n, 134156n, 161767n, 199288n, 145910n, 158721n, 171738n, 171315n, 222661n],
+    [218361n, 280821n, 327086n, 290485n, 349588n, 434078n, 240577n, 402547n, 562755n],
+    [266590n, 498736n, 679665n, 354079n, 637912n, 803753n, 450001n, 625489n, 713305n],
+    [599347n, 792728n, 897611n, 743425n, 801830n, 839488n, 770879n, 797389n, 818758n],
+  ],
+  [
+    [1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n],
+    [26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n],
+    [207290n, 248834n, 279620n, 171346n, 272945n, 339314n, 137286n, 209394n, 218673n],
+    [207290n, 248834n, 279620n, 171346n, 272945n, 339314n, 137286n, 209394n, 218673n],
+    [386587n, 395782n, 475142n, 378562n, 413741n, 471120n, 398984n, 336530n, 374216n],
+    [981804n, 766222n, 737125n, 743328n, 620794n, 672809n, 823545n, 652322n, 656715n],
+    [994467n, 1007954n, 944589n, 948400n, 871774n, 900198n, 920915n, 896309n, 897400n],
+  ],
 ];
 
 /** Prices here are whole numbers with 8 decimals, as the feed posts them. */
@@ -50,10 +59,13 @@ export interface Market {
   price: number;
   /** Average size of a five-second move. */
   level: number;
+  /** The range of the last five seconds. */
+  low: number;
+  high: number;
 }
 
 export interface Price {
-  /** The random-walk formula's chance, and the one real prices showed. */
+  /** The random-walk formula's chance, and the one real prices showed, on the careful side. */
   formula: number;
   real: number;
   /** Hundredths paid per unit staked, before the limits on what is sold. */
@@ -63,19 +75,26 @@ export interface Price {
 /** Prices the row whose lowest price is `row` rows up, for a column starting in `wait` ms. */
 export function price(market: Market, wait: number, row: number): Price {
   const level = max(max(BigInt(market.level), (ROW * 446n) / 1000n), 1n);
-  const start = deviation(level, wait);
-  const spread = max(deviation(level, COLUMN * 1000), 1n);
   const now = BigInt(market.price);
   const bottom = BigInt(row) * ROW;
   const top = bottom + ROW;
+  const inside = bottom <= now && now < top;
+  // A price that just moved a lot moves more in the next seconds, and a little
+  // further the same way. That would make the row it is in look less likely.
+  const [low, high] = [BigInt(market.low), BigInt(market.high)];
+  const more = (max(high - low - 2n * level, 0n) * 2000n) / BigInt(5000 + wait);
+  const lean = max(-level / 10n, min(level / 10n, (now - (low + high) / 2n) / 5n));
+  const [from, moves] = inside ? [now, level] : [now + lean, level + more];
+  const start = deviation(moves, wait);
+  const spread = max(deviation(moves, COLUMN * 1000), 1n);
 
   let chance = 0n;
   WEIGHTS.forEach((weight, i) => {
-    const at = now + (BigInt(i - 16) * start) / 4n;
+    const at = from + (BigInt(i - 16) * start) / 4n;
     chance += weight * touch(max(max(bottom - at, at - top), 0n), spread);
   });
   chance /= ONE;
-  const held = real(chance, level);
+  const held = real(inside, chance, wait, level);
   return {
     formula: Number(chance) / Number(ONE),
     real: Number(held) / Number(ONE),
@@ -85,6 +104,7 @@ export function price(market: Market, wait: number, row: number): Price {
 
 /** What the board shows: hundredths, or 0 for a square that is not sold. */
 export function multiplier(market: Market, wait: number, row: number) {
+  if (market.level > FASTEST * Number(ROW)) return 0;
   if (Math.abs(row - Math.floor(market.price / Number(ROW))) > REACH) return 0;
   const { pays } = price(market, wait, row);
   return pays >= LEAST && pays <= MOST ? pays : 0;
@@ -105,16 +125,26 @@ function touch(gap: bigint, spread: bigint) {
 }
 
 /** The real chance, given the formula's. `level` is the average five-second move. */
-export function real(chance: bigint, level: bigint) {
-  const scaled = (chance < ONE ? chance : ONE) * 100n;
-  const i = Math.max(1, CURVE.findIndex(([percent]) => scaled <= percent * ONE));
-  const [[from, low], [to, high]] = [CURVE[i - 1]!, CURVE[i]!];
-  const at = (speed: number) =>
-    low[speed]! + ((high[speed]! - low[speed]!) * (scaled - from * ONE)) / ((to - from) * ONE);
-
-  const speeds = LEVELS.map((l) => l * ROW);
-  const now = max(speeds[0]!, min(speeds.at(-1)!, level * 5n));
-  const next = Math.max(1, speeds.findIndex((l) => now <= l));
-  const [slow, fast] = [speeds[next - 1]!, speeds[next]!];
-  return (at(next - 1) * (fast - now) + at(next) * (now - slow)) / (fast - slow);
+export function real(inside: boolean, chance: bigint, wait: number, level: bigint) {
+  const table = CHANCES[Number(inside)]!;
+  const [i, along] = between(PERCENTS.map((percent) => percent * ONE), chance * 100n);
+  const [j, later] = between(WAITS.map(steps), steps(BigInt(wait)));
+  const [k, faster] = between(LEVELS.map(steps), steps((level * 5000n) / ROW));
+  const at = (i: number, j: number) => mix(table[i]![j * 3 + k]!, table[i]![j * 3 + k + 1]!, faster);
+  return mix(mix(at(i, j), at(i, j + 1), later), mix(at(i + 1, j), at(i + 1, j + 1), later), along);
 }
+
+/** Nearly the base two logarithm: straight between powers of two. */
+function steps(x: bigint) {
+  const whole = BigInt(x.toString(2).length - 1);
+  return whole * ONE + ((x * ONE) >> whole);
+}
+
+/** The knot below `x`, and how far `x` is towards the next. */
+function between(knots: bigint[], x: bigint): [number, bigint] {
+  x = max(knots[0]!, min(knots.at(-1)!, x));
+  const i = Math.max(1, knots.findIndex((knot) => x <= knot)) - 1;
+  return [i, ((x - knots[i]!) * ONE) / (knots[i + 1]! - knots[i]!)];
+}
+
+const mix = (from: bigint, to: bigint, part: bigint) => (from * (ONE - part) + to * part) / ONE;

@@ -47,7 +47,7 @@ pub enum TaplineError {
     AlreadyInitialized = 1,
     NotOwner = 2,
     BadAmount = 3,
-    /// The price is stale, too new to judge, or jumping.
+    /// The price is stale, too new to judge, or moving too fast.
     Paused = 4,
     ColumnClosed = 5,
     ColumnAlreadyOpen = 6,
@@ -151,13 +151,22 @@ impl Tapline {
     }
 
     fn market(&self, config: &Config, now: u64) -> Option<odds::Market> {
-        let quote = config.feed.client().quote()?;
+        let feed = config.feed.client();
+        let quote = feed.quote()?;
         let level = quote.fast.max(quote.slow);
+        let second = now / SECOND;
         let steady = now.saturating_sub(*quote.at) <= STALE
-            && now / SECOND >= quote.since.saturating_add(WARM_UP);
-        steady.then_some(odds::Market {
+            && second >= quote.since.saturating_add(WARM_UP)
+            && level <= odds::FASTEST.saturating_mul(config.row);
+        if !steady {
+            return None;
+        }
+        let Range { low, high, .. } = feed.range(second.saturating_sub(4), 5)?;
+        Some(odds::Market {
             price: quote.price,
             level,
+            low,
+            high,
         })
     }
 

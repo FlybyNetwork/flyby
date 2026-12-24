@@ -294,9 +294,19 @@ fn taps_stop_when_the_price_cannot_be_trusted() {
     g.tap("alice", 2, row, 100, 0).fails(TaplineError::Paused);
     assert!(g.board(2).iter().all(|pays| *pays == 0));
 
+    // Nor while it races: here, over eight rows in five seconds on average.
+    for second in 1..=9 {
+        g.price(second * 1000, PRICE + second as u64 * 40 * ROW);
+    }
+    let far = ROW_NOW + 9 * 40;
+    let column = g.column + 4;
+    g.open(4);
+    g.run("alice", move || app().tap(column, far, 100, 0))
+        .fails(TaplineError::Paused);
+
     // A long silence means warming up again.
-    g.price(5_000, PRICE);
-    g.tap("alice", 2, row, 100, 0).fails(TaplineError::Paused);
+    g.price(15_000, PRICE);
+    g.tap("alice", 4, row, 100, 0).fails(TaplineError::Paused);
 }
 
 #[test]
@@ -570,7 +580,9 @@ fn squares_beyond_the_tested_rows_are_not_sold() {
     let row = 500_000_000;
     let market = Market {
         price: 6_000_250_000_000,
-        level: 60 * 100_000_000,
+        level: 40 * 100_000_000,
+        low: 6_000_250_000_000,
+        high: 6_000_250_000_000,
     };
     for (away, sold) in [(-13, false), (-12, true), (12, true), (13, false)] {
         let low = (12_000 + away) as u64 * row;
@@ -582,55 +594,68 @@ fn squares_beyond_the_tested_rows_are_not_sold() {
     }
 }
 
-/// Expected values come from `chance` and `corners` in `backtest/backtest.py`.
+/// Expected values come from `expected` and `corners` in `backtest/backtest.py`.
 #[test]
 fn odds_match_the_backtest() {
     let row = 500_000_000;
-    for (level, wait, away, expected) in VECTORS {
+    for (level, wait, away, below, above, expected) in VECTORS {
+        let price = 6_000_250_000_000;
         let market = Market {
-            price: 6_000_250_000_000,
+            price,
             level: level * 100_000_000,
+            low: price - below * 100_000_000,
+            high: price + above * 100_000_000,
         };
         let low = (12_000 + away) as u64 * row;
         let pays = multiplier(&market, wait, low, row).unwrap_or(0) as i64;
         assert!(
             (pays - expected).abs() <= 2,
-            "{level} {wait} {away}: {pays} {expected}"
+            "{level} {wait} {away} {below} {above}: {pays} {expected}"
         );
     }
 }
 
 /// Dollars in an average five-second move, milliseconds to wait, rows away,
-/// hundredths paid.
-const VECTORS: [(u64, u64, i64, i64); 30] = [
-    (7, 1000, 0, 115),
-    (7, 1000, 1, 184),
-    (7, 1000, -2, 359),
-    (7, 1000, 4, 1867),
-    (7, 1000, -7, 0),
-    (7, 7300, 0, 254),
-    (7, 7300, 1, 279),
-    (7, 7300, -2, 361),
-    (7, 7300, 4, 848),
-    (7, 7300, -7, 0),
-    (7, 33000, 0, 502),
-    (7, 33000, 1, 511),
-    (7, 33000, -2, 543),
-    (7, 33000, 4, 687),
-    (7, 33000, -7, 1299),
-    (2, 1000, 1, 437),
-    (2, 7300, -3, 0),
-    (2, 18900, 5, 0),
-    (4, 1000, 1, 243),
-    (4, 7300, -3, 1030),
-    (4, 18900, 5, 1773),
-    (17, 1000, 1, 154),
-    (17, 7300, -3, 300),
-    (17, 18900, 5, 459),
-    (34, 1000, 1, 146),
-    (34, 7300, -3, 260),
-    (34, 18900, 5, 382),
-    (90, 1000, 1, 142),
-    (90, 7300, -3, 247),
-    (90, 18900, 5, 353),
+/// dollars the last five seconds reached below and above the price, hundredths paid.
+const VECTORS: [(u64, u64, i64, u64, u64, i64); 40] = [
+    (7, 1000, 0, 0, 0, 105),
+    (7, 1000, 1, 0, 0, 214),
+    (7, 1000, -2, 0, 0, 412),
+    (7, 1000, 4, 0, 0, 1714),
+    (7, 1000, -7, 0, 0, 0),
+    (7, 7300, 0, 0, 0, 201),
+    (7, 7300, 1, 0, 0, 253),
+    (7, 7300, -2, 0, 0, 330),
+    (7, 7300, 4, 0, 0, 801),
+    (7, 7300, -7, 0, 0, 0),
+    (7, 33000, 0, 0, 0, 406),
+    (7, 33000, 1, 0, 0, 443),
+    (7, 33000, -2, 0, 0, 475),
+    (7, 33000, 4, 0, 0, 615),
+    (7, 33000, -7, 0, 0, 1191),
+    (2, 1000, 1, 0, 0, 499),
+    (2, 7300, -3, 0, 0, 0),
+    (2, 18900, 5, 0, 0, 0),
+    (4, 1000, 1, 0, 0, 331),
+    (4, 7300, -3, 0, 0, 949),
+    (4, 18900, 5, 0, 0, 1451),
+    (17, 1000, 1, 0, 0, 147),
+    (17, 7300, -3, 0, 0, 264),
+    (17, 18900, 5, 0, 0, 399),
+    (34, 1000, 1, 0, 0, 139),
+    (34, 7300, -3, 0, 0, 240),
+    (34, 18900, 5, 0, 0, 345),
+    (90, 1000, 1, 0, 0, 142),
+    (90, 7300, -3, 0, 0, 246),
+    (90, 18900, 5, 0, 0, 356),
+    (7, 1000, 0, 40, 2, 105),
+    (7, 1000, 4, 40, 2, 396),
+    (7, 1000, -4, 40, 2, 430),
+    (7, 7300, 8, 40, 2, 1265),
+    (7, 7300, -8, 40, 2, 1368),
+    (7, 33000, 4, 40, 2, 583),
+    (4, 3000, 2, 3, 1, 592),
+    (4, 3000, -2, 1, 3, 592),
+    (17, 3000, 6, 20, 90, 260),
+    (17, 3000, -6, 20, 90, 242),
 ];

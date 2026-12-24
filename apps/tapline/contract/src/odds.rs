@@ -2,16 +2,16 @@
 //!
 //! A random-walk formula gives the chance that the price is inside the box at
 //! some moment of its column. Real prices rest and then jump, so the formula
-//! overstates most chances, by more when the price is calm; `CURVE` corrects it
-//! with what a month of real prices did. See `backtest/backtest.py`, which prints the curve.
+//! is wrong for most boxes; `CHANCES` corrects it with what a month of real
+//! prices did, on the careful side. See `backtest/backtest.py`, which prints the table.
 
 /// Fractions here have 20 binary places.
 const ONE: u64 = 1 << 20;
-/// Multipliers have two decimal places. The house keeps 5%.
-const FAIR: u64 = 95;
+/// Multipliers have two decimal places. The house aims to keep 8%.
+const FAIR: u64 = 92;
 const LEAST: u64 = 105;
 const MOST: u64 = 2500;
-/// Rows sold above and below the price: the curve was fitted on these.
+/// Rows sold above and below the price: the table was fitted on these.
 const REACH: u64 = 12;
 
 /// Chance of a move of at least `i / 8` standard deviations at some moment.
@@ -28,34 +28,71 @@ const WEIGHTS: [u64; 33] = [
     1162, 532, 229, 92, 35,
 ];
 
-/// Speeds the curve was fitted at: the average five-second move, in fifths of a row.
-const LEVELS: [u64; 5] = [3, 6, 12, 24, 48];
+/// Nothing is sold while the average five-second move is above this many rows:
+/// the month had too few such moments to price them.
+pub const FASTEST: u64 = 8;
 
-/// Formula's chance in percent, and the real one at each of `LEVELS`.
-const CURVE: [(u64, [u64; 5]); 16] = [
-    (0, [8068, 5722, 6222, 8299, 8886]),
-    (1, [52451, 19817, 17048, 16978, 21851]),
-    (2, [52451, 25327, 20273, 29480, 31247]),
-    (4, [71397, 38981, 27315, 40038, 41615]),
-    (7, [89046, 56438, 41561, 49697, 54986]),
-    (10, [103299, 75600, 55194, 68656, 74738]),
-    (15, [125644, 102970, 87509, 92335, 96315]),
-    (20, [148362, 128065, 126701, 150753, 177495]),
-    (30, [178478, 185082, 213514, 230348, 276852]),
-    (40, [219788, 247521, 283922, 314040, 363731]),
-    (50, [284793, 320024, 360201, 399351, 445445]),
-    (60, [371674, 402505, 438685, 491479, 576187]),
-    (70, [495355, 476535, 540777, 610840, 677742]),
-    (80, [657667, 621869, 652256, 689993, 723899]),
-    (90, [892838, 887732, 897241, 836085, 826927]),
-    (100, [977090, 951490, 946404, 946389, 946389]),
+/// The table's sides: the formula's chance in percent, milliseconds to wait, and
+/// the average five-second move in thousandths of a fifth of a row.
+const PERCENTS: [u64; 7] = [0, 3, 10, 25, 50, 75, 100];
+const WAITS: [u64; 3] = [1000, 6000, 36_000];
+const LEVELS: [u64; 3] = [3000, 8000, 24_000];
+
+/// The real chance: first for rows the price is not in, then for the one it is in.
+/// By percent down, by wait and then level across.
+const CHANCES: [[[u64; 9]; 7]; 2] = [
+    [
+        [7141, 5185, 13821, 6472, 7405, 18762, 16618, 12399, 34793],
+        [
+            80039, 33826, 28957, 88553, 32362, 20339, 77270, 27197, 34793,
+        ],
+        [
+            80039, 65825, 64839, 112703, 71050, 59602, 108448, 69540, 34793,
+        ],
+        [
+            147297, 134156, 161767, 199288, 145910, 158721, 171738, 171315, 222661,
+        ],
+        [
+            218361, 280821, 327086, 290485, 349588, 434078, 240577, 402547, 562755,
+        ],
+        [
+            266590, 498736, 679665, 354079, 637912, 803753, 450001, 625489, 713305,
+        ],
+        [
+            599347, 792728, 897611, 743425, 801830, 839488, 770879, 797389, 818758,
+        ],
+    ],
+    [
+        [1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049],
+        [
+            26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739,
+        ],
+        [
+            207290, 248834, 279620, 171346, 272945, 339314, 137286, 209394, 218673,
+        ],
+        [
+            207290, 248834, 279620, 171346, 272945, 339314, 137286, 209394, 218673,
+        ],
+        [
+            386587, 395782, 475142, 378562, 413741, 471120, 398984, 336530, 374216,
+        ],
+        [
+            981804, 766222, 737125, 743328, 620794, 672809, 823545, 652322, 656715,
+        ],
+        [
+            994467, 1007954, 944589, 948400, 871774, 900198, 920915, 896309, 897400,
+        ],
+    ],
 ];
 
-/// The market at the moment of a tap. `level` is the average size of a
-/// five-second move.
+/// The market at the moment of a tap.
 pub struct Market {
     pub price: u64,
+    /// The average size of a five-second move.
     pub level: u64,
+    /// The range of the last five seconds, the one under way included.
+    pub low: u64,
+    pub high: u64,
 }
 
 /// Hundredths paid per unit staked on `low..low + row`, for a column that
@@ -65,9 +102,24 @@ pub fn multiplier(market: &Market, wait: u64, low: u64, row: u64) -> Option<u32>
         return None;
     }
     let level = market.level.max(row.saturating_mul(446) / 1000).max(1);
-    let start = deviation(level, wait);
-    let spread = deviation(level, crate::COLUMN * 1000).max(1);
-    let price = market.price as i128;
+    let inside = low / row == market.price / row;
+    // A price that just moved a lot moves more in the next seconds, and a little
+    // further the same way. That would make the row it is in look less likely.
+    let (price, moves) = if inside {
+        (market.price as i128, level)
+    } else {
+        let range = market.high - market.low;
+        let more = range.saturating_sub(2 * level) as u128 * 2000 / (5000 + wait as u128);
+        let most = level as i128 / 10;
+        let middle = (market.low as i128 + market.high as i128) / 2;
+        let lean = (market.price as i128 - middle) / 5;
+        (
+            market.price as i128 + lean.clamp(-most, most),
+            level + more as u64,
+        )
+    };
+    let start = deviation(moves, wait);
+    let spread = deviation(moves, crate::COLUMN * 1000).max(1);
     let (bottom, top) = (low as i128, low as i128 + row as i128);
 
     let mut chance = 0;
@@ -76,7 +128,8 @@ pub fn multiplier(market: &Market, wait: u64, low: u64, row: u64) -> Option<u32>
         let gap = (bottom - at).max(at - top).max(0);
         chance += weight * touch(gap, spread);
     }
-    let pays = FAIR * ONE / real(chance / ONE, level, row);
+    let speed = (level as u128 * 5000 / row as u128) as u64;
+    let pays = FAIR * ONE / real(inside, chance / ONE, wait, speed);
     (LEAST..=MOST).contains(&pays).then_some(pays as u32)
 }
 
@@ -97,23 +150,32 @@ fn touch(gap: i128, spread: i128) -> u64 {
     TOUCH[i] - (TOUCH[i] - TOUCH[i + 1]) * part / ONE
 }
 
-fn real(chance: u64, level: u64, row: u64) -> u64 {
-    let chance = chance.min(ONE) * 100;
-    let above = CURVE
-        .partition_point(|(percent, _)| percent * ONE < chance)
-        .max(1);
-    let ((from, low), (to, high)) = (CURVE[above - 1], CURVE[above]);
-    let at = |speed: usize| {
-        let (low, high) = (low[speed], high[speed]);
-        low + (high - low) * (chance - from * ONE) / ((to - from) * ONE)
-    };
+fn real(inside: bool, chance: u64, wait: u64, speed: u64) -> u64 {
+    let table = &CHANCES[inside as usize];
+    let (i, along) = between(PERCENTS.map(|percent| percent * ONE), chance * 100);
+    let (j, later) = between(WAITS.map(steps), steps(wait));
+    let (k, faster) = between(LEVELS.map(steps), steps(speed));
+    let at = |i: usize, j: usize| mix(table[i][j * 3 + k], table[i][j * 3 + k + 1], faster);
+    mix(
+        mix(at(i, j), at(i, j + 1), later),
+        mix(at(i + 1, j), at(i + 1, j + 1), later),
+        along,
+    )
+}
 
-    let ends = [LEVELS[0], LEVELS[LEVELS.len() - 1]].map(|l| l as u128 * row as u128);
-    let level = (level as u128 * 5).clamp(ends[0], ends[1]);
-    let next = LEVELS
-        .partition_point(|l| (*l as u128 * row as u128) < level)
-        .max(1);
-    let [slow, fast] = [LEVELS[next - 1], LEVELS[next]].map(|l| l as u128 * row as u128);
-    ((at(next - 1) as u128 * (fast - level) + at(next) as u128 * (level - slow)) / (fast - slow))
-        as u64
+/// Nearly the base two logarithm: straight between powers of two.
+fn steps(x: u64) -> u64 {
+    let whole = x.max(1).ilog2();
+    whole as u64 * ONE + (x * ONE >> whole)
+}
+
+/// The knot below `x`, and how far `x` is towards the next.
+fn between<const N: usize>(knots: [u64; N], x: u64) -> (usize, u64) {
+    let x = x.clamp(knots[0], knots[N - 1]);
+    let i = knots.partition_point(|knot| *knot < x).max(1) - 1;
+    (i, (x - knots[i]) * ONE / (knots[i + 1] - knots[i]))
+}
+
+fn mix(from: u64, to: u64, part: u64) -> u64 {
+    (from * (ONE - part) + to * part) / ONE
 }
