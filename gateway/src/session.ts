@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Asset, contract, Keypair, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
@@ -139,12 +140,17 @@ export async function startSession(options: SessionOptions) {
     }
     const stellar = openRpc(net);
     // It would miss deposits, and records asked for or taken back, while the hub sent it more.
-    if (!remembered(saved.progress, (await stellar.getHealth()).oldestLedger)) {
+    const { oldestLedger } = await patiently(() => stellar.getHealth(), options.onError);
+    if (!remembered(saved.progress, oldestLedger)) {
       throw new Error(
         `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
       );
     }
-    const numbers = await Numbers.open(numbersFile, stellar, [keys.owner, keys.payer].map((key) => key.publicKey()));
+    const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => {
+      const account = await stellar.getAccount(key.publicKey());
+      return [account.accountId(), BigInt(account.sequenceNumber())] as const;
+    })), options.onError);
+    const numbers = Numbers.open(numbersFile, new Map(used));
     const { signTransaction } = contract.basicNodeSigner(keys.owner, net.passphrase);
     const hub = openHub(net, saved.hub, {
       address: keys.owner.publicKey(),
@@ -153,9 +159,9 @@ export async function startSession(options: SessionOptions) {
         return signTransaction(xdr, options);
       },
     });
-    await checkVersion(hub);
+    await patiently(() => checkVersion(hub), options.onError, (e) => e instanceof WrongHub);
     const { operator } = saved;
-    if (options.url && (await hub.url({ operator })).result !== options.url) {
+    if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
       (await (await hub.set_url({ operator, url: options.url })).signAndSend()).result.unwrap();
     }
     const port = engineAddress(saved.port);
@@ -281,6 +287,21 @@ async function topUp(client: Client, wallet: Wallet, contracts: ContractAddress[
   }
 }
 
+/** Tries for a quarter of an hour. Starting again would read the whole history again, which can take longer. */
+export async function patiently<T>(ask: () => Promise<T>, onError: (error: unknown) => void, final: (error: unknown) => boolean = () => false, tries = 60) {
+  for (let i = 1; ; i++) {
+    try {
+      return await ask();
+    } catch (e) {
+      if (final(e) || i >= tries) throw e;
+      onError(new Error("Stellar does not answer; trying again", { cause: e }));
+      await sleep(Math.min(15_000, 1000 * 2 ** (i - 1)));
+    }
+  }
+}
+
+class WrongHub extends Error {}
+
 /** A hub that does not number actions would run one again after a crash. */
 export async function checkVersion(hub: ReturnType<typeof openHub>) {
   const { contractId } = hub.options;
@@ -288,7 +309,7 @@ export async function checkVersion(hub: ReturnType<typeof openHub>) {
     void (await hub.held({ operator: 0, app: contractId })).result;
   } catch (e) {
     if (!String(e).includes("MissingValue")) throw e;
-    throw new Error(`${contractId} is not a hub this version can use. Bring everything home with the version that made it, then start in a new folder`, { cause: e });
+    throw new WrongHub(`${contractId} is not a hub this version can use. Bring everything home with the version that made it, then start in a new folder`, { cause: e });
   }
 }
 
@@ -299,12 +320,13 @@ async function setUp(
   { owner, payer, signer, draws }: Keys,
   wallet: ReturnType<typeof openWallet>,
 ): Promise<Saved> {
+  // First, as a member that does not answer would cost another hub with every try.
+  const council = asked && (await meetCouncil(asked.urls, asked.threshold));
   await Promise.all([owner, payer].map((k) => friendbot(net, k.publicKey())));
   const { sequence: ledger } = await openRpc(net).getLatestLedger();
   const contractId = given ?? (await deployHub(net, owner));
   const hub = openHub(net, contractId, owner);
   await checkVersion(hub);
-  const council = asked && (await meetCouncil(asked.urls, asked.threshold));
   const members = (council?.members ?? []).map((m) => Keypair.fromPublicKey(m.key).rawPublicKey());
   const registered = await hub.register_operator({
     owner: owner.publicKey(),

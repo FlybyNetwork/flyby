@@ -42,6 +42,10 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - dist:/dist:ro
       - certificates:/data
+# Or everyone who comes over IPv6 shares one address, and with it one visitor's limits.
+networks:
+  default:
+    enable_ipv6: true
 volumes:
   session:
   tapline:

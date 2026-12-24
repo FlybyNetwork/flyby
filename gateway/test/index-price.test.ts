@@ -25,9 +25,10 @@ after(() => {
 });
 
 /** With no trade for thirty seconds it sends the last price it had, unflagged and with its old time. */
-const update = (price: string, flags = {}, observed_at: string | undefined = "2026-12-24T05:28:37.414095514Z") => {
-  const data = { price, observed_at };
-  const all = { data, as_of: "2026-12-24T05:28:37.42000077Z", flags: { stale: false, divergence_warning: false, ...flags } };
+const update = (price: string, flags = {}, tradedAgo: number | undefined = 0, sentAgo = 0) => {
+  const time = (ago: number) => new Date(Date.now() - sentAgo - ago).toISOString();
+  const data = { price, observed_at: Number.isNaN(tradedAgo) ? "" : time(tradedAgo) };
+  const all = { data, as_of: time(0), flags: { stale: false, divergence_warning: false, ...flags } };
   return `id: 1\nevent: tip_update\ndata: ${JSON.stringify(all)}\n\n`;
 };
 
@@ -57,8 +58,10 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
     update("1", { stale: true }),
     update("1", { divergence_warning: true }),
     update("0"),
-    update("1", {}, "2026-12-24T05:26:53Z"),
-    update("1", {}, ""),
+    update("1", {}, 104_000),
+    update("1", {}, NaN),
+    // Fresh when it was sent, which was long ago.
+    update("1", {}, 0, 60_000),
     "event: price_withheld\ndata: {}\n\n",
   ]) {
     stream!.write(update("2"));

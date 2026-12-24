@@ -153,6 +153,10 @@ if (network === "local") {
   }
 }
 
+const elsewhere = saved.filter(({ url }, i) => url !== memberAt(i));
+if (elsewhere.length) {
+  say(`This session's council has members that do not run here: ${elsewhere.map((m) => m.url).join(", ")}. Until enough of them answer, nothing goes to Stellar. If one moved, change its url in ${session}`);
+}
 const node = ["--disable-warning=ExperimentalWarning"];
 if (council) say(`Starting a council of ${council}`);
 for (let i = 0; i < council; i++) {

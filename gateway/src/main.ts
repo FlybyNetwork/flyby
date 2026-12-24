@@ -105,11 +105,13 @@ const behind = signers && signers.threshold > 1
   : undefined;
 const pace = startPace(session.url, blockMs, onError, undefined, behind);
 parts.push(pace.stop);
+let isLow = false;
 const checkDisk = async () => {
   const free = await freeGb();
   // A full disk stops the engine for good, and slow blocks take a fiftieth of the room.
-  pace.spare(free < LOW_GB);
-  if (free < LOW_GB) log({ kind: "warning", why: `Only ${free} GB of disk left, so the session runs slowly` });
+  isLow = free < LOW_GB;
+  pace.spare(isLow);
+  if (isLow) log({ kind: "warning", why: `Only ${free} GB of disk left, so the session runs slowly` });
 };
 void checkDisk().catch(onError);
 const checking = setInterval(() => void checkDisk().catch(onError), 600_000);
@@ -120,13 +122,30 @@ const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: nu
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
-const [average, oracle] = [stellarIndex("crypto:BTC"), reflector("BTC")];
+const CHECK_MS = 60_000;
+/** Says when what a price is compared with goes away, and when it is back. */
+const noticed = (name: string, source: PriceSource) => {
+  let there = true;
+  const timer = setInterval(() => {
+    const now = !!source.latest();
+    if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? "checked against a second source again" : "without one of the sources it is checked against"}` });
+    there = now;
+  }, CHECK_MS);
+  parts.push(() => clearInterval(timer));
+  return source;
+};
+const [average, oracle] = [noticed("BTC/USD", stellarIndex("crypto:BTC")), noticed("BTC/USD", reflector("BTC"))];
 post("BTC/USD", backed(checked(checked(binance("btcusdt"), average, 0.01), oracle, FAR), average, oracle));
 // Its source speaks every five seconds, and the feed's averages want a price each second.
-post("XLM/USD", checked(stellarIndex("native"), reflector("XLM"), FAR), EACH_SECOND_MS);
+// Often only one exchange traded in them, so Binance, which is not among them, has to agree.
+const [xlm, xlmOracle] = [noticed("XLM/USD", binance("xlmusdt", 10_000)), noticed("XLM/USD", reflector("XLM"))];
+post("XLM/USD", backed(checked(checked(stellarIndex("native"), xlm, 0.01), xlmOracle, FAR), xlm, xlmOracle), EACH_SECOND_MS);
 // Every price is history kept on disk, so these are only as quick as most apps need.
 for (const { name, symbol } of extra) {
-  post(name, checked(binance(symbol), reflector(name.split("/")[0]!), FAR), EACH_SECOND_MS, 100);
+  const [of, inside] = name.split("/") as [string, string];
+  // Reflector has prices in dollars only.
+  const live = binance(symbol);
+  post(name, inside === "USD" ? checked(live, noticed(name, reflector(of)), FAR) : live, EACH_SECOND_MS, 100);
 }
 const stopServer = await startServer({
   host: values.host,
@@ -138,6 +157,7 @@ const stopServer = await startServer({
   behindProxy: values["behind-proxy"],
   freeGb,
   cashOuts: session.cashOuts,
+  isLow: () => isLow,
   onError,
   status: {
     network: stellar,

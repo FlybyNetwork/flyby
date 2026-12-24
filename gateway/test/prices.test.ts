@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
-import type { Wallet } from "@flyby/sdk";
+import { gas, type Wallet } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { binance, EACH_SECOND_MS, postPrices } from "../src/prices.ts";
 
 test("a price is not passed on once its source has been quiet for half a second", (t) => {
@@ -21,6 +22,36 @@ test("a price is not passed on once its source has been quiet for half a second"
   assert.equal(source.latest(), undefined);
   say("104", "106");
   assert.equal(source.latest()?.price, 105);
+  // None of these is a price, and none may stop the session.
+  for (const data of ["<html>", "null", "{}", "7", new Blob(["x"]), JSON.stringify({ b: "104", a: "0" }), JSON.stringify({ b: "0", a: "106" }), JSON.stringify({ b: "107", a: "106" })]) {
+    sockets[0]!.onmessage!.call(null as never, { data } as MessageEvent);
+  }
+  assert.equal(source.latest()?.price, 105);
+  t.mock.timers.tick(500);
+  assert.equal(source.latest(), undefined);
+});
+
+test("a price says until when it is worth taking", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const feed = new Uint8Array(32) as ContractAddress;
+  const sent: Uint8Array[] = [];
+  const wallet = { execute: async ({ invocation }: { invocation: { calldata: Uint8Array } }) => sent.push(invocation.calldata) } as unknown as Wallet;
+  const push = (price: number, seen: number, until: number) =>
+    FlybyFeed.v0_1.push.invocation(feed, gas(), { price: BigInt(price * 1e8), seen: BigInt(seen * 1e6), until: BigInt(until * 1e6) }).calldata;
+  let blockMs = 10;
+  const source = { latest: () => ({ price: Date.now(), at: Date.now() - 400 }), stop: () => {} };
+  const stop = postPrices(wallet, feed, source, { blockMs: () => blockMs }, assert.ifError);
+  assert.deepEqual(sent.pop(), push(1_000_000, 999_600, 1_000_100));
+  // The next block of a session at rest is half a second away.
+  blockMs = 500;
+  t.mock.timers.tick(10);
+  assert.deepEqual(sent.pop(), push(1_000_010, 999_610, 1_001_010));
+  stop();
+  // A source that speaks every few seconds: good until it is posted again.
+  blockMs = 10;
+  const slow = { latest: () => ({ price: Date.now(), at: Date.now() - 4000 }), stop: () => {} };
+  postPrices(wallet, feed, slow, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS)();
+  assert.deepEqual(sent.pop(), push(1_000_010, 996_010, 1_000_410));
 });
 
 test("a feed whose price stands still has a post in every second", (t) => {

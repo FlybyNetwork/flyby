@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { connect as connectSocket } from "node:net";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
@@ -22,7 +23,7 @@ import {
   clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { ASKED_BY, type Claim, askCouncil, isCouncil, meetCouncil, question } from "../src/council.ts";
+import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reachedBy } from "../src/council.ts";
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
@@ -199,9 +200,34 @@ test("a member looks into nothing that its operator did not ask", async () => {
   const { url } = members[0]!;
   assert.equal((await fetch(new URL("sign", url), { method: "POST", body: toText({ out }) })).status, 401);
   // The operator's word for one question is not good for another.
-  const headers = { [ASKED_BY]: Buffer.from(operator().sign(question(toText({ out })))).toString("base64") };
+  const headers = { [ASKED_BY]: askedBy(operator(), toText({ out })) };
   const other = toText({ out: { ...out, total: 2n * TOKEN } });
   assert.equal((await fetch(new URL("sign", url), { method: "POST", headers, body: other })).status, 401);
+  // Nobody else's question is even read.
+  const stranger = connectSocket(Number(new URL(url).port), "127.0.0.1");
+  const forged = askedBy(Keypair.random(), other);
+  stranger.write(`POST /sign HTTP/1.1\r\nhost: x\r\n${ASKED_BY}: ${forged}\r\ncontent-length: 900000\r\n\r\n`);
+  const [answer] = await once(stranger, "data", { signal: AbortSignal.timeout(4000) });
+  assert.match(String(answer), /^HTTP\/1.1 401/);
+  stranger.destroy();
+});
+
+test("a member that says far too much is not listened to", async (t) => {
+  let sent = 0;
+  const loud = createServer(async (_, response) => {
+    response.on("error", () => {});
+    for (; !response.destroyed && sent < 50_000_000; sent += 100_000) {
+      if (!response.write(Buffer.alloc(100_000, " "))) await Promise.race([once(response, "drain"), once(response, "close")]);
+    }
+    response.end("{}");
+  }).listen(9668, "127.0.0.1");
+  await once(loud, "listening");
+  t.after(() => loud.close());
+  const council = { threshold: 2, members: [{ url: "http://127.0.0.1:9668/", key: Keypair.random().publicKey() }] };
+  const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: TOKEN, amount: TOKEN };
+  await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /says too much/);
+  assert.equal(await reachedBy(council), undefined);
+  assert(sent < 20_000_000, `it sent ${sent} bytes`);
 });
 
 test("a claim too long for the council is refused, so that it is made smaller", async () => {

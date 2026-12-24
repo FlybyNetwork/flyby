@@ -116,7 +116,7 @@ impl Game {
     /// The timer ticks at `ms`, with a price from just before.
     fn turn(&self, ms: u64, price: u64) -> TransactResult {
         self.at(ms - 10);
-        self.run("operator", move || feed().push(price))
+        self.run("operator", move || feed().push(price, 0, u64::MAX))
             .assert_success();
         self.at(ms);
         self.tick()
@@ -265,7 +265,7 @@ fn no_round_starts_at_a_price_from_before_stakes_closed() {
     g.stake("alice", 1, true, 100).assert_success();
     g.stake("bob", 1, false, 100).assert_success();
     g.at(last - 1 + 2000);
-    g.run("operator", || feed().push(500)).assert_success();
+    g.run("operator", || feed().push(500, 0, u64::MAX)).assert_success();
     g.at(ROUND);
     g.tick().assert_success();
     g.turn(2 * ROUND, 700).assert_success();

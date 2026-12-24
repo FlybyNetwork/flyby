@@ -69,7 +69,7 @@ export function tail(
   client: Client,
   contracts: () => ContractAddress[],
   everyMs: number,
-  take: (events: EngineEvent[]) => void,
+  take: (events: EngineEvent[], behind: boolean) => void,
   onError: (error: unknown) => void,
   start?: bigint,
 ) {
@@ -86,9 +86,9 @@ export function tail(
           await sleep(everyMs);
           continue;
         }
-        const { events, upTo } = await readEvents(client, allOf(wanted), from);
+        const { events, upTo, tip } = await readEvents(client, allOf(wanted), from);
         if (upTo >= from) from = upTo + 1n;
-        if (events.length) take(events);
+        if (events.length) take(events, upTo < tip);
       } catch (e) {
         onError(e);
         await sleep(200);

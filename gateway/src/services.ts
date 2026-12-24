@@ -21,6 +21,8 @@ const MOST_ALL = 20_000;
 /** How many timers are read back at once after a restart. */
 const READ_AT_ONCE = 100;
 const MOST_SENDING = 32;
+/** And for all apps: each call holds a connection to the engine, and a machine has a limited number. */
+const MOST_SENDING_ALL = 2000;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
 const REFUSED_RETRY_MS = 600_000;
@@ -258,6 +260,7 @@ export async function startServices(o: ServiceOptions) {
     const ready = (jobs: Map<string, Job>) => [...jobs].filter(([key, j]) => j.due <= now && !j.sending && !busy(key));
     // The longest wait first, or an app's fast timers would take all of its places.
     for (const [key, job] of [...ready(tasks), ...ready(requests)].sort(([, a], [, b]) => a.due - b.due)) {
+      if (working.size >= MOST_SENDING_ALL) break;
       if (busy(key)) continue;
       const ticking = tasks.get(key);
       if (ticking !== job) work(() => fulfil(job as Request));

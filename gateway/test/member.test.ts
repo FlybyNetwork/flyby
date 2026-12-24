@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { Journal } from "../src/journal.ts";
-import { Arrivals, checkRests, Seen } from "../src/member.ts";
+import { blocksIn, Arrivals, checkRests, Seen } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 
 const COUNT = 250;
@@ -93,7 +93,8 @@ test("a block made while others are read is not handed out without the one befor
     const answers = JSON.parse(body).map(({ id, method, params }: any) => {
       const height = Number(params.blockHeight);
       const head = [9, 10, 12, 13].includes(height) ? { blockHeight: params.blockHeight } : null;
-      return { jsonrpc: "2.0", id, result: method === "getBlockByHeight" ? head : { transactions: [] } };
+      const answers = { getBlockByHeight: head, getChainTip: { blockHeight: "13" }, getTransactionsByBlock: { transactions: [] } };
+      return { jsonrpc: "2.0", id, result: answers[method as keyof typeof answers] };
     });
     response.end(JSON.stringify(answers));
   }).listen(0, "127.0.0.1");
@@ -204,4 +205,14 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   assert.equal(heard, 9);
   news = [{ name: "RolledBack", data: { delegation: 7n } }];
   await assert.rejects(ask([]), /was taken back/);
+});
+
+test("nothing that a session says instead of blocks gets past the door", () => {
+  const block = { height: 5, time: "1798000000000000000", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
+  assert.deepEqual(blocksIn([block]), [block]);
+  assert.deepEqual(blocksIn([]), []);
+  for (const bad of [
+    null, {}, "x", [null], [{}], [{ ...block, height: "5" }], [{ ...block, height: 5.5 }], [{ ...block, time: "soon" }], [{ ...block, time: undefined }],
+    [{ ...block, time: "9".repeat(9999) }], [{ ...block, calls: {} }], [{ ...block, calls: [7] }], [block, { ...block, storageHash: 1 }],
+  ]) assert.throws(() => blocksIn(bad), /does not answer with blocks/);
 });

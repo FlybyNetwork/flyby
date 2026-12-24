@@ -173,7 +173,8 @@ Not built: private sessions, sessions in several regions, disputes.
   which averages other exchanges, is over 1% away. If Stellar Index is silent, only
   the looser check that follows is left, and with neither nothing is posted. XLM/USD
   is Stellar Index's own average of the last five seconds, or of thirty when nobody
-  traded in five; it stops when nobody did in thirty. Either stops while it
+  traded in five; it stops when nobody did in thirty, and while Binance's XLM/USDT is
+  over 1% away. It too needs one of the two checks. Either stops while it
   is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
   behind; the check is skipped while that has no price from the last 15 minutes.
 

@@ -21,7 +21,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo } from "./bridge.ts";
-import { ASKED_BY, type Claim, MOST_BODY, question } from "./council.ts";
+import { ASKED_BY, type Claim, hashOf, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block } from "./journal.ts";
 import { died, holdFolder, startNode } from "./node.ts";
 import { sentIn, toStellar } from "./sent.ts";
@@ -84,6 +84,18 @@ const digest = (value: unknown) => createHash("sha256").update(toText(value)).di
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
+/** Longer than any answer the gateway gives, whose last block may take it past its own limit. */
+const MOST_BLOCKS_BYTES = 40_000_000;
+/** Refuses what is not a list of blocks, as nothing the operator says may stop us. */
+export function blocksIn(answer: unknown) {
+  const text = (value: unknown) => typeof value === "string";
+  const good = Array.isArray(answer) && answer.every((b) =>
+    Number.isSafeInteger(b?.height) && /^\d{1,20}$/.test(b.time) && [b.txsHash, b.eventsHash, b.storageHash].every(text)
+    && Array.isArray(b.calls) && b.calls.every(text));
+  if (!good) throw new Error("The session does not answer with blocks");
+  return answer as Block[];
+}
+
 export async function startMember(options: MemberOptions) {
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -115,18 +127,16 @@ export async function startMember(options: MemberOptions) {
         return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why, block: seen.height });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
-      const asked = request.headers[ASKED_BY];
-      if (typeof asked !== "string") return void answer(401, { error: "Only the operator may ask" });
       const by = session?.signer;
       if (!by) throw new Error("Not watching yet");
+      const hash = await whatIsAsked(request.headers[ASKED_BY], StrKey.decodeEd25519PublicKey(by));
+      if (!hash) return void answer(401, { error: "Only the operator may ask" });
       let text = "";
       for await (const chunk of request.setEncoding("utf8")) {
         text += chunk;
         if (text.length > MOST_BODY) return void answer(413, { error: "Too large" });
       }
-      if (!Keypair.fromPublicKey(by).verify(question(text), Buffer.from(asked, "base64"))) {
-        return void answer(401, { error: "Only the operator may ask" });
-      }
+      if (hashOf(text) !== hash) return void answer(401, { error: "Only the operator may ask" });
       answer(200, { signature: Buffer.from(await agree(fromText(text))).toString("base64") });
     } catch (e) {
       if (!response.headersSent) answer(409, { error: e instanceof Error ? e.message : String(e) });
@@ -213,7 +223,7 @@ export async function startMember(options: MemberOptions) {
           signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
         });
         if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-        return await answer.json() as Block[];
+        return blocksIn(await said(answer, MOST_BLOCKS_BYTES));
       });
       // It is waited for later, and we may stop before.
       blocks.catch(() => {});
@@ -272,7 +282,7 @@ export async function startMember(options: MemberOptions) {
     const status = await patiently(async () => {
       const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
       if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-      return await answer.json() as Status;
+      return await said(answer, MOST_BODY) as Status;
     });
     const { hub, operator, account, port, tasks, random, keys, tokens } = status;
     if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");

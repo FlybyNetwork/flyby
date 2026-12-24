@@ -2,9 +2,12 @@
 // the session's blocks again and see for themselves that each call was really made.
 
 import { DatabaseSync } from "node:sqlite";
-import { deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, serializeTransaction, toBase58, toHex0x } from "@thruputchain/client";
-import { verifySignTransactionResult } from "@thruputchain/client/provider";
-import { AuthClaimType, CryptographicScheme } from "@thruputchain/protocol";
+import {
+  derivePubkeyAccountAddress, deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, networkHash, pubkeyAccountPreimage,
+  serializeTransaction, toBase58, transactionSignaturePreimage,
+} from "@thruputchain/client";
+import { isSigned } from "./signature.ts";
+import { AuthClaimType, CryptographicScheme, sha256Hash } from "@thruputchain/protocol";
 
 /** What the engine says of a block, and the calls in it, signed, as `0x…`. */
 export interface Block {
@@ -100,25 +103,18 @@ export class Journal {
     return !!this.#db.prepare("SELECT 1 FROM signature WHERE call = ? AND signature = ?").get(hash, signature);
   }
 
-  async #isValid({ text, tx, hash, key, nonce }: Signed) {
+  async #isValid({ tx, account, by, key }: Signed) {
+    if (toBase58(tx.invocation.invoked_address) !== toBase58(account)) return false;
     this.#network ??= (await this.#ask([["getNetworkInfo", {}]]))[0].networkHash as string;
-    const account = { address: toBase58(tx.invocation.invoked_address), publicKey: key, nonce };
-    try {
-      await verifySignTransactionResult(
-        { signedTransaction: text, hash: toBase58(hash) },
-        toHex0x(serializeTransaction(tx)),
-        account,
-        this.#network,
-      );
-      return true;
-    } catch {
-      return false;
-    }
+    return isSigned(transactionSignaturePreimage(networkHash(sha256Hash(fromBase58(this.#network, 32))), tx), by, key);
   }
 
   /** The blocks from `from` on. Not the newest one, which a crash can still undo. */
   async blocks(from: number, count: number): Promise<Block[]> {
-    const heights = Array.from({ length: Math.min(count, MOST_BLOCKS) + 1 }, (_, i) => String(from + i));
+    const tip = Number((await this.#ask([["getChainTip", {}]]))[0].blockHeight);
+    const there = Math.max(0, Math.min(count, MOST_BLOCKS, tip - from));
+    if (!there) return [];
+    const heights = Array.from({ length: there + 1 }, (_, i) => String(from + i));
     const heads = await this.#ask(heights.map((blockHeight) => ["getBlockByHeight", { blockHeight }]));
     // One may be made while they are read, and be there after one that was not yet.
     const missing = heads.findIndex((head) => !head);
@@ -191,16 +187,20 @@ function signedIn(body: unknown) {
   try {
     const text = JSON.parse(body as string).params.signedTransaction;
     const signed = fromHex0x(text);
-    const { tx, pubkey_claim_key: claimed } = deserializeSignedTransaction(signed);
+    const { tx, signatures, pubkey_claim_key: claimed } = deserializeSignedTransaction(signed);
+    const [by, ...more] = signatures;
     const claim = tx.auth_claim;
     if (claim.claim_type !== AuthClaimType.kPubkeySignature || claimed?.scheme !== CryptographicScheme.Ed25519) return;
+    if (by?.signature.scheme !== CryptographicScheme.Ed25519 || by.public_key_id !== 0n || more.length) return;
+    const preimage = pubkeyAccountPreimage(claimed, claim.pubkey_preimage.nonce);
+    if (toBase58(preimage.pubkey_hash) !== toBase58(claim.pubkey_preimage.pubkey_hash)) return;
     return {
-      text,
       tx,
+      account: derivePubkeyAccountAddress(preimage),
+      by: by.signature.ed25519,
       hash: hashTransaction(tx),
       signature: signed.slice(serializeTransaction(tx).length),
-      key: toBase58(claimed.ed25519),
-      nonce: String(claim.pubkey_preimage.nonce),
+      key: claimed.ed25519,
     };
   } catch {
     return;

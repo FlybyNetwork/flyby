@@ -39,7 +39,7 @@ async function engines(t: TestContext) {
   async function send(count: number, bytes: number) {
     const all = signed() + count;
     for (let i = 0; i < count; i++) {
-      const push = FlybyFeed.v0_1.push.invocation(nowhere, gas(), { price: BigInt(all - i) });
+      const push = FlybyFeed.v0_1.push.invocation(nowhere, gas(), { price: BigInt(all - i), seen: 0n, until: 0n });
       const invocation = bytes ? { ...push, calldata: calldata(new Uint8Array(bytes).fill(i)) } : push;
       wallet.execute({ invocation, gasLimit: gas(), expiryBlocks: 100n }).catch(() => {});
     }
