@@ -61,7 +61,8 @@ debug = false
 
 [profile.release]
 opt-level = 3
-overflow-checks = false
+# On, unlike in the SDK's own template: a wrong number here is somebody's money.
+overflow-checks = true
 debug = false
 strip = "symbols"
 debug-assertions = false
