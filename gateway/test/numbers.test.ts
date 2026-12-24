@@ -1,12 +1,13 @@
 // Two copies of one session must not both pay. Needs nothing running.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
+import { startSession } from "../src/session.ts";
 import { save } from "../src/text.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
@@ -99,4 +100,12 @@ test("the last number of the set-up counts, also if a server is behind it", asyn
   const numbers = open([["G1", 11n], ["G2", 5n]]);
   await numbers.sending(tx("G1", 13));
   await numbers.sending(tx("G2", 6));
+});
+
+test("a session whose keys are gone is not opened with new ones", async (t) => {
+  const { file } = world(t);
+  const dir = dirname(file);
+  save(join(dir, "session.json"), {});
+  await assert.rejects(startSession({ dir } as Parameters<typeof startSession>[0]), /keys\.json is missing/);
+  assert(!existsSync(join(dir, "keys.json")));
 });

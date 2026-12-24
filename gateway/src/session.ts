@@ -110,7 +110,7 @@ export async function startSession(options: SessionOptions) {
   let keys: Keys;
   let node: Awaited<ReturnType<typeof startNode>>;
   try {
-    keys = loadKeys(join(dir, "keys.json"));
+    keys = loadKeys(dir);
     node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
@@ -200,7 +200,9 @@ export async function startSession(options: SessionOptions) {
     });
     // Named after the port: a new session in this folder does not owe what an old one did.
     const payments = new Payments(join(dir, `payments-${saved.port}.db`));
+    let held = false;
     const stopBridge = startBridge({
+      held: () => held,
       payments,
       stellar,
       calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys }),
@@ -264,7 +266,9 @@ export async function startSession(options: SessionOptions) {
       random,
       keys: passes,
       tokens,
-      cashOuts: () => payments.health(),
+      cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
+      /** Pays nobody until told otherwise. What is owed is kept. */
+      hold: (yes: boolean) => void (held = yes),
       giveDollars: (receiver: ContractAddress) =>
         run(wallet, ERC20.v0_1.transfer.invocation(dollar.engine, gas(), { receiver, amount: GIFT })),
       stop,
@@ -414,8 +418,10 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
   return (await tx.signAndSend()).result.options.contractId;
 }
 
-function loadKeys(file: string) {
+function loadKeys(dir: string) {
+  const file = join(dir, "keys.json");
   if (!existsSync(file)) {
+    if (existsSync(join(dir, "session.json"))) throw new Error(`${file} is missing. Only its keys can pay out what this session holds, so put it back from a copy`);
     const fresh = () => randomBytes(32).toString("hex");
     save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
   }

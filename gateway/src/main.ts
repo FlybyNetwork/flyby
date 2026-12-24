@@ -36,6 +36,8 @@ if (network !== "local" && network !== "testnet") throw new Error(`Unknown netwo
 const stellar = NETWORKS[network];
 /** The history only grows, and the engine stops when the disk is full. */
 const LOW_GB = 10;
+/** With less than this no more calls are taken. */
+const FULL_GB = 2;
 const blockMs = Number(values["block-ms"]);
 
 const log = (event: object) =>
@@ -109,11 +111,11 @@ const behind = signers && signers.threshold > 1
   : undefined;
 const pace = startPace(session.url, blockMs, onError, undefined, behind);
 parts.push(pace.stop);
-let isLow = false;
+let [isLow, isFull] = [false, false];
 const checkDisk = async () => {
   const free = await freeGb();
   // A full disk stops the engine for good, and slow blocks take a fiftieth of the room.
-  isLow = free < LOW_GB;
+  [isLow, isFull] = [free < LOW_GB, free < FULL_GB];
   pace.spare(isLow);
   if (isLow) log({ kind: "warning", why: `Only ${free} GB of disk left, so the session runs slowly` });
 };
@@ -122,17 +124,18 @@ const checking = setInterval(() => void checkDisk().catch(onError), 600_000);
 parts.push(() => clearInterval(checking));
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
+  noticed(name, source, "not posted, as its source is silent or the others disagree", "posted again");
   parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs, leastMs));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
 const CHECK_MS = 60_000;
 /** Says when what a price is compared with goes away, and when it is back. */
-const noticed = (name: string, source: PriceSource) => {
+const noticed = (name: string, source: PriceSource, gone = "without one of the sources it is checked against", back = "checked against a second source again") => {
   let there = true;
   const timer = setInterval(() => {
     const now = !!source.latest();
-    if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? "checked against a second source again" : "without one of the sources it is checked against"}` });
+    if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
     there = now;
   }, CHECK_MS);
   parts.push(() => clearInterval(timer));
@@ -163,7 +166,9 @@ const count = async () => {
   const lacks = (await readBacking(where, session.client)).filter((t) => t.held < t.owed);
   // Once can be a Stellar server that is a ledger behind.
   short = lacks.length ? short + 1 : 0;
-  if (short > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} in the session` });
+  // Paying on would give the first to ask what belongs to the others.
+  session.hold(short > 1);
+  if (short > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} in the session, so no cash-out is paid until that is right` });
 };
 const counting = setInterval(() => void count().catch(onError), CHECK_MS);
 parts.push(() => clearInterval(counting));
@@ -178,6 +183,7 @@ const stopServer = await startServer({
   freeGb,
   cashOuts: session.cashOuts,
   isLow: () => isLow,
+  isFull: () => isFull,
   onError,
   status: {
     ...where,

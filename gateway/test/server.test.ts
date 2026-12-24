@@ -78,6 +78,7 @@ before(async () => {
     freeGb: async () => 42,
     cashOuts: () => ({ waiting: 1, seconds: 5, failed: 2 }),
     isLow: () => false,
+    isFull: () => false,
     faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),
   };
   stop.unshift(await startServer(options));
@@ -475,7 +476,7 @@ test("streams are bounded in contracts, in number, and in what a slow reader lea
 test("one place cannot have the engine or the gateway to itself", async (t) => {
   let asked = 0;
   let waiting = 0;
-  let low = false;
+  let [low, full] = [false, false];
   const engine = createServer(async (req, res) => {
     const { method } = JSON.parse(Buffer.concat(await req.toArray()).toString());
     asked++;
@@ -486,7 +487,7 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const errors: unknown[] = [];
   const close = await startServer({
-    ...options, port: 9623, node: "http://127.0.0.1:9624", pace, isLow: () => low,
+    ...options, port: 9623, node: "http://127.0.0.1:9624", pace, isLow: () => low, isFull: () => full,
     limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => errors.push(e),
   });
   const stop = new AbortController();
@@ -555,6 +556,9 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
   low = true;
   assert.deepEqual(await sent(7, 1), [429]);
   assert.equal((await ask(7, "sendTransaction", { signedTransaction: "00" })).status, 200);
+  full = true;
+  assert.equal((await ask(7, "sendTransaction", { signedTransaction: "00" })).status, 503);
+  assert.equal((await ask(7, "getBalance")).status, 200);
 });
 
 test("a contract that logs without end does not hold up the events of others", async (t) => {

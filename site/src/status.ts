@@ -51,9 +51,10 @@ onSession((s) => {
   // An older gateway does not say.
   if (!cashOuts) show("cashouts", true, "It does not say how many wait");
   else {
-    const { waiting, seconds, failed } = cashOuts;
+    const { waiting, seconds, failed, held } = cashOuts;
     const again = failed ? `, ${failed.toLocaleString("en")} tried again after a refusal` : "";
-    show("cashouts", seconds < SLOW_S, waiting ? `${waiting.toLocaleString("en")} waiting, the first for ${seconds} s${again}` : `None waiting${again}`);
+    if (held) show("cashouts", false, `None is paid for now, as Stellar holds less than it should. ${waiting.toLocaleString("en")} are waiting`);
+    else show("cashouts", seconds < SLOW_S, waiting ? `${waiting.toLocaleString("en")} waiting, the first for ${seconds} s${again}` : `None waiting${again}`);
   }
   show("disk", freeGb >= LOW_GB, freeGb >= LOW_GB ? `${freeGb.toLocaleString("en")} GB free` : `Only ${freeGb} GB free`);
 });

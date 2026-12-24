@@ -90,6 +90,8 @@ export type BridgeEvent =
   | { kind: "retrying"; what: string; why: string };
 
 export interface BridgeOptions {
+  /** Whether no cash-out may go out for now. */
+  held?: () => boolean;
   stellar: rpc.Server;
   calls: HubCalls;
   client: Client;
@@ -725,7 +727,7 @@ class Bridge {
    * cannot hold up the rest. A refused one goes to the back. */
   async sendCashOuts() {
     const { payments } = this.o;
-    while (!this.stop.signal.aborted) {
+    while (!this.stop.signal.aborted && !this.o.held?.()) {
       const out = payments.next(this.largest);
       if (!out) return;
       this.largest = !this.largest;

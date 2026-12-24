@@ -231,6 +231,7 @@ function open(
   engine = new PretendEngine(),
   wallet = {},
   file = owing([]),
+  held = () => false,
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -246,6 +247,7 @@ function open(
     ...work,
   };
   const stopBridge = startBridge({
+    held,
     stellar: { getEvents: hub.getEvents },
     client: engine,
     calls: hub.calls,
@@ -546,6 +548,19 @@ test("an engine whose chain is older than what was read is not read on from", as
   await until("the report", () => b.events.some((e) => e.kind === "retrying" && /older copy/.test(e.why)));
   await b.stop();
   assert.equal(b.saved.current?.block ?? 100n, 100n);
+});
+
+test("while cash-outs are held none is paid, and none is lost", async () => {
+  const hub = new PretendHub();
+  let held = true;
+  const file = owing([cashOut("one", 5n), cashOut("two", 3n)]);
+  const b = open(hub, {}, undefined, {}, file, () => held);
+  await sleep(500);
+  assert.equal(hub.paid.size, 0);
+  assert.deepEqual(waiting(file), ["one", "two"]);
+  held = false;
+  await until("both", () => hub.paid.size === 2);
+  await b.stop();
 });
 
 test("payments nobody can take do not keep a small one from its turn", async (t) => {
