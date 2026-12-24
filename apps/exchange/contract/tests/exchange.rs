@@ -451,6 +451,31 @@ fn play(mut seed: u64) {
 }
 
 #[test]
+fn an_order_that_a_later_one_of_its_call_took_off_is_not_reported_as_open() {
+    let open = |result: TransactResult| -> Vec<u64> {
+        let placed: Vec<Placed> = result.assert_return_as();
+        placed.iter().map(|p| p.open).collect()
+    };
+    let m = Market::new();
+    // An older order of the same account gives way.
+    assert_eq!(
+        open(m.send("alice", vec![sell(100, 5), buy(100, 5)], false)),
+        [0, 5]
+    );
+    m.send("alice", vec![], true).assert_success();
+    // A full side drops its worst.
+    for (name, count) in [("bob", MINE), ("carol", DEPTH - MINE - 1)] {
+        m.send(name, vec![sell(50, 5); count], false)
+            .assert_success();
+    }
+    assert_eq!(
+        open(m.send("alice", vec![sell(100, 5), sell(99, 5)], false)),
+        [0, 5]
+    );
+    m.check();
+}
+
+#[test]
 fn the_books_always_balance_1() {
     play(1);
 }

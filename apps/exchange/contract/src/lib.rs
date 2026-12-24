@@ -291,15 +291,13 @@ impl Book {
                 price: new.price,
                 lots: left,
             };
-            if self.rest(new.buy, order, dues) {
-                placed.open = left;
-            }
+            self.rest(new.buy, order, dues);
         }
         placed
     }
 
     /// Leaves an order on offer, unless its side is full of better ones.
-    fn rest(&mut self, buy: bool, order: Order, dues: &mut Dues) -> bool {
+    fn rest(&mut self, buy: bool, order: Order, dues: &mut Dues) {
         let side = self.side(buy);
         let ahead = side.partition_point(|o| match o.price.cmp(&order.price) {
             Ordering::Equal => true,
@@ -307,7 +305,7 @@ impl Book {
             Ordering::Less => !buy,
         });
         if ahead == DEPTH {
-            return false;
+            return;
         }
         for worst in side.split_off(side.len().min(DEPTH - 1)) {
             dues.release(buy, &worst);
@@ -324,7 +322,6 @@ impl Book {
             mine.lots -= order.lots as i128;
         }
         side.insert(ahead, order);
-        true
     }
 }
 
@@ -431,10 +428,12 @@ impl Exchange {
             placed.push(book.place(&me, order, &mut dues));
         }
         let open = book.open.bids.iter().chain(&book.open.asks);
-        ensure(
-            open.filter(|o| o.owner == me).count() <= MINE,
-            ExchangeError::TooManyOrders,
-        );
+        let mine: Vec<_> = open.filter(|o| o.owner == me).collect();
+        ensure(mine.len() <= MINE, ExchangeError::TooManyOrders);
+        // Only now, as a later order can take an earlier one off.
+        for order in &mut placed {
+            order.open = mine.iter().find(|o| o.id == order.id).map_or(0, |o| o.lots);
+        }
         self.book.set_exclusive(&book);
         self.settle(&me, &dues);
         log_event(&BookEvent { owner: me });
