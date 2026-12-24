@@ -30,6 +30,7 @@
           <thead><tr><th>Could a bad operator</th><th></th><th>Why</th></tr></thead>
           <tbody>
             <tr><td>Commit a wrong state for a record you handed to it</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not whether your rules were followed</td></tr>
+            <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract knows that the hub called and which app is named, not that the app said it. A council checks that</td></tr>
             <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>The hub never pays out more for an operator than was deposited with it. A cap limits what it can hold, 1,000,000 XLM of test money here, but the operator sets that cap itself</td></tr>
             <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It learns each one first, when the player asks, and could refuse. An unanswered request stays visibly open</td></tr>
             <tr><td>Pick a random value</td><td><b>No</b></td><td>Its key was fixed when the session began, and each value needs a proof. That is up to the random contract, so council members check that it is ours; without a council, that is the operator's word. But it sees the player's seed first, so it could drop a call whose value it does not like. The app has to give each player a tag of their own. <a href="/docs/random/#trust">More on this</a></td></tr>

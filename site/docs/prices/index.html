@@ -41,7 +41,8 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
           <section id="more">
           <h2>Any other price</h2>
           <p>An operator adds a feed with one option: a name, and the pair on Binance it follows.</p>
-          <pre data-name="In the repository"><code>npm start --workspace gateway -- --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
+          <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet \
+  --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
           <p>Each is posted up to ten times a second, and stops half a second after Binance goes quiet. A price in dollars also stops while it is over 10% from Reflector, if Reflector knows it. Others, such as ETH/BTC, are checked against nothing. A feed can be added to a session that already runs: stop the gateway and start it again with the option.</p>
           <p>A page finds it by name:</p>
           <pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>

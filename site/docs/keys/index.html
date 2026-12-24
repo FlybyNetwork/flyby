@@ -2,11 +2,11 @@
 <meta name="description" content="Let a player act on a session without a wallet pop-up for each move." />
 <article>
 <h1>Session keys</h1>
-<p class="lede">The player approves once, on Stellar. After that a key in the page signs each move, and it can do nothing else.</p>
+<p class="lede">The player approves once, on Stellar. After that a key in the page signs each move, and it can sign nothing on Stellar.</p>
 <p>A wallet that asks before every move is no use at 100 blocks a second. So the page makes a key of its own, and the player's one approval names it.</p><section id="make-one">
 <h2>Make one in the page</h2>
 <p>Any 32 random bytes will do. The key is an account on the session and has no meaning on Stellar.</p><pre data-name="Your page"><code>const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
-await flyby.faucet(player.account.address);</code></pre><p>The faucet gives it some of the session's own token, which pays for storage and is worth nothing. Keep the bytes in <code>localStorage</code> if the player should be able to come back.</p>
+await flyby.faucet(player.account.address);</code></pre><p>The faucet gives it some of the session's own token, which pays for storage and is worth nothing. Keep the bytes in <code>localStorage</code> if the player should be able to come back, and always before a deposit: tokens on the session belong to this key, and nobody can move them without it.</p>
 </section>
 <section id="name-it">
 <h2>Name it when you delegate</h2>
@@ -49,7 +49,7 @@ pub fn increment(&amp;mut self, delegation: u64) {
 <section id="limit-it">
 <h2>Limit what it can do</h2>
 <ul>
-<li>The key reaches only your contract's functions. It cannot sign anything on Stellar or move what the player holds there.</li>
+<li>The key cannot sign anything on Stellar or move what the player holds there. On the session it is a full account: it can call any contract, and spend or cash out all it holds. Only what your contract gave it ends with your contract.</li>
 <li>It can spend the session tokens it was given. Deposit what one sitting needs, and have your contract take only what the player allowed with <code>flyby.approve</code>.</li>
 <li>Your contract decides whether it can send the record home. The counter and the dice game let it, so a stolen key can end a game early. To rule that out, let only the operator call <code>flyby_release</code>.</li>
 <li>To end a key, bring the record home. The next hand-over names a new one.</li>
