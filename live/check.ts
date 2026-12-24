@@ -22,7 +22,9 @@ const pages = [
   ...["OVERGROW", "EXCHANGE"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
 ];
 for (const page of pages) {
-  const text = await (await get(page)).text();
+  const answer = await get(page);
+  assert.match(answer.headers.get("content-security-policy") ?? "", /script-src 'self'.*frame-ancestors 'none'/, page);
+  const text = await answer.text();
   const own = /docs|skill/.test(page) || !/(localhost|127\.0\.0\.1):(517\d|8787)/.test(text);
   assert(own, `${page} names a development address`);
   const image = text.match(/og:image" content="([^"]+)"/)?.[1];

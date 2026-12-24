@@ -199,7 +199,10 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       const { place, allow } = FlybyKeys.v0_1;
       const address = engineAddress(status.keys);
       const name = (await place.view({ client, address, args: undefined })).value;
-      const issued = Math.floor(Date.now() / 1000);
+      // The session's clock: an account's newest approval counts, and its devices may disagree on the time.
+      const { blockHeight } = await client.getChainTip();
+      const block = await client.getBlockByHeight({ blockHeight: blockHeight - 1n });
+      const issued = Number(BigInt(block!.blockTimepoint) / 1_000_000_000n);
       const signed = await signKey(owner, {
         app, key: wallet.account.address, place: new TextDecoder().decode(name), issued, ends: issued + seconds,
       });

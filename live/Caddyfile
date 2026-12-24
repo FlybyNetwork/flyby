@@ -8,7 +8,13 @@
 		header Cache-Control no-cache
 		header @built Cache-Control "public, max-age=31536000, immutable"
 	}
-	header X-Content-Type-Options nosniff
+	header {
+		# The pages keep players' keys: no script but our own, and in nobody else's frame.
+		Content-Security-Policy "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+	}
 	file_server
 }
 

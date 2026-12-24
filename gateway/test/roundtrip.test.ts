@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test, type TestContext } from "node:test";
@@ -342,7 +342,14 @@ test("a key acts for the account that signed for it, until it is dropped or repl
   const whose = (key: Wallet) => flyby.accountOf(game, key.account.address);
 
   assert.equal(await whose(phone), undefined);
-  await flyby.allowKey(phone, game, alice);
+  const now = Date.now;
+  // The laptop can take over at once from a phone whose clock is fast.
+  Date.now = () => now() + 480_000;
+  try {
+    await flyby.allowKey(phone, game, alice);
+  } finally {
+    Date.now = now;
+  }
   assert.equal(await whose(phone), user);
   assert.equal(await flyby.accountOf(session.tasks, phone.account.address), undefined);
 
@@ -432,4 +439,14 @@ test("a session brought back from an old copy does not start, as it would pay tw
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
+});
+
+test("a new session starts with the keys of an old one", async () => {
+  await session.stop();
+  const next = join(dir, "next");
+  mkdirSync(next, { mode: 0o700 });
+  for (const file of ["keys.json", "numbers.json"]) execFileSync("cp", ["-p", join(dir, file), next]);
+  session = await open(next);
+  await session.stop();
+  session = await open(next);
 });

@@ -48,6 +48,7 @@ done
 
 now=$(sh contracts/sources.sh)
 if [ $# -gt 0 ]; then
-  now=$(echo "$now" | grep "apps/$1/"; grep -v "apps/$1/" contracts/sources.txt)
+  built=" apps/$1/| contracts/"
+  now=$(echo "$now" | grep -E "$built"; grep -vE "$built" contracts/sources.txt)
 fi
 echo "$now" | LC_ALL=C sort -k2 > contracts/sources.txt

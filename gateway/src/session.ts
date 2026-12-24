@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Asset, contract, Keypair, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -118,7 +118,12 @@ export async function startSession(options: SessionOptions) {
     const client = await connect(node.url, { fetch: journal.fetch });
     const wallet = openWallet(client, keys.engine);
     const file = join(dir, "session.json");
-    if (!existsSync(file)) save(file, await setUp(options, keys, wallet));
+    const numbersFile = join(dir, "numbers.json");
+    if (!existsSync(file)) {
+      // Those of a session that is gone, and that the new one owes nothing.
+      rmSync(numbersFile, { force: true });
+      save(file, await setUp(options, keys, wallet));
+    }
     const saved: Saved = load(file);
     if (options.hub && options.hub !== saved.hub) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
@@ -139,7 +144,7 @@ export async function startSession(options: SessionOptions) {
         `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
       );
     }
-    const numbers = await Numbers.open(join(dir, "numbers.json"), stellar, [keys.owner, keys.payer].map((key) => key.publicKey()));
+    const numbers = await Numbers.open(numbersFile, stellar, [keys.owner, keys.payer].map((key) => key.publicKey()));
     const { signTransaction } = contract.basicNodeSigner(keys.owner, net.passphrase);
     const hub = openHub(net, saved.hub, {
       address: keys.owner.publicKey(),
