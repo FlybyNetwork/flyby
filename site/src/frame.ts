@@ -62,3 +62,10 @@ export const FOOTER = `<footer class="ground">
     <p class="legal">Apache 2.0. Sessions run on <a href="https://github.com/thruputchain">Thruput</a>, also Apache 2.0.</p>
   </div>
 </footer>`;
+
+/** What goes with the picture in a link preview, the same on every page. */
+export const PREVIEW = `<meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="An orange sun in a ring of ticks, seen from orbit over a dark planet" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Flyby" />`;

@@ -1,5 +1,5 @@
 import { defineConfig, loadEnv } from "vite";
-import { FOOTER, HEADER } from "./src/frame.ts";
+import { FOOTER, HEADER, PREVIEW } from "./src/frame.ts";
 import { dress, PAGES, searchable } from "./src/manual.ts";
 
 const page = (path: string) => new URL(path, import.meta.url).pathname;
@@ -20,7 +20,10 @@ export default defineConfig(({ mode }) => ({
           .replace("<body>", `<body>${HEADER}`)
           .replace("</main>", `</main>${FOOTER}`)
           // Link previews need the picture's full address.
-          .replace('content="/og.png"', `content="${loadEnv(mode, page("."), "VITE_").VITE_FLYBY ?? ""}/og.png"`),
+          .replace(
+            '<meta property="og:image" content="/og.png" />',
+            `<meta property="og:image" content="${loadEnv(mode, page("."), "VITE_").VITE_FLYBY ?? ""}/og.png" />\n    ${PREVIEW}`,
+          ),
     },
   ],
   build: {
