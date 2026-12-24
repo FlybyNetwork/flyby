@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
-import { server } from "../preview.ts";
+import { license, server } from "../preview.ts";
 
 const page = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
   return {
     server,
     build: {
+      license,
       rolldownOptions: {
         input: ["index.html", "play/index.html", "odds/index.html", "fair-play/index.html"].map(page),
       },

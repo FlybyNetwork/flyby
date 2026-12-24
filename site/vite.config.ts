@@ -1,5 +1,5 @@
 import { defineConfig, loadEnv } from "vite";
-import { server } from "../apps/preview.ts";
+import { license, server } from "../apps/preview.ts";
 import { FOOTER, HEADER, PREVIEW } from "./src/frame.ts";
 import { dress, PAGES, searchable } from "./src/manual.ts";
 
@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => ({
     },
   ],
   build: {
+    license,
     rollupOptions: {
       input: [
         ...["index", "use/index", "apps/index", "explorer/index", "status/index", "security/index", "404"].map((name) => page(`${name}.html`)),
