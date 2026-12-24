@@ -9,7 +9,7 @@
     <ol>
       <li><b>Every call was really made.</b> It fetches <a href="/docs/reference/http/#blocks">the blocks</a> with the players' signatures, and its own engine checks them. The operator cannot make up a call.</li>
       <li><b>Every record and deposit really came.</b> It reads the hub's events from a Stellar server of its own choice, and compares each arrival with them.</li>
-      <li><b>No token came from nowhere.</b> Tokens are made only for a deposit on Stellar. The port and the tokens have to run the code in this repository, byte for byte.</li>
+      <li><b>No token came from nowhere.</b> Tokens are made only for a deposit on Stellar. The port and the tokens have to run the code in this repository, byte for byte, as it was when the member first joined. So join with the version the session was opened with. A member can be updated later.</li>
       <li><b>The past stays as it was.</b> A block it has seen cannot turn into another one later.</li>
       <li><b>Time does not run ahead.</b> A block from more than five seconds in the future waits until the member's own clock gets there, so nobody is paid early. The session's clock can be late, though.</li>
     </ol>

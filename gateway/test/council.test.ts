@@ -168,7 +168,8 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
   await refused.stop();
   squatter.closeAllConnections();
   squatter.close();
-  members[0] = await watch("one", 9660);
+  // Its own code has been built anew since, which the session's contracts have not.
+  members[0] = await watch("one", 9660, { code: () => engineCode("flyby_feed") });
   await until("the cash-out", async () => (await paid(user)) === 21n * TOKEN);
   const args = { from: user, operator: session.operator, token: xlm().stellar, player: Buffer.from(wallet.account.address), amount: 3n * TOKEN };
   (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();

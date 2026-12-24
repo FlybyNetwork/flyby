@@ -31,7 +31,7 @@ import {
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
-import { engineCode } from "./artifacts.ts";
+import { engineCode, sessionCode } from "./artifacts.ts";
 import { type Council, isCouncil, meetCouncil } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
@@ -79,6 +79,8 @@ export interface SessionOptions {
 }
 
 interface Saved {
+  /** What its contracts were made from. */
+  code?: string;
   hub: string;
   operator: number;
   council?: Council;
@@ -124,6 +126,9 @@ export async function startSession(options: SessionOptions) {
     }
     if (options.council && !isCouncil(saved.council!, options.council)) {
       throw new Error(`${dir} was opened with another council or threshold, which the hub cannot change. If a member moved, change its url in session.json`);
+    }
+    if (saved.code && saved.code !== sessionCode()) {
+      options.onError(new Error("This session's own contracts were made from other code than is here, and stay as they are. If calls to them fail, go back to that code"));
     }
     const stellar = openRpc(net);
     // It would miss deposits, and records asked for or taken back, while the hub sent it more.
@@ -321,6 +326,7 @@ async function setUp(
     (await (await hub.set_cap({ operator, token: stellar, cap })).signAndSend()).result.unwrap();
   }
   return {
+    code: sessionCode(),
     hub: contractId,
     operator,
     council,

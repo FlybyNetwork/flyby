@@ -41,6 +41,8 @@ const AHEAD_MS = 5000;
 const KEPT = 10_000;
 
 export interface MemberOptions {
+  /** The contracts this member goes by; the ones beside it unless told otherwise. */
+  code?: (name: string) => Uint8Array;
   /** The gateway of the session to watch over. */
   session: string;
   dir: string;
@@ -61,7 +63,10 @@ interface Session {
   tokens: { stellar: string; engine: string }[];
   /** The operator's own key, the first the hub knows. */
   signer?: string;
+  /** The hashes of our own contracts then: ours may be built anew, and the session's stay as they are. */
+  code?: Record<OurName, string>;
 }
+type OurName = "flyby_port" | "flyby_token";
 
 /** The operator, or its engine, did something it could not have done honestly. */
 class Disagreement extends Error {}
@@ -149,6 +154,11 @@ export async function startMember(options: MemberOptions) {
       session.signer = StrKey.encodeEd25519PublicKey(Buffer.from(signers[0]!));
       save(sessionFile, session);
     }
+    if (!session.code) {
+      const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
+      session.code = { flyby_port: hash("flyby_port"), flyby_token: hash("flyby_token") };
+      save(sessionFile, session);
+    }
     const tokens = session.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
     const port = engineAddress(session.port);
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report);
@@ -171,7 +181,7 @@ export async function startMember(options: MemberOptions) {
       }
       const { events } = read;
       if (events.length && !checked) {
-        await checkCode(client, [[port, "flyby_port"], ...tokens.map((t) => [t.engine, "flyby_token"] as const)]);
+        await checkCode(client, [[port, "flyby_port"], ...tokens.map((t) => [t.engine, "flyby_token"] as const)], session.code!);
         checked = true;
       }
       await checkArrivals(events, tokens, (arrival) => stellar.find(arrival, signal));
@@ -353,10 +363,10 @@ async function made(client: Client, height: number) {
 const text = (hash: Uint8Array | string) => (typeof hash === "string" ? hash : toBase58(hash));
 
 /** Another contract in their place could let out whatever it wants. */
-async function checkCode(client: Client, contracts: (readonly [ContractAddress, string])[]) {
+async function checkCode(client: Client, contracts: (readonly [ContractAddress, OurName])[], ours: Record<OurName, string>) {
   for (const [address, name] of contracts) {
     const found = (await client.getContractDeployment({ address }))?.deployment?.hash;
-    if (!found || text(found) !== text(hashContract(rv32Contract(engineCode(name))))) {
+    if (!found || text(found) !== ours[name]) {
       throw new Disagreement(`${toBase58(address)} is not our ${name}`);
     }
   }
