@@ -83,8 +83,8 @@ impl Session {
     /// Posts prices, and returns the second they are from.
     fn post(&self, btc: u64, xlm: u64) -> u64 {
         self.run("operator", move || {
-            FlybyFeedClient::new(&who("btc")).push(btc);
-            FlybyFeedClient::new(&who("xlm")).push(xlm);
+            FlybyFeedClient::new(&who("btc")).push(btc, 0, u64::MAX);
+            FlybyFeedClient::new(&who("xlm")).push(xlm, 0, u64::MAX);
         })
         .assert_success();
         let at = self.second();
@@ -150,7 +150,7 @@ fn a_feed_that_stopped_keeps_the_time_of_its_last_price() {
     s.pass(EVERY_S * 1000);
     assert_eq!(s.tick(), None);
 
-    s.run("operator", || FlybyFeedClient::new(&who("btc")).push(BTC))
+    s.run("operator", || FlybyFeedClient::new(&who("btc")).push(BTC, 0, u64::MAX))
         .assert_success();
     let at = s.second();
     s.pass(10);

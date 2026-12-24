@@ -93,9 +93,9 @@ impl ERC20 for Token {
     }
 
     fn delete_balance(&mut self) {
-        let mut balance = self.balances.at_mut(&get_caller());
-        ensure(balance.get() == 0, ERC20Error::BalanceNotZero);
-        balance.delete_exclusive();
+        // It stays, as nothing: deleting takes a lock, with which its holder could keep a
+        // deposit to them, and so every arrival after it, from ever being credited.
+        ensure(self.get_balance() == 0, ERC20Error::BalanceNotZero);
     }
 
     fn allowance(&self, owner: &ContractAddress, spender: &ContractAddress) -> Amount {

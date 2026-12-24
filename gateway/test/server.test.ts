@@ -76,6 +76,8 @@ before(async () => {
       blockMs: 10,
     },
     freeGb: async () => 42,
+    cashOuts: () => ({ waiting: 1, seconds: 5, failed: 2 }),
+    isLow: () => false,
     faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),
   };
   stop.unshift(await startServer(options));
@@ -102,7 +104,7 @@ function feedOf(wallet: Wallet) {
 }
 
 const push = (feed: ContractAddress, price: bigint) =>
-  FlybyFeed.v0_1.push.invocation(feed, gas(), { price });
+  FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: 0n, until: 2n ** 64n - 1n });
 
 test("an app that runs low on storage is given more, and only then", async () => {
   const app = await deploy(operator, engineCode("flyby_feed"), 99n * TOKEN, (at) =>
@@ -118,9 +120,10 @@ test("an app that runs low on storage is given more, and only then", async () =>
 });
 
 test("the status says where the session is and what room it has left", async () => {
-  const { block, freeGb } = (await (await fetch(url + "/status")).json()) as { block: number; freeGb: number };
+  const { block, freeGb, cashOuts } = (await (await fetch(url + "/status")).json()) as { block: number; freeGb: number; cashOuts: object };
   assert(block > 0);
   assert.equal(freeGb, 42);
+  assert.deepEqual(cashOuts, { waiting: 1, seconds: 5, failed: 2 });
 });
 
 test("the node's developer calls cannot be reached", async () => {
@@ -375,6 +378,13 @@ test("a session waits for a council that cannot keep up, and hurries again once 
   // Without enough of them there, waiting would help nobody.
   behind = undefined;
   await becomes(10);
+  // Little room is left on the disk, whoever is there.
+  pace.spare(true);
+  await becomes(500);
+  await pace.called();
+  assert.equal(ms, 500);
+  pace.spare(false);
+  await becomes(10);
 });
 
 test("an engine that fails or hangs gives callers an error, and soon", async (t) => {
@@ -437,8 +447,16 @@ test("streams are bounded in contracts, in number, and in what a slow reader lea
     assert(got.every((r) => r.status === 200));
     kept.push(...got);
   }
-  assert.equal((await open(21, [names[1]!])).status, 503);
   assert.equal(kept.length, 1000);
+  // A newcomer gets a place from whoever has the most, and nobody gets more than the others.
+  const cut = kept[1]!.text().then(() => "ended", () => "cut");
+  const late = await open(21, [names[1]!]);
+  assert.equal(late.status, 200);
+  assert.equal(await Promise.race([cut, sleep(3000).then(() => "still open")]), "cut");
+  // Forty-nine different contracts more than its own one, and then one too many.
+  const some = () => Array.from({ length: 7 }, () => toBase58(randomBytes(32) as Uint8Array as ContractAddress));
+  for (let i = 0; i < 7; i++) assert.equal((await open(21, some())).status, 200);
+  assert.equal((await open(21, [names[2]!])).status, 429);
   stop.abort();
 
   const slow = connectSocket(9623, "127.0.0.1");
@@ -452,6 +470,121 @@ test("streams are bounded in contracts, in number, and in what a slow reader lea
   sending = false;
   assert(sent < 40_000_000, "never cut off");
   slow.destroy();
+});
+
+test("one place cannot have the engine or the gateway to itself", async (t) => {
+  let asked = 0;
+  let waiting = 0;
+  let low = false;
+  const engine = createServer(async (req, res) => {
+    const { method } = JSON.parse(Buffer.concat(await req.toArray()).toString());
+    asked++;
+    const result = method === "getStorage" ? "x".repeat(8_000_000) : { status: "unknown" };
+    if (method === "getChainConfig") waiting++;
+    else res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+  }).listen(9624, "127.0.0.1");
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  const errors: unknown[] = [];
+  const close = await startServer({
+    ...options, port: 9623, node: "http://127.0.0.1:9624", pace, isLow: () => low,
+    limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => errors.push(e),
+  });
+  const stop = new AbortController();
+  t.after(async () => {
+    stop.abort();
+    engine.closeAllConnections();
+    engine.close();
+    await close();
+  });
+  const ask = (from: number, method: string, params: object = {}, signal = stop.signal) =>
+    fetch("http://127.0.0.1:9623/rpc", {
+      method: "POST", signal, headers: { "x-forwarded-for": `9.9.9.${from}` }, body: JSON.stringify({ id: 1, method, params }),
+    });
+
+  // Held while there is nothing to say, but only so many, and asked about ever less often.
+  assert((await Promise.all(Array.from({ length: 200 }, () => ask(1, "getTransactionStatus")))).every((r) => r.status === 200));
+  assert(asked < 32 * 60 + 200, `${asked} questions to the engine`);
+
+  // These get no answer. Whoever leaves makes room at once.
+  const leave = new AbortController();
+  const hung = Array.from({ length: 100 }, () => ask(2, "getChainConfig", {}, leave.signal).catch(() => {}));
+  for (let i = 0; waiting < 100; i++) {
+    assert(i < 200, "they were not all asked");
+    await sleep(100);
+  }
+  assert.equal((await ask(2, "getChainConfig")).status, 429);
+  assert.equal((await ask(3, "getStorage")).status, 200);
+  leave.abort();
+  await Promise.all(hung);
+  for (let i = 0; (await ask(2, "getBalance")).status !== 200; i++) {
+    assert(i < 200, "whoever left still counts");
+    await sleep(100);
+  }
+  assert.deepEqual(errors, []);
+
+  // Large answers that nobody reads.
+  const body = JSON.stringify({ id: 1, method: "getStorage", params: {} });
+  const lazy = Array.from({ length: 9 }, () => {
+    const socket = connectSocket(9623, "127.0.0.1");
+    socket.on("error", () => {});
+    socket.write(`POST /rpc HTTP/1.1\r\nhost: x\r\nx-forwarded-for: 9.9.9.4\r\ncontent-length: ${body.length}\r\n\r\n${body}`);
+    return socket.pause();
+  });
+  const answers = async (from: number, status: number) => {
+    for (let i = 0; (await ask(from, "getStorage")).status !== status; i++) {
+      assert(i < 200, `never ${status}`);
+      await sleep(100);
+    }
+  };
+  await answers(4, 503);
+  assert.equal((await ask(5, "getStorage")).status, 200);
+  for (const socket of lazy) socket.destroy();
+  await answers(4, 200);
+
+  // Every call stays on the disk.
+  const long = { signedTransaction: "0".repeat(900_000) };
+  const sent = async (from: number, count: number) => {
+    const all = [];
+    for (let i = 0; i < count; i++) all.push((await ask(from, "sendTransaction", long)).status);
+    return all;
+  };
+  const statuses = await sent(6, 14);
+  assert.equal(statuses[0], 200);
+  assert.equal(statuses.at(-1), 429);
+  low = true;
+  assert.deepEqual(await sent(7, 1), [429]);
+  assert.equal((await ask(7, "sendTransaction", { signedTransaction: "00" })).status, 200);
+});
+
+test("a contract that logs without end does not hold up the events of others", async (t) => {
+  const [loud, quiet] = [1, 2].map((n) => toBase58(new Uint8Array(32).fill(n) as ContractAddress)) as [string, string];
+  let height = 1n;
+  let shouting = false;
+  const event = (name: string) => ({
+    event: { address: engineAddress(name), topics: [], data: new Uint8Array(8) }, blockHeight: height, transactionHash: new Uint8Array(32),
+  });
+  const client = {
+    getChainTip: async () => ({ blockHeight: height }),
+    getEvents: async ({ filters }: { filters: { addresses: ContractAddress[] }[] }) => {
+      await sleep(1);
+      height++;
+      const heard = filters.flatMap((f) => f.addresses.map((a) => toBase58(a)));
+      const noise = shouting && heard.includes(loud) ? Array.from({ length: 200 }, () => event(loud)) : [];
+      return { latestIndexedBlockHeight: height + 1000n, events: [...noise, event(quiet)], nextCursor: noise.length ? "more" : null };
+    },
+  } as unknown as ServerOptions["client"];
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  const close = await startServer({ ...options, port: 9623, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } });
+  t.after(close);
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const open = (name: string) => fetch(`http://127.0.0.1:9623/events?contract=${name}`, { signal: stop.signal });
+  const [near, far] = [await open(quiet), await open(loud)];
+  shouting = true;
+  assert.equal(await Promise.race([far.text().then(() => "ended", () => "cut"), sleep(20_000).then(() => "still open")]), "cut");
+  assert.equal((await open(loud)).status, 429);
+  const reader = near.body!.pipeThrough(new TextDecoderStream()).getReader();
+  for (let seen = 0; seen < 5; ) if ((await reader.read()).value!.includes("data:")) seen++;
 });
 
 test("the faucet and the calls are limited per caller", async () => {

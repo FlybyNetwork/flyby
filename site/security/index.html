@@ -35,9 +35,10 @@
             <tr><td>Pick a random value</td><td><b>No</b></td><td>Its key was fixed when the session began, and each value needs a proof. That is up to the random contract, so council members check that it is ours; without a council, that is the operator's word. But it sees the player's seed first, so it could drop a call whose value it does not like. The app has to give each player a tag of their own. <a href="/docs/random/#trust">More on this</a></td></tr>
             <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>Prices are the operator's word, on Stellar too. An honest one stops posting Binance's Bitcoin price while <a href="https://stellarindex.io">Stellar Index</a> is over 1% away, and both while they are over 10% from <a href="https://reflector.network">Reflector</a></td></tr>
             <tr><td>Set the session's clock wrong</td><td><b class="yes">Yes</b></td><td>Time is the operator's word. With a council it can run late, but not over five seconds ahead</td></tr>
+            <tr><td>Send a record home before anyone asked</td><td><b class="yes">Yes</b></td><td>That ends an auction, a round or a budget there and then. Council members do not check who asked</td></tr>
             <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps each operator's apart</td></tr>
             <tr><td>Send an old commit again</td><td><b>No</b></td><td>The hub takes commits in order, once each</td></tr>
-            <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract takes it back itself, if you wrote it to. The <a href="/docs/templates/auction/">auction</a> does not, as it could pay a seller twice</td></tr>
+            <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract takes it back itself, if you wrote it to. It gets the last state that was committed, so have it cope with one it cannot read: ours refuse that, and a bad operator could strand a record with it. The <a href="/docs/templates/auction/">auction</a> does not, as it could pay a seller twice</td></tr>
           </tbody>
         </table>
         </div>
@@ -74,15 +75,26 @@
         <dl class="terms">
           <div><dt>No stakes</dt><dd>A council member who signs something wrong loses nothing, and an operator's members are fixed when it registers.</dd></div>
           <div><dt>Commits before actions</dt><dd>If Stellar refuses a commit and its actions together, the state goes first and the actions follow. The hub runs each action once, by its number. If Stellar refuses one of several records changed together, the others land without it, with their actions. A record whose contract refuses to take it back is tried again, never more than ten minutes apart, and holds up no other. Its actions wait for it, and are dropped if a later one runs first.</dd></div>
-          <div><dt>One transaction a ledger</dt><dd>An operator's commits, for all apps together, share one Stellar account. A busy app's commits are joined, so newer state replaces older before it is sent. Apps take turns. With more than about 700 busy at once, a record you ask for may still be waiting after an hour, when your contract can take it back at its last committed state.</dd></div>
-          <div><dt>When an app outruns Stellar</dt><dd>Records it changed together may reach Stellar apart once 200 of its transactions wait. New actions are dropped once 1,000 transactions with actions do. A megabyte waiting has the same effect, or an equal share of 16 MB when more than 16 apps have work waiting.</dd></div>
+          <div><dt>One transaction a ledger</dt><dd>An operator's commits, for all apps together, share one Stellar account. A busy app's commits are joined, so newer state replaces older before it is sent. Apps take turns. Every other turn is for those with a record on its way home. With more than about 350 of those at once, a record you ask for may still be waiting after an hour, when your contract can take it back at its last committed state.</dd></div>
+          <div><dt>When an app outruns Stellar</dt><dd>Records it changed together may reach Stellar apart once 200 of its transactions wait. New actions are dropped once 1,000 transactions with actions do. A megabyte waiting has the same effect, or an equal share of 16 MB when more than 16 apps have over 16 KB waiting.</dd></div>
           <div><dt>History is never trimmed</dt><dd>Every block stays on disk, some 4&nbsp;GB an hour in use. A restart reads it all back. After three days of full speed that takes longer than the hour in which users can take their records home, so a new session must start before then.</dd></div>
-          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the longest waiting and the largest.</dd></div>
+          <div><dt>Anyone can use an operator</dt><dd>It pays the Stellar fees of every app that hands it a record, up to 1 XLM a transaction, and cannot turn one away. With real money it needs a list of apps, or a price.</dd></div>
+          <div><dt>The deposit cap is shared</dt><dd>One player who deposits up to the cap keeps the others out until the operator raises it.</dd></div>
+          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the longest waiting and the largest of each token. Ones that Stellar refused before get one turn in ten.</dd></div>
           <div><dt>Slow apps are sent home</dt><dd>An app that gives no answer for a record within nine seconds gets that one and those behind it sent home. Other apps' records do not wait for it.</dd></div>
           <div><dt>Operator accounts</dt><dd>They pay Stellar's fees, and refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps are not charged, so one that means harm can still spend up to that each ledger.</dd></div>
           <div><dt>Long outages</dt><dd>Stellar keeps events for about seven days. A session that was off for longer does not start again, as it cannot know what it missed. Its records can be taken home, but what was deposited stays in the hub.</dd></div>
           <div><dt>Tapline</dt><dd>It is for test money. Its odds aim to keep 5% for the house. Tested on a month of real prices, they kept between 1% and 5% over the days they were not fitted to. On one single day they lost 6%.</dd></div>
           <div><dt>Not built</dt><dd>Private sessions, sessions in several regions, disputes.</dd></div>
+        </dl>
+      </section>
+
+      <section id="kept">
+        <h2>What is kept about you</h2>
+        <dl class="terms">
+          <div><dt>What you do is public</dt><dd>Every call to a session, and every address that made one, can be read by anyone, as on Stellar. Take it as permanent.</dd></div>
+          <div><dt>Keys stay in your browser</dt><dd>The keys these apps make for you are never sent to us. Clear the browser's data and they are gone, with whatever was still on the session.</dd></div>
+          <div><dt>No cookies, no tracking</dt><dd>The gateway holds your internet address in memory, to share its limits fairly, and writes it nowhere. The pages also ask Stellar's public nodes, which see it too.</dd></div>
         </dl>
       </section>
 

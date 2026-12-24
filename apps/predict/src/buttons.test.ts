@@ -20,7 +20,7 @@ async function press(work: () => Promise<void>) {
 
 async function call(answer: () => Promise<unknown>) {
   const { push } = FlybyFeed.v0_1;
-  await run({ executeAndWait: answer } as unknown as Wallet, push.invocation(address(1), gas(), { price: 1n }), push);
+  await run({ executeAndWait: answer } as unknown as Wallet, push.invocation(address(1), gas(), { price: 1n, seen: 0n, until: 0n }), push);
 }
 
 test("a call that nobody answered is not said to have failed, as it may have landed", async () => {

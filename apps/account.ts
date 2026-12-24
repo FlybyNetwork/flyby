@@ -43,6 +43,8 @@ export class Account {
   constructor(flyby: Flyby, app: ContractAddress, options: AccountOptions) {
     const { name } = options;
     const { stellar, engine } = keys(`${name}-test-keys`);
+    // Or a browser that runs out of room may drop the only key to what is on the session.
+    void navigator.storage?.persist?.().catch(() => {});
     this.options = options;
     this.flyby = flyby;
     this.app = app;

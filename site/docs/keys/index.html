@@ -79,7 +79,7 @@ let account = account.or_throw(AppError::NotSignedIn);</code></pre>
 <li><code>flyby.dropKey</code> signs out. An older signature never works again.</li>
 <li>30 days is the longest, and a signature has to arrive within 10 minutes.</li>
 <li>The operator runs the contract that checks this, so on Stellar it is the operator's word, like all that a session commits.</li>
-<li>It works for ordinary Stellar accounts whose own key still signs. A contract account, such as one behind a passkey, cannot sign a text: name the key when you delegate instead.</li>
+<li>It works for ordinary Stellar accounts whose own key still signs. Nothing on Stellar is asked: the account's first key counts even after its owner took its rights away there, or shares them with other keys. So guard no money with this alone. A contract account, such as one behind a passkey, cannot sign a text: name the key when you delegate instead.</li>
 </ul>
 </section>
 <section id="one-approval">

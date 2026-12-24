@@ -47,7 +47,7 @@ impl Chain {
         let at = self.start * SECOND + ms * 1_000_000;
         self.env.advance_block_at(TimePoint::new(at));
         self.env
-            .transact(|tx| tx.call(&who("keeper")).run(move || feed().push(price)))
+            .transact(|tx| tx.call(&who("keeper")).run(move || feed().push(price, at, at)))
             .assert_success();
         self.env.advance_block_at(TimePoint::new(at));
     }
@@ -75,7 +75,7 @@ fn only_the_keeper_posts() {
     let c = Chain::new();
     c.env.advance_block();
     c.env
-        .transact(|tx| tx.call(&who("anyone")).run(|| feed().push(5)))
+        .transact(|tx| tx.call(&who("anyone")).run(|| feed().push(5, 0, u64::MAX)))
         .fails(FeedError::NotKeeper);
 }
 
@@ -147,4 +147,28 @@ fn old_seconds_are_forgotten_not_confused() {
     c.push(604_800_000, 500);
     assert_eq!(c.range(0, 1), None);
     assert_eq!(c.range(604_800, 1).unwrap().low, 500);
+}
+
+#[test]
+fn a_price_that_was_held_up_is_refused() {
+    let c = Chain::new();
+    let at = c.start * SECOND;
+    let push = |ms: u64, price: u64, seen: u64, until: u64| {
+        c.env.advance_block_at(TimePoint::new(at + ms * 1_000_000));
+        let [seen, until] = [seen, until].map(|ms| at + ms * 1_000_000);
+        let call = move || feed().push(price, seen, until);
+        c.env.transact(|tx| tx.call(&who("keeper")).run(call))
+    };
+    push(100, 100, 90, 500).assert_success();
+    push(600, 200, 590, 599).fails(FeedError::TooLate);
+    push(610, 300, 610, 1000).assert_success();
+    push(620, 400, 600, 1000).fails(FeedError::TooLate);
+    // The same moment again is a price that stands still.
+    push(630, 300, 610, 1000).assert_success();
+    // A clock that was ahead for once holds nothing up.
+    push(640, 500, 90_000, 91_000).assert_success();
+    push(650, 600, 650, 1000).assert_success();
+    push(660, 0, 660, 1000).fails(FeedError::BadPrice);
+    c.env.advance_block_at(TimePoint::new(at + 670 * 1_000_000));
+    assert_eq!(c.quote().price, 600);
 }

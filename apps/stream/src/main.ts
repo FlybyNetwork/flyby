@@ -1,5 +1,5 @@
 import "@fontsource-variable/archivo/wdth.css";
-import { engineAddress, TOKEN } from "@flyby/sdk";
+import { engineAddress, needsMemo, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
@@ -117,8 +117,10 @@ on("open", "Signing the terms on Stellar", async () => {
   const [rate, time] = [typed(value("rate")), Math.round(Number(value("time")))];
   if (!(time > 0)) throw new Error("Enter how long it runs");
   if (rate * BigInt(time) > balance) throw new Error("You do not have that much");
+  const to = value("to").trim() || earner.account;
+  if (await needsMemo(flyby.status.network, to)) throw new Error("That address needs a memo, as an exchange's does, which this pay cannot carry");
   await earner.ready();
-  const id = await me.open(value("to").trim() || earner.account, rate, Math.floor(clock.now() / 1000) + time);
+  const id = await me.open(to, rate, Math.floor(clock.now() / 1000) + time);
   await again();
   await me.fund(id, clock.now());
   await again();

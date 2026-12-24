@@ -130,9 +130,13 @@ impl Oracle {
         })
     }
 
-    /// Only the last price is kept, so there is none for a time before it.
+    /// Only the last price is kept, so there is none for a time before it, long after it, or yet to come.
     pub fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData> {
-        Self::lastprice(env, asset).filter(|last| last.timestamp <= timestamp)
+        let come = timestamp <= env.ledger().timestamp();
+        Self::lastprice(env, asset).filter(|last| {
+            let end = last.timestamp.saturating_add(RESOLUTION as u64);
+            come && (last.timestamp..end).contains(&timestamp)
+        })
     }
 
     /// Only the last price is kept, however many `records` are asked for.

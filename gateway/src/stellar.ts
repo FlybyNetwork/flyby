@@ -11,6 +11,7 @@ import {
   Operation,
   rpc,
   scvSortedMap,
+  SorobanDataBuilder,
   type Transaction,
   TransactionBuilder,
   xdr,
@@ -92,17 +93,17 @@ async function submit(
   signal?: AbortSignal,
   maxFee?: bigint,
   sending?: (tx: Transaction) => void,
+  footprint?: xdr.SorobanTransactionData,
 ) {
-  const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), {
+  const builder = new TransactionBuilder(await server.getAccount(key.publicKey()), {
     fee: "1000000",
     networkPassphrase: passphrase,
-  })
-    .addOperation(operation)
-    .setTimeout(VALID_SECONDS)
-    .build();
+  });
+  if (footprint) builder.setSorobanData(footprint);
+  const tx = builder.addOperation(operation).setTimeout(VALID_SECONDS).build();
   if (tx.toEnvelope().toXdr().length > MOST_BYTES) throw new Refused("It is too large");
   // "enforce" fails on a missing authorisation; the default would add it for us to sign.
-  const simulated = await asked(server.simulateTransaction(tx, undefined, "enforce"));
+  const simulated = await asked(server.simulateTransaction(tx, undefined, footprint ? undefined : "enforce"));
   if (rpc.Api.isSimulationError(simulated)) throw new Refused(simulated.error);
   if (maxFee !== undefined && BigInt(simulated.minResourceFee) > maxFee) {
     throw new Refused(`It would cost ${simulated.minResourceFee} stroops, over the limit`);
@@ -138,6 +139,29 @@ async function asked<T>(answer: Promise<T>) {
     if (code === -32602 || code === -32600) throw new Refused(String(message));
     throw e;
   }
+}
+
+/** In ledgers of five seconds: 30 days, as the hub gives itself when less than half is left. */
+const RENT = 518_400;
+
+/** Pays the hub's rent well before then. Whoever's call finds half of it gone pays for the
+ * hub's whole code, which is more than we let a commit or a cash-out cost. */
+export async function payRent(
+  net: StellarNetwork,
+  key: Keypair,
+  contractId: string,
+  sending?: (tx: Transaction) => void,
+  most = RENT,
+) {
+  const server = openRpc(net);
+  const instance = new Contract(contractId).getFootprint();
+  const code = hash(await server.getContractWasmByContractId(contractId));
+  const keys = [instance, xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: code }))];
+  const { entries, latestLedger } = await server.getLedgerEntries(...keys);
+  const least = Math.min(...entries.map((e) => e.liveUntilLedgerSeq ?? 0)) - latestLedger;
+  if (entries.length === 2 && least > (most * 2) / 3) return;
+  const footprint = new SorobanDataBuilder().setReadOnly(keys).build();
+  await submit(server, net.passphrase, key, Operation.extendFootprintTtl({ extendTo: most }), undefined, undefined, sending, footprint);
 }
 
 export interface HubCalls {

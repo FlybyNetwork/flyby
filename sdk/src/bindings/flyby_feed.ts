@@ -23,7 +23,7 @@ export namespace flyby_engine {
 
   export namespace v0_1 {
 
-    export type FeedError = 1n | 2n | 3n;
+    export type FeedError = 1n | 2n | 3n | 4n;
 
     export interface Quote { "price": bigint; "at": bigint; "since": bigint; "fast": bigint; "slow": bigint; }
 
@@ -50,6 +50,8 @@ export namespace FlybyFeed {
 
     export interface PushArgs {
       price: bigint;
+      seen: bigint;
+      until: bigint;
     }
     export type PushResult = void;
 
@@ -94,6 +96,8 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("push"),
           args: [
             { name: __gh_s("price"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("seen"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("until"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
@@ -126,6 +130,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("AlreadyInitialized"), value: 1n },
           { name: __gh_s("NotKeeper"), value: 2n },
           { name: __gh_s("BadPrice"), value: 3n },
+          { name: __gh_s("TooLate"), value: 4n },
         ],
       },
     },
@@ -221,6 +226,16 @@ export const FlybyFeed = {
           publicName: "price",
           type: spec.interfaces[0]!.methods[1]!.args[0]!.ty,
         },
+        {
+          abiName: "seen",
+          publicName: "seen",
+          type: spec.interfaces[0]!.methods[1]!.args[1]!.ty,
+        },
+        {
+          abiName: "until",
+          publicName: "until",
+          type: spec.interfaces[0]!.methods[1]!.args[2]!.ty,
+        },
       ],
       returnType: spec.interfaces[0]!.methods[1]!.return_type,
       throws: [
@@ -299,6 +314,7 @@ export const flyby_engine = {
       "AlreadyInitialized": 1n,
       "NotKeeper": 2n,
       "BadPrice": 3n,
+      "TooLate": 4n,
     },
     PriceEvent: __gh_client_contract.defineContractEvent<
       "PriceEvent",

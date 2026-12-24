@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { checked, stellarIndex } from "../src/index-price.ts";
+import { backed, checked, stellarIndex } from "../src/index-price.ts";
 import type { PriceSource } from "../src/prices.ts";
 import { reflector } from "../src/reflector.ts";
 
@@ -25,9 +25,10 @@ after(() => {
 });
 
 /** With no trade for thirty seconds it sends the last price it had, unflagged and with its old time. */
-const update = (price: string, flags = {}, observed_at: string | undefined = "2026-12-24T05:28:37.414095514Z") => {
-  const data = { price, observed_at };
-  const all = { data, as_of: "2026-12-24T05:28:37.42000077Z", flags: { stale: false, divergence_warning: false, ...flags } };
+const update = (price: string, flags = {}, tradedAgo: number | undefined = 0, sentAgo = 0) => {
+  const time = (ago: number) => new Date(Date.now() - sentAgo - ago).toISOString();
+  const data = { price, observed_at: Number.isNaN(tradedAgo) ? "" : time(tradedAgo) };
+  const all = { data, as_of: time(0), flags: { stale: false, divergence_warning: false, ...flags } };
   return `id: 1\nevent: tip_update\ndata: ${JSON.stringify(all)}\n\n`;
 };
 
@@ -57,8 +58,10 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
     update("1", { stale: true }),
     update("1", { divergence_warning: true }),
     update("0"),
-    update("1", {}, "2026-12-24T05:26:53Z"),
-    update("1", {}, ""),
+    update("1", {}, 104_000),
+    update("1", {}, NaN),
+    // Fresh when it was sent, which was long ago.
+    update("1", {}, 0, 60_000),
     "event: price_withheld\ndata: {}\n\n",
   ]) {
     stream!.write(update("2"));
@@ -77,14 +80,22 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
   assert.equal(quiet.latest(), undefined);
 });
 
+const says = (price?: number): PriceSource => ({ latest: () => (price ? { price, at: 0 } : undefined), stop: () => {} });
+
 test("a price is held back when the second opinion is too far off, not when there is none", () => {
-  const says = (price?: number): PriceSource => ({ latest: () => (price ? { price, at: 0 } : undefined), stop: () => {} });
   const seen = (first?: number, second?: number) => checked(says(first), says(second), 0.01).latest()?.price;
   assert.equal(seen(100, 100.9), 100);
   assert.equal(seen(100, 102), undefined);
   assert.equal(seen(100, 98), undefined);
   assert.equal(seen(100), 100);
   assert.equal(seen(undefined, 100), undefined);
+});
+
+test("one exchange alone is not believed", () => {
+  const seen = (...others: (number | undefined)[]) => backed(says(100), ...others.map(says)).latest()?.price;
+  assert.equal(seen(undefined, undefined), undefined);
+  assert.equal(seen(99, undefined), 100);
+  assert.equal(seen(undefined, 99), 100);
 });
 
 test("Reflector's last answer holds through a failure, until it is too old", async (t) => {

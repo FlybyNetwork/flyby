@@ -15,7 +15,7 @@ export interface Client {
      */
     close(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
-     * Only the last price is kept, so there is none for a time before it.
+     * Only the last price is kept, so there is none for a time before it, long after it, or yet to come.
      */
     price(args: {
         asset: Asset;

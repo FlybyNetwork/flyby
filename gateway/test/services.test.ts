@@ -143,6 +143,48 @@ test("an app with thousands of timers and requests is held to its share", async 
   assert.equal(sent, 32 + 1);
 });
 
+test("the calls of many apps together are held to a total", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const news = Array.from({ length: 3200 }, (_, i) => {
+    const fields = { tag: BigInt(i % 32), task: { every_ms: 50n, left: 5n, due: 0n } };
+    const task = { name: "TaskEvent", topics: { app: address(100 + Math.floor(i / 32)) }, fields };
+    return { blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task } };
+  });
+  let [out, most] = [0, 0];
+  const call = async () => {
+    most = Math.max(most, ++out);
+    await sleep(300);
+    out--;
+    return {};
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [] }, news, call).starting;
+  await sleep(1500);
+  await stop();
+  assert.equal(most, 2000);
+});
+
+test("timers of any number of apps are held to a total, and a full session opens fast", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: { every_ms: 60_000n, left: 5n, due: 1n << 61n }, at: 60n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const event = (n: number, tag: number) => {
+    const app = new Uint8Array(32).fill(9) as ContractAddress;
+    new DataView(app.buffer).setUint32(0, n);
+    const task = { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms: 60_000n, left: 5n, due: 1n << 61n } } };
+    return { blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task } };
+  };
+  const news = Array.from({ length: 30_000 }, (_, i) => event(i % 100, Math.floor(i / 100)));
+  const begun = performance.now();
+  const { saves, starting } = start(t, { block: "50", tasks: [], requests: [] }, news);
+  const stop = await starting;
+  await sleep(1500);
+  await stop();
+  assert.equal(saves.at(-1)!.tasks.length, 20_000);
+  assert(performance.now() - begun < 20_000);
+});
+
 /** An engine that answers each call with the next of these, on a clock that leaps past every wait. */
 function answers(...list: ("lost" | "refused" | "done")[]) {
   let clock = Date.now();

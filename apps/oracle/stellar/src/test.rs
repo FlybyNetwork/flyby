@@ -126,7 +126,14 @@ fn answers_as_other_oracles_do() {
     assert_eq!(w.oracle.assets().first(), Some(btc.clone()));
     assert_eq!(w.oracle.assets().len(), 2);
     assert_eq!(w.oracle.price(&btc, &59), None);
+    w.chain.ledger().set_timestamp(100);
     assert_eq!(w.oracle.price(&btc, &60), Some(last.clone()));
+    assert_eq!(w.oracle.price(&btc, &100), Some(last.clone()));
+    // Yet to come, and then too long after the price.
+    assert_eq!(w.oracle.price(&btc, &101), None);
+    w.chain.ledger().set_timestamp(1000);
+    assert_eq!(w.oracle.price(&btc, &119), Some(last.clone()));
+    assert_eq!(w.oracle.price(&btc, &120), None);
     assert_eq!(w.oracle.prices(&btc, &0), None);
     assert_eq!(w.oracle.prices(&btc, &5), Some(vec![&w.chain, last]));
     assert_eq!(w.last("ETH"), None);

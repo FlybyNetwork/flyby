@@ -40,7 +40,7 @@ import {
 import { engineCode } from "../src/artifacts.ts";
 import { TORN } from "../src/server.ts";
 import { startSession } from "../src/session.ts";
-import { readEvents } from "../src/tail.ts";
+import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 
 const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
@@ -410,7 +410,7 @@ test("timers run and dice are rolled, also across a restart", async () => {
   // The key is the same after a restart, and a player's own check agrees with the contract.
   await run(wallet, roll.invocation(game, gas(), { delegation, seed: randomSeed() }));
   await until("another die", async () => (await read()) > start + 25n + rolled + 30n);
-  const { events: drawn } = await readEvents(session.client, [session.random], 1n);
+  const { events: drawn } = await readEvents(session.client, allOf([session.random]), 1n);
   const asked = drawn.flatMap((e) => RandomRequestEvent.decode(e.event) ?? []);
   const answered = drawn.flatMap((e) => RandomEvent.decode(e.event) ?? []);
   assert.deepEqual([asked.length, answered.length], [2, 2]);

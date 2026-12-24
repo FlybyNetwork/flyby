@@ -15,13 +15,25 @@ const SILENT_MS = 500;
 /** After this long without a word, the connection itself is taken for dead. */
 const DEAD_MS = 10_000;
 
+const nanoseconds = (ms: number) => BigInt(Math.round(ms)) * 1_000_000n;
+
 export interface PriceSource {
+  /** `at` is when the source said it, by this clock. */
   latest(): { price: number; at: number } | undefined;
   stop(): void;
 }
 
+function offers(data: unknown) {
+  try {
+    const { b, a } = JSON.parse(String(data));
+    return [Number(b), Number(a)] as const;
+  } catch {
+    return [0, 0] as const;
+  }
+}
+
 /** Follows the middle of the best bid and offer on Binance's public market data. */
-export function binance(symbol: string): PriceSource {
+export function binance(symbol: string, silentMs = SILENT_MS): PriceSource {
   let last: { price: number; at: number } | undefined;
   let socket: WebSocket | undefined;
   let retry: NodeJS.Timeout;
@@ -33,9 +45,9 @@ export function binance(symbol: string): PriceSource {
     mine.onmessage = ({ data }) => {
       if (mine !== socket) return;
       retry.refresh();
-      const { b, a } = JSON.parse(String(data));
-      const price = (Number(b) + Number(a)) / 2;
-      if (price > 0) last = { price, at: Date.now() };
+      // What cannot be read, or has no offers on one side, is no price.
+      const [bid, ask] = offers(data);
+      if (bid > 0 && ask >= bid) last = { price: (bid + ask) / 2, at: Date.now() };
     };
     mine.onclose = () => {
       if (mine !== socket) return;
@@ -45,7 +57,7 @@ export function binance(symbol: string): PriceSource {
   };
   open();
   return {
-    latest: () => (last && Date.now() - last.at < SILENT_MS ? last : undefined),
+    latest: () => (last && Date.now() - last.at < silentMs ? last : undefined),
     stop: () => {
       clearTimeout(retry);
       const last = socket;
@@ -72,6 +84,10 @@ export function postPrices(
     timer = setTimeout(post, Math.max(leastMs, pace.blockMs()));
     const now = source.latest();
     if (!now) return;
+    // A price that a busy engine held up is worth nothing. But resting blocks are far apart,
+    // and a slow source stands by its last price: that one is good until it is posted again.
+    const again = repeatMs > REPEAT_MS ? repeatMs : 0;
+    const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(again, 2 * pace.blockMs()));
     const price = BigInt(Math.round(now.price * PRICE));
     if (price === posted && Date.now() - at < repeatMs) return;
     posted = price;
@@ -79,7 +95,7 @@ export function postPrices(
     // Not awaited: the next block's price must not wait for this one's receipt.
     wallet
       .execute({
-        invocation: FlybyFeed.v0_1.push.invocation(feed, gas(), { price }),
+        invocation: FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: nanoseconds(now.at), until: nanoseconds(until) }),
         gasLimit: gas(50_000_000n),
         expiryBlocks: 100n,
       })

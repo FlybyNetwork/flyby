@@ -505,6 +505,49 @@ test("an app that commits faster than Stellar takes it stays bounded and current
   }
 });
 
+test("a record on its way home does not wait for hundreds of other apps", async () => {
+  const hub = new PretendHub();
+  const order: string[] = [];
+  hub.refuses = (b) => (order.push(b.app), false);
+  const bundles: Queued[] = [];
+  for (let i = 0; i < 300; i++) {
+    hub.give(`app${i}`, 1n);
+    bundles.push(bundle(`app${i}`, 1n, 1n));
+  }
+  hub.give("home", 1n);
+  const last = bundle("home", 1n, 1n);
+  last.commits[0]!.release = true;
+  const b = open(hub, { bundles: [...bundles, last] });
+  await until("all", () => order.length === 301, 30);
+  await b.stop();
+  assert(order.indexOf("home") < 3, `it was number ${order.indexOf("home")}`);
+});
+
+test("strangers whose records are stuck do not cost an app its actions", async () => {
+  const hub = new PretendHub();
+  // Each has one record that Stellar never takes.
+  const stuck = Array.from({ length: 3000 }, (_, i) => bundle(`stranger${i}`, 1n, 1n));
+  for (const { app } of stuck) hub.give(app, 1n);
+  hub.give(app, 1n);
+  hub.refuses = () => "trapped";
+  const engine = new PretendEngine();
+  const b = open(hub, { bundles: stuck }, engine);
+  for (let n = 1n; n <= 40n; n++) engine.commit([1n], n, [`a${n}`]);
+  await until("the commits", () => (b.saved.current?.block ?? 0n) > 40n, 30);
+  await b.stop();
+  const kept = b.saved.current!.bundles.filter((q) => q.app === app).flatMap((q) => q.actions);
+  assert.equal(kept.length, 40);
+});
+
+test("an engine whose chain is older than what was read is not read on from", async () => {
+  const engine = new PretendEngine();
+  engine.commit([1n], 1n);
+  const b = open(new PretendHub(), { block: 100n }, engine);
+  await until("the report", () => b.events.some((e) => e.kind === "retrying" && /older copy/.test(e.why)));
+  await b.stop();
+  assert.equal(b.saved.current?.block ?? 100n, 100n);
+});
+
 test("payments nobody can take do not keep a small one from its turn", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const hub = new PretendHub();
@@ -520,6 +563,41 @@ test("payments nobody can take do not keep a small one from its turn", async (t)
   while (tried.length < 20 && !tried.includes("real")) await sleep(10);
   await b.stop();
   assert.equal(hub.paid.get("real"), 1n);
+});
+
+test("payments that were refused before get one turn in ten, also after a restart", (t) => {
+  const file = owing(Array.from({ length: 50 }, (_, i) => cashOut(`closed${i}`, 100n + BigInt(i))));
+  const before = new Payments(file);
+  for (let i = 0; i < 50; i++) before.failed(cashOut(`closed${i}`, 1n), true);
+  assert.deepEqual(before.health(), { waiting: 0, seconds: 0, failed: 50 });
+  before.close();
+  const payments = new Payments(file);
+  t.after(() => payments.close());
+  payments.owe(Array.from({ length: 27 }, (_, i) => cashOut(`new${i}`, 1n)));
+  assert.equal(payments.health().waiting, 27);
+  const tried: string[] = [];
+  for (let turn = 0; turn < 30; turn++) {
+    const out = payments.next(turn % 2 === 1)!;
+    tried.push(out.to);
+    if (out.to.startsWith("new")) payments.paid(out);
+    else payments.failed(out, true);
+  }
+  assert.equal(tried.filter((to) => to.startsWith("new")).length, 27, `${tried}`);
+  // Nobody else waits, so they have every turn.
+  assert(payments.next(false));
+});
+
+test("the largest of one token does not go before all of another", () => {
+  const payments = new Payments(owing([]));
+  payments.owe([...Array.from({ length: 20 }, (_, i) => ({ ...cashOut(`test${i}`, 10n ** 12n), token: "test" })), cashOut("tiny", 1n), cashOut("real", 900n)]);
+  const tried: string[] = [];
+  for (let turn = 0; turn < 6; turn++) {
+    const out = payments.next(turn % 2 === 1)!;
+    tried.push(out.to);
+    payments.paid(out);
+  }
+  payments.close();
+  assert(tried.includes("real"), `${tried}`);
 });
 
 test("a flood of tiny payments does not hold up a real one", async () => {

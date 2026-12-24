@@ -9,9 +9,8 @@ import { basename, delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { THRUPUT } from "./gateway/src/version.ts";
 
-/** Contracts run only on the engine version they were built for. */
-const THRUPUT = "0.49.1";
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
 process.env.PATH = `${join(tools, "bin")}${delimiter}${process.env.PATH}`;
@@ -108,7 +107,9 @@ function finish(name: string, cwd: string, args: string[]) {
     const run = () => {
       const child = spawn(process.execPath, args, { cwd: join(root, cwd), stdio: "inherit" });
       children.push(child);
+      const hangs = setTimeout(() => child.kill("SIGKILL"), 900_000);
       child.once("exit", async (code) => {
+        clearTimeout(hangs);
         if (!stopping) children.splice(children.indexOf(child), 1);
         if (code === 0) return done();
         if (stopping) return;
@@ -151,6 +152,10 @@ if (network === "local") {
   }
 }
 
+const elsewhere = saved.filter(({ url }, i) => url !== memberAt(i));
+if (elsewhere.length) {
+  say(`This session's council has members that do not run here: ${elsewhere.map((m) => m.url).join(", ")}. Until enough of them answer, nothing goes to Stellar. If one moved, change its url in ${session}`);
+}
 const node = ["--disable-warning=ExperimentalWarning"];
 if (council) say(`Starting a council of ${council}`);
 for (let i = 0; i < council; i++) {
@@ -221,8 +226,24 @@ Potshot   http://localhost:5180
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);
 // Run again, a setup pays for more storage, and wakes an oracle that was given up on.
-while (live) {
-  await sleep(3_600_000);
-  await setUpSite();
-  for (const name of Object.keys(templates)) await setUp(name);
+const hourly = async (step: () => Promise<unknown>) => {
+  for (;;) {
+    await sleep(3_600_000);
+    await step();
+  }
+};
+if (live) {
+  // Each by itself, so that one that fails keeps no other waiting.
+  for (const step of [setUpSite, ...Object.keys(templates).map((name) => () => setUp(name))]) void hourly(step);
+  // A session that hangs does not exit, so nothing would start it again.
+  let [last, still] = [0, 0];
+  for (; still < 6; await sleep(30_000)) {
+    const block = await fetch("http://127.0.0.1:8787/status", { signal: AbortSignal.timeout(10_000) })
+      .then(async (answer) => (await answer.json() as { block: number }).block)
+      .catch(() => last);
+    still = block > last ? 0 : still + 1;
+    last = Math.max(last, block);
+  }
+  if (!stopping) console.error("The session has made no block for three minutes");
+  void stop(1);
 }

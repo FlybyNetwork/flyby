@@ -100,7 +100,7 @@ impl Game {
     fn price(&self, ms: i64, price: u64) {
         let start = (self.column * COLUMN * SECOND) as i64;
         self.at((start + ms * 1_000_000) as u64);
-        self.run("owner", move || feed().push(price))
+        self.run("owner", move || feed().push(price, 0, u64::MAX))
             .assert_success();
         self.next_block();
     }

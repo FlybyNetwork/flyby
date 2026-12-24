@@ -6,6 +6,8 @@ const SILENT_MS = 8000;
 const DEAD_MS = 20_000;
 /** An average is sent as it is made. One older than this is the last there was before trading stopped. */
 const OLD_MS = 5000;
+/** A stream that repeats itself or runs behind. Leaves room for two clocks that differ. */
+const LATE_MS = 10_000;
 const RETRY_MS = 5000;
 
 /** Follows Stellar Index's average over exchanges, such as `crypto:BTC` or `native`,
@@ -22,7 +24,8 @@ export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS): Pr
     if (event !== "tip_update") return;
     const { data, as_of, flags } = JSON.parse(field("data")!);
     const price = Number(data.price);
-    const fresh = Date.parse(as_of) - Date.parse(data.observed_at) < OLD_MS;
+    // Its own clock says when it traded, and ours whether that is a word from long ago.
+    const fresh = Date.parse(as_of) - Date.parse(data.observed_at) < OLD_MS && Math.abs(Date.now() - Date.parse(as_of)) < LATE_MS;
     const sound = price > 0 && fresh && !flags.stale && !flags.divergence_warning;
     last = sound ? { price, at: Date.now() } : undefined;
   }
@@ -79,3 +82,10 @@ export function checked(first: PriceSource, second: PriceSource, most: number): 
     },
   };
 }
+
+/** The price only while at least one of the others has one too, so that a single exchange
+ * is never believed alone. They are stopped by whoever compares them. */
+export const backed = (source: PriceSource, ...others: PriceSource[]): PriceSource => ({
+  latest: () => (others.some((other) => other.latest()) ? source.latest() : undefined),
+  stop: source.stop,
+});

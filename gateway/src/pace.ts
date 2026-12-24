@@ -32,6 +32,7 @@ export function startPace(
   let unsure = false;
   let change = Promise.resolve();
   let speedUp: Promise<void> | undefined;
+  let sparing = false;
 
   function set(ms: number) {
     change = change.then(async () => {
@@ -62,7 +63,7 @@ export function startPace(
   const checking = (async () => {
     while (!stop.signal.aborted) {
       await wait();
-      await set(Date.now() < until ? quickMs : idleMs);
+      await set(Date.now() < until && !sparing ? quickMs : idleMs);
       await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
     }
   })();
@@ -72,9 +73,13 @@ export function startPace(
     /** Someone made a call or began to follow events. */
     async called() {
       until = Date.now() + lingerMs;
-      if (blockMs === quickMs && !unsure) return;
+      if (sparing || (blockMs === quickMs && !unsure)) return;
       speedUp ??= set(quickMs).finally(() => (speedUp = undefined));
       await speedUp;
+    },
+    /** Whether to run slowly even with someone there. */
+    spare(yes: boolean) {
+      sparing = yes;
     },
     async stop() {
       stop.abort();

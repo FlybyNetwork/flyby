@@ -272,6 +272,7 @@ pub enum FeedError {
     AlreadyInitialized = 1,
     NotKeeper = 2,
     BadPrice = 3,
+    TooLate = 4,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -287,8 +288,10 @@ pub trait FlybyFeed {
     #[contract(effect = "stateChanging")]
     fn initialize(&mut self, keeper: &ContractAddress);
 
+    /// A price its keeper saw at `seen`, in nanoseconds. Refused after `until`,
+    /// or once a newer one was taken: calls held up together land in any order.
     #[contract(effect = "stateChanging")]
-    fn push(&mut self, price: u64);
+    fn push(&mut self, price: u64, seen: u64, until: u64);
 
     #[contract(effect = "readOnly")]
     fn quote(&self) -> Option<Quote>;

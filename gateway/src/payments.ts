@@ -21,6 +21,7 @@ const read = (r: Row): CashOut => ({
  * comes back after it was paid is found to be paid. */
 export class Payments {
   readonly #db: DatabaseSync;
+  #turn = 0;
 
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
@@ -33,9 +34,10 @@ export class Payments {
         due INTEGER NOT NULL, refusals INTEGER NOT NULL,
         PRIMARY KEY (token, player, recipient)
       );
-      CREATE INDEX IF NOT EXISTS by_due ON payment (due);
-      CREATE INDEX IF NOT EXISTS by_size ON payment (size);
-      UPDATE payment SET due = 0, refusals = 0 WHERE refusals > 0;
+      CREATE INDEX IF NOT EXISTS new_by_due ON payment (due) WHERE refusals = 0;
+      CREATE INDEX IF NOT EXISTS new_by_size ON payment (token, size) WHERE refusals = 0;
+      CREATE INDEX IF NOT EXISTS failed_by_due ON payment (due) WHERE refusals > 0;
+      UPDATE payment SET due = 0 WHERE refusals > 0;
     `);
   }
 
@@ -60,11 +62,29 @@ export class Payments {
     }
   }
 
-  /** The one that has waited longest, or the largest, of those that may be tried now. */
+  /** The one that has waited longest, or the largest of each token in turn. Those that
+   * failed before get one turn in ten while others wait: some can never be paid. */
   next(largest: boolean) {
-    const order = largest ? "size DESC" : "due, rowid";
-    const row = this.#db.prepare(`SELECT * FROM payment WHERE due <= ? ORDER BY ${order} LIMIT 1`).get(Date.now());
+    const turn = this.#turn++;
+    const first = (where: string, ...args: string[]) =>
+      this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(Date.now(), ...args);
+    const failed = () => first("refusals > 0 ORDER BY due, rowid");
+    const fresh = () => {
+      if (!largest) return first("refusals = 0 ORDER BY due, rowid");
+      const tokens = this.#db.prepare("SELECT DISTINCT token FROM payment WHERE refusals = 0 ORDER BY token").all();
+      const token = tokens[(turn >> 1) % tokens.length]?.token;
+      return token === undefined ? undefined : first("refusals = 0 AND token = ? ORDER BY size DESC", String(token));
+    };
+    const row = turn % 10 === 9 ? (failed() ?? fresh()) : (fresh() ?? failed());
     return row && read(row as Row);
+  }
+
+  /** How many wait, and for how long the first of those that never failed. */
+  health() {
+    const { fresh, first, failed } = this.#db
+      .prepare("SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(due) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed FROM payment")
+      .get() as { fresh: number; first: number | null; failed: number };
+    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed };
   }
 
   paid(out: CashOut) {

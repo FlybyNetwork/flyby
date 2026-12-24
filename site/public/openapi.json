@@ -386,7 +386,8 @@
           "keys",
           "blockMs",
           "block",
-          "freeGb"
+          "freeGb",
+          "cashOuts"
         ],
         "properties": {
           "network": {
@@ -517,6 +518,24 @@
           "freeGb": {
             "type": "number",
             "description": "Room left on the disk"
+          },
+          "cashOuts": {
+            "type": "object",
+            "required": ["waiting", "seconds", "failed"],
+            "properties": {
+              "waiting": {
+                "type": "integer",
+                "description": "Cash-outs not paid on Stellar yet, and not refused before"
+              },
+              "seconds": {
+                "type": "integer",
+                "description": "How long the first of those has waited"
+              },
+              "failed": {
+                "type": "integer",
+                "description": "Cash-outs that Stellar refused, which are tried again"
+              }
+            }
           }
         }
       },

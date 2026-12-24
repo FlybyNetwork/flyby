@@ -175,8 +175,10 @@ Not built: private sessions, sessions in several regions, disputes.
 - **Prices** are posted by the operator. BTC/USD is Binance's public BTC/USDT mid
   price. The gateway stops posting it while [Stellar Index](https://stellarindex.io),
   which averages other exchanges, is over 1% away. If Stellar Index is silent, only
-  the looser check that follows is left. XLM/USD is Stellar Index's own average of the last five seconds, or of thirty when
-  nobody traded in five; it stops when nobody did in thirty. Either stops while it
+  the looser check that follows is left, and with neither nothing is posted. XLM/USD
+  is Stellar Index's own average of the last five seconds, or of thirty when nobody
+  traded in five; it stops when nobody did in thirty, and while Binance's XLM/USDT is
+  over 1% away. It too needs one of the two checks. Either stops while it
   is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
   behind; the check is skipped while that has no price from the last 15 minutes.
 
@@ -198,21 +200,28 @@ Not built: private sessions, sessions in several regions, disputes.
 - **When an app outruns Stellar**, records it changed together may reach Stellar
   apart once 200 of its transactions wait, and new actions are dropped once 1,000
   transactions with actions do. A megabyte waiting has the same
-  effect, or an equal share of 16 MB when more than 16 apps have work waiting.
+  effect, or an equal share of 16 MB when more than 16 apps have over 16 KB waiting.
+- **Anyone can use an operator.** It pays the Stellar fees of every app that hands it a
+  record, up to 1 XLM a transaction, and cannot turn one away. Its deposit cap is for all
+  players together, so one of them can fill it. With real money it needs a list of apps, or a price.
 - **One transaction a ledger.** An operator's commits, for all apps together, share
   one Stellar account. A busy app's commits are joined, so newer state replaces
-  older before it is sent; numbers may be skipped, never repeated. Apps take turns, so
-  with more than about 700 busy at once a record asked for may still be waiting when
-  the hour is up and its app can take it back, at its last committed state.
-- **Cash-outs go one a ledger**, by turns the longest waiting and the largest. One
-  that Stellar refuses is tried again, never more than ten minutes apart.
+  older before it is sent; numbers may be skipped, never repeated. Apps take turns, and
+  every other turn is for those with a record on its way home. With more than about 350
+  of those at once, one asked for may still be waiting when the hour is up and its app
+  can take it back, at its last committed state.
+- **Cash-outs go one a ledger**, by turns the longest waiting and the largest of each
+  token. One that Stellar refuses is tried again, never more than ten minutes apart, but
+  gets one turn in ten while others wait. The operator pays the fee, and there is no
+  smallest amount, so with real money a session needs a fee on them.
 - **An app that gives no answer** for a record within nine seconds gets that one and
   those behind it sent home. Other apps' records do not wait for it.
 - **A timer or random value your app keeps refusing** is given up: a timer after ten
   refusals in a row, about a minute, and a random value after a thousand, about a
   week. The timer still reads as set, so set it again rather than checking for it.
   One app can have 1,000 of the two waiting. More are dropped and not picked up later, so
-  the templates let anyone do by hand what a timer should have done. A dropped random
+  the templates let anyone do by hand what a timer should have done. All apps together can
+  have 20,000: past that, the app with the most loses its newest. A dropped random
   request cannot be answered by anyone else, and its tag stays taken.
 
 ### Running a session

@@ -28,6 +28,8 @@ pub struct Feed {
     keeper: Value<ContractAddress>,
     quote: Value<Quote>,
     bars: Map<u64, Value<Bar>>,
+    /// When the last price was seen.
+    seen: Value<u64>,
 }
 
 impl Feed {
@@ -68,10 +70,15 @@ impl FlybyFeed for Feed {
         self.keeper.set_exclusive(keeper);
     }
 
-    fn push(&mut self, price: u64) {
+    fn push(&mut self, price: u64, seen: u64, until: u64) {
         ensure(get_caller() == self.keeper.get(), FeedError::NotKeeper);
         ensure(price > 0, FeedError::BadPrice);
         let at = get_block_timepoint();
+        // A keeper's clock that ran ahead for a moment must not shut out what follows.
+        let seen = seen.min(*at);
+        let last = self.seen.try_get().none_if_missing().unwrap_or(0);
+        ensure(*at <= until && seen >= last, FeedError::TooLate);
+        self.seen.set_exclusive(&seen);
         let second = *at / SECOND;
         let fresh = Quote {
             price,

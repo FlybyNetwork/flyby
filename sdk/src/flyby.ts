@@ -6,7 +6,7 @@ import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
-  addressOf, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, openHub, sendOnce, signFor, type StellarNetwork,
+  addressOf, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendOnce, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -31,6 +31,9 @@ export interface Status {
   block: number;
   /** Room left on the disk of the session, in GB. Its history only grows. */
   freeGb: number;
+  /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
+   * of them has waited, and those that failed and are tried again. */
+  cashOuts: { waiting: number; seconds: number; failed: number };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */
@@ -161,9 +164,13 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
       return sendOnce(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
     },
 
-    /** Sends a player's tokens back out to any Stellar address. Without a trustline for the token, they wait until it has one. */
+    /** Sends a player's tokens back out to any Stellar address. Without a trustline for the token, they wait until it has one.
+     * An account that needs a memo, such as an exchange's, is refused. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint) {
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
+      if (await needsMemo(status.network, to)) {
+        throw new Error("This address needs a memo, which a cash-out cannot carry. Use a wallet of your own instead of an exchange's address");
+      }
       const exit = FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount });
       return shown(token, await run(wallet, exit));
     },

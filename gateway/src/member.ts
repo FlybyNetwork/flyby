@@ -20,10 +20,11 @@ import {
   type Client, connect, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
-import { ASKED_BY, type Claim, MOST_BODY, question } from "./council.ts";
+import { heardUpTo } from "./bridge.ts";
+import { ASKED_BY, type Claim, hashOf, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block } from "./journal.ts";
 import { died, holdFolder, startNode } from "./node.ts";
-import { sentIn } from "./sent.ts";
+import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage } from "./stellar.ts";
 import { type EngineEvent, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
@@ -83,6 +84,18 @@ const digest = (value: unknown) => createHash("sha256").update(toText(value)).di
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
+/** Longer than any answer the gateway gives, whose last block may take it past its own limit. */
+const MOST_BLOCKS_BYTES = 40_000_000;
+/** Refuses what is not a list of blocks, as nothing the operator says may stop us. */
+export function blocksIn(answer: unknown) {
+  const text = (value: unknown) => typeof value === "string";
+  const good = Array.isArray(answer) && answer.every((b) =>
+    Number.isSafeInteger(b?.height) && /^\d{1,20}$/.test(b.time) && [b.txsHash, b.eventsHash, b.storageHash].every(text)
+    && Array.isArray(b.calls) && b.calls.every(text));
+  if (!good) throw new Error("The session does not answer with blocks");
+  return answer as Block[];
+}
+
 export async function startMember(options: MemberOptions) {
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -100,7 +113,7 @@ export async function startMember(options: MemberOptions) {
   let ran = false;
   const sessionFile = join(dir, "session.json");
   let session: Session | undefined = existsSync(sessionFile) ? load(sessionFile) : undefined;
-  let following: { hub: ReturnType<typeof openHub>; session: Session } | undefined;
+  let following: { hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session } | undefined;
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
 
   const server = createServer(async (request, response) => {
@@ -114,23 +127,24 @@ export async function startMember(options: MemberOptions) {
         return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why, block: seen.height });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
-      const asked = request.headers[ASKED_BY];
-      if (typeof asked !== "string") return void answer(401, { error: "Only the operator may ask" });
       const by = session?.signer;
       if (!by) throw new Error("Not watching yet");
+      const hash = await whatIsAsked(request.headers[ASKED_BY], StrKey.decodeEd25519PublicKey(by));
+      if (!hash) return void answer(401, { error: "Only the operator may ask" });
       let text = "";
       for await (const chunk of request.setEncoding("utf8")) {
         text += chunk;
         if (text.length > MOST_BODY) return void answer(413, { error: "Too large" });
       }
-      if (!Keypair.fromPublicKey(by).verify(question(text), Buffer.from(asked, "base64"))) {
-        return void answer(401, { error: "Only the operator may ask" });
-      }
+      if (hashOf(text) !== hash) return void answer(401, { error: "Only the operator may ask" });
       answer(200, { signature: Buffer.from(await agree(fromText(text))).toString("base64") });
     } catch (e) {
       if (!response.headersSent) answer(409, { error: e instanceof Error ? e.message : String(e) });
     }
   });
+  // Anyone can reach it, and a question from the operator arrives at once.
+  server.headersTimeout = 5000;
+  server.requestTimeout = 15_000;
   await new Promise<void>((done, failed) => {
     server.once("error", failed).listen(options.port, options.host, done);
   });
@@ -146,7 +160,8 @@ export async function startMember(options: MemberOptions) {
       }
       if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
-    const { hub, session: { operator } } = following;
+    const { hub, stellar, session: { operator } } = following;
+    if ("bundle" in claim) await checkRests(claim.bundle, seen, hub, (ledger) => stellar.hear(ledger, AbortSignal.any([signal, AbortSignal.timeout(HOLD_MS)])));
     return signer.sign(
       "out" in claim ? cashOutMessage(hub, operator, claim.out) : bundleMessage(hub, operator, claim.bundle),
     );
@@ -169,7 +184,7 @@ export async function startMember(options: MemberOptions) {
     const port = engineAddress(session.port);
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report);
     const { client, tip } = await startEngine(session);
-    following = { hub, session };
+    following = { hub, stellar, session };
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
     // A kill can leave blocks that our engine made and nobody compared yet.
@@ -177,16 +192,17 @@ export async function startMember(options: MemberOptions) {
     let past = seen.past(height);
     let checked = false;
 
+    const wanted = toStellar(port, tokens, thruput_erc20_if.v0_1.events.MintEvent);
     /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
     const take = async () => {
-      if (height <= seen.height) return;
-      const from = BigInt(seen.height + 1);
-      let read = await readEvents(client, [port, ...tokens.map((t) => t.engine)], from);
-      while (read.upTo < BigInt(height)) {
-        await sleep(2, undefined, { signal });
-        read = await readEvents(client, [port, ...tokens.map((t) => t.engine)], from);
+      while (height > seen.height) {
+        const read = await readEvents(client, wanted, BigInt(seen.height + 1));
+        const upTo = Math.min(height, Number(read.upTo));
+        if (upTo > seen.height) await believe(read.events.filter((e) => e.blockHeight <= BigInt(upTo)), upTo);
+        else await sleep(2, undefined, { signal });
       }
-      const events = read.events.filter((e) => e.blockHeight <= BigInt(height));
+    };
+    const believe = async (events: EngineEvent[], upTo: number) => {
       if (events.length && !checked) {
         await checkCode(client, [
           [port, "flyby_port"],
@@ -198,7 +214,7 @@ export async function startMember(options: MemberOptions) {
         checked = true;
       }
       await checkArrivals(events, tokens, (arrival) => stellar.find(arrival, signal));
-      seen.add(height, sentIn(events, tokens));
+      seen.add(upTo, sentIn(events, tokens));
     };
 
     const after = (at: number) => {
@@ -207,7 +223,7 @@ export async function startMember(options: MemberOptions) {
           signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
         });
         if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-        return await answer.json() as Block[];
+        return blocksIn(await said(answer, MOST_BLOCKS_BYTES));
       });
       // It is waited for later, and we may stop before.
       blocks.catch(() => {});
@@ -266,7 +282,7 @@ export async function startMember(options: MemberOptions) {
     const status = await patiently(async () => {
       const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
       if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-      return await answer.json() as Status;
+      return await said(answer, MOST_BODY) as Status;
     });
     const { hub, operator, account, port, tasks, random, keys, tokens } = status;
     if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
@@ -441,6 +457,30 @@ export async function checkArrivals(
   }
 }
 
+/** An action may only run if the commit its app made with it is on Stellar, or goes there
+ * with it. Or the record could be taken back as it was before what the action pays for. */
+export async function checkRests(
+  { app, commits, actions }: Extract<Claim, { bundle: unknown }>["bundle"],
+  seen: Pick<Seen, "rest" | "takenBack">,
+  hub: Pick<ReturnType<typeof openHub>, "record">,
+  hear: (ledger: number) => Promise<void>,
+) {
+  for (const action of actions) {
+    const rest = seen.rest(app, action.number);
+    if (!rest) continue;
+    const { delegation, number, key } = rest;
+    if (commits.some((c) => c.delegation === delegation && c.number >= number)) continue;
+    const { result: record, simulation } = await hub.record({ app, key });
+    if (record?.delegation === delegation) {
+      if (record.commits >= number) continue;
+      throw new Error(`Commit ${number} of ${delegation} is not on Stellar, which action ${action.number} rests on`);
+    }
+    // Gone home with a commit, unless Stellar said by then that it was taken back.
+    await hear(simulation!.latestLedger);
+    if (seen.takenBack(delegation)) throw new Error(`Record ${delegation} was taken back, which action ${action.number} rests on`);
+  }
+}
+
 /** What the hub said came in for this operator, read from Stellar by ourselves. */
 export class Arrivals {
   readonly #seen: Seen;
@@ -477,6 +517,14 @@ export class Arrivals {
     }
   }
 
+  /** Reads until everything up to a ledger is known. */
+  async hear(ledger: number, signal: AbortSignal) {
+    while (heardUpTo(this.#seen.cursor) < ledger) {
+      if (!(await this.#read())) await sleep(500, undefined, { signal });
+      signal.throwIfAborted();
+    }
+  }
+
   /** Reads on while nothing comes in too, so that our place never gets too old. */
   async keepUp(signal: AbortSignal) {
     while (!signal.aborted) {
@@ -493,7 +541,7 @@ export class Arrivals {
   }
 
   async #page() {
-    const topics = ["Delegated", "Deposited"].map((name) =>
+    const topics = ["Delegated", "Deposited", "RolledBack"].map((name) =>
       this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }),
     );
     const filters: rpc.Api.EventFilter[] = [
@@ -506,6 +554,7 @@ export class Arrivals {
       ? this.#stellar.getEvents({ filters, cursor, limit: 100 }).catch((e) => {
           // We were away for too long. An arrival that is gone by now is missed when it is looked for.
           if (!/within the ledger range/.test(String(e?.message))) throw e;
+          this.#seen.missed();
           return oldest();
         })
       : oldest());
@@ -527,6 +576,7 @@ export class Seen {
       PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS said (what TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS arrival (number TEXT PRIMARY KEY, event TEXT NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS taken (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS past (height INTEGER PRIMARY KEY, digest TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `);
@@ -600,6 +650,8 @@ export class Seen {
   arrived(events: ContractEvent[], cursor: string) {
     this.#together(() => {
       const put = this.#db.prepare("INSERT OR IGNORE INTO arrival VALUES (?, ?)");
+      const take = this.#db.prepare("INSERT OR IGNORE INTO taken VALUES (?)");
+      for (const { name, data } of events) if (name === "RolledBack") take.run(String(data.delegation));
       for (const event of events) if ("arrival" in event.data) put.run(String(event.data.arrival), toText(event));
       this.#write("cursor", cursor);
     });
@@ -610,6 +662,21 @@ export class Seen {
     return row && fromText(row.event as string);
   }
 
+  /** Whether its app took a record back, or may have while we were away for too long. */
+  takenBack(delegation: bigint) {
+    return this.#note("missed") === "yes" || !!this.#db.prepare("SELECT 1 FROM taken WHERE delegation = ?").get(String(delegation));
+  }
+
+  missed() {
+    this.#write("missed", "yes");
+  }
+
+  /** The commit its app made in the same transaction as an action, of the action's record. */
+  rest(app: string, action: bigint): { delegation: bigint; number: bigint; key: Buffer } | undefined {
+    const row = this.#db.prepare("SELECT value FROM said WHERE what = ?").get(restId(app, action));
+    return row && fromText(row.value as string);
+  }
+
   isPast(number: bigint) {
     return !!this.#db.prepare("SELECT 1 FROM arrival WHERE CAST(number AS INTEGER) > ? LIMIT 1").get(number);
   }
@@ -618,6 +685,12 @@ export class Seen {
     this.#together(() => {
       const put = this.#db.prepare("INSERT OR REPLACE INTO said VALUES (?, ?)");
       for (const [what, value] of bundles.flatMap(claims)) put.run(what, value);
+      for (const { app, commits, actions } of bundles) {
+        for (const a of actions) {
+          const c = commits.findLast((c) => c.delegation === a.delegation);
+          if (c) put.run(restId(app, a.number), toText({ delegation: c.delegation, number: c.number, key: c.key }));
+        }
+      }
       // In the order they were made, so the last total is the largest.
       for (const out of exits) put.run(exitId(out), String(out.total));
       this.#write("height", String(height));
@@ -644,6 +717,7 @@ export class Seen {
   }
 }
 
+const restId = (app: string, action: bigint) => `rest of action ${action} of ${app}`;
 const exitId = ({ token, player, to }: { token: string; player: Uint8Array; to: string }) =>
   `exit ${token} ${hex(player)} ${to}`;
 
