@@ -6,10 +6,10 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import { deploy, engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
+import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
-import { gather, lasting, load, save } from "../../saved.ts";
+import { gather, load, save } from "../../saved.ts";
 import { COLUMNS, columnAt, type OpenTap, ROW, tapKey, XLM } from "../src/market.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 

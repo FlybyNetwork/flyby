@@ -146,3 +146,14 @@ export function fund(wallet: Wallet, receiver: ContractAddress, amount: bigint) 
     ERC20.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(), { receiver, amount }),
   );
 }
+
+/** Waits until no crash of the engine can undo what is done by now: only its newest
+ * block can be lost, and what it calls the newest may be one behind. */
+export async function lasting({ client }: { client: Client }) {
+  const height = async () => (await client.getChainTip()).blockHeight;
+  const safe = (await height()) + 2n;
+  for (let i = 0; (await height()) < safe; i++) {
+    if (i > 600) throw new Error("The engine makes no new blocks");
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}

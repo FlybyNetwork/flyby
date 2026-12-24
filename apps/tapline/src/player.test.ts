@@ -169,7 +169,7 @@ test("the page's own account is filled up before it cannot pay for a deposit", a
 test("a deposit that lands after another account was chosen is not taken for the next one", async () => {
   const { flyby } = session();
   const player = new Player(flyby, address(1));
-  const earlier = `tapline-deposit-hub-1-${Keypair.random().publicKey()}`;
+  const earlier = `tapline-deposit-1000000000-hub-1-${Keypair.random().publicKey()}`;
   localStorage.setItem(earlier, "signed");
   await player.start(none, none);
   await player.balance();

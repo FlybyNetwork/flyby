@@ -5,11 +5,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, type Flyby, openFlyby, type run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, toEngine, TOKEN } from "@flyby/sdk";
 import { type contract, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { uploadCode } from "../gateway/src/stellar.ts";
-import { lasting, load, save, topUp } from "./saved.ts";
+import { load, save, topUp } from "./saved.ts";
 
 interface Saved {
   stellar: string;

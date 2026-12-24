@@ -17,6 +17,7 @@ import {
   friendbot,
   fund,
   gas,
+  lasting,
   openHub,
   openRpc,
   openWallet,
@@ -134,6 +135,7 @@ export async function startSession(options: SessionOptions) {
     for (const name of options.feeds ?? []) {
       if (saved.feeds.some((f) => f.name === name)) continue;
       saved.feeds.push(await openFeed(wallet, name));
+      await lasting({ client });
       save(file, saved);
     }
     const feeds = saved.feeds.map((f) => ({ name: f.name, engine: engineAddress(f.engine) }));

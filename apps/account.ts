@@ -44,7 +44,7 @@ export class Account {
     this.flyby = flyby;
     this.app = app;
     this.coin = engineAddress(flyby.status.tokens[0]!.engine);
-    this.deposits = `${name}-deposit-${flyby.status.hub}-${flyby.status.operator}`;
+    this.deposits = `${name}-deposit-${options.start}-${flyby.status.hub}-${flyby.status.operator}`;
     this.chosenAt = `${name}-account-${flyby.status.hub}`;
     this.stellar = Keypair.fromRawEd25519Seed(stellar);
     this.wallet = flyby.wallet(engine);

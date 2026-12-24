@@ -26,7 +26,7 @@ function replace(orders: Omit<Order, "id">[]) {
 const price = () => ({ price: 40_000_000n, at: BigInt(Date.now()) * 1_000_000n, fast: 1000n, slow: 1000n });
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", {
-  namedExports: { ...sdk, run: async (_: unknown, orders: Omit<Order, "id">[]) => replace(orders) },
+  namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => replace(orders) },
 });
 mock.module("@flyby/sdk/bindings/flyby_feed.ts", {
   namedExports: { FlybyFeed: { v0_1: { quote: { view: async () => ({ value: price(), stateBlockHeight: height }) } } } },
@@ -65,7 +65,7 @@ mock.module("../src/exchange.ts", {
 });
 const saved = { stellar: "11".repeat(32), engine: "22".repeat(32), app: XLM, approved: XLM };
 mock.module("../../saved.ts", {
-  namedExports: { load: () => saved, save: () => {}, lasting: async () => {}, gather: async () => {} },
+  namedExports: { load: () => saved, save: () => {}, gather: async () => {} },
 });
 const { startMaker } = await import("./maker.ts");
 

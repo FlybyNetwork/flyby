@@ -6,12 +6,12 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import { clientOptions, deploy, engineAddress, type Flyby, gas, openHub, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, gas, lasting, openHub, toEngine, TOKEN } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { uploadCode } from "../../../gateway/src/stellar.ts";
-import { lasting, load, save } from "../../saved.ts";
+import { load, save } from "../../saved.ts";
 import { around, type Board, Gardener, type Players, ROUND, SEED_MS, SIDE, watch } from "../src/garden.ts";
 import { Overgrow } from "../src/overgrow.ts";
 

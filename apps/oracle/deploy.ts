@@ -5,12 +5,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, gas, openFlyby, openHub, run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, gas, lasting, openFlyby, openHub, run, toEngine, TOKEN } from "@flyby/sdk";
 import { Oracle } from "./src/oracle.ts";
 import { Client as StellarOracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { lasting, load, save, topUp } from "../saved.ts";
+import { load, save, topUp } from "../saved.ts";
 import { uploadCode } from "../../gateway/src/stellar.ts";
 
 const code = readFileSync(new URL("../../contracts/engine/oracle.rv32a", import.meta.url));
