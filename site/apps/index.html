@@ -28,8 +28,8 @@
           <p class="line">Tap the square the Bitcoin price will touch in the next few seconds.</p>
           <p>A tap becomes a bet in the next block, at odds fixed when it lands. The contract sets aside the most it could owe before it takes one.</p>
           <dl class="terms">
-            <div><dt>Uses</dt><dd>Tokens, prices, a timer, events, session keys</dd></div>
-            <div><dt>On Stellar</dt><dd>Every bet sits in one contract, with the pool that pays it. Deposits and cash-outs are Stellar transactions</dd></div>
+            <div><dt>Uses</dt><dd>Tokens, prices, events, session keys, a program that opens and settles each column</dd></div>
+            <div><dt>On Stellar</dt><dd>Deposits and cash-outs. The bets and the pool that pays them stay in one contract on the session</dd></div>
           </dl>
           <p class="see">Source: <code>apps/tapline</code></p>
         </div>
@@ -44,7 +44,7 @@
           <p class="line">A garden game for eight. Plant seeds, crowd the others out, hold the most when the minute is up.</p>
           <p>The garden grows four times a second with nobody pressing anything: a timer calls the contract. It holds no money at all.</p>
           <dl class="terms">
-            <div><dt>Uses</dt><dd>A timer, random values, actions, computer players that use the same calls as you</dd></div>
+            <div><dt>Uses</dt><dd>A timer, random values, computer players that use the same calls as you</dd></div>
             <div><dt>On Stellar</dt><dd>The best twenty players, written after every round won</dd></div>
           </dl>
           <p class="see">Source: <code>apps/overgrow</code></p>
@@ -61,7 +61,7 @@
           <p>Matching happens inside the contract, best price first, then oldest. A market maker keeps prices on both sides, and the page says how much of the trading is its own.</p>
           <dl class="terms">
             <div><dt>Uses</dt><dd>Two tokens, prices, a program with its own key, wallets and passkeys</dd></div>
-            <div><dt>On Stellar</dt><dd>Deposits and cash-outs. The contract holds exactly what the open offers promise</dd></div>
+            <div><dt>On Stellar</dt><dd>Deposits and cash-outs. The offers stay on the session, in a contract that holds exactly what they promise</dd></div>
           </dl>
           <p class="see">Source: <code>apps/exchange</code></p>
         </div>
