@@ -299,18 +299,21 @@ fn after_a_late_turn_stakes_still_close_before_the_price_is_read() {
 
 /// The timer keeps its beat after a late tick, so the market has to find it again.
 #[test]
-fn a_late_turn_shortens_no_later_round() {
-    for late in [ROUND / 2 - 1000, ROUND / 2 + 1000, ROUND - 1000, ROUND + 1000] {
+fn a_late_turn_shortens_no_round() {
+    for late in [3000, ROUND / 2 + 1000, ROUND - 1000, ROUND + 1000] {
         let g = Game::new();
         g.turn(ROUND + late, 500).assert_success();
         let (mut open, mut stakes) = (g.market().unwrap().open, 0);
         let mut took = vec![];
+        let mut began = ROUND + late;
         for ms in (ROUND + late + 1000..5 * ROUND).step_by(1000) {
             g.at(ms);
             g.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("predict"), ID));
             g.at(ms + 1);
             let now = g.market().unwrap().open;
             if now > open {
+                assert!(ms - began >= ROUND - 1000, "late by {late}: ran {}", ms - began);
+                began = ms;
                 took.push(stakes);
                 (open, stakes) = (now, 0);
             }
