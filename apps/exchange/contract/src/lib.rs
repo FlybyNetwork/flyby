@@ -1,7 +1,7 @@
 //! Exchange: an order book for one pair of tokens, matched by price and then
 //! by time.
 //!
-//! Nobody keeps a balance here. The tokens held are exactly what the open
+//! Nobody keeps a balance here. The tokens held are at least what the open
 //! orders would pay out: the quote token for every bid, the base token for
 //! every ask. Sizes are counted in lots of the base token and prices in the
 //! quote token's smallest unit per lot, so no trade ever rounds.

@@ -15,7 +15,7 @@ data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
   </section>
   <section id="pay">
     <h2>The contract checks every payment</h2>
-    <p>Only the program's key can pay, and only before the end. The limit is the most it can spend at once, and it refills over a minute: a program that spent all of it gets half back in half a minute. So in its first minute it can spend up to twice the limit, and after that the limit each minute.</p>
+    <p>Only the program's key can pay, and only before the end. The limit is the most it can spend at once, and it refills over a minute: a program that spent all of it gets half back in half a minute. So after a pause, or at the start, it can spend up to twice the limit within a minute. Over a longer time it is the limit each minute.</p>
     <pre data-src="apps/budget/contract/src/lib.rs"><code>let full_at = *budget.full_at.max(now) + time as u64;
 ensure(full_at &lt;= *now + MINUTE, BudgetError::TooFast);
 ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
