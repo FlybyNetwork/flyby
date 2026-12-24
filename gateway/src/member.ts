@@ -167,7 +167,8 @@ export async function startMember(options: MemberOptions) {
       blocks.catch(() => {});
       return blocks;
     };
-    void stellar.keepUp(signal);
+    // It ends only by being stopped.
+    stellar.keepUp(signal).catch(() => {});
     await take();
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
