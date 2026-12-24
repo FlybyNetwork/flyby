@@ -393,6 +393,65 @@ fn whoever_runs_and_fires_is_never_held_back() {
 }
 
 #[test]
+fn a_shot_costs_as_much_in_the_block_of_a_step() {
+    let s = duel();
+    let home = s.fighter(1).pose.at;
+    let aside = at(home.x + 390, home.y, 0);
+    s.pass(1000);
+    // Calls are in one block until time passes.
+    s.step("ben", 1, home).assert_success();
+    s.run("ben", move || game().fire(1, aside, at(0, 1000, 0), 0)).assert_success();
+    s.pass(10);
+    // They are where they fired: that is where they are hit, and home is too far.
+    s.fire("ann", 0, at(aside.x, aside.y, 100), 0).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.step("ben", 1, home).refused(PotshotError::BadStep);
+    s.pass(1000);
+    s.step("ben", 1, home).refused(PotshotError::BadStep);
+    s.step("ben", 1, aside).assert_success();
+}
+
+#[test]
+fn whoever_runs_and_fires_in_one_block_is_never_held_back() {
+    // The shot was made before the step's end, or after it.
+    for early in [40, 0, -40] {
+        let s = duel();
+        let home = s.fighter(0).pose.at;
+        let place = |ms: i32| at(home.x, home.y - (580 * ms.min(4000 - ms) / 1000).clamp(0, 1100), 0);
+        for ms in (0..3900).step_by(120) {
+            let from = place(ms - early);
+            s.step("ann", 0, place(ms)).assert_success();
+            s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
+            s.pass(120);
+            if s.fighter(0).rounds == 0 {
+                s.run("ann", || game().reload(0)).assert_success();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_leader_who_left_after_the_end_has_won() {
+    for leaves in [true, false] {
+        let s = duel();
+        while s.fighter(1).alive {
+            let p = s.fighter(1).pose.at;
+            s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
+            s.pass(SHOT_MS);
+        }
+        s.pass(ROUND_MS);
+        if leaves {
+            s.run("ann", || game().leave(0)).assert_success();
+        } else {
+            s.run("cat", || game().join(0)).assert_success();
+        }
+        s.pass(10);
+        assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 1 }]);
+        assert_eq!(s.round().number, 2);
+    }
+}
+
+#[test]
 fn a_shooter_can_be_hit_where_they_fired() {
     let s = duel();
     let home = s.fighter(1).pose.at;
@@ -588,7 +647,38 @@ fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     s.enter("cat", 1);
     let cat = s.fighter(1);
     assert_eq!((cat.player, cat.health, cat.rounds, cat.deaths), (who("cat"), HEALTH, MAGAZINE, 0));
-    s.enter("ben", 2);
+    // Nobody heals by leaving and coming back faster than from a death.
+    s.run("ben", || game().join(2)).assert_success();
+    s.pass(10);
+    s.run("ben", || game().spawn(2)).refused(PotshotError::TooSoon);
+    s.pass(BACK_MS);
+    s.run("ben", || game().spawn(2)).assert_success();
+}
+
+#[test]
+fn those_who_come_in_one_block_stand_apart() {
+    let s = Session::open();
+    let names: Vec<String> = (0..SEATS).map(|n| format!("player {n}")).collect();
+    let apart = |seats: std::ops::Range<u32>| {
+        let places: Vec<Point> = seats.map(|n| s.fighter(n).pose.at).collect();
+        for (i, a) in places.iter().enumerate() {
+            for b in &places[..i] {
+                assert!(arena::distance(*a, *b) > 500, "{places:?}");
+            }
+        }
+    };
+    for (seat, name) in names.iter().enumerate() {
+        s.run(name, move || game().join(seat as u32)).assert_success();
+    }
+    s.pass(10);
+    // Half of them, and then the rest around those.
+    for half in [0..4, 4..SEATS] {
+        for seat in half.clone() {
+            s.run(&names[seat as usize], move || game().spawn(seat)).assert_success();
+        }
+        s.pass(10);
+        apart(0..half.end);
+    }
 }
 
 #[test]

@@ -50,12 +50,14 @@ function show() {
   $("late").textContent = `${late()} ms`;
 }
 
+/** Half as wide as a body is to a shot, which is less than it is to a wall. */
+const HALF = RADIUS - 7;
 /** The sum the contract does: the ray against each wall, and against where the other was. */
 $("shoot").onclick = () => {
   const aim = runner(time - late());
   const ray = { x: 2 * (aim.x - YOU.x), y: 2 * (aim.y - YOU.y), z: 2 * (120 - YOU.z) };
   const stood = runner(time - Math.min(late(), REWIND_MS));
-  const at = enters(YOU, ray, { x: stood.x - RADIUS, y: stood.y - RADIUS, z: 0 }, { x: stood.x + RADIUS, y: stood.y + RADIUS, z: TALL });
+  const at = enters(YOU, ray, { x: stood.x - HALF, y: stood.y - HALF, z: 0 }, { x: stood.x + HALF, y: stood.y + HALF, z: TALL });
   const stop = wall(blocks, YOU, ray);
   const hit = at !== undefined && at < stop;
   const end = Math.min(hit ? at : 1 << 20, stop) / (1 << 20);

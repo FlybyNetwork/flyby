@@ -98,7 +98,9 @@ export class Match {
 
   #told(time: number) {
     // News is never early. What is lost of an old lead comes back slowly, as clocks drift.
-    this.#ahead = Math.max(time - Date.now(), this.#ahead - 0.05);
+    const ahead = time - Date.now();
+    // News is never this late: the clock here was set.
+    this.#ahead = ahead < this.#ahead - 5000 ? ahead : Math.max(ahead, this.#ahead - 0.05);
   }
 
   /** Where someone was at a moment, by the contract's own sum. */
@@ -178,8 +180,11 @@ export class Match {
       const f = this.fighters.get(Number(seat));
       this.#told(Number(time));
       if (!f) return;
-      if (f.trail.at(-1)!.shot) f.trail.pop();
+      const last = f.trail.at(-1)!;
+      if (last.shot) f.trail.pop();
       f.trail.push({ time: Number(time), at: narrow(pose.at) });
+      // In one block, the contract has them where they fired.
+      if (last.shot && last.time >= Number(time)) f.trail.push(last);
       if (f.trail.length > 24) f.trail.shift();
       f.heard = Date.now();
       f.yaw = fromYaw(pose.yaw);
@@ -195,7 +200,7 @@ export class Match {
         const last = shooter.trail.at(-1)!;
         // As the contract has it: they are where they fired, until their next step.
         if (last.shot) shooter.trail.pop();
-        if (Number(time) > last.time) shooter.trail.push({ time: Number(time), at: { ...feet, z: feet.z - EYE }, shot: true });
+        if (Number(time) >= shooter.trail.at(-1)!.time) shooter.trail.push({ time: Number(time), at: { ...feet, z: feet.z - EYE }, shot: true });
       }
       const struck = hit && { seat: Number(hit.seat), head: hit.head, health: Number(hit.health) };
       const other = struck && this.fighters.get(struck.seat);

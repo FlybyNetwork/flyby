@@ -11,13 +11,15 @@ import { TICK, Walker } from "./walk.ts";
 const rules = readFileSync(new URL("../contract/src/lib.rs", import.meta.url), "utf8");
 const airMs = Number(/AIR_MS: u64 = (\d+)/.exec(rules)![1]);
 
-/** The contract's rules for steps, as `go` has them. */
+/** The contract's rules for steps and for where shots are fired, as `go` has them. */
 class Referee {
   at: Point;
   #blocks: Block[];
   #left = 0;
   #stood = { z: 0, time: 0 };
   #last = 0;
+  #walked = 0;
+  #shot?: { time: number; at: Point; gone: number };
 
   constructor(blocks: Block[], at: Point) {
     this.#blocks = blocks;
@@ -26,7 +28,7 @@ class Referee {
   }
 
   /** Why the contract would refuse a step at this time in milliseconds, if it would. */
-  refuses(path: Point[], now: number) {
+  refuses(path: Point[], now: number, shot = false) {
     let left = Math.min(LEASH, this.#left + Math.trunc((SPEED * Math.min(1000, now - this.#last)) / 1000));
     let [at, stood] = [this.at, this.#stood];
     const under = floor(this.#blocks, at);
@@ -34,6 +36,7 @@ class Referee {
       at = { ...at, z: under };
       stood = { z: under, time: now };
     }
+    const from = at;
     let sum = 0;
     for (const to of path) {
       if (!passes(this.#blocks, at, to)) return `through something: ${JSON.stringify({ from: at, to })}`;
@@ -44,9 +47,15 @@ class Referee {
       else if (now > stood.time + airMs) return "too long in the air";
       at = to;
     }
+    if (this.#shot && this.#shot.time >= this.#last) {
+      const { time, gone } = this.#shot;
+      const [there, on] = [cost(from, this.#shot.at), cost(this.#shot.at, at)];
+      sum = Math.max(sum, time > this.#last ? gone + on : Math.min(there + on, sum + Math.max(0, gone + there - this.#walked)));
+    }
     left -= Math.ceil(sum / COST);
     if (left < 0) return `${-left} cm too far`;
-    [this.at, this.#stood, this.#left, this.#last] = [at, stood, left, now];
+    if (shot) this.#shot = { time: now, at, gone: sum };
+    else [this.at, this.#stood, this.#left, this.#last, this.#walked] = [at, stood, left, now, sum];
   }
 }
 
@@ -158,3 +167,63 @@ test("a page holds its fire while a slow session owes it too many answers", (t) 
   assert.equal(sent, 8);
   assert.equal(body.rounds, 22);
 });
+
+for (const far of [15, 60, 120]) {
+  for (const held of [0, 300, 600, 1200]) {
+    test(`someone who runs and shoots ${far} ms away goes on after a step is held up for ${held} ms`, async (t) => {
+      let now = 0;
+      mock.method(performance, "now", () => now);
+      t.after(() => mock.restoreAll());
+      const match = new Match();
+      match.blocks = blocks;
+      for (const [n, start] of starts.slice(-6).entries()) {
+        const referee = new Referee(blocks, start);
+        const me = { alive: true, trail: [{ time: now, at: start }] } as Fighter;
+        match.fighters.set(0, me);
+        const road: { at: number; go: () => void }[] = [];
+        const after = (ms: number, go: () => void) => road.push({ at: now + ms, go });
+        const [began, count] = [now, { steps: 0, shots: 0, refused: 0 }];
+        let [last, longest, slow] = [now, 0, 0];
+        const send = (path: Point[], shot: boolean) => new Promise<void>((done, fail) => {
+          // One in the middle of a run in the open.
+          const late = !shot && now > began + 1500 && !slow++ ? held : 0;
+          count.steps += Number(!shot);
+          after(far + late, () => {
+            const time = now;
+            const why = referee.refuses(path, time, shot);
+            if (why) count.refused++;
+            else if (shot) count.shots++;
+            else [last, longest] = [now, Math.max(longest, now - last)];
+            after(far, () => {
+              if (why) return fail(new Error("BadStep"));
+              if (!shot) me.trail.push({ time, at: path.at(-1)! });
+              done();
+            });
+          });
+        });
+        const player = {
+          step: (_: number, path: Point[]) => send(path, false),
+          fire: (_: number, at: Point) => send([at], true),
+          reload: async () => {},
+          rounds: async () => 30,
+        } as unknown as Shooter;
+        const body = new Body(match, player, 0, start, 30);
+        const roll = dice(n + 1);
+        for (let i = 0; now < began + 6000; i++, now += 12) {
+          if (i % 90 === 0) body.yaw = roll() * 2 * Math.PI;
+          body.move(0.012, { forward: 1, right: 0, jump: false, slow: false });
+          body.fire(0);
+          for (const due of road.filter((r) => r.at <= now)) {
+            road.splice(road.indexOf(due), 1);
+            due.go();
+          }
+          await new Promise(setImmediate);
+        }
+        longest = Math.max(longest, now - last);
+        assert(longest < 1000 + held, `start ${n}: rooted for ${longest} ms`);
+        assert(count.shots > 20, `start ${n}: only ${count.shots} shots`);
+        if (!held) assert(count.refused <= 2, `start ${n}: ${count.refused} refused`);
+      }
+    });
+  }
+}

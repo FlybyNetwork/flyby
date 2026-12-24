@@ -120,6 +120,8 @@ pub struct Track {
     pub grounded: u64,
     /// Newest first.
     pub trail: Vec<Mark>,
+    /// What the last step cost, as `arena::cost` counts.
+    pub walked: i32,
     /// The round and life they last came into.
     pub round: u32,
     pub life: u32,
@@ -338,7 +340,7 @@ impl Potshot {
     /// step does: else they could stand behind a wall and fire from beside it.
     fn fired(&self, seat: u32, track: &Track) -> Option<Gun> {
         let gun = self.gun(seat);
-        (gun.life == track.life && gun.last.time > track.trail[0].time).then_some(gun)
+        (gun.life == track.life && gun.last.time >= track.trail[0].time).then_some(gun)
     }
 
     /// Moves the player, if they can have come this far, and tells what it cost. The way leads
@@ -353,6 +355,7 @@ impl Potshot {
             track.ground = under;
             track.grounded = now;
         }
+        let stood = track.pose.at;
         let mut cost = 0;
         for to in path {
             let from = track.pose.at;
@@ -370,7 +373,15 @@ impl Potshot {
             track.pose.at = *to;
         }
         if let Some(gun) = fired {
-            cost = cost.max(gun.gone + arena::cost(gun.last.at, track.pose.at));
+            let (there, on) = (arena::cost(stood, gun.last.at), arena::cost(gun.last.at, track.pose.at));
+            let way = if gun.last.time > track.trail[0].time {
+                gun.gone + on
+            } else {
+                // Shot and step were in one block, and either may have been first.
+                let before = cost + (gun.gone + there - track.walked).max(0);
+                before.min(there + on)
+            };
+            cost = cost.max(way);
         }
         track.leash -= (cost + COST - 1) / COST;
         ensure(track.leash >= 0, PotshotError::BadStep);
@@ -381,6 +392,14 @@ impl Potshot {
         }
         track.trail.truncate(TRAIL);
         cost
+    }
+
+    /// Counts a round that is over before a seat changes hands, as its winner may sit there.
+    fn finish_late(&mut self, now: u64) {
+        let round = self.round.get();
+        if now >= round.ends {
+            self.finish(round, now, None);
+        }
     }
 
     /// Ends the round and opens the next.
@@ -508,6 +527,8 @@ impl Potshot {
         let player = get_caller();
         let elsewhere = self.seated().any(|(n, t)| n != seat && t.player == player);
         ensure(!elsewhere, PotshotError::AlreadySeated);
+        self.finish_late(now);
+        let before = self.joined.at(&player).try_get().none_if_missing();
         self.joined.at_mut(&player).set_exclusive(&seat);
         let mut trail = Vec::with_capacity(1);
         trail.push(Mark { time: now, at: Point::default() });
@@ -519,12 +540,17 @@ impl Potshot {
             grounded: now,
             pose: Pose::default(),
             trail,
+            walked: 0,
             round: 0,
             life: old.map_or(1, |t| t.life + 1),
             shield: 0,
         });
         self.guns.at_mut(&seat).set_exclusive(&Gun::default());
-        let harm = Harm::default();
+        // Leaving and coming back is no way around the wait after a death.
+        let harm = Harm {
+            at: before.map_or(0, |_| now),
+            ..Harm::default()
+        };
         self.harms.at_mut(&seat).set_exclusive(&harm);
         log_event(&SeatEvent {
             seat,
@@ -535,6 +561,7 @@ impl Potshot {
     pub fn leave(&mut self, seat: u32) {
         let track = self.track(seat).or_throw(PotshotError::NotAllowed);
         ensure(track.player == get_caller(), PotshotError::NotAllowed);
+        self.finish_late(millis());
         self.tracks.at_mut(&seat).delete_exclusive();
         log_event(&SeatEvent { seat, player: None });
     }
@@ -546,19 +573,18 @@ impl Potshot {
         let harm = self.harm(seat);
         if track.round == round.number {
             let down = !Self::alive(&track, &harm, &round, now);
-            ensure(down && now >= harm.at + BACK_MS, PotshotError::TooSoon);
+            ensure(down, PotshotError::TooSoon);
         }
-        let others: Vec<_> = self
+        ensure(now >= harm.at + BACK_MS, PotshotError::TooSoon);
+        let (here, coming): (Vec<_>, Vec<_>) = self
             .seated()
-            .filter(|(n, t)| *n != seat && Self::alive(t, &self.harm(*n), &round, now))
-            .map(|(_, t)| t.pose.at)
-            .collect();
-        let room = |start: &Point| {
-            let near = others.iter().map(|o| arena::distance(*start, *o)).min();
-            // Nobody else here: everyone gets another start.
-            near.unwrap_or(((start.x ^ start.y ^ (seat as i32 * 977)) & 1023) + 1)
-        };
-        let at = *STARTS.iter().max_by_key(|s| room(s)).unwrap();
+            .partition(|(n, t)| Self::alive(t, &self.harm(*n), &round, now));
+        let room = |start: &Point| here.iter().map(|(_, t)| arena::distance(*start, t.pose.at)).min();
+        let mut starts = STARTS;
+        starts.rotate_left(round.number as usize % STARTS.len());
+        starts.sort_by_key(|s| core::cmp::Reverse(room(s)));
+        // Others may come back in the same block, unseen: each takes another start.
+        let at = starts[coming.iter().filter(|(n, _)| *n < seat).count()];
         track.round = round.number;
         track.life += 1;
         track.pose.at = at;
@@ -568,6 +594,7 @@ impl Potshot {
         track.shield = now + SHIELD_MS;
         track.trail.clear();
         track.trail.push(Mark { time: now, at });
+        track.walked = 0;
         self.tracks.at_mut(&seat).set_exclusive(&track);
         log_event(&SpawnEvent {
             seat,
@@ -586,7 +613,7 @@ impl Potshot {
         ensure(here, PotshotError::Down);
         ensure(path.len() <= PATH, PotshotError::BadStep);
         let fired = self.fired(seat, &track);
-        Self::go(&mut track, &path, fired, now);
+        track.walked = Self::go(&mut track, &path, fired, now);
         track.pose.yaw = yaw;
         track.pose.pitch = pitch;
         self.tracks.at_mut(&seat).set_exclusive(&track);

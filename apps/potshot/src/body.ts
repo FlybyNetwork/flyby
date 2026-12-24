@@ -1,6 +1,6 @@
 // Someone's own body: walks at once, and tells the session about it as fast as it answers.
 
-import { floor, type Point } from "./arena.ts";
+import { COST, cost, floor, LEASH, type Point } from "./arena.ts";
 import { look, MAGAZINE, type Match, RELOAD_MS, type Shooter, SHOT_MS } from "./game.ts";
 import { Path, whole } from "./path.ts";
 import { type Keys, TICK, Walker } from "./walk.ts";
@@ -32,6 +32,8 @@ export class Body {
   #told = "";
   /** Shots on their way to the session. */
   #flying = 0;
+  /** Where shots were fired since the last step that the session took. */
+  #shots: Point[] = [];
   readonly #stepMs: number;
   readonly #match: Match;
   readonly #player: Shooter;
@@ -49,6 +51,18 @@ export class Body {
 
   get me() {
     return this.#match.fighters.get(this.seat);
+  }
+
+  /** The end of the last step that the session took. */
+  get #home() {
+    return this.me?.trail.findLast((mark) => !mark.shot)?.at;
+  }
+
+  /** Whether they could still go home from here, past every shot, as the next step may have to. */
+  #near(at: Point) {
+    const home = this.#home ?? at;
+    const way = [...this.#shots, at, home];
+    return way.reduce((sum, to, i) => sum + cost(way[i - 1] ?? home, to), 0) < 0.95 * LEASH * COST;
   }
 
   /** Moves on by some seconds, and says so to the session if it is time. */
@@ -69,17 +83,20 @@ export class Body {
   async #tell() {
     this.#sending = true;
     this.#sentAt = performance.now();
+    const [before, deaths] = [this.#shots.length, this.me?.deaths];
     const all = [...this.#late, ...this.#path.take()];
     this.#late = all.slice(MOST);
     try {
       await this.#player.step(this.seat, all.slice(0, MOST), this.yaw, this.pitch);
+      this.#shots.splice(0, before);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       // Back to where the session has them.
-      const at = this.me?.trail.findLast((mark) => !mark.shot)?.at;
-      if (why === "BadStep" && at) this.#put(at);
+      if (why === "BadStep" && this.#home) this.#put(this.#home);
       // Silent for too long to still be there, if no shot says so in a moment: `spawn` brings them back.
-      else if (why === "Down" && this.me) this.me.alive = false;
+      else if (why === "Down" && this.me) {
+        if (this.me.deaths === deaths) this.me.alive = false;
+      }
       else if (why !== "RoundOver") console.warn("A step was lost:", e);
     } finally {
       this.#sending = false;
@@ -105,14 +122,18 @@ export class Body {
       this.reload();
       return false;
     }
+    const at = whole(this.walker.at);
+    if (!this.#near(at)) return false;
     this.rounds--;
     this.busy = now + SHOT_MS;
     this.#flying++;
-    this.#player.fire(this.seat, whole(this.walker.at), look(from.yaw, from.pitch), seen).then(() => {
+    this.#shots.push(at);
+    this.#player.fire(this.seat, at, look(from.yaw, from.pitch), seen).then(() => {
       this.#flying--;
       this.took = performance.now() - now;
     }, (e) => {
       this.#flying--;
+      this.#shots = this.#shots.filter((shot) => shot !== at);
       return this.#refused("A shot was lost:", e);
     });
     return true;

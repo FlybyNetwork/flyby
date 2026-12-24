@@ -19,7 +19,7 @@ const pages = [
   ...["/", "/docs/", "/docs/first-app/", "/docs/council/", "/apps/", "/use/", "/status/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
   ...["/", "/play/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   ...apps,
-  ...["OVERGROW", "EXCHANGE"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
+  ...["OVERGROW", "EXCHANGE", "POTSHOT"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
 ];
 for (const page of pages) {
   const answer = await get(page);
