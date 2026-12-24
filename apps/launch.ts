@@ -5,10 +5,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { type contract, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { uploadCode } from "../gateway/src/stellar.ts";
 import { load, save, topUp } from "./saved.ts";
 
 interface Saved {
@@ -89,10 +88,10 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
     saved.funded = true;
     save(file, saved);
   }
-  // Each contract it deploys takes 50 of its tokens along.
+  // Each contract it deploys takes 10 of its tokens along.
   await topUp(flyby, wallet.account.address);
   if (!saved.home) {
-    const wasmHash = await uploadCode(network, owner, stellar);
+    const wasmHash = await uploadCode(network, owner, wasm);
     const made = await Home.deploy({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });
     saved.home = ((await made.signAndSend()).result as contract.Client).options.contractId;
     save(file, saved);
@@ -106,7 +105,7 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
       feed: engineAddress(feeds[0]!.engine),
       home: toEngine(saved.home),
     };
-    const app = await deploy(wallet, code, 50n * TOKEN, (at) => initialize(at, place));
+    const app = await deploy(wallet, code, 10n * TOKEN, (at) => initialize(at, place));
     await lasting(flyby);
     saved.app = toBase58(app);
     save(file, saved);

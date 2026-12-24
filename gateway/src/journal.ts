@@ -30,7 +30,7 @@ const MOST_CHARACTERS = 4_000_000;
 const FEW = 10;
 
 type Ask = [method: string, params: object];
-type Answer = { id: number; result?: any; error?: { message: string } };
+type Answer = { id: number; result?: any; error?: { message: string; data?: { kind?: string } } };
 
 /** The engine takes 1000 requests at once, and some 10 MB. */
 const MOST_ASKED = 500;

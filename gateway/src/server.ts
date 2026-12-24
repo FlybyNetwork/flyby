@@ -111,7 +111,8 @@ export interface ServerOptions {
   /** Whether it is too full for any call. */
   isFull: () => boolean;
   /** Funds an engine account, and a Stellar one if given. */
-  faucet: (engine: ContractAddress, stellar?: string) => Promise<void>;
+  /** `own` is a program on this machine, or a member of the council. */
+  faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean) => Promise<void>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
   limits?: { callsPerSecond: number; faucetPerHour: number; streams?: number };
@@ -329,7 +330,7 @@ export async function startServer(options: ServerOptions) {
           throw new Refusal(400, "Not a Stellar account");
         }
         if (!gifts(who)) throw new Refusal(429, "Too many faucet requests; try again later");
-        await options.faucet(to, stellar);
+        await options.faucet(to, stellar, isKnown(who));
         return json(who, response, {});
       }
       default:

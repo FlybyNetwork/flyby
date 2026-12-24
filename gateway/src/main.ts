@@ -6,6 +6,7 @@ import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
@@ -127,6 +128,16 @@ const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: nu
   const feed = session.feeds.find((f) => f.name === name)!.engine;
   noticed(name, source, "not posted, as its source is silent or the others disagree", "posted again");
   parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs, leastMs));
+  // A price that the contract refuses is no error to who posts it.
+  let taken = true;
+  const reading = setInterval(async () => {
+    if (!source.latest()) return;
+    const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+    const now = !!value && Date.now() - Number(value.at / 1_000_000n) < CHECK_MS;
+    if (now !== taken) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
+    taken = now;
+  }, CHECK_MS);
+  parts.push(() => clearInterval(reading));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
@@ -202,10 +213,11 @@ const stopServer = await startServer({
   },
   // Here everything shares one address: the apps that set themselves up, and whoever tries them.
   limits: values.host === "127.0.0.1" && !values["behind-proxy"] ? { callsPerSecond: 3000, faucetPerHour: 300 } : undefined,
-  faucet: async (engine, account) => {
+  faucet: async (engine, account, own) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);
-    await fund(session.wallet, engine, 200n * TOKEN);
+    // A token pays for a megabyte of the engine's memory, which strangers must not fill.
+    await fund(session.wallet, engine, (own ? 200n : 20n) * TOKEN);
     // Most apps can do without.
     await session.giveDollars(engine).catch(onError);
   },

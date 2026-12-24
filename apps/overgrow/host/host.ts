@@ -6,11 +6,10 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import { clientOptions, deploy, engineAddress, type Flyby, gas, lasting, openHub, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, gas, lasting, openHub, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
-import { uploadCode } from "../../../gateway/src/stellar.ts";
 import { load, sameCode, save } from "../../saved.ts";
 import { around, type Board, Gardener, type Players, ROUND, SEED_MS, SIDE, watch } from "../src/garden.ts";
 import { Overgrow } from "../src/overgrow.ts";
@@ -122,7 +121,7 @@ async function setUp(
   }
   sameCode(saved, [readFileSync(CODE), readFileSync(WASM)], report);
   if (!saved.home) {
-    const wasmHash = await uploadCode(network, owner, "flyby_overgrow");
+    const wasmHash = await uploadCode(network, owner, readFileSync(WASM));
     const made = await StellarOvergrow.deploy(
       { hub, host: owner.publicKey() },
       { ...options, wasmHash },

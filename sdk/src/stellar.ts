@@ -1,4 +1,4 @@
-import { Address, contract, Keypair, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, contract, hash, Keypair, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -187,6 +187,22 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
       await new Promise((done) => setTimeout(done, 1000));
     }
   }
+}
+
+/** Puts a built contract's code on Stellar and returns its hash, which a contract is deployed from. */
+export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8Array) {
+  const server = openRpc(net);
+  let kept: string | undefined;
+  await sendSurely(net, async () => {
+    const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), { fee: "1000000", networkPassphrase: net.passphrase })
+      .addOperation(Operation.uploadContractWasm({ wasm }))
+      .setTimeout(60)
+      .build();
+    const ready = await server.prepareTransaction(tx);
+    ready.sign(key);
+    return ready;
+  }, { get: () => kept, set: (xdr) => void (kept = xdr) });
+  return hash(wasm);
 }
 
 /** Whether a kept transaction is this very call. */

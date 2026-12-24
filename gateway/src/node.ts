@@ -233,7 +233,8 @@ async function launch({ dir, operator, port, blockMs, stuckMs = 60_000, onExit }
       ...(blockMs
         ? ["--block-driver", "interval", "--block-interval-ms", String(blockMs)]
         : ["--block-driver", "manual", "--rpc-batch-concurrency", "1"]),
-      ...["--ramdb-bytes", "2G"],
+      // All that contracts store at the moment has to fit, or it stops until it is given more.
+      ...["--ramdb-bytes", process.env.ENGINE_MEMORY || "2G"],
       // A restart reads the chain's whole history back: about 5 s per 40,000 blocks.
       ...["--startup-timeout-secs", "86400"],
     ],

@@ -162,7 +162,7 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
   assert.equal(await paid(user), 20n * TOKEN);
   // As if it had been away for so long that Stellar's server no longer knows its place.
   const seen = new DatabaseSync(join(root, "one", "seen.db"));
-  assert.equal(seen.prepare("UPDATE note SET value = ? WHERE name = 'cursor'").run(`${999_999_999n << 32n}-0000000000`).changes, 1);
+  assert.equal(seen.prepare("UPDATE note SET value = ? WHERE name = 'cursor'").run(`${"0".repeat(19)}-0000000000`).changes, 1);
   seen.close();
   // Something else has its engine's port. It gives up, and keeps what its engine has.
   const kept = join(root, "one", "engine", "kept");
