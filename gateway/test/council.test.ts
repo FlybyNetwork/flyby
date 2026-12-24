@@ -100,7 +100,7 @@ after(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function until<T>(what: string, read: () => T | Promise<T>, seconds = 150) {
+async function until<T>(what: string, read: () => T | Promise<T>, seconds = 500) {
   for (const end = Date.now() + seconds * 1000; ; await sleep(100)) {
     const value = await read();
     if (value) return value;

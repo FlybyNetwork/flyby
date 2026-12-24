@@ -59,10 +59,11 @@ const sold = ({ pays }: Price) => pays >= LEAST && pays <= MOST;
 function show() {
   const offset = Number(calm.value);
   const size = Number(level.value);
-  const market = { price: Math.round((BASE + offset) * UNIT), level: Math.round(size * UNIT) };
-  priced = cells.map((_, i) =>
-    price(market, WAIT_MS + (i % COLUMNS) * COLUMN * 1000, TOP - Math.floor(i / COLUMNS)),
-  );
+  const now = Math.round((BASE + offset) * UNIT);
+  // As if the price had rested for five seconds.
+  const market = { price: now, level: Math.round(size * UNIT), low: now, high: now };
+  const wait = (column: number) => WAIT_MS + column * COLUMN * 1000;
+  priced = cells.map((_, i) => price(market, wait(i % COLUMNS), TOP - Math.floor(i / COLUMNS)));
   cells.forEach((cell, i) => {
     const at = priced[i]!;
     const chosen = i === picked.row * COLUMNS + picked.column;
@@ -76,7 +77,7 @@ function show() {
   $("calm-now").textContent = `$${(BASE + offset).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
   $("level-now").textContent = `$${size.toFixed(2)} in five seconds`;
   explain(priced[picked.row * COLUMNS + picked.column]!);
-  bend(market.level);
+  bend(TOP - picked.row === Math.floor((BASE + offset) / 5), wait(picked.column), market.level);
   path(offset, size);
 }
 
@@ -86,7 +87,7 @@ function explain(at: Price) {
   $("fair").textContent = `${(1 / at.real).toFixed(2)}×`;
   $("pays").textContent = sold(at) ? times(at.pays) : "Not sold";
   $("verdict").textContent = sold(at)
-    ? `Stake 100 on squares like this again and again, and the odds are set for ${Math.round(at.real * at.pays)} to come back.`
+    ? `Stake 100 on squares like this again and again, and the odds aim for no more than ${Math.round(at.real * at.pays)} to come back.`
     : at.pays < LEAST
       ? "It would pay under 1.05×: the line is almost sure to touch it."
       : "It would pay over 25×: too unlikely to sell.";
@@ -94,10 +95,10 @@ function explain(at: Price) {
   $("dot").setAttribute("cy", String(100 - at.real * 100));
 }
 
-/** The correction at this speed, for every chance the formula can give. */
-function bend(level: number) {
+/** The correction for squares like the chosen one, for every chance the formula can give. */
+function bend(inside: boolean, wait: number, level: number) {
   const d = Array.from({ length: 101 }, (_, x) => {
-    const held = real(BigInt(Math.round((x / 100) * 2 ** 20)), BigInt(level));
+    const held = real(inside, BigInt(Math.round((x / 100) * 2 ** 20)), wait, BigInt(level));
     return `${x ? "L" : "M"}${x} ${(100 - (Number(held) / 2 ** 20) * 100).toFixed(2)}`;
   });
   $("curve").setAttribute("d", d.join(""));

@@ -47,6 +47,9 @@ test("the past is read over many pages, empty ones too, and joined to what came 
   const some = await past(client, [], read, (seen) => seen.length >= 40);
   assert.equal(asked, 3);
   assert.equal(some[0]!.id, "179");
+  asked = 0;
+  assert.deepEqual(await past(client, [], () => undefined, () => true, 2), []);
+  assert.equal(asked, 2);
 
   const undone = { id: "gone" };
   const shown = [{ id: "177" }, { id: "179" }, undone];

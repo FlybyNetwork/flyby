@@ -100,11 +100,19 @@ test("a jump over missing prices touches nothing between", (t) => {
   const page = new Session(100);
   page.say(PRICE);
   page.step();
+  t.mock.timers.tick(3000);
+  page.say(PRICE + 6 * UNIT);
+  assert.equal(page.tapped(200_000_000, 0), undefined, "two seconds are not enough to count");
+  t.mock.timers.tick(1000);
+  page.say(PRICE + 6 * UNIT);
+  t.mock.timers.tick(1000);
+  page.say(PRICE + 6 * UNIT);
+  assert.deepEqual([0, 3, 6].map((row) => page.tapped(200_000_000, row)), ["won", "lost", "won"]);
   t.mock.timers.tick(4000);
   page.say(PRICE + 6 * UNIT);
   t.mock.timers.tick(1000);
   page.say(PRICE + 6 * UNIT);
-  assert.deepEqual([0, 3, 6].map((row) => page.tapped(200_000_000, row)), ["won", "back", "won"]);
+  assert.equal(page.tapped(200_000_001, 6), "back", "a column with most prices missing is void");
 });
 
 test("a touch just before the end counts, however late its price arrives", (t) => {

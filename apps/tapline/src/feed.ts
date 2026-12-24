@@ -109,8 +109,11 @@ export class Prices {
   }
 
   market(): Market | undefined {
-    const { price, fast, slow } = this.book;
-    return price ? { price, level: Math.round(Math.max(fast, slow)) } : undefined;
+    const { price, at, fast, slow } = this.book;
+    if (!price) return;
+    // A page that just connected has not heard five seconds yet.
+    const { low, high } = this.book.range(Math.floor(at / 1000) - 4, 5);
+    return { price, level: Math.round(Math.max(fast, slow)), low: Math.min(price, low), high: Math.max(price, high) };
   }
 
   /** How a tap ended. A miss is certain only once a price from after the column is here. */

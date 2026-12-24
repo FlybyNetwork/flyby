@@ -5,13 +5,13 @@ export class WalletError extends Error {}
 
 /** Only people with a wallet load the kit: it is far larger than any of our pages. */
 async function load(theme: object) {
-  const [{ StellarWalletsKit, Networks, SwkAppLightTheme }, { closeEvent }, { defaultModules }] = await Promise.all([
+  const [{ StellarWalletsKit, Networks, SwkAppLightTheme }, { closeEvent }, { wallets }] = await Promise.all([
     import("@creit.tech/stellar-wallets-kit"),
     import("@creit.tech/stellar-wallets-kit/state"),
-    import("@creit.tech/stellar-wallets-kit/modules/utils"),
+    import("./wallets.ts"),
   ]);
   StellarWalletsKit.init({
-    modules: defaultModules(),
+    modules: wallets(),
     network: Networks.TESTNET,
     theme: { ...SwkAppLightTheme, ...theme },
   });
