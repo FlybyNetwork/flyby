@@ -244,9 +244,18 @@ Not built: private sessions, sessions in several regions, disputes.
 
 ### The apps
 
-- **Tapline is for test money.** Its odds aim to keep 5% for the house. On
-  thirty days of real prices they kept 5% when fitted on every other day, but 1%
-  when fitted on the first half and judged on the second. See `apps/tapline/backtest`.
+- **Tapline is for test money.** Its odds aim to keep at least 8% for the house. On
+  thirty days of real prices they kept 16% to 19% of blind taps on days they were not
+  fitted on. Keeping to the kinds of square that had paid before lost too. With hindsight
+  the best kind of over 600 paid the player 5%, give or take 3, when fitted on the first half
+  and judged on the second. See `apps/tapline/backtest`.
+- **A player who sees prices before Tapline's board does can beat it.** Its odds come from the
+  feed, which is always a little behind Binance. A brake bounds the loss: no new column
+  opens while the pool is down more than a tenth of what it has free, over this clock hour
+  and the one before. The up to eight columns already open can still lose what they have
+  set aside, about a third of the pool at most.
+- **A second without a price holds no touch on Tapline**, for any tap. A column with
+  fewer than three seconds of prices is void: all its stakes go back, winners' too.
 - **Exchange is for test money.** Its dollar, TESTUSD, comes from the faucet and is
   worth nothing. Offers trade by best price, then age, up to 32 a side. Past
   that, the one that promises the least goes, and its tokens go back. An offer can carry

@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Odds: how Tapline prices a square</title>
-    <meta name="description" content="How each square's payout is set, with a board to play with. The odds aim to keep 5% for the house. Here is how that held up on real prices." />
+    <meta name="description" content="How each square's payout is set, with a board to play with. The odds aim to keep at least 8% for the house. Here is how that held up on real prices." />
     <meta name="theme-color" content="#f3f0e6" />
     <link rel="icon" href="/favicon.svg" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tapline" />
     <meta property="og:title" content="Odds: how Tapline prices a square" />
-    <meta property="og:description" content="How each square's payout is set, with a board to play with. The odds aim to keep 5% for the house. Here is how that held up on real prices." />
+    <meta property="og:description" content="How each square's payout is set, with a board to play with. The odds aim to keep at least 8% for the house. Here is how that held up on real prices." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -33,8 +33,8 @@
       <section class="opening">
         <h1>What a square pays, and why</h1>
         <p>
-          The likelier the line is to touch a square, the less it pays. Then <strong class="hl">5% comes off for the house</strong>.
-          Expect to get back less than you stake. That edge is an aim, and <a href="#month">some days miss it</a>.
+          The likelier the line is to touch a square, the less it pays. Then <strong class="hl">8% comes off for the house</strong>.
+          Expect to get back less than you stake. In a test on <a href="#tested">real prices</a>, someone who tapped every square lost about 17 of every 100.
         </p>
       </section>
 
@@ -67,26 +67,30 @@
           <h2>How the chosen square is priced</h2>
           <dl>
             <div><dt>Chance of a touch, by the random-walk formula</dt><dd id="formula">–</dd></div>
-            <div><dt>Chance after correcting it with real prices</dt><dd id="real">–</dd></div>
+            <div><dt>Chance after correcting it with real prices, rounded up to be careful</dt><dd id="real">–</dd></div>
             <div><dt>Payout with no house edge</dt><dd id="fair">–</dd></div>
-            <div class="final"><dt>Payout after the 5%</dt><dd id="pays">–</dd></div>
+            <div class="final"><dt>Payout after the 8%</dt><dd id="pays">–</dd></div>
           </dl>
           <p id="verdict" role="status"></p>
         </div>
       </section>
       <p class="caption">
         Runs on the contract's pricing rules, at an example price. Yellower means likelier. The line is a recorded half minute,
-        stretched to match your setting.
+        stretched to match your setting. The prices are as if it had just rested for five seconds.
       </p>
 
       <section class="part">
-        <h2>Three things set the price</h2>
+        <h2>Four things set the price</h2>
         <div>
           <p><strong>How far away it is.</strong> A square level with the line is easier to touch than one $30 above it.</p>
           <p><strong>How soon it starts.</strong> A later square gives the price more time to wander, so the odds spread out and flatten.</p>
           <p>
             <strong>How restless the price is.</strong> The feed contract tracks the average size of a five-second move, once over
-            about half a minute and once over about four minutes. The odds use the larger. They never assume less than about $2.23.
+            about half a minute and once over about four minutes. The odds use the larger. They never assume less than about $2.23. Above $40 nothing is sold.
+          </p>
+          <p>
+            <strong>What it just did.</strong> After a sharp move in the last five seconds, more tends to follow, a little of it the same
+            way. So squares the line is not in pay less for a while, those ahead of it least.
           </p>
           <p>Your payout is fixed when your tap lands. Later moves change the board, not your square.</p>
         </div>
@@ -98,11 +102,11 @@
         <div>
           <p>
             A random walk moves all the time. Real prices rest, then jump. So the formula says most squares are
-            touched more often than they are. How often depends on the odds and on how fast the price moves. The contract bends its answer along this curve, fitted on a month of real prices. Set the average move above, and the curve follows.
+            touched more often than they are. How often depends on the odds, on how soon the square starts, on how fast the price moves, and on whether the price is in that row now. The contract bends its answer along this curve, fitted on a month of real prices. Where one part of the month differed from another, it leans to the side that pays less. Choose a square or set the average move above, and the curve follows.
           </p>
           <div class="curve">
             <span class="up">What real prices did</span>
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="The curve runs below the diagonal: at an average move of $6, a formula chance of 50% was really about 31%.">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="The curve runs below the diagonal: at an average move of $6, two rows above the price, a formula chance of 50% counts as about 32%.">
               <path class="even" d="M0 100L100 0" /><path id="curve" /><circle id="dot" r="2.4" />
             </svg>
             <span class="across"><span>0%</span><span>What the formula says</span><span>100%</span></span>
@@ -111,43 +115,62 @@
         </div>
       </section>
 
-      <section class="part">
+      <section class="part" id="tested">
         <h2>Tested on days it had not&nbsp;seen</h2>
         <div>
           <p>
             The test took one-second BTC/USDT prices from Binance for the thirty days from 22 November to 21 December 2026.
-            Every 63 seconds it tapped every square on sale and settled each one. The curve was fitted on some of the days, then judged on the rest.
+            Every 31 seconds it tapped every square on sale and settled each one. The odds were fitted on some of the days, then judged on the rest.
           </p>
           <div class="table" tabindex="0" role="region" aria-label="Results on days held back">
             <table>
               <thead><tr><th>Kept by the pool, per 100 staked</th><th>Result</th></tr></thead>
               <tbody>
-                <tr><th>What the odds aim for</th><td class="n">5.0</td></tr>
-                <tr><th>Fitted on even days, judged on odd ones</th><td class="n">5.1</td></tr>
-                <tr><th>Fitted on odd days, judged on even ones</th><td class="n">5.2</td></tr>
-                <tr><th>Fitted on the first half, judged on the second</th><td class="n">0.8</td></tr>
+                <tr><th>What the odds aim for, at least</th><td class="n">8.0</td></tr>
+                <tr><th>Fitted on even days, judged on odd ones</th><td class="n">16.4</td></tr>
+                <tr><th>Fitted on odd days, judged on even ones</th><td class="n">17.9</td></tr>
+                <tr><th>Fitted on the second half, judged on the first</th><td class="n">19.1</td></tr>
+                <tr><th>Fitted on the first half, judged on the second</th><td class="n">15.5</td></tr>
               </tbody>
             </table>
           </div>
-          <p>The last line is the hardest test, and the closest to real use: the curve knows only the past. There the pool barely broke even, and on its worst day it paid out 6 more than it took per 100 staked. The curve in the contract is fitted on all thirty days.</p>
+          <p>The last line is the hardest test, and the closest to real use: the odds know only the past. The odds in the contract are fitted on all thirty days.</p>
+        </div>
+      </section>
+
+      <section class="part">
+        <h2>Tested on someone who&nbsp;chooses</h2>
+        <div>
+          <p>
+            An average can hide squares that pay too much. So the test also sorts the taps into kinds, by what the board shows: the row, the
+            wait and how fast the price moves, and again by the size and direction of its last move. That gives over 600 kinds with enough taps to judge.
+          </p>
+          <p>
+            <strong>Keeping to the kinds that had paid did not work.</strong> In all four runs, the few kinds that paid on the days the odds were fitted on
+            lost on the other days, at least 5 per 100 staked.
+          </p>
+          <p>
+            <strong>Looking back, the best kind paid 5 per 100, give or take 3.</strong> That was in the hardest run, two rows above the price, 16 to 25 seconds
+            ahead, in a calm market. The kind one row lower paid 4 or 5 too, a little more than luck explains. No other kind in any run did.
+          </p>
         </div>
       </section>
 
       <section class="month" id="month">
         <div class="part">
-          <h2>Some days the pool still&nbsp;loses</h2>
+          <h2>Day by day, over that&nbsp;month</h2>
           <div>
             <p>
-              Each day of the month, priced by a curve fitted on every other day. From 3 to 5 December Bitcoin fell from about
+              Each day of the month, priced by odds fitted on every other day. From 3 to 5 December Bitcoin fell from about
               $59,000 to $43,000.
             </p>
-            <p><strong>The worst day paid out 4 more than it took, for every 100 staked.</strong> The 5% is what the odds aim for. It is not what every day delivers.</p>
+            <p><strong>The pool kept something every day, and 8 per 100 staked on its worst.</strong> That is for all squares together. A few taps can go either way on any day, and another month may be unlike this one.</p>
           </div>
         </div>
         <figure>
-          <svg viewBox="0 0 300 250" preserveAspectRatio="none" role="img" aria-label="Thirty bars, one a day. The pool kept something on 24 days, at most 17 per 100 staked. It lost 4 or less on six: 4 to 8 December and 16 December."><rect class="up" x="1" y="83" width="8" height="117.0" /><rect class="up" x="11" y="115" width="8" height="85.0" /><rect class="up" x="21" y="124" width="8" height="76.0" /><rect class="up" x="31" y="132" width="8" height="68.0" /><rect class="up" x="41" y="73" width="8" height="127.0" /><rect class="up" x="51" y="111" width="8" height="89.0" /><rect class="up" x="61" y="34" width="8" height="166.0" /><rect class="up" x="71" y="47" width="8" height="153.0" /><rect class="up" x="81" y="100" width="8" height="100.0" /><rect class="up" x="91" y="108" width="8" height="92.0" /><rect class="up" x="101" y="89" width="8" height="111.0" /><rect class="up" x="111" y="144" width="8" height="56.0" /><rect class="down" x="121" y="200" width="8" height="1.5" /><rect class="down" x="131" y="200" width="8" height="11.0" /><rect class="down" x="141" y="200" width="8" height="20.0" /><rect class="down" x="151" y="200" width="8" height="39.0" /><rect class="down" x="161" y="200" width="8" height="17.0" /><rect class="up" x="171" y="168" width="8" height="32.0" /><rect class="up" x="181" y="182" width="8" height="18.0" /><rect class="up" x="191" y="169" width="8" height="31.0" /><rect class="up" x="201" y="98" width="8" height="102.0" /><rect class="up" x="211" y="92" width="8" height="108.0" /><rect class="up" x="221" y="180" width="8" height="20.0" /><rect class="up" x="231" y="195" width="8" height="5.0" /><rect class="down" x="241" y="200" width="8" height="18.0" /><rect class="up" x="251" y="169" width="8" height="31.0" /><rect class="up" x="261" y="165" width="8" height="35.0" /><rect class="up" x="271" y="87" width="8" height="113.0" /><rect class="up" x="281" y="99" width="8" height="101.0" /><rect class="up" x="291" y="143" width="8" height="57.0" /><path d="M0 200H300" /></svg>
-          <figcaption><span>22 Nov</span><span class="mid">7 Dec, the worst: 4 paid out</span><span>21 Dec</span></figcaption>
-          <p>Each bar is a day. Up: kept by the pool, per 100 staked. Down: paid out beyond what was staked.</p>
+          <svg viewBox="0 0 300 250" preserveAspectRatio="none" role="img" aria-label="Thirty bars, one a day. The pool kept something every day: at least 8 per 100 staked, on 5 December, and at most 27, on 28 November."><rect class="up" x="1" y="57" width="8" height="193" /><rect class="up" x="11" y="96" width="8" height="154" /><rect class="up" x="21" y="95" width="8" height="155" /><rect class="up" x="31" y="119" width="8" height="131" /><rect class="up" x="41" y="62" width="8" height="188" /><rect class="up" x="51" y="82" width="8" height="168" /><rect class="up" x="61" y="35" width="8" height="215" /><rect class="up" x="71" y="37" width="8" height="213" /><rect class="up" x="81" y="76" width="8" height="174" /><rect class="up" x="91" y="86" width="8" height="164" /><rect class="up" x="101" y="64" width="8" height="186" /><rect class="up" x="111" y="144" width="8" height="106" /><rect class="up" x="121" y="144" width="8" height="106" /><rect class="up" x="131" y="188" width="8" height="62" /><rect class="up" x="141" y="162" width="8" height="88" /><rect class="up" x="151" y="172" width="8" height="78" /><rect class="up" x="161" y="147" width="8" height="103" /><rect class="up" x="171" y="143" width="8" height="107" /><rect class="up" x="181" y="138" width="8" height="112" /><rect class="up" x="191" y="128" width="8" height="122" /><rect class="up" x="201" y="66" width="8" height="184" /><rect class="up" x="211" y="72" width="8" height="178" /><rect class="up" x="221" y="128" width="8" height="122" /><rect class="up" x="231" y="143" width="8" height="107" /><rect class="up" x="241" y="145" width="8" height="105" /><rect class="up" x="251" y="121" width="8" height="129" /><rect class="up" x="261" y="124" width="8" height="126" /><rect class="up" x="271" y="76" width="8" height="174" /><rect class="up" x="281" y="60" width="8" height="190" /><rect class="up" x="291" y="96" width="8" height="154" /><path d="M0 250H300" /></svg>
+          <figcaption><span>22 Nov</span><span class="mid">5 Dec, the lowest: 8 kept</span><span>21 Dec</span></figcaption>
+          <p>Each bar is a day: what the pool kept, per 100 staked.</p>
         </figure>
       </section>
 
@@ -158,7 +181,8 @@
             <li>Which kind of day comes next. Nobody knows that beforehand, and a few taps can go anywhere on any day.</li>
             <li>What would happen with real money. Odds tested on one month are not fit for it.</li>
             <li>The live price. The test used one-second bars of trades. The board uses the middle of the best bid and offer, posted many times a second.</li>
-            <li>A player who sees prices sooner than the board does. The test tapped everything blindly.</li>
+            <li>A player who sees prices sooner than the board does. Someone who reads Binance faster than our feed posts it can tap on a move the odds do not know yet, and gain from it. No odds prevent that. <a href="/fair-play/#brake">A brake limits what the pool can lose to it</a>.</li>
+            <li>Finer choices than the kinds above, or patterns the test did not look for.</li>
           </ul>
           <p>The backtest is in the project's code, in <code>apps/tapline/backtest</code>, with the source of its data.</p>
           <p><a class="button big" href="/play/">Try it with test money</a></p>
