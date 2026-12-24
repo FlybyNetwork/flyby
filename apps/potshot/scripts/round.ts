@@ -67,6 +67,7 @@ for (let told = 0; !winner; await sleep(25)) {
 const { number } = match.round;
 console.log(`${winner} won a round after ${shots} shots; round ${number} follows`);
 const had = before.get(winner) ?? 0;
+assert(had || before.size < 20, "The standings are full, so a first win is not written. Run this against a new session.");
 for (const end = Date.now() + 180_000; (await wins(winner)) <= had; await sleep(3000)) {
   assert(Date.now() < end, "The win did not reach Stellar in three minutes");
 }

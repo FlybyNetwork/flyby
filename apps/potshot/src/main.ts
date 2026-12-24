@@ -427,7 +427,11 @@ async function open() {
         }));
       }
       const took = performance.now() - from;
-      if (session && stellar && session.block >= (win?.block ?? 0) && listed(session.winners) === shown) {
+      const counted = session && session.block >= (win?.block ?? 0) ? session.winners : undefined;
+      if (win && counted && !counted.some((w) => w.name === win.name)) {
+        return void say("One win is not enough for the standings any more.");
+      }
+      if (counted && stellar && listed(counted) === shown) {
         return void say(win ? `The last win was on Stellar ${(took / 1000).toFixed(1)} s later.` : shown === "[]" ? "Nobody has won a round yet." : "");
       }
       if (took > 30_000) say(stellar ? "The latest wins may be missing." : "Stellar did not answer, so past wins are missing.");
