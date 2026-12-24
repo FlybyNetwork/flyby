@@ -205,6 +205,7 @@ impl Streams {
         let stream = self.running(id);
         ensure(get_block_timepoint() >= stream.ends, StreamError::NotOver);
         self.finish(id, stream);
+        self.config.get().tasks.client().cancel(id);
     }
 }
 
@@ -259,6 +260,8 @@ impl FlybyApp for Streams {
         );
         let stream = self.running(delegation);
         self.finish(delegation, stream);
+        // A timer takes one of the 1,000 places that this contract has.
+        self.config.get().tasks.client().cancel(delegation);
     }
 }
 
@@ -270,8 +273,8 @@ impl FlybyTick for Streams {
             StreamError::NotAllowed,
         );
         // Someone may have closed it, or the payer ended it.
-        if self.stream(id).is_some_and(|stream| !stream.over) {
-            self.close(id);
+        if let Some(stream) = self.stream(id).filter(|stream| !stream.over) {
+            self.finish(id, stream);
         }
         false
     }

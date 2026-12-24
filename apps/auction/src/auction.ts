@@ -39,7 +39,7 @@ export namespace auction {
 
   export namespace v0_1 {
 
-    export type AuctionError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n;
+    export type AuctionError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
 
     export interface Best { "bidder": __gh_protocol.ContractAddress; "buyer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "amount": bigint; }
 
@@ -320,7 +320,6 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("BadAmount"), value: 10n },
           { name: __gh_s("AlreadyShown"), value: 11n },
           { name: __gh_s("NotOver"), value: 12n },
-          { name: __gh_s("Away"), value: 13n },
         ],
       },
     },
@@ -782,7 +781,6 @@ export const auction = {
       "BadAmount": 10n,
       "AlreadyShown": 11n,
       "NotOver": 12n,
-      "Away": 13n,
     },
     BidEvent: __gh_client_contract.defineContractEvent<
       "BidEvent",

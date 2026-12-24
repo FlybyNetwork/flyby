@@ -125,10 +125,9 @@ for (const up of [true, false]) {
   });
 }
 on("claim", "Collecting", async () => {
-  const won = owed.reduce((sum, { amount }) => sum + amount, 0n);
-  for (const { round } of owed) await me.claim(round);
+  for (const one of owed) await me.claim(one);
   await again();
-  return `You collected ${xlm(won)} XLM.`;
+  return "Collected. It is in your balance.";
 });
 
 const { again } = flyby.watch({

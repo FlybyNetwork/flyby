@@ -110,7 +110,8 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
     saved.app = toBase58(app);
     save(file, saved);
   }
-  await topUp(flyby, engineAddress(saved.app));
+  // One caller can make a contract store about 300 tokens' worth in an hour.
+  await topUp(flyby, engineAddress(saved.app), 400n * TOKEN);
   const home = new Home({ ...clientOptions(network, owner), contractId: saved.home });
   if (!(joined ? await joined(flyby, saved.home) : saved.joined)) {
     const tx = await joinSession(home, { operator, engine_app: Buffer.from(engineAddress(saved.app)) });

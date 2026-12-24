@@ -1,6 +1,6 @@
 //! Predict: will the price be higher in half a minute? Everyone stakes on up
-//! or down, and the side that is right shares the whole pot. There is no
-//! house. Its Stellar half is `apps/predict/stellar`.
+//! or down, and the side that is right wins from the other as much as it put up
+//! itself. There is no house. Its Stellar half is `apps/predict/stellar`.
 //!
 //! The tokens held always cover every stake that is not claimed yet.
 #![cfg_attr(not(feature = "dev"), no_std)]
@@ -25,6 +25,8 @@ pub const STALE_MS: u64 = 1_000;
 const SLACK_MS: u64 = 500;
 /// A turn this late has been given up by the operator, though its task still stands.
 pub const GIVEN_UP_MS: u64 = 60_000;
+/// The smallest stake, 0.1 XLM: the contract pays for the storage of each one.
+pub const LEAST: i128 = 1_000_000;
 /// Small enough that no share of a pot can overflow.
 pub const MOST: i128 = 1 << 50;
 
@@ -89,6 +91,20 @@ pub struct Closed {
     pub down: i128,
 }
 
+impl Closed {
+    /// What a player gets who had this much on up and on down. Only what the other side
+    /// matches is at risk, so a tiny stake against a large one can win only a tiny sum.
+    pub fn due(&self, up: i128, down: i128) -> i128 {
+        let (right, wrong, won, lost) = match self.outcome {
+            Outcome::Void => return up + down,
+            Outcome::Up => (self.up, self.down, up, down),
+            Outcome::Down => (self.down, self.up, down, up),
+        };
+        let matched = right.min(wrong);
+        won + won * matched / right + lost * (wrong - matched) / wrong
+    }
+}
+
 #[derive(Event, Clone, Debug)]
 pub struct StakeEvent {
     #[topic]
@@ -121,6 +137,7 @@ pub struct Predict {
     /// By round and side. Balances, so any number of stakes fit in one block.
     pots: Map<(u64, bool), Balance>,
     stakes: Map<(u64, bool), Map<ContractAddress, Balance>>,
+    /// From a round's first stake on.
     closed: Map<u64, Value<Closed>>,
     /// The last round with stakes, as Stellar keeps it.
     last: Value<State>,
@@ -176,6 +193,11 @@ impl Predict {
             down,
         };
         self.closed.at_mut(&round).set_exclusive(&closed);
+        for (side, pot) in [(true, up), (false, down)] {
+            if pot > 0 {
+                self.pots.at_mut(&(round, side)).delete_exclusive();
+            }
+        }
         log_event(&ClosedEvent { round, closed });
         let state = encode(round, &closed);
         self.last.set_exclusive(&state);
@@ -202,14 +224,16 @@ impl Predict {
         self.running()
     }
 
-    /// What is staked on up and on down in a round.
+    /// What is staked on up and on down in a round that is not over.
     pub fn pots(&self, round: u64) -> (i128, i128) {
         let side = |up| self.pots.at(&(round, up)).get();
         (side(true), side(false))
     }
 
     pub fn result(&self, round: u64) -> Option<Closed> {
-        self.closed.at(&round).try_get().none_if_missing()
+        let over = self.running().is_none_or(|m| round + 1 < m.open);
+        let closed = self.closed.at(&round).try_get().none_if_missing();
+        closed.filter(|_| over)
     }
 
     /// What a player has on up and on down in a round, and has not claimed.
@@ -226,8 +250,19 @@ impl Predict {
             round == market.open && since < (ROUND_MS - CLOSED_MS) as u64 * MS,
             PredictError::Closed,
         );
-        ensure(amount > 0 && amount <= MOST, PredictError::BadAmount);
+        ensure((LEAST..=MOST).contains(&amount), PredictError::BadAmount);
         let player = get_caller();
+        // Its place is taken now, so that the round can end even if storage runs out.
+        let mut closed = self.closed.at_mut(&round);
+        if closed.try_get().none_if_missing().is_none() {
+            closed.set(&Closed {
+                outcome: Outcome::Void,
+                start: 0,
+                end: 0,
+                up: 0,
+                down: 0,
+            });
+        }
         self.pots.at_mut(&(round, up)).increase(amount);
         self.stakes
             .at_mut(&(round, up))
@@ -245,18 +280,13 @@ impl Predict {
         });
     }
 
-    /// Pays the caller what a round owes them.
+    /// Pays the caller what a round owes them, and deletes their stake. One that is
+    /// owed nothing can be deleted too, so that it does not take up storage.
     pub fn claim(&mut self, round: u64) {
         let closed = self.result(round).or_throw(PredictError::NotOver);
         let player = get_caller();
         let (up, down) = self.stake_of(round, &player);
-        let whole = closed.up + closed.down;
-        let due = match closed.outcome {
-            Outcome::Void => up + down,
-            Outcome::Up => up * whole / closed.up,
-            Outcome::Down => down * whole / closed.down,
-        };
-        ensure(due > 0, PredictError::NothingToClaim);
+        ensure(up + down > 0, PredictError::NothingToClaim);
         for (side, mine) in [(true, up), (false, down)] {
             if mine > 0 {
                 self.stakes
@@ -265,8 +295,11 @@ impl Predict {
                     .delete_exclusive();
             }
         }
-        let token = self.config.get().token;
-        token.client().transfer(&player, due);
+        let due = closed.due(up, down);
+        if due > 0 {
+            let token = self.config.get().token;
+            token.client().transfer(&player, due);
+        }
     }
 
     /// Starts the timer again if the operator gave up on it. Anyone may; a
@@ -321,10 +354,8 @@ impl FlybyApp for Predict {
         let mut last = self.last.get();
         self.here.set_exclusive(&false);
         for round in [open - 1, open] {
-            let staked = self.pots(round) != (0, 0);
-            let state = self.close(round, 0, 0);
-            if staked {
-                last = state;
+            if self.pots(round) != (0, 0) {
+                last = self.close(round, 0, 0);
             }
         }
         port.client().release(delegation, last);

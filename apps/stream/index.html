@@ -52,6 +52,9 @@
           <p>Normally this is another person's screen. Here it is on yours, so you can press their button too.</p>
           <button id="collect" disabled>Send it to Stellar now</button>
           <ul id="payouts" aria-label="Payouts"></ul>
+          <p>If you name no account, the pay goes to one made for this page. Its key is only in this browser, and is gone if you clear its data. Send what it holds to an account of your own, all but 2 XLM:</p>
+          <label class="wide">Your Stellar account <input id="away" autocomplete="off" spellcheck="false" placeholder="G…" /></label>
+          <button id="sendon" class="quiet" disabled>Send it on</button>
         </section>
       </div>
 
@@ -61,7 +64,7 @@
         <dl>
           <div><dt>On Stellar</dt><dd>The terms you signed: who earns, how much a second, and until when. The money starts and ends there. Once it is over, so does the total.</dd></div>
           <div><dt>On the session</dt><dd>The money while it runs. A timer ends it on time, even if both of you closed the page. If over a thousand streams run at once, the newest may get none: then a button here ends it.</dd></div>
-          <div><dt>If you stop early</dt><dd>Stellar asks the session to end it, which takes a few seconds, or longer if the session is away. The worker earns until the session acts on your request. Only the rest comes back to you.</dd></div>
+          <div><dt>If you stop early</dt><dd>Stellar asks the session to end it, which takes a few seconds, or longer if the session is away or its operator holds it back. The worker earns until the session acts on your request. Only the rest comes back to you.</dd></div>
           <div><dt>What you trust</dt><dd>One operator runs the session and holds the money while it is there. Stellar does not check its work. If it goes silent or the session is cleared, the money is stuck. This is a prototype on a test network, and nobody has audited it.</dd></div>
         </dl>
       </section>
