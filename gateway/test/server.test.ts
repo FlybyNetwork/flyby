@@ -238,6 +238,7 @@ test("what is watched is read again after events, one read at a time, until it i
   assert.deepEqual(order, order.toSorted((a, b) => a - b));
   assert.equal(most, 1);
   // One that `take` has no use for, then one whose read fails.
+  await sleep(500);
   const before = shown.length;
   await run(operator, push(feed, 4n));
   await sleep(200);
