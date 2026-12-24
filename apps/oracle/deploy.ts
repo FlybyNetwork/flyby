@@ -59,10 +59,12 @@ if (!saved.funded) {
   saved.funded = true;
   save(file, saved);
 }
+/** What the contract on Stellar says all its prices are in. */
+const inDollars = feeds.filter((feed) => feed.name.endsWith("/USD"));
 if (!saved.home) {
   const wasmHash = await uploadCode(network, owner, "flyby_oracle");
   const made = await StellarOracle.deploy(
-    { hub, owner: owner.publicKey(), assets: feeds.map((feed) => feed.name.split("/")[0]!) },
+    { hub, owner: owner.publicKey(), assets: inDollars.map((feed) => feed.name.split("/")[0]!) },
     { ...clientOptions(network, owner), wasmHash },
   );
   saved.home = (await made.signAndSend()).result.options.contractId;
@@ -73,7 +75,7 @@ if (!saved.app) {
     port: engineAddress(port),
     home: toEngine(saved.home),
     tasks: engineAddress(tasks),
-    feeds: feeds.map((feed) => engineAddress(feed.engine)),
+    feeds: inDollars.map((feed) => engineAddress(feed.engine)),
   };
   const app = await deploy(wallet, code, 50n * TOKEN, (at) =>
     Oracle.v0_1.initialize.invocation(at, gas(), { config }),
