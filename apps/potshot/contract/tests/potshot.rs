@@ -582,6 +582,41 @@ fn a_player_who_steps_in_every_block_can_be_hit() {
 }
 
 #[test]
+fn two_quick_steps_hide_nobody() {
+    let s = duel();
+    let home = s.fighter(1).pose.at;
+    let aside = Point { x: home.x - 390 * home.x.signum(), ..home };
+    s.pass(1000);
+    s.step("ben", 1, home).assert_success();
+    s.pass(10);
+    s.step("ben", 1, aside).assert_success();
+    s.pass(400);
+    s.step("ben", 1, aside).assert_success();
+    s.pass(10);
+    s.fire("ann", 0, at(home.x, home.y, 100), 300).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH);
+    s.pass(SHOT_MS);
+    s.fire("ann", 0, at(aside.x, aside.y, 100), 250).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+}
+
+#[test]
+fn nobody_waits_for_the_start_of_someone_who_left_the_page() {
+    let s = Session::open();
+    for (seat, name) in ["gone", "away", "ann"].into_iter().enumerate() {
+        s.run(name, move || game().join(seat as u32)).assert_success();
+    }
+    s.pass(AWAY_MS);
+    // The other two are still seated, and could come back in this very block.
+    for (seat, name) in ["gone", "away", "ann"].into_iter().enumerate().rev() {
+        s.run(name, move || game().spawn(seat as u32)).assert_success();
+    }
+    s.pass(10);
+    let places: Vec<Point> = (0..3).map(|n| s.fighter(n).pose.at).collect();
+    assert!(places[0] != places[1] && places[1] != places[2] && places[0] != places[2]);
+}
+
+#[test]
 fn a_player_who_went_away_is_not_there() {
     let s = duel();
     let p = s.fighter(1).pose.at;

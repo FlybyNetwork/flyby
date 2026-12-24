@@ -50,10 +50,10 @@ pub const PATH: usize = 16;
 pub const REWIND_MS: u64 = 400;
 /// A page draws a move over no longer than this, however long the player stood before it.
 pub const GLIDE_MS: u64 = 100;
-/// Places kept of each player, newest first, and the least time between them: together they always
-/// reach back over `REWIND_MS`, however often a player steps.
-const TRAIL: usize = 16;
-const GAP_MS: u64 = REWIND_MS.div_ceil(TRAIL as u64 - 2);
+/// Places kept of each player, newest first, and the least time over any three of them: together
+/// they always reach back over `REWIND_MS`, however often a player steps.
+const TRAIL: usize = 24;
+const GAP_MS: u64 = REWIND_MS.div_ceil(TRAIL as u64 / 2 - 1);
 
 /// The standings keep this many players.
 pub const WINNERS: usize = 20;
@@ -387,7 +387,7 @@ impl Potshot {
         ensure(track.leash >= 0, PotshotError::BadStep);
         let mark = Mark { time: now, at: track.pose.at };
         match track.trail.as_mut_slice() {
-            [last, before, ..] if last.time < before.time + GAP_MS => *last = mark,
+            [last, before, ..] if now < before.time + GAP_MS => *last = mark,
             _ => track.trail.insert(0, mark),
         }
         track.trail.truncate(TRAIL);
@@ -583,8 +583,11 @@ impl Potshot {
         let mut starts = STARTS;
         starts.rotate_left(round.number as usize % STARTS.len());
         starts.sort_by_key(|s| core::cmp::Reverse(room(s)));
-        // Others may come back in the same block, unseen: each takes another start.
-        let at = starts[coming.iter().filter(|(n, _)| *n < seat).count()];
+        // Others may come back in the same block, unseen: each takes another start, those who are
+        // away the ones left over.
+        let turn = |n: u32, t: &Track| (now >= t.trail[0].time + AWAY_MS, n);
+        let mine = turn(seat, &track);
+        let at = starts[coming.iter().filter(|(n, t)| turn(*n, t) < mine).count()];
         track.round = round.number;
         track.life += 1;
         track.pose.at = at;

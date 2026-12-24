@@ -1,6 +1,6 @@
 // Someone's own body: walks at once, and tells the session about it as fast as it answers.
 
-import { COST, cost, floor, LEASH, type Point } from "./arena.ts";
+import { COST, cost, floor, LEASH, passes, type Point } from "./arena.ts";
 import { look, MAGAZINE, type Match, RELOAD_MS, type Shooter, SHOT_MS } from "./game.ts";
 import { Path, whole } from "./path.ts";
 import { type Keys, TICK, Walker } from "./walk.ts";
@@ -58,9 +58,11 @@ export class Body {
     return this.me?.trail.findLast((mark) => !mark.shot)?.at;
   }
 
-  /** Whether they could still go home from here, past every shot, as the next step may have to. */
+  /** Whether a shot from here is one the session takes, and leaves them a way home past every shot,
+   * as the next step may have to go. */
   #near(at: Point) {
     const home = this.#home ?? at;
+    if (!passes(this.#match.blocks, home, at)) return false;
     const way = [...this.#shots, at, home];
     return way.reduce((sum, to, i) => sum + cost(way[i - 1] ?? home, to), 0) < 0.95 * LEASH * COST;
   }

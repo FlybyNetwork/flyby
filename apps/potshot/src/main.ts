@@ -33,7 +33,7 @@ let body: Body | undefined;
 let backAt = 0;
 let spawning = false;
 let ending = 0;
-let winner: { name?: string; until: number } | undefined;
+let winner: { name?: string; played: boolean; until: number } | undefined;
 let killer = "";
 /** Whether the player pressed the button: a seat from before the page was loaded is not enough. */
 let playing = false;
@@ -154,7 +154,8 @@ function spawned(seat: number) {
 }
 
 function over(name: string | undefined, block: number) {
-  winner = { name, until: match.round.starts };
+  const played = [...match.fighters.values()].some((f) => f.kills > 0);
+  winner = { name, played, until: match.round.starts };
   body = undefined;
   if (name) stage.burst({ x: 0, y: 0, z: 420 }, 500, 7);
   if (name === me?.name) [660, 830, 990, 1320].forEach((p, i) => setTimeout(() => sound.bell(p, 0.3), i * 130));
@@ -191,6 +192,8 @@ const wanted = (): Keys => ({
 const locked = () => document.pointerLockElement === canvas;
 let last = performance.now();
 let walked = 0;
+/** When the others stood where the screen has them. */
+let drawn = 0;
 let foot = 0;
 
 function frame() {
@@ -218,7 +221,7 @@ function frame() {
       foot = 0;
       sound.play("step", { gain: landed && !stood ? 0.7 : 0.35, side: 0 });
     }
-    if (trigger && locked() && on) shoot(body, shown);
+    if (trigger && locked() && on) shoot(body, drawn);
   } else stage.circle(now / 1000);
 
   // Whoever is seated comes back by themselves, and ends a round that is over.
@@ -244,6 +247,7 @@ function frame() {
     me.leave(mine.seat).catch((e) => refusal(e) || console.warn("Could not leave:", e));
   }
 
+  drawn = shown;
   const best = winner && time < winner.until ? winner.name : undefined;
   const people = match.here().filter((f) => f.deaths || f.alive || f.name === best).map((f) => ({
     seat: f.seat, name: f.name, at: Match.placed(f, shown), yaw: f.yaw, pitch: f.pitch, alive: f.alive || f.name === best, safe: time < f.shield,
@@ -260,7 +264,7 @@ function shoot(body: Body, shown: number) {
   const { yaw, pitch } = body;
   const was = body.reloading;
   if (!body.fire(shown)) {
-    if (body.reloading && !was) sound.play("open", { gain: 0.8 });
+    if (body.reloading && !was) sound.play("empty", { gain: 0.8 });
     return;
   }
   // Shown at once; what it hit is for the session to say.
@@ -292,7 +296,7 @@ function hud(mine: Fighter | undefined, on: boolean, time: number, now: number) 
   $("rounds").textContent = body ? (body.reloading && now < body.busy ? "loading" : `${body.rounds}`) : "";
   $("speed").textContent = body?.took ? `Last shot confirmed in ${Math.round(body.took)} ms` : "";
   if (winner && time < winner.until) {
-    const who = winner.name === me?.name ? "You win the round" : winner.name ? `${called(winner.name)} wins` : "No winner this round";
+    const who = winner.name === me?.name ? "You win the round" : winner.name ? `${called(winner.name)} wins` : winner.played ? "No winner this round" : "A new round";
     return say(who, `Next round in ${Math.ceil((winner.until - time) / 1000)}`);
   }
   if (body && !locked()) return say("Click to play", "W A S D to move, space to jump, R to reload, Esc to let go");
