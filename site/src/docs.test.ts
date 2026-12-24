@@ -28,6 +28,14 @@ test("what the docs quote is what the code says", () => {
   assert.deepEqual(stale, []);
 });
 
+test("the status page has a line for every app", () => {
+  const [, list] = readFileSync(join(site, "src/shell.ts"), "utf8").match(/const APPS[^{]*\{(.*?)\};/s)!;
+  const names = [...list!.matchAll(/^  (\w+):/gm)].map(([, name]) => name!);
+  assert(names.length > 7);
+  const page = readFileSync(join(site, "status/index.html"), "utf8");
+  assert.deepEqual(names.filter((name) => !page.includes(`data-check="${name}"`)), []);
+});
+
 test("every link in the docs leads somewhere", () => {
   const broken = pages.flatMap(({ path, html }) =>
     [...html.matchAll(/href="([^"]+)"/g)].flatMap(([, href]) => {

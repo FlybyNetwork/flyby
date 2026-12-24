@@ -73,7 +73,7 @@ export class Body {
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       // Back to where the session has them.
-      const at = this.me?.trail.at(-1)?.at;
+      const at = this.me?.trail.findLast((mark) => !mark.shot)?.at;
       if (why === "BadStep" && at) this.#put(at);
       // Silent for too long to still be there, if no shot says so in a moment: `spawn` brings them back.
       else if (why === "Down" && this.me) this.me.alive = false;
@@ -106,8 +106,12 @@ export class Body {
     this.busy = now + SHOT_MS;
     this.#flying++;
     this.#player.fire(this.seat, whole(this.walker.at), look(from.yaw, from.pitch), seen).then(() => {
+      this.#flying--;
       this.took = performance.now() - now;
-    }, (e) => this.#refused("A shot was lost:", e)).finally(() => this.#flying--);
+    }, (e) => {
+      this.#flying--;
+      return this.#refused("A shot was lost:", e);
+    });
     return true;
   }
 

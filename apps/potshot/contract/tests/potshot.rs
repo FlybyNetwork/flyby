@@ -35,6 +35,10 @@ struct Session {
 
 impl Session {
     fn open() -> Self {
+        Self::open_with(&[])
+    }
+
+    fn open_with(state: &[u8]) -> Self {
         let chain = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
         potshot::register_mock_contract(&chain).deploy_contract_to(&who("game"));
@@ -55,11 +59,11 @@ impl Session {
         })
         .assert_success();
         s.pass(10);
-        s.run("operator", || {
+        let state: State = state.try_into().unwrap();
+        s.run("operator", move || {
             let key = b"room".as_slice().try_into().unwrap();
-            let none = [].as_slice().try_into().unwrap();
             let data = [].as_slice().try_into().unwrap();
-            port().receive(1, &who("game"), &HOME, key, none, data)
+            port().receive(1, &who("game"), &HOME, key, state, data)
         })
         .assert_success();
         s.pass(10);
@@ -196,7 +200,12 @@ fn win(s: &Session) {
 
 /// Ann and Ben a few metres apart on open floor, past Ben's shield.
 fn duel() -> Session {
-    let s = Session::open();
+    duel_in(&[])
+}
+
+/// In a room that comes from Stellar with these standings.
+fn duel_in(state: &[u8]) -> Session {
+    let s = Session::open_with(state);
     s.enter("ann", 0);
     s.enter("ben", 1);
     assert_ne!(s.fighter(0).pose.at, s.fighter(1).pose.at);
@@ -336,6 +345,65 @@ fn nobody_shoots_from_where_they_are_not_or_through_their_shield() {
     assert!(s.fighter(1).safe);
     s.fire("ben", 1, at(back.x, back.y - 100, 2000), 0).assert_success();
     assert!(!s.fighter(1).safe);
+}
+
+/// Fires from a place that is not the last one the player stepped to.
+fn fire_from(s: &Session, player: &str, seat: u32, from: Point) -> TransactResult {
+    let shot = s.run(player, move || game().fire(seat, from, at(0, 1000, 0), 0));
+    s.pass(SHOT_MS);
+    shot
+}
+
+#[test]
+fn a_shot_costs_the_way_to_where_it_is_fired() {
+    let s = duel();
+    let home = s.fighter(0).pose.at;
+    let aside = at(home.x, home.y - 390, 0);
+    fire_from(&s, "ann", 0, aside).assert_success();
+    // Not back at once, neither to fire nor to stand there.
+    fire_from(&s, "ann", 0, home).refused(PotshotError::BadStep);
+    s.run("ann", || game().step(0, vec![], 0, 0)).refused(PotshotError::BadStep);
+    // There is where she is now.
+    for _ in 0..5 {
+        fire_from(&s, "ann", 0, aside).assert_success();
+    }
+    s.step("ann", 0, aside).assert_success();
+    s.pass(10);
+    s.step("ann", 0, home).refused(PotshotError::BadStep);
+    s.pass(700);
+    s.step("ann", 0, home).assert_success();
+}
+
+#[test]
+fn whoever_runs_and_fires_is_never_held_back() {
+    let s = duel();
+    let home = s.fighter(0).pose.at;
+    // As fast as a page moves, with a shot between any two steps, up and down for four seconds.
+    let place = |ms: i32| at(home.x, home.y - (580 * ms.min(4000 - ms) / 1000).min(1100), 0);
+    for ms in (0..4000).step_by(110) {
+        s.step("ann", 0, place(ms)).assert_success();
+        s.pass(50);
+        let from = place(ms + 50);
+        s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
+        s.pass(60);
+        if s.fighter(0).rounds == 0 {
+            s.run("ann", || game().reload(0)).assert_success();
+        }
+    }
+}
+
+#[test]
+fn a_shooter_can_be_hit_where_they_fired() {
+    let s = duel();
+    let home = s.fighter(1).pose.at;
+    let aside = at(home.x + 300, home.y, 0);
+    s.run("ben", move || game().fire(1, aside, at(0, 1000, 0), 0)).assert_success();
+    s.pass(50);
+    s.fire("ann", 0, at(aside.x, aside.y, 100), 0).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.pass(SHOT_MS);
+    s.fire("ann", 0, at(home.x, home.y, 100), 0).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH - BODY);
 }
 
 #[test]
@@ -504,6 +572,69 @@ fn a_round_won_is_kept_on_stellar() {
     s.pass(10);
     // With no room on Stellar to keep a win in, nobody sits down.
     s.run("cat", || game().join(2)).refused(PotshotError::WrongRoom);
+}
+
+#[test]
+fn whoever_takes_a_seat_that_was_left_starts_afresh() {
+    let s = duel();
+    s.fire("ann", 0, at(-1750, 1000, 100), 0).assert_success();
+    s.fire("ben", 1, at(1000, 1000, 100), 0).assert_success();
+    s.run("ann", || game().leave(1)).refused(PotshotError::NotAllowed);
+    s.run("ben", || game().leave(1)).assert_success();
+    s.pass(10);
+    s.run("ben", || game().step(1, vec![], 0, 0)).refused(PotshotError::NotAllowed);
+    s.seated.borrow_mut().retain(|(name, _)| name == "ann");
+    // At once, and Ben may sit down elsewhere.
+    s.enter("cat", 1);
+    let cat = s.fighter(1);
+    assert_eq!((cat.player, cat.health, cat.rounds, cat.deaths), (who("cat"), HEALTH, MAGAZINE, 0));
+    s.enter("ben", 2);
+}
+
+#[test]
+fn nobody_wins_a_draw() {
+    let s = duel();
+    for (name, seat, foe) in [("ann", 0, 1), ("ben", 1, 0)] {
+        while s.fighter(foe).alive {
+            let p = s.fighter(foe).pose.at;
+            s.fire(name, seat, at(p.x, p.y, 100), 0).assert_success();
+            s.pass(SHOT_MS);
+        }
+        if seat == 0 {
+            s.pass(BACK_MS);
+            s.run("ben", || game().spawn(1)).assert_success();
+            s.pass(10);
+            s.put("ben", 1, at(-1750, 1000, 0));
+        }
+    }
+    assert_eq!((s.fighter(0).kills, s.fighter(1).kills), (1, 1));
+    s.pass(ROUND_MS);
+    s.run("anyone", || game().end()).assert_success();
+    s.pass(10);
+    assert_eq!(s.round().number, 2);
+    assert!(s.standings().is_empty());
+}
+
+#[test]
+fn full_standings_make_room_only_for_more_wins() {
+    let others = |last: u32| -> Vec<Winner> {
+        let wins = |i: usize| if i + 1 == WINNERS { last } else { 5 };
+        (0..WINNERS).map(|i| Winner { player: who(&format!("winner {i}")), wins: wins(i) }).collect()
+    };
+    for (last, kept) in [(1, false), (0, true)] {
+        let before = others(last);
+        let state: Vec<u8> = before
+            .iter()
+            .flat_map(|w| [w.player.as_slice(), &w.wins.to_be_bytes()].concat())
+            .collect();
+        let s = duel_in(&state);
+        win(&s);
+        let mut after = before;
+        if kept {
+            after[WINNERS - 1] = Winner { player: who("ann"), wins: 1 };
+        }
+        assert_eq!(s.standings(), after);
+    }
 }
 
 #[test]

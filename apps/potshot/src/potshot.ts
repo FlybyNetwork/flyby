@@ -81,7 +81,7 @@ export namespace potshot {
     export interface ShotEvent extends __gh_client_contract.DecodedContractEvent<
       "ShotEvent",
       {  },
-      { "seat": bigint; "from": __gh_codegen.potshot$v0_1$arena$Point; "to": __gh_codegen.potshot$v0_1$arena$Point; "hit": __gh_codegen.potshot$v0_1$Hit | null }
+      { "seat": bigint; "time": bigint; "from": __gh_codegen.potshot$v0_1$arena$Point; "to": __gh_codegen.potshot$v0_1$arena$Point; "hit": __gh_codegen.potshot$v0_1$Hit | null }
     > {}
 
     export type ShotEventFilter = globalThis.Record<string, never>;
@@ -511,6 +511,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       fields: [
         { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+        { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
         { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
         { name: __gh_s("hit"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Hit") }, args: [] } } } },
@@ -1024,9 +1025,10 @@ export const potshot = {
       ],
       fields: [
         { name: "seat", type: spec.events[2]!.fields[0]!.ty },
-        { name: "from", type: spec.events[2]!.fields[1]!.ty },
-        { name: "to", type: spec.events[2]!.fields[2]!.ty },
-        { name: "hit", type: spec.events[2]!.fields[3]!.ty },
+        { name: "time", type: spec.events[2]!.fields[1]!.ty },
+        { name: "from", type: spec.events[2]!.fields[2]!.ty },
+        { name: "to", type: spec.events[2]!.fields[3]!.ty },
+        { name: "hit", type: spec.events[2]!.fields[4]!.ty },
       ],
       codecs: __gh_codecs,
     }),

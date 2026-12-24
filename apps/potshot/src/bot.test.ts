@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { blocks, starts } from "./arena.fixture.ts";
-import { sees, Ways } from "./bot.ts";
+import { Body } from "./body.ts";
+import { Bot, sees, Ways } from "./bot.ts";
+import { AWAY_MS, type Fighter, Match, type Shooter } from "./game.ts";
 import { TICK, Walker } from "./walk.ts";
 
 const ways = new Ways(blocks);
@@ -31,4 +33,29 @@ test("a walk along a way gets there", () => {
 test("nobody sees through the long walls", () => {
   assert(!sees(blocks, { x: -600, y: 700, z: 0 }, { x: -600, y: 1300, z: 0 }));
   assert(sees(blocks, { x: 1700, y: 1700, z: 0 }, { x: 0, y: 1700, z: 0 }));
+});
+
+test("a computer player leaves those alone who closed the page", (t) => {
+  let now = 1e6;
+  mock.method(performance, "now", () => now);
+  mock.method(Date, "now", () => now);
+  t.after(() => mock.restoreAll());
+  const shotsAt = (quiet: number) => {
+    const match = new Match();
+    match.blocks = blocks;
+    let shots = 0;
+    const place = (seat: number, at: Fighter["trail"][0]["at"], heard: number) => match.fighters.set(seat, {
+      seat, alive: true, shield: 0, heard, trail: [{ time: now, at }],
+    } as unknown as Fighter);
+    const [here, there] = [{ x: 1700, y: 1700, z: 0 }, { x: 900, y: 1700, z: 0 }];
+    place(0, here, Infinity);
+    place(1, there, now - quiet);
+    const session = new Proxy({}, { get: (_, call) => async () => void (shots += Number(call === "fire")) });
+    const bot = new Bot(match, ways, session as Shooter);
+    bot.body = new Body(match, bot.player, 0, here, 30);
+    for (let i = 0; i < 100; i++, now += 20) bot.play(0.02, { number: 1, starts: 0, ends: Infinity });
+    return shots;
+  };
+  assert(shotsAt(0) > 0);
+  assert.equal(shotsAt(AWAY_MS), 0);
 });

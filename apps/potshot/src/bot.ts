@@ -88,7 +88,7 @@ export class Bot {
     if (!body?.me?.alive || now < round.starts || now >= round.ends) return;
     const me = body.walker.at;
     const shown = now - 250;
-    const foes = [...this.#match.fighters.values()].filter((f) => f.seat !== body.seat && f.alive && now >= f.shield);
+    const foes = this.#match.here().filter((f) => f.seat !== body.seat && f.alive && now >= f.shield);
     const seen = foes.map((f) => ({ f, at: Match.placed(f, shown) })).filter(({ at }) => sees(this.#match.blocks, me, at));
     seen.sort((a, b) => distance(a.at, me) - distance(b.at, me));
     const target = seen[0];

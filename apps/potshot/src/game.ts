@@ -2,7 +2,7 @@
 
 import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import type { Block, Point } from "./arena.ts";
+import { type Block, EYE, type Point } from "./arena.ts";
 import { decodeEvent, Potshot } from "./potshot.ts";
 
 type News = { event: NonNullable<ReturnType<typeof decodeEvent>>; block: number };
@@ -17,6 +17,7 @@ export const RELOAD_MS = 1500;
 export const BACK_MS = 2000;
 export const SHIELD_MS = 1500;
 export const AWAY_MS = 15_000;
+const REST_MS = 8000;
 export const GLIDE_MS = 100;
 /** How far behind the newest news the others are drawn, so that there is always a next place to draw them towards. */
 export const DELAY_MS = 120;
@@ -46,8 +47,8 @@ export interface Fighter {
   heard: number;
   yaw: number;
   pitch: number;
-  /** Newest last: block times in milliseconds, and where they were. */
-  trail: { time: number; at: Point }[];
+  /** Newest last: block times in milliseconds, and where they were. A `shot` tells that too, until the next step. */
+  trail: { time: number; at: Point; shot?: true }[];
 }
 
 export interface Round { number: number; starts: number; ends: number }
@@ -125,9 +126,12 @@ export class Match {
         }
         const all = await fighters.view(at);
         const now = await round.view(at);
+        // Before the first step or shot, which nobody makes if this clock says that no round is on.
+        const { blockTimepoint } = (await flyby.client.getBlockByHeight({ blockHeight: now.stateBlockHeight - 1n }))!;
         // A newer connection reads for itself.
         if (this.#held !== held) return;
         this.#held = undefined;
+        this.#told(Number(BigInt(blockTimepoint) / 1_000_000n));
         this.#begin(now.value);
         this.#scored = this.round.number;
         this.fighters.clear();
@@ -141,7 +145,8 @@ export class Match {
             rounds: Number(f.rounds),
             kills: Number(f.kills),
             deaths: Number(f.deaths),
-            shield: 0,
+            // Until when is not said.
+            shield: f.safe ? this.now() + SHIELD_MS : 0,
             heard: Date.now() - Number(f.away),
             yaw: fromYaw(f.pose.yaw),
             pitch: fromYaw(f.pose.pitch),
@@ -173,17 +178,24 @@ export class Match {
       const f = this.fighters.get(Number(seat));
       this.#told(Number(time));
       if (!f) return;
+      if (f.trail.at(-1)!.shot) f.trail.pop();
       f.trail.push({ time: Number(time), at: narrow(pose.at) });
       if (f.trail.length > 24) f.trail.shift();
       f.heard = Date.now();
       f.yaw = fromYaw(pose.yaw);
       f.pitch = fromYaw(pose.pitch);
     } else if (event.name === "ShotEvent") {
-      const { seat, from, to, hit } = event.fields;
+      const { seat, time, from, to, hit } = event.fields;
+      this.#told(Number(time));
       const shooter = this.fighters.get(Number(seat));
       if (shooter) {
         shooter.shield = 0;
         shooter.rounds = Math.max(0, shooter.rounds - 1);
+        const feet = narrow(from);
+        const last = shooter.trail.at(-1)!;
+        // As the contract has it: they are where they fired, until their next step.
+        if (last.shot) shooter.trail.pop();
+        if (Number(time) > last.time) shooter.trail.push({ time: Number(time), at: { ...feet, z: feet.z - EYE }, shot: true });
       }
       const struck = hit && { seat: Number(hit.seat), head: hit.head, health: Number(hit.health) };
       const other = struck && this.fighters.get(struck.seat);
@@ -224,6 +236,7 @@ export class Match {
       this.#on.seats?.();
     } else if (event.name === "RoundEvent") {
       this.#begin(event.fields.round);
+      this.#told(this.round.starts - REST_MS);
       // The scores stay to be read until the next round has its first player.
       for (const f of this.fighters.values()) f.alive = false;
       this.#on.round?.(event.fields.winner ? toBase58(event.fields.winner) : undefined, block);

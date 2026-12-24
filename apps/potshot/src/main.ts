@@ -8,7 +8,7 @@ import { whenMoved } from "../../moved.ts";
 import { type Point, wall } from "./arena.ts";
 import { Body } from "./body.ts";
 import {
-  BACK_MS, best, DELAY_MS, type Fighter, HEALTH, look, Match, RELOAD_MS, Shooter, type Shot,
+  AWAY_MS, BACK_MS, best as winners, DELAY_MS, type Fighter, HEALTH, look, Match, RELOAD_MS, Shooter, type Shot,
 } from "./game.ts";
 import { COLOURS } from "./paint.ts";
 import { Stage } from "./scene.ts";
@@ -35,6 +35,8 @@ let spawning = false;
 let ending = 0;
 let winner: { name?: string; until: number } | undefined;
 let killer = "";
+/** Whether the player pressed the button: a seat from before the page was loaded is not enough. */
+let playing = false;
 /** Since when the mouse is free. */
 let letGo = 0;
 const keys = new Set<string>();
@@ -72,8 +74,8 @@ const match = new Match({ shot: seen, spawned, round: over, seats: scores, conne
 function connected() {
   void standings();
   const f = match.fighters.get(mySeat() ?? -1);
-  // Here from before the page was loaded, or the stream was lost.
-  if (!f?.alive) body = undefined;
+  if (!f?.alive || !playing) body = undefined;
+  // Here from before, or the stream was lost.
   else if (body?.seat !== f.seat) enter(f);
 }
 
@@ -146,7 +148,8 @@ function fall(by: number) {
 }
 
 function spawned(seat: number) {
-  if (seat !== mySeat() || !me) return;
+  if (seat !== mySeat() || !me || !playing) return;
+  killer = "";
   enter(match.fighters.get(seat)!);
 }
 
@@ -169,7 +172,7 @@ function scores() {
     row.append(tag(f.name), kills);
     return row;
   }));
-  const seated = mySeat() !== undefined;
+  const seated = playing && mySeat() !== undefined;
   if (!seated) body = undefined;
   document.body.classList.toggle("in", seated);
 }
@@ -194,7 +197,7 @@ function frame() {
   const shown = time - DELAY_MS;
   const { round } = match;
   const seat = mySeat();
-  const mine = seat === undefined ? undefined : match.fighters.get(seat);
+  const mine = seat === undefined || !playing ? undefined : match.fighters.get(seat);
   const on = time >= round.starts && time < round.ends;
 
   if (!mine?.alive) body = undefined;
@@ -224,23 +227,24 @@ function frame() {
       backAt = performance.now() + 300;
     });
   }
-  if (me && seat !== undefined && round.ends && time > round.ends + 200 && now > ending) {
+  if (me && mine && round.ends && time > round.ends + 200 && now > ending) {
     ending = now + 1500 + Math.random() * 1500;
     me.end().catch((e) => refusal(e) || console.warn("Could not end the round:", e));
   }
 
   // Someone who stopped playing makes room.
   if (locked()) letGo = now;
-  else if (me && seat !== undefined && now > letGo + 45_000) {
+  else if (me && mine && now > letGo + 45_000) {
     letGo = now;
-    body = undefined;
-    me.leave(seat).catch((e) => refusal(e) || console.warn("Could not leave:", e));
+    stop();
+    me.leave(mine.seat).catch((e) => refusal(e) || console.warn("Could not leave:", e));
   }
 
-  const people = match.here().filter((f) => f.deaths || f.alive).map((f) => ({
-    seat: f.seat, name: f.name, at: Match.placed(f, shown), yaw: f.yaw, pitch: f.pitch, alive: f.alive, safe: time < f.shield,
+  const best = winner && time < winner.until ? winner.name : undefined;
+  const people = match.here().filter((f) => f.deaths || f.alive || f.name === best).map((f) => ({
+    seat: f.seat, name: f.name, at: Match.placed(f, shown), yaw: f.yaw, pitch: f.pitch, alive: f.alive || f.name === best, safe: time < f.shield,
   }));
-  stage.people(people, body?.seat, seconds, winner && time < winner.until ? winner.name : undefined);
+  stage.people(people, body?.seat, seconds, best);
   const left = body ? (body.busy - now) / RELOAD_MS : 0;
   stage.draw(seconds, body && { speed: walked, reloading: body.reloading && left > 0 ? 1 - left : 0, turned });
   turned = { x: turned.x * 0.7, y: turned.y * 0.7 };
@@ -345,6 +349,28 @@ function key() {
   return fresh;
 }
 
+/** Held while this window plays, as another one with the same key would steer the same player. */
+let release: (() => void) | undefined;
+
+/** Whether this window may play. A browser that cannot tell lets it. */
+const alone = () => new Promise<boolean>((may) => {
+  if (!navigator.locks || release) return may(true);
+  void navigator.locks.request("potshot", { ifAvailable: true }, (lock) => {
+    may(Boolean(lock));
+    return lock && new Promise<void>((done) => (release = done));
+  });
+});
+
+/** Back to the start page. */
+function stop() {
+  playing = false;
+  body = undefined;
+  release?.();
+  release = undefined;
+  if (locked()) document.exitPointerLock();
+  scores();
+}
+
 let standings: (win?: { name: string; block: number }) => Promise<void> = async () => {};
 
 async function open() {
@@ -381,7 +407,7 @@ async function open() {
     if (win) say("Writing the win to Stellar…");
     for (;;) {
       const [session, stellar] = await Promise.all([
-        best(flyby, app).catch(() => undefined),
+        winners(flyby, app).catch(() => undefined),
         home.standings().then((r) => r.result.unwrap().map((w) => ({ name: toBase58(w.player), wins: Number(w.wins) })))
           .catch((e) => void console.warn("Could not read the standings:", e)),
       ]);
@@ -421,21 +447,34 @@ async function open() {
     const lock = canvas.requestPointerLock() as Promise<void> | undefined;
     lock?.catch(() => {});
     try {
-      if (mySeat() === undefined) {
-        // One who was here before has funds, and `join` tells if not.
-        await player.fund().catch((e) => console.warn("No new funds:", e));
-        for (const seat of match.free()) {
-          const done = await player.join(seat).then(() => true, (e) => {
-            if (!refusal(e)) throw e;
-            return e.message === "AlreadySeated";
-          });
-          if (done) return;
-        }
-        $("trouble").textContent = "All eight places are taken. Try again in a moment.";
+      if (!(await alone())) {
+        $("trouble").textContent = "You are playing in another window.";
+        return stop();
       }
+      playing = true;
+      const seat = mySeat();
+      if (seat !== undefined) {
+        const f = match.fighters.get(seat)!;
+        if (f.alive && Date.now() < f.heard + AWAY_MS) enter(f);
+        return scores();
+      }
+      // One who was here before has funds, and `join` tells if not.
+      await player.fund().catch((e) => console.warn("No new funds:", e));
+      for (const seat of match.free()) {
+        const done = await player.join(seat).then(() => true, (e) => {
+          if (!refusal(e) || e.message === "WrongRoom") throw e;
+          return e.message === "AlreadySeated";
+        });
+        if (done) return;
+      }
+      stop();
+      $("trouble").textContent = "All eight places are taken. Try again in a moment.";
     } catch (e) {
       console.warn(e);
-      $("trouble").textContent = "Could not get you a place. Try again.";
+      stop();
+      $("trouble").textContent = e instanceof Error && e.message === "WrongRoom"
+        ? "The arena is closed: its standings went home to Stellar."
+        : "Could not get you a place. Try again.";
     } finally {
       play.disabled = false;
     }
