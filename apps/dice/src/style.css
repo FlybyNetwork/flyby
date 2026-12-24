@@ -62,10 +62,9 @@ button {
   color: var(--ivory); background: var(--ink); border: 2px solid var(--ink); border-radius: 0.6rem;
 }
 button:active { translate: 0 2px; }
-button:disabled { color: inherit; background: rgb(43 13 18 / 0.13); border-color: transparent; cursor: default; }
+button:is(:disabled, [aria-disabled="true"]) { color: inherit; background: rgb(43 13 18 / 0.13); border-color: transparent; cursor: default; }
 #roll, #start { padding-inline: 2.4rem; }
-#home:enabled { color: inherit; background: none; border-color: currentColor; }
-#buttons:has(#start:enabled) :not(#start), #buttons:not(:has(#start:enabled)) #start { display: none; }
+#home:not(:disabled, [aria-disabled="true"]) { color: inherit; background: none; border-color: currentColor; }
 #notice { min-height: 3.1em; font-size: 1.125rem; }
 
 .paper {
