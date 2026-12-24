@@ -35,9 +35,10 @@
           <p class="run" aria-hidden="true"></p>
           <div id="buttons">
             <button id="start" disabled>Open a game</button>
-            <button id="roll" disabled>Roll</button>
-            <button id="bank" disabled>Bank the pot</button>
-            <button id="home" disabled>Bring it home</button>
+            <button id="roll" disabled hidden>Roll</button>
+            <button id="bank" disabled hidden>Bank the pot</button>
+            <button id="home" disabled hidden>Bring it home</button>
+            <button id="back" disabled hidden>Take it back without the session</button>
           </div>
           <p id="notice" role="status">Looking for the session</p>
         </div>
@@ -68,7 +69,7 @@
           <section>
             <h2>What you have to trust</h2>
             <p>One operator runs the session, and Stellar does not check its work. Its key and a seed from your browser leave one possible number for each roll, and the contract wants a proof of it. So neither of you can pick it, or knows it before you roll. The operator does learn it first, and a dishonest one could refuse to roll.</p>
-            <p>If the operator goes silent, you can take back the last score that reached Stellar. This is a prototype on a test network and has not been audited. There is no money in it.</p>
+            <p>If the operator goes silent, ask for your score with "Bring it home" and keep this page open. After about an hour a button here takes back the last score that reached Stellar. This is a prototype on a test network and has not been audited. There is no money in it.</p>
           </section>
 
           <section>

@@ -3,6 +3,7 @@
 import { clientOptions, engineAddress, type Flyby, gas, openRpc, randomSeed, readOptions, run, until } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
+import { send } from "../../send.ts";
 import { Dice, dice } from "./dice.ts";
 
 const { play, roll, bank } = Dice.v0_1;
@@ -80,13 +81,29 @@ export class Game {
     });
   }
 
-  /** Ends the loan. What was not banked is lost. */
+  /** Ends the loan. What was not banked is lost. Says whether the session has let go of the score. */
   async bringHome() {
     if (await this.#record()) {
-      await (await this.#home.request_undelegation({ user: this.user })).signAndSend();
-      await until(1000, async () => !(await this.#record()));
+      await send(await this.#home.request_undelegation({ user: this.user }));
+      const home = await until(1000, () => this.#record().then((r) => !r, () => false)).then(() => true, () => false);
+      if (!home) return false;
     }
     this.delegation = undefined;
+    return true;
+  }
+
+  /** Takes home the last score that reached Stellar, from a session that did not give it back in time. */
+  async takeBack() {
+    (await send(await this.#home.rollback({ user: this.user }))).unwrap();
+    this.delegation = undefined;
+  }
+
+  /** Whether the score is on loan, and whether `takeBack` would work. */
+  async loan() {
+    const record = await this.#record();
+    const from = record?.rollback_from;
+    const late = !!from && (await openRpc(this.#flyby.status.network).getLatestLedger()).sequence >= from;
+    return { away: !!record, late };
   }
 
   /** What Stellar holds: this player's score, and the ten best pots of all. */
