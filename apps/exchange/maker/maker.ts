@@ -206,11 +206,12 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   async function round() {
     const { value: latest, stateBlockHeight: tip } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (latest && latest.at !== heard.at) heard = { at: latest.at, when: Date.now() };
-    const age = Math.max(Date.now() - heard.when, Date.now() - Number(heard.at / 1_000_000n));
-    if (!latest || age > STALE_MS) {
+    const old = () => Date.now() - Math.min(heard.when, Number(heard.at / 1_000_000n)) > STALE_MS;
+    const wait = async () => {
       if ((await mine()).length) await put([]);
-      return now("no fresh price");
-    }
+      now("no fresh price");
+    };
+    if (!latest || old()) return wait();
     const held = await holdings();
     if (!held) {
       // Whoever trades with it all the time must not hold its offers at an old price.
@@ -261,6 +262,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
     const move = fromFeed(Number(latest.fast > latest.slow ? latest.fast : latest.slow));
     const wanted = quotes(price, move, funds, settings);
+    // Counting a day of trades can take longer than the price is good for.
+    if (old()) return wait();
     const second = Number(latest.at / 1_000_000_000n);
     const last = open.every((o) => o.until - second > LASTS / 2);
     const same = last && close(open, wanted, price, edgeAt(price, move, settings));

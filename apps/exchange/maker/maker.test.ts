@@ -25,12 +25,16 @@ const locks = (o: Order) => (o.buy ? ([DOLLAR, o.price * o.lots] as const) : ([X
 function replace(orders: Omit<Order, "id">[]) {
   puts++;
   for (const [token, amount] of open.map(locks)) balances[token]! += amount;
+  if (orders.length) oldest = Math.max(oldest, Date.now() - pricedAt());
   open = full ? [] : orders.map((o, id) => ({ ...o, id }));
   for (const [token, amount] of open.map(locks)) balances[token]! -= amount;
   return orders.map((o) => ({ open: full ? 0n : o.lots, traded: 0n }));
 }
 
-const price = () => ({ price: 40_000_000n, at: BigInt(Date.now()) * 1_000_000n, fast: 1000n, slow: 1000n });
+/** When the price was posted, and how old it was at most when offers were made at it. */
+let pricedAt = () => Date.now();
+let oldest = 0;
+const price = () => ({ price: 40_000_000n, at: BigInt(pricedAt()) * 1_000_000n, fast: 1000n, slow: 1000n });
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", {
   namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => ({ receipt: replace(orders) }) },
@@ -53,8 +57,11 @@ function trade(buy: boolean, price: bigint, lots: bigint) {
   const event = { topics: { maker: ME, taker: new Uint8Array(32) }, fields: { buy, price, lots } };
   trades.push({ blockHeight: ++height, event });
 }
+/** How long the list of trades takes. */
+let reading = 0;
 /** One trade a page. */
 const getEvents = async ({ start, cursor }: { start?: { anchor: { blockHeight: bigint } }; cursor?: string }) => {
+  if (reading) await sleep(reading);
   const at = cursor ? Number(cursor) : trades.findIndex((t) => t.blockHeight >= start!.anchor.blockHeight);
   return {
     events: at < 0 ? [] : trades.slice(at, at + 1),
@@ -220,4 +227,14 @@ test("its offers end soon after the price they were made at, and are made again 
   for (const o of open) assert(Number(o.until) > Date.now() / 1000 + 5 && Number(o.until) <= Date.now() / 1000 + 10);
   await until("new ones", () => open.length > 0 && open[0]!.until > first);
   assert(Date.now() / 1000 < first);
+});
+
+test("a price that grew old while it counted trades is not one to quote at", async (t) => {
+  afresh();
+  const at = Date.now();
+  [pricedAt, reading, oldest] = [() => at, 5500, 0];
+  t.after(() => ([pricedAt, reading] = [() => Date.now(), 0]));
+  const { said } = await start(t);
+  await until("no price", () => said.includes("no fresh price"));
+  assert.equal(oldest, 0);
 });
