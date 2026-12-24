@@ -49,7 +49,7 @@
         <p>A wrong price is worse than none. So a feed stops when its sources disagree, and keeps its last price with the time it had. Your contract should check that time.</p>
         <dl class="terms">
           <div><dt>Bitcoin</dt><dd>Binance's mid price. It stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, an average of other exchanges, is over 1% away.</dd></div>
-          <div><dt>XLM</dt><dd>Stellar Index's average of the last seconds. It stops when nobody trades, and while Binance is over 1% away.</dd></div>
+          <div><dt>XLM</dt><dd>Binance's mid price too, with the same checks.</dd></div>
           <div><dt>Both</dt><dd>Stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar.</dd></div>
           <div><dt>Any other pair</dt><dd>An operator can add one that Binance trades. A price in dollars is checked against Reflector, if Reflector knows it.</dd></div>
         </dl>

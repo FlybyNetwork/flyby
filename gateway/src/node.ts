@@ -49,15 +49,17 @@ export async function startNode(options: NodeOptions) {
   if (existsSync(old) && !existsSync(before)) renameSync(old, before);
   // Killed in the middle of the repair below.
   if (existsSync(before) && !existsSync(index)) await copyIndex(before, index);
+  let why: unknown;
   try {
     return await launch(options);
   } catch (e) {
     if (!died(e)) throw e;
+    why = e;
     // Its very first start was cut short, and it takes that folder for one that lost its keys.
     // Only while no session was opened on it is there nothing to lose.
     if (/no public bootstrap metadata/.test(String(e))) {
       if (existsSync(join(dir, "session.json"))) throw e;
-      for (const name of ["chain", INDEX_BEFORE, INDEX_NEXT, INDEX_OLD]) rmSync(join(dir, name), { recursive: true, force: true });
+      for (const name of ["chain", INDEX_BEFORE, INDEX_NEXT, INDEX_OLD, INDEX_ASIDE]) rmSync(join(dir, name), { recursive: true, force: true });
       return await launch(options);
     }
     if (!strayed(e)) {
@@ -66,23 +68,33 @@ export async function startNode(options: NodeOptions) {
       try {
         return await launch(options);
       } catch (again) {
-        if (!strayed(again)) throw again;
+        if (!died(again)) throw again;
+        why = again;
       }
     }
   }
-  dropOrphan(dir);
-  rmSync(index, { recursive: true, force: true });
-  if (existsSync(before)) {
-    await copyIndex(before, index);
+  if (strayed(why)) dropOrphan(dir);
+  // The index is made from the engine's records, so a damaged one is no loss.
+  const aside = join(dir, INDEX_ASIDE);
+  rmSync(aside, { recursive: true, force: true });
+  if (existsSync(index)) renameSync(index, aside);
+  for (const from of existsSync(before) ? [before, undefined] : [undefined]) {
     try {
-      return await launch(options);
+      rmSync(index, { recursive: true, force: true });
+      if (from) await copyIndex(from, index);
+      else console.warn("The event index has to be made again, which can take hours:", why);
+      const node = await launch(options);
+      for (const old of from ? [aside] : [aside, before]) rmSync(old, { recursive: true, force: true });
+      return node;
     } catch (e) {
-      if (!strayed(e)) throw e;
-      console.warn("The event index has to be made again, which can take hours:", e);
+      if (from) console.warn("The engine does not start with the copy of its index either:", e);
+      else console.warn("Nor does it without one:", e);
     }
-    for (const old of [index, before]) rmSync(old, { recursive: true, force: true });
   }
-  return await launch(options);
+  // Something else is wrong, and the index may be good.
+  rmSync(index, { recursive: true, force: true });
+  if (existsSync(aside)) renameSync(aside, index);
+  throw why;
 }
 
 const NOT_STARTED = "The Thruput node did not start";
@@ -99,6 +111,7 @@ const DB = "indexer-db";
 const INDEX_BEFORE = "index-before";
 const INDEX_NEXT = "index-next";
 const INDEX_OLD = "index-old";
+const INDEX_ASIDE = "index-aside";
 const KEEP_MS = 30_000;
 
 function lastRecord(dir: string) {

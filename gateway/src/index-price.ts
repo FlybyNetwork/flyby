@@ -12,7 +12,7 @@ const RETRY_MS = 5000;
 
 /** Follows Stellar Index's average over exchanges, such as `crypto:BTC` or `native`,
  * in dollars. It has no price while Stellar Index itself does not trust it. */
-export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS): PriceSource {
+export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS, deadMs = DEAD_MS): PriceSource {
   const stopped = new AbortController();
   let last: { price: number; at: number } | undefined;
   let retry: NodeJS.Timeout | undefined;
@@ -32,7 +32,7 @@ export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS): Pr
 
   async function follow() {
     const quiet = new AbortController();
-    const timer = setTimeout(() => quiet.abort(), DEAD_MS);
+    const timer = setTimeout(() => quiet.abort(), deadMs);
     try {
       const query = new URLSearchParams({ asset, quote: "fiat:USD", window_seconds: "5" });
       const signal = AbortSignal.any([stopped.signal, quiet.signal]);
@@ -40,10 +40,13 @@ export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS): Pr
       if (!answer.ok || !answer.body) return;
       let text = "";
       for await (const part of answer.body.pipeThrough(new TextDecoderStream())) {
-        timer.refresh();
         const messages = (text + part).split("\n\n");
         text = messages.pop()!;
-        for (const message of messages) take(message);
+        for (const message of messages) {
+          // Its keepalives go on when its prices have stopped.
+          if (/^event:/m.test(message)) timer.refresh();
+          take(message);
+        }
       }
     } finally {
       clearTimeout(timer);

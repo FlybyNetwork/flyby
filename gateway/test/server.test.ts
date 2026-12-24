@@ -26,8 +26,10 @@ import {
   type Wallet,
 } from "@flyby/sdk";
 import { decodeEvent, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { engineCode } from "../src/artifacts.ts";
+import { askedBy, MEMBER } from "../src/council.ts";
 import { type Block, Journal } from "../src/journal.ts";
 import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
@@ -77,6 +79,7 @@ before(async () => {
     },
     freeGb: async () => 42,
     cashOuts: () => ({ waiting: 1, seconds: 5, failed: 2 }),
+    link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,
     isFull: () => false,
     faucet: async (to) => void (await fund(operator, to, 200n * TOKEN)),
@@ -561,35 +564,131 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
   assert.equal((await ask(7, "getBalance")).status, 200);
 });
 
-test("a contract that logs without end does not hold up the events of others", async (t) => {
-  const [loud, quiet] = [1, 2].map((n) => toBase58(new Uint8Array(32).fill(n) as ContractAddress)) as [string, string];
-  let height = 1n;
+test("contracts that log without end hold up nobody else's events", async (t) => {
+  const [quiet, ...loud] = [1, 2, 3, 4].map((n) => toBase58(new Uint8Array(32).fill(n) as ContractAddress)) as [string, ...string[]];
+  const began = Date.now();
+  const tip = () => Math.floor((Date.now() - began) / 10) + 1;
   let shouting = false;
-  const event = (name: string) => ({
-    event: { address: engineAddress(name), topics: [], data: new Uint8Array(8) }, blockHeight: height, transactionHash: new Uint8Array(32),
-  });
+  type Ask = { filters: { addresses: ContractAddress[] }[]; limit: number; cursor?: string; start?: { anchor: { blockHeight: bigint } } };
   const client = {
-    getChainTip: async () => ({ blockHeight: height }),
-    getEvents: async ({ filters }: { filters: { addresses: ContractAddress[] }[] }) => {
-      await sleep(1);
-      height++;
+    getChainTip: async () => ({ blockHeight: BigInt(tip()) }),
+    // Every block has one event of the quiet contract, and 800 of each loud one.
+    getEvents: async ({ filters, limit, cursor, start }: Ask) => {
+      await sleep(2);
       const heard = filters.flatMap((f) => f.addresses.map((a) => toBase58(a)));
-      const noise = shouting && heard.includes(loud) ? Array.from({ length: 200 }, () => event(loud)) : [];
-      return { latestIndexedBlockHeight: height + 1000n, events: [...noise, event(quiet)], nextCursor: noise.length ? "more" : null };
+      let [block, skip] = cursor ? cursor.split(":").map(Number) as [number, number] : [Number(start!.anchor.blockHeight), 0];
+      const events: object[] = [];
+      for (; block <= tip() && events.length < limit; [block, skip] = [block + 1, 0]) {
+        const all = heard.flatMap((name) => Array<string>(name === quiet ? 1 : shouting ? 800 : 0).fill(name));
+        const some = all.slice(skip, skip + limit - events.length);
+        events.push(...some.map((name) => ({
+          event: { address: engineAddress(name), topics: [], data: new Uint8Array(8) }, blockHeight: BigInt(block), transactionHash: new Uint8Array(32),
+        })));
+        if (skip + some.length < all.length) return { latestIndexedBlockHeight: BigInt(tip()), events, nextCursor: `${block}:${skip + some.length}` };
+      }
+      return { latestIndexedBlockHeight: BigInt(tip()), events, nextCursor: block <= tip() ? `${block}:0` : null };
     },
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  const close = await startServer({ ...options, port: 9623, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } });
-  t.after(close);
+  t.after(await startServer({ ...options, port: 9628, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
   const stop = new AbortController();
   t.after(() => stop.abort());
-  const open = (name: string) => fetch(`http://127.0.0.1:9623/events?contract=${name}`, { signal: stop.signal });
-  const [near, far] = [await open(quiet), await open(loud)];
+  const open = (names: string[]) => fetch(`http://127.0.0.1:9628/events?${names.map((n) => `contract=${n}`).join("&")}`, { signal: stop.signal });
+  const [near, far] = [await open([quiet]), await open(loud)];
   shouting = true;
-  assert.equal(await Promise.race([far.text().then(() => "ended", () => "cut"), sleep(20_000).then(() => "still open")]), "cut");
-  assert.equal((await open(loud)).status, 429);
+  const cut = far.text().then(() => "ended", () => "cut");
   const reader = near.body!.pipeThrough(new TextDecoderStream()).getReader();
-  for (let seen = 0; seen < 5; ) if ((await reader.read()).value!.includes("data:")) seen++;
+  let told = 0;
+  void (async () => {
+    for (let text = ""; ; ) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      text = (text + value).slice(-200);
+      told = Number(text.match(/"block":(\d+)(?!.*"block")/s)?.[1] ?? told);
+    }
+  })().catch(() => {});
+  await sleep(7000);
+  assert(told > 0 && tip() - told < 150, `at block ${told} of ${tip()}`);
+  // Those who follow a loud one read its state afresh now and then, and may always come back.
+  assert.equal(await Promise.race([cut, sleep(30_000).then(() => "still open")]), "cut");
+  assert.equal((await open(loud)).status, 200);
+});
+
+test("the council reads blocks however busy the visitors are", async (t) => {
+  const [one, stranger] = [Keypair.random(), Keypair.random()];
+  let letGo = () => {};
+  const free = new Promise<void>((done) => (letGo = done));
+  const journal = { blocks: async (from: number) => (from === 1 ? free.then(() => []) : []) } as unknown as Journal;
+  const council = { threshold: 2, members: [{ url: "", key: one.publicKey() }] };
+  t.after(await startServer({ ...options, journal, port: 9629, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+  const ask = async (query: string, from: string, by?: Keypair, signed = query) => {
+    const headers = { "x-forwarded-for": from, ...(by ? { [MEMBER]: askedBy(by, signed) } : {}) };
+    return (await fetch(`http://127.0.0.1:9629/blocks${query}`, { headers })).status;
+  };
+  // Every place to read from is taken.
+  const taken = Array.from({ length: 40 }, (_, i) => ask("?from=1", `7.7.7.${i}`));
+  await sleep(300);
+  assert.equal(await ask("?from=2", "8.8.8.8"), 429);
+  assert.equal(await ask("?from=2", "8.8.8.8", stranger), 429);
+  assert.equal(await ask("?from=2", "8.8.8.8", one, "?from=3"), 429);
+  for (let i = 0; i < 100; i++) await ask("?from=2", "9.9.9.9");
+  assert.equal(await ask("?from=2", "9.9.9.9", one), 200);
+  letGo();
+  await Promise.all(taken);
+});
+
+test("calls that come together are kept together, and none goes on before that", async (t) => {
+  const file = join(dir, "together.db");
+  const sent: string[] = [];
+  const engine = createServer(async (request, response) => {
+    const rows = new DatabaseSync(file, { readOnly: true });
+    sent.push(String((rows.prepare("SELECT count(*) AS n FROM signature").get() as { n: number }).n));
+    rows.close();
+    response.end("{}");
+  }).listen(9630, "127.0.0.1");
+  t.after(() => void engine.close());
+  const journal = new Journal(file, "http://127.0.0.1:9630");
+  await run(operator, push(await feedOf(operator), 1n));
+  await sleep(300);
+  const tip = Number((await options.client.getChainTip()).blockHeight);
+  const [call] = (await options.journal.blocks(Math.max(2, tip - 90), 100)).flatMap((b) => b.calls);
+  // Each with another signature, which this does not look into. It comes before the key and its kind.
+  const calls = Array.from({ length: 200 }, (_, i) => {
+    const signedTransaction = call!.slice(0, -208) + String(i).padStart(128, "0") + call!.slice(-80);
+    return JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: { signedTransaction } });
+  });
+  await Promise.all(calls.map((body) => journal.fetch("http://127.0.0.1:9630", { method: "POST", body })));
+  assert.equal(sent.length, 200);
+  // The first may be written alone, and the rest go in one or a few writes.
+  assert(new Set(sent).size <= 20, `${new Set(sent).size} writes`);
+  assert(!sent.includes("0"));
+  const unreadable = calls[0]!.replace(/.{8}"\}\}$/, '"}}');
+  await assert.rejects(journal.fetch("http://127.0.0.1:9630", { method: "POST", body: unreadable }), /cannot be read/);
+  assert.equal(sent.length, 200);
+  await journal.close();
+  await assert.rejects(journal.fetch("http://127.0.0.1:9630", { method: "POST", body: calls[0]! }), /is closed/);
+});
+
+test("answers behind another on their connection are counted out when the caller leaves", async (t) => {
+  const journal = {
+    fetchChecked: async (_: string, { body }: { body: string }) => {
+      if (body.includes("getTransactionStatus")) await sleep(1500);
+      return Response.json({ jsonrpc: "2.0", id: 1, result: "x".repeat(body.includes("getStorage") ? 9_000_000 : 1) });
+    },
+  } as unknown as Journal;
+  t.after(await startServer({ ...options, journal, port: 9631 }));
+  const ask = (method: string) => JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: {} });
+  const socket = connectSocket(9631, "127.0.0.1");
+  const visitor = { "x-forwarded-for": "6.6.6.6" };
+  for (const method of ["getTransactionStatus", ...Array(5).fill("getStorage")]) {
+    socket.write(`POST /rpc HTTP/1.1\r\nhost: a\r\nx-forwarded-for: 6.6.6.6\r\ncontent-length: ${ask(method).length}\r\n\r\n${ask(method)}`);
+  }
+  await sleep(1000);
+  const large = () => fetch("http://127.0.0.1:9631/rpc", { method: "POST", headers: visitor, body: ask("getStorage") }).then(async (r) => (await r.text(), r.status));
+  assert.equal(await large(), 503);
+  socket.destroy();
+  await sleep(200);
+  assert.equal(await large(), 200);
 });
 
 test("the faucet and the calls are limited per caller", async () => {

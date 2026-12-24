@@ -19,7 +19,8 @@
   "blockMs": 10,
   "block": 3199,
   "freeGb": 1717,
-  "cashOuts": { "waiting": 0, "seconds": 0, "failed": 0 }
+  "cashOuts": { "waiting": 0, "seconds": 0, "failed": 0 },
+  "link": { "waiting": 2, "seconds": 3, "refused": 0, "heard": 1 }
 }</code></pre><p>Addresses starting with C are on Stellar. The others are on the session, in base58. <code>cashOuts</code> also has <code>"held": true</code> while Stellar holds less than the session owes, as nobody is paid then. <a href="/docs/reference/typescript/#Status">Each field</a>.</p>
 </section>
 <section id="rpc">
@@ -62,7 +63,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </section>
 <section id="blocks">
 <h2><code>GET /blocks</code></h2>
-<p>Every block with its calls, each as it was signed, so that anyone can run the session again and compare. Up to 100 in a row from the one you name, and never the newest, which a crash can still undo.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
+<p>Every block with its calls, each as it was signed, so that anyone can run the session again and compare. Up to 100 in a row from the one you name, and never the newest, which a crash can still undo. A block too long for one answer comes alone and in part: <code>more</code> is then the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
   "height": 2,
   "time": "1798072177437073000",
   "txsHash": "EwFP…t4jJE",

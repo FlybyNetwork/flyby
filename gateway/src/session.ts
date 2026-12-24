@@ -148,6 +148,11 @@ export async function startSession(options: SessionOptions) {
         `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
       );
     }
+    // Its files are then from different moments, and what was cashed out in the blocks between would be lost.
+    const tip = (await client.getChainTip()).blockHeight;
+    if (tip < saved.progress.block - 1n) {
+      throw new Error(`The engine in ${dir} ends at block ${tip}, but this session was read up to ${saved.progress.block - 1n}: its chain is an older copy. Bring back files that were copied while it was stopped`);
+    }
     const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
@@ -201,7 +206,7 @@ export async function startSession(options: SessionOptions) {
     // Named after the port: a new session in this folder does not owe what an old one did.
     const payments = new Payments(join(dir, `payments-${saved.port}.db`));
     let held = false;
-    const stopBridge = startBridge({
+    const bridge = startBridge({
       held: () => held,
       payments,
       stellar,
@@ -244,10 +249,10 @@ export async function startSession(options: SessionOptions) {
     const stop = async () => {
       clearInterval(filling);
       stock.stop();
-      await Promise.all([stopBridge(), stopServices(), saver.stop()]);
+      await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
       await prover.stop();
       payments.close();
-      journal.close();
+      await journal.close();
       await node.stop();
       letGo();
     };
@@ -267,6 +272,7 @@ export async function startSession(options: SessionOptions) {
       keys: passes,
       tokens,
       cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
+      link: bridge.health,
       /** Pays nobody until told otherwise. What is owed is kept. */
       hold: (yes: boolean) => void (held = yes),
       giveDollars: (receiver: ContractAddress) =>

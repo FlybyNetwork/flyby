@@ -170,11 +170,12 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("releases", 100, () => bridge.askReleases()),
     bridge.loop("saving", 1000, async () => bridge.saveChanges()),
   ];
-  return async () => {
+  const stop = async () => {
     bridge.stop.abort();
     await Promise.all(loops);
     bridge.saveChanges(true);
   };
+  return { stop, health: () => bridge.health() };
 }
 
 class Bridge {
@@ -194,6 +195,9 @@ class Bridge {
   private saveAfter = 0;
   private largest = false;
   private tries = 0;
+  /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
+  private heardAt = performance.now();
+  private landedAt = performance.now();
 
   constructor(options: BridgeOptions) {
     this.o = options;
@@ -264,6 +268,7 @@ class Bridge {
       this.read.ledger = Math.max(this.read.ledger, ledger);
       if (event) await this.take(event);
     }
+    this.heardAt = performance.now();
     if (page.cursor === cursor) return;
     this.read.cursor = page.cursor;
     this.changed = true;
@@ -538,7 +543,20 @@ class Bridge {
     return next;
   }
 
+  /** Bundles that wait for no more than their turn. */
+  private due() {
+    return [...this.queues.values()].reduce((sum, q) => sum + q.bundles.filter((b) => !about(b).some((d) => q.held.has(d))).length, 0);
+  }
+
+  health() {
+    const waiting = this.due();
+    const ago = (at: number) => Math.round((performance.now() - at) / 1000);
+    const refused = [...this.queues.values()].reduce((sum, q) => sum + q.held.size, 0);
+    return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused, heard: ago(this.heardAt) };
+  }
+
   async sendCommits() {
+    if (!this.due()) this.landedAt = performance.now();
     for (let next; !this.stop.signal.aborted && (next = this.nextToSend(this.tries % 2 === 1)); ) {
       const [app, q] = next;
       q.tried = ++this.tries;
@@ -577,7 +595,7 @@ class Bridge {
     const times = q.refused?.times ?? 0;
     const whole = merge(ready);
     const why = await this.tryCommit(app, q, ready, whole);
-    if (!why) return;
+    if (!why) return void (this.landedAt = performance.now());
     // A record may have been taken back meanwhile, or an earlier try have landed
     // after all; look before blaming the bundle.
     const sent = whole.commits.map((c) => q.landed.get(c.delegation));

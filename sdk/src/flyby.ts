@@ -36,6 +36,9 @@ export interface Status {
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. */
   cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean };
+  /** The link to Stellar: for how many seconds commits wait without any landing, how many records
+   * Stellar refuses, and how long ago its events were read. Older gateways do not say. */
+  link?: { waiting: number; seconds: number; refused: number; heard: number };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

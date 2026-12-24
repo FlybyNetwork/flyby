@@ -7,8 +7,8 @@
             <a href="/prices/">See them live.</a> Two feeds, named in <code>status.feeds</code>, and <a href="#more">any others the operator adds</a>. A block sees the price of the block before it.
           </p>
           <ul>
-            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left. If both are, nothing is posted.</li>
-            <li><b>XLM/USD</b> is Stellar Index's average of the last five seconds, or of the last thirty when nobody traded in five. It is posted at least once a second. The gateway stops when nobody traded in thirty seconds, or when Stellar Index flags the price or is silent for eight. Often only one exchange traded in those seconds, so it also stops while Binance's XLM/USDT is over 1% away. If Binance is silent only the looser check below is left. If both are, nothing is posted. Until then it posts the last price again with a new time, so the trades behind a price can be up to about 40 seconds older than <code>at</code>.</li>
+            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, which averages other exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left. If both are, nothing is posted. It counts one USDT as one dollar, so if USDT loses its peg the price is off by as much, until that 1% stops it.</li>
+            <li><b>XLM/USD</b> is Binance's public XLM/USDT mid price, checked in the same way. It is posted up to ten times a second, and at least once.</li>
             <li><b>Both</b> also stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is up to a few minutes behind. That check is skipped while Reflector has no price from the last 15 minutes.</li>
           </ul>
           <p>
@@ -43,7 +43,7 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
           <p>An operator adds a feed with one option: a name, and the pair on Binance it follows.</p>
           <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet \
   --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
-          <p>Each is posted up to ten times a second, and stops half a second after Binance goes quiet. A price in dollars also stops while it is over 10% from Reflector, if Reflector knows it. Others, such as ETH/BTC, are checked against nothing. A feed can be added to a session that already runs: stop the gateway and start it again with the option.</p>
+          <p>Each is posted up to ten times a second, and stops half a second after Binance goes quiet. A price in dollars also stops while it is over 10% from Reflector, if Reflector knows it. A pair with USDT counts it as one dollar here too. Others, such as ETH/BTC, are checked against nothing. A feed can be added to a session that already runs: stop the gateway and start it again with the option.</p>
           <p>A page finds it by name:</p>
           <pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>
           </section>

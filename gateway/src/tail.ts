@@ -76,6 +76,8 @@ export function tail(
 ) {
   const stop = new AbortController();
   const done = (async () => {
+    // Whoever calls has what this returns before `filters` asks for it.
+    await undefined;
     let from = start;
     while (!stop.signal.aborted) {
       try {

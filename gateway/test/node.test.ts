@@ -77,6 +77,40 @@ for (const copied of ["index-before", "index-old", ""])
   assert(records(killed).length > before && existsSync(join(killed, `orphan-${orphan}`)));
 });
 
+test("an engine with a damaged index starts from a copy of it, and without one if that is damaged too", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-index-"));
+  const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);
+  let node: Awaited<ReturnType<typeof startNode>> | undefined;
+  t.after(async () => {
+    await node?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const start = async () => void (node = await startNode({ dir, operator, port: 9650, blockMs: 50 }));
+  const [index, before] = [join(dir, "chain/indexer/indexer-db"), join(dir, "index-before/indexer-db")];
+  const damage = (db: string) => {
+    for (const file of readdirSync(db).filter((f) => f.startsWith("MANIFEST"))) writeFileSync(join(db, file), "");
+  };
+  const identity = () => readFileSync(join(index, "IDENTITY"), "utf8");
+  await start();
+  for (let i = 0; i < 2; i++) {
+    await sleep(1000);
+    for (let n = 0; !existsSync(index) && n < 300; n++) await sleep(100);
+    await keepIndex(dir);
+  }
+  const old = identity();
+  await node!.stop();
+
+  damage(index);
+  await start();
+  assert.equal(identity(), old);
+  await node!.stop();
+
+  for (const db of [index, before]) damage(db);
+  await start();
+  for (let n = 0; !existsSync(join(index, "IDENTITY")) && n < 300; n++) await sleep(100);
+  assert.notEqual(identity(), old);
+});
+
 test("an engine whose core dies is over, though calls to it are open", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-node-"));
   const operator = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));

@@ -60,7 +60,7 @@ const server = createServer(async (request, response) => {
       blockMs: 10,
     }));
   }
-  const blocks = await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS);
+  const blocks = await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call")));
   response.end(JSON.stringify(url.pathname === "/lies/blocks" ? tamper(blocks) : blocks));
 });
 

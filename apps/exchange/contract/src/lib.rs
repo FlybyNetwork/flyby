@@ -17,7 +17,8 @@ use thruput_sdk::*;
 
 thruput_sdk::declare_mock_contract!();
 
-/// Orders kept on each side; past that, the one that promises the least goes.
+/// Orders kept on each side; past that, the one that promises the least goes, and every
+/// two percent away from the best price halve what a promise counts for.
 /// The whole book has to fit the 4096 bytes of one storage entry.
 pub const DEPTH: usize = 32;
 /// Open orders one account may have. They have to fit the 1024 bytes a call can
@@ -312,7 +313,8 @@ impl Book {
     }
 
     /// Leaves an order on offer. A side that is then too full gives up the order that
-    /// promises the least, of equal ones the worse price, then the newer.
+    /// promises the least, of equal ones the worse price, then the newer. Far from the best
+    /// price a promise is free, as nobody will ask to have it kept.
     fn rest(&mut self, buy: bool, order: Order, now: u64, dues: &mut Dues) {
         let side = self.side(buy);
         let ahead = side.partition_point(|o| match o.price.cmp(&order.price) {
@@ -332,10 +334,14 @@ impl Book {
             return;
         }
         // Counted in the token it holds: anyone can ask a high price for little.
-        let promise = |o: &Order| match (over(o.until, now), buy) {
-            (true, _) => 0,
-            (_, true) => worth(o.price, o.lots),
-            (_, false) => o.lots as i128,
+        let best = side.iter().find(|o| !over(o.until, now)).map_or(1, |o| o.price);
+        let promise = |o: &Order| {
+            let held = match (over(o.until, now), buy) {
+                (true, _) => 0,
+                (_, true) => worth(o.price, o.lots),
+                (_, false) => o.lots as i128,
+            };
+            held >> (o.price.abs_diff(best) * 50 / best).min(100)
         };
         let least = (0..side.len()).rev().min_by_key(|&i| promise(&side[i]));
         let gone = side.remove(least.unwrap_or(ahead));

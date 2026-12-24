@@ -21,11 +21,11 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo } from "./bridge.ts";
-import { ASKED_BY, type Claim, hashOf, MOST_BODY, said, whatIsAsked } from "./council.ts";
+import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block } from "./journal.ts";
 import { died, holdFolder, startNode } from "./node.ts";
 import { sentIn, toStellar } from "./sent.ts";
-import { bundleMessage, cashOutMessage } from "./stellar.ts";
+import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
 
@@ -84,16 +84,35 @@ const digest = (value: unknown) => createHash("sha256").update(toText(value)).di
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
-/** Longer than any answer the gateway gives, whose last block may take it past its own limit. */
+/** Longer than any answer the gateway gives. */
 const MOST_BLOCKS_BYTES = 40_000_000;
+/** Longer than any block, which comes in parts. */
+const MOST_BLOCK_CHARACTERS = 400_000_000;
 /** Refuses what is not a list of blocks, as nothing the operator says may stop us. */
 export function blocksIn(answer: unknown) {
   const text = (value: unknown) => typeof value === "string";
   const good = Array.isArray(answer) && answer.every((b) =>
     Number.isSafeInteger(b?.height) && /^\d{1,20}$/.test(b.time) && [b.txsHash, b.eventsHash, b.storageHash].every(text)
-    && Array.isArray(b.calls) && b.calls.every(text));
+    && Array.isArray(b.calls) && b.calls.every(text) && (b.more === undefined || Number.isSafeInteger(b.more)));
   if (!good) throw new Error("The session does not answer with blocks");
   return answer as Block[];
+}
+
+/** Asks for the rest of a block that came in part. */
+export async function whole(blocks: Block[], ask: (height: number, call: number) => Promise<Block[]>) {
+  const [first] = blocks;
+  if (first?.more === undefined) return blocks;
+  let size = 0;
+  for (let part: Block | undefined = first; part?.more !== undefined; ) {
+    [part] = await ask(first.height, part.more);
+    size += part?.calls.reduce((sum, call) => sum + call.length, 0) ?? 0;
+    if (!part?.calls.length || part.height !== first.height || size > MOST_BLOCK_CHARACTERS) {
+      throw new Error(`The session does not give all of block ${first.height}`);
+    }
+    first.calls.push(...part.calls);
+  }
+  delete first.more;
+  return [first];
 }
 
 export async function startMember(options: MemberOptions) {
@@ -161,7 +180,7 @@ export async function startMember(options: MemberOptions) {
       if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
-    if ("bundle" in claim) await checkRests(claim.bundle, seen, hub, (ledger) => stellar.hear(ledger, AbortSignal.any([signal, AbortSignal.timeout(HOLD_MS)])));
+    if ("bundle" in claim) await checkRests(operator, claim.bundle, seen, hub, (ledger) => stellar.hear(ledger, AbortSignal.any([signal, AbortSignal.timeout(HOLD_MS)])));
     return signer.sign(
       "out" in claim ? cashOutMessage(hub, operator, claim.out) : bundleMessage(hub, operator, claim.bundle),
     );
@@ -176,6 +195,10 @@ export async function startMember(options: MemberOptions) {
       save(sessionFile, session);
     }
     if (!session.code) {
+      // Another hub could pay out whatever its maker likes, with our signature or without.
+      if (!(await patiently(() => runsOurs(openRpc(options.stellar), session.hub, "flyby_hub")))) {
+        throw new Disagreement(`${session.hub} on Stellar is not our flyby_hub`);
+      }
       const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
       session.code = Object.fromEntries(OUR_NAMES.map((name) => [name, hash(name)])) as Record<OurName, string>;
       save(sessionFile, session);
@@ -218,13 +241,16 @@ export async function startMember(options: MemberOptions) {
     };
 
     const after = (at: number) => {
-      const blocks = patiently(async () => {
-        const answer = await fetch(new URL(`blocks?from=${at + 1}`, options.session), {
+      const ask = (from: number, call = 0) => patiently(async () => {
+        const query = `?from=${from}&call=${call}`;
+        const answer = await fetch(new URL(`blocks${query}`, options.session), {
+          headers: { [MEMBER]: askedBy(signer, query) },
           signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
         });
         if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
         return blocksIn(await said(answer, MOST_BLOCKS_BYTES));
       });
+      const blocks = patiently(async () => whole(await ask(at + 1), ask));
       // It is waited for later, and we may stop before.
       blocks.catch(() => {});
       return blocks;
@@ -460,6 +486,7 @@ export async function checkArrivals(
 /** An action may only run if the commit its app made with it is on Stellar, or goes there
  * with it. Or the record could be taken back as it was before what the action pays for. */
 export async function checkRests(
+  operator: number,
   { app, commits, actions }: Extract<Claim, { bundle: unknown }>["bundle"],
   seen: Pick<Seen, "rest" | "takenBack">,
   hub: Pick<ReturnType<typeof openHub>, "record">,
@@ -471,7 +498,8 @@ export async function checkRests(
     const { delegation, number, key } = rest;
     if (commits.some((c) => c.delegation === delegation && c.number >= number)) continue;
     const { result: record, simulation } = await hub.record({ app, key });
-    if (record?.delegation === delegation) {
+    // Every operator numbers its own.
+    if (record?.delegation === delegation && record.operator === operator) {
       if (record.commits >= number) continue;
       throw new Error(`Commit ${number} of ${delegation} is not on Stellar, which action ${action.number} rests on`);
     }

@@ -1,3 +1,9 @@
+# With ONLY_FROM set to addresses, nobody else gets an answer.
+(door) {
+	@stranger not remote_ip {$ONLY_FROM:0.0.0.0/0 ::/0}
+	abort @stranger
+}
+
 (page) {
 	encode
 	@built {
@@ -19,6 +25,7 @@
 }
 
 {$VITE_FLYBY} {
+	import door
 	root {$DIST:/dist}/site
 	import page
 	handle_errors 404 {
@@ -28,41 +35,49 @@
 }
 
 {$VITE_TAPLINE} {
+	import door
 	root {$DIST:/dist}/tapline
 	import page
 }
 
 {$VITE_OVERGROW} {
+	import door
 	root {$DIST:/dist}/overgrow
 	import page
 }
 
 {$VITE_EXCHANGE} {
+	import door
 	root {$DIST:/dist}/exchange
 	import page
 }
 
 {$VITE_DICE} {
+	import door
 	root {$DIST:/dist}/dice
 	import page
 }
 
 {$VITE_AUCTION} {
+	import door
 	root {$DIST:/dist}/auction
 	import page
 }
 
 {$VITE_PREDICT} {
+	import door
 	root {$DIST:/dist}/predict
 	import page
 }
 
 {$VITE_BUDGET} {
+	import door
 	root {$DIST:/dist}/budget
 	import page
 }
 
 {$VITE_STREAM} {
+	import door
 	root {$DIST:/dist}/stream
 	import page
 }
@@ -79,6 +94,7 @@
 }
 
 {$VITE_GATEWAY} {
+	import door
 	import member 1 8790
 	import member 2 8792
 	import member 3 8794

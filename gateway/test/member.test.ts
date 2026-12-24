@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, Arrivals, checkRests, Seen } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkRests, Seen } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 
 const COUNT = 250;
@@ -100,8 +100,8 @@ test("a block made while others are read is not handed out without the one befor
   }).listen(0, "127.0.0.1");
   await new Promise((done) => engine.once("listening", done));
   const journal = new Journal(join(root, "journal.db"), `http://127.0.0.1:${(engine.address() as AddressInfo).port}`);
-  t.after(() => {
-    journal.close();
+  t.after(async () => {
+    await journal.close();
     engine.close();
     rmSync(root, { recursive: true, force: true });
   });
@@ -181,7 +181,7 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   const commit = { key, delegation: 7n, after: 0n, number: 2n, state: Buffer.alloc(8), release: false };
   const action = { delegation: 7n, number: 40n, contract: app, data: Buffer.alloc(1) };
   seen.add(5, { bundles: [{ app, commits: [commit], actions: [action] }], exits: [] });
-  let record: { delegation: bigint; commits: bigint } | undefined;
+  let record: { delegation: bigint; commits: bigint; operator: number } | undefined;
   const hub = { record: async () => ({ result: record, simulation: { latestLedger: 9 } }) } as never;
   let heard = 0;
   /** What Stellar tells by the time it is asked. */
@@ -190,30 +190,34 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
     heard = ledger;
     seen.arrived(news as never, "1");
   };
-  const ask = (commits: object[]) => checkRests({ app, commits, actions: [action] } as never, seen, hub, hear);
+  const ask = (commits: object[]) => checkRests(1, { app, commits, actions: [action] } as never, seen, hub, hear);
 
   await ask([commit]);
   await ask([{ ...commit, number: 3n }]);
-  record = { delegation: 7n, commits: 1n };
+  record = { delegation: 7n, commits: 1n, operator: 1 };
   await assert.rejects(ask([{ ...commit, delegation: 8n }]), /is not on Stellar/);
   await assert.rejects(ask([]), /is not on Stellar/);
   await assert.rejects(ask([{ ...commit, number: 1n }]), /is not on Stellar/);
-  record = { delegation: 7n, commits: 2n };
+  record = { delegation: 7n, commits: 2n, operator: 1 };
   await ask([]);
   // It went home with its last commit, and may even be here again.
-  for (record of [undefined, { delegation: 12n, commits: 9n }]) await ask([]);
+  for (record of [undefined, { delegation: 12n, commits: 9n, operator: 1 }]) await ask([]);
   assert.equal(heard, 9);
   news = [{ name: "RolledBack", data: { delegation: 7n } }];
   await assert.rejects(ask([]), /was taken back/);
+  // Another operator may give it the same number, which says nothing about ours.
+  record = { delegation: 7n, commits: 9n, operator: 2 };
+  await assert.rejects(ask([]), /was taken back/);
   // Its app sent it with no commit, and an honest operator drops such a one.
   const alone = { app, commits: [commit], actions: [{ ...action, number: 99n }] };
-  await assert.rejects(checkRests(alone as never, seen, hub, hear), /rests on no commit/);
+  await assert.rejects(checkRests(1, alone as never, seen, hub, hear), /rests on no commit/);
 });
 
-test("nothing that a session says instead of blocks gets past the door", () => {
+test("nothing that a session says instead of blocks gets past the door", async () => {
   const block = { height: 5, time: "1798000000000000000", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   assert.deepEqual(blocksIn([block]), [block]);
   assert.deepEqual(blocksIn([]), []);
+  await assert.rejects(whole([{ ...block, more: 1 }], async () => [{ ...block, calls: [], more: 1 }]), /does not give all of block/);
   for (const bad of [
     null, {}, "x", [null], [{}], [{ ...block, height: "5" }], [{ ...block, height: 5.5 }], [{ ...block, time: "soon" }], [{ ...block, time: undefined }],
     [{ ...block, time: "9".repeat(9999) }], [{ ...block, calls: {} }], [{ ...block, calls: [7] }], [block, { ...block, storageHash: 1 }],

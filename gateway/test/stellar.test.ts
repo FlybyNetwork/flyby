@@ -7,7 +7,7 @@ import { before, test } from "node:test";
 import { Address, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { assetContract, bundleMessage, hubCalls, payRent, Refused, uploadCode } from "../src/stellar.ts";
+import { assetContract, bundleMessage, hubCalls, payRent, Refused, runsOurs, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -221,6 +221,12 @@ test("the hub's rent is paid before a commit or a cash-out would have to, and on
   assert((await lives()) > most * 0.9);
   await payRent(net, payer!, contractId, async () => void sent++, most);
   assert.equal(sent, 1);
+});
+
+test("a hub is told from another contract by its code", async () => {
+  const server = openRpc(net);
+  assert(await runsOurs(server, calls.hub.options.contractId, "flyby_hub"));
+  assert(!(await runsOurs(server, probe.options.contractId, "flyby_hub")));
 });
 
 test("an exchange's account that needs a memo is told apart", async () => {

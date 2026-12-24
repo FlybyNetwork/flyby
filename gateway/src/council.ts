@@ -22,20 +22,21 @@ export const MOST_BODY = 1_000_000;
 /** A member may have to catch up first. */
 const ANSWER_MS = 15_000;
 
-/** What the operator signs so that a member listens: anyone can reach it, and looking into a
- * question takes time. No message of the hub's begins like this. */
+/** What the operator signs so that a member listens, and a member so that the gateway does: anyone can
+ * reach them, and an answer takes time. No message of the hub's begins like this. */
 const question = (hash: string) => Buffer.from(`flyby question ${hash}`);
 export const hashOf = (body: string) => createHash("sha256").update(body).digest("hex");
 export const ASKED_BY = "x-flyby-operator";
-export const askedBy = (operator: Keypair, body: string) => {
+export const MEMBER = "x-flyby-member";
+export const askedBy = (who: Keypair, body: string) => {
   const hash = hashOf(body);
-  return `${hash}.${Buffer.from(operator.sign(question(hash))).toString("base64")}`;
+  return `${hash}.${Buffer.from(who.sign(question(hash))).toString("base64")}`;
 };
 
-/** The hash of the question that the operator put its name to in this header, so that nobody else's is even read. */
-export async function whatIsAsked(header: unknown, operator: Uint8Array) {
+/** The hash of the question that this key put its name to in the header, so that nobody else's is even read. */
+export async function whatIsAsked(header: unknown, key: Uint8Array) {
   const [, hash, signature] = /^([0-9a-f]{64})\.([A-Za-z0-9+/=]{88})$/.exec(String(header)) ?? [];
-  if (hash && signature && await isSigned(question(hash), Buffer.from(signature, "base64"), operator)) return hash;
+  if (hash && signature && await isSigned(question(hash), Buffer.from(signature, "base64"), key)) return hash;
 }
 
 const MOST_ANSWER = 16_384;

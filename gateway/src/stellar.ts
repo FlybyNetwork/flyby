@@ -49,6 +49,12 @@ export async function uploadCode(net: StellarNetwork, key: Keypair, name: string
   return hash(wasm);
 }
 
+/** Whether a contract on Stellar runs our build of `name`. */
+export async function runsOurs(server: Pick<rpc.Server, "getContractWasmByContractId">, contractId: string, name: string) {
+  const code = await server.getContractWasmByContractId(contractId);
+  return Buffer.from(code).equals(readFileSync(new URL(`${name}.wasm`, ARTIFACTS)));
+}
+
 /** The contract of a Stellar asset, created if this network does not have it yet. */
 export async function assetContract(net: StellarNetwork, key: Keypair, asset = Asset.native()) {
   const id = asset.contractId(net.passphrase);

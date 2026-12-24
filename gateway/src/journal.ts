@@ -2,6 +2,7 @@
 // the session's blocks again and see for themselves that each call was really made.
 
 import { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
 import {
   derivePubkeyAccountAddress, deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, networkHash, pubkeyAccountPreimage,
   serializeTransaction, toBase58, transactionSignaturePreimage,
@@ -18,11 +19,15 @@ export interface Block {
   eventsHash: string;
   storageHash: string;
   calls: string[];
+  /** Of a block too long for one answer: which call to ask for next. It comes alone. */
+  more?: number;
 }
 
 /** Blocks in one answer, and about how large it may grow. */
 export const MOST_BLOCKS = 100;
 const MOST_CHARACTERS = 4_000_000;
+/** Calls read at first, as each may be a megabyte. */
+const FEW = 10;
 
 type Ask = [method: string, params: object];
 type Answer = { id: number; result?: any; error?: { message: string } };
@@ -60,6 +65,11 @@ export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
 export class Journal {
   readonly #db: DatabaseSync;
   readonly #node: string;
+  readonly #writer: Worker;
+  /** What comes while the disk is busy is written together, in the next go. */
+  #waiting: Write[] = [];
+  #writing: Write[] = [];
+  #broken?: unknown;
   #network?: string;
 
   constructor(file: string, node: string) {
@@ -72,13 +82,29 @@ export class Journal {
         call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)
       ) WITHOUT ROWID;
     `);
+    this.#writer = new Worker(new URL("journal-writer.ts", import.meta.url), { workerData: file });
+    this.#writer.on("message", () => {
+      for (const { done } of this.#writing.splice(0)) done();
+      this.#write();
+    });
+    // A call whose signature is not kept must not be sent, now or later.
+    const gone = (e: unknown) => {
+      this.#broken ??= e;
+      for (const { failed } of [...this.#writing.splice(0), ...this.#waiting.splice(0)]) failed(this.#broken);
+    };
+    this.#writer.on("error", gone);
+    this.#writer.on("exit", () => gone(new Error("The journal is closed")));
+    this.#writer.unref();
   }
 
   /** `fetch` for our own calls. Keeps a call's signature first, so that none can be in a
    * block without it. Never dropped: another copy of a call that was refused may have run. */
   fetch: typeof fetch = async (url, request) => {
-    const signed = signedIn(request?.body);
-    if (signed) this.#keep(signed);
+    if (sends(request?.body)) {
+      const signed = signedIn(request?.body);
+      if (!signed) throw new Error("A call whose signature cannot be read is not sent");
+      await this.#keep(signed);
+    }
     return fetch(url, request);
   };
 
@@ -91,12 +117,23 @@ export class Journal {
       const error = { code: -32602, message: "The call is not signed by the key of the account it is for" };
       return Response.json({ jsonrpc: "2.0", id: JSON.parse(request!.body as string).id, error });
     }
-    this.#keep(signed);
+    await this.#keep(signed);
     return fetch(url, request);
   };
 
   #keep({ hash, signature }: Signed) {
-    this.#db.prepare("INSERT OR IGNORE INTO signature VALUES (?, ?)").run(hash, signature);
+    return new Promise<void>((done, failed) => {
+      if (this.#broken) return failed(this.#broken);
+      this.#waiting.push({ row: { hash, signature }, done, failed });
+      this.#write();
+    });
+  }
+
+  #write() {
+    if (this.#writing.length || !this.#waiting.length) return;
+    this.#writing = this.#waiting;
+    this.#waiting = [];
+    this.#writer.postMessage(this.#writing.map(({ row }) => row));
   }
 
   #has({ hash, signature }: Signed) {
@@ -109,8 +146,8 @@ export class Journal {
     return isSigned(transactionSignaturePreimage(networkHash(sha256Hash(fromBase58(this.#network, 32))), tx), by, key);
   }
 
-  /** The blocks from `from` on. Not the newest one, which a crash can still undo. */
-  async blocks(from: number, count: number): Promise<Block[]> {
+  /** The blocks from `from` on, the first from its call `call` on. Not the newest one, which a crash can still undo. */
+  async blocks(from: number, count: number, call = 0): Promise<Block[]> {
     const tip = Number((await this.#ask([["getChainTip", {}]]))[0].blockHeight);
     const there = Math.max(0, Math.min(count, MOST_BLOCKS, tip - from));
     if (!there) return [];
@@ -123,16 +160,25 @@ export class Journal {
     const blocks: Block[] = [];
     let size = 0;
     for (const [i, head] of made.entries()) {
-      const calls = await this.#signed(lists[i]!, head.blockHeight === "1");
-      size += calls.reduce((sum, call) => sum + call.length, 0);
-      if (blocks.length && size > MOST_CHARACTERS) break;
+      const calls: string[] = [];
+      let next = i ? 0 : call;
+      for (let some = FEW; next < lists[i]!.length && size <= MOST_CHARACTERS; some = size < MOST_CHARACTERS / 8 ? some * 4 : FEW) {
+        const part = await this.#signed(lists[i]!.slice(next, next + some), head.blockHeight === "1");
+        size += part.reduce((sum, call) => sum + call.length, 0);
+        calls.push(...part);
+        next += part.length;
+      }
+      const isWhole = next >= lists[i]!.length;
+      if (blocks.length && (!isWhole || size > MOST_CHARACTERS)) break;
       const { blockHeight, blockTimepoint: time, txsHash, eventsHash, storageHash } = head;
-      blocks.push({ height: Number(blockHeight), time, txsHash, eventsHash, storageHash, calls });
+      blocks.push({ height: Number(blockHeight), time, txsHash, eventsHash, storageHash, calls, ...(isWhole ? {} : { more: next }) });
+      if (!isWhole) break;
     }
     return blocks;
   }
 
-  close() {
+  async close() {
+    await this.#writer.terminate();
     this.#db.close();
   }
 
@@ -180,6 +226,7 @@ export class Journal {
 const sends = (body: unknown) => typeof body === "string" && body.includes('"sendTransaction"');
 
 type Signed = NonNullable<ReturnType<typeof signedIn>>;
+type Write = { row: Pick<Signed, "hash" | "signature">; done: () => void; failed: (why: unknown) => void };
 
 /** Of a request that sends a call: the call, and its signature, which follows it. */
 function signedIn(body: unknown) {
