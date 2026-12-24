@@ -35,7 +35,7 @@ export namespace tapline {
 
     export interface Tap { "stake": bigint; "payout": bigint; }
 
-    export type TaplineError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n | 14n | 15n;
+    export type TaplineError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n | 14n | 15n | 16n;
 
     export interface CloseEvent extends __gh_client_contract.DecodedContractEvent<
       "CloseEvent",
@@ -326,6 +326,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("NoTap"), value: 13n },
           { name: __gh_s("TooEarly"), value: 14n },
           { name: __gh_s("PoolTooSmall"), value: 15n },
+          { name: __gh_s("LosingFast"), value: 16n },
         ],
       },
     },
@@ -875,6 +876,7 @@ export const tapline = {
       "NoTap": 13n,
       "TooEarly": 14n,
       "PoolTooSmall": 15n,
+      "LosingFast": 16n,
     },
   },
 } as const;
