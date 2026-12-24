@@ -1,8 +1,12 @@
 import { defineConfig, loadEnv } from "vite";
 
+/** Vite serves everything in this repository to who knows the path, and the folders called data hold keys. */
+export const server = { fs: { deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", "**/data/**", "**/keys.json"] } };
+
 /** An app's build settings. `at` names the variable with its public address. */
 export const preview = (at: string, pages = ["index.html"]) =>
   defineConfig(({ mode }) => ({
+    server,
     build: { rolldownOptions: { input: pages } },
     plugins: [
       {

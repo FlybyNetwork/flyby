@@ -1,12 +1,12 @@
 import type { Keypair } from "@stellar/stellar-sdk";
-import { type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
+import { blockHeight, type ContractAddress, Ed25519Signer, fromBase58, toBase58 } from "@thruputchain/client";
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
-  addressOf, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendOnce, signFor, type StellarNetwork,
+  addressOf, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -69,19 +69,37 @@ export interface OpenOptions {
   /** For a program that runs all day: its calls and streams do not keep the
    * session at full speed when nobody else is there. */
   background?: boolean;
+  /** What you know the session to be. Without it, deposits go wherever the gateway says, and a council
+   * protects only against an operator, not against someone who takes the gateway's address over. */
+  expect?: { hub: string; operator?: number };
 }
 
+/** The gateway waits for the engine no longer than this either. */
+const ANSWER_MS = 10_000;
+const FRESH_MS = 2000;
+
 /** Connects to a Flyby gateway. */
-export async function openFlyby(url: string, { background = false }: OpenOptions = {}) {
-  const answer = await fetch(`${url}/status`);
+export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
+  const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
   const status: Status = await answer.json();
+  if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
+    throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
+  }
   const page = globalThis.document as Document | undefined;
-  const client = await connect(`${url}/rpc`, {
+  const client = await connect(`${url}/rpc?receipt`, {
+    // One lost answer must not hold up all that comes after it.
+    timeoutMs: ANSWER_MS,
     // A page nobody looks at must not keep the engine at full speed.
-    fetch: (rpc, init) => fetch(background || page?.hidden ? `${rpc}?background` : rpc, init),
+    fetch: (rpc, init) => fetch(background || page?.hidden ? `${rpc}&background` : rpc, init),
   });
-  const saw = readFrom(client);
+  const showFrom = readFrom(client);
+  /** The newest block we know of, and when we heard of it. */
+  let tip = { height: BigInt(status.block), at: performance.now() };
+  const saw = (block: bigint) => {
+    showFrom(block);
+    if (block > tip.height) tip = { height: block, at: performance.now() };
+  };
   const hub = openHub(status.network, status.hub);
 
   /** A balance as of a block or later: a busy engine confirms a block, and streams
@@ -106,6 +124,14 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
     return follow(url, { ...options, take }, background);
   }
 
+  /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
+  function expiring(request: Parameters<Wallet["executeAndWait"]>[0]) {
+    const age = performance.now() - tip.at;
+    const { expiryBlocks, ...rest } = request;
+    if (!expiryBlocks || age > FRESH_MS) return request;
+    return { ...rest, blockExpiryHeight: blockHeight(tip.height + expiryBlocks + BigInt(Math.ceil(age / status.blockMs))) };
+  }
+
   /** Waits until reads show a call. It has landed, so nothing here may fail it. */
   async function shown(token: ContractAddress, sent: Awaited<ReturnType<typeof run>>) {
     await balance(token, token, sent.receipt.blockHeight).catch(() => {});
@@ -121,7 +147,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
     wallet(seed: Uint8Array): Wallet {
       const wallet = openWallet(client, Ed25519Signer.fromSeed(seed));
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
-        const done = await wallet.executeAndWait(request, wait);
+        const done = await wallet.executeAndWait(expiring(request), wait);
         saw(done.receipt.blockHeight);
         return done;
       };
@@ -135,6 +161,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ engine: toBase58(engine), stellar }),
+        signal: AbortSignal.timeout(60_000),
       });
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
     },
@@ -161,7 +188,7 @@ export async function openFlyby(url: string, { background = false }: OpenOptions
         return signFor(tx, from);
       };
       let xdr: string | undefined;
-      return sendOnce(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
+      return sendSurely(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } });
     },
 
     /** Sends a player's tokens back out to any Stellar address. Without a trustline for the token, they wait until it has one.
@@ -333,11 +360,8 @@ export async function findSession(on: Pick<Status, "network" | "hub">, app: stri
   const { operator } = held;
   const url = (await hub.url({ operator })).result;
   if (!url) throw new Error(`Operator ${operator} has the record, and has not said where it answers`);
-  const flyby = await openFlyby(url.replace(/\/+$/, ""), options);
-  const { status } = flyby;
-  if (status.hub !== on.hub || status.operator !== operator || status.network.passphrase !== on.network.passphrase) {
-    throw new Error(`${url} is not operator ${operator} of this hub`);
-  }
+  const flyby = await openFlyby(url.replace(/\/+$/, ""), { ...options, expect: { hub: on.hub, operator } });
+  if (flyby.status.network.passphrase !== on.network.passphrase) throw new Error(`${url} is on another Stellar network`);
   return flyby;
 }
 
@@ -394,11 +418,14 @@ function follow(
       try {
         const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
         if (!answer.ok || !answer.body) throw new Error(await answer.text());
-        const text = answer.body.pipeThrough(new TextDecoderStream());
+        // Not `for await`, which Safari learned late.
+        const text = answer.body.pipeThrough(new TextDecoderStream()).getReader();
         let rest = "";
-        for await (const chunk of text) {
+        for (;;) {
+          const { done, value } = await text.read();
+          if (done) break;
           heard();
-          const lines = (rest + chunk).split("\n");
+          const lines = (rest + value).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
             if (line === ": ready") void ready();
@@ -411,6 +438,8 @@ function follow(
         console.warn("Flyby stream lost, reconnecting:", e);
       } finally {
         clearTimeout(silence);
+        // One that failed on our side is still open at the gateway, which allows only so many.
+        turn.abort();
       }
       await new Promise((done) => setTimeout(done, 500));
     }

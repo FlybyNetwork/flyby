@@ -6,6 +6,6 @@ cd "$(dirname "$0")/.."
 for dir in engine stellar apps/*/contract apps/*/stellar contracts/engine contracts/stellar; do
   # Files that git tracks, or would, without the tests. Sorted by byte on every system.
   files=$(git ls-files --cached --others --exclude-standard "$dir" |
-    grep -Ev '/tests?/|/test\.rs$|/testapp/|/test_snapshots/' | LC_ALL=C sort)
+    grep -Ev '/tests?/|^(engine|stellar)/apps$|/test\.rs$|/testapp/|/test_snapshots/' | LC_ALL=C sort)
   echo "$(for f in $files; do echo "$f"; cat "$f"; done | git hash-object --stdin) $dir"
 done | LC_ALL=C sort -k2

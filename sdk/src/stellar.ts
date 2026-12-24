@@ -1,4 +1,5 @@
 import { Address, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
@@ -55,6 +56,9 @@ export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
   return {
     ...readOptions(net),
     publicKey: address,
+    // The most to bid, 0.01 XLM. Stellar takes what the ledger's cheapest place costs, and the least
+    // that the library bids never gets in when it is busy.
+    fee: "100000",
     signTransaction: ((xdr, options) => signTransaction(xdr, { ...options, address })) as contract.SignTransaction,
   };
 }
@@ -146,7 +150,7 @@ export async function sendOnce(
       if (found.latestLedgerCloseTime > last + 30) break;
       if (!sent && found.latestLedgerCloseTime <= last) {
         const answer = await server.sendTransaction(tx);
-        if (answer.status === "ERROR") throw new Error(`Stellar did not take the transaction ${hash}`);
+        if (answer.status === "ERROR") throw new NotTaken(`Stellar did not take the transaction ${hash}`);
         sent = answer.status !== "TRY_AGAIN_LATER";
       }
       await new Promise((done) => setTimeout(done, 1000));
@@ -156,6 +160,22 @@ export async function sendOnce(
     kept.set();
     if (BigInt(now) >= BigInt(tx.sequence)) throw new Error(`Stellar cannot say whether the transaction ${hash} landed`);
     if (!earlier) throw new Error(`The transaction ${hash} did not land in time`);
+  }
+}
+
+class NotTaken extends Error {}
+
+/** `sendOnce` for a caller that is there for one answer: while Stellar does not answer it asks on, as a
+ * transaction that was sent may have landed, and whoever hears that it failed sends another one. */
+export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transaction>, kept: Kept, server?: Parameters<typeof sendOnce>[3], tries = 60) {
+  for (;;) {
+    try {
+      return await sendOnce(net, sign, kept, server);
+    } catch (e) {
+      if (!kept.get() || e instanceof NotTaken) throw e;
+      if (--tries <= 0) throw new NoAnswer("Stellar does not say what became of the transaction. Look at the account before you send it again", { cause: e });
+      await new Promise((done) => setTimeout(done, 1000));
+    }
   }
 }
 

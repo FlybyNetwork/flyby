@@ -41,6 +41,16 @@
               }
             }
           },
+          "503": {
+            "description": "The gateway cannot take more just now",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "502": {
             "description": "The session did not answer",
             "content": {
@@ -63,6 +73,15 @@
             "name": "background",
             "in": "query",
             "description": "Present when the caller runs all day, so that it does not keep the session at full speed",
+            "schema": {
+              "type": "string"
+            },
+            "allowEmptyValue": true
+          },
+          {
+            "name": "receipt",
+            "in": "query",
+            "description": "Present to have the call's receipt in `result.receipt` of the answer to `sendTransaction`, if it runs within half a second",
             "schema": {
               "type": "string"
             },
@@ -126,6 +145,16 @@
           },
           "429": {
             "description": "Too many. Wait and try again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The gateway cannot take more just now",
             "content": {
               "text/plain": {
                 "schema": {
@@ -273,6 +302,16 @@
               }
             }
           },
+          "503": {
+            "description": "The gateway cannot take more just now",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "502": {
             "description": "The session did not answer",
             "content": {
@@ -347,6 +386,16 @@
           },
           "429": {
             "description": "Too many. Wait and try again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The gateway cannot take more just now",
             "content": {
               "text/plain": {
                 "schema": {

@@ -58,17 +58,17 @@ dd { font-size: 2.75rem; line-height: 1; }
 #mine { grid-area: mine; min-height: 1.55em; font-weight: 600; }
 button, input { font-size: 1.25rem; color: var(--ink); }
 button { cursor: pointer; }
-button:disabled { cursor: default; }
+button:is(:disabled, [aria-disabled="true"]) { cursor: default; }
 #stakeup, #stakedown { position: relative; isolation: isolate; height: 9.5rem; border: 0; background: none; font-size: 2.5rem; color: var(--cloud); }
 #stakeup { grid-area: upb; padding-top: 2.5rem; }
 #stakedown { grid-area: downb; padding-bottom: 2.5rem; }
 :is(#stakeup, #stakedown)::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ink); }
 #stakeup::before { clip-path: polygon(50% 0, 100% 48%, 82% 48%, 82% 100%, 18% 100%, 18% 48%, 0 48%); }
 #stakedown::before { clip-path: polygon(50% 100%, 100% 52%, 82% 52%, 82% 0, 18% 0, 18% 52%, 0 52%); }
-:is(#stakeup, #stakedown):disabled { color: var(--ink); }
-:is(#stakeup, #stakedown):disabled::before { opacity: 0.16; }
-#stakeup:active:enabled { translate: 0 -4px; }
-#stakedown:active:enabled { translate: 0 4px; }
+:is(#stakeup, #stakedown):is(:disabled, [aria-disabled="true"]) { color: var(--ink); }
+:is(#stakeup, #stakedown):is(:disabled, [aria-disabled="true"])::before { opacity: 0.16; }
+#stakeup:active:not(:disabled, [aria-disabled="true"]) { translate: 0 -4px; }
+#stakedown:active:not(:disabled, [aria-disabled="true"]) { translate: 0 4px; }
 label { grid-area: stake; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.4rem 0.4rem 0.4rem 1.1rem; background: var(--cloud); border-radius: 0.5rem; }
 input { width: 9rem; padding: 0.45rem 0.7rem; background: none; border: 2px solid var(--ink); border-radius: 0.3rem; }
 
@@ -76,7 +76,7 @@ input { width: 9rem; padding: 0.45rem 0.7rem; background: none; border: 2px soli
 .account strong { font-family: var(--sign); font-size: 1.35rem; }
 .row { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .row button { padding: 0.6rem 1.1rem; color: var(--cloud); background: var(--ink); border: 0; border-radius: 0.5rem; }
-.row button:disabled { color: var(--ink); background: rgb(15 42 51 / 0.14); }
+.row button:is(:disabled, [aria-disabled="true"]) { color: var(--ink); background: rgb(15 42 51 / 0.14); }
 #notice { min-height: 1.55em; }
 
 .page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.5rem 5rem; padding: 4.5rem var(--edge); }

@@ -168,7 +168,7 @@ class PretendEngine {
   newest = false;
   #events: { blockHeight: bigint }[] = [];
 
-  commit(records: bigint[], number: bigint, actions: string[] = [], state = Buffer.alloc(8), block = this.tip + 1n, from = APP) {
+  commit(records: bigint[], number: bigint, actions: string[] = [], state = Buffer.alloc(8), block = this.tip + 1n, from = APP, about = records[0]) {
     this.tip = block;
     const transactionHash = new Uint8Array(32);
     new DataView(transactionHash.buffer).setBigUint64(0, BigInt(this.#events.length));
@@ -178,7 +178,7 @@ class PretendEngine {
       add({ commit: { topics: { delegation: d }, fields: { ...bundle("", d, number).commits[0], state, app: from } } });
     }
     for (const a of actions) {
-      add({ action: { topics: { delegation: records[0] }, fields: { app: from, contract: APP, data: Buffer.from(a) } } });
+      add({ action: { topics: { delegation: about }, fields: { app: from, contract: APP, data: Buffer.from(a) } } });
     }
   }
 
@@ -855,6 +855,19 @@ test("an action never runs for a record Stellar did not take", async () => {
   assert.deepEqual(b.saved.current?.bundles, []);
 });
 
+test("an action for a record with no commit beside it is dropped aloud", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  hub.give(app, 2n);
+  const engine = new PretendEngine();
+  engine.commit([1n], 1n, ["prize"], undefined, undefined, undefined, 2n);
+  const b = open(hub, {}, engine);
+  await until("the commit", () => hub.records.get(`${app}/1`)!.commits === 1n, 20);
+  await b.stop();
+  assert.deepEqual(hub.ran, []);
+  assert(b.events.some((e) => e.kind === "stuck" && /without a commit/.test(e.why)));
+});
+
 test("with hundreds waiting, a split-off action still waits for its state", async () => {
   const hub = new PretendHub();
   hub.give(app, 1n);
@@ -1135,6 +1148,56 @@ test("a stranger's records for an app do not hold up those of its own contract",
   }));
   const b = open(new PretendHub(), { offers }, undefined, wallet);
   await until("its own", () => b.events.some((e) => e.kind === "arrived" && e.arrival === 50n && !e.refused), 2);
+  await b.stop();
+});
+
+test("a deposit of a token the session lacks does not hold up what comes after it", async (t) => {
+  t.after(() => mock.restoreAll());
+  let next = 1n;
+  mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next }));
+  const defer = Buffer.from(FlybyPort.v0_1.defer.entrypoint);
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      if (defer.equals(Buffer.from(invocation.entrypoint))) next++;
+    },
+  };
+  const hub = new PretendHub();
+  let events: object[] = [
+    { name: "Deposited", data: { arrival: 1n, token: app, player: new Uint8Array(32), amount: 5n } },
+    { name: "UndelegationRequested", data: { delegation: 7n } },
+  ];
+  hub.getEvents = (async () => {
+    const page = events.map((value) => ({ topic: [], value, ledger: 1 }));
+    events = [];
+    return { events: page, cursor: "1-1" };
+  }) as never;
+  hub.calls.hub.parseEvent = ((_: never, value: never) => value) as never;
+  const b = open(hub, {}, undefined, wallet);
+  await until("the next event", () => !!b.saved.current?.releases.length, 5);
+  await b.stop();
+  assert.equal(next, 2n);
+  assert(b.events.some((e) => e.kind === "stuck" && e.what === "deposit 1"));
+});
+
+test("records that wait for their app do not keep others from being asked home", async (t) => {
+  t.after(() => mock.restoreAll());
+  const stranger = StrKey.encodeContract(Buffer.alloc(32, 8));
+  const theirs = Array.from({ length: 40 }, (_, i) => BigInt(i + 1));
+  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: { engine_app: new Uint8Array(32) } }));
+  let asked = false;
+  const release = Buffer.from(FlybyApp.v0_1.flybyRelease.entrypoint);
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      asked ||= release.equals(Buffer.from(invocation.entrypoint)) && invocation.calldata.at(-1) === 99;
+    },
+  };
+  const some = new Uint8Array(1);
+  // Their app holds on to what these records were before, so each waits for seconds.
+  const offers = theirs.map((arrival) => ({
+    arrival, engineApp: new Uint8Array(32).fill(1), app: stranger, key: some, state: some, data: some, before: 98n,
+  }));
+  const b = open(new PretendHub(), { offers, releases: [...theirs, 99n] }, undefined, wallet);
+  await until("the asking", () => asked, 5);
   await b.stop();
 });
 

@@ -1,3 +1,4 @@
+export * from "./backing.ts";
 export * from "./engine.ts";
 export * from "./flyby.ts";
 export * from "./keys.ts";

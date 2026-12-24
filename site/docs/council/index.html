@@ -24,7 +24,7 @@
     <pre data-name="The operator, in the repository"><code>npm start --workspace gateway -- --network testnet \
   --council https://a.example,https://b.example,https://c.example,https://d.example</code></pre>
     <p>Anyone can reach a member and see how far it is. It only looks into questions that carry the operator's signature, so strangers cannot keep it busy with made-up ones.</p>
-    <p>A dishonest operator could show its members different histories and have each signed by some of them. So the hub takes no council of two or more where the operator and one member could do that. Two members who help it still can. <code>--threshold</code> can ask for more signatures than the fewest it takes, which are these. The threshold counts the operator too:</p>
+    <p>A dishonest operator could show its members different histories and have each signed by some of them. So the hub takes no council of two or more where the operator and one member could do that. Two members who help it still can. And it takes no council whose members need not sign at all. <code>--threshold</code> can ask for more signatures than the fewest it takes, which are these. The threshold counts the operator too:</p>
     <table class="few">
       <thead><tr><th>Members</th><th>Must sign</th><th>May be away</th><th>Threshold</th></tr></thead>
       <tbody>

@@ -4,6 +4,7 @@ import { $, buttons } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
+import { ended, unsure } from "../../send.ts";
 import { Bidder } from "./bidder.ts";
 
 const { flyby, contracts } = await join();
@@ -32,7 +33,7 @@ function phase() {
   return now < sale.shows ? "bidding" : now < sale.ends ? "showing" : "ending";
 }
 
-const { on, draw } = buttons(() => {
+const { on, say, draw } = buttons(() => {
   const now = lot() && phase();
   const { bid } = seen;
   return [
@@ -54,6 +55,7 @@ const { on, draw } = buttons(() => {
   if (!open) return;
   $("title").textContent = open.title.toString();
   $("phase").textContent = told();
+  announce();
   const { bid } = seen;
   $("mine").textContent = !bid ? "" : `Your deposit is ${xlm(bid.deposit)} XLM. ${bid.shown ? "Your bid is shown." : "Your bid is sealed."}`;
   picture();
@@ -105,6 +107,14 @@ function told() {
     case "late": return "Time is up.";
     default: return best ? `Sold for ${best}.` : "Nobody bought it.";
   }
+}
+
+let announced = "";
+/** Says each phase once, as the text on the page changes every second. */
+function announce() {
+  const now = `${chosen} ${phase()}`;
+  if (now !== announced) $("said").textContent = told();
+  announced = now;
 }
 
 function list() {
@@ -163,7 +173,7 @@ on("out", "Cashing out", async () => {
 });
 on("sell", "Putting it up for sale on Stellar", async () => {
   const id = await me.sell(value("what").trim(), Number(value("time")));
-  await stellar();
+  await stellar().catch(unsure);
   choose(id);
   return "It is for sale. You are paid on Stellar if someone buys it.";
 });
@@ -186,9 +196,16 @@ on("refund", "Taking back your deposit", async () => {
   await again();
   return "Your deposit is back, less the price if you won.";
 });
-on("cancel", "Calling it off on Stellar", async () => {
-  await me.cancel(lot()!.id);
-  return "Called off. Bidders can take back their deposits in a few seconds.";
+on("cancel", "Asking Stellar to call it off", async () => {
+  const { id, auction } = lot()!;
+  await me.cancel(id);
+  say("Stellar has your request. Waiting for the session to act on it.");
+  const sale = await ended(async () => (await me.look(auction)).sale);
+  if (!sale) return "Stellar has your request, but the session has not acted on it. Until it does, the sale goes on.";
+  await again();
+  return sale.best
+    ? `Too late to call it off: it was sold for ${xlm(sale.best.amount)} XLM first.`
+    : "It is over and nobody bought it. Bidders can take back their deposits.";
 });
 
 const { again } = flyby.watch({

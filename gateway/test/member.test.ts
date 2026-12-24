@@ -205,6 +205,9 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   assert.equal(heard, 9);
   news = [{ name: "RolledBack", data: { delegation: 7n } }];
   await assert.rejects(ask([]), /was taken back/);
+  // Its app sent it with no commit, and an honest operator drops such a one.
+  const alone = { app, commits: [commit], actions: [{ ...action, number: 99n }] };
+  await assert.rejects(checkRests(alone as never, seen, hub, hear), /rests on no commit/);
 });
 
 test("nothing that a session says instead of blocks gets past the door", () => {

@@ -41,10 +41,10 @@ button {
   touch-action: manipulation; transition: background-color 0.15s, color 0.15s;
 }
 button.main { background: var(--ink); border-color: var(--ink); color: var(--field); font-weight: 700; }
-button:hover:not(:disabled) { background: var(--deep); }
-button.main:hover:not(:disabled) { background: #2c423b; }
-button:active:not(:disabled) { transform: translateY(1px); }
-button:disabled { opacity: 0.45; cursor: default; }
+button:hover:not(:disabled, [aria-disabled="true"]) { background: var(--deep); }
+button.main:hover:not(:disabled, [aria-disabled="true"]) { background: #2c423b; }
+button:active:not(:disabled, [aria-disabled="true"]) { transform: translateY(1px); }
+button:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
 
 /* Header */
 header.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 0.3rem 2rem; align-items: center; padding: 1.1rem var(--edge); }
@@ -77,7 +77,8 @@ header.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap
 #out, #back { stroke-dasharray: 2 9; stroke-linecap: round; stroke-width: 3; }
 #session { fill: var(--hot); }
 .aloft #session { cursor: pointer; }
-#flight:not(.aloft) #here { visibility: hidden; }
+#still { position: absolute; pointer-events: auto; right: var(--edge); top: 0.4rem; min-height: 2.4rem; padding: 0 0.8rem; border-width: 1px; background: var(--field); font-size: 0.93rem; }
+#flight:not(.aloft) #sky :is(.unseen, #here) { visibility: hidden; }
 #ticks line { stroke: var(--line); stroke-width: 3; transition: stroke 0.7s linear; }
 #ticks line.now { stroke: var(--ink); transition: none; }
 #trail { fill: none; stroke: var(--ink); stroke-width: 3; opacity: 0.4; stroke-linecap: round; }
@@ -102,10 +103,10 @@ header.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap
 #there { font-size: clamp(4.6rem, 9.5vw, 8.5rem); font-weight: 800; line-height: 0.95; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; min-width: 2ch; }
 #controls { display: grid; gap: 0.9rem; padding-top: 1.9rem; }
 #surface button { background: var(--ink); border-color: var(--pale); }
-#surface button:disabled { opacity: 1; color: #8b9c93; border-color: #4c6158; }
-#surface button:hover:not(:disabled) { background: #2c423b; }
+#surface button:is(:disabled, [aria-disabled="true"]) { opacity: 1; color: #8b9c93; border-color: #4c6158; }
+#surface button:hover:not(:disabled, [aria-disabled="true"]) { background: #2c423b; }
 #surface button.main { background: var(--hot); border-color: var(--hot); color: var(--ink); font-weight: 750; }
-#surface button.main:hover:not(:disabled) { background: #ff7a48; border-color: #ff7a48; }
+#surface button.main:hover:not(:disabled, [aria-disabled="true"]) { background: #ff7a48; border-color: #ff7a48; }
 #go, #own { justify-self: start; min-width: 16rem; }
 #go { min-height: 3.6rem; font-size: 1.15rem; }
 #aboard { display: flex; flex-wrap: wrap; gap: 0.6rem; }
@@ -397,6 +398,7 @@ footer nav a:hover { text-decoration: underline; text-decoration-color: var(--ho
   #sky { min-height: 21rem; }
   #sky { margin-top: 6.4rem; }
   .tag { top: -5.2rem; left: var(--edge); }
+  #still { top: -5.2rem; }
   .intro, #stage, .pair, .could, .choose, .case, .kit > div { grid-template-columns: minmax(0, 1fr); }
   .telling { min-height: 17rem; align-content: start; }
   .readings, .explorer .readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -411,6 +413,7 @@ footer nav a:hover { text-decoration: underline; text-decoration-color: var(--ho
   .top nav { order: 1; width: 100%; gap: 0 1.2rem; }
   #sky { min-height: 15.5rem; margin-top: 4.6rem; }
   .tag { top: -3.7rem; }
+  #still { top: 0; }
   .tag b { display: inline; margin-right: 0.4rem; }
   .tag b + span { display: inline; }
   #surface { padding-top: calc(var(--drop, 60px) + 0.8rem); }
@@ -433,4 +436,5 @@ footer nav a:hover { text-decoration: underline; text-decoration-color: var(--ho
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }
+  #still { display: none; }
 }

@@ -287,7 +287,11 @@ class Bridge {
         amount: amount!,
       });
       await this.arrive(arrival, async () => {
-        if (!tokens.some((t) => t.stellar === token)) throw new Error(`Unknown token ${token}`);
+        if (!tokens.some((t) => t.stellar === token)) {
+          // The operator allowed it on Stellar only. Its tokens stay in the hub, and all others go on.
+          await this.must(FlybyPort.v0_1.defer.invocation(port, gas(), { arrival }));
+          return report({ kind: "stuck", what: `deposit ${arrival}`, why: `the session does not have the token ${token}` });
+        }
         await this.must(credit);
         report({ kind: "credited", arrival, player: toBase58(player!), token, amount: amount! });
       });
@@ -407,8 +411,10 @@ class Bridge {
 
   async askReleases() {
     let asking = [...this.releases.values()].filter((r) => r.asking).length;
+    // Their apps do not have them yet.
+    const offered = new Set([...this.offers.values()].flatMap((l) => l.map((o) => o.arrival)));
     for (const [delegation, r] of this.releases) {
-      if (r.asking || r.patience.waiting) continue;
+      if (r.asking || r.patience.waiting || offered.has(delegation)) continue;
       if (asking++ >= ASKING) return;
       r.asking = true;
       // Side by side: a busy record can keep its release waiting for seconds.
@@ -425,8 +431,8 @@ class Bridge {
     const { client, port, wallet } = this.o;
     const args = { delegation };
     const { value } = await FlybyPort.v0_1.delegation.view({ client, address: port, args });
-    const offered = [...this.offers.values()].some((l) => l.some((o) => o.arrival === delegation));
-    if (offered) return;
+    // It may have come in since.
+    if ([...this.offers.values()].some((l) => l.some((o) => o.arrival === delegation))) return;
     if (value) {
       r.missing = undefined;
       await run(wallet, FlybyApp.v0_1.flybyRelease.invocation(value.engine_app, gas(), args));
@@ -471,11 +477,12 @@ class Bridge {
     const busy = [...waiting.values()].filter((bytes) => bytes > FEW_BYTES).length;
     const share = Math.max(FEW_BYTES, Math.min(MOST_BYTES, MOST_BYTES_ALL / Math.max(1, busy)));
     for (const bundle of bundles) {
-      const { app, commits, actions } = bundle;
-      if (!commits.length) {
-        report({ kind: "stuck", what: `actions of ${app}`, why: "sent without a commit" });
-        continue;
-      }
+      const { app, commits } = bundle;
+      // An action waits for the commit of its record that was made with it, so it needs one.
+      const actions = bundle.actions.filter((a) => commits.some((c) => c.delegation === a.delegation));
+      if (actions.length < bundle.actions.length) report({ kind: "stuck", what: `actions of ${app}`, why: "sent without a commit of their record" });
+      bundle.actions = actions;
+      if (!commits.length) continue;
       const queue = this.queue(app);
       const { bundles: q, held } = queue;
       const acting = actions.length ? q.filter((b) => b.actions.length) : [];

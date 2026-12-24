@@ -33,9 +33,9 @@ export namespace exchange {
 
     export interface Level { "price": bigint; "lots": bigint; }
 
-    export interface NewOrder { "buy": boolean; "price": bigint; "lots": bigint; "rest": boolean; }
+    export interface NewOrder { "buy": boolean; "price": bigint; "lots": bigint; "rest": boolean; "until": bigint; }
 
-    export interface Order { "id": bigint; "owner": __gh_protocol.ContractAddress; "price": bigint; "lots": bigint; }
+    export interface Order { "id": bigint; "owner": __gh_protocol.ContractAddress; "price": bigint; "lots": bigint; "until": bigint; }
 
     export interface Orders { "bids": __gh_codegen.exchange$v0_1$Order[]; "asks": __gh_codegen.exchange$v0_1$Order[]; }
 
@@ -242,6 +242,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("price"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("lots"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("rest"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("until"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         ],
       },
     },
@@ -255,6 +256,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("owner"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("price"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("lots"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("until"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         ],
       },
     },

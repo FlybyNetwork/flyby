@@ -31,3 +31,31 @@ test("a call that nobody answered is not said to have failed, as it may have lan
   const own = await press(async () => { throw new Error("You do not have that much"); });
   assert.equal(own, "That did not work: You do not have that much");
 });
+
+test("the button that was pressed keeps the keyboard's place, and does nothing until the work is done", async () => {
+  let click = async (_: object) => {};
+  const make = (id: string) => ({ id, disabled: false, ariaDisabled: null, checkVisibility: () => true, addEventListener: (_: string, pressed: typeof click) => (click = pressed) });
+  const [out, stake] = [make("out"), make("stake")];
+  Object.assign(globalThis, {
+    document: {
+      activeElement: stake,
+      getElementById: (id: string) => (id === "stake" ? stake : {}),
+      querySelectorAll: () => [out, stake],
+    },
+  });
+  const states = () => [out, stake].map((b) => [b.disabled, b.ariaDisabled]);
+  let staked = 0;
+  let done = () => {};
+  const { on, draw } = buttons(() => (staked ? ["out"] : ["out", "stake"]), () => {});
+  on("stake", "", () => new Promise((finish) => (staked++, (done = finish))));
+  draw();
+  assert.deepEqual(states(), [[false, "false"], [false, "false"]]);
+  const first = click({ preventDefault() {} });
+  assert.deepEqual(states(), [[true, "true"], [false, "true"]]);
+  done();
+  await first;
+  // Not on offer any more, and still in focus.
+  assert.deepEqual(states(), [[false, "false"], [false, "true"]]);
+  await click({ preventDefault() {} });
+  assert.equal(staked, 1);
+});

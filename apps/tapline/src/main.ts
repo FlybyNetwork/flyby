@@ -265,10 +265,11 @@ function explorer(flyby: Flyby, kind: string, id: string) {
 }
 
 const SILENT = "The game is not running right now. Trying again.";
+const NO_PRICE = "No live price right now";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
   if ($("closed").textContent !== why) $("closed").textContent = why;
-  $("meanwhile").hidden = why !== SILENT;
+  $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE;
 }
 
 async function open() {
@@ -315,6 +316,7 @@ async function open() {
     }
   };
 
+  let heard = performance.now();
   flyby.follow({
     contracts: [feed, app],
     connected: resync,
@@ -325,6 +327,7 @@ async function open() {
         if (quote) {
           const at = Number(quote.fields.at / 1_000_000n);
           ahead = clockGap(ahead, at - Date.now());
+          heard = performance.now();
           remember(prices, at, Number(quote.fields.price) / 1e8);
           continue;
         }
@@ -343,6 +346,7 @@ async function open() {
   // The contract sells nothing until it has a minute of unbroken prices.
   const whyClosed = async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+    if (performance.now() - heard > 3000) return NO_PRICE;
     const left = value ? Number(value.since) + 60 - Math.floor(engineNow() / 1000) : 60;
     if (left > 0) return `Squares open in ${left} s`;
     // It takes no taps on a price older than half a second.
@@ -353,7 +357,8 @@ async function open() {
   let asking = false;
   let answered = 0;
   setInterval(async () => {
-    if (document.hidden || !prices.length) {
+    // The first price takes a moment. After that, no price is something to say.
+    if (document.hidden || (!prices.length && performance.now() - heard < 3000)) {
       answered = performance.now();
       return;
     }
@@ -370,7 +375,7 @@ async function open() {
       const args = { column: BigInt(column), columns: BigInt(COLUMNS), row: BigInt(row), rows: BigInt(ROWS) };
       const { value } = await Tapline.v0_1.board.view({ client, address: app, args });
       board = { column, row, pays: value.map(Number) };
-      closed(board.pays.some(Boolean) ? "" : await whyClosed());
+      closed(prices.length && board.pays.some(Boolean) ? "" : await whyClosed());
       answered = performance.now();
     } catch (e) {
       console.warn(e);

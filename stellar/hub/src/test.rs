@@ -582,6 +582,9 @@ fn bad_signer_sets_are_refused() {
         (vec![&w.env, key.clone()], 0),
         (vec![&w.env, key.clone()], 2),
         (vec![&w.env, key.clone(), key.clone()], 2),
+        // Members that look like a council, and are never asked.
+        (vec![&w.env, key.clone(), w.id(2)], 1),
+        (vec![&w.env, key.clone(), w.id(2), w.id(3), w.id(4)], 1),
     ] {
         assert_eq!(
             w.hub.try_register_operator(&w.alice, &list, &threshold),

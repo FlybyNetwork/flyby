@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from "vite";
+import { server } from "../apps/preview.ts";
 import { FOOTER, HEADER, PREVIEW } from "./src/frame.ts";
 import { dress, PAGES, searchable } from "./src/manual.ts";
 
@@ -6,6 +7,7 @@ const page = (path: string) => new URL(path, import.meta.url).pathname;
 const SEARCH = "virtual:search";
 
 export default defineConfig(({ mode }) => ({
+  server,
   plugins: [
     {
       name: "docs",

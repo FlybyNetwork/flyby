@@ -1,6 +1,7 @@
 import "./shell.ts";
 import { type Flyby, engineAddress, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { Chart } from "./chart.ts";
@@ -55,9 +56,9 @@ function log(what: string, value: string | Node, id?: string) {
 function show() {
   $("there").textContent = String(onStellar);
   $("here").textContent = trip?.delegation === undefined ? "–" : String(onSessionNow);
-  $<HTMLButtonElement>("commit").disabled = busy || onSessionNow === onStellar;
-  $<HTMLButtonElement>("home").disabled = busy;
-  if (quiet) for (const id of ["go", "own"]) $<HTMLButtonElement>(id).disabled = busy;
+  able($("commit"), !busy && onSessionNow !== onStellar);
+  able($("home"), !busy);
+  if (quiet) for (const id of ["go", "own"]) able($(id), !busy);
   // A trip that did not get away is tried again with the account it began with.
   $("own").hidden = trip !== undefined;
 }
@@ -299,6 +300,7 @@ async function start() {
 
   $("go").onclick = () => void sendUp(flyby, contracts);
   $("own").onclick = async () => {
+    if (busy) return;
     const wallet = await choose();
     if (wallet) void sendUp(flyby, contracts, wallet);
   };
@@ -306,13 +308,17 @@ async function start() {
   $("timer").onclick = () =>
     trip && void play(trip.count, (ms) => log(`Timer set: ${TIMER.times} adds, ${TIMER.ms} ms apart`, spent(ms)));
   $("roll").onclick = () => trip && void play(trip.roll, (ms) => log("Asked for a dice roll", spent(ms)));
-  $("commit").onclick = () => trip && void commit(trip);
+  $("commit").onclick = () => trip && onSessionNow !== onStellar && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
   document.getElementById("session")!.onclick = () => $("aboard").hidden || $("aboard").inert || $("add").click();
   show();
   $("notice").textContent = "";
 }
 
+$("still").onclick = () => {
+  chart.paused = !chart.paused;
+  $("still").textContent = chart.paused ? "Play" : "Pause";
+};
 showReadings();
 whenMoved("/counter.json", () => location.reload());
 onSession((s) => {

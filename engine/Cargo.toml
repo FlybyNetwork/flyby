@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["sdk", "port", "token", "counter", "feed", "tasks", "random", "keys", "testapp", "../apps/*/contract"]
+members = ["sdk", "port", "token", "counter", "feed", "tasks", "random", "keys", "testapp", "apps/*/contract"]
+# `apps` is a link, so that every source is inside this folder: cargo puts the full path of any other into the build.
 
 [workspace.package]
 version = "0.1.0"

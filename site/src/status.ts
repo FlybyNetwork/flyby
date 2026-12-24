@@ -1,8 +1,8 @@
 // Asks every part of Flyby whether it works, for as long as the page is open.
 
-import { connect, engineAddress, type Status } from "@flyby/sdk";
+import { connect, engineAddress, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
+import { ANSWER_MS, GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
 import { APPS } from "./shell.ts";
 
 /** A price is given this long to move on, by this browser's clock, before it counts as stuck. */
@@ -39,7 +39,7 @@ onSession((s) => {
   status = s?.status;
   if (!s) {
     show("session", false, "It does not answer from here");
-    for (const name of ["blocks", "btc", "xlm", "cashouts", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
+    for (const name of ["blocks", "btc", "xlm", "cashouts", "money", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
     return;
   }
   show("session", true, "It answers");
@@ -67,7 +67,7 @@ async function price(name: string, feed: string) {
   if (!status) return;
   try {
     // Reading a price should not keep a resting session awake.
-    client ??= await connect(`${GATEWAY}/rpc?background`);
+    client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
     const address = engineAddress(status.feeds.find((f) => f.name === feed)!.engine);
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address, args: undefined });
     const now = performance.now();
@@ -83,12 +83,31 @@ async function price(name: string, feed: string) {
   }
 }
 
+let short = 0;
+/** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. */
+async function money() {
+  if (!status) return;
+  try {
+    client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
+    const all = await readBacking(status, client);
+    const lacks = all.find((t) => t.held < t.owed);
+    // Once can be a Stellar server that is a ledger behind.
+    short = lacks ? short + 1 : 0;
+    if (lacks && short === 1) return;
+    const whole = (n: bigint) => (n / 10_000_000n).toLocaleString("en");
+    const say = (t: (typeof all)[number]) => `${whole(t.held)} ${t.symbol} held on Stellar for ${whole(t.owed)} in the session`;
+    show("money", !lacks, lacks ? `Only ${say(lacks)}` : all.map(say).join(", "));
+  } catch {
+    if (status) show("money", false, "It cannot be read");
+  }
+}
+
 async function council() {
   if (!status) return;
   if (!status.council) return show("council", true, "It has none: the operator signs alone");
   const { members, threshold } = status.council;
   const states = await Promise.all(members.map(async ({ url }) => {
-    const answer = await fetch(url, { signal: AbortSignal.timeout(4000) }).catch(() => undefined);
+    const answer = await fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => undefined);
     return await answer?.json().catch(() => undefined) as { state: string; why?: string } | undefined;
   }));
   if (!status) return;
@@ -101,13 +120,16 @@ async function council() {
 
 async function app(name: string) {
   // Another site's answer cannot be read, only that there was one.
-  const there = await fetch(APPS[name]!, { mode: "no-cors" }).then(() => true, () => false);
+  const there = await fetch(APPS[name]!, { mode: "no-cors", signal: AbortSignal.timeout(ANSWER_MS) }).then(() => true, () => false);
   show(name, there, there ? "Its page answers" : "Its page does not answer from here");
 }
 
-for (;;) {
-  if (!document.hidden) {
-    await Promise.all([price("btc", "BTC/USD"), price("xlm", "XLM/USD"), council(), ...Object.keys(APPS).map(app)]);
+/** Each on its own, so one that is slow to answer holds up no other. */
+async function often(check: () => Promise<void>) {
+  for (;;) {
+    if (!document.hidden) await check();
+    await new Promise((done) => setTimeout(done, EVERY_MS));
   }
-  await new Promise((done) => setTimeout(done, EVERY_MS));
 }
+const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
+for (const check of checks) void often(check);

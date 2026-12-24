@@ -28,6 +28,7 @@ fn buy(price: u64, lots: u64) -> NewOrder {
         price,
         lots,
         rest: true,
+        until: 0,
     }
 }
 
@@ -122,6 +123,17 @@ impl Market {
         result
     }
 
+    /// Starts a block at a second still to come.
+    fn at(&self, second: u32) {
+        self.env
+            .advance_block_at(TimePoint::new(second as u64 * 1_000_000_000));
+    }
+
+    fn now(&self) -> u32 {
+        let at: TimePoint = self.run("anyone", get_block_timepoint).assert_return_as();
+        (*at / 1_000_000_000) as u32
+    }
+
     /// Everybody's orders, best first.
     fn book(&self) -> Orders {
         let mut all = Orders {
@@ -161,10 +173,12 @@ impl Market {
         let asks: i128 = book.asks.iter().map(|o| o.lots as i128 * LOT).sum();
         assert_eq!(self.held("exchange"), (asks, bids));
         let depth: Depth = self.run("anyone", || app().depth()).assert_return_as();
+        let now = self.now();
+        let live = |o: &&Order| o.until == 0 || now < o.until;
         for (side, shown) in [(&book.bids, depth.bids), (&book.asks, depth.asks)] {
             assert!(side.len() <= DEPTH && side.iter().all(|o| o.lots > 0));
             let mut levels: Vec<(u64, u64)> = vec![];
-            for o in side {
+            for o in side.iter().filter(live) {
                 match levels.last_mut() {
                     Some((price, lots)) if *price == o.price => *lots += o.lots,
                     _ => levels.push((o.price, o.lots)),
@@ -176,7 +190,8 @@ impl Market {
                 levels
             );
         }
-        if let (Some(bid), Some(ask)) = (book.bids.first(), book.asks.first()) {
+        let best = |side: &[Order]| side.iter().find(live).cloned();
+        if let (Some(bid), Some(ask)) = (best(&book.bids), best(&book.asks)) {
             assert!(bid.price < ask.price, "the book is crossed");
         }
         book
@@ -320,7 +335,7 @@ fn orders_outside_the_limits_are_refused() {
 }
 
 #[test]
-fn a_full_side_keeps_the_best_orders_and_returns_the_worst() {
+fn a_full_side_of_equal_orders_keeps_the_best_prices() {
     let m = Market::new();
     for (name, from) in [("alice", 100), ("bob", 200)] {
         let asks: Vec<_> = (0..MINE as u64).map(|i| sell(from + i, 5)).collect();
@@ -351,6 +366,114 @@ fn a_full_side_keeps_the_best_orders_and_returns_the_worst() {
         (asks.len(), asks[0].price, asks[DEPTH - 1].price),
         (DEPTH, 99, 214)
     );
+}
+
+#[test]
+fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
+    let m = Market::new();
+    let large: Vec<_> = (0..5)
+        .flat_map(|i| [sell(100 + i, 50), buy(50 - i, 50)])
+        .collect();
+    m.send("alice", large, false).assert_success();
+    for name in ["bob", "carol"] {
+        m.send(name, vec![sell(99, 5); MINE], true).assert_success();
+    }
+    let book = m.check();
+    assert_eq!((book.asks.len(), book.bids.len()), (DEPTH, 5));
+    assert_eq!(book.asks.iter().filter(|o| o.lots == 50).count(), 5);
+    // Among equals the newest went, and one more finds no room.
+    let carols: Vec<_> = book
+        .asks
+        .iter()
+        .filter(|o| o.owner == who("carol"))
+        .collect();
+    assert_eq!(carols.len(), DEPTH - MINE - 5);
+    let newest = carols.last().unwrap().id;
+    assert_eq!(m.place("dave", sell(99, 5)).open, 0);
+    // Asking a high price promises no more tokens.
+    let before = m.held("dave");
+    assert_eq!(m.place("dave", sell(1_000_000, 5)).open, 0);
+    assert_eq!(m.held("dave"), before);
+    assert_eq!(m.place("dave", sell(1_000_000, 6)).open, 6);
+    assert!(m.check().asks.iter().all(|o| o.id != newest));
+
+    for name in ["bob", "carol"] {
+        m.send(name, vec![buy(51, 5); MINE], true).assert_success();
+    }
+    let bids = m.check().bids;
+    assert_eq!(bids.iter().filter(|o| o.lots == 50).count(), 5);
+    // A bid promises what it would pay.
+    assert_eq!(m.place("dave", buy(10, 25)).open, 0);
+    assert_eq!(m.place("dave", buy(10, 26)).open, 26);
+    m.check();
+    for name in PLAYERS {
+        m.send(name, vec![], true).assert_success();
+        assert_eq!(m.held(name), (FUND, FUND));
+    }
+}
+
+#[test]
+fn a_call_that_changes_nothing_writes_nothing() {
+    let m = Market::new();
+    let last = m.place("alice", sell(100, 5)).id;
+    let nothing = NewOrder {
+        rest: false,
+        ..buy(99, 5)
+    };
+    for (orders, replace) in [(vec![], false), (vec![], true), (vec![nothing], false)] {
+        let result = m.send("bob", orders, replace);
+        assert_eq!(result.filter_events::<BookEvent>(&who("exchange")).len(), 0);
+    }
+    assert_eq!(m.place("alice", sell(101, 5)).id, last + 1);
+}
+
+#[test]
+fn an_order_whose_time_is_over_does_not_trade_and_its_owner_gets_it_back() {
+    let m = Market::new();
+    let until = m.now() + 100;
+    let short = |order| NewOrder { until, ..order };
+    let ask = m.place("alice", short(sell(100, 10))).id;
+    m.place("alice", short(buy(90, 10)));
+    m.place("bob", sell(101, 10));
+    m.at(until - 1);
+    let result = m.run("carol", || app().place(&vec![buy(100, 5)], false));
+    let placed: Vec<Placed> = result.assert_return_as();
+    assert_eq!(placed[0].traded, 5);
+    m.at(until);
+    let placed = m.place("carol", buy(101, 7));
+    assert_eq!((placed.traded, placed.quote), (7, 707));
+    // It is in nobody's way, and still its owner's.
+    assert_eq!(m.place("carol", buy(100, 5)).open, 5);
+    // Nor does one that comes too late trade.
+    let late = m.place("dave", short(sell(90, 5)));
+    assert_eq!((late.traded, late.open), (0, 0));
+    let book = m.check();
+    assert_eq!(lots(&book.asks), [(100, 5), (101, 3)]);
+    assert_eq!(lots(&book.bids), [(100, 5), (90, 10)]);
+    m.cancel("alice", ask).assert_success();
+    m.send("alice", vec![], true).assert_success();
+    assert_eq!(m.held("alice"), (FUND - 5 * LOT, FUND + 500));
+    m.check();
+}
+
+#[test]
+fn a_full_side_gives_up_an_order_whose_time_is_over_first() {
+    let m = Market::new();
+    let until = m.now() + 100;
+    let short = NewOrder {
+        until,
+        ..sell(100, 1000)
+    };
+    m.place("alice", short);
+    for (name, count) in [("bob", MINE), ("carol", MINE - 1)] {
+        m.send(name, vec![sell(99, 50); count], false)
+            .assert_success();
+    }
+    assert_eq!(m.place("dave", sell(98, 5)).open, 0);
+    m.at(until);
+    assert_eq!(m.place("dave", sell(98, 5)).open, 5);
+    assert_eq!(m.held("alice"), (FUND, FUND));
+    assert!(m.check().asks.iter().all(|o| o.until == 0));
 }
 
 #[test]
@@ -406,7 +529,7 @@ fn play(mut seed: u64) {
             .wrapping_add(1442695040888963407);
         (seed >> 33) % n
     };
-    let (mut trades, mut pushed, mut cancelled) = (0, 0, 0);
+    let (mut trades, mut pushed, mut cancelled, mut expired) = (0, 0, 0, 0);
     for _ in 0..200 {
         let name = PLAYERS[roll(4) as usize];
         if roll(6) == 0 {
@@ -419,6 +542,7 @@ fn play(mut seed: u64) {
                 cancelled += 1;
             }
         } else {
+            let now = m.now();
             let orders = (0..1 + roll(5))
                 .map(|_| {
                     let low = roll(2) == 0;
@@ -429,6 +553,11 @@ fn play(mut seed: u64) {
                         price,
                         lots: 5 + roll(60),
                         rest: roll(8) > 0,
+                        until: if roll(3) == 0 {
+                            now + roll(20) as u32
+                        } else {
+                            0
+                        },
                     }
                 })
                 .collect();
@@ -438,16 +567,21 @@ fn play(mut seed: u64) {
                 .filter_events::<PushedOutEvent>(&who("exchange"))
                 .len();
         }
-        m.check();
+        let now = m.now();
+        let book = m.check();
+        let all = book.bids.iter().chain(&book.asks);
+        expired += all.filter(|o| o.until != 0 && o.until <= now).count();
+        m.at(now + 1 + roll(3) as u32);
         let all = PLAYERS.iter().chain(&["exchange"]).map(|n| m.held(n));
         let sum = all.fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
         assert_eq!(sum, (FUND * 4, FUND * 4));
     }
-    assert!(
-        trades > 40 && cancelled > 10,
-        "{trades} trades, {cancelled} cancelled"
-    );
-    println!("{trades} trades, {pushed} pushed out, {cancelled} cancelled");
+    println!("{trades} trades, {pushed} pushed out, {cancelled} cancelled, {expired} expired");
+    assert!(trades > 40 && pushed > 5 && cancelled > 10 && expired > 10);
+    for name in PLAYERS {
+        m.send(name, vec![], true).assert_success();
+    }
+    assert_eq!(m.held("exchange"), (0, 0));
 }
 
 #[test]

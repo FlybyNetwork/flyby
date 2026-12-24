@@ -52,6 +52,18 @@ function notice(text: string, ms = 2500) {
   noticeTimer = window.setTimeout(() => $("notice").classList.remove("on"), ms);
 }
 
+/** For a screen reader, which cannot see the garden. */
+const say = (text: string) => {
+  $("said").textContent = text;
+};
+
+function describe(cell: number) {
+  const plant = board?.cells[cell];
+  const holder = plant && players[plant - 1];
+  const held = !plant ? "bare ground" : !holder ? "left by someone who is gone" : holder === me?.name ? "yours" : called(holder);
+  return `Row ${Math.floor(cell / SIDE) + 1}, column ${(cell % SIDE) + 1}: ${held}.`;
+}
+
 function person(address: string) {
   const name = document.createElement("span");
   name.textContent = called(address);
@@ -113,13 +125,15 @@ requestAnimationFrame(showClock);
 
 async function plant(cell: number) {
   const seat = seatOf(me?.name);
-  if (!me || seat < 0 || planting || performance.now() < readyAt || !board) return;
-  if (Number(board.step) >= ROUND) return;
+  if (!me || seat < 0 || !board) return say("Take a seat before you plant.");
+  if (Number(board.step) >= ROUND) return say("This round is over. The next one starts in a moment.");
+  if (planting || performance.now() < readyAt) return say("Your next seed is not ready yet.");
   planting = true;
   const from = performance.now();
   try {
     await me.plant(seat, cell);
     readyAt = performance.now() + SEED_MS;
+    say("Planted.");
     $("speed").textContent = `Last seed confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
@@ -144,7 +158,10 @@ canvas.onkeydown = (e) => {
   const to = { ArrowLeft: [x - 1, y], ArrowRight: [x + 1, y], ArrowUp: [x, y - 1], ArrowDown: [x, y + 1] }[e.key];
   if (e.key === "Enter" || e.key === " ") void plant(aim);
   else if (!to) return;
-  else if (to.every((n) => n! >= 0 && n! < SIDE)) painter.aim = to[1]! * SIDE + to[0]!;
+  else {
+    if (to.every((n) => n! >= 0 && n! < SIDE)) painter.aim = to[1]! * SIDE + to[0]!;
+    say(describe(painter.aim ?? aim));
+  }
   e.preventDefault();
 };
 

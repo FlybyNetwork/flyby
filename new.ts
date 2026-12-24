@@ -33,11 +33,6 @@ const change = (file: string, ...changes: [from: string, to: string][]) => {
   }
   writeFileSync(path, text);
 };
-/** Its contracts are built with Flyby's, on the same versions. */
-const inWorkspace = (side: string): [string, string] => [
-  "publish.workspace = true\n",
-  `publish.workspace = true\nworkspace = "../../../${side}"\n`,
-];
 
 if (from) template(from);
 else counter();
@@ -58,8 +53,8 @@ function counter() {
   copy("stellar/counter", "stellar");
   copy("engine/counter", "contract");
   change("package.json", ["@flyby/starter", `@flyby/${name}`]);
-  change("stellar/Cargo.toml", ["flyby-counter", `flyby-${name}`], inWorkspace("stellar"));
-  change("contract/Cargo.toml", ["flyby-counter", name], ["flyby_counter", name], inWorkspace("engine"));
+  change("stellar/Cargo.toml", ["flyby-counter", `flyby-${name}`]);
+  change("contract/Cargo.toml", ["flyby-counter", name], ["flyby_counter", name]);
   change("contract/src/main.rs", ["flyby_counter", name]);
   change("contract/src/lib.rs", ["`stellar/counter`", `\`apps/${name}/stellar\``]);
   change("contract/tests/session.rs", ["flyby_counter", name]);

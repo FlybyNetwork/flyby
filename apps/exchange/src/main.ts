@@ -158,7 +158,7 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
       notice(`${gaveWay}${order.buy ? "Bought" : "Sold"} ${xlmOf(traded)} XLM for ${dollars} TESTUSD.${rest}`);
     } else if (gaveWay) notice(`${gaveWay}Nothing was traded.${done.open ? " The new offer is placed." : ""}`);
     else if (done.open) $("said").textContent = `${order.buy ? "Buy" : "Sell"} offer placed at ${label(order.price)}.`;
-    else notice(order.rest ? "The book is full of better offers. Try closer to the price." : "The price moved first. Nothing was traded.");
+    else notice(order.rest ? "The book is full, and the smallest offer has to go. That was yours. Try a larger amount." : "The price moved first. Nothing was traded.");
   } catch (e) {
     console.warn(e);
     notice(why(e));
@@ -472,6 +472,8 @@ async function open() {
     const quiet = !document.hidden && prices.length > 0 && engineNow() - prices.at(-1)!.at > 6000;
     const text = quiet ? "The price has stopped. Your offers stay where they are." : "";
     if ($("closed").textContent !== text) $("closed").textContent = text;
+    // An offer whose time is over leaves without an event.
+    if (!document.hidden) void showBook();
   }, 1000);
 }
 

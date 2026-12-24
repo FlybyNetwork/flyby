@@ -264,7 +264,7 @@ impl FlybyHub {
     ) -> Result<u32, Error> {
         owner.require_auth();
         let all = signers.len();
-        let enough = threshold == 1 || threshold == all || 2 * threshold as u64 >= all as u64 + 3;
+        let enough = threshold == all || 2 * threshold as u64 >= all as u64 + 3;
         if threshold == 0 || threshold > all || !enough || has_duplicate(&signers) {
             return Err(Error::BadSigners);
         }

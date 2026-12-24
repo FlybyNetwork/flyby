@@ -4,6 +4,7 @@ import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, rand
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
+import { send } from "../../send.ts";
 
 const { count, increment, countEvery, roll, commit } = Counter.v0_1;
 export const TIMER = { ms: 50n, times: 20n };
@@ -83,7 +84,7 @@ export class Trip {
 
   async bringHome() {
     if (await this.isAway()) {
-      await (await this.#home.request_undelegation({ user: this.#user })).signAndSend();
+      await send(await this.#home.request_undelegation({ user: this.#user }));
       await until(1000, async () => !(await this.isAway()));
     }
     return this.there();
@@ -94,7 +95,7 @@ export class Trip {
       user: this.#user,
       player: this.#player.account.address,
     });
-    return (await tx.signAndSend()).result.unwrap();
+    return (await send(tx)).unwrap();
   }
 
   #record() {

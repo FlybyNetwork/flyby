@@ -37,13 +37,16 @@
           </p>
         </div>
         <div id="sky">
-          <p id="here" aria-label="The counter on the session">–</p>
+          <p class="unseen">The counter on the session:</p>
+          <p id="here">–</p>
           <p class="tag"><b>The session</b><span id="pace">Measuring its pace</span><span id="target"></span></p>
+          <button id="still" type="button">Pause</button>
         </div>
         <div id="surface">
           <div class="count">
             <p class="where"><b>Stellar</b><span id="layer">Waiting for a ledger</span></p>
-            <p id="there" aria-label="The counter on Stellar">0</p>
+            <p class="unseen">The counter on Stellar:</p>
+            <p id="there">0</p>
           </div>
           <div id="controls">
             <button id="go" class="main" type="button" disabled>Send the counter up</button>
@@ -57,8 +60,8 @@
             </div>
             <p id="notice" role="status"></p>
           </div>
-          <div class="record">
-            <ol id="log" aria-label="Your counter's flight so far"></ol>
+          <div class="record" role="log" aria-label="Your counter's flight so far">
+            <ol id="log"></ol>
             <p class="empty">Your flight is written down here, with the Stellar transaction behind each step.</p>
           </div>
           <p class="key">
@@ -241,7 +244,7 @@ pub fn commit(&amp;mut self, delegation: u64) {
           <div>
             <h3>A bad operator could</h3>
             <ul>
-              <li>Commit a wrong state for a record you handed to it</li>
+              <li>Commit a wrong state for a record you handed to it, or make up an action of your app</li>
               <li>Pay out wrongly what was deposited with it</li>
               <li>Go silent, which strands deposits and costs you what happened since the last commit</li>
             </ul>

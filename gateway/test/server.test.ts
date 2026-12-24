@@ -157,7 +157,7 @@ test("anyone can deploy, call and follow a contract with only the faucet's token
   await sleep(50);
   await run(operator, push(other, 5n));
   for (const price of [1n, 2n, 3n]) await run(wallet, push(feed, price));
-  await sleep(200);
+  for (const end = Date.now() + 10_000; seen.length < 3 && Date.now() < end; ) await sleep(5);
   unfollow();
   assert.deepEqual(
     seen.map((e) => decodeEvent(e)?.fields.price),
@@ -602,12 +602,20 @@ test("the faucet and the calls are limited per caller", async () => {
   // Allowed twice the rate at once, which is less than one whole call here.
   assert.equal((await fetch("http://127.0.0.1:9623/status")).status, 429);
   await stopStrict();
+  // A large body takes as long as many calls, and is charged like them.
+  const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } });
+  const large = { method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
+  assert.equal((await fetch("http://127.0.0.1:9627/rpc", large)).status, 200);
+  await sleep(2500);
+  assert.equal((await fetch("http://127.0.0.1:9627/status")).status, 429);
+  await stopNext();
 });
 
 test("bad requests are refused without upsetting the server", async () => {
   assert.equal((await call("/faucet", { engine: "nope" })).status, 400);
   assert.equal((await call("/faucet", "not json")).status, 400);
   assert.equal((await call("/rpc", "x".repeat(1_100_000))).status, 413);
+  assert.equal((await fetch(`${url}//`)).status, 400);
   assert.equal((await fetch(`${url}/events`)).status, 400);
   assert.equal((await fetch(`${url}/events?contract=nope`)).status, 400);
   assert.equal((await fetch(`${url}/status`)).status, 200);
@@ -620,6 +628,34 @@ test("a refused call is named", async () => {
   await fund(operator, stranger.account.address, 10n * TOKEN);
   const sent = run(stranger, push(feed, 1n), FlybyFeed.v0_1.push);
   await assert.rejects(sent, { message: "NotKeeper" });
+});
+
+test("a call and its answer take one trip to the gateway", async (t) => {
+  const player = flyby.wallet(randomBytes(32));
+  await fund(operator, player.account.address, 300n * TOKEN);
+  const feed = await feedOf(player);
+  const real = globalThis.fetch;
+  let asked: string[] = [];
+  t.mock.method(globalThis, "fetch", (at: string, init: RequestInit) => {
+    // The gateway asks its engine from this same process.
+    if (at.startsWith(url)) asked.push(JSON.parse(String(init.body)).method);
+    return real(at, init);
+  });
+  // On a slow machine a block can take longer than the gateway holds a call for.
+  for (let price = 1n; price <= 20n; price++) {
+    asked = [];
+    await run(player, push(feed, price));
+    if (asked.length === 1) break;
+  }
+  assert.deepEqual(asked, ["sendTransaction"]);
+  const stranger = flyby.wallet(randomBytes(32));
+  await fund(operator, stranger.account.address, 10n * TOKEN);
+  asked = [];
+  for (let tries = 0; tries < 20 && asked.length !== 1; tries++) {
+    asked = [];
+    await assert.rejects(run(stranger, push(feed, 1n), FlybyFeed.v0_1.push), { message: "NotKeeper" });
+  }
+  assert.equal(asked.length, 1);
 });
 
 test("the gateway waits out unfinished answers and never sends twice", async () => {
