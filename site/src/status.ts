@@ -37,7 +37,7 @@ onSession((s) => {
   status = s?.status;
   if (!s) {
     show("session", false, "It does not answer from here");
-    for (const name of ["blocks", "btc", "xlm", "disk"]) show(name, undefined, "Unknown while the session does not answer");
+    for (const name of ["blocks", "btc", "xlm", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
     return;
   }
   show("session", true, "It answers");
@@ -74,6 +74,22 @@ async function price(name: string, feed: string) {
   }
 }
 
+async function council() {
+  if (!status) return;
+  if (!status.council) return show("council", true, "It has none: the operator signs alone");
+  const { members, threshold } = status.council;
+  const states = await Promise.all(members.map(async ({ url }) => {
+    const answer = await fetch(url, { signal: AbortSignal.timeout(4000) }).catch(() => undefined);
+    return await answer?.json().catch(() => undefined) as { state: string; why?: string } | undefined;
+  }));
+  if (!status) return;
+  const stopped = states.find((s) => s?.state === "stopped");
+  if (stopped) return show("council", false, `A member signs nothing more: ${stopped.why}`);
+  const watching = states.filter((s) => s?.state === "watching").length;
+  // The operator is one of those who sign.
+  show("council", watching >= threshold - 1, `${watching} of ${members.length} members watching, ${threshold - 1} needed`);
+}
+
 async function app(name: string) {
   // Another site's answer cannot be read, only that there was one.
   const there = await fetch(APPS[name]!, { mode: "no-cors" }).then(() => true, () => false);
@@ -82,7 +98,7 @@ async function app(name: string) {
 
 for (;;) {
   if (!document.hidden) {
-    await Promise.all([price("btc", "BTC/USD"), price("xlm", "XLM/USD"), ...["tapline", "overgrow", "exchange"].map(app)]);
+    await Promise.all([price("btc", "BTC/USD"), price("xlm", "XLM/USD"), council(), ...Object.keys(APPS).map(app)]);
   }
   await new Promise((done) => setTimeout(done, EVERY_MS));
 }
