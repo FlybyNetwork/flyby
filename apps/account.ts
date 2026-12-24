@@ -78,7 +78,7 @@ export class Account {
     const now = await this.flyby.balance(this.coin, this.address, this.since);
     // The deposit is here, so the next one is a new one, whichever account it is from.
     if (now >= TOKEN) {
-      for (const key of Object.keys(localStorage)) if (key.startsWith(this.deposits)) localStorage.removeItem(key);
+      for (const key of Object.keys(localStorage)) if (key.startsWith(`${this.deposits}-`)) localStorage.removeItem(key);
     }
     return now;
   }

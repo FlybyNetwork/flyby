@@ -1,7 +1,8 @@
-import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
+import { engineAddress, TOKEN } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
+import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
 import { budget } from "./budget.ts";
@@ -12,8 +13,7 @@ import { Program } from "./program.ts";
 const PRICE = TOKEN / 20n;
 const SHOWN = 8;
 
-const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
-const contracts = await (await fetch("/app.json")).json();
+const { flyby, contracts } = await join();
 const app = engineAddress(contracts.app);
 const me = new Owner(flyby, contracts);
 const program = new Program(flyby, app, key("program"));
@@ -180,6 +180,7 @@ on("out", "Cashing out", async () => {
 on("open", "Signing the limits on Stellar", async () => {
   const [amount, perMinute] = [typed(value("amount")), typed(value("limit"))];
   if (amount > balance) throw new Error("You do not have that much");
+  if (perMinute < PRICE) throw new Error(`One purchase costs ${xlm(PRICE)} XLM, so allow at least that`);
   await program.ready();
   const id = await me.open(program.address, perMinute, Math.floor(clock.now() / 1000) + Number(value("time")));
   await me.fund(id, amount);

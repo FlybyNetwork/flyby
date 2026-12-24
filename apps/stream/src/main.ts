@@ -1,8 +1,9 @@
 import "@fontsource-variable/archivo/wdth.css";
-import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
+import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
+import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
 import { Earner } from "./earner.ts";
@@ -11,8 +12,7 @@ import { stream } from "./stream.ts";
 
 const SHOWN = 6;
 
-const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
-const contracts = await (await fetch("/app.json")).json();
+const { flyby, contracts } = await join();
 const app = engineAddress(contracts.app);
 const me = new Payer(flyby, contracts);
 const earner = new Earner(flyby, app);

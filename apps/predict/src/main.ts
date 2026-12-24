@@ -1,7 +1,8 @@
-import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
+import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
+import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { Player } from "./player.ts";
 
@@ -12,8 +13,7 @@ const CLOSED_MS = 4_000;
 const GIVEN_UP_MS = 60_000;
 const PAST = 6;
 
-const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
-const contracts = await (await fetch("/app.json")).json();
+const { flyby, contracts } = await join();
 const me = new Player(flyby, contracts);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;

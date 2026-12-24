@@ -1,6 +1,6 @@
-import { openFlyby } from "@flyby/sdk";
 import { $, buttons } from "../../buttons.ts";
 import { keys } from "../../account.ts";
+import { join } from "../../join.ts";
 import { Game } from "./game.ts";
 
 /** Which of nine places have a spot, for each side of a die. */
@@ -26,8 +26,8 @@ turn(6);
 /** The rolls since the pot was last empty. */
 let rolls: number[] = [];
 
-const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787");
-const game = new Game(flyby, await (await fetch("/app.json")).json(), keys("dice-test-keys"));
+const { flyby, contracts } = await join();
+const game = new Game(flyby, contracts, keys("dice-test-keys"));
 
 let now: Awaited<ReturnType<Game["now"]>>;
 
