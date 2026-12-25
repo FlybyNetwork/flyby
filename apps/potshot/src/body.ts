@@ -100,6 +100,7 @@ export class Body {
       // Silent for too long to still be there, if no shot says so in a moment: `spawn` brings them back.
       else if (why === "Down" && me) {
         this.#silent ??= setTimeout(() => {
+          this.#silent = undefined;
           // They may be back in a new life, or the session was read again.
           if (this.me === me && me!.shield === life) me!.alive = false;
         }, 300);

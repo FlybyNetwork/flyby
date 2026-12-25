@@ -469,8 +469,9 @@ async function open() {
 
   const play = $<HTMLButtonElement>("play");
   play.disabled = false;
-  play.textContent = "Step right up";
+  play.textContent = canPlay ? "Step right up" : "Watch";
   play.onclick = async () => {
+    if (!canPlay) return ($("door").hidden = true);
     play.disabled = true;
     $("trouble").textContent = "";
     void sound.start();
@@ -518,7 +519,13 @@ async function open() {
 }
 
 setInterval(scores, 2000);
-if (!matchMedia("(any-pointer: fine)").matches) $("trouble").textContent = "Potshot needs a mouse and a keyboard. You can watch from here.";
+// Phones have neither, and their browsers cannot hold a pointer.
+const NO_HANDS = "Potshot needs a mouse and a keyboard. You can watch, and tap the arena to come back here.";
+const canPlay = matchMedia("(any-pointer: fine)").matches && "requestPointerLock" in canvas;
+if (!canPlay) {
+  $("trouble").textContent = NO_HANDS;
+  canvas.addEventListener("click", () => ($("door").hidden = false));
+}
 requestAnimationFrame(frame);
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
@@ -526,5 +533,5 @@ while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) 
     ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
     : "The arena cannot be reached. Trying again.";
   await new Promise((done) => setTimeout(done, 3000));
-  $("trouble").textContent = "";
+  $("trouble").textContent = canPlay ? "" : NO_HANDS;
 }
