@@ -311,6 +311,69 @@ fn taps_stop_when_the_price_cannot_be_trusted() {
 }
 
 #[test]
+fn a_price_counts_for_half_a_second_and_warms_up_for_a_minute() {
+    let g = Game::new();
+    let sells = |g: &Game, ahead| {
+        g.open(ahead);
+        g.board(ahead)[8] > 0
+    };
+    g.price(1000, PRICE);
+    g.at(g.now.get() + SECOND / 2);
+    assert!(sells(&g, 3));
+    g.at(g.now.get() + 1);
+    assert!(!sells(&g, 4));
+    // Away for a while, and back.
+    for second in 0..=60 {
+        g.price(12_000 + second * 1000, PRICE);
+        if second > 58 {
+            assert_eq!(sells(&g, 17 + second as u64 % 58), second == 60, "after {second} seconds");
+        }
+    }
+}
+
+#[test]
+fn a_column_sells_until_a_second_before_it_starts() {
+    let g = Game::new();
+    g.open(2);
+    for second in 1..=9 {
+        g.price(second * 1000, PRICE);
+    }
+    let row = ROW_NOW + 1;
+    g.tap("alice", 2, row, 100, 0).assert_success();
+    g.at(g.now.get() + 1);
+    g.tap("bob", 2, row, 100, 0).fails(TaplineError::ColumnClosed);
+}
+
+/// A climb raises the fast measure first, and the calm after it lowers it first.
+#[test]
+fn payouts_go_by_the_faster_of_the_two_measures_of_speed() {
+    // Two minutes before the calm ends, the price went between two rows.
+    for (climb, step, calm, then) in [(12, 2 * ROW, 0, None), (20, 4 * ROW, 45, Some(PRICE + ROW / 2))] {
+        let g = Game::new();
+        let (second, price) = (climb + calm, PRICE + climb * step);
+        for s in 1..=second {
+            g.price(s as i64 * 1000, PRICE + s.min(climb) * step);
+        }
+        let quote = g.run("anyone", || feed().quote());
+        let Quote { fast, slow, .. } = quote.assert_return_as::<Option<Quote>>().unwrap();
+        assert_eq!(fast > slow, calm == 0, "{fast} {slow}");
+        let ahead = second / COLUMN + 3;
+        g.open(ahead);
+        let (column, row) = (g.column + ahead, price / ROW);
+        let wait = (column * COLUMN * SECOND - g.now.get()) / 1_000_000;
+        let pays = |level| {
+            let far = tapline::odds::far(price, level, ROW, [then, None]);
+            let low = if calm == 0 { price - 5 * step } else { price };
+            let market = Market { price, level, far, low, high: price };
+            [0, 1, 2, 3].map(|up| multiplier(&market, column * COLUMN, wait, (row + up) * ROW, ROW).unwrap_or(0))
+        };
+        let board = g.run("anyone", move || app().board(column, 1, row, 4));
+        assert_eq!(board.assert_return_as::<Vec<u32>>(), pays(fast.max(slow)));
+        assert_ne!(pays(fast), pays(slow), "{fast} {slow}");
+    }
+}
+
+#[test]
 fn a_tap_is_refused_unless_every_limit_allows_it() {
     let g = Game::new();
     let row = ROW_NOW + 2;
