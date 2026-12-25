@@ -333,12 +333,48 @@ fn climbs_go_as_high_as_a_player_reaches() {
     s.step("ann", 0, at(-50, foot.y, JUMP + 1)).refused(HoldfastError::BadStep);
     s.put(0, at(-181 + 30 + GRASP - 1, foot.y, 0));
     s.step("ann", 0, at(-52, foot.y, JUMP + 1)).assert_success();
+}
 
-    // A container is higher than anybody climbs from the ground, by nine.
-    assert_eq!(ledge(EAST, 259 - CLIMB), Some(259));
-    assert_eq!(ledge(EAST, 259 - CLIMB - 1), None);
-    s.put(0, EAST);
-    s.step("ann", 0, Point { z: 250, ..EAST }).refused(HoldfastError::BadStep);
+#[test]
+fn a_container_can_be_climbed_from_the_ground() {
+    let s = duel();
+    let foot = at(-1750, -2869, 0);
+    s.put(0, foot);
+    s.pass(1000);
+    let tell = |to: Point| {
+        s.step("ann", 0, to).assert_success();
+        s.pass(50);
+        assert_eq!(s.fighter(0).pose.at, to);
+    };
+    let up = |z: i32| Point { z, ..foot };
+    // A jump, a while with their hands on the edge, and the rest of the way.
+    for z in [35, 65, 90, 105] {
+        tell(up(z));
+    }
+    for _ in 0..9 {
+        tell(up(105));
+    }
+    for z in (120..=255).step_by(15) {
+        tell(up(z));
+    }
+    // Over the edge late, but in time.
+    s.pass(CLIMB_MS - 24 * 50);
+    tell(up(259));
+    tell(at(-1700, foot.y, 259));
+    s.pass(CLIMB_MS);
+    tell(at(-1690, foot.y, 259));
+}
+
+#[test]
+fn nobody_climbs_higher_than_that() {
+    let s = duel();
+    // The wall round the yard is 320 high, and nothing else is near.
+    let foot = at(-6220, 0, 0);
+    assert_eq!((ledge(foot, 320 - CLIMB), ledge(foot, 320 - CLIMB - 1)), (Some(320), None));
+    s.put(0, foot);
+    s.step("ann", 0, Point { z: JUMP + 1, ..foot }).refused(HoldfastError::BadStep);
+    s.step("ann", 0, Point { z: 320, ..foot }).refused(HoldfastError::BadStep);
+    s.step("ann", 0, Point { z: JUMP, ..foot }).assert_success();
 }
 
 #[test]
@@ -625,9 +661,10 @@ fn a_shot_leaves_from_the_end_of_its_path() {
 #[test]
 fn a_shot_can_be_made_in_a_jump_off_a_box() {
     let s = duel();
-    // Beside something 247 high, up its side, over its edge, and off again.
-    let (foot, up, edge) = (at(362, -3786, 0), at(362, -3786, 247), at(345, -3786, 247));
-    let off = at(430, -3786, 330);
+    // Beside something 247 high, up its side, over its edge, and off again. Nothing
+    // higher is in reach there.
+    let (foot, up, edge) = (at(362, -3710, 0), at(362, -3710, 247), at(345, -3710, 247));
+    let off = at(430, -3710, 330);
     assert_eq!((rest(edge), rest(off)), (247, 0));
     s.put(0, foot);
     s.pass(1000);

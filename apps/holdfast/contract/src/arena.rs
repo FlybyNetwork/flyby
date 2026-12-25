@@ -14,7 +14,7 @@ pub const STEP_UP: i32 = 46;
 /// The highest a jump lifts the feet, with a little to spare.
 pub const JUMP: i32 = 125;
 /// How high above where they stood a player climbs, and from how far off.
-pub const CLIMB: i32 = 250;
+pub const CLIMB: i32 = 315;
 pub const GRASP: i32 = 100;
 /// Centimetres a second, a little over what a page moves at.
 pub const SPEED: i32 = 640;
