@@ -78,6 +78,14 @@ for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30
     await assert.rejects(async () => whole(await journal.blocks(from + 1, 1), (height, call) => journal.blocks(height, 1, call)), /The signature of \w+ is lost/);
   });
 
+test("signatures are kept again once the disk takes them again", async (t) => {
+  const { kept, send } = await engines(t);
+  kept.exec("CREATE TRIGGER no BEFORE INSERT ON signature BEGIN SELECT RAISE(ABORT, 'no room'); END");
+  await assert.rejects(send(1, 0));
+  kept.exec("DROP TRIGGER no");
+  await send(1, 0);
+});
+
 test("blocks too long for one answer come in the next, none left out", async (t) => {
   const { second, journal, from, send, make } = await engines(t);
   const calls = [1, 9, 1, 5, 5, 1];
