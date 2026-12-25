@@ -1,6 +1,6 @@
 // A player's way into the arena from their browser: a key of their own, a seat, and a life.
 
-import { engineAddress, NotTaken, openFlyby, refusal } from "@flyby/sdk";
+import { engineAddress, NotTaken, openFlyby, pickRegion, refusal, type Region } from "@flyby/sdk";
 import { whenMoved } from "../../moved.ts";
 import { Match, SEATS, Shooter, type Watcher } from "./game.ts";
 
@@ -27,7 +27,48 @@ const alone = () => new Promise<boolean>((may) => {
 });
 
 export interface Game { hub: string; operator: number; app: string; home: string; bots: string[] }
-interface Seated { match: Match; player: Shooter; seat: number; bots: string[]; stop(): void }
+/** An arena of its own. `site` has that region's copy of this page, which says what runs there. */
+export interface Arena extends Region { site: string }
+/** Those this page was built with. */
+export const ARENAS: Arena[] = JSON.parse(import.meta.env?.VITE_HOLDFAST_REGIONS || "[]");
+/** `region` is the name of the one played in, if `enter` was given a list. */
+interface Seated { match: Match; player: Shooter; seat: number; bots: string[]; region?: string; stop(): void }
+
+const REGION = "holdfast-region";
+/** Those that did not let the player in, for the next try to find another. */
+const failed = new Set<string>();
+/** Keeps the region for this visit, and in the page's address, so that whoever is sent it comes to the same arena. */
+function keep(region: string) {
+  failed.clear();
+  sessionStorage.setItem(REGION, region);
+  const here = new URL(location.href);
+  here.searchParams.set("region", region);
+  history.replaceState(history.state, "", here);
+}
+
+/** Opens the session at the one address, or that of the region asked for, kept or nearest. */
+async function reach(where: string | Arena[]) {
+  const { gateway, site, name } = await pick(where);
+  const file = `${site}/game.json`;
+  try {
+    // Only the session this page was made for, whatever answers at the gateway's address.
+    const game: Game = await fetch(file, { cache: "no-store", signal: AbortSignal.timeout(10_000) }).then((r) => r.json());
+    const flyby = await openFlyby(gateway, { expect: game });
+    return { flyby, game, file, region: name };
+  } catch (e) {
+    if (name) failed.add(name);
+    throw e;
+  }
+}
+
+async function pick(where: string | Arena[]): Promise<{ gateway: string; site: string; name?: string }> {
+  if (typeof where === "string") return { gateway: where, site: "" };
+  // With nowhere else to go, this page is that of the one there is.
+  if (where.length === 1) return { gateway: where[0]!.gateway, site: "" };
+  if (where.every((r) => failed.has(r.name))) failed.clear();
+  const left = where.filter((r) => !failed.has(r.name));
+  return pickRegion(left, [new URLSearchParams(location.search).get("region"), sessionStorage.getItem(REGION)]);
+}
 
 /** Lets another window play, and this one start afresh. */
 function letGo() {
@@ -36,15 +77,14 @@ function letGo() {
   release = undefined;
 }
 
-let watched = false;
-let opened: Promise<{ match: Match; player: Shooter; bots: string[]; on: Watcher; stop(): void }> | undefined;
+/** Where the game now played is named. */
+let watched: string | undefined;
+let opened: Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; on: Watcher; stop(): void }> | undefined;
 
 /** The session and its news, once for as long as the page lives. */
-const open = (gateway: string) => (opened ??= (async () => {
+const open = (where: string | Arena[]) => (opened ??= (async () => {
   if (!(await alone())) throw new Error("You are playing in another window.");
-  // Only the session this page was made for, whatever answers at the gateway's address.
-  const game: Game = await fetch("/game.json", { cache: "no-store" }).then((r) => r.json());
-  const flyby = await openFlyby(gateway, { expect: game });
+  const { flyby, game, file, region } = await reach(where);
   const on: Watcher = {};
   const player = new Shooter(flyby, game.app, key());
   const match = new Match({
@@ -63,28 +103,31 @@ const open = (gateway: string) => (opened ??= (async () => {
   for (let i = 0; !match.isRead; i++) {
     if (i > 200) {
       stop();
+      if (region) failed.add(region);
       throw new Error("No news comes from the session. Try again.");
     }
     await wait(50);
   }
-  if (!watched) whenMoved("/game.json", () => location.reload(), game.app);
-  watched = true;
-  return { match, player, bots: game.bots, on, stop };
+  if (watched !== file) whenMoved(file, () => watched === file && location.reload(), game.app);
+  watched = file;
+  return { match, player, bots: game.bots, region, on, stop };
 })().catch((e) => {
   letGo();
   throw e;
 }));
 
-/** Takes a seat and stands up in the arena. `on` hears of everything from then on. */
-export async function enter(gateway: string, on: Watcher): Promise<Seated> {
-  const session = await open(gateway);
+/** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on. */
+export async function enter(where: string | Arena[], on: Watcher): Promise<Seated> {
+  const session = await open(where);
+  const { match, player, bots, region, stop } = session;
   const seat = await stand(session).catch((e) => {
-    session.stop();
+    stop();
+    if (region) failed.add(region);
     throw e;
   });
+  if (region) keep(region);
   Object.assign(session.on, on);
-  const { match, player, bots, stop } = session;
-  return { match, player, seat, bots, stop };
+  return { match, player, seat, bots, region, stop };
 }
 
 async function stand({ match, player }: { match: Match; player: Shooter }): Promise<number> {

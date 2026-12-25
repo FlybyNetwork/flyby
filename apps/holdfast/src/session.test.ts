@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { beforeEach, mock, test } from "node:test";
+import { beforeEach, mock, test, type TestContext } from "node:test";
 import * as sdk from "@flyby/sdk";
 import * as game from "./game.ts";
 
@@ -8,7 +8,7 @@ const soon = (then: () => void) => setTimeout(then, 200);
 
 /** What the test's session does: who is there, and how it answers. */
 let match!: game.Match;
-let opens: () => Promise<unknown>;
+let opens: (...how: unknown[]) => Promise<unknown>;
 let join: (seat: number) => void;
 let joined: number[];
 let spawned: number;
@@ -45,10 +45,12 @@ class Player {
     someone(seat, "me");
   }
 }
-mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: (a: string) => a, refusal: (e: { refused?: boolean }) => e.refused, openFlyby: () => opens() } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: (a: string) => a, refusal: (e: { refused?: boolean }) => e.refused, openFlyby: (...how: unknown[]) => opens(...how) } });
 mock.module(new URL("game.ts", import.meta.url).href, { namedExports: { ...game, Match: Room, Shooter: Player } });
 
-mock.module(new URL("../../moved.ts", import.meta.url).href, { namedExports: { whenMoved() {} } });
+mock.module(new URL("../../moved.ts", import.meta.url).href, { namedExports: { whenMoved: (file: string) => void followed.push(file) } });
+/** The files whose news the page waits for. */
+const followed: string[] = [];
 
 // The browser's own locks: one page holds it, and asks in vain for what it holds itself.
 let held = false;
@@ -64,6 +66,7 @@ Object.defineProperty(navigator, "locks", {
   },
 });
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem() {} }, fetch: async () => ({ json: async () => ({ app: "app", bots: [] }) }) });
+const plain = fetch;
 
 const { enter } = await import("./session.ts");
 let stop: (() => void) | undefined;
@@ -158,4 +161,103 @@ test("a seated player hears that the arena is closed", async () => {
     throw refused("WrongRoom");
   };
   await assert.rejects(play(), /arena is closed/);
+});
+
+const ARENAS = ["eu", "us"].map((name) => ({ name, gateway: `https://session.${name}`, site: `https://${name}` }));
+
+/** A browser at an address, where the gateways of these regions answer. */
+function browse(t: TestContext, search: string, up: string[]) {
+  const asked: string[] = [];
+  const kept = new Map<string, string>();
+  const location = { href: `https://eu/${search}`, get search() { return new URL(this.href).search; } };
+  Object.assign(globalThis, {
+    location,
+    history: { state: null, replaceState: (_: unknown, __: string, to: URL) => void (location.href = to.href) },
+    sessionStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) },
+    fetch: async (url: string) => {
+      asked.push(url);
+      const { hostname, pathname } = new URL(url);
+      if (pathname === "/game.json") return { json: async () => ({ app: "app", bots: [], hub: hostname }) };
+      if (!up.some((name) => hostname.endsWith(name))) throw new Error("Nobody answers.");
+      return { ok: true, json: async () => ({}) };
+    },
+  });
+  t.after(() => {
+    globalThis.fetch = plain;
+    for (const name of ["location", "history", "sessionStorage"]) Reflect.deleteProperty(globalThis, name);
+  });
+  return { asked, kept, location };
+}
+
+test("a link to a region opens the arena there, by what that region's own page says of it", async (t) => {
+  const { asked, location } = browse(t, "?play&region=us", ["eu", "us"]);
+  const how: unknown[] = [];
+  opens = async (...args) => void how.push(...args);
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.equal(seated.region, "us");
+  assert.deepEqual(how, ["https://session.us", { expect: { app: "app", bots: [], hub: "us" } }]);
+  assert.deepEqual(asked, ["https://us/game.json"], "no other region is asked");
+  assert.equal(new URL(location.href).searchParams.get("region"), "us");
+  assert.equal(followed.at(-1), "https://us/game.json");
+});
+
+test("the region found stays for the visit and is in the address", async (t) => {
+  const { asked, location } = browse(t, "?play", ["us"]);
+  ({ stop } = await enter(ARENAS, {}));
+  assert.match(location.href, /[?&]region=us$/);
+  stop!();
+  await new Promise(setImmediate);
+  location.href = "https://eu/";
+  asked.length = 0;
+  const again = await enter(ARENAS, {});
+  ({ stop } = again);
+  assert.deepEqual([again.region, asked], ["us", ["https://us/game.json"]]);
+});
+
+test("a region that cannot be opened is given up for the next try", async (t) => {
+  const { kept, location } = browse(t, "?region=eu", ["us"]);
+  opens = async () => {
+    throw new Error("not the session that was expected");
+  };
+  await assert.rejects(enter(ARENAS, {}), /not the session that was expected/);
+  assert.equal(kept.size, 0);
+  opens = async () => ({});
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.deepEqual([seated.region, location.search], ["us", "?region=us"]);
+});
+
+test("a full arena sends the next try to another region, and then may be tried again", async (t) => {
+  const { kept, asked } = browse(t, "?region=eu", ["eu", "us"]);
+  join = () => {
+    someone(7, "somebody quicker");
+    throw refused("SeatTaken");
+  };
+  for (const name of ["eu", "us", "eu"]) {
+    asked.length = 0;
+    await assert.rejects(enter(ARENAS, {}), /All the places are taken/);
+    await new Promise(setImmediate);
+    assert.deepEqual([asked, kept.size], [[`https://${name}/game.json`], 0]);
+  }
+  join = (seat) => someone(seat, "me", { alive: false });
+  ({ stop } = await enter(ARENAS, {}));
+  assert.equal(kept.get("holdfast-region"), "us");
+});
+
+test("a list of one is as one address", async (t) => {
+  const { kept, location } = browse(t, "?play", []);
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => (asked.push(url), { json: async () => ({ app: "app", bots: [] }) })) as unknown as typeof fetch;
+  const seated = await enter(ARENAS.slice(0, 1), {});
+  ({ stop } = seated);
+  assert.deepEqual([asked, kept.size, location.search, seated.region], [["/game.json"], 0, "?play", undefined]);
+});
+
+test("a page with one address asks its own site, and leaves its address as it is", async (t) => {
+  const { kept, location } = browse(t, "?region=us", []);
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => (asked.push(url), { json: async () => ({ app: "app", bots: [] }) })) as unknown as typeof fetch;
+  await play();
+  assert.deepEqual([asked, kept.size, location.search], [["/game.json"], 0, "?region=us"]);
 });

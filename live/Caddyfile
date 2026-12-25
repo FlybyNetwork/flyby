@@ -86,6 +86,8 @@
 	import door
 	root {$DIST:/dist}/holdfast
 	import page
+	# Its page in another region asks here what runs in this one.
+	header /game.json Access-Control-Allow-Origin *
 	# Its rules are WebAssembly, and its textures are unpacked in workers the page writes.
 	header Content-Security-Policy "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
