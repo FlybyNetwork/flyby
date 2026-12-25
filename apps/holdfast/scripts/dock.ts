@@ -22,11 +22,44 @@ const WEST = -6400, NORTH = -4480, CELL = 512, WIDE = 28, DEEP = 18, LONGEST = 4
 
 // Inward to the whole centimetre, so that nobody is stopped by what is not there.
 const up = (v: number) => Math.ceil(v * 100 - 1e-6), down = (v: number) => Math.floor(v * 100 + 1e-6);
-const only = new Set<number>(dockBodyOnly());
-const shared = dockBoxes().map((b: { shot?: boolean }) => !b.shot);
-const all: Box[] = dockSolids()
-  .map(([x0, y0, z0, x1, y1, z1]: number[], i: number): Box => [up(x0!), up(z0!), up(y0!), down(x1!), down(z1!), down(y1!), only.has(i)])
-  .filter((_: Box, i: number) => shared[i]);
+type Solid = number[];
+const solids: Solid[] = dockSolids();
+const shared: boolean[] = dockBoxes().map((b: { shot?: boolean }) => !b.shot);
+const details = solids.filter((_, i) => !shared[i]);
+
+const meets = (b: Solid, from: number[], way: number[]) => {
+  let [first, last] = [0, 1];
+  for (const i of [0, 1, 2]) {
+    const [low, high] = [b[i]!, b[i + 3]!].map((at) => (at - from[i]!) / (way[i]! || 1e-9)).sort((a, b) => a - b) as [number, number];
+    [first, last] = [Math.max(first, low), Math.min(last, high)];
+  }
+  return first <= last;
+};
+/**
+ * The game has finer shapes for shots where its box for bodies is a rough one, and thousands of them. The contract has
+ * no room for those: here such a box stops shots if at least half of the level looks across it would be stopped.
+ * That is cable reels, skips, forklifts and crates that stand askew, and not stairs or railings.
+ */
+function covers(b: Solid) {
+  const near = details.filter((s) => [0, 1, 2].every((i) => s[i]! < b[i + 3]! + 0.01 && s[i + 3]! > b[i]! - 0.01));
+  const [x, z, across] = [(b[0]! + b[3]!) / 2, (b[2]! + b[5]!) / 2, Math.hypot(b[3]! - b[0]!, b[5]! - b[2]!)];
+  let [looks, stopped] = [0, 0];
+  for (let turn = 0; turn < 16; turn++) {
+    const [dx, dz] = [Math.cos((turn / 16) * Math.PI), Math.sin((turn / 16) * Math.PI)];
+    for (let side = -0.5; side <= 0.5; side += 1 / 18) for (let up = 1 / 16; up < 1; up += 1 / 8) {
+      const from = [x - (dx + dz * side) * across, b[1]! + up * (b[4]! - b[1]!), z + (dx * side - dz) * across];
+      const way = [dx * 2 * across, 0, dz * 2 * across];
+      if (!meets(b, from, way)) continue;
+      looks++;
+      if (near.some((s) => meets(s, from, way))) stopped++;
+    }
+  }
+  return stopped >= looks / 2;
+}
+const only = new Set<number>(dockBodyOnly().filter((i: number) => !covers(solids[i]!)));
+const all: Box[] = solids
+  .map(([x0, y0, z0, x1, y1, z1], i): Box => [up(x0!), up(z0!), up(y0!), down(x1!), down(z1!), down(y1!), only.has(i)])
+  .filter((_, i) => shared[i]);
 if (all.some((b) => [0, 1, 2].some((i) => b[i]! >= b[i + 3]!))) throw new Error("A box has no inside left");
 
 /** Makes one of boxes that are alike but for where they lie along x, or y, and touch. Never along z: each top is a floor. */

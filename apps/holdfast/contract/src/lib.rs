@@ -423,10 +423,8 @@ impl Holdfast {
         let up = now.saturating_sub(track.grounded);
         track.pose.at.z = under.max(track.ground + JUMP - arena::sunk(up));
         if track.pose.at.z == under {
-            track.ground = under;
-            track.grounded = now;
-            // Or they would be up again in the same call, and never have been down.
-            track.leash = 0;
+            // Long down, so that they go on along the floor, and are not up again as if they never came down.
+            (track.ground, track.grounded) = (under, 0);
         }
     }
 

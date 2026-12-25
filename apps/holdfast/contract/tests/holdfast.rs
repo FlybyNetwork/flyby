@@ -298,6 +298,38 @@ fn a_jump_has_a_height_and_an_end() {
     s.step("ann", 0, up(40)).assert_success();
 }
 
+/// The dock has rough boxes where Holdfast itself has finer shapes.
+#[test]
+fn cover_stops_a_shot_and_a_railing_does_not() {
+    // A forklift, a cable reel, a skip, a barrier and a crate that stands askew.
+    for (x, y, z) in [(3260, -1800, 100), (-1100, -1800, 100), (1000, 1530, 100), (400, -950, 60), (3840, -2060, 80)] {
+        for (ray, side) in [(at(600, 0, 0), at(-300, 0, 0)), (at(0, 600, 0), at(0, -300, 0))] {
+            let from = at(x + side.x, y + side.y, z);
+            assert!(wall(from, ray) < 1 << 20, "{x} {y}");
+        }
+    }
+    // Along the quay's edge.
+    let (from, over) = (at(5925, -2000, 0), at(200, 0, 0));
+    assert!(!passes(from, at(6000, -2000, 0)));
+    assert_eq!(wall(at(from.x - 60, from.y, 100), over), 1 << 20);
+}
+
+#[test]
+fn whoever_was_cut_off_in_a_jump_goes_on_from_the_floor() {
+    for silence in [1000, AIR_MS, 2500, 14_000] {
+        let s = duel();
+        let from = s.fighter(0).pose.at;
+        s.pass(400);
+        s.step("ann", 0, Point { z: 60, ..from }).assert_success();
+        s.pass(silence);
+        let on = at(from.x + 30, from.y, 0);
+        shoot_from(&s, &[from, on]).assert_success();
+        s.step("ann", 0, on).assert_success();
+        s.pass(10);
+        assert_eq!(s.fighter(0).pose.at, on, "after {silence} ms");
+    }
+}
+
 #[test]
 fn whoever_stood_for_long_can_still_jump() {
     let s = duel();
