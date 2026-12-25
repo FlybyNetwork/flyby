@@ -27,6 +27,8 @@ export const CLOSED = 60;
 /** One that starts with a minute, or a fifth minute, pays for a touch as if it were this many hundredths as likely. */
 export const MARKED = [125n, 150n] as const;
 export const isSold = (column: number) => (column * COLUMN) % 1800 >= CLOSED;
+/** A column that starts at no special time. */
+export const ORDINARY = 200;
 /** What to say when none is sold from this one on, or nothing. */
 export function whyUnsold(column: number, now: number) {
   let next = column;
