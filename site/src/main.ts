@@ -1,11 +1,11 @@
 import "./shell.ts";
-import { type Flyby, engineAddress, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
+import { type Flyby, engineAddress, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { Chart } from "./chart.ts";
-import { aboutLink, detail, direction, learnNames, link, nameOf, row, showRows, txLink } from "./entries.ts";
+import { aboutLink, detail, direction, learnNames, link, nameOf, ownContracts, row, showRows, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
 import { showReadings } from "./readings.ts";
@@ -110,7 +110,7 @@ async function play(work: () => Promise<unknown>, done: (ms: number) => void) {
     done(performance.now() - start);
   } catch (e) {
     console.error(e);
-    $("notice").textContent = refusal(e) ? "The session refused that. Try again." : "No answer. If it landed, it will show here.";
+    $("notice").textContent = e instanceof NotTaken ? `${e.message}.` : refusal(e) ? "The session refused that. Try again." : "No answer. If it landed, it will show here.";
   }
 }
 
@@ -284,11 +284,13 @@ async function watchPrice() {
 const NO_COUNTER = "The counter on this page is not set up. Trying again.";
 
 async function start() {
-  const flyby = await openFlyby(GATEWAY);
-  quiet = await openFlyby(GATEWAY, { background: true });
-  const contracts = await learnNames(flyby.status).catch(() => {
+  const expect = await ownContracts().catch(() => {
     throw new Error(NO_COUNTER);
   });
+  // A session in the place of the one that this page was made for has no such counter.
+  const flyby = await openFlyby(GATEWAY, { expect });
+  quiet = await openFlyby(GATEWAY, { background: true, expect });
+  const contracts = await learnNames(flyby.status);
   watchPrice().catch((e) => {
     console.warn("No price:", e);
     $("price").textContent = "";

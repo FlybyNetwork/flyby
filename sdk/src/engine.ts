@@ -131,7 +131,7 @@ async function settled<T>(
 /** Nobody said what became of a call. It may have run, so look before you send it again. */
 export class NoAnswer extends Error {}
 
-/** The session did not take a call, so it never ran. The message says why. */
+/** The session did not take a call or a deposit, so nothing happened. The message says why. */
 export class NotTaken extends Error {}
 
 /** Sends one call and waits for it; throws if the contract refuses it. Given

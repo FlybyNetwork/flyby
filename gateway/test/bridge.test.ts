@@ -232,6 +232,7 @@ function open(
   wallet = {},
   file = owing([]),
   held = () => false,
+  isFull = () => false,
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -248,6 +249,7 @@ function open(
   };
   const bridge = startBridge({
     held,
+    isFull,
     stellar: { getEvents: hub.getEvents },
     client: engine,
     calls: hub.calls,
@@ -880,6 +882,19 @@ test("an app that never answers holds up only itself", async () => {
   await b.stop();
   assert.deepEqual(back, silent);
   assert.deepEqual(b.saved.current!.offers, []);
+});
+
+test("a record goes back to Stellar while the session has no room for it", async () => {
+  const offered: boolean[] = [];
+  const receive = FlybyPort.v0_1.receive.entrypoint;
+  const wallet = { executeAndWait: async ({ invocation }: any) => void offered.push(Buffer.from(receive).equals(Buffer.from(invocation.entrypoint))) };
+  const offer = { arrival: 1n, engineApp: new Uint8Array(32).fill(1), app, key: new Uint8Array(1), state: new Uint8Array(1), data: new Uint8Array(0) };
+  const b = open(new PretendHub(), { offers: [offer] }, undefined, wallet, undefined, undefined, () => true);
+  const arrived = () => b.events.find((e) => e.kind === "arrived");
+  await until("it", () => !!arrived(), 5);
+  await b.stop();
+  assert.match(arrived()!.refused!, /full/);
+  assert.deepEqual(offered, [false]);
 });
 
 test("a record Stellar will not take holds up nobody while they keep committing", async () => {

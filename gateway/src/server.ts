@@ -7,7 +7,7 @@ import { type Client, engineAddress, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
-import { exitsIn, type Journal, MOST_BLOCKS, refused } from "./journal.ts";
+import { type Journal, MOST_BLOCKS, refused } from "./journal.ts";
 import type { Pace } from "./pace.ts";
 import type { Room } from "./space.ts";
 import { allOf, type EngineEvent, tail } from "./tail.ts";
@@ -61,6 +61,7 @@ const KEPT_BYTES = 300_000;
 const KEPT_BYTES_BURST = 10_000_000;
 /** When the disk runs low, a byte counts for this many. */
 const SCARCE = 20;
+const FULL = "This session has nearly run out of room, so until its operator makes room it";
 /** Cash-outs a second for each caller while nothing else is taken, how many at once, and how many times as much from all. */
 const EXITS = 0.5;
 const EXITS_BURST = 16;
@@ -339,6 +340,8 @@ export async function startServer(options: ServerOptions) {
         if (stellar !== undefined && !StrKey.isValidEd25519PublicKey(stellar)) {
           throw new Refusal(400, "Not a Stellar account");
         }
+        // What it gives pays for more to be stored.
+        if (options.isFull()) throw new Refusal(503, `${FULL} gives nothing away`);
         if (!gifts(who)) throw new Refusal(429, "Too many faucet requests; try again later");
         await options.faucet(to, stellar, isKnown(who) || who === HERE);
         return json(who, response, {});
@@ -383,10 +386,15 @@ export async function startServer(options: ServerOptions) {
     }
     if (method === "sendTransaction") {
       if (options.isFull()) {
-        const exits = exitsIn(params, new Set(options.status.tokens.map(({ engine }) => engine)));
-        if (!exits) return refused(id, "This session has nearly run out of room, so until its operator makes room it takes only cash-outs");
+        const { count, again, isSigned } = options.journal.exits(params, new Set(options.status.tokens.map(({ engine }) => engine)));
+        if (!count) return refused(id, `${FULL} takes only cash-outs`);
         // They take room too, and a session that fills up stops for good.
-        if (!exiting(who, exits) || !exiting("all", exits / EXITS_FROM_ALL)) return refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");
+        const tooMany = () => refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");
+        if (!again) {
+          if (!exiting(rangeOf(who), count)) return tooMany();
+          // One that nobody signed is turned away below, and takes nothing from the others.
+          if ((await isSigned()) && !exiting("all", count / EXITS_FROM_ALL)) return tooMany();
+        }
       }
       const size = JSON.stringify(params ?? null).length;
       if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
@@ -581,6 +589,9 @@ function caller(request: IncomingMessage, behindProxy: boolean) {
   const zeros = end ? Array(8 - start.length - end.length).fill("0") : [];
   return [...start, ...zeros, ...(end ?? [])].slice(0, 4).join(":").toLowerCase();
 }
+
+/** Who holds the address, as anyone can rent a range that shares three parts. */
+const rangeOf = (who: string) => (who.includes(".") ? who : who.split(":").slice(0, 3).join(":"));
 
 /** Lets each caller but the operator and its council do `perSecond` things on average and `most` at once,
  * and all who are `HERE` together some `times` as much. */

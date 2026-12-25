@@ -573,6 +573,7 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
 
 test("a session that is full still lets players cash out, and do nothing else", async (t) => {
   const signer = Ed25519Signer.fromSeed(randomBytes(32));
+  const stranger = Ed25519Signer.fromSeed(randomBytes(32));
   const player = openWallet(flyby.client, signer);
   await fund(operator, player.account.address, 300n * TOKEN);
   const token = await deploy(operator, engineCode("flyby_token"), 10n * TOKEN, (at) =>
@@ -605,6 +606,22 @@ test("a session that is full still lets players cash out, and do nothing else", 
   await send(...ten);
   await assert.rejects(send(...ten), because(/Too many cash-outs/));
   assert.equal(await left(), 48n);
+
+  const at9 = (address: string, by = signer) =>
+    connect("http://127.0.0.1:9625/rpc", { headers: { "x-forwarded-for": address } }).then((c) => openWallet(c, by));
+  // Addresses that one place can take as many of as it likes are one caller.
+  await (await at9("2a01:4f9:1:1::1")).executeCallsAndWait({ calls: ten, gasLimit: gas(100_000_000n) });
+  await assert.rejects((await at9("2a01:4f9:1:2::1")).executeCallsAndWait({ calls: ten, gasLimit: gas() }), because(/Too many cash-outs/));
+  // Those that the player never signed take nothing from the allowance of all.
+  const liar = { publicKey: signer.publicKey, sign: (message: Uint8Array) => stranger.sign(message) } as unknown as Ed25519Signer;
+  const most = Array.from({ length: 16 }, () => exit(1n));
+  for (let i = 0; i < 24; i++) {
+    const forged = (await at9(`9.9.9.${i}`, liar)).executeCallsAndWait({ calls: most, gasLimit: gas() });
+    await assert.rejects(forged, because(/not signed/));
+  }
+  await (await at9("9.9.8.8")).executeCallsAndWait({ calls: ten, gasLimit: gas(100_000_000n) });
+  assert.equal(await left(), 28n);
+  await assert.rejects(openFlyby("http://127.0.0.1:9625").then((f) => f.faucet(player.account.address)), (e: Error) => e instanceof NotTaken && /gives nothing away/.test(e.message));
 });
 
 test("contracts that log without end hold up nobody else's events", async (t) => {

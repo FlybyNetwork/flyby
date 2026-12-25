@@ -44,6 +44,6 @@ test("a session slows down before it takes only cash-outs, for its disk and for 
 });
 
 test("memory is given as the engine takes it", () => {
-  assert.deepEqual(["512M", "4G", "4g", "8589934592"].map(bytesOf), [512 * 1024 ** 2, 4 * 1024 ** 3, 4 * 1024 ** 3, 8 * 1024 ** 3]);
+  assert.deepEqual(["512M", "4G", "4g", "8589934592", "0x100000000", "1GB", "512MiB"].map(bytesOf), [512 * 1024 ** 2, 4 * 1024 ** 3, 4 * 1024 ** 3, 8 * 1024 ** 3, 4 * 1024 ** 3, 1024 ** 3, 512 * 1024 ** 2]);
   assert.throws(() => bytesOf("lots"), /ENGINE_MEMORY/);
 });

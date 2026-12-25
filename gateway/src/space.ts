@@ -12,7 +12,8 @@ const FULL_MEMORY = 0.55;
 
 const UNITS = { "": 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
 export function bytesOf(size: string) {
-  const [, count, unit] = /^(\d+)([KMG]?)$/.exec(size.toUpperCase()) ?? [];
+  if (/^0X[0-9A-F]+$/i.test(size)) return Number(size);
+  const [, count, unit] = /^(\d+)([KMG]?)(?:I?B)?$/.exec(size.toUpperCase()) ?? [];
   if (!count) throw new Error(`Write ENGINE_MEMORY as 4G, not ${size}`);
   return Number(count) * UNITS[unit as keyof typeof UNITS];
 }

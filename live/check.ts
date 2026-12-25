@@ -35,18 +35,34 @@ for (const page of pages) {
   console.log("ok", page);
 }
 
-type Status = { block: number; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number }; council?: { threshold: number; members: { url: string }[] } };
+type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number }; council?: { threshold: number; members: { url: string }[] } };
 const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as Status;
 const first = await height();
 await sleep(3000);
-const { block, hub, freeGb, memory = 0, link, council } = await height();
+const { block, hub, cashOuts, freeGb, memory = 0, link, council } = await height();
 assert(block > first.block, "The session makes no blocks");
 assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
 assert(memory <= 0.35, `${Math.round(memory * 100)}% of the engine's memory is in use`);
 assert(link.seconds < 120 && link.heard < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
+assert(!cashOuts.held, "Payouts are held: Stellar has less than the session owes");
+assert(cashOuts.seconds < 300 && !cashOuts.failed, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
 for (const { url } of council?.members ?? []) {
   const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };
   assert.equal(state, "watching", url);
   console.log("ok", url, block - seen, "blocks behind");
 }
+
+/** Waits for the first event of an app that a program of ours keeps moving, also when nobody plays. */
+async function moves(what: string, page: string) {
+  const { app } = (await (await get(`${page}/market.json`)).json()) as { app: string };
+  const events = await fetch(`${VITE_GATEWAY}/events?background&contract=${app}`, { signal: AbortSignal.timeout(60_000) });
+  try {
+    for await (const chunk of events.body!) if (/^data:/m.test(Buffer.from(chunk).toString())) return console.log("ok", what);
+  } catch {
+    // Said below.
+  }
+  throw new Error(`${what} has done nothing for a minute`);
+}
+await moves("Tapline's keeper", VITE_TAPLINE!);
+await moves("the exchange's market maker", process.env.VITE_EXCHANGE!);

@@ -1,20 +1,28 @@
 import type { Flyby } from "@flyby/sdk";
 
-/** Says so on top of the page once the session is about to end, as what is left in it then stays there. */
+const CLOSING = "This session is about to end and takes no more deposits. Finish what you are doing, then cash out: what is left in it cannot be paid out later.";
+const FULL = "This session has nearly run out of room, so for now it takes only cash-outs.";
+
+/** Says so on top of the page while the session has no more room, and once it is about to end, as what is left in it then stays there. */
 export function whenClosing({ url }: Pick<Flyby, "url">) {
+  let bar: HTMLElement | undefined;
   const check = async () => {
     const now = await fetch(`${url}/status`)
-      .then((r) => r.json() as Promise<{ closing?: boolean }>)
+      .then((r) => r.json() as Promise<{ closing?: boolean; full?: boolean }>)
       .catch(() => undefined);
-    if (!now?.closing) return;
-    clearInterval(timer);
-    const bar = document.createElement("p");
+    if (!now) return;
+    const text = now.closing ? CLOSING : now.full ? FULL : "";
+    if (text === (bar?.textContent ?? "")) return;
+    bar?.remove();
+    bar = undefined;
+    if (!text) return;
+    bar = document.createElement("p");
     bar.setAttribute("role", "alert");
-    bar.textContent = "This session is about to end and takes no more deposits. Finish what you are doing, then cash out: what is left in it cannot be paid out later.";
+    bar.textContent = text;
     // Every app looks different, so this brings its own look.
     Object.assign(bar.style, { margin: "0", padding: "0.75rem 1rem", background: "#14231f", color: "#fff", font: "600 1rem/1.4 system-ui, sans-serif", textAlign: "center", position: "relative", zIndex: "10" });
     document.body.prepend(bar);
   };
-  const timer = setInterval(check, 60_000);
+  setInterval(check, 60_000);
   void check();
 }

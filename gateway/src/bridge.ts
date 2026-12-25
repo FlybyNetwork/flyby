@@ -92,6 +92,8 @@ export type BridgeEvent =
 export interface BridgeOptions {
   /** Whether no cash-out may go out for now. */
   held?: () => boolean;
+  /** Whether there is no room for more records. */
+  isFull?: () => boolean;
   stellar: rpc.Server;
   calls: HubCalls;
   client: Client;
@@ -382,7 +384,7 @@ class Bridge {
     const args = { arrival, app: toEngine(app), key, state };
     const to = engineApp as ContractAddress;
     const call = receive.invocation(port, gas(), { ...args, engineApp: to, data });
-    let refused = "";
+    let refused = this.o.isFull?.() ? "The session is full" : "";
     for (let i = 0; !back && !refused && i < RECEIVE_TRIES; i++) {
       try {
         await run(wallet, call, undefined, RECEIVE_MS);

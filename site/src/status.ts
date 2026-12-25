@@ -37,6 +37,7 @@ function show(name: string, good: boolean | undefined, text: string) {
 }
 
 let status: Status | undefined;
+const isLow = ({ freeGb, memory = 0 }: Status) => freeGb < LOW_GB || memory > LOW_MEMORY;
 onSession((s) => {
   status = s?.status;
   if (!s) {
@@ -44,10 +45,11 @@ onSession((s) => {
     for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "memory", "council"]) show(name, undefined, "Unknown while the session does not answer");
     return;
   }
-  show("session", !s.status.closing, s.status.closing ? "It answers, and is about to end. Cash out what you have in it" : "It answers");
+  const { closing, full } = s.status;
+  show("session", !closing && !full, closing ? "It answers, and is about to end. Cash out what you have in it" : full ? "It answers, but has nearly run out of room, so it takes only cash-outs" : "It answers");
   if (s.perSecond !== undefined) {
     const pace = `${paceText(s)} a second`;
-    show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : isResting(s) ? `Resting, ${pace}. Any call wakes it` : pace);
+    show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : `Resting, ${pace}. Any call wakes it`);
   }
   const { freeGb, memory, cashOuts, link } = s.status;
   // An older gateway does not say.

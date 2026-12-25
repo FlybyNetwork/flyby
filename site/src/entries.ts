@@ -20,10 +20,14 @@ const UNIT = 10_000_000;
 export const known = new Map<string, string>();
 let explorer = "";
 
+export async function ownContracts() {
+  return (await (await fetch("/counter.json", { cache: "no-store" })).json()) as { hub: string; operator: number; home: string; app: string };
+}
+
 export async function learnNames(status: Status) {
   if (isTestnet(status)) explorer = "https://stellar.expert/explorer/testnet";
   for (const { stellar, symbol } of status.tokens) known.set(stellar, symbol);
-  const contracts = (await (await fetch("/counter.json")).json()) as { home: string; app: string };
+  const contracts = await ownContracts();
   known.set(contracts.home, "The counter on this site");
   return contracts;
 }

@@ -79,8 +79,10 @@ export interface SessionOptions {
   closing?: boolean;
   /** Pay nobody before `hold(false)`, when someone has seen that Stellar holds what is owed. */
   holdFirst?: boolean;
-  /** While its disk or memory is nearly full, timers and random values wait: what they call may store more. */
+  /** While its disk or memory is nearly full, timers and random values wait and records go back: what they call may store more. */
   isFull?: () => boolean;
+  /** Once the engine runs, and before anything more is stored in it. */
+  onEngine?: () => Promise<void>;
   report: (event: BridgeEvent) => void;
   onError: (error: unknown) => void;
   /** The engine stopped by itself, and the session with it. */
@@ -121,6 +123,7 @@ export async function startSession(options: SessionOptions) {
     throw e;
   }
   try {
+    await options.onEngine?.();
     const journal = new Journal(join(dir, "journal.db"), node.url);
     const client = await connect(node.url, { fetch: journal.fetch });
     const wallet = openWallet(client, keys.engine);
@@ -214,6 +217,7 @@ export async function startSession(options: SessionOptions) {
     let held = options.holdFirst ? undefined : false;
     const bridge = startBridge({
       held: () => held !== false,
+      isFull: options.isFull,
       payments,
       stellar,
       calls: hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys }),

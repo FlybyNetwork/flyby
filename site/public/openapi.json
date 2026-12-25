@@ -578,6 +578,14 @@
             "type": "number",
             "description": "Room left on the disk"
           },
+          "memory": {
+            "type": "number",
+            "description": "The share of the engine's memory in use, from 0 to 1. Left out where the gateway cannot tell"
+          },
+          "full": {
+            "type": "boolean",
+            "description": "True while there is so little room that the session takes only cash-outs. Otherwise left out"
+          },
           "cashOuts": {
             "type": "object",
             "required": ["waiting", "seconds", "failed"],
