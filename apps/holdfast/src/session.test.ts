@@ -98,6 +98,17 @@ test("a second window is told of the first", async () => {
   held = false;
 });
 
+test("stopping twice leaves the session opened since alone", async () => {
+  await play();
+  const first = stop!;
+  first();
+  await new Promise(setImmediate);
+  await play();
+  const match = (await enter("gateway", {})).match;
+  first();
+  assert.equal((await enter("gateway", {})).match, match);
+});
+
 test("a page that stopped starts afresh and lets another window play", async () => {
   await play();
   stop!();

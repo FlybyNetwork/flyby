@@ -52,7 +52,11 @@ const open = (gateway: string) => (opened ??= (async () => {
     round: (...now) => on.round?.(...now), connected: () => on.connected?.(),
   });
   const unfollow = match.follow(flyby, engineAddress(game.app));
+  let stopped = false;
   const stop = () => {
+    // Two who failed to get in share it, and by now another may be open.
+    if (stopped) return;
+    stopped = true;
     unfollow();
     letGo();
   };
