@@ -118,12 +118,16 @@ impl Game {
     }
 
     fn receive(&self, arrival: u64) -> TransactResult {
+        self.receive_from(arrival, HOME)
+    }
+
+    fn receive_from(&self, arrival: u64, app: StellarAddress) -> TransactResult {
         self.run("operator", move || {
             let empty: [u8; 0] = [];
             port().receive(
                 arrival,
                 &who("predict"),
-                &HOME,
+                &app,
                 b"market".as_slice().try_into().unwrap(),
                 empty.as_slice().try_into().unwrap(),
                 empty.as_slice().try_into().unwrap(),
@@ -515,6 +519,20 @@ fn only_the_timer_contract_ticks_and_only_the_port_delivers() {
         FlybyAppClient::new(&who("predict")).flyby_receive(ID + 1, &HOME, key, state, data)
     };
     fails(g.run("alice", forged), PredictError::NotAllowed);
+}
+
+#[test]
+fn there_is_one_market_and_it_is_its_own() {
+    let g = Game::new();
+    g.env.advance_block();
+    let release = |id: u64| move || FlybyAppClient::new(&who("predict")).flyby_release(id);
+    fails(g.receive(ID + 1), PredictError::WrongMarket);
+    fails(g.run("operator", release(ID + 1)), PredictError::WrongMarket);
+    g.run("operator", release(ID)).assert_success();
+    g.env.advance_block();
+    fails(g.receive_from(ID + 1, StellarAddress::Contract([9; 32])), PredictError::Stranger);
+    fails(g.run("operator", release(ID)), PredictError::WrongMarket);
+    g.receive(ID + 1).assert_success();
 }
 
 #[test]
