@@ -179,7 +179,7 @@ on("run", "", async () => {
   running = !running;
   if (running) work(me.place!.session).catch((e) => { running = false; say(e.message); });
   else $("pace").textContent = "";
-  return running ? "The program is buying." : "The program has stopped buying.";
+  return running ? "" : "The program has stopped buying.";
 });
 on("close", "Taking back what is left", async () => {
   await me.close(me.place!.session);

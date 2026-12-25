@@ -276,6 +276,9 @@ function closed(why: string) {
   $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE;
 }
 
+// From the start: a page from before a new session must not go on with it.
+whenMoved("/market.json", () => location.reload());
+
 async function open() {
   const market = await fetch("/market.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string }>);
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
@@ -284,7 +287,6 @@ async function open() {
   const feed = engineAddress(flyby.status.feeds[0]!.engine);
   const { client } = flyby;
   player = new Player(flyby, app);
-  whenMoved("/market.json", () => location.reload(), market.app);
   whenClosing(flyby);
   const me = player.address.join();
   void showBalance();

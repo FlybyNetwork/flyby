@@ -46,6 +46,7 @@ export class Owner extends Account {
     await program.ready();
     const home = this.#home;
     const terms = { owner: this.stellar.publicKey(), agent: program.address, per_minute: perMinute, ends: BigInt(ends) };
+    await this.flyby.hasRoom();
     const id = (await send(await home.open(terms))).unwrap();
     const { session } = (await home.budget({ id }).catch(unsure)).result.unwrap();
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), key: [...key] }));

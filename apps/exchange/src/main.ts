@@ -346,6 +346,9 @@ function whyNot(e: unknown) {
   return "Setting up did not finish. Press the button to try again.";
 }
 
+// From the start: a page from before a new session must not go on with it.
+whenMoved("/market.json", () => location.reload());
+
 async function open() {
   const market = await fetch("/market.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; maker: string }>);
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
@@ -359,7 +362,6 @@ async function open() {
   const player = new Trader(flyby, app);
   trader = player;
   const me = player.address.join();
-  whenMoved("/market.json", () => location.reload(), market.app);
   whenClosing(flyby);
 
   const readTrade = (e: Parameters<typeof TradeEvent.decode>[0], block: number, at: number): Seen | undefined => {

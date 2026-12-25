@@ -11,7 +11,7 @@ export function whenClosing({ url }: Pick<Flyby, "url">) {
       .then((r) => r.json() as Promise<{ closing?: boolean; full?: boolean }>)
       .catch(() => undefined);
     if (!now) return;
-    const text = now.closing ? CLOSING : now.full ? FULL : "";
+    const text = [now.closing && CLOSING, now.full && FULL].filter(Boolean).join(" ");
     if (text === (bar?.textContent ?? "")) return;
     bar?.remove();
     bar = undefined;

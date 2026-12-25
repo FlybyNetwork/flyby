@@ -372,7 +372,7 @@ fn a_full_side_of_equal_orders_keeps_the_best_prices() {
 fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
     let m = Market::new();
     let large: Vec<_> = (0..5)
-        .flat_map(|i| [sell(1000 + i, 50), buy(500 - i, 50)])
+        .flat_map(|i| [sell(1000 + i, 50), buy(500 - i, 60)])
         .collect();
     m.send("alice", large, false).assert_success();
     for name in ["bob", "carol"] {
@@ -394,17 +394,19 @@ fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
     let before = m.held("dave");
     assert_eq!(m.place("dave", sell(1_000_000, 50)).open, 0);
     assert_eq!(m.held("dave"), before);
-    assert_eq!(m.place("dave", sell(1000, 6)).open, 6);
+    // A thousandth from the best price, it has to be twice as large.
+    assert_eq!(m.place("dave", sell(1000, 9)).open, 0);
+    assert_eq!(m.place("dave", sell(1000, 11)).open, 11);
     assert!(m.check().asks.iter().all(|o| o.id != newest));
 
     for name in ["bob", "carol"] {
         m.send(name, vec![buy(501, 5); MINE], true).assert_success();
     }
     let bids = m.check().bids;
-    assert_eq!(bids.iter().filter(|o| o.lots == 50).count(), 5);
+    assert_eq!(bids.iter().filter(|o| o.lots == 60).count(), 5);
     // A bid promises what it would pay.
     assert_eq!(m.place("dave", buy(500, 5)).open, 0);
-    assert_eq!(m.place("dave", buy(499, 6)).open, 6);
+    assert_eq!(m.place("dave", buy(499, 30)).open, 30);
     m.check();
     for name in PLAYERS {
         m.send(name, vec![], true).assert_success();
@@ -473,6 +475,22 @@ fn large_offers_far_from_the_market_do_not_push_out_those_near_it() {
     assert_eq!(near(&book.asks), [(1010, 5), (1015, 5)]);
 }
 
+/// Or whoever has a little more than the others could have the side to themselves, at a worse price.
+#[test]
+fn orders_a_little_behind_the_best_price_do_not_push_out_those_at_it() {
+    let m = Market::new();
+    let near: Vec<_> = (0..5).map(|i| sell(10_000 + 10 * i, 10)).collect();
+    m.send("alice", near, false).assert_success();
+    for name in ["bob", "carol"] {
+        m.send(name, vec![sell(10_190, 25); MINE], false).assert_success();
+    }
+    let asks = m.check().asks;
+    assert_eq!(asks.len(), DEPTH);
+    assert_eq!(asks.iter().filter(|o| o.owner == who("alice")).count(), 5);
+    // Nor do they keep a better one out.
+    assert!(m.place("dave", sell(10_050, 10)).open > 0);
+}
+
 #[test]
 fn a_full_side_gives_up_an_order_whose_time_is_over_first() {
     let m = Market::new();
@@ -483,7 +501,7 @@ fn a_full_side_gives_up_an_order_whose_time_is_over_first() {
     };
     m.place("alice", short);
     for (name, count) in [("bob", MINE), ("carol", MINE - 1)] {
-        m.send(name, vec![sell(99, 50); count], false)
+        m.send(name, vec![sell(99, 60); count], false)
             .assert_success();
     }
     assert_eq!(m.place("dave", sell(98, 5)).open, 0);

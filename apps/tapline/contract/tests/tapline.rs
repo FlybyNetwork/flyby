@@ -434,6 +434,49 @@ fn big_wins_leave_room_for_small_ones() {
     g.tap("bob", 2, ROW_NOW + 2, 10, 0).assert_success();
 }
 
+/// Each of them may have won, and the pool does not know yet that it lost.
+#[test]
+fn no_column_opens_while_taps_on_many_are_not_settled() {
+    let g = Game::new();
+    let open = |ahead: u64| {
+        let column = g.column + ahead;
+        g.run("anyone", move || app().open(column))
+    };
+    let mut ahead = 2;
+    let stopped = loop {
+        assert!(ahead < 60, "nothing stopped it");
+        let opened = open(ahead);
+        if !opened.is_success() {
+            opened.fails(TaplineError::LosingFast);
+            break ahead;
+        }
+        g.next_block();
+        for name in PLAYERS {
+            let pays = g.board(ahead)[8] as i128;
+            let limit = g.room(ahead).unwrap() / 8;
+            g.tap(name, ahead, ROW_NOW + 2, limit * 100 / (pays - 100), 0)
+                .assert_success();
+            g.next_block();
+        }
+        for second in ahead * COLUMN - 9..ahead * COLUMN + COLUMN {
+            let up = (second == ahead * COLUMN + 1) as u64 * 2;
+            g.price(second as i64 * 1000 + 100, PRICE + up * ROW);
+        }
+        g.close(ahead).assert_success();
+        g.next_block();
+        ahead += 3;
+    };
+    for ahead in (2..stopped).step_by(3) {
+        for name in PLAYERS {
+            g.settle(name, ahead, ROW_NOW + 2).assert_success();
+            g.next_block();
+        }
+    }
+    // It lost more than a tenth by then or did not, but nothing is in doubt any more.
+    let down = FUND - g.free();
+    assert_eq!(open(stopped).is_success(), down <= g.free() / 10);
+}
+
 /// The pool pays big wins column after column until no new one opens.
 #[test]
 fn a_pool_that_loses_fast_stops_opening_columns_for_a_while() {

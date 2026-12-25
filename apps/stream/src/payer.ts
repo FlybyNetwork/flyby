@@ -34,6 +34,7 @@ export class Payer extends Account {
   async open(to: string, perSecond: bigint, ends: number) {
     const home = this.#home;
     const terms = { payer: this.stellar.publicKey(), to, per_second: perSecond, ends: BigInt(ends) };
+    await this.flyby.hasRoom();
     const id = (await send(await home.open(terms))).unwrap();
     const { session } = (await home.stream({ id }).catch(unsure)).result.unwrap();
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session) }));

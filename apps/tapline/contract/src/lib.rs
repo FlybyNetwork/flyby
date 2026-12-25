@@ -39,6 +39,10 @@ const SHARE: i128 = 8;
 /// counted over this clock hour and the one before.
 const BRAKE: i128 = 10;
 const HOUR: u64 = 3600 * SECOND;
+/// Columns that may be over for a moment with taps on them that nobody settled yet.
+const LATE: u64 = 2;
+/// Two columns this far apart share a place in `owing`.
+const PLACES: u64 = 64;
 /// A column counts once this many of its seconds have a price.
 const ENOUGH: usize = 3;
 
@@ -129,6 +133,9 @@ pub struct Tapline {
     lost: Map<u64, Balance>,
     won: Map<u64, Balance>,
     taps: Map<u64, Map<u64, Map<ContractAddress, Value<Tap>>>>,
+    /// What the pool may still lose to taps that are not settled: of all, and by column.
+    risk: Balance,
+    owing: Map<u64, Balance>,
 }
 
 fn starts(column: u64) -> u64 {
@@ -273,7 +280,13 @@ impl Tapline {
         let down: i128 = (hour.saturating_sub(1)..=hour)
             .map(|hour| self.lost.at(&hour).get() - self.won.at(&hour).get())
             .sum();
-        ensure(down <= free / BRAKE, TaplineError::LosingFast);
+        // Taps that nobody settles may all have won.
+        let current = now / (COLUMN * SECOND);
+        let soon: i128 = (current.saturating_sub(LATE)..=current + COLUMNS)
+            .map(|column| self.owing.at(&(column % PLACES)).get())
+            .sum();
+        let overdue = (self.risk.get() - soon).max(0);
+        ensure(down + overdue <= free / BRAKE, TaplineError::LosingFast);
         let room = free / ROOM;
         ensure(room >= SHARE, TaplineError::PoolTooSmall);
         self.free
@@ -333,6 +346,8 @@ impl Tapline {
         let mut taps = self.taps.at_mut(&column);
         let mut taps = taps.at_mut(&row);
         taps.at_mut(&player).set_exclusive(&Tap { stake, payout });
+        self.risk.increase(payout - stake);
+        self.owing.at_mut(&(column % PLACES)).increase(payout - stake);
         config
             .token
             .client()
@@ -380,6 +395,9 @@ impl Tapline {
         let mut taps = self.taps.at_mut(&column);
         let mut taps = taps.at_mut(&row);
         taps.at_mut(player).delete_exclusive();
+        for owed in [&mut self.risk, &mut *self.owing.at_mut(&(column % PLACES))] {
+            owed.try_decrease(payout - stake).or_throw(TaplineError::NoTap);
+        }
         if paid < payout {
             self.free.increase(payout - paid);
         }

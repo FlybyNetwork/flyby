@@ -175,12 +175,14 @@ function key() {
   return fresh;
 }
 
+// From the start: a page from before a new session must not go on with it.
+whenMoved("/game.json", () => location.reload());
+
 async function open() {
   const game = await fetch("/game.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; home: string; bots: string[] }>);
   const flyby = await openFlyby(GATEWAY, { expect: game });
   bots = game.bots;
   const player = new Gardener(flyby, game.app, key());
-  whenMoved("/game.json", () => location.reload(), game.app);
   whenClosing(flyby);
   me = player;
   const { network } = flyby.status;

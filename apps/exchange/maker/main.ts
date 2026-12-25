@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
+import { Exchange } from "../src/exchange.ts";
 import { topUp } from "../../saved.ts";
 import { startMaker } from "./maker.ts";
 import { DEFAULTS, STOCK } from "./quotes.ts";
@@ -39,7 +40,7 @@ if (!values.app) {
   // The page reads this to find the book, and to tell our trades from everyone else's.
   const page = new URL("../public/", import.meta.url);
   mkdirSync(page, { recursive: true });
-  writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, app: toBase58(maker.app), maker: toBase58(maker.me) }));
+  writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, app: toBase58(maker.app), maker: toBase58(maker.me), waysOut: [toBase58(Exchange.v0_1.cancel.entrypoint)] }));
 }
 log({ kind: "ready", app: toBase58(maker.app), maker: toBase58(maker.me) });
 const fill = () =>

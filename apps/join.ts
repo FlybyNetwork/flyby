@@ -7,12 +7,13 @@ import { whenMoved } from "./moved.ts";
  * are down, and starts the page over when there are new ones. */
 export async function join() {
   const looking = $("notice").textContent;
+  // From the start: a page from before a new session must not go on with it.
+  whenMoved("/app.json", () => location.reload());
   for (;;) {
     try {
       const contracts: { hub: string; operator: number; home: string; app: string } = await (await fetch("/app.json", { cache: "no-store" })).json();
       // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
       const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts });
-      whenMoved("/app.json", () => location.reload(), contracts.app);
       whenClosing(flyby);
       $("notice").textContent = looking;
       return { flyby, contracts };

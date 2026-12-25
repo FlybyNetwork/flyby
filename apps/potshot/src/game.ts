@@ -57,7 +57,7 @@ export interface Shot { seat: number; from: Point; to: Point; hit?: { seat: numb
 export interface Watcher {
   shot?(shot: Shot): void;
   spawned?(seat: number): void;
-  round?(winner: string | undefined, block: number): void;
+  round?(winner: string | undefined, block: number, played: boolean): void;
   seats?(): void;
   /** Everything was read afresh. */
   connected?(): void;

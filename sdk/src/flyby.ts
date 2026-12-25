@@ -6,7 +6,7 @@ import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
-  addressOf, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendSurely, signFor, type StellarNetwork,
+  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -93,6 +93,10 @@ async function statusOf(url: string): Promise<Status> {
   return answer.json();
 }
 
+function hasRoom({ full }: Status) {
+  if (full) throw new NotTaken("This session has nearly run out of room, so it takes only cash-outs for now");
+}
+
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
   const status = await statusOf(url);
@@ -176,7 +180,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         body: JSON.stringify({ engine: toBase58(engine), stellar }),
         signal: AbortSignal.timeout(60_000),
       });
-      if (answer.status === 503) throw new NotTaken(await answer.text());
+      if (answer.status === 507) throw new NotTaken(await answer.text());
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
     },
 
@@ -201,10 +205,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         const now = await statusOf(url);
         if (now.hub !== status.hub || now.operator !== operator) throw new NotTaken("Another session runs here now. Open it before you deposit");
         if (now.closing) throw new NotTaken("This session is closing and takes no more deposits");
-        if (now.full) throw new NotTaken("This session has nearly run out of room, so it takes only cash-outs, and no deposits");
+        hasRoom(now);
         if (now.cashOuts.held) throw new NotTaken("This session pays nobody out for now, so it takes no deposits either");
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
+        checkAllowed(tx, token, args.from, status.hub, amount);
         return signFor(tx, from);
       };
       let xdr: string | undefined;
@@ -284,6 +289,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const held = (await hub.record({ app, key })).result;
       if (held && held.operator !== status.operator) throw new Error("Another session has this record: open it with `findSession`");
       return held;
+    },
+
+    /** Throws a `NotTaken` while the session is nearly out of room. Ask before you hand a record over, as it would come
+     * straight back. */
+    async hasRoom() {
+      hasRoom(await statusOf(url));
     },
 
     /** Waits until the session has a record that was handed to it. One from an earlier visit

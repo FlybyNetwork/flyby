@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
+import { Tapline } from "../src/tapline.ts";
 import { XLM } from "../src/market.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
@@ -29,7 +30,7 @@ const keeper = await startKeeper(flyby, {
 // The page reads this to find the market.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
-writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, app: toBase58(keeper.app) }));
+writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, app: toBase58(keeper.app), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }));
 log({ kind: "ready", app: toBase58(keeper.app) });
 const fill = () => void topUp(flyby, keeper.app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();

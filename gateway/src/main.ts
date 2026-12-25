@@ -2,11 +2,13 @@
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
 
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
+import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { startPace } from "./pace.ts";
@@ -78,6 +80,7 @@ const urls = values.council?.split(",").filter(Boolean) ?? [];
 const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
 const dir = values.dir ?? join("data", network);
 let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
+let listed: Record<string, string[]> = {};
 let room: Awaited<ReturnType<typeof roomIn>>;
 const checkRoom = async () => {
   const was = short;
@@ -85,6 +88,11 @@ const checkRoom = async () => {
   // One failed look does not make room.
   room = { ...now, memory: now.memory ?? room?.memory };
   short = shortOf(room);
+  // Written while the session runs, as apps are set up.
+  listed = await readFile(join(dir, "ways-out.json"), "utf8").then((text) => JSON.parse(text)).catch((e) => {
+    if (e.code !== "ENOENT") onError(e);
+    return listed;
+  });
   if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
   if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
 };
@@ -207,6 +215,7 @@ const stopServer = await startServer({
   link: session.link,
   isLow: () => !!short.low,
   isFull: () => short.full,
+  waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), listed),
   onError,
   status: {
     ...where,

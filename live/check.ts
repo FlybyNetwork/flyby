@@ -45,7 +45,8 @@ assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
 assert(memory <= 0.35, `${Math.round(memory * 100)}% of the engine's memory is in use`);
 assert(link.seconds < 120 && link.heard < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
 assert(!cashOuts.held, "Payouts are held: Stellar has less than the session owes");
-assert(cashOuts.seconds < 300 && !cashOuts.failed, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);
+// Those that Stellar refuses wait for their player, who may have no trustline.
+assert(cashOuts.seconds < 300, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
 for (const { url } of council?.members ?? []) {
   const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };

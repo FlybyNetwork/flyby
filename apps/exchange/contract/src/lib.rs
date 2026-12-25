@@ -313,8 +313,9 @@ impl Book {
     }
 
     /// Leaves an order on offer. A side that is then too full gives up the order that
-    /// promises the least, of equal ones the worse price, then the newer. Far from the best
-    /// price a promise is free, as nobody will ask to have it kept.
+    /// promises the least, of equal ones the worse price, then the newer. A thousandth away
+    /// from the best price a promise counts half, two thousandths away a third, and so on: small
+    /// orders at the best price must not push out all others, nor large ones a little behind it.
     fn rest(&mut self, buy: bool, order: Order, now: u64, dues: &mut Dues) {
         let side = self.side(buy);
         let ahead = side.partition_point(|o| match o.price.cmp(&order.price) {
@@ -341,7 +342,7 @@ impl Book {
                 (_, true) => worth(o.price, o.lots),
                 (_, false) => o.lots as i128,
             };
-            held >> (o.price.abs_diff(best) * 50 / best).min(100)
+            held * 10_000 / (10 + (o.price.abs_diff(best) as i128 * 10_000 / best as i128))
         };
         let least = (0..side.len()).rev().min_by_key(|&i| promise(&side[i]));
         let gone = side.remove(least.unwrap_or(ahead));
