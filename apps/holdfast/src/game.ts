@@ -67,8 +67,9 @@ export interface Fighter {
   yaw: number;
   pitch: number;
   stance: number;
-  /** Newest last: block times in milliseconds, and where they were. A `shot` tells that too, until the next step. */
-  trail: { time: number; at: Point; shot?: true }[];
+  /** Newest last: block times in milliseconds, where they were and, of a step, how they stood and looked. A `shot`
+   * tells where they were too, until the next step. */
+  trail: { time: number; at: Point; shot?: true; look?: { yaw: number; pitch: number; stance: number } }[];
   /** How many corners of this life their steps have told. */
   told: number;
 }
@@ -260,7 +261,8 @@ export class Match {
       if (!f) return;
       const last = f.trail.at(-1)!;
       if (last.shot) f.trail.pop();
-      f.trail.push({ time: Number(time), at: narrow(pose.at) });
+      const look = { yaw: fromYaw(pose.yaw), pitch: fromYaw(pose.pitch), stance: Number(pose.stance) };
+      f.trail.push({ time: Number(time), at: narrow(pose.at), look });
       // In one block, the contract has them where they fired.
       if (last.shot && last.time >= Number(time)) f.trail.push(last);
       if (f.trail.length > 24) f.trail.shift();

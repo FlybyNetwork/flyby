@@ -138,7 +138,8 @@ test("whoever fired is where they fired until their next step", async (t) => {
   await (await read(last, last, fighter(0, 0n, true)))();
   const at = (x: number): Point => ({ x, y: 0, z: 0 });
   const where = () => match.fighters.get(0)!.trail.map((m) => [m.time, m.at.x]);
-  hear("StepEvent", { seat: 0n, time: 100n, pose: pose(wide(at(10))) });
+  hear("StepEvent", { seat: 0n, time: 100n, pose: pose(wide(at(10))), told: 3n });
+  assert.equal(match.fighters.get(0)!.told, 3);
   hear("ShotEvent", shot(0, 120, { x: 15, y: 0, z: EYE }));
   hear("ShotEvent", shot(0, 230, { x: 25, y: 0, z: EYE }));
   assert.deepEqual(where(), [[0, 0], [100, 10], [230, 25]]);
