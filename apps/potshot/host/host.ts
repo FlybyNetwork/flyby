@@ -52,12 +52,17 @@ export function keepCompany(match: Match, bots: Bot[], report: (event: Record<st
   /** One of these at a time for each bot; a refused one is simply made again. */
   async function act(bot: Bot, work: Promise<unknown>) {
     busy.add(bot);
+    let wait = 500;
     try {
       await work;
     } catch (e) {
-      if (!refusal(e)) report({ kind: "retrying", bot: bot.player.name, why: e instanceof Error ? e.message : String(e) });
+      const why = e instanceof Error ? e.message : String(e);
+      // The room went home to Stellar, and only a restart opens it again.
+      const closed = why === "WrongRoom";
+      if (closed) wait = 60_000;
+      if (closed || !refusal(e)) report({ kind: "retrying", bot: bot.player.name, why });
     } finally {
-      next.set(bot, performance.now() + 500);
+      next.set(bot, performance.now() + wait);
       busy.delete(bot);
     }
   }

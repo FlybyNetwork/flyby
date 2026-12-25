@@ -226,16 +226,18 @@ async function open() {
       $("saved").textContent = text;
     };
     if (win) say("Writing the win to Stellar…");
+    let wanted: string | undefined;
     for (;;) {
       const [session, stellar] = await Promise.all([
-        Overgrow.v0_1.standings.view(at).catch(() => undefined),
+        // Read once, as the next win starts this anew: every call keeps the session at full speed.
+        wanted ? undefined : Overgrow.v0_1.standings.view(at).catch(() => undefined),
         home.standings().then((r) => r.result.unwrap()).catch((e) => console.warn("Could not read the standings:", e)),
       ]);
       if (now !== turn) return;
       if (stellar) show(stellar);
       const took = performance.now() - from;
-      if (session && Number(session.stateBlockHeight) >= (win?.block ?? 0)) {
-        const wanted = listed(session.value);
+      if (session && Number(session.stateBlockHeight) >= (win?.block ?? 0)) wanted = listed(session.value);
+      if (wanted) {
         if (win && !wanted.includes(win.winner)) return say("That win is not enough for the standings yet.");
         if (stellar && listed(stellar) === wanted) {
           if (win) return say(`Last win on Stellar in ${(took / 1000).toFixed(1)} s`);

@@ -27,7 +27,7 @@ pub const KILLS: u32 = 15;
 pub const ROUND_MS: u64 = 240_000;
 /// Time to read the scores before the next round.
 pub const REST_MS: u64 = 8000;
-/// A player who did nothing for this long is not there: nobody can hurt them, and their seat may be taken.
+/// A player who sent no step for this long is not there: nobody can hurt them, and their seat may be taken.
 pub const AWAY_MS: u64 = 15_000;
 /// From a death to coming back, and how long nobody can hurt you then, unless you shoot.
 pub const BACK_MS: u64 = 2000;

@@ -6,7 +6,7 @@ import { Bot, Ways } from "./bot.ts";
 import { type Fighter, Match, type Shooter } from "./game.ts";
 
 /** An arena with three computer players at hand. `number` 0 is a round whose kills count. */
-function company(t: TestContext, number: number) {
+function company(t: TestContext, number: number, told = (event: object): void => assert.fail(JSON.stringify(event))) {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1e6 });
   t.after(() => mock.restoreAll());
   mock.method(performance, "now", () => Date.now());
@@ -16,10 +16,14 @@ function company(t: TestContext, number: number) {
   const sit = (seat: number, name: string) => match.fighters.set(seat, {
     seat, name, alive: false, health: 100, rounds: 30, kills: 0, deaths: 0, shield: 0, heard: Infinity, yaw: 0, pitch: 0, trail: [{ time: 0, at: starts[seat]! }],
   } satisfies Fighter);
-  let ended = 0;
+  let [ended, tries, closed] = [0, 0, false];
   const player = (name: string) => ({
     name,
     join: async (seat: number) => {
+      if (closed) {
+        tries++;
+        throw new Error("WrongRoom");
+      }
       assert(!match.fighters.has(seat), "two asked for one seat");
       sit(seat, name);
     },
@@ -34,13 +38,13 @@ function company(t: TestContext, number: number) {
     reload: async () => {},
   }) as unknown as Shooter;
   const ways = new Ways(blocks);
-  t.after(keepCompany(match, ["x", "y", "z"].map((name) => new Bot(match, ways, player(name))), (event) => assert.fail(JSON.stringify(event))));
+  t.after(keepCompany(match, ["x", "y", "z"].map((name) => new Bot(match, ways, player(name))), told));
   const seats = async (people: number) => {
     for (let seat = 0; seat < 5; seat++) seat < people ? match.fighters.has(seat) || sit(seat, `person ${seat}`) : match.fighters.delete(seat);
     for (let i = 0; i < 400; i++) t.mock.timers.tick(25), await new Promise(setImmediate);
     return [...match.fighters.values()].filter((f) => !f.name.startsWith("person")).map((f) => f.seat).sort();
   };
-  return { match, seats, ended: () => ended };
+  return { match, seats, ended: () => ended, tries: () => tries, close: () => (closed = true) };
 }
 
 test("computer players make it four, in the last seats, and only while someone plays", async (t) => {
@@ -74,4 +78,14 @@ test("a round is ended for a winner who closed the page", async (t) => {
   match.round.ends = Date.now();
   await seats(1);
   assert.equal(ended(), 1);
+});
+
+test("a closed room is asked for once a minute, and the log says so", async (t) => {
+  const told: object[] = [];
+  const { seats, tries, close } = company(t, 1, (event) => told.push(event));
+  close();
+  for (let s = 0; s < 50; s += 10) await seats(1);
+  assert.deepEqual([tries(), told.length], [3, 3]);
+  for (let s = 0; s < 60; s += 10) await seats(1);
+  assert.equal(tries(), 6);
 });

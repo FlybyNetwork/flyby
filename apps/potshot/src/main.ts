@@ -449,9 +449,11 @@ async function open() {
     const from = performance.now();
     const say = (text: string) => ($("saved").textContent = text);
     if (win) say("Writing the win to Stellar…");
+    let counted: { name: string; wins: number }[] | undefined;
     for (;;) {
       const [session, stellar] = await Promise.all([
-        winners(flyby, app).catch(() => undefined),
+        // Read once, as the next win starts this anew: every call keeps the session at full speed.
+        counted ? undefined : winners(flyby, app).catch(() => undefined),
         home.standings().then((r) => r.result.unwrap().map((w) => ({ name: toBase58(w.player), wins: Number(w.wins) })))
           .catch((e) => void console.warn("Could not read the standings:", e)),
       ]);
@@ -467,7 +469,7 @@ async function open() {
         }));
       }
       const took = performance.now() - from;
-      const counted = session && session.block >= (win?.block ?? 0) ? session.winners : undefined;
+      if (session && session.block >= (win?.block ?? 0)) counted = session.winners;
       if (win && counted && !counted.some((w) => w.name === win.name)) {
         return void say("The winner needs more wins to enter the standings.");
       }

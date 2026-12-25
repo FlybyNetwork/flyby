@@ -309,7 +309,8 @@ export class Shooter {
   /** Engine tokens to pay for the storage a player uses. */
   async fund() {
     const { rawBalance } = await this.#flyby.client.getBalance({ address: this.#wallet.account.address });
-    if (rawBalance < 5n * TOKEN) await this.#flyby.faucet(this.#wallet.account.address);
+    // A call is only taken from someone who has 5 to spare for it.
+    if (rawBalance < 6n * TOKEN) await this.#flyby.faucet(this.#wallet.account.address);
   }
 
   join(seat: number) {
