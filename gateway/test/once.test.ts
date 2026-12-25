@@ -92,6 +92,14 @@ test("one that never left is sent later, or replaced once it is too old", async 
   }
 });
 
+test("a transaction that a server behind the others refuses, as it landed already, is not called refused", async () => {
+  const { state, sign, server, kept } = ledger();
+  state.lose = state.forget = true;
+  setTimeout(() => (state.forget = false), 2500);
+  await sendSurely(net, sign, kept, server);
+  assert.equal(state.landed, 1);
+});
+
 test("a refused one is over, and the next is new", async () => {
   const { state, send } = ledger();
   state.refuse = true;
@@ -124,6 +132,15 @@ test("a caller that is there for one answer is not told of a failure while the t
   setTimeout(() => early.kept.set(), 200);
   await sendSurely(net, early.sign, early.kept, early.server);
   assert.equal(early.state.landed, 1);
+
+  // If that one never lands, no other is signed for what is not wanted any more.
+  const dropped = ledger();
+  let signed = 0;
+  dropped.state.deaf = true;
+  setTimeout(() => dropped.kept.set(), 200);
+  setTimeout(() => Object.assign(dropped.state, { deaf: false, late: 200 }), 500);
+  await assert.rejects(sendSurely(net, () => (signed++, dropped.sign()), dropped.kept, dropped.server), /not wanted any more/);
+  assert.deepEqual([signed, dropped.state.landed], [1, 0]);
 
   // Refused for good, or turned away by the one who signs, it does not ask on.
   const bad = ledger();

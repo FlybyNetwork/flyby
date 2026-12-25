@@ -15,7 +15,10 @@ ask() {
   for h in $hosts; do
     for path in / /status /council/1/status; do
       got=$(docker exec flyby-door wget -S -q -O /dev/null --header "Host: $(echo "$h" | tr 'A-Z_' 'a-z-').test" "http://127.0.0.1$path" 2>&1 | grep -q 'HTTP/' && echo yes || echo no)
-      [ "$got" = "$2" ] || { echo "$h$path answers: $got, with ONLY_FROM=$1" >&2; exit 1; }
+      want=$2
+      # Asked from the containers' own network, where the gateway is.
+      [ "$h $path" != "VITE_GATEWAY /council/1/status" ] || want=yes
+      [ "$got" = "$want" ] || { echo "$h$path answers: $got, with ONLY_FROM=$1" >&2; exit 1; }
     done
   done
 }

@@ -33,7 +33,7 @@
 <tr><td><code>getServerLimits</code></td><td>What one request may ask of the engine</td><td>Nothing</td></tr>
 <tr><td><code>getNetworkInfo</code></td><td>The network a transaction is signed for</td><td>Nothing</td></tr>
 <tr><td><code>getVersionInfo</code></td><td>The wire format and methods of the engine</td><td>Nothing</td></tr>
-<tr><td><code>sendTransaction</code></td><td>Takes a signed call and gives its hash. Refused with <code>-32602</code> unless the Ed25519 key of the account it is for signed it</td><td><code>signedTransaction</code></td></tr>
+<tr><td><code>sendTransaction</code></td><td>Takes a signed call and gives its hash. Refused with <code>-32602</code> unless the Ed25519 key of the account it is for signed it, and while the session has no room for more than cash-outs</td><td><code>signedTransaction</code></td></tr>
 <tr><td><code>getTransactionStatus</code></td><td>Where a call has got to. Held for up to 500 ms while there is nothing to say, so ask again at once</td><td><code>transactionHash</code></td></tr>
 <tr><td><code>getTransactionReceipt</code></td><td>What a finished call did</td><td><code>transactionHash</code></td></tr>
 <tr><td><code>getTransactionInput</code></td><td>The call as it was sent</td><td><code>transactionHash</code></td></tr>

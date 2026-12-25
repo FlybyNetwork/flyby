@@ -97,7 +97,15 @@
 {$VITE_GATEWAY} {
 	# As written: Caddy would put `handle` before the door.
 	route {
-		import door
+		# The gateway asks its council by this name, and comes from the containers' own network. A member signs for nobody else.
+		@stranger {
+			not remote_ip {$ONLY_FROM:0.0.0.0/0 ::/0}
+			not {
+				path /council/*
+				remote_ip private_ranges
+			}
+		}
+		abort @stranger
 		import member 1 8790
 		import member 2 8792
 		import member 3 8794

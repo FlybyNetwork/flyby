@@ -1,7 +1,7 @@
 import "@fontsource-variable/spline-sans";
 import "@fontsource-variable/spline-sans-mono";
 import "./style.css";
-import { type ContractSigner, engineAddress, type Flyby, openFlyby, refusal, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { type ContractSigner, engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { type How, TooLittle } from "../../account.ts";
@@ -177,6 +177,7 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
 }
 
 function why(e: unknown) {
+  if (e instanceof NotTaken) return `${e.message}.`;
   if (!refusal(e)) return "No answer to that. If it landed, it will show here.";
   const text = e instanceof Error ? e.message : "";
   if (text.includes("TooManyOrders")) return "You have 16 offers open. Cancel one first.";
@@ -466,7 +467,7 @@ async function open() {
     } catch (e) {
       console.error(e);
       notice(
-        refusal(e)
+        e instanceof NotTaken ? `${e.message}.` : refusal(e)
           ? "The cash-out was refused. Your balance is untouched."
           : "No answer to the cash-out. Your balance will show whether it went through.",
       );

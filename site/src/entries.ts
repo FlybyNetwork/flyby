@@ -76,6 +76,24 @@ export function detail(e: Entry) {
   }
 }
 
+/** Shows these rows, made only if they are new: a link that somebody is on must stay. */
+export function showRows(table: HTMLElement, rows: { id: string; make: () => HTMLElement }[]) {
+  const wanted = new Set(rows.map(({ id }) => id));
+  const there = new Map<string, HTMLElement>();
+  for (const line of [...table.children] as HTMLElement[]) {
+    if (wanted.has(line.dataset.id!)) there.set(line.dataset.id!, line);
+    else line.remove();
+  }
+  rows.forEach(({ id, make }, i) => {
+    let line = there.get(id);
+    if (!line) {
+      line = make();
+      line.dataset.id = id;
+    }
+    if (table.children[i] !== line) table.insertBefore(line, table.children[i] ?? null);
+  });
+}
+
 export function row(cells: (string | Node)[]) {
   const line = document.createElement("tr");
   for (const value of cells) {

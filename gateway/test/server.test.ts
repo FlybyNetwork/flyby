@@ -18,16 +18,19 @@ import {
   fund,
   gas,
   NETWORKS,
+  NotTaken,
   openFlyby,
   openWallet,
   run,
   type StreamEvent,
+  toEngine,
   TOKEN,
   type Wallet,
 } from "@flyby/sdk";
 import { decodeEvent, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair } from "@stellar/stellar-sdk";
-import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, type ContractCall, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER } from "../src/council.ts";
 import { type Block, Journal } from "../src/journal.ts";
@@ -563,8 +566,45 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
   assert.deepEqual(await sent(7, 1), [429]);
   assert.equal((await ask(7, "sendTransaction", { signedTransaction: "00" })).status, 200);
   full = true;
-  assert.equal((await ask(7, "sendTransaction", { signedTransaction: "00" })).status, 503);
+  const { error } = await (await ask(7, "sendTransaction", { signedTransaction: "00" })).json() as { error: { code: number } };
+  assert.equal(error.code, -32602);
   assert.equal((await ask(7, "getBalance")).status, 200);
+});
+
+test("a session that is full still lets players cash out, and do nothing else", async (t) => {
+  const signer = Ed25519Signer.fromSeed(randomBytes(32));
+  const player = openWallet(flyby.client, signer);
+  await fund(operator, player.account.address, 300n * TOKEN);
+  const token = await deploy(operator, engineCode("flyby_token"), 10n * TOKEN, (at) =>
+    ERC20.v0_1.initialize.invocation(at, gas(), { administrator: operator.account.address }));
+  await run(operator, ERC20.v0_1.mint.invocation(token, gas(), { receiver: player.account.address, amount: 100n }));
+  const feed = await feedOf(player);
+  const status = { ...options.status, tokens: [{ stellar: "", engine: toBase58(token), symbol: "XLM", decimals: 7 }] };
+  t.after(await startServer({ ...options, port: 9625, status, isFull: () => true }));
+  const client = await connect("http://127.0.0.1:9625/rpc", { headers: { "x-forwarded-for": "8.8.4.4" } });
+  const wallet = openWallet(client, signer);
+  const exit = (amount: bigint) =>
+    FlybyToken.v0_1.exit.call({ address: token, gasLimit: gas(), args: { to: toEngine(Keypair.random().publicKey()), amount } });
+  const pass = ERC20.v0_1.transfer.call({ address: token, gasLimit: gas(), args: { receiver: operator.account.address, amount: 1n } });
+  const left = async () =>
+    (await ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr: player.account.address } })).value;
+  const send = (...calls: ContractCall[]) => wallet.executeCallsAndWait({ calls, gasLimit: gas(100_000_000n) });
+
+  await send(exit(40n));
+  assert.equal(await left(), 60n);
+  const because = (why: RegExp) => (e: Error) => why.test(String(e.cause));
+  await assert.rejects(send(pass), because(/run out of room/));
+  const from = Date.now();
+  await assert.rejects(run(wallet, push(feed, 1n)), (e: Error) => e instanceof NotTaken && /run out of room/.test(e.message));
+  assert(Date.now() - from < 10_000, "a refusal is no reason to wait for the call");
+  await assert.rejects(send(exit(1n), pass), because(/run out of room/));
+  await send(exit(1n), exit(1n));
+  assert.equal(await left(), 58n);
+  // Each of them counts, however they are sent.
+  const ten = Array.from({ length: 10 }, () => exit(1n));
+  await send(...ten);
+  await assert.rejects(send(...ten), because(/Too many cash-outs/));
+  assert.equal(await left(), 48n);
 });
 
 test("contracts that log without end hold up nobody else's events", async (t) => {

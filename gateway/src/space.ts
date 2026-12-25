@@ -4,7 +4,7 @@ import { ENGINE_MEMORY } from "./node.ts";
 
 /** The history only grows, and the engine stops when the disk is full. */
 const LOW_GB = 10;
-/** With less than this no more calls are taken. */
+/** With less than this no calls but cash-outs are taken. */
 const FULL_GB = 2;
 /** Shares of the engine's memory. It stops with some 70% in use: see `scripts/memory.ts`. */
 const LOW_MEMORY = 0.35;
@@ -20,8 +20,8 @@ export function bytesOf(size: string) {
 /** How much is in use of the mapping of this size, by Linux's list of what a process has mapped.
  * Should others have the same size, the fullest counts. */
 export function usedOf(smaps: string, bytes: number) {
-  const mappings = smaps.matchAll(new RegExp(`^Size: +${bytes / 1024} kB\\n(?:(?!Size:).*\\n)*?Rss: +(\\d+) kB$`, "gm"));
-  const used = [...mappings].map(([, kb]) => Number(kb) * 1024);
+  const mappings = smaps.matchAll(new RegExp(`^Size: +${bytes / 1024} kB\\n(?:(?!Size:).*\\n)*?Rss: +(\\d+) kB\\n(?:(?:(?!Size:).*\\n)*?Swap: +(\\d+) kB$)?`, "gm"));
+  const used = [...mappings].map(([, kb, swapped = 0]) => (Number(kb) + Number(swapped)) * 1024);
   return used.length ? Math.max(...used) : undefined;
 }
 
@@ -43,7 +43,7 @@ export async function roomIn(dir: string, given = ENGINE_MEMORY): Promise<Room> 
   return { freeGb, memory: used === undefined ? used : Math.round((used / bytesOf(given)) * 1000) / 1000 };
 }
 
-/** Whether it is time to slow down, and whether to take no more calls: a full disk or memory stops the engine for good. */
+/** Whether it is time to slow down, and whether to take only cash-outs: a full disk or memory stops the engine for good. */
 export const shortOf = ({ freeGb, memory = 0 }: Room) => ({
   low: freeGb < LOW_GB ? `Only ${freeGb} GB of disk left` : memory > LOW_MEMORY ? `${Math.round(memory * 100)}% of the engine's memory is in use` : undefined,
   full: freeGb < FULL_GB || memory > FULL_MEMORY,

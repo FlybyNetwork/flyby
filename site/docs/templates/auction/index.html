@@ -51,7 +51,7 @@ sale.ends = TimePoint::new(*sale.ends + gap);</code></pre>
   </section>
   <section id="kept-back">
     <h2>A bid that is kept back costs a tenth</h2>
-    <p>Nothing stops one person from sealing ten bids from ten keys, waiting for the others, and showing only the cheapest that wins. So <code>refund</code> keeps a tenth of the deposit of a bid that was not shown. It stays with the contract, for what bids cost to store. The seller does not get it: the operator could sell something, leave out the others' calls to <code>show</code>, and collect. It does not if nothing was sold, or if the session was away for over 3 seconds during the sale.</p>
+    <p>Nothing stops one person from sealing ten bids from ten keys, waiting for the others, and showing only the cheapest that wins. So <code>refund</code> keeps a tenth of the deposit of a bid that was not shown. It stays in the contract for good, as nothing takes it out. The seller does not get it: the operator could sell something, leave out the others' calls to <code>show</code>, and collect. It does not if nothing was sold, or if the session was away for over 3 seconds during the sale.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>let kept_back = !shown &amp;&amp; sale.best.is_some() &amp;&amp; sale.stalls == 0;
 let forfeit = if kept_back { deposit / FORFEIT } else { 0 };</code></pre>
     <p>A deposit is at least 1 XLM, because the contract pays for the storage of every bid.</p>

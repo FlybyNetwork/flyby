@@ -1,4 +1,4 @@
-c8d6879b142bd7e32cc53adb4bfbc0ab14483e71 apps/auction/contract
+6a41b676616acf110451ece36725f9e08dc9500a apps/auction/contract
 c4a88da1b73ab32908da4418364775764f408e57 apps/auction/stellar
 a919bbb4da4a39bffe2b2a00e334069bbdc7f643 apps/budget/contract
 9e5112c0732a001d1f5ac4e23d013340906ab5bd apps/budget/stellar

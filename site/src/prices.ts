@@ -17,7 +17,17 @@ const $ = <T extends Element = HTMLElement>(id: string) => document.getElementBy
 const dollars = (price: number) =>
   `$${price.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: price < 10 ? 5 : 2 })}`;
 
-const flyby = await openFlyby(GATEWAY, { background: true });
+const flyby = await (async () => {
+  for (;;) {
+    try {
+      return await openFlyby(GATEWAY, { background: true });
+    } catch {
+      $("fast-note").textContent = "The session does not answer. Trying again";
+      $("slow-note").textContent = "Its address comes from the session";
+      await new Promise((done) => setTimeout(done, ASK_MS));
+    }
+  }
+})();
 const { feeds, network } = flyby.status;
 const home = await fetch("/oracle.json").then(async (r) => ((await r.json()) as { home: string }).home).catch(() => undefined);
 const oracle = home
@@ -35,14 +45,21 @@ function show(feed: (typeof feeds)[number]) {
   $("slow-note").textContent = "Asking the contract";
 
   const address = engineAddress(feed.engine);
+  /** The time of a price that was posted before this page asked for it. */
+  let old: number | undefined;
   const hear = (price: bigint) => {
+    old = undefined;
     if (open) run.push({ at: performance.now(), price: Number(price) / 1e8 });
   };
   const unfollow = flyby.follow({
     contracts: [address],
     connected: async () => {
       const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address, args: undefined });
-      if (value) hear(value.price);
+      if (!value) return;
+      hear(value.price);
+      const at = Number(value.at / 1_000_000n);
+      // Some clocks are off by seconds.
+      if (Date.now() - at > 60_000) old = at;
     },
     take: (events) => {
       for (const e of events) {
@@ -83,7 +100,9 @@ function show(feed: (typeof feeds)[number]) {
     if (last) {
       $("fast").textContent = dollars(last.price);
       const lately = run.filter((m) => m.at > now - 1000).length;
-      $("fast-note").textContent = now - last.at > QUIET_MS
+      $("fast-note").textContent = old
+        ? `Stopped. Posted ${new Date(old).toLocaleString()}`
+        : now - last.at > QUIET_MS
         ? `Not posted for ${Math.round((now - last.at) / 1000)} seconds`
         : `${lately} ${lately === 1 ? "price" : "prices"} in the last second`;
     }

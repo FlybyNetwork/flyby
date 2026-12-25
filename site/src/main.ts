@@ -5,7 +5,7 @@ import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { Chart } from "./chart.ts";
-import { aboutLink, detail, direction, learnNames, link, nameOf, row, txLink } from "./entries.ts";
+import { aboutLink, detail, direction, learnNames, link, nameOf, row, showRows, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
 import { showReadings } from "./readings.ts";
@@ -253,11 +253,10 @@ function takeEntries(entries: Entry[], latest: number, done: boolean) {
   if (entries.length === 0) return;
   recent.push(...entries);
   recent.splice(0, recent.length - SHOWN);
-  $("entries").replaceChildren(
-    ...recent
-      .toReversed()
-      .map((e) => row([nameOf(e), aboutLink(e), detail(e), e.at.toLocaleTimeString(), txLink(e.tx)])),
-  );
+  showRows($("entries"), recent.toReversed().map((e) => ({
+    id: e.id,
+    make: () => row([nameOf(e), aboutLink(e), detail(e), e.at.toLocaleTimeString(), txLink(e.tx)]),
+  })));
 }
 
 /** The price from the session's feed, while it is on the screen. */

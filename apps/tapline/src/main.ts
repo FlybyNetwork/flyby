@@ -1,7 +1,7 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/martian-mono";
 import "./style.css";
-import { type ContractSigner, engineAddress, type Flyby, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type How, TooLittle } from "../../account.ts";
 import { clockGap } from "../../clock.ts";
@@ -109,6 +109,7 @@ async function tap(column: number, row: number) {
 }
 
 function why(e: unknown) {
+  if (e instanceof NotTaken) return `${e.message}.`;
   if (!refusal(e)) return "No answer to that tap. If it landed, it will show on the board.";
   const text = e instanceof Error ? e.message : "";
   if (text.includes("OddsMoved")) return "The odds moved first. Your stake is untouched.";
@@ -308,7 +309,7 @@ async function open() {
     } catch (e) {
       console.error(e);
       notice(
-        refusal(e)
+        e instanceof NotTaken ? `${e.message}.` : refusal(e)
           ? "The cash-out was refused. Your balance is untouched."
           : "No answer to the cash-out. Your balance will show whether it went through.",
       );

@@ -18,10 +18,10 @@
               <tr><td>Way out</td><td>720 ledgers after asking, about an hour</td></tr>
               <tr><td>Price history</td><td>A week</td></tr>
               <tr><td>Calls to a gateway</td><td>300 a second for each caller, in bursts of up to 600, and 100 waiting for an answer at once</td></tr>
-              <tr><td>Bytes of calls that change something</td><td>300 KB a second for each caller, in bursts of up to 10 MB, as they stay on the disk. A twentieth of that when little room is left</td></tr>
+              <tr><td>Bytes of calls that change something</td><td>300 KB a second for each caller, in bursts of up to 10 MB, as they stay on the disk. A twentieth of that when little room is left on the disk or in the engine's memory</td></tr>
               <tr><td>Answers left unread</td><td>48 MB for each caller, for 30 seconds</td></tr>
               <tr><td>Event streams</td><td>50 for each caller, 1,000 in all. A contract that logs more than can be passed on, some 5,000 events in one read, is not followed for a minute</td></tr>
-              <tr><td>What all contracts of a session store</td><td>About two thirds of the memory its operator gives the engine, which is 2 GB unless they say otherwise. Past that the session stops until it is given more</td></tr>
+              <tr><td>What all contracts of a session store</td><td>55% of the memory its operator gives the engine, which is 2 GB unless they say otherwise. From 35% on the session runs slowly, and past 55% it takes only cash-outs until it is given more: one every two seconds for each caller, in bursts of up to 16, and 20 times that from all</td></tr>
               <tr><td>Faucet</td><td>20 session tokens, enough to store 20 MB. 30 requests an hour for each caller, or 300 in all when the session answers only on its own machine</td></tr>
             </tbody>
           </table>

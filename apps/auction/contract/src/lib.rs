@@ -299,8 +299,8 @@ impl Auction {
     }
 
     /// Gives back the caller's deposit, less the price if they bought. If someone
-    /// bought and the caller never showed their bid, a part stays here, for what bids
-    /// cost to store: else one person could seal many, and show only the cheapest
+    /// bought and the caller never showed their bid, a part stays here for
+    /// good: else one person could seal many, and show only the cheapest
     /// that wins. The seller does not get it, as they may be the operator, who could
     /// leave out the others' calls to `show`.
     pub fn refund(&mut self, auction: u64) {

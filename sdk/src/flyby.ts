@@ -33,8 +33,10 @@ export interface Status {
   block: number;
   /** Room left on the disk of the session, in GB. Its history only grows. */
   freeGb: number;
-  /** The share of the engine's memory in use, if it runs on Linux: from 0.55 on it takes no more calls. */
+  /** The share of the engine's memory in use, if it runs on Linux: from 0.55 on it takes only cash-outs. */
   memory?: number;
+  /** Its disk or memory is nearly full, so it takes only cash-outs until its operator makes room. */
+  full?: boolean;
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. */
   cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean };
@@ -198,6 +200,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         const now = await statusOf(url);
         if (now.hub !== status.hub || now.operator !== operator) throw new Error("Another session runs here now. Open it before you deposit");
         if (now.closing) throw new Error("This session is closing and takes no more deposits");
+        if (now.full) throw new Error("This session has nearly run out of room, so it takes only cash-outs, and no deposits");
         if (now.cashOuts.held) throw new Error("This session pays nobody out for now, so it takes no deposits either");
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);

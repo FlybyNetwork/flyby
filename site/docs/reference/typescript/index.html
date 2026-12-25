@@ -28,7 +28,7 @@
 <h2>On the session</h2>
 <p>Calls, deployments and the session's own token.</p>
 </section>
-<source-entries src="sdk/src/engine.ts" item="*"><p data-for="connect">A Thruput client without the rest of Flyby. <code>openFlyby</code> gives you one as <code>client</code>.</p><p data-for="openWallet"><code>flyby.wallet(seed)</code> does this for you.</p><p data-for="gas">The gas limit of a call. The default fits most.</p><p data-for="refusal">Anything else is a <code>NoAnswer</code>, and may still have landed, so read the state.</p></source-entries>
+<source-entries src="sdk/src/engine.ts" item="*"><p data-for="connect">A Thruput client without the rest of Flyby. <code>openFlyby</code> gives you one as <code>client</code>.</p><p data-for="openWallet"><code>flyby.wallet(seed)</code> does this for you.</p><p data-for="gas">The gas limit of a call. The default fits most.</p><p data-for="refusal">Anything else is a <code>NoAnswer</code>, which may still have landed, so read the state, or a <code>NotTaken</code>, which did not.</p></source-entries>
 <source-entries src="sdk/src/random.ts" item="*"></source-entries>
 <section id="on-stellar">
 <h2>On Stellar</h2>
