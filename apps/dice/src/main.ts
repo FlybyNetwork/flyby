@@ -79,6 +79,7 @@ on("start", "Opening a game. Stellar takes about 5 seconds.", async () => {
 on("roll", "", async () => {
   await game.roll();
   await again();
+  return "";
 });
 on("bank", "", async () => {
   await game.bank();

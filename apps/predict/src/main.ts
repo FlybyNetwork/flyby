@@ -115,6 +115,7 @@ async function past(open: bigint) {
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
   await me.start(() => {}, () => {});
   await again();
+  return "Your test money is here.";
 });
 on("out", "Cashing out", async () => {
   const amount = await me.cashOut(me.account);
@@ -123,8 +124,10 @@ on("out", "Cashing out", async () => {
 });
 for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
-    await me.stake(BigInt(open()), up, typed($<HTMLInputElement>("amount").value));
+    const amount = typed($<HTMLInputElement>("amount").value);
+    await me.stake(BigInt(open()), up, amount);
     await again();
+    return `${xlm(amount)} XLM is on ${up ? "up" : "down"}.`;
   });
 }
 on("claim", "Collecting", async () => {

@@ -214,9 +214,10 @@ fn the_highest_bid_buys_and_the_rest_comes_back() {
     h.at(2 * PHASE + 1);
     assert_eq!(h.balance("auction"), 1300);
     // Hers cost her a tenth of the deposit.
-    assert_eq!(BIDDERS.map(|name| seller_got(&h.refund(name))), [0, 0, 80]);
+    assert_eq!(BIDDERS.map(|name| seller_got(&h.refund(name))), [0, 0, 0]);
     h.at(2 * PHASE + 2);
-    assert_eq!(h.balance("auction"), 0);
+    // It stays there: a seller who runs the session could have left out her call.
+    assert_eq!(h.balance("auction"), 80);
     assert_eq!(BIDDERS.map(|name| h.balance(name)), [1000, 600, 920]);
     fails(h.refund("alice"), AuctionError::NoBid);
 }
@@ -370,11 +371,11 @@ fn choosing_among_bids_of_ones_own_costs_a_tenth_of_the_others() {
     h.show("bob", 200).assert_success();
     h.at(2 * PHASE);
     assert_eq!(seller_got(&h.tick()), 200);
-    // What is held is what was not given back yet.
+    // What is held is what was not given back yet, and the tenths, which nobody gets.
     let mut now = 2 * PHASE + 1;
     h.at(now);
-    for (name, got, held) in [("alice", 10, 300), ("carol", 30, 0), ("bob", 0, 0)] {
-        assert_eq!(seller_got(&h.refund(name)), got);
+    for (name, held) in [("alice", 310), ("carol", 40), ("bob", 40)] {
+        assert_eq!(seller_got(&h.refund(name)), 0);
         now += 1;
         h.at(now);
         assert_eq!(h.balance("auction"), held);

@@ -153,6 +153,7 @@ const value = (id: string) => $<HTMLInputElement>(id).value;
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
   await me.start(() => {}, () => {});
   await again();
+  return "Your test money is here.";
 });
 on("out", "Cashing out", async () => {
   const amount = await me.cashOut(me.account);
@@ -169,17 +170,21 @@ on("open", "Signing the limits on Stellar", async () => {
   return "The program can spend now, within your limits.";
 });
 on("add", "Adding to the budget", async () => {
-  await me.fund(me.place!.session, typed(value("amount")));
+  const amount = typed(value("amount"));
+  await me.fund(me.place!.session, amount);
   await again();
+  return `The program has ${xlm(amount)} XLM more to spend.`;
 });
 on("run", "", async () => {
   running = !running;
   if (running) work(me.place!.session).catch((e) => { running = false; say(e.message); });
   else $("pace").textContent = "";
+  return running ? "The program is buying." : "The program has stopped buying.";
 });
 on("close", "Taking back what is left", async () => {
   await me.close(me.place!.session);
   await again();
+  return "What was left is back in your balance.";
 });
 on("end", "Asking Stellar to end it", async () => {
   const { id, session } = me.place!;

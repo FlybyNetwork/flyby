@@ -21,10 +21,13 @@ flyby.status.operator;  // the operator your contract delegates to</code></pre><
 </dl><pre data-src="apps/wallet.ts"><code>/** Lets the player pick a wallet and an account in it. */
 export async function connect(theme: object): Promise&lt;StellarSigner> {
   const { kit: wallet, close } = await loaded(theme);
-  // The list of wallets knows only the mouse.
-  const leave = (e: KeyboardEvent) => e.key === "Escape" &amp;&amp; close();
-  addEventListener("keydown", leave);
-  const { address } = await ask(wallet.authModal()).finally(() => removeEventListener("keydown", leave));
+  const from = document.activeElement;
+  const picked = wallet.authModal();
+  const keys = withKeys(document.body.lastElementChild as HTMLElement, close);
+  const { address } = await ask(picked).finally(() => {
+    keys();
+    if (from instanceof HTMLElement) from.focus();
+  });
   return { address, signTransaction: (xdr, options) => ask(wallet.signTransaction(xdr, options)) };
 }</code></pre>
 </section>

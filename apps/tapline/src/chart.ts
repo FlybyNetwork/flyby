@@ -45,6 +45,7 @@ export class Chart {
   private middle = 0;
   private hover?: { x: number; y: number };
   private aim?: { column: number; row: number };
+  private pushed = false;
   private now = 0;
   private colours: Record<"paper" | "ink" | "faint" | "rule" | "mark" | "win" | "loss", string>;
 
@@ -85,7 +86,9 @@ export class Chart {
         };
       } else if (this.aim && (e.key === "Enter" || e.key === " ")) {
         // A held key must not go on buying as the squares move past.
-        if (!e.repeat) tapped(at.column, at.row);
+        // Nor may a press buy another column than the one read out, which has begun meanwhile.
+        if (this.aim.column !== at.column) (this.aim = at), (this.pushed = true);
+        else if (!e.repeat) tapped(at.column, at.row);
       } else return;
       e.preventDefault();
     });
@@ -97,6 +100,13 @@ export class Chart {
   /** The square picked with the arrow keys; it stays ahead of now. */
   get aimed() {
     return this.aim && { ...this.aim, column: Math.max(this.aim.column, columnAt(this.now) + 1) };
+  }
+
+  /** Whether a press found that the picked column had begun, and moved on instead. */
+  moved() {
+    const { pushed } = this;
+    this.pushed = false;
+    return pushed;
   }
 
   /** The picked square in words, for a screen reader. */

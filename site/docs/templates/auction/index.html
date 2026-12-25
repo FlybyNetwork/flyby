@@ -12,7 +12,7 @@
       <li>While bidding is open, each bidder sends one seal and a deposit.</li>
       <li>For as long again, bidders show what they sealed.</li>
       <li>A <a href="/docs/timers/">timer</a> looks at the auction every second. At the end it pays the seller on Stellar and sends the result home. If it could not look for over 3 seconds, the session was away, and it moves the end by as long, so nobody misses the time to show a bid. It does that three times at most: an auction has to end even if its timer is gone. The end of bidding moves too, but not once it has passed.</li>
-      <li>Every bidder takes back their deposit. The buyer's is less by the price. If something was sold, whoever did not show their bid gets a tenth less, which goes to the seller.</li>
+      <li>Every bidder takes back their deposit. The buyer's is less by the price. If something was sold, whoever did not show their bid gets a tenth less.</li>
     </ol>
   </section>
   <section id="seal">
@@ -51,7 +51,7 @@ sale.ends = TimePoint::new(*sale.ends + gap);</code></pre>
   </section>
   <section id="kept-back">
     <h2>A bid that is kept back costs a tenth</h2>
-    <p>Nothing stops one person from sealing ten bids from ten keys, waiting for the others, and showing only the cheapest that wins. So <code>refund</code> keeps a tenth of the deposit of a bid that was not shown and sends it to the seller. It does not if nothing was sold, or if the session was away for over 3 seconds during the sale.</p>
+    <p>Nothing stops one person from sealing ten bids from ten keys, waiting for the others, and showing only the cheapest that wins. So <code>refund</code> keeps a tenth of the deposit of a bid that was not shown. It stays with the contract, for what bids cost to store. The seller does not get it: the operator could sell something, leave out the others' calls to <code>show</code>, and collect. It does not if nothing was sold, or if the session was away for over 3 seconds during the sale.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>let kept_back = !shown &amp;&amp; sale.best.is_some() &amp;&amp; sale.stalls == 0;
 let forfeit = if kept_back { deposit / FORFEIT } else { 0 };</code></pre>
     <p>A deposit is at least 1 XLM, because the contract pays for the storage of every bid.</p>

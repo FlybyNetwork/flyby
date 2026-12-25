@@ -27,6 +27,7 @@ for (const [name, value] of Object.entries(settings)) {
 }
 
 const flyby = await openFlyby(values.gateway, { background: true });
+const { hub, operator } = flyby.status;
 const maker = await startMaker(flyby, {
   file: join(values.dir, `maker-${flyby.status.port}.json`),
   app: values.app,
@@ -38,7 +39,7 @@ if (!values.app) {
   // The page reads this to find the book, and to tell our trades from everyone else's.
   const page = new URL("../public/", import.meta.url);
   mkdirSync(page, { recursive: true });
-  writeFileSync(new URL("market.json", page), JSON.stringify({ app: toBase58(maker.app), maker: toBase58(maker.me) }));
+  writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, app: toBase58(maker.app), maker: toBase58(maker.me) }));
 }
 log({ kind: "ready", app: toBase58(maker.app), maker: toBase58(maker.me) });
 const fill = () =>

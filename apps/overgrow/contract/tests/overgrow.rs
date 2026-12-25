@@ -144,6 +144,7 @@ fn commits(result: &TransactResult) -> Vec<(State, bool)> {
 fn the_biggest_plant_wins_the_round_and_stellar_hears_of_it() {
     let s = Session::open(nothing());
     s.join("alice", 0).assert_success();
+    s.pass(10);
     s.join("bob", 5).assert_success();
     s.pass(10);
     s.plant("alice", 0, 100).assert_success();
@@ -176,6 +177,7 @@ fn full_standings_make_room_only_for_a_better_player() {
     }
     let s = Session::open(state.as_slice().try_into().unwrap());
     s.join("alice", 0).assert_success();
+    s.pass(10);
     s.join("bob", 5).assert_success();
     for wins in 1..=3 {
         s.pass(3000);
@@ -240,6 +242,8 @@ fn seeds_belong_to_their_seat_and_take_time() {
 #[test]
 fn a_player_cannot_take_two_seats_in_one_block() {
     let s = Session::open(nothing());
+    s.run("anyone", || game().wake()).assert_success();
+    s.pass(10);
     s.join("alice", 0).assert_success();
     s.join("bob", 1).assert_success();
     assert!(!s.join("alice", 2).is_success());
@@ -266,6 +270,7 @@ fn a_seed_that_misses_the_last_step_is_not_kept_for_the_next_round() {
 fn a_player_who_sits_a_round_out_loses_the_seat() {
     let s = Session::open(nothing());
     s.join("alice", 0).assert_success();
+    s.pass(10);
     s.join("bob", 1).assert_success();
     s.pass(10);
     s.grow_to(0);
@@ -312,6 +317,19 @@ fn the_timer_drives_growth_and_stops_when_nobody_plays() {
         FlybyTasksClient::new(&who("tasks")).task(&who("game"), ROOM)
     });
     assert_eq!(task.assert_return_as::<Option<Task>>(), None);
+}
+
+#[test]
+fn a_seat_is_not_taken_without_the_timer_that_frees_it() {
+    let s = Session::open(nothing());
+    for seat in 0..s.players().len() as u32 {
+        s.join(&format!("p{seat}"), seat).assert_success();
+        s.pass(10);
+    }
+    let task = s.run("anyone", || {
+        FlybyTasksClient::new(&who("tasks")).task(&who("game"), ROOM)
+    });
+    assert!(task.assert_return_as::<Option<Task>>().is_some());
 }
 
 #[test]
