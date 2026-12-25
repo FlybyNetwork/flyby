@@ -511,9 +511,9 @@ async function open() {
       await player.fund().catch((e) => console.warn("No new funds:", e));
       const mine = mySeat();
       if (mine !== undefined) {
-        // Whoever has a seat gets no other, but hears if the arena is closed.
+        // Whoever has a seat gets no other, but hears if the arena is closed or the session full.
         await player.join((mine + 1) % SEATS).catch((e) => {
-          if (!refusal(e) || e.message === "WrongRoom") throw e;
+          if (e.message === "WrongRoom" || e instanceof NotTaken) throw e;
         });
       }
       // That can take a while, and someone may have taken their place.

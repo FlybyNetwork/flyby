@@ -1039,14 +1039,14 @@ test("the engine slows down for background programs and speeds up for people", a
 });
 
 test("a page keeps the session awake only while someone is at it", async (t) => {
-  const asked = new Set<string>();
+  const asked: string[] = [];
   const page = Object.assign(new EventTarget(), { hidden: false });
   const [{ fetch }, { now }] = [globalThis, performance];
   let later = 0;
   Object.assign(globalThis, {
     document: page,
     fetch: (to: string, init?: RequestInit) => {
-      if (to.includes("/rpc")) asked.add(to.includes("&background") ? "background" : "awake");
+      if (to.includes("/rpc")) asked.push(to.includes("&background") ? "background" : "awake");
       return fetch(to, init);
     },
   });
@@ -1056,9 +1056,11 @@ test("a page keeps the session awake only while someone is at it", async (t) => 
     performance.now = now;
     Reflect.deleteProperty(globalThis, "document");
   });
+  // A page that could not start opens it again and again.
+  for (let i = 0; i < 5; i++) await openFlyby(url);
   const { client } = await openFlyby(url);
   const since = async (work: () => unknown) => {
-    asked.clear();
+    asked.length = 0;
     await work();
     return [...asked];
   };

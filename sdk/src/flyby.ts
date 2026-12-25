@@ -91,6 +91,24 @@ const ALONE_MS = 900_000;
 /** A little less than a session stays at full speed after a call. */
 const AWAKE_MS = 240_000;
 
+/** When each page was last touched, and what wakes its sessions then: one for each, however often it is opened. */
+const touches = new WeakMap<Document, { at: number; wake: Map<string, () => void> }>();
+
+function touchesOf(page: Document) {
+  const known = touches.get(page);
+  if (known) return known;
+  const touch = { at: performance.now(), wake: new Map<string, () => void>() };
+  touches.set(page, touch);
+  // Coming back to the page is a touch too.
+  for (const kind of ["pointerdown", "pointermove", "keydown", "wheel", "visibilitychange"]) {
+    page.addEventListener(kind, () => {
+      touch.at = performance.now();
+      for (const wake of touch.wake.values()) wake();
+    }, { capture: true, passive: true });
+  }
+  return touch;
+}
+
 async function statusOf(url: string): Promise<Status> {
   const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
@@ -108,11 +126,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
   const page = globalThis.document as Document | undefined;
-  let touched = performance.now();
+  const touch = page && !background ? touchesOf(page) : undefined;
   /** The last call that keeps the session at full speed. */
-  let called = touched;
+  let called = performance.now();
   // A page that nobody is at must not keep the engine at full speed.
-  const alone = () => background || !!page && (page.hidden || performance.now() > touched + ALONE_MS);
+  const alone = () => background || !!touch && (page!.hidden || performance.now() > touch.at + ALONE_MS);
   const client = await connect(`${url}/rpc?receipt`, {
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
@@ -122,14 +140,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return fetch(rpc, init);
     },
   });
-  // Coming back to the page is a touch too.
-  for (const kind of ["pointerdown", "pointermove", "keydown", "wheel", "visibilitychange"]) {
-    page?.addEventListener(kind, () => {
-      touched = performance.now();
-      // Any call wakes the engine, and this page may have none to make.
-      if (!alone() && touched > called + AWAKE_MS) client.getChainTip().catch(() => {});
-    }, { capture: true, passive: true });
-  }
+  // Any call wakes the engine, and this page may have none to make.
+  touch?.wake.set(url, () => {
+    if (!alone() && performance.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});
+  });
   const showFrom = readFrom(client);
   /** The newest block we know of, and when we heard of it. */
   let tip = { height: BigInt(status.block), at: performance.now() };
