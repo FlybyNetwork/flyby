@@ -21,7 +21,7 @@ home when the app is done. Stellar stays the owner throughout.
   Its contract always holds what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
 - **Holdfast**, a first-person shooter for eight in `apps/holdfast`. The contract decides every
-  step and shot. Where its sounds and player moves come from is under
+  step and shot. Its page is not in this repository; see
   [Credits](#credits).
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
   or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.
@@ -238,10 +238,10 @@ Not built: private sessions, sessions in several regions, disputes.
 - **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
   some 2 GB a day while idle and 4 GB an hour in use. Each call adds about 6 KB, so 100
   calls a second take 2 GB an hour more. A restart reads it all back, 5
-  seconds per 40,000 blocks, however many calls are in them. After three days of full speed that passes the hour in
-  which users can take their records home, so start a new session before then. A crash
-  at a bad moment adds the time to index the last minute again, about as long as that
-  minute was. Each block is two small files, so keep them on a filesystem that packs
+  to 7 seconds per 40,000 blocks, however many calls are in them. Within three days of full speed that passes the hour in
+  which users can take their records home, so start a new session before then. The first
+  restart after busy play also indexes the last of it again: after an hour of a full arena that took
+  43 seconds more, 89 in all. Each block is two small files, so keep them on a filesystem that packs
   those, such as btrfs: it took a quarter of the space for them when we measured.
   `/status` says how many GB are left, and the gateway warns in its log below 10.
 - **A new session starts empty.** When an operator stops one for good, its records can
@@ -314,11 +314,6 @@ Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately.
 
 ## Credits
 
-These files in `apps/holdfast/public` come from others:
-
-| File | From | Licence |
-| --- | --- | --- |
-| `player.glb` | Quaternius, Universal Animation Library, cut down to what the game uses by `scripts/player.py` | CC0 |
-| `sounds/shot-*`, `open`, `load`, `empty` | Free Firearm Sound Library, as cut in RetroFleshed Arsenal 128, mixed for Holdfast | CC0 |
-| `sounds/step-*` | Fantozzi's footsteps, cut for Holdfast | CC0 |
-
+The models in that page are bought or freely licensed ones that may be played with but not passed on as files.
+So the built page goes into `apps/holdfast/game`, which is not in this repository. Without it the contract and the
+arena run, and <http://localhost:5181> says that the page is missing. The game names the makers under Settings.
