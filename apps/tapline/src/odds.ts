@@ -22,6 +22,12 @@ export const WEIGHTS = [
   1162n, 532n, 229n, 92n, 35n,
 ];
 
+/** No column that starts within this many seconds after an hour or a half hour is sold, as Bitcoin jumps there. */
+export const CLOSED = 60;
+/** One that starts with a minute, or a fifth minute, pays for a touch as if it were this many hundredths as likely. */
+export const MARKED = [125n, 150n] as const;
+export const isSold = (column: number) => (column * COLUMN) % 1800 >= CLOSED;
+
 /** Nothing is sold while the average five-second move is above this many rows. */
 export const FASTEST = 8;
 
@@ -35,22 +41,22 @@ export const LEVELS = [1000n, 3000n, 8000n, 24_000n];
  * the one it is in. By percent down, by wait and then level across. */
 export const CHANCES = [
   [
-    [6992n, 8797n, 4624n, 10914n, 1049n, 8527n, 7113n, 20626n, 14778n, 20612n, 10687n, 41492n],
-    [32452n, 83538n, 37946n, 32933n, 1049n, 96709n, 35480n, 26029n, 97316n, 87216n, 26039n, 41492n],
-    [32452n, 107109n, 60527n, 56234n, 1049n, 108141n, 66235n, 61222n, 97316n, 105803n, 71051n, 41492n],
-    [32452n, 151401n, 124308n, 155314n, 1049n, 203038n, 138958n, 148151n, 159445n, 166284n, 171087n, 227973n],
-    [32452n, 227045n, 263226n, 339329n, 1049n, 292044n, 357869n, 437706n, 160448n, 234949n, 409072n, 571650n],
-    [32452n, 257117n, 504784n, 700526n, 122448n, 326509n, 657334n, 844936n, 273778n, 490958n, 635697n, 732364n],
-    [542458n, 573964n, 797208n, 971498n, 730811n, 842526n, 892178n, 917046n, 781857n, 832196n, 872837n, 894561n],
+    [1049n, 8948n, 4011n, 15937n, 11837n, 10099n, 6901n, 21415n, 3419n, 21320n, 11426n, 47218n],
+    [27917n, 82785n, 33772n, 30018n, 28226n, 98037n, 32288n, 23688n, 103198n, 82179n, 23881n, 47218n],
+    [27917n, 89881n, 56070n, 56975n, 28226n, 102776n, 65065n, 60623n, 103198n, 98413n, 66912n, 47218n],
+    [27917n, 134985n, 115691n, 151636n, 28226n, 190876n, 135841n, 141557n, 160642n, 158293n, 162474n, 222302n],
+    [27917n, 207115n, 251271n, 330152n, 28226n, 270597n, 340730n, 432179n, 188230n, 226386n, 385222n, 562252n],
+    [27917n, 226594n, 477664n, 687135n, 178714n, 310033n, 623326n, 815542n, 375978n, 540046n, 607571n, 715641n],
+    [600828n, 594051n, 746414n, 968697n, 875944n, 1032183n, 953388n, 943745n, 921389n, 967494n, 953663n, 945635n],
   ],
   [
     [1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n],
     [26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n],
-    [348322n, 355161n, 408351n, 413096n, 343794n, 317794n, 451217n, 433149n, 360205n, 258204n, 222885n, 216451n],
-    [348322n, 355161n, 408351n, 413096n, 343794n, 317794n, 451217n, 433149n, 360205n, 258204n, 222885n, 216451n],
-    [1048576n, 902901n, 692172n, 676623n, 1047941n, 783087n, 451217n, 489785n, 637207n, 287122n, 261327n, 273389n],
-    [1048576n, 980985n, 913060n, 745084n, 1047941n, 804301n, 551360n, 529047n, 731025n, 439536n, 412743n, 459407n],
-    [1048576n, 980985n, 941350n, 845891n, 1047941n, 851173n, 833226n, 831282n, 919378n, 808181n, 820446n, 823774n],
+    [396510n, 380075n, 413400n, 449871n, 415625n, 339214n, 431539n, 467485n, 491314n, 245375n, 207935n, 184132n],
+    [396510n, 380075n, 413400n, 449871n, 415625n, 339214n, 431539n, 467485n, 491314n, 245375n, 207935n, 184132n],
+    [1048576n, 994922n, 745690n, 714574n, 1028450n, 823909n, 450013n, 467485n, 662143n, 278844n, 232563n, 184132n],
+    [1048576n, 1004296n, 934608n, 741635n, 1028450n, 823909n, 565915n, 467485n, 728927n, 380870n, 396467n, 432316n],
+    [1048576n, 1004296n, 945751n, 816401n, 1028450n, 846583n, 848720n, 801499n, 924073n, 773140n, 803774n, 798103n],
   ],
 ];
 
@@ -75,8 +81,10 @@ export interface Price {
 /** More movement makes other rows likelier, but the one the price is in less so. */
 export const assumed = (inside: boolean, level: number) => max(BigInt(level), inside ? 1n : (ROW * 446n) / 1000n);
 
-/** Prices the row whose lowest price is `row` rows up, for a column starting in `wait` ms. */
-export function price(market: Market, wait: number, row: number): Price {
+const likelier = (starts: number) => (starts % 60 ? 100n : MARKED[starts % 300 ? 0 : 1]);
+
+/** Prices the row whose lowest price is `row` rows up, for this column, starting in `wait` ms. */
+export function price(market: Market, column: number, wait: number, row: number): Price {
   const now = BigInt(market.price);
   const bottom = BigInt(row) * ROW;
   const top = bottom + ROW;
@@ -101,15 +109,16 @@ export function price(market: Market, wait: number, row: number): Price {
   return {
     formula: Number(chance) / Number(ONE),
     real: Number(held) / Number(ONE),
-    pays: Number((FAIR * ONE) / held),
+    pays: Number((100n * FAIR * ONE) / (held * likelier(column * COLUMN))),
   };
 }
 
 /** What the board shows: hundredths, or 0 for a square that is not sold. */
-export function multiplier(market: Market, wait: number, row: number) {
+export function multiplier(market: Market, column: number, wait: number, row: number) {
+  if (!isSold(column)) return 0;
   if (market.level > FASTEST * Number(ROW)) return 0;
   if (Math.abs(row - Math.floor(market.price / Number(ROW))) > REACH) return 0;
-  const { pays } = price(market, wait, row);
+  const { pays } = price(market, column, wait, row);
   return pays >= LEAST && pays <= MOST ? pays : 0;
 }
 

@@ -56,7 +56,8 @@ impl Game {
             .assert_return_as::<TimePoint>();
         let g = Game {
             env,
-            column: *now / SECOND / COLUMN + 20,
+            // Ten past an hour and five seconds: neither a time that nothing is sold at, nor a whole minute.
+            column: (*now / SECOND / 3600 + 1) * 3600 / COLUMN + 121,
             now: 0.into(),
         };
         g.run("owner", || {
@@ -466,6 +467,12 @@ fn no_column_opens_while_taps_on_many_are_not_settled() {
         g.next_block();
         ahead += 3;
     };
+    // It is not forgotten when later columns come round to the same places.
+    for later in [40, 62, 63, 64, 70, 80, 130] {
+        g.price((stopped + later) as i64 * 5000 - 7000, PRICE);
+        open(stopped + later).fails(TaplineError::LosingFast);
+        g.next_block();
+    }
     for ahead in (2..stopped).step_by(3) {
         for name in PLAYERS {
             g.settle(name, ahead, ROW_NOW + 2).assert_success();
@@ -474,7 +481,7 @@ fn no_column_opens_while_taps_on_many_are_not_settled() {
     }
     // It lost more than a tenth by then or did not, but nothing is in doubt any more.
     let down = FUND - g.free();
-    assert_eq!(open(stopped).is_success(), down <= g.free() / 10);
+    assert_eq!(open(stopped + 131).is_success(), down <= g.free() / 10);
 }
 
 /// The pool pays big wins column after column until no new one opens.
@@ -630,11 +637,44 @@ fn squares_beyond_the_tested_rows_are_not_sold() {
     for (away, sold) in [(-13, false), (-12, true), (12, true), (13, false)] {
         let low = (12_000 + away) as u64 * row;
         assert_eq!(
-            multiplier(&market, 18_900, low, row).is_some(),
+            multiplier(&market, 605, 18_900, low, row).is_some(),
             sold,
             "{away}"
         );
     }
+}
+
+/// Bitcoin jumps by the clock, which no average can know.
+#[test]
+fn nothing_is_sold_just_after_an_hour_or_a_half_hour() {
+    let g = Game::new();
+    let hour = (g.column * COLUMN).next_multiple_of(1800);
+    for (starts, sold) in [
+        (hour - 5, true),
+        (hour, false),
+        (hour + 55, false),
+        (hour + 60, true),
+    ] {
+        g.at((starts - 20) * SECOND);
+        let opened = g.run("anyone", move || app().open(starts / COLUMN));
+        if sold {
+            opened.assert_success();
+        } else {
+            opened.fails(TaplineError::ColumnClosed);
+        }
+    }
+    let row = 500_000_000;
+    let price = 12_000 * row;
+    let market = Market {
+        price,
+        level: 700_000_000,
+        low: price,
+        high: price,
+    };
+    let pays = |starts| multiplier(&market, starts, 7000, price + 2 * row, row);
+    assert_eq!(pays(1800), None);
+    // One that starts with a minute pays less, and with a fifth minute less again.
+    assert!(pays(660) < pays(665) && pays(600) < pays(660));
 }
 
 /// Expected values come from `expected` and `corners` in `backtest/backtest.py`.
@@ -650,7 +690,7 @@ fn odds_match_the_backtest() {
             high: price + above * 100_000_000,
         };
         let low = (12_000 + away) as u64 * row;
-        let pays = multiplier(&market, wait, low, row).unwrap_or(0) as i64;
+        let pays = multiplier(&market, 605, wait, low, row).unwrap_or(0) as i64;
         assert!(
             (pays - expected).abs() <= 2,
             "{level} {wait} {away} {below} {above}: {pays} {expected}"
@@ -662,35 +702,35 @@ fn odds_match_the_backtest() {
 /// dollars the last five seconds reached below and above the price, hundredths paid.
 const VECTORS: [(u64, u64, i64, u64, u64, i64); 57] = [
     (700, 1000, 0, 0, 0, 0),
-    (700, 1000, 1, 0, 0, 212),
-    (700, 1000, -2, 0, 0, 434),
-    (700, 1000, 4, 0, 0, 1661),
+    (700, 1000, 1, 0, 0, 226),
+    (700, 1000, -2, 0, 0, 459),
+    (700, 1000, 4, 0, 0, 1826),
     (700, 1000, -7, 0, 0, 0),
-    (700, 7300, 0, 0, 0, 190),
-    (700, 7300, 1, 0, 0, 248),
-    (700, 7300, -2, 0, 0, 326),
-    (700, 7300, 4, 0, 0, 832),
+    (700, 7300, 0, 0, 0, 188),
+    (700, 7300, 1, 0, 0, 261),
+    (700, 7300, -2, 0, 0, 343),
+    (700, 7300, 4, 0, 0, 860),
     (700, 7300, -7, 0, 0, 0),
-    (700, 33000, 0, 0, 0, 393),
-    (700, 33000, 1, 0, 0, 442),
-    (700, 33000, -2, 0, 0, 475),
-    (700, 33000, 4, 0, 0, 619),
-    (700, 33000, -7, 0, 0, 1183),
-    (200, 1000, 1, 0, 0, 608),
+    (700, 33000, 0, 0, 0, 422),
+    (700, 33000, 1, 0, 0, 467),
+    (700, 33000, -2, 0, 0, 501),
+    (700, 33000, 4, 0, 0, 652),
+    (700, 33000, -7, 0, 0, 1257),
+    (200, 1000, 1, 0, 0, 672),
     (200, 7300, -3, 0, 0, 0),
     (200, 18900, 5, 0, 0, 0),
-    (400, 1000, 1, 0, 0, 333),
-    (400, 7300, -3, 0, 0, 989),
-    (400, 18900, 5, 0, 0, 1336),
-    (1700, 1000, 1, 0, 0, 142),
-    (1700, 7300, -3, 0, 0, 262),
-    (1700, 18900, 5, 0, 0, 398),
-    (3400, 1000, 1, 0, 0, 134),
-    (3400, 7300, -3, 0, 0, 239),
-    (3400, 18900, 5, 0, 0, 344),
-    (9000, 1000, 1, 0, 0, 138),
-    (9000, 7300, -3, 0, 0, 245),
-    (9000, 18900, 5, 0, 0, 354),
+    (400, 1000, 1, 0, 0, 363),
+    (400, 7300, -3, 0, 0, 1036),
+    (400, 18900, 5, 0, 0, 1391),
+    (1700, 1000, 1, 0, 0, 146),
+    (1700, 7300, -3, 0, 0, 268),
+    (1700, 18900, 5, 0, 0, 410),
+    (3400, 1000, 1, 0, 0, 137),
+    (3400, 7300, -3, 0, 0, 242),
+    (3400, 18900, 5, 0, 0, 352),
+    (9000, 1000, 1, 0, 0, 141),
+    (9000, 7300, -3, 0, 0, 249),
+    (9000, 18900, 5, 0, 0, 363),
     (1, 4000, 0, 0, 0, 0),
     (1, 20000, 0, 0, 0, 0),
     (1, 33000, 0, 0, 0, 0),
@@ -698,26 +738,26 @@ const VECTORS: [(u64, u64, i64, u64, u64, i64); 57] = [
     (30, 20000, 0, 0, 0, 0),
     (30, 33000, 0, 0, 0, 0),
     (75, 4000, 0, 0, 0, 0),
-    (75, 20000, 0, 0, 0, 105),
+    (75, 20000, 0, 0, 0, 106),
     (75, 33000, 0, 0, 0, 122),
     (150, 4000, 0, 0, 0, 0),
-    (150, 20000, 0, 0, 0, 133),
+    (150, 20000, 0, 0, 0, 134),
     (150, 33000, 0, 0, 0, 168),
     (220, 4000, 0, 0, 0, 105),
-    (220, 20000, 0, 0, 0, 169),
-    (220, 33000, 0, 0, 0, 250),
-    (30, 20000, 1, 0, 0, 477),
-    (75, 33000, -1, 0, 0, 498),
+    (220, 20000, 0, 0, 0, 170),
+    (220, 33000, 0, 0, 0, 248),
+    (30, 20000, 1, 0, 0, 485),
+    (75, 33000, -1, 0, 0, 504),
     (700, 1000, 0, 40, 2, 0),
-    (700, 1000, 4, 40, 2, 417),
-    (700, 1000, -4, 40, 2, 452),
-    (700, 7300, 8, 40, 2, 1332),
-    (700, 7300, -8, 40, 2, 1421),
-    (700, 33000, 4, 40, 2, 587),
-    (400, 3000, 2, 3, 1, 592),
-    (400, 3000, -2, 1, 3, 592),
-    (1700, 3000, 6, 20, 90, 257),
-    (1700, 3000, -6, 20, 90, 238),
+    (700, 1000, 4, 40, 2, 441),
+    (700, 1000, -4, 40, 2, 480),
+    (700, 7300, 8, 40, 2, 1374),
+    (700, 7300, -8, 40, 2, 1469),
+    (700, 33000, 4, 40, 2, 617),
+    (400, 3000, 2, 3, 1, 634),
+    (400, 3000, -2, 1, 3, 634),
+    (1700, 3000, 6, 20, 90, 264),
+    (1700, 3000, -6, 20, 90, 244),
 ];
 
 /// In 43 days of real prices, how often the row the price was in was touched, in
@@ -739,7 +779,7 @@ fn a_calm_market_does_not_overpay_the_row_the_price_is_in() {
                 high: price,
             };
             let row = 500_000_000;
-            let pays = multiplier(&market, wait, 12_000 * row, row).unwrap_or(0);
+            let pays = multiplier(&market, 605, wait, 12_000 * row, row).unwrap_or(0);
             assert!(pays * won < 100_000, "{level} {wait}: {pays}");
         }
     }

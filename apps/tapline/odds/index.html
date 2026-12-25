@@ -34,7 +34,7 @@
         <h1>What a square pays, and why</h1>
         <p>
           The likelier the line is to touch a square, the less it pays. Then <strong class="hl">8% comes off for the house</strong>.
-          Expect to get back less than you stake. In a test on <a href="#tested">real prices</a>, someone who tapped every square lost about 21 of every 100.
+          Expect to get back less than you stake. In a test on <a href="#tested">real prices</a>, someone who tapped every square lost about 22 of every 100.
         </p>
       </section>
 
@@ -80,7 +80,7 @@
       </p>
 
       <section class="part">
-        <h2>Four things set the price</h2>
+        <h2>Five things set the price</h2>
         <div>
           <p><strong>How far away it is.</strong> A square level with the line is easier to touch than one $30 above it.</p>
           <p><strong>How soon it starts.</strong> A later square gives the price more time to wander, so the odds spread out and flatten.</p>
@@ -92,6 +92,10 @@
             <strong>What it just did.</strong> After a sharp move in the last five seconds, more tends to follow, a little of it the same
             way. So squares the line is not in pay less for a while, those ahead of it least.
           </p>
+          <p>
+            <strong>The clock.</strong> Bitcoin often jumps on the hour and the half hour, before any average can show it. So no square that starts in the
+            first minute after one is sold. It does so a little on every other minute too, and more on every fifth. Squares that start right on those pay about a fifth or a third less.
+          </p>
           <p>Your payout is fixed when your tap lands. Later moves change the board, not your square.</p>
         </div>
       </section>
@@ -102,11 +106,11 @@
         <div>
           <p>
             A random walk moves all the time. Real prices rest, then jump. So the formula says most squares are
-            touched more often than they are. How often depends on the odds, on how soon the square starts, on how fast the price moves, and on whether the price is in that row now. The contract bends its answer along this curve, fitted on 75 days of real prices. Where one part of that time differed from another, it leans to the side that pays less. Choose a square or set the average move above, and the curve follows.
+            touched more often than they are. How often depends on the odds, on how soon the square starts, on how fast the price moves, and on whether the price is in that row now. The contract bends its answer along this curve, fitted on 116 days of real prices. Where one part of that time differed from another, it leans to the side that pays less. Choose a square or set the average move above, and the curve follows.
           </p>
           <div class="curve">
             <span class="up">What real prices did</span>
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="The curve runs below the diagonal: at an average move of $6, two rows above the price, a formula chance of 50% counts as about 32%.">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="The curve runs below the diagonal: at an average move of $6, two rows above the price, a formula chance of 50% counts as about 31%.">
               <path class="even" d="M0 100L100 0" /><path id="curve" /><circle id="dot" r="2.4" />
             </svg>
             <span class="across"><span>0%</span><span>What the formula says</span><span>100%</span></span>
@@ -119,7 +123,7 @@
         <h2>Tested on days it had not&nbsp;seen</h2>
         <div>
           <p>
-            The test took one-second BTC/USDT prices from Binance for the 75 days from 10 October to 23 December 2026, with calm weekends and a crash in them.
+            The test took one-second BTC/USDT prices from Binance for the 116 days from 31 August to 24 December 2026, with calm weekends and a crash in them.
             Every 31 seconds it tapped every square on sale and settled each one. The odds were fitted on some of the days, then judged on the rest.
           </p>
           <div class="table" tabindex="0" role="region" aria-label="Results on days held back">
@@ -127,13 +131,13 @@
               <thead><tr><th>Kept by the pool, per 100 staked</th><th>Result</th></tr></thead>
               <tbody>
                 <tr><th>What the odds aim for, at least</th><td class="n">8.0</td></tr>
-                <tr><th>Fitted on four fifths of the days, judged on the fifth left out, for each fifth</th><td class="n">20.9</td></tr>
-                <tr><th>Fitted on the second half, judged on the first</th><td class="n">29.3</td></tr>
-                <tr><th>Fitted on the first half, judged on the second</th><td class="n">7.7</td></tr>
+                <tr><th>Fitted on four fifths of the days, judged on the fifth left out, for each fifth</th><td class="n">21.5</td></tr>
+                <tr><th>Fitted on the second half, judged on the first</th><td class="n">30.0</td></tr>
+                <tr><th>Fitted on the first half, judged on the second</th><td class="n">5.6</td></tr>
               </tbody>
             </table>
           </div>
-          <p>The last line is the hardest test: odds that had seen only calm weeks met the wild ones after them. The odds in the contract are fitted on all 75 days, so they know both.</p>
+          <p>The last line is the hardest test: odds that had seen only calm weeks met the wild ones after them. The odds in the contract are fitted on all 116 days, so they know both.</p>
         </div>
       </section>
 
@@ -142,15 +146,15 @@
         <div>
           <p>
             An average can hide squares that pay too much. So the test also sorts the taps into kinds, by what the board shows: the row, the
-            wait and how fast the price moves, and again by the size and direction of its last move. That gives over 600 kinds with enough taps to judge.
+            wait and how fast the price moves, by the size and direction of its last move, and by the time of the hour and of the day. That gives over 2,800 kinds with enough taps to judge.
           </p>
           <p>
-            <strong>With a fifth of the days left out at a time, no kind clearly paid the player.</strong> The few kinds that had paid on the other days
-            lost at least 3 per 100 staked on the days left out.
+            <strong>With a fifth of the days left out at a time, no kind clearly paid the player.</strong> Hardly any had paid on the other days, and
+            someone who tapped only those came out about even at best.
           </p>
           <p>
-            <strong>In the hardest test, many did.</strong> Against odds that knew only calm weeks, 99 kinds paid once the market turned wild. The best paid 23 per
-            100, give or take 3. A market unlike all of these 75 days could do the same to the odds in the contract. Then <a href="/fair-play/#brake">the brake</a> limits the loss, not the odds.
+            <strong>In the hardest test, many did.</strong> Against odds that knew only calm weeks, 187 kinds paid once the market turned wild. The best paid 31 per
+            100, give or take 3. A market unlike all of these 116 days could do the same to the odds in the contract. Then <a href="/fair-play/#brake">the brake</a> limits the loss, not the odds.
           </p>
         </div>
       </section>
@@ -163,12 +167,12 @@
               Each day, priced by odds fitted without it and the days around it. From 3 to 5 December Bitcoin fell from about
               $59,000 to $43,000.
             </p>
-            <p><strong>The pool kept something every day, but only 2.5 per 100 staked on its worst.</strong> That is for all squares together. A few taps can go either way on any day, and other weeks may be unlike these.</p>
+            <p><strong>The pool kept something on every day but one. On 5 December it lost 3.1 per 100 staked.</strong> That is for all squares together. A few taps can go either way on any day, and other weeks may be unlike these.</p>
           </div>
         </div>
         <figure>
-          <svg viewBox="0 0 750 250" preserveAspectRatio="none" role="img" aria-label="75 bars, one a day. The pool kept something every day: at least 2.5 per 100 staked, on 5 December, and at most 59, on 10 October."><rect class="up" x="1" y="12" width="8" height="238" /><rect class="up" x="11" y="50" width="8" height="200" /><rect class="up" x="21" y="134" width="8" height="116" /><rect class="up" x="31" y="139" width="8" height="111" /><rect class="up" x="41" y="156" width="8" height="94" /><rect class="up" x="51" y="150" width="8" height="100" /><rect class="up" x="61" y="146" width="8" height="104" /><rect class="up" x="71" y="76" width="8" height="174" /><rect class="up" x="81" y="128" width="8" height="122" /><rect class="up" x="91" y="140" width="8" height="110" /><rect class="up" x="101" y="151" width="8" height="99" /><rect class="up" x="111" y="146" width="8" height="104" /><rect class="up" x="121" y="148" width="8" height="102" /><rect class="up" x="131" y="146" width="8" height="104" /><rect class="up" x="141" y="110" width="8" height="140" /><rect class="up" x="151" y="102" width="8" height="148" /><rect class="up" x="161" y="151" width="8" height="99" /><rect class="up" x="171" y="140" width="8" height="110" /><rect class="up" x="181" y="130" width="8" height="120" /><rect class="up" x="191" y="146" width="8" height="104" /><rect class="up" x="201" y="157" width="8" height="93" /><rect class="up" x="211" y="91" width="8" height="159" /><rect class="up" x="221" y="71" width="8" height="179" /><rect class="up" x="231" y="150" width="8" height="100" /><rect class="up" x="241" y="147" width="8" height="103" /><rect class="up" x="251" y="156" width="8" height="94" /><rect class="up" x="261" y="159" width="8" height="91" /><rect class="up" x="271" y="157" width="8" height="93" /><rect class="up" x="281" y="28" width="8" height="222" /><rect class="up" x="291" y="62" width="8" height="188" /><rect class="up" x="301" y="152" width="8" height="98" /><rect class="up" x="311" y="160" width="8" height="90" /><rect class="up" x="321" y="168" width="8" height="82" /><rect class="up" x="331" y="160" width="8" height="90" /><rect class="up" x="341" y="165" width="8" height="85" /><rect class="up" x="351" y="172" width="8" height="78" /><rect class="up" x="361" y="162" width="8" height="88" /><rect class="up" x="371" y="164" width="8" height="86" /><rect class="up" x="381" y="165" width="8" height="85" /><rect class="up" x="391" y="178" width="8" height="72" /><rect class="up" x="401" y="166" width="8" height="84" /><rect class="up" x="411" y="153" width="8" height="97" /><rect class="up" x="421" y="168" width="8" height="82" /><rect class="up" x="431" y="150" width="8" height="100" /><rect class="up" x="441" y="151" width="8" height="99" /><rect class="up" x="451" y="181" width="8" height="69" /><rect class="up" x="461" y="192" width="8" height="58" /><rect class="up" x="471" y="159" width="8" height="91" /><rect class="up" x="481" y="169" width="8" height="81" /><rect class="up" x="491" y="143" width="8" height="107" /><rect class="up" x="501" y="145" width="8" height="105" /><rect class="up" x="511" y="170" width="8" height="80" /><rect class="up" x="521" y="170" width="8" height="80" /><rect class="up" x="531" y="160" width="8" height="90" /><rect class="up" x="541" y="214" width="8" height="36" /><rect class="up" x="551" y="219" width="8" height="31" /><rect class="up" x="561" y="240" width="8" height="10" /><rect class="up" x="571" y="220" width="8" height="30" /><rect class="up" x="581" y="222" width="8" height="28" /><rect class="up" x="591" y="207" width="8" height="43" /><rect class="up" x="601" y="175" width="8" height="75" /><rect class="up" x="611" y="204" width="8" height="46" /><rect class="up" x="621" y="207" width="8" height="43" /><rect class="up" x="631" y="212" width="8" height="38" /><rect class="up" x="641" y="196" width="8" height="54" /><rect class="up" x="651" y="201" width="8" height="49" /><rect class="up" x="661" y="175" width="8" height="75" /><rect class="up" x="671" y="171" width="8" height="79" /><rect class="up" x="681" y="185" width="8" height="65" /><rect class="up" x="691" y="186" width="8" height="64" /><rect class="up" x="701" y="186" width="8" height="64" /><rect class="up" x="711" y="205" width="8" height="45" /><rect class="up" x="721" y="208" width="8" height="42" /><rect class="up" x="731" y="200" width="8" height="50" /><rect class="up" x="741" y="176" width="8" height="74" /></svg>
-          <figcaption><span>10 Oct</span><span class="mid">5 Dec, the lowest: 2.5 kept</span><span>23 Dec</span></figcaption>
+          <svg viewBox="0 0 1160 260" preserveAspectRatio="none" role="img" aria-label="116 bars, one a day. The pool kept something on every day but 5 December, when it lost 3.1 per 100 staked. The most it kept was 59, on 3 October."><rect class="up" x="1" y="147" width="8" height="98" /><rect class="up" x="11" y="142" width="8" height="103" /><rect class="up" x="21" y="140" width="8" height="105" /><rect class="up" x="31" y="144" width="8" height="101" /><rect class="up" x="41" y="145" width="8" height="100" /><rect class="up" x="51" y="76" width="8" height="169" /><rect class="up" x="61" y="93" width="8" height="152" /><rect class="up" x="71" y="123" width="8" height="122" /><rect class="up" x="81" y="153" width="8" height="92" /><rect class="up" x="91" y="143" width="8" height="102" /><rect class="up" x="101" y="138" width="8" height="107" /><rect class="up" x="111" y="133" width="8" height="112" /><rect class="up" x="121" y="10" width="8" height="235" /><rect class="up" x="131" y="61" width="8" height="184" /><rect class="up" x="141" y="139" width="8" height="106" /><rect class="up" x="151" y="141" width="8" height="104" /><rect class="up" x="161" y="148" width="8" height="97" /><rect class="up" x="171" y="136" width="8" height="109" /><rect class="up" x="181" y="141" width="8" height="104" /><rect class="up" x="191" y="115" width="8" height="130" /><rect class="up" x="201" y="130" width="8" height="115" /><rect class="up" x="211" y="144" width="8" height="101" /><rect class="up" x="221" y="152" width="8" height="93" /><rect class="up" x="231" y="145" width="8" height="100" /><rect class="up" x="241" y="148" width="8" height="97" /><rect class="up" x="251" y="126" width="8" height="119" /><rect class="up" x="261" y="57" width="8" height="188" /><rect class="up" x="271" y="84" width="8" height="161" /><rect class="up" x="281" y="153" width="8" height="92" /><rect class="up" x="291" y="149" width="8" height="96" /><rect class="up" x="301" y="137" width="8" height="108" /><rect class="up" x="311" y="144" width="8" height="101" /><rect class="up" x="321" y="137" width="8" height="108" /><rect class="up" x="331" y="9" width="8" height="236" /><rect class="up" x="341" y="65" width="8" height="180" /><rect class="up" x="351" y="141" width="8" height="104" /><rect class="up" x="361" y="130" width="8" height="115" /><rect class="up" x="371" y="139" width="8" height="106" /><rect class="up" x="381" y="145" width="8" height="100" /><rect class="up" x="391" y="133" width="8" height="112" /><rect class="up" x="401" y="15" width="8" height="230" /><rect class="up" x="411" y="50" width="8" height="195" /><rect class="up" x="421" y="133" width="8" height="112" /><rect class="up" x="431" y="139" width="8" height="106" /><rect class="up" x="441" y="154" width="8" height="91" /><rect class="up" x="451" y="151" width="8" height="94" /><rect class="up" x="461" y="146" width="8" height="99" /><rect class="up" x="471" y="78" width="8" height="167" /><rect class="up" x="481" y="128" width="8" height="117" /><rect class="up" x="491" y="136" width="8" height="109" /><rect class="up" x="501" y="147" width="8" height="98" /><rect class="up" x="511" y="144" width="8" height="101" /><rect class="up" x="521" y="145" width="8" height="100" /><rect class="up" x="531" y="143" width="8" height="102" /><rect class="up" x="541" y="109" width="8" height="136" /><rect class="up" x="551" y="97" width="8" height="148" /><rect class="up" x="561" y="147" width="8" height="98" /><rect class="up" x="571" y="135" width="8" height="110" /><rect class="up" x="581" y="124" width="8" height="121" /><rect class="up" x="591" y="142" width="8" height="103" /><rect class="up" x="601" y="155" width="8" height="90" /><rect class="up" x="611" y="87" width="8" height="158" /><rect class="up" x="621" y="67" width="8" height="178" /><rect class="up" x="631" y="147" width="8" height="98" /><rect class="up" x="641" y="144" width="8" height="101" /><rect class="up" x="651" y="154" width="8" height="91" /><rect class="up" x="661" y="156" width="8" height="89" /><rect class="up" x="671" y="154" width="8" height="91" /><rect class="up" x="681" y="24" width="8" height="221" /><rect class="up" x="691" y="57" width="8" height="188" /><rect class="up" x="701" y="151" width="8" height="94" /><rect class="up" x="711" y="152" width="8" height="93" /><rect class="up" x="721" y="154" width="8" height="91" /><rect class="up" x="731" y="163" width="8" height="82" /><rect class="up" x="741" y="168" width="8" height="77" /><rect class="up" x="751" y="161" width="8" height="84" /><rect class="up" x="761" y="167" width="8" height="78" /><rect class="up" x="771" y="173" width="8" height="72" /><rect class="up" x="781" y="165" width="8" height="80" /><rect class="up" x="791" y="167" width="8" height="78" /><rect class="up" x="801" y="167" width="8" height="78" /><rect class="up" x="811" y="177" width="8" height="68" /><rect class="up" x="821" y="168" width="8" height="77" /><rect class="up" x="831" y="155" width="8" height="90" /><rect class="up" x="841" y="171" width="8" height="74" /><rect class="up" x="851" y="171" width="8" height="74" /><rect class="up" x="861" y="180" width="8" height="65" /><rect class="up" x="871" y="159" width="8" height="86" /><rect class="up" x="881" y="163" width="8" height="82" /><rect class="up" x="891" y="147" width="8" height="98" /><rect class="up" x="901" y="141" width="8" height="104" /><rect class="up" x="911" y="165" width="8" height="80" /><rect class="up" x="921" y="167" width="8" height="78" /><rect class="up" x="931" y="182" width="8" height="63" /><rect class="up" x="941" y="230" width="8" height="15" /><rect class="up" x="951" y="234" width="8" height="11" /><rect class="down" x="961" y="245" width="8" height="12" /><rect class="up" x="971" y="240" width="8" height="5" /><rect class="up" x="981" y="243" width="8" height="2" /><rect class="up" x="991" y="231" width="8" height="14" /><rect class="up" x="1001" y="224" width="8" height="21" /><rect class="up" x="1011" y="223" width="8" height="22" /><rect class="up" x="1021" y="213" width="8" height="32" /><rect class="up" x="1031" y="185" width="8" height="60" /><rect class="up" x="1041" y="185" width="8" height="60" /><rect class="up" x="1051" y="217" width="8" height="28" /><rect class="up" x="1061" y="223" width="8" height="22" /><rect class="up" x="1071" y="229" width="8" height="16" /><rect class="up" x="1081" y="211" width="8" height="34" /><rect class="up" x="1091" y="215" width="8" height="30" /><rect class="up" x="1101" y="185" width="8" height="60" /><rect class="up" x="1111" y="181" width="8" height="64" /><rect class="up" x="1121" y="197" width="8" height="48" /><rect class="up" x="1131" y="201" width="8" height="44" /><rect class="up" x="1141" y="198" width="8" height="47" /><rect class="up" x="1151" y="204" width="8" height="41" /><path d="M0 245H1160" /></svg>
+          <figcaption><span>31 Aug</span><span class="mid">5 Dec: 3.1 lost</span><span>24 Dec</span></figcaption>
           <p>Each bar is a day: what the pool kept, per 100 staked.</p>
         </figure>
       </section>
@@ -178,7 +182,7 @@
         <div>
           <ul>
             <li>Which kind of day comes next. Nobody knows that beforehand, and a few taps can go anywhere on any day.</li>
-            <li>What would happen with real money. Odds tested on 75 days are not fit for it.</li>
+            <li>What would happen with real money. Odds tested on 116 days are not fit for it.</li>
             <li>The live price. The test used one-second bars of trades. The board uses the middle of the best bid and offer, posted many times a second.</li>
             <li>A player who sees prices sooner than the board does. Someone who reads Binance faster than our feed posts it can tap on a move the odds do not know yet, and gain from it. No odds prevent that. <a href="/fair-play/#brake">A brake limits what the pool can lose to it</a>.</li>
             <li>Finer choices than the kinds above, or patterns the test did not look for.</li>

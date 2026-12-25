@@ -31,6 +31,7 @@ import { decodeEvent, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type ContractCall, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
+import { ContractType } from "@thruputchain/protocol";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER } from "../src/council.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
@@ -582,7 +583,8 @@ test("a session that is full still lets players cash out, and do nothing else", 
   await run(operator, ERC20.v0_1.mint.invocation(token, gas(), { receiver: player.account.address, amount: 100n }));
   const feed = await feedOf(player);
   const status = { ...options.status, tokens: [{ stellar: "", engine: toBase58(token), symbol: "XLM", decimals: 7 }] };
-  t.after(await startServer({ ...options, port: 9625, status, isFull: () => true, waysOut: () => waysOut([toBase58(token)], listed) }));
+  let isFull = false;
+  t.after(await startServer({ ...options, port: 9625, status, isFull: () => isFull, waysOut: () => waysOut([toBase58(token)], listed) }));
   const listed: Record<string, string[]> = {};
   const client = await connect("http://127.0.0.1:9625/rpc", { headers: { "x-forwarded-for": "8.8.4.4" } });
   const wallet = openWallet(client, signer);
@@ -593,7 +595,20 @@ test("a session that is full still lets players cash out, and do nothing else", 
     (await ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr: player.account.address } })).value;
   const send = (...calls: ContractCall[]) => wallet.executeCallsAndWait({ calls, gasLimit: gas(100_000_000n) });
 
-  await send(exit(40n));
+  let body = "";
+  const heard = await connect("http://127.0.0.1:9625/rpc", {
+    headers: { "x-forwarded-for": "9.9.8.4" },
+    fetch: (to, init) => (String(init?.body).includes("sendTransaction") && (body = String(init!.body)), fetch(to, init)),
+  });
+  const headers = { "x-forwarded-for": "9.9.8.4", "content-type": "application/json" };
+  const again = async () => (await fetch("http://127.0.0.1:9625/rpc", { method: "POST", headers, body })).text();
+  // What ran while there was room is not said to have been turned away.
+  await openWallet(heard, signer).executeCallsAndWait({ calls: [pass], gasLimit: gas() });
+  isFull = true;
+  assert.doesNotMatch(await again(), /cash-outs/);
+  assert.equal(await left(), 99n);
+
+  await send(exit(39n));
   assert.equal(await left(), 60n);
   const because = (why: RegExp) => (e: Error) => why.test(String(e.cause));
   await assert.rejects(send(pass), because(/run out of room/));
@@ -601,6 +616,9 @@ test("a session that is full still lets players cash out, and do nothing else", 
   await assert.rejects(run(wallet, push(feed, 1n)), (e: Error) => e instanceof NotTaken && /run out of room/.test(e.message));
   assert(Date.now() - from < 10_000, "a refusal is no reason to wait for the call");
   await assert.rejects(send(exit(1n), pass), because(/run out of room/));
+  // Code that comes along with one would be kept.
+  const contractsToDeploy = [{ contract_type: ContractType.kRv32, rv32_contract: { data: engineCode("flyby_token") } }] as const;
+  await assert.rejects(wallet.executeCallsAndWait({ calls: [exit(1n)], contractsToDeploy, gasLimit: gas() }), because(/run out of room/));
   await send(exit(1n), exit(1n));
   assert.equal(await left(), 58n);
   // Each of them counts, however they are sent.
@@ -632,16 +650,8 @@ test("a session that is full still lets players cash out, and do nothing else", 
   const there = await openFlyby("http://127.0.0.1:9625");
   await assert.rejects(there.hasRoom(), NotTaken);
   // One sent again and again until it is heard of is one.
-  let body = "";
-  const heard = await connect("http://127.0.0.1:9625/rpc", {
-    headers: { "x-forwarded-for": "9.9.8.4" },
-    fetch: (to, init) => (String(init?.body).includes("sendTransaction") && (body = String(init!.body)), fetch(to, init)),
-  });
   await openWallet(heard, signer).executeCallsAndWait({ calls: [exit(1n)], gasLimit: gas() });
-  for (let i = 0; i < 20; i++) {
-    const answer = await fetch("http://127.0.0.1:9625/rpc", { method: "POST", headers: { "x-forwarded-for": "9.9.8.4", "content-type": "application/json" }, body });
-    assert.doesNotMatch(await answer.text(), /Too many cash-outs/);
-  }
+  for (let i = 0; i < 20; i++) assert.doesNotMatch(await again(), /Too many cash-outs/);
   // What an app lists goes on: a feed's price stands in for it here.
   listed[toBase58(feed)] = [toBase58(push(feed, 1n).entrypoint)];
   await run(await at9("9.9.8.5"), push(feed, 7n));

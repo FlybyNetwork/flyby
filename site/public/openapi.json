@@ -410,6 +410,16 @@
               }
             }
           },
+          "507": {
+            "description": "The session has nearly run out of room, and gives nothing away. Nothing was given",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "502": {
             "description": "The session did not answer",
             "content": {

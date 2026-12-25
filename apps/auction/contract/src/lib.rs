@@ -3,7 +3,8 @@
 //! price goes to the seller on Stellar. Its Stellar half is
 //! `apps/auction/stellar`.
 //!
-//! The tokens held are always exactly the deposits not yet given back.
+//! The tokens held are always the deposits not yet given back, and what bidders
+//! who never showed their bid left behind.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 use flyby_engine::*;

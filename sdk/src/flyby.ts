@@ -6,7 +6,7 @@ import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
-  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendSurely, signFor, type StellarNetwork,
+  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -199,7 +199,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         throw new Error("`kept` holds a different deposit. Clear it once that one is done");
       }
       // A person has to read and approve it.
-      const timeoutInSeconds = "address" in from ? 300 : 60;
+      const seconds = "address" in from ? 300 : 60;
       const sign = async () => {
         // A session that was replaced can neither credit it nor give it back.
         const now = await statusOf(url);
@@ -207,6 +207,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         if (now.closing) throw new NotTaken("This session is closing and takes no more deposits");
         hasRoom(now);
         if (now.cashOuts.held) throw new NotTaken("This session pays nobody out for now, so it takes no deposits either");
+        const timeoutInSeconds = seconds + (await lateBy(openRpc(network)));
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
         checkAllowed(tx, token, args.from, status.hub, amount);

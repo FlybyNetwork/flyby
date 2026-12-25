@@ -17,8 +17,8 @@ use thruput_sdk::*;
 
 thruput_sdk::declare_mock_contract!();
 
-/// Orders kept on each side; past that, the one that promises the least goes, and every
-/// two percent away from the best price halve what a promise counts for.
+/// Orders kept on each side; past that, the one that promises the least goes. A promise counts
+/// for half at 0.1% from the best price, for a third at 0.2%, and so on.
 /// The whole book has to fit the 4096 bytes of one storage entry.
 pub const DEPTH: usize = 32;
 /// Open orders one account may have. They have to fit the 1024 bytes a call can

@@ -140,6 +140,10 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
 });
 
 test("a rush of ended taps leaves room to open columns, and a pool that loses fast is left to rest", async (t) => {
+  // Ten past the hour, as no column is opened just after one.
+  const clock = Date.now;
+  const ahead = 600_000 - (clock() % 3_600_000);
+  t.mock.method(Date, "now", () => clock() + ahead);
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "keeper.json");
   const app = toBase58(address(1));

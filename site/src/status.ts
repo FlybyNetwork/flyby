@@ -113,7 +113,11 @@ async function money() {
     if (lacks && short === 1) return;
     const whole = (n: bigint) => (n / 10_000_000n).toLocaleString("en");
     const say = (t: (typeof all)[number]) => `${whole(t.held)} ${t.symbol} held on Stellar for ${whole(t.owed)} in the session`;
-    show("money", !lacks, lacks ? `Only ${say(lacks)}` : all.map(say).join(", "));
+    // The engine has let go of these, and only the operator knows for how much.
+    const { waiting, failed } = status.cashOuts;
+    const many = waiting + failed;
+    const besides = many ? `. Not counted: ${many} cash-out${many > 1 ? "s" : ""} that wait${many > 1 ? "" : "s"} to be paid` : "";
+    show("money", !lacks, (lacks ? `Only ${say(lacks)}` : all.map(say).join(", ")) + besides);
   } catch {
     if (status) show("money", false, "It cannot be read");
   }

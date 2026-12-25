@@ -11,6 +11,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { gather, load, sameCode, save } from "../../saved.ts";
 import { COLUMN, COLUMNS, columnAt, ENOUGH, type OpenTap, ROW, tapKey, XLM } from "../src/market.ts";
+import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
 const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url);
@@ -189,7 +190,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const timer = setInterval(() => {
     const now = columnAt(Date.now());
     for (let column = now + FIRST; column <= now + COLUMNS; column++) {
-      if (columns.has(column) || Date.now() < resting) continue;
+      if (columns.has(column) || !isSold(column) || Date.now() < resting) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
         if (!columns.has(column)) columns.set(column, newest);

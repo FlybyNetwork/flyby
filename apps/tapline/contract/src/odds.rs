@@ -2,7 +2,7 @@
 //!
 //! A random-walk formula gives the chance that the price is inside the box at
 //! some moment of its column. Real prices rest and then jump, so the formula
-//! is wrong for most boxes; `CHANCES` corrects it with what 75 days of real
+//! is wrong for most boxes; `CHANCES` corrects it with what 116 days of real
 //! prices did, calm and wild, on the careful side. See `backtest/backtest.py`, which prints the table.
 
 /// Fractions here have 20 binary places.
@@ -32,6 +32,15 @@ const WEIGHTS: [u64; 33] = [
 /// those days had too few such moments to price them.
 pub const FASTEST: u64 = 8;
 
+/// Bitcoin jumps on the hour and the half hour before any average can know, so no
+/// column that starts in this many seconds after one is sold.
+pub const CLOSED: u64 = 60;
+const HALF_HOUR: u64 = 1800;
+/// It does so a little on every minute, and more on every fifth. Columns that start
+/// there pay for a touch as if it were this many hundredths as likely.
+const MARKED: [u64; 2] = [125, 150];
+const MINUTE: u64 = 60;
+
 /// The table's sides: the formula's chance in percent, milliseconds to wait, and
 /// the average five-second move in thousandths of a fifth of a row.
 const PERCENTS: [u64; 7] = [0, 3, 10, 25, 50, 75, 100];
@@ -43,29 +52,29 @@ const LEVELS: [u64; 4] = [1000, 3000, 8000, 24_000];
 const CHANCES: [[[u64; 12]; 7]; 2] = [
     [
         [
-            6992, 8797, 4624, 10914, 1049, 8527, 7113, 20626, 14778, 20612, 10687, 41492,
+            1049, 8948, 4011, 15937, 11837, 10099, 6901, 21415, 3419, 21320, 11426, 47218,
         ],
         [
-            32452, 83538, 37946, 32933, 1049, 96709, 35480, 26029, 97316, 87216, 26039, 41492,
+            27917, 82785, 33772, 30018, 28226, 98037, 32288, 23688, 103198, 82179, 23881, 47218,
         ],
         [
-            32452, 107109, 60527, 56234, 1049, 108141, 66235, 61222, 97316, 105803, 71051, 41492,
+            27917, 89881, 56070, 56975, 28226, 102776, 65065, 60623, 103198, 98413, 66912, 47218,
         ],
         [
-            32452, 151401, 124308, 155314, 1049, 203038, 138958, 148151, 159445, 166284, 171087,
-            227973,
+            27917, 134985, 115691, 151636, 28226, 190876, 135841, 141557, 160642, 158293, 162474,
+            222302,
         ],
         [
-            32452, 227045, 263226, 339329, 1049, 292044, 357869, 437706, 160448, 234949, 409072,
-            571650,
+            27917, 207115, 251271, 330152, 28226, 270597, 340730, 432179, 188230, 226386, 385222,
+            562252,
         ],
         [
-            32452, 257117, 504784, 700526, 122448, 326509, 657334, 844936, 273778, 490958, 635697,
-            732364,
+            27917, 226594, 477664, 687135, 178714, 310033, 623326, 815542, 375978, 540046, 607571,
+            715641,
         ],
         [
-            542458, 573964, 797208, 971498, 730811, 842526, 892178, 917046, 781857, 832196, 872837,
-            894561,
+            600828, 594051, 746414, 968697, 875944, 1032183, 953388, 943745, 921389, 967494,
+            953663, 945635,
         ],
     ],
     [
@@ -76,24 +85,24 @@ const CHANCES: [[[u64; 12]; 7]; 2] = [
             26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739,
         ],
         [
-            348322, 355161, 408351, 413096, 343794, 317794, 451217, 433149, 360205, 258204, 222885,
-            216451,
+            396510, 380075, 413400, 449871, 415625, 339214, 431539, 467485, 491314, 245375, 207935,
+            184132,
         ],
         [
-            348322, 355161, 408351, 413096, 343794, 317794, 451217, 433149, 360205, 258204, 222885,
-            216451,
+            396510, 380075, 413400, 449871, 415625, 339214, 431539, 467485, 491314, 245375, 207935,
+            184132,
         ],
         [
-            1048576, 902901, 692172, 676623, 1047941, 783087, 451217, 489785, 637207, 287122,
-            261327, 273389,
+            1048576, 994922, 745690, 714574, 1028450, 823909, 450013, 467485, 662143, 278844,
+            232563, 184132,
         ],
         [
-            1048576, 980985, 913060, 745084, 1047941, 804301, 551360, 529047, 731025, 439536,
-            412743, 459407,
+            1048576, 1004296, 934608, 741635, 1028450, 823909, 565915, 467485, 728927, 380870,
+            396467, 432316,
         ],
         [
-            1048576, 980985, 941350, 845891, 1047941, 851173, 833226, 831282, 919378, 808181,
-            820446, 823774,
+            1048576, 1004296, 945751, 816401, 1028450, 846583, 848720, 801499, 924073, 773140,
+            803774, 798103,
         ],
     ],
 ];
@@ -108,10 +117,15 @@ pub struct Market {
     pub high: u64,
 }
 
-/// Hundredths paid per unit staked on `low..low + row`, for a column that
-/// starts in `wait` milliseconds. None when the box is not on sale.
-pub fn multiplier(market: &Market, wait: u64, low: u64, row: u64) -> Option<u32> {
-    if (low / row).abs_diff(market.price / row) > REACH {
+/// Whether a column that starts at this Unix second is ever sold.
+pub fn is_sold(starts: u64) -> bool {
+    starts % HALF_HOUR >= CLOSED
+}
+
+/// Hundredths paid per unit staked on `low..low + row`, for a column that starts
+/// at the Unix second `starts`, in `wait` milliseconds. None when the box is not on sale.
+pub fn multiplier(market: &Market, starts: u64, wait: u64, low: u64, row: u64) -> Option<u32> {
+    if !is_sold(starts) || (low / row).abs_diff(market.price / row) > REACH {
         return None;
     }
     let inside = low / row == market.price / row;
@@ -148,7 +162,15 @@ pub fn multiplier(market: &Market, wait: u64, low: u64, row: u64) -> Option<u32>
         chance += weight * touch(gap, spread);
     }
     let speed = (level as u128 * 5000 / row as u128) as u64;
-    let pays = FAIR * ONE / real(inside, chance / ONE, wait, speed);
+    let held = real(inside, chance / ONE, wait, speed);
+    let likelier = if starts.is_multiple_of(5 * MINUTE) {
+        MARKED[1]
+    } else if starts.is_multiple_of(MINUTE) {
+        MARKED[0]
+    } else {
+        100
+    };
+    let pays = 100 * FAIR * ONE / (held * likelier);
     (LEAST..=MOST).contains(&pays).then_some(pays as u32)
 }
 

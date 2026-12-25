@@ -41,7 +41,7 @@ const BRAKE: i128 = 10;
 const HOUR: u64 = 3600 * SECOND;
 /// Columns that may be over for a moment with taps on them that nobody settled yet.
 const LATE: u64 = 2;
-/// Two columns this far apart share a place in `owing`.
+/// Two columns this far apart share a place in `owing`. The later one takes it over when it opens.
 const PLACES: u64 = 64;
 /// A column counts once this many of its seconds have a price.
 const ENOUGH: usize = 3;
@@ -136,6 +136,8 @@ pub struct Tapline {
     /// What the pool may still lose to taps that are not settled: of all, and by column.
     risk: Balance,
     owing: Map<u64, Balance>,
+    /// The column whose taps a place in `owing` is for.
+    places: Map<u64, Value<u64>>,
 }
 
 fn starts(column: u64) -> u64 {
@@ -155,6 +157,11 @@ impl Tapline {
 
     fn is_open(&self, column: u64) -> bool {
         self.open.at(&column).try_get().none_if_missing().is_some()
+    }
+
+    fn has_place(&self, column: u64) -> bool {
+        let place = self.places.at(&(column % PLACES));
+        place.try_get().none_if_missing() == Some(column)
     }
 
     fn market(&self, config: &Config, now: u64) -> Option<odds::Market> {
@@ -178,8 +185,15 @@ impl Tapline {
     }
 
     fn pays(market: &odds::Market, column: u64, row: u64, height: u64, now: u64) -> Option<u32> {
-        let wait = starts(column).checked_sub(now)? / MS;
-        odds::multiplier(market, wait, row.checked_mul(height)?, height)
+        let starts = starts(column);
+        let wait = starts.checked_sub(now)? / MS;
+        odds::multiplier(
+            market,
+            starts / SECOND,
+            wait,
+            row.checked_mul(height)?,
+            height,
+        )
     }
 }
 
@@ -274,6 +288,7 @@ impl Tapline {
             on_sale(column, now) && column <= now / (COLUMN * SECOND) + COLUMNS,
             TaplineError::ColumnClosed,
         );
+        ensure(odds::is_sold(column * COLUMN), TaplineError::ColumnClosed);
         ensure(!self.is_open(column), TaplineError::ColumnAlreadyOpen);
         let free = self.free.get();
         let hour = now / HOUR;
@@ -283,6 +298,7 @@ impl Tapline {
         // Taps that nobody settles may all have won.
         let current = now / (COLUMN * SECOND);
         let soon: i128 = (current.saturating_sub(LATE)..=current + COLUMNS)
+            .filter(|column| self.has_place(*column))
             .map(|column| self.owing.at(&(column % PLACES)).get())
             .sum();
         let overdue = (self.risk.get() - soon).max(0);
@@ -294,6 +310,10 @@ impl Tapline {
             .or_throw(TaplineError::PoolTooSmall);
         self.open.at_mut(&column).set_exclusive(&true);
         self.rooms.at_mut(&column).increase(room);
+        self.places
+            .at_mut(&(column % PLACES))
+            .set_exclusive(&column);
+        self.owing.at_mut(&(column % PLACES)).delete_exclusive();
         log_event(&OpenEvent { column });
     }
 
@@ -347,7 +367,9 @@ impl Tapline {
         let mut taps = taps.at_mut(&row);
         taps.at_mut(&player).set_exclusive(&Tap { stake, payout });
         self.risk.increase(payout - stake);
-        self.owing.at_mut(&(column % PLACES)).increase(payout - stake);
+        self.owing
+            .at_mut(&(column % PLACES))
+            .increase(payout - stake);
         config
             .token
             .client()
@@ -395,8 +417,14 @@ impl Tapline {
         let mut taps = self.taps.at_mut(&column);
         let mut taps = taps.at_mut(&row);
         taps.at_mut(player).delete_exclusive();
-        for owed in [&mut self.risk, &mut *self.owing.at_mut(&(column % PLACES))] {
-            owed.try_decrease(payout - stake).or_throw(TaplineError::NoTap);
+        self.risk
+            .try_decrease(payout - stake)
+            .or_throw(TaplineError::NoTap);
+        if self.has_place(column) {
+            self.owing
+                .at_mut(&(column % PLACES))
+                .try_decrease(payout - stake)
+                .or_throw(TaplineError::NoTap);
         }
         if paid < payout {
             self.free.increase(payout - paid);
