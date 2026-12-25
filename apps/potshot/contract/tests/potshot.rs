@@ -296,6 +296,22 @@ fn a_jump_has_a_height_and_an_end() {
 }
 
 #[test]
+fn a_jump_off_a_step_starts_from_its_height() {
+    let s = Session::open();
+    s.enter("ann", 0);
+    s.put("ann", 0, at(-1750, 200, 0));
+    s.walk("ann", 0, at(-760, 200, 0));
+    for (x, z) in [(-650, 40), (-530, 80), (-410, 120)] {
+        s.pass(400);
+        s.step("ann", 0, at(x, 200, z)).assert_success();
+    }
+    s.pass(400);
+    let off = |z: i32| at(-410, 400, z);
+    s.step("ann", 0, off(120 + JUMP + 1)).refused(PotshotError::BadStep);
+    s.step("ann", 0, off(120 + JUMP)).assert_success();
+}
+
+#[test]
 fn no_jump_gets_anyone_over_a_long_wall() {
     // From the deck to the wall at y 1000, and as high as anybody gets: on the cover in the middle.
     for z in [160 + JUMP, 280 + JUMP] {
@@ -523,6 +539,33 @@ fn nobody_wins_with_fewer_kills_than_someone_who_left() {
         assert_eq!(s.standings(), []);
         assert_eq!(s.round().number, 2);
     }
+}
+
+#[test]
+fn kills_of_an_earlier_round_do_not_stay_behind() {
+    let s = duel();
+    win(&s);
+    s.pass(REST_MS);
+    // Ann won the first round, and leaves before she does anything in the next.
+    s.run("ann", || game().leave(0)).assert_success();
+    s.pass(10);
+    s.seated.borrow_mut().retain(|(name, _)| name != "ann");
+    s.run("ben", || game().spawn(1)).assert_success();
+    s.pass(10);
+    s.enter("cat", 2);
+    s.put("ben", 1, at(-1750, 1000, 0));
+    s.put("cat", 2, at(-1750, 600, 0));
+    s.pass(SHIELD_MS);
+    while s.fighter(2).alive {
+        let p = s.fighter(2).pose.at;
+        s.fire("ben", 1, at(p.x, p.y, 100), 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+    s.pass(ROUND_MS);
+    s.run("anyone", || game().end()).assert_success();
+    s.pass(10);
+    let won = |name| Winner { player: who(name), wins: 1 };
+    assert_eq!(s.standings(), [won("ann"), won("ben")]);
 }
 
 #[test]

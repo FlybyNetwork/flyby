@@ -334,6 +334,22 @@ fn a_lower_price_pays_the_other_side() {
 }
 
 #[test]
+fn a_second_with_two_prices_counts_as_the_middle() {
+    let g = Game::new();
+    g.at(1000);
+    g.stake("alice", 1, true, 100).assert_success();
+    g.env.advance_block();
+    g.stake("carol", 1, false, 100).assert_success();
+    g.price(ROUND + 10, 200);
+    g.price(ROUND + 500, 100);
+    g.price(2 * ROUND + 10, 140);
+    g.at(2 * ROUND + 1000);
+    g.tick(1).assert_success();
+    let closed = g.result(1).unwrap();
+    assert_eq!((closed.start, closed.end, closed.outcome), (150, 140, Outcome::Down));
+}
+
+#[test]
 fn a_round_that_decides_nothing_gives_everything_back() {
     // One side only, a price that stood still, and one missing at the start or at the end.
     for (both, start, end) in [
