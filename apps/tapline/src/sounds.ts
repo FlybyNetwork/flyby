@@ -51,12 +51,15 @@ const icon = (muted: boolean) =>
 export function startSounds(button: HTMLButtonElement) {
   let muted = false;
   let context: AudioContext | undefined;
-  let ringing = 0;
-  try {
-    muted = localStorage.getItem(KEPT) === "off";
-  } catch {
-    // A browser that blocks site data still has sound.
-  }
+  const ringing = new Set<OscillatorNode>();
+  const read = () => {
+    try {
+      muted = localStorage.getItem(KEPT) === "off";
+    } catch {
+      // A browser that blocks site data still has sound.
+    }
+  };
+  read();
 
   const failed = (e: unknown) => console.warn("No sound:", e);
 
@@ -76,9 +79,8 @@ export function startSounds(button: HTMLButtonElement) {
     const asked = sound === "tap" || sound === "refused";
     // The first tap may come before the context runs. A result would play late, once it does.
     if (context.state !== "running" && !asked) return;
-    const all = notes(sound, about);
-    if (ringing + all.length > (asked ? VOICES : VOICES - SPARE)) return;
-    for (const { at, pitch, length, level } of all) {
+    const room = Math.max(0, (asked ? VOICES : VOICES - SPARE) - ringing.size);
+    for (const { at, pitch, length, level } of notes(sound, about).slice(0, room)) {
       const from = context.currentTime + at;
       const tone = new OscillatorNode(context, { type: "triangle", frequency: pitch });
       const volume = new GainNode(context, { gain: 0 });
@@ -86,14 +88,16 @@ export function startSounds(button: HTMLButtonElement) {
       volume.gain.linearRampToValueAtTime(level, from + 0.005);
       volume.gain.exponentialRampToValueAtTime(0.0001, from + length);
       tone.connect(volume).connect(context.destination);
-      tone.onended = () => ringing--;
-      ringing++;
+      tone.onended = () => ringing.delete(tone);
+      ringing.add(tone);
       tone.start(from);
       tone.stop(from + length);
     }
   }
 
   const show = () => {
+    // Not by suspending the context: that takes a while, and keeps what is left of a sound for later.
+    if (muted) for (const tone of ringing) tone.stop();
     button.ariaPressed = String(muted);
     button.innerHTML = icon(muted);
   };
@@ -105,11 +109,17 @@ export function startSounds(button: HTMLButtonElement) {
       console.warn("The mute is not kept:", e);
     }
     show();
-    if (muted) context?.suspend().catch(failed);
-    else start();
+    start();
     play("tap");
   };
   show();
+  // Another tab, or the page they come back from, may have changed it.
+  for (const news of ["storage", "pageshow"]) {
+    addEventListener(news, () => {
+      read();
+      show();
+    });
+  }
   // A touch counts as a gesture only when it ends, so not "pointerdown".
   for (const gesture of ["mousedown", "click", "keydown"]) document.addEventListener(gesture, start, true);
   return play;
