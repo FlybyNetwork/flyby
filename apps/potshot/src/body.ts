@@ -87,12 +87,12 @@ export class Body {
   async #tell() {
     this.#sending = true;
     this.#sentAt = performance.now();
-    const [before, deaths] = [this.#shots.length, this.me?.deaths];
+    const [before, deaths] = [this.#shots, this.me?.deaths];
     const all = [...this.#late, ...this.#path.take()];
     this.#late = all.slice(MOST);
     try {
       await this.#player.step(this.seat, all.slice(0, MOST), this.yaw, this.pitch);
-      this.#shots.splice(0, before);
+      this.#shots = this.#shots.filter((shot) => !before.includes(shot));
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       // Back to where the session has them.
@@ -132,7 +132,7 @@ export class Body {
     // What a slow screen was late by, so that every gun fires as fast.
     this.busy = Math.max(this.busy, now - LATE_MS) + SHOT_MS;
     this.#flying++;
-    this.#shots.push(at);
+    this.#shots = [...this.#shots, at];
     this.#player.fire(this.seat, at, look(from.yaw, from.pitch), seen).then(() => {
       this.#flying--;
       this.took = performance.now() - now;
@@ -167,6 +167,7 @@ export class Body {
     if (e.message === "Down" || e.message === "RoundOver") return;
     if (e.message !== "NotReady" && e.message !== "BadStep") console.warn(what, e);
     const left = await this.#player.rounds(this.seat).catch(() => undefined);
-    if (left !== undefined) this.rounds = Math.max(0, left - this.#flying);
+    // The count may be from before a reload that is under way.
+    if (left !== undefined && !this.reloading) this.rounds = Math.max(0, left - this.#flying);
   }
 }

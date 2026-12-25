@@ -298,7 +298,8 @@ function hud(mine: Fighter | undefined, on: boolean, time: number, now: number) 
   $("speed").textContent = body?.took ? `Last shot confirmed in ${Math.round(body.took)} ms` : "";
   if (winner && time < winner.until) {
     const who = winner.name === me?.name ? "You win the round" : winner.name ? `${called(winner.name)} wins` : winner.played ? "No winner this round" : "A new round";
-    return say(who, `Next round in ${Math.ceil((winner.until - time) / 1000)}`);
+    const why = who === "No winner this round" ? "It was a draw, or whoever led has left. " : "";
+    return say(who, `${why}Next round in ${Math.ceil((winner.until - time) / 1000)}`);
   }
   if (time < round.starts) return say("A new round", `Starts in ${Math.ceil((round.starts - time) / 1000)}`);
   if (body && !locked()) return say("Click to play", "W A S D to move, space to jump, R to reload, Esc to let go");

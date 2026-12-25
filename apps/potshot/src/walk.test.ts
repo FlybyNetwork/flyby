@@ -175,6 +175,50 @@ test("a page holds its fire while a slow session owes it too many answers", (t) 
   assert.equal(body.rounds, 22);
 });
 
+test("a refused shot does not make a page forget the one after it", async (t) => {
+  let now = 0;
+  mock.method(performance, "now", () => now);
+  t.after(() => mock.restoreAll());
+  const match = new Match();
+  match.blocks = blocks;
+  const home = starts[0]!;
+  match.fighters.set(0, { alive: true, trail: [{ time: 0, at: home }] } as Fighter);
+  const answers: { done: () => void; fail: (e: Error) => void }[] = [];
+  const call = () => new Promise<void>((done, fail) => answers.push({ done, fail }));
+  const body = new Body(match, { fire: call, step: call, rounds: async () => 30 } as unknown as Shooter, 0, home, 30);
+  const from = (x: number, y: number) => {
+    now += 2000;
+    body.walker.at = { ...home, x: home.x - Math.sign(home.x) * x, y: home.y - Math.sign(home.y) * y };
+    return body.fire(0);
+  };
+  assert(from(0, 0));
+  body.move(0, { forward: 0, right: 0, jump: false, slow: false });
+  const [shot, step] = answers;
+  shot!.fail(new Error("NotReady"));
+  await new Promise(setImmediate);
+  assert(from(180, 0));
+  step!.done();
+  await new Promise(setImmediate);
+  assert(!from(0, 100), "no way home past both");
+});
+
+test("a shot refused during a reload does not empty the new magazine", async (t) => {
+  let now = 0;
+  mock.method(performance, "now", () => now);
+  t.after(() => mock.restoreAll());
+  const match = new Match();
+  match.blocks = blocks;
+  let refuse = (_: Error) => {};
+  const fire = () => new Promise<void>((_, fail) => (refuse = fail));
+  const body = new Body(match, { fire, reload: async () => {}, rounds: async () => 5 } as unknown as Shooter, 0, starts[0]!, 5);
+  assert(body.fire(0));
+  now += 1000;
+  assert(body.reload());
+  refuse(new Error("NotReady"));
+  await new Promise(setImmediate);
+  assert.equal(body.rounds, 30);
+});
+
 test("a gun fires as fast on a slow screen", async (t) => {
   let now = 1000;
   mock.method(performance, "now", () => now);
