@@ -466,6 +466,48 @@ fn a_leader_who_left_after_the_end_has_won() {
 }
 
 #[test]
+fn nobody_wins_with_fewer_kills_than_someone_who_left() {
+    for leaves in [true, false] {
+        let s = duel();
+        let pop = |name: &'static str, seat: u32, whom: u32| {
+            while s.fighter(whom).alive {
+                let p = s.fighter(whom).pose.at;
+                s.fire(name, seat, at(p.x, p.y, 100), 0).assert_success();
+                s.pass(SHOT_MS);
+            }
+            s.pass(BACK_MS);
+        };
+        for (whom, name) in [(1, "ben"), (1, "ben"), (0, "ann")] {
+            let (seat, by) = if whom == 1 { (0, "ann") } else { (1, "ben") };
+            pop(by, seat, whom);
+            s.run(name, move || game().spawn(whom)).assert_success();
+            s.pass(10);
+            s.put(name, whom, at(-1750, if whom == 1 { 1000 } else { 600 }, 0));
+            s.pass(SHIELD_MS);
+        }
+        assert_eq!([s.fighter(0).kills, s.fighter(1).kills], [2, 1]);
+        if leaves {
+            s.run("ann", || game().leave(0)).assert_success();
+        } else {
+            // Away for long enough, and all seats are wanted.
+            s.pass(AWAY_MS / 2);
+            s.step("ben", 1, s.fighter(1).pose.at).assert_success();
+            s.pass(AWAY_MS / 2);
+            for seat in 2..SEATS {
+                s.run(&format!("p{seat}"), move || game().join(seat)).assert_success();
+                s.pass(10);
+            }
+            s.run("cat", || game().join(0)).assert_success();
+        }
+        s.pass(ROUND_MS);
+        s.run("anyone", || game().end()).assert_success();
+        s.pass(10);
+        assert_eq!(s.standings(), []);
+        assert_eq!(s.round().number, 2);
+    }
+}
+
+#[test]
 fn a_shooter_can_be_hit_where_they_fired() {
     let s = duel();
     let home = s.fighter(1).pose.at;

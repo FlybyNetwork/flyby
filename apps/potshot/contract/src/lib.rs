@@ -252,6 +252,8 @@ pub struct Potshot {
     /// The seat each player took last. Written by every `join`, so that two by
     /// one player in one block clash.
     joined: Map<ContractAddress, Value<u32>>,
+    /// The most kills of anyone who left, and the round they had them in.
+    left: Value<(u32, u32)>,
     /// `WIN` bytes for each winner, best first, as kept on Stellar.
     standings: Value<State>,
     wins: Map<ContractAddress, Value<u32>>,
@@ -402,6 +404,20 @@ impl Potshot {
         }
     }
 
+    /// Keeps the score of whoever leaves the seat, or the next best would win once they are gone.
+    fn remember(&mut self, seat: u32) {
+        let (gun, round) = (self.gun(seat), self.round.get());
+        if gun.round == round.number && gun.kills > self.left(&round) {
+            self.left.set_exclusive(&(round.number, gun.kills));
+        }
+    }
+
+    fn left(&self, round: &Round) -> u32 {
+        let left = self.left.try_get().none_if_missing();
+        left.filter(|(number, _)| *number == round.number)
+            .map_or(0, |(_, kills)| kills)
+    }
+
     /// Ends the round and opens the next.
     fn finish(&mut self, round: Round, now: u64, last: Option<(u32, u32)>) {
         let kills = |n: u32| match last {
@@ -413,7 +429,8 @@ impl Potshot {
         };
         let scores: Vec<_> = self.seated().map(|(n, t)| (kills(n), t.player)).collect();
         let best = scores.iter().map(|(k, _)| *k).max().unwrap_or(0);
-        let mut first = scores.iter().filter(|(k, _)| *k == best && best > 0);
+        let left = self.left(&round);
+        let mut first = scores.iter().filter(|(k, _)| *k == best && best > left);
         let winner = first.next().filter(|_| first.next().is_none());
         let winner = winner.map(|(_, player)| *player);
         // With the room gone home there is nowhere to keep a win.
@@ -531,6 +548,7 @@ impl Potshot {
         let elsewhere = self.seated().any(|(n, t)| n != seat && t.player == player);
         ensure(!elsewhere, PotshotError::AlreadySeated);
         self.finish_late(now);
+        self.remember(seat);
         let before = self.joined.at(&player).try_get().none_if_missing();
         self.joined.at_mut(&player).set_exclusive(&seat);
         let mut trail = Vec::with_capacity(1);
@@ -565,6 +583,7 @@ impl Potshot {
         let track = self.track(seat).or_throw(PotshotError::NotAllowed);
         ensure(track.player == get_caller(), PotshotError::NotAllowed);
         self.finish_late(millis());
+        self.remember(seat);
         self.tracks.at_mut(&seat).delete_exclusive();
         log_event(&SeatEvent { seat, player: None });
     }
