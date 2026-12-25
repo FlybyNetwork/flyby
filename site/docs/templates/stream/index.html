@@ -37,7 +37,7 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
       <li>The worker's Stellar account has to exist. For a token other than XLM it also has to accept that token.</li>
       <li>The payer can stop at any moment. If they should not, ask for the worker's signature in <code>end</code> as well.</li>
       <li>Pay goes on until the session acts on an early end. That takes a few seconds, but if the session is away for two hours, it is two hours' pay. The operator could also wait on purpose. Nothing is earned past the end time.</li>
-      <li>A stream can run for 30 days at most.</li>
+      <li>A stream can run for 3 days at most, as its money is in the session, and an operator replaces that now and then. If the session is about to close, end it first.</li>
       <li>The operator holds the money until the stream ends. If it goes silent, the payer can take the record back on Stellar, but not the money.</li>
     </ul>
   </section>

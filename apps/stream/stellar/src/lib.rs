@@ -10,8 +10,9 @@ use soroban_sdk::{
 #[cfg(test)]
 mod test;
 
-/// The longest a stream can run, in seconds: 30 days.
-const LONGEST: u64 = 2_592_000;
+/// The longest a stream can run, in seconds: 3 days. Its money is in the session, which an operator
+/// replaces now and then.
+const LONGEST: u64 = 259_200;
 /// As in the contract on the session.
 const MOST: i128 = 1 << 50;
 
