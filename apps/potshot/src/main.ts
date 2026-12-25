@@ -49,6 +49,8 @@ let playing = false;
 let active = 0;
 const keys = new Set<string>();
 let trigger = false;
+/** R was pressed, and the gun has yet to get to it. */
+let asked = false;
 let turned = { x: 0, y: 0 };
 
 function remembered() {
@@ -220,6 +222,7 @@ function frame() {
   const on = time >= round.starts && time < round.ends;
 
   if (!mine?.alive) body = undefined;
+  asked &&= !!body;
   if (body && mine) {
     const from = { ...body.walker.at };
     const stood = body.walker.landed;
@@ -232,6 +235,11 @@ function frame() {
     if (foot > 210 || (landed && !stood)) {
       foot = 0;
       sound.play("step", { gain: landed && !stood ? 0.7 : 0.35, side: 0 });
+    }
+    // Before the next shot, or whoever holds the trigger would never get to it.
+    if (asked && performance.now() >= body.busy) {
+      asked = false;
+      reload(body);
     }
     if (trigger && locked() && on) shoot(body, drawn);
   } else stage.circle(now / 1000);
@@ -268,6 +276,12 @@ function frame() {
   turned = { x: turned.x * 0.7, y: turned.y * 0.7 };
   hud(mine, on, time, now);
   requestAnimationFrame(frame);
+}
+
+function reload(body: Body) {
+  if (!body.reload()) return;
+  sound.play("open", { gain: 0.8 });
+  setTimeout(() => sound.play("load", { gain: 0.8 }), RELOAD_MS * 0.7);
 }
 
 function shoot(body: Body, shown: number) {
@@ -338,10 +352,7 @@ document.addEventListener("keydown", (e) => {
   if (!locked()) return;
   active = performance.now();
   keys.add(e.code);
-  if (e.code === "KeyR" && body?.reload()) {
-    sound.play("open", { gain: 0.8 });
-    setTimeout(() => sound.play("load", { gain: 0.8 }), RELOAD_MS * 0.7);
-  }
+  if (e.code === "KeyR") asked = true;
   if (e.code !== "Escape") e.preventDefault();
 });
 document.addEventListener("keyup", (e) => keys.delete(e.code));

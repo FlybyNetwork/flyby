@@ -439,8 +439,8 @@ impl Potshot {
         if let (Some(room), Some(player)) = (open, winner) {
             self.won(room, player);
         }
-        // Without a score there is nothing to read, and someone may just have come in.
-        let starts = if best.max(left) > 0 { now + REST_MS } else { now };
+        // Counted from when it was over, which nobody may have told the contract until someone came in.
+        let starts = now.max(now.min(round.ends) + REST_MS);
         let next = Round {
             number: round.number + 1,
             starts,

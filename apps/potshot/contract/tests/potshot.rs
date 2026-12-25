@@ -743,25 +743,26 @@ fn a_runner_who_steps_in_every_block_is_where_they_were() {
 }
 
 #[test]
-fn only_a_round_with_a_score_is_followed_by_a_rest() {
-    for scores in [false, true] {
+fn the_rest_counts_from_when_the_round_was_over() {
+    for late in [REST_MS / 2, REST_MS + 1000] {
         let s = duel();
-        while scores && s.fighter(1).alive {
+        while s.fighter(1).alive {
             let p = s.fighter(1).pose.at;
             s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
             s.pass(SHOT_MS);
         }
-        s.pass(ROUND_MS);
+        s.run("ann", || game().leave(0)).assert_success();
+        let over = s.round().ends;
+        s.pass(over + late - s.now.get() / 1_000_000);
         s.run("cat", || game().join(2)).assert_success();
         s.pass(10);
-        let came = s.run("cat", || game().spawn(2));
-        if scores {
-            came.refused(PotshotError::RoundOver);
-            s.pass(REST_MS);
-            s.run("cat", || game().spawn(2)).assert_success();
-        } else {
-            came.assert_success();
+        let starts = s.round().starts;
+        if late < REST_MS {
+            assert_eq!(starts, over + REST_MS);
+            s.run("cat", || game().spawn(2)).refused(PotshotError::RoundOver);
+            s.pass(starts - s.now.get() / 1_000_000);
         }
+        s.run("cat", || game().spawn(2)).assert_success();
     }
 }
 
