@@ -145,3 +145,37 @@ test("the game's clock does not follow someone who sets the computer's", async (
   hear("StepEvent", { seat: 0n, time: BigInt(session + real + 60_000), pose: pose() });
   assert.equal(match.now(), session + real + 60_000);
 });
+
+test("whoever fires in the block of their own step is where they fired", async (t) => {
+  const { match, read, hear } = page(t);
+  await (await read(last, last, fighter(0, 0n, true)))();
+  const at = (x: number): Point => ({ x, y: 0, z: 0 });
+  hear("ShotEvent", shot(0, 100, { x: 390, y: 0, z: EYE }));
+  hear("StepEvent", { seat: 0n, time: 100n, pose: pose(wide(at(10))) });
+  assert.equal(match.fighters.get(0)!.trail.at(-1)!.at.x, 390);
+  hear("StepEvent", { seat: 0n, time: 140n, pose: pose(wide(at(12))) });
+  assert.deepEqual(match.fighters.get(0)!.trail.map((m) => m.at.x), [0, 10, 12]);
+});
+
+test("a long life does not keep every step", async (t) => {
+  const { match, read, hear } = page(t);
+  await (await read(last, last, fighter(0, 0n, true)))();
+  for (let time = 1; time <= 1000; time++) hear("StepEvent", { seat: 0n, time: BigInt(time), pose: pose() });
+  const { trail } = match.fighters.get(0)!;
+  assert.deepEqual([trail.length, trail.at(-1)!.time], [24, 1000]);
+});
+
+test("a slow reading is dropped once a newer one was taken", async (t) => {
+  const { kills, read } = page(t);
+  let go = () => {};
+  const real = Potshot.v0_1.fighters.view;
+  mock.method(Potshot.v0_1.fighters, "view", async () => (await new Promise<void>((done) => (go = done)), { value: [fighter(0, 1n)], stateBlockHeight: 9n }));
+  const slow = await read(last, last, fighter(0, 1n));
+  await new Promise(setImmediate);
+  mock.method(Potshot.v0_1.fighters, "view", real);
+  await (await read(last, last, fighter(0, 5n)))();
+  assert.deepEqual(kills(), [5]);
+  go();
+  await slow();
+  assert.deepEqual(kills(), [5]);
+});
