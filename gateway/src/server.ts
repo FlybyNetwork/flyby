@@ -9,6 +9,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS } from "./journal.ts";
 import type { Pace } from "./pace.ts";
+import type { Room } from "./space.ts";
 import { allOf, type EngineEvent, tail } from "./tail.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
@@ -102,13 +103,13 @@ export interface ServerOptions {
   journal: Journal;
   client: Client;
   pace: Pace;
-  status: Omit<Status, "block" | "freeGb" | "cashOuts" | "link">;
-  freeGb: () => Promise<number>;
+  status: Omit<Status, "block" | "freeGb" | "memory" | "cashOuts" | "link">;
+  room: () => Promise<Room>;
   cashOuts: () => Status["cashOuts"];
   link: () => Status["link"];
-  /** Whether little of the disk is left. */
+  /** Whether little of the disk or of the engine's memory is left. */
   isLow: () => boolean;
-  /** Whether it is too full for any call. */
+  /** Whether they are too full for any call. */
   isFull: () => boolean;
   /** Funds an engine account, and a Stellar one if given. */
   /** `own` is a program on this machine, or a member of the council. */
@@ -299,8 +300,8 @@ export async function startServer(options: ServerOptions) {
     const background = url.searchParams.has("background");
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
-        const [{ blockHeight }, freeGb] = await Promise.all([client.getChainTip(), options.freeGb()]);
-        return json(who, response, { ...options.status, block: Number(blockHeight), freeGb, cashOuts: cashOuts(), link: options.link() });
+        const [{ blockHeight }, room] = await Promise.all([client.getChainTip(), options.room()]);
+        return json(who, response, { ...options.status, block: Number(blockHeight), ...room, cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc":
         if (!background) await pace.called();
@@ -376,7 +377,7 @@ export async function startServer(options: ServerOptions) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
     if (method === "sendTransaction") {
-      if (options.isFull()) throw new Refusal(503, "The disk of this session is nearly full, so it takes no more calls until its operator makes room");
+      if (options.isFull()) throw new Refusal(503, "This session has nearly run out of room, so it takes no more calls until its operator makes room");
       const size = JSON.stringify(params ?? null).length;
       if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
     }

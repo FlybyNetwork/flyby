@@ -36,7 +36,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
     <ul>
       <li>The program can pay anyone. To allow only certain shops, send their addresses with the limits and check them in <code>pay</code>.</li>
       <li>One budget makes one payment a block, because two at once could spend the same money. Different budgets do not hold each other up.</li>
-      <li>A budget can run for 30 days at most.</li>
+      <li>A budget can run for 3 days at most, as its money is in the session, and an operator replaces that now and then. If the session is about to close, end it first.</li>
       <li>The operator holds the money until the budget ends. If it goes silent, the owner can take the record back on Stellar, but not the money.</li>
     </ul>
   </section>

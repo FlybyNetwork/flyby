@@ -2,7 +2,6 @@
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
 
-import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
@@ -13,6 +12,7 @@ import { backed, checked, stellarIndex } from "./index-price.ts";
 import { startPace } from "./pace.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
+import { roomIn, shortOf } from "./space.ts";
 import { startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 
@@ -35,10 +35,6 @@ const { values } = parseArgs({
 const { network } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
 const stellar = NETWORKS[network];
-/** The history only grows, and the engine stops when the disk is full. */
-const LOW_GB = 10;
-/** With less than this no more calls are taken. */
-const FULL_GB = 2;
 const blockMs = Number(values["block-ms"]);
 
 const log = (event: object) =>
@@ -100,11 +96,6 @@ const session = await startSession({
   },
 });
 parts.push(session.stop);
-const freeGb = async () => {
-  const { bavail, bsize, files, ffree } = await statfs(dir);
-  // Some disks can hold only so many files. A block is two, and about 12 KB.
-  return Math.floor(Math.min(bavail * bsize, files ? ffree * 6000 : Infinity) / 1e9);
-};
 const { council: signers, client } = session;
 const behind = signers && signers.threshold > 1
   ? async () => {
@@ -114,16 +105,17 @@ const behind = signers && signers.threshold > 1
   : undefined;
 const pace = startPace(session.url, blockMs, onError, undefined, behind);
 parts.push(pace.stop);
-let [isLow, isFull] = [false, false];
-const checkDisk = async () => {
-  const free = await freeGb();
-  // A full disk stops the engine for good, and slow blocks take a fiftieth of the room.
-  [isLow, isFull] = [free < LOW_GB, free < FULL_GB];
-  pace.spare(isLow);
-  if (isLow) log({ kind: "warning", why: `Only ${free} GB of disk left, so the session runs slowly` });
+let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
+const checkRoom = async () => {
+  const was = short;
+  short = shortOf(await roomIn(dir));
+  // Slow blocks take a fiftieth of the room.
+  pace.spare(!!short.low);
+  if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes no more calls" : "runs slowly"}` });
+  if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
 };
-void checkDisk().catch(onError);
-const checking = setInterval(() => void checkDisk().catch(onError), 600_000);
+void checkRoom().catch(onError);
+const checking = setInterval(() => void checkRoom().catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
@@ -131,13 +123,14 @@ const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: nu
   parts.push(source.stop, postPrices(session.wallet, feed, source, pace, onError, repeatMs, leastMs));
   // A price that the contract refuses is no error to who posts it.
   let taken = true;
-  const reading = setInterval(async () => {
+  const read = async () => {
     if (!source.latest()) return;
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     const now = !!value && Date.now() - Number(value.at / 1_000_000n) < CHECK_MS;
     if (now !== taken) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
     taken = now;
-  }, CHECK_MS);
+  };
+  const reading = setInterval(() => void read().catch(onError), CHECK_MS);
   parts.push(() => clearInterval(reading));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
@@ -174,7 +167,7 @@ const where = {
   operator: session.operator,
   tokens: session.tokens.map((t) => ({ symbol: t.symbol, stellar: t.stellar, engine: toBase58(t.engine) })),
 };
-let short = 0;
+let lacking = 0;
 /** What this operator owes is held on Stellar. Less than that is a bug or a theft, so it must not go unseen. */
 const count = async () => {
   // Those who wait for a cash-out are owed too, though their tokens are gone from the session. Read on both
@@ -187,10 +180,10 @@ const count = async () => {
     .map((t, i) => ({ ...t, owed: t.owed + waiting(where.tokens[i]!.stellar) }))
     .filter((t) => t.held < t.owed);
   // Once can be a Stellar server that is a ledger behind.
-  short = lacks.length ? short + 1 : 0;
+  lacking = lacks.length ? lacking + 1 : 0;
   // Paying on would give the first to ask what belongs to the others.
-  if (short !== 1) session.hold(short > 1);
-  if (short > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} owed, so no cash-out is paid until that is right` });
+  if (lacking !== 1) session.hold(lacking > 1);
+  if (lacking > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} owed, so no cash-out is paid until that is right` });
 };
 void count().catch(onError);
 const counting = setInterval(() => void count().catch(onError), CHECK_MS);
@@ -203,11 +196,11 @@ const stopServer = await startServer({
   client: session.client,
   pace,
   behindProxy: values["behind-proxy"],
-  freeGb,
+  room: () => roomIn(dir),
   cashOuts: session.cashOuts,
   link: session.link,
-  isLow: () => isLow,
-  isFull: () => isFull,
+  isLow: () => !!short.low,
+  isFull: () => short.full,
   onError,
   status: {
     ...where,

@@ -23,6 +23,7 @@ services:
     # A list would pass an empty CLOSING on as an argument.
     command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-}
     init: true
+    logging: { driver: local }
     restart: unless-stopped
     stop_grace_period: 120s
     environment:
@@ -44,6 +45,7 @@ services:
       - dist:/flyby/dist
   web:
     image: caddy:2
+    logging: { driver: local }
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:

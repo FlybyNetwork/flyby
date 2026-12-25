@@ -6,7 +6,7 @@ import { build, isFileServingAllowed, resolveConfig, type Rolldown } from "vite"
 import { license } from "./preview.ts";
 
 const root = join(import.meta.dirname, "..");
-const pages = ["site", ...readdirSync(join(root, "apps")).map((name) => `apps/${name}`)].filter((at) => existsSync(join(root, at, "vite.config.ts")));
+const pages = ["site", ...readdirSync(join(root, "apps")).map((name) => `apps/${name}`)].filter((at) => existsSync(join(root, at, "index.html")));
 
 test("no page's server hands out keys, and each is built with the licences of what is in it", async () => {
   assert(pages.length > 8);

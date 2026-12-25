@@ -11,6 +11,9 @@ import { THRUPUT } from "./version.ts";
 /** Where `npm start` installs the version of `thruput` that fits our contracts. */
 const TOOLS = join(import.meta.dirname, "../../.tools/bin");
 
+/** What contracts store at the moment has to fit in it. */
+export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";
+
 export interface NodeOptions {
   /** Where the config file and the chain's data live. */
   dir: string;
@@ -234,7 +237,7 @@ async function launch({ dir, operator, port, blockMs, stuckMs = 60_000, onExit }
         ? ["--block-driver", "interval", "--block-interval-ms", String(blockMs)]
         : ["--block-driver", "manual", "--rpc-batch-concurrency", "1"]),
       // All that contracts store at the moment has to fit, or it stops until it is given more.
-      ...["--ramdb-bytes", process.env.ENGINE_MEMORY || "2G"],
+      ...["--ramdb-bytes", ENGINE_MEMORY],
       // A restart reads the chain's whole history back: about 5 s per 40,000 blocks.
       ...["--startup-timeout-secs", "86400"],
     ],

@@ -251,10 +251,10 @@ Not built: private sessions, sessions in several regions, disputes.
 ### The apps
 
 - **Tapline is for test money.** Its odds aim to keep at least 8% for the house. On
-  thirty days of real prices they kept 16% to 19% of blind taps on days they were not
-  fitted on. Keeping to the kinds of square that had paid before lost too. With hindsight
-  the best kind of over 600 paid the player 5%, give or take 3, when fitted on the first half
-  and judged on the second. See `apps/tapline/backtest`.
+  75 days of real prices, a fifth of them held back at a time, they kept 21% of blind taps,
+  and none of over 600 kinds of square clearly paid the player. A market unlike those days
+  can beat them: odds fitted on the calm first half kept 8% of the wild second half, and
+  the best kind of square there paid the player 23%. See `apps/tapline/backtest`.
 - **A player who sees prices before Tapline's board does can beat it.** Its odds come from the
   feed, which is always a little behind Binance. A brake bounds the loss: no new column
   opens while the pool is down more than a tenth of what it has free, over this clock hour
