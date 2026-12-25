@@ -1022,9 +1022,9 @@ test("the engine slows down for background programs and speeds up for people", a
   page.hidden = false;
   await client.getChainTip();
   assert.equal(options.pace.blockMs(), 10);
-  const { now } = performance;
-  t.after(() => (performance.now = now));
-  performance.now = () => now.call(performance) + 901_000;
+  const { now } = Date;
+  t.after(() => (Date.now = now));
+  Date.now = () => now() + 901_000;
   for (let i = 0; i < 100 && options.pace.blockMs() === 10; i++) await sleep(100), await client.getChainTip();
   assert.equal(options.pace.blockMs(), 500);
   let connected = 0;
@@ -1041,7 +1041,7 @@ test("the engine slows down for background programs and speeds up for people", a
 test("a page keeps the session awake only while someone is at it", async (t) => {
   const asked: string[] = [];
   const page = Object.assign(new EventTarget(), { hidden: false });
-  const [{ fetch }, { now }] = [globalThis, performance];
+  const [{ fetch }, { now }] = [globalThis, Date];
   let later = 0;
   Object.assign(globalThis, {
     document: page,
@@ -1050,10 +1050,10 @@ test("a page keeps the session awake only while someone is at it", async (t) => 
       return fetch(to, init);
     },
   });
-  performance.now = () => now.call(performance) + later;
+  Date.now = () => now() + later;
   t.after(() => {
     Object.assign(globalThis, { fetch });
-    performance.now = now;
+    Date.now = now;
     Reflect.deleteProperty(globalThis, "document");
   });
   // A page that could not start opens it again and again.
@@ -1077,6 +1077,11 @@ test("a page keeps the session awake only while someone is at it", async (t) => 
   later += 901_000;
   page.hidden = false;
   assert.deepEqual(await touch("visibilitychange"), ["awake"], "someone came back");
+  // One opened in the background has woken nothing yet.
+  page.hidden = true;
+  await openFlyby(url);
+  page.hidden = false;
+  assert.deepEqual(await touch("visibilitychange"), ["awake"], "someone came for the first time");
 });
 
 test("blocks are told with every call signed, except the newest", async () => {

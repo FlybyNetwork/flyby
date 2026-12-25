@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
+import { NotTaken } from "@flyby/sdk";
 import { keepCompany } from "../host/host.ts";
 import { blocks, starts } from "./arena.fixture.ts";
 import { Bot, Ways } from "./bot.ts";
@@ -16,14 +17,15 @@ function company(t: TestContext, number: number, told = (event: object): void =>
   const sit = (seat: number, name: string) => match.fighters.set(seat, {
     seat, name, alive: false, health: 100, rounds: 30, kills: 0, deaths: 0, shield: 0, heard: Infinity, yaw: 0, pitch: 0, trail: [{ time: 0, at: starts[seat]! }],
   } satisfies Fighter);
-  let [ended, tries, closed] = [0, 0, false];
+  let [ended, tries] = [0, 0];
+  let shut: Error | undefined;
   const player = (name: string) => ({
     name,
     fund: async () => {},
     join: async (seat: number) => {
-      if (closed) {
+      if (shut) {
         tries++;
-        throw new Error("WrongRoom");
+        throw shut;
       }
       assert(!match.fighters.has(seat), "two asked for one seat");
       sit(seat, name);
@@ -45,7 +47,7 @@ function company(t: TestContext, number: number, told = (event: object): void =>
     for (let i = 0; i < 400; i++) t.mock.timers.tick(25), await new Promise(setImmediate);
     return [...match.fighters.values()].filter((f) => !f.name.startsWith("person")).map((f) => f.seat).sort();
   };
-  return { match, seats, ended: () => ended, tries: () => tries, close: () => (closed = true) };
+  return { match, seats, ended: () => ended, tries: () => tries, close: (why: Error) => (shut = why) };
 }
 
 test("computer players make it four, in the last seats, and only while someone plays", async (t) => {
@@ -81,12 +83,14 @@ test("a round is ended for a winner who closed the page", async (t) => {
   assert.equal(ended(), 1);
 });
 
-test("a closed room is asked for once a minute, and the log says so", async (t) => {
-  const told: object[] = [];
-  const { seats, tries, close } = company(t, 1, (event) => told.push(event));
-  close();
-  for (let s = 0; s < 50; s += 10) await seats(1);
-  assert.deepEqual([tries(), told.length], [3, 3]);
-  for (let s = 0; s < 60; s += 10) await seats(1);
-  assert.equal(tries(), 6);
-});
+for (const [what, why] of [["a closed room", new Error("WrongRoom")], ["a full session", new NotTaken("No room")]] as const) {
+  test(`${what} is asked once a minute, and the log says so`, async (t) => {
+    const told: object[] = [];
+    const { seats, tries, close } = company(t, 1, (event) => told.push(event));
+    close(why);
+    for (let s = 0; s < 50; s += 10) await seats(1);
+    assert.deepEqual([tries(), told.length], [3, 3]);
+    for (let s = 0; s < 60; s += 10) await seats(1);
+    assert.equal(tries(), 6);
+  });
+}

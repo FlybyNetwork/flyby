@@ -2,7 +2,7 @@
 // game needs no host; this only adds a few computer players while a person is playing.
 
 import { randomBytes } from "node:crypto";
-import { engineAddress, type Flyby, gas, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, NotTaken, refusal } from "@flyby/sdk";
 import { openRoom, type Room } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Body } from "../src/body.ts";
@@ -57,10 +57,10 @@ export function keepCompany(match: Match, bots: Bot[], report: (event: Record<st
       await work;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      // The room went home to Stellar, and only a restart opens it again.
-      const closed = why === "WrongRoom";
-      if (closed) wait = 60_000;
-      if (closed || !refusal(e)) report({ kind: "retrying", bot: bot.player.name, why });
+      // The room went home to Stellar, and only a restart opens it again. Or the session is full.
+      const shut = why === "WrongRoom" || e instanceof NotTaken;
+      if (shut) wait = 60_000;
+      if (shut || !refusal(e)) report({ kind: "retrying", bot: bot.player.name, why });
     } finally {
       next.set(bot, performance.now() + wait);
       busy.delete(bot);

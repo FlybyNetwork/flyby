@@ -91,18 +91,19 @@ const ALONE_MS = 900_000;
 /** A little less than a session stays at full speed after a call. */
 const AWAKE_MS = 240_000;
 
-/** When each page was last touched, and what wakes its sessions then: one for each, however often it is opened. */
+/** When each page was last touched, and what wakes its sessions then: one for each, however often it is opened.
+ * By the clock that goes on while a computer sleeps. */
 const touches = new WeakMap<Document, { at: number; wake: Map<string, () => void> }>();
 
 function touchesOf(page: Document) {
   const known = touches.get(page);
   if (known) return known;
-  const touch = { at: performance.now(), wake: new Map<string, () => void>() };
+  const touch = { at: Date.now(), wake: new Map<string, () => void>() };
   touches.set(page, touch);
   // Coming back to the page is a touch too.
   for (const kind of ["pointerdown", "pointermove", "keydown", "wheel", "visibilitychange"]) {
     page.addEventListener(kind, () => {
-      touch.at = performance.now();
+      touch.at = Date.now();
       for (const wake of touch.wake.values()) wake();
     }, { capture: true, passive: true });
   }
@@ -128,21 +129,21 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   const page = globalThis.document as Document | undefined;
   const touch = page && !background ? touchesOf(page) : undefined;
   /** The last call that keeps the session at full speed. */
-  let called = performance.now();
+  let called = Number.NEGATIVE_INFINITY;
   // A page that nobody is at must not keep the engine at full speed.
-  const alone = () => background || !!touch && (page!.hidden || performance.now() > touch.at + ALONE_MS);
+  const alone = () => background || !!touch && (page!.hidden || Date.now() > touch.at + ALONE_MS);
   const client = await connect(`${url}/rpc?receipt`, {
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
     fetch: (rpc, init) => {
       if (alone()) return fetch(`${rpc}&background`, init);
-      called = performance.now();
+      called = Date.now();
       return fetch(rpc, init);
     },
   });
   // Any call wakes the engine, and this page may have none to make.
   touch?.wake.set(url, () => {
-    if (!alone() && performance.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});
+    if (!alone() && Date.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});
   });
   const showFrom = readFrom(client);
   /** The newest block we know of, and when we heard of it. */
