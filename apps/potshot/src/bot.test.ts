@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { blocks, starts } from "./arena.fixture.ts";
-import type { Flyby } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
 import { Body } from "./body.ts";
 import { Bot, sees, Ways } from "./bot.ts";
 import { AWAY_MS, type Fighter, Match, SEATS, type Shooter } from "./game.ts";
-import { Potshot } from "./potshot.ts";
 import { TICK, Walker } from "./walk.ts";
 
 const ways = new Ways(blocks);
@@ -107,35 +104,3 @@ test("whoever went away stays on the score list while their kills can win", () =
   assert.deepEqual(match.scores().map((f) => [f.seat, f.away]), [[1, true], [0, false]]);
 });
 
-test("a page that connects again between rounds still has the scores of the last", async (t) => {
-  t.after(() => mock.restoreAll());
-  const point = { x: 0n, y: 0n, z: 0n };
-  const fighter = (n: number, kills: bigint, alive = false) => ({
-    seat: BigInt(n), player: new Uint8Array(32).fill(n + 1), alive, health: 0n, rounds: 0n, kills, deaths: 0n, safe: false, away: 0n,
-    pose: { at: point, yaw: 0n, pitch: 0n },
-  });
-  const [last, next] = [1n, 2n].map((number) => ({ number, starts: 0n, ends: 0n }));
-  const { arena, round, fighters } = Potshot.v0_1;
-  let rounds: unknown[] = [];
-  let there: unknown[] = [];
-  const view = (value: () => unknown) => (async () => ({ value: value(), stateBlockHeight: 9n })) as never;
-  mock.method(arena, "view", view(() => [{ low: point, high: point }]));
-  mock.method(round, "view", view(() => rounds.shift()));
-  mock.method(fighters, "view", view(() => there));
-  let connected = async () => {};
-  const flyby = {
-    client: { getBlockByHeight: async () => ({ blockTimepoint: BigInt(Date.now()) * 1_000_000n }) },
-    follow: (options: { connected(): Promise<void> }) => void (connected = options.connected),
-  };
-  const match = new Match();
-  match.follow(flyby as unknown as Flyby, new Uint8Array(32) as ContractAddress);
-  const read = async (before: unknown, now: unknown, ...all: unknown[]) => {
-    [rounds, there] = [[before, now], all];
-    await connected();
-    return match.scores().map((f) => f.kills);
-  };
-  assert.deepEqual(await read(last, next, fighter(0, 3n), fighter(1, 5n)), [5, 3]);
-  assert.deepEqual(await read(next, next, fighter(0, 0n), fighter(1, 0n)), [5, 3]);
-  assert(!match.contested(), "they count for nothing any more");
-  assert.deepEqual(await read(next, next, fighter(0, 0n, true), fighter(1, 0n)), [0, 0]);
-});

@@ -87,7 +87,7 @@ export class Body {
   async #tell() {
     this.#sending = true;
     this.#sentAt = performance.now();
-    const [before, me, life] = [this.#shots, this.me, this.me?.shield];
+    const [before, me, life] = [this.#shots, this.me, this.me?.trail];
     const all = [...this.#late, ...this.#path.take()];
     this.#late = all.slice(PATH);
     try {
@@ -102,7 +102,7 @@ export class Body {
         this.#silent ??= setTimeout(() => {
           this.#silent = undefined;
           // They may be back in a new life, or the session was read again.
-          if (this.me === me && me!.shield === life) me!.alive = false;
+          if (this.me === me && me!.trail === life) me!.alive = false;
         }, 300);
       }
       else if (why !== "RoundOver") console.warn("A step was lost:", e);

@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { mock, test, type TestContext } from "node:test";
+import type { Flyby } from "@flyby/sdk";
+import type { ContractAddress } from "@thruputchain/client";
+import { EYE, type Point } from "./arena.ts";
+import { type Fighter, GLIDE_MS, Match } from "./game.ts";
+import { Potshot, potshot } from "./potshot.ts";
+
+const wide = ({ x, y, z }: Point) => ({ x: BigInt(x), y: BigInt(y), z: BigInt(z) });
+const middle = wide({ x: 0, y: 0, z: 0 });
+const pose = (at = middle) => ({ at, yaw: 0n, pitch: 0n });
+const fighter = (seat: number, kills = 0n, alive = false) => ({
+  seat: BigInt(seat), player: new Uint8Array(32).fill(seat + 1), alive, health: 100n, rounds: 30n, kills, deaths: 0n, safe: false, away: 0n,
+  pose: pose(),
+});
+const [last, next] = [1n, 2n].map((number) => ({ number, starts: 0n, ends: 0n }));
+
+/** A page on a session that says what the test wants, as of block 9. */
+function page(t: TestContext) {
+  t.after(() => mock.restoreAll());
+  const { arena, round, fighters } = Potshot.v0_1;
+  let rounds: unknown[] = [];
+  let there: unknown[] = [];
+  const view = (value: () => unknown) => (async () => ({ value: value(), stateBlockHeight: 9n })) as never;
+  mock.method(arena, "view", view(() => [{ low: middle, high: middle }]));
+  mock.method(round, "view", view(() => rounds.shift()));
+  mock.method(fighters, "view", view(() => there));
+  for (const name of ["RoundEvent", "SeatEvent", "ShotEvent", "SpawnEvent", "StepEvent"] as const) {
+    mock.method(potshot.v0_1[name], "decode", ((e: { data: { name: string } }) => (e.data.name === name ? e.data : null)) as never);
+  }
+  let options!: { connected(): Promise<void>; take(events: unknown[]): void };
+  const flyby = {
+    client: { getBlockByHeight: async () => ({ blockTimepoint: BigInt(Date.now()) * 1_000_000n }) },
+    follow: (given: typeof options) => void (options = given),
+  };
+  const match = new Match();
+  match.follow(flyby as unknown as Flyby, new Uint8Array(32) as ContractAddress);
+  return {
+    match,
+    hear: (name: string, fields: object, block = 10) => options.take([{ block, topics: [], data: { name, fields } }]),
+    read: async (before: unknown, now: unknown, ...all: unknown[]) => {
+      [rounds, there] = [[before, now], all];
+      const done = options.connected();
+      return () => done;
+    },
+    kills: () => match.scores().map((f) => f.kills),
+  };
+}
+
+const shot = (seat: number, time: number, from: Point, killed?: number) => ({
+  seat: BigInt(seat), time: BigInt(time), from: wide(from), to: middle, hit: killed === undefined ? null : { seat: BigInt(killed), head: false, health: 0n },
+});
+
+test("a page that connects again between rounds still has the scores of the last", async (t) => {
+  const { match, read, kills } = page(t);
+  await (await read(last, next, fighter(0, 3n), fighter(1, 5n)))();
+  assert.deepEqual(kills(), [5, 3]);
+  await (await read(next, next, fighter(0), fighter(1)))();
+  assert.deepEqual(kills(), [5, 3]);
+  assert(!match.contested(), "they count for nothing any more");
+  await (await read(next, next, fighter(0, 0n, true), fighter(1)))();
+  assert.deepEqual(kills(), [0, 0]);
+});
+
+test("the first player of a round clears the scores of the last", async (t) => {
+  const { match, read, hear, kills } = page(t);
+  await (await read(last, next, fighter(0, 3n), fighter(1, 5n)))();
+  hear("SpawnEvent", { seat: 0n, time: 5n, at: middle, round: 2n });
+  assert.deepEqual(kills(), [0, 0]);
+  hear("ShotEvent", shot(0, 6, { x: 0, y: 0, z: EYE }, 1));
+  hear("SpawnEvent", { seat: 1n, time: 7n, at: middle, round: 2n });
+  assert.deepEqual(kills(), [1, 0]);
+  assert(match.contested());
+});
+
+test("what happens while a page reads everything counts once", async (t) => {
+  const { read, hear, kills } = page(t);
+  const done = await read(last, last, fighter(0, 3n, true), fighter(1, 0n, true));
+  // The first is in what was read, the second is not.
+  hear("ShotEvent", shot(0, 6, { x: 0, y: 0, z: EYE }, 1), 9);
+  hear("ShotEvent", shot(0, 7, { x: 0, y: 0, z: EYE }, 1), 10);
+  await done();
+  assert.deepEqual(kills(), [4, 0]);
+});
+
+test("whoever fired is where they fired until their next step", async (t) => {
+  const { match, read, hear } = page(t);
+  await (await read(last, last, fighter(0, 0n, true)))();
+  const at = (x: number): Point => ({ x, y: 0, z: 0 });
+  const where = () => match.fighters.get(0)!.trail.map((m) => [m.time, m.at.x]);
+  hear("StepEvent", { seat: 0n, time: 100n, pose: pose(wide(at(10))) });
+  hear("ShotEvent", shot(0, 120, { x: 15, y: 0, z: EYE }));
+  hear("ShotEvent", shot(0, 230, { x: 25, y: 0, z: EYE }));
+  assert.deepEqual(where(), [[0, 0], [100, 10], [230, 25]]);
+  hear("StepEvent", { seat: 0n, time: 240n, pose: pose(wide(at(27))) });
+  assert.deepEqual(where(), [[0, 0], [100, 10], [240, 27]]);
+});
+
+/** As `rewound` in the contract has it, newest first. */
+function rewound(trail: { time: number; at: Point }[], then: number) {
+  const i = trail.findIndex((m) => m.time <= then);
+  const a = trail[i]!;
+  const b = trail[i - 1];
+  if (!b) return a.at;
+  const start = Math.max(a.time, b.time - GLIDE_MS);
+  const [part, whole] = [Math.max(0, then - start), Math.max(1, b.time - start)];
+  const mix = (a: number, b: number) => a + Math.trunc(((b - a) * part) / whole);
+  return { x: mix(a.at.x, b.at.x), y: mix(a.at.y, b.at.y), z: mix(a.at.z, b.at.z) };
+}
+
+test("the page has others where the contract looks for them", () => {
+  let seed = 7;
+  const pick = (most: number) => (seed = (seed * 48271) % 2147483647) % most;
+  for (let n = 0; n < 200; n++) {
+    let time = 1000;
+    const trail = Array.from({ length: 2 + pick(20) }, () => ({ time: (time += 10 + pick(pick(4) ? 60 : 900)), at: { x: pick(3000), y: pick(3000), z: pick(200) } }));
+    for (let then = trail[0]!.time; then < time + 50; then += 1 + pick(20)) {
+      const [here, there] = [Match.placed({ trail } as unknown as Fighter, then), rewound(trail.toReversed(), then)];
+      for (const way of ["x", "y", "z"] as const) assert(Math.abs(here[way] - there[way]) < 1, `${then}: ${here[way]} ${there[way]}`);
+    }
+  }
+});

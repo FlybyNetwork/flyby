@@ -913,6 +913,18 @@ fn full_standings_make_room_only_for_more_wins() {
             after[WINNERS - 1] = Winner { player: who("ann"), wins: 1 };
         }
         assert_eq!(s.standings(), after);
+        // Wins count also for someone who is not in them yet.
+        s.pass(REST_MS);
+        for (name, seat) in [("ann", 0), ("ben", 1)] {
+            s.run(name, move || game().spawn(seat)).assert_success();
+            s.pass(10);
+        }
+        s.put("ann", 0, at(-1750, 600, 0));
+        s.put("ben", 1, at(-1750, 1000, 0));
+        s.pass(2000);
+        win(&s);
+        after[WINNERS - 1] = Winner { player: who("ann"), wins: 2 };
+        assert_eq!(s.standings(), after);
     }
 }
 

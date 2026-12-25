@@ -193,7 +193,8 @@ test("a step refused in one life does not end the next", async (t) => {
     return match.fighters.get(0)!.alive;
   };
   assert.equal(await refused(() => {}), false);
-  assert.equal(await refused((me) => (me.shield = 6)), true);
+  assert.equal(await refused((me) => (me.shield = 0)), false, "a shot ends a shield, and no life");
+  assert.equal(await refused((me) => (me.trail = [])), true);
   assert.equal(await refused((me) => match.fighters.set(0, { ...me })), true);
 });
 
