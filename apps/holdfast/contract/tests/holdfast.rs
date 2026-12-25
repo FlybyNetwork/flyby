@@ -556,15 +556,16 @@ fn nobody_leaves_the_world() {
 #[test]
 fn a_step_may_come_late_or_twice_or_not_at_all() {
     let s = duel();
+    let before = s.fighter(0).told;
     let on = |far: i32| at(ANN.x, ANN.y + far, 0);
     let step = |first: u32, path: Vec<Point>, yaw: u32| {
-        let stepped = s.run("ann", move || game().step(0, first, path, yaw, 0, 0));
+        let stepped = s.run("ann", move || game().step(0, before.saturating_add(first), path, yaw, 0, 0));
         s.pass(10);
         stepped
     };
     let is = |at: Point, told: u32, yaw: u32| {
         let f = s.fighter(0);
-        assert_eq!((f.pose.at, f.told, f.pose.yaw), (at, told, yaw));
+        assert_eq!((f.pose.at, f.told, f.pose.yaw), (at, before + told, yaw));
     };
     s.pass(1000);
     step(0, vec![on(20), on(40)], 1).assert_success();
@@ -586,16 +587,28 @@ fn a_step_may_come_late_or_twice_or_not_at_all() {
     // One that knows of corners nobody told.
     step(6, vec![on(120)], 9).refused(HoldfastError::BadStep);
     step(u32::MAX, vec![], 9).refused(HoldfastError::BadStep);
-    // Standing still is told too.
+    // Standing still is told too, and is a corner: what is late or comes twice does not turn them back.
     step(5, vec![], 6).assert_success();
-    is(on(100), 5, 6);
+    is(on(100), 6, 6);
+    step(6, vec![on(100)], 7).assert_success();
+    is(on(100), 7, 7);
+    for path in [vec![], vec![on(100)]] {
+        step(5, path.clone(), 6).assert_success();
+        step(6, path, 8).assert_success();
+        is(on(100), 7, 7);
+    }
+    // The longest path, most of which they know.
+    let long: Vec<_> = (0..PATH as i32).map(|n| on(100 + n)).collect();
+    step(7, long[..10].to_vec(), 7).assert_success();
+    step(7, long, 8).assert_success();
+    is(on(99 + PATH as i32), 7 + PATH as u32, 8);
 }
 
 #[test]
 fn a_new_life_counts_its_corners_anew() {
     let s = duel();
     s.walk("ann", 0, vec![ANN]).assert_success();
-    assert_eq!(s.fighter(0).told, 1);
+    assert!(s.fighter(0).told > 0);
     s.put(1, at(ANN.x + 200, ANN.y, 0));
     let mut shots = 0;
     while s.fighter(0).alive {

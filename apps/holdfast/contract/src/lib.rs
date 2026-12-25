@@ -58,7 +58,7 @@ pub const PATH: usize = 16;
 /// The most of a shot's ray along x, y or z.
 pub const REACH: u32 = 20_000;
 /// How far back in time a shot may have been aimed, for what was on the player's screen.
-pub const REWIND_MS: u64 = 400;
+pub const REWIND_MS: u64 = 500;
 /// A page draws a move over no longer than this, however long the player stood before it.
 pub const GLIDE_MS: u64 = 100;
 /// Places kept of each player, newest first, and the least time over any three of them: together
@@ -777,7 +777,8 @@ impl Holdfast {
 
     /// Moves the player along `path`, which has every corner since the last step they know was taken.
     /// `first` is how many corners of this life came before it: a step that comes late or twice
-    /// changes nothing, and the next one makes up for one that is lost.
+    /// changes nothing, and the next one makes up for one that is lost. So one that only turns ends
+    /// in a corner of its own too: an empty path counts as one, where they stand.
     pub fn step(&mut self, seat: u32, first: u32, path: Vec<Point>, yaw: u32, pitch: i32, stance: u32) {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
@@ -785,11 +786,12 @@ impl Holdfast {
         ensure(here, HoldfastError::Down);
         ensure(path.len() <= PATH, HoldfastError::BadStep);
         let known = track.told.checked_sub(first).or_throw(HoldfastError::BadStep) as usize;
-        if known > 0 && known >= path.len() {
+        let told = path.len().max(1);
+        if known >= told {
             return;
         }
         let path = &path[known..];
-        track.told += path.len() as u32;
+        track.told += (told - known) as u32;
         let fired = self.fired(seat, &track);
         track.pose.stance = stance & STANCES;
         Self::settle(&mut track, now);

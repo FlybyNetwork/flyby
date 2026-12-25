@@ -27,7 +27,7 @@ export const HEAL_MS = 5000;
 export const HEAL = 20;
 /** The most corners a call takes, and how far back a shot looks. */
 export const PATH = 16;
-export const REWIND_MS = 400;
+export const REWIND_MS = 500;
 export const REST_MS = 8000;
 export const GLIDE_MS = 100;
 /** What a player is doing, added up. Only the first means anything to the contract. */
@@ -377,7 +377,8 @@ export class Shooter {
 
   /**
    * Moves along `path`, whose first corner is number `first` of this life. Several may be on their way
-   * at once, each with the corners of those before it that have no answer yet.
+   * at once, each with the corners of those before it that have no answer yet and at least one of its
+   * own at the end, also if they only turn: one with nothing new counts as told and changes nothing.
    */
   step(seat: number, first: number, path: Point[], yaw: number, pitch: number, stance: number) {
     const args = {
