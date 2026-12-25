@@ -84,6 +84,8 @@ export class Body {
     void this.#tell();
   }
 
+  /** Runs once in a life, as a later one may already be under way. */
+  #silent?: NodeJS.Timeout | number;
   async #tell() {
     this.#sending = true;
     this.#sentAt = performance.now();
@@ -99,7 +101,9 @@ export class Body {
       if (why === "BadStep" && this.#home) this.#put(this.#home);
       // Silent for too long to still be there, if no shot says so in a moment: `spawn` brings them back.
       else if (why === "Down" && this.me) {
-        if (this.me.deaths === deaths) this.me.alive = false;
+        this.#silent ??= setTimeout(() => {
+          if (this.me?.deaths === deaths) this.me!.alive = false;
+        }, 300);
       }
       else if (why !== "RoundOver") console.warn("A step was lost:", e);
     } finally {

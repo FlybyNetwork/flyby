@@ -273,8 +273,9 @@ Not built: private sessions, sessions in several regions, disputes.
   the same book. It makes its own keys and gets its own test money:
   `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
   the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.
-- **About five can play Potshot at full speed behind one internet address.** Someone who runs
-  and shoots makes up to 60 calls a second, and the gateway lets each address make 300.
+- **About three can play Potshot at full speed behind one internet address.** Someone who runs
+  and shoots makes up to 33 calls a second, each counts as three with its answer, and the
+  gateway lets each address make 300.
   With more, players are held back now and then.
 - **A passkey account stays in one browser.** Tapline and the exchange can make a
   Stellar account that only your passkey spends from, with OpenZeppelin's account

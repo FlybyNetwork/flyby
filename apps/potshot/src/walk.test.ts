@@ -9,6 +9,7 @@ import { Path } from "./path.ts";
 import { TICK, Walker } from "./walk.ts";
 
 const rules = readFileSync(new URL("../contract/src/lib.rs", import.meta.url), "utf8");
+const sizes = readFileSync(new URL("../contract/src/arena.rs", import.meta.url), "utf8");
 const airMs = Number(/AIR_MS: u64 = (\d+)/.exec(rules)![1]);
 
 /** The contract's rules for steps and for where shots are fired, as `go` has them. */
@@ -294,3 +295,11 @@ for (const far of [15, 60, 120]) {
     });
   }
 }
+
+test("the page plays by the contract's own numbers", async () => {
+  const theirs = new Map([...(rules + sizes).matchAll(/const ([A-Z_]+): \w+ = ([\d_]+);/g)].map(([, name, value]) => [name, Number(value!.replaceAll("_", ""))]));
+  const mine = { ...await import("./arena.ts"), ...await import("./game.ts") };
+  const both = Object.entries(mine).filter(([name, value]) => typeof value === "number" && theirs.has(name));
+  assert(both.length > 14, `only ${both.length} are in both`);
+  for (const [name, value] of both) assert.equal(value, theirs.get(name), name);
+});
