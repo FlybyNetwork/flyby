@@ -652,14 +652,21 @@ impl Holdfast {
         let open = self.room.try_get().none_if_missing().is_some();
         ensure(open, HoldfastError::WrongRoom);
         let now = millis();
-        let old = self.track(seat);
+        let player = get_caller();
+        let (mut old, mut others, mut elsewhere) = (None, 0, false);
+        // Once, as a call has no memory to read every trail twice.
+        for (n, track) in self.seated() {
+            if n == seat {
+                old = Some(track);
+            } else {
+                others += 1;
+                elsewhere |= track.player == player;
+            }
+        }
         if let Some(old) = &old {
             let away = now >= old.trail[0].time + AWAY_MS;
-            let full = self.seated().count() == SEATS as usize;
-            ensure(away && full, HoldfastError::SeatTaken);
+            ensure(away && others == SEATS - 1, HoldfastError::SeatTaken);
         }
-        let player = get_caller();
-        let elsewhere = self.seated().any(|(n, t)| n != seat && t.player == player);
         ensure(!elsewhere, HoldfastError::AlreadySeated);
         self.finish_late(now);
         self.remember(seat);

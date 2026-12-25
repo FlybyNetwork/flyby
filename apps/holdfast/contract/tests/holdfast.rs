@@ -1681,9 +1681,8 @@ fn an_idle_seat_can_be_taken_and_a_late_round_ended() {
     assert!(best.is_empty());
 }
 
-/// The most that one call has to hold: everyone's places, and standings to write with a last kill.
-#[test]
-fn a_full_room_fits_in_the_memory_of_a_call() {
+/// All seats taken for long enough that everyone's trail is full, by standings that are full too.
+fn full_room() -> Session {
     let state: Vec<u8> = (0..WINNERS as u32)
         .flat_map(|i| [who(&format!("winner {i}")).as_ref(), &(100 - i).to_be_bytes()].concat())
         .collect();
@@ -1691,6 +1690,19 @@ fn a_full_room_fits_in_the_memory_of_a_call() {
     for seat in 2..SEATS {
         s.enter(&format!("p{seat}"), seat);
     }
+    s
+}
+
+fn fill_trails(s: &Session) {
+    for _ in 0..30 {
+        s.stay();
+        s.pass(50);
+    }
+}
+
+#[test]
+fn a_full_room_fits_in_the_memory_of_a_call() {
+    let s = full_room();
     for _ in 1..KILLS {
         kill(&s);
     }
@@ -1698,20 +1710,33 @@ fn a_full_room_fits_in_the_memory_of_a_call() {
     s.run("ben", || game().spawn(1)).assert_success();
     s.pass(10);
     s.put(1, BEN);
-    for _ in 0..80 {
-        s.stay();
-        s.pass(40);
-    }
+    s.pass(SHIELD_MS);
+    fill_trails(&s);
     if s.fighter(0).rounds < 6 {
         s.run("ann", || game().reload(0)).assert_success();
-        s.pass(RELOAD_MS);
+        s.pass(EMPTY_MS);
     }
     for seat in 2..SEATS {
         let from = s.fighter(seat).pose.at;
-        s.run(&format!("p{seat}"), move || game().fire(seat, vec![from], at(0, 0, 9000), 0, 0)).assert_success();
+        s.run(&format!("p{seat}"), move || game().fire(seat, vec![from; PATH], at(0, 0, 9000), 0, 0)).assert_success();
     }
     pop(&s, "ann", 0, 1);
     assert_eq!((s.round().number, s.standings().len()), (2, WINNERS));
+}
+
+#[test]
+fn anyone_can_come_into_a_full_room_after_a_round() {
+    let s = full_room();
+    kill(&s);
+    fill_trails(&s);
+    // Everyone is away by the end of the round, which nobody told the contract of.
+    s.pass(ROUND_MS);
+    s.run("cat", || game().join(7)).assert_success();
+    s.pass(10);
+    assert_eq!((s.round().number, s.fighter(7).player), (2, who("cat")));
+    s.pass(REST_MS);
+    s.run("cat", || game().spawn(7)).assert_success();
+    s.run("ann", || game().leave(0)).assert_success();
 }
 
 /// Pseudo-random numbers from `low` to `high`, the same ones each time.
