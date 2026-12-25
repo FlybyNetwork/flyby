@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Account, Address, Keypair, nativeToScVal, rpc as stellar, SorobanDataBuilder, StrKey, xdr } from "@stellar/stellar-sdk";
 import { NETWORKS, NoAnswer, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
@@ -30,7 +30,7 @@ async function rpc(request: IncomingMessage, response: ServerResponse) {
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
-async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean } = { operator: 3 }) {
+async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; cashOuts?: object } = { operator: 3 }) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", ...says, block: 1, blockMs: 10 }));
@@ -123,4 +123,34 @@ test("a call without an answer says why", async () => {
     assert.equal(e.message, "No answer to the call: Could not complete it: The engine dropped it");
     return true;
   });
+});
+
+test("a deposit is not signed if the Stellar server asks for more than it", async (t) => {
+  const [hub, token, thief] = [1, 2, 3].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string];
+  const { url } = await gateway(t, () => {}, { operator: 3, hub, cashOuts: {} });
+  const flyby = await openFlyby(url);
+  const key = Keypair.random();
+  const stolen = new xdr.InvokeContractArgs({
+    contractAddress: Address.fromString(token).toScAddress(),
+    functionName: "transfer",
+    args: [Address.fromString(key.publicKey()).toScVal(), Address.fromString(thief).toScVal(), nativeToScVal(100n, { type: "i128" })],
+  });
+  const auth = [new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(stolen), subInvocations: [],
+    }),
+  })];
+  const { prototype } = stellar.Server;
+  t.mock.method(prototype, "getAccount", async (id: string) => new Account(id, "1"));
+  t.mock.method(prototype, "getLatestLedger", async () => ({ closeTime: "0" }));
+  t.mock.method(prototype, "simulateTransaction", async () => ({
+    _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1",
+    transactionData: new SorobanDataBuilder(), result: { auth, retval: nativeToScVal(1n, { type: "u64" }) },
+  }));
+  const { mock: sent } = t.mock.method(prototype, "sendTransaction", async () => ({ status: "PENDING" }));
+  let kept: string | undefined;
+  const deposit = flyby.deposit(key, token, contract, 100n, { get: () => kept, set: (tx) => { kept = tx; } });
+  await assert.rejects(deposit, /asks for more than this deposit/);
+  assert.deepEqual([kept, sent.callCount()], [undefined, 0]);
 });
