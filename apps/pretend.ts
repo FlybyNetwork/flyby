@@ -44,6 +44,7 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
         { symbol: "TESTUSD", engine: toBase58(address(9)), stellar: "TESTUSD" },
       ],
     },
+    hasRoom: async () => {},
     wallet: () => ({ account: { address: address(2) } }),
     faucet: async (_player: unknown, account?: string) => void asked.funded.push(account),
     balance: async (token: ContractAddress) => balances[toBase58(token)],
