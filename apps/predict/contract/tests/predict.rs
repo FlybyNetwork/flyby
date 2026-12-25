@@ -51,7 +51,9 @@ impl Game {
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
         predict::register_mock_contract(&env).deploy_contract_to(&who("predict"));
-        for name in ["operator", "port", "token", "tasks", "feed", "alice", "bob", "carol"] {
+        for name in [
+            "operator", "port", "token", "tasks", "feed", "alice", "bob", "carol",
+        ] {
             env.setup_grant_storage_tokens(&who(name), 1_000_000_000);
         }
         env.setup_grant_storage_tokens(&who("predict"), tokens);
@@ -79,8 +81,10 @@ impl Game {
             })
             .assert_success();
             g.env.advance_block();
-            g.run(name, || token().adjust_allowance(&who("predict"), FUND * ONE))
-                .assert_success();
+            g.run(name, || {
+                token().adjust_allowance(&who("predict"), FUND * ONE)
+            })
+            .assert_success();
         }
         let now = g
             .run("operator", get_block_timepoint)
@@ -163,9 +167,11 @@ impl Game {
     /// Someone new stakes, with money from Bob.
     fn enter(&self, name: &str, round: u64, up: bool) -> TransactResult {
         let player = who(name);
-        self.run("bob", move || token().transfer(&player, ONE)).assert_success();
+        self.run("bob", move || token().transfer(&player, ONE))
+            .assert_success();
         self.env.advance_block();
-        self.run(name, || token().adjust_allowance(&who("predict"), ONE)).assert_success();
+        self.run(name, || token().adjust_allowance(&who("predict"), ONE))
+            .assert_success();
         self.env.advance_block();
         self.stake(name, round, up, 1)
     }
@@ -179,7 +185,8 @@ impl Game {
 
     fn result(&self, round: u64) -> Option<Closed> {
         let round = self.number(round);
-        self.run("operator", move || game().result(round)).assert_return_as()
+        self.run("operator", move || game().result(round))
+            .assert_return_as()
     }
 
     fn outcome(&self, round: u64) -> Option<Outcome> {
@@ -203,7 +210,9 @@ fn fails(result: TransactResult, with: PredictError) {
 fn commits(result: &TransactResult) -> Vec<u64> {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let number = |state: &[u8]| u64::from_be_bytes(state[..8].try_into().unwrap());
-    sent.iter().map(|e| number(e.payload().state.as_slice())).collect()
+    sent.iter()
+        .map(|e| number(e.payload().state.as_slice()))
+        .collect()
 }
 
 #[test]
@@ -215,7 +224,14 @@ fn the_side_that_is_right_wins_what_it_matched() {
     g.stake("bob", 1, true, 300).assert_success();
     g.stake("carol", 1, false, 100).assert_success();
     g.price(ROUND + 10, 500);
-    assert_eq!(g.market().unwrap(), Market { id: ID, open: g.number(2), start: None });
+    assert_eq!(
+        g.market().unwrap(),
+        Market {
+            id: ID,
+            open: g.number(2),
+            start: None
+        }
+    );
     g.at(ROUND + 1000);
     assert_eq!(g.market().unwrap().start, Some(500));
     g.price(2 * ROUND + 10, 501);
@@ -256,7 +272,9 @@ fn a_last_second_stake_on_the_empty_side_can_win_only_as_much_as_it_risks() {
 fn a_round_pays_all_it_holds_and_never_more() {
     let mut seed = 7u64;
     let mut random = |most: i128| {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (seed >> 33) as i128 % most + 1
     };
     for n in 0..2000 {
@@ -266,12 +284,21 @@ fn a_round_pays_all_it_holds_and_never_more() {
         let (up, down) = (ups.iter().sum::<i128>(), downs.iter().sum::<i128>());
         let matched = up.min(down);
         for outcome in [Outcome::Up, Outcome::Down, Outcome::Void] {
-            let closed = Closed { outcome, start: 1, end: 2, up, down };
+            let closed = Closed {
+                outcome,
+                start: 1,
+                end: 2,
+                up,
+                down,
+            };
             let paid_up: i128 = ups.iter().map(|&mine| closed.due(mine, 0)).sum();
             let paid_down: i128 = downs.iter().map(|&mine| closed.due(0, mine)).sum();
             let lost = (up + down) - (paid_up + paid_down);
             // Less than one unit for each stake is lost to rounding.
-            assert!((0..(ups.len() + downs.len()) as i128).contains(&lost), "{lost} of {up} and {down}");
+            assert!(
+                (0..(ups.len() + downs.len()) as i128).contains(&lost),
+                "{lost} of {up} and {down}"
+            );
             let (won, risked) = match outcome {
                 Outcome::Up => (paid_up - up, down - paid_down),
                 Outcome::Down => (paid_down - down, up - paid_up),
@@ -279,7 +306,9 @@ fn a_round_pays_all_it_holds_and_never_more() {
             };
             assert!(won <= matched && risked < matched + 4);
             for &mine in &ups {
-                assert!(outcome == Outcome::Down || (mine..=2 * mine).contains(&closed.due(mine, 0)));
+                assert!(
+                    outcome == Outcome::Down || (mine..=2 * mine).contains(&closed.due(mine, 0))
+                );
             }
             for &mine in &downs {
                 assert!(outcome == Outcome::Up || (mine..=2 * mine).contains(&closed.due(0, mine)));
@@ -307,7 +336,12 @@ fn a_lower_price_pays_the_other_side() {
 #[test]
 fn a_round_that_decides_nothing_gives_everything_back() {
     // One side only, a price that stood still, and one missing at the start or at the end.
-    for (both, start, end) in [(false, 500, 600), (true, 600, 600), (true, 0, 600), (true, 500, 0)] {
+    for (both, start, end) in [
+        (false, 500, 600),
+        (true, 600, 600),
+        (true, 0, 600),
+        (true, 500, 0),
+    ] {
         let g = Game::new();
         g.at(1000);
         g.stake("alice", 1, true, 100).assert_success();
@@ -346,7 +380,10 @@ fn a_round_whose_last_second_has_no_price_ends_with_the_next() {
         g.price(2 * ROUND + gap * 1000 + 500, 400);
         g.price(2 * ROUND + (gap + 1) * 1000 + 500, 800);
         g.tick(1).assert_success();
-        assert_eq!((g.outcome(1), g.result(1).unwrap().end), (Some(Outcome::Down), 400));
+        assert_eq!(
+            (g.outcome(1), g.result(1).unwrap().end),
+            (Some(Outcome::Down), 400)
+        );
         g.claim("bob", 1).assert_success();
         assert_eq!(g.balances(), [900, 1100, 1000]);
     }
@@ -367,7 +404,12 @@ fn a_late_end_changes_nothing() {
         // Whoever waited for this price would have liked the round to last.
         g.price(2 * ROUND + 5000, 400);
         g.at(2 * ROUND + 5000 + late);
-        assert_eq!(g.outcome(1), Some(Outcome::Up));
+        let ends = if late < FORGOTTEN * 1000 - ROUND {
+            Outcome::Up
+        } else {
+            Outcome::Void
+        };
+        assert_eq!(g.outcome(1), Some(ends));
         if timer {
             g.tick(1).assert_success();
         }
@@ -380,8 +422,19 @@ fn a_late_end_changes_nothing() {
     let (closed, balances) = play(0, true);
     assert_eq!((closed.unwrap().start, closed.unwrap().end), (500, 501));
     assert_eq!(balances, [1100, 900, 1000]);
-    for (late, timer) in [(ROUND, true), (3 * ROUND, true), (0, false), (86_400_000, false)] {
+    for (late, timer) in [
+        (ROUND, true),
+        (3 * ROUND, true),
+        (0, false),
+        (86_400_000, false),
+    ] {
         assert_eq!(play(late, timer), (closed, balances));
+    }
+    // Then the feed forgets the start, and a while later the end. Everyone gets their stake back.
+    for late in [FORGOTTEN * 1000 - ROUND, 2 * FORGOTTEN * 1000] {
+        let (closed, balances) = play(late, false);
+        assert_eq!(closed.unwrap().outcome, Outcome::Void);
+        assert_eq!(balances, [1000, 1000, 1000]);
     }
 }
 
@@ -487,7 +540,10 @@ fn a_market_that_goes_home_leaves_every_stake_to_claim() {
     g.env.advance_block();
     assert_eq!(g.market(), None);
     fails(g.stake("alice", 3, true, 1), PredictError::WrongMarket);
-    assert_eq!([1, 2, 3].map(|n| g.outcome(n)), [Outcome::Up, Outcome::Void, Outcome::Void].map(Some));
+    assert_eq!(
+        [1, 2, 3].map(|n| g.outcome(n)),
+        [Outcome::Up, Outcome::Void, Outcome::Void].map(Some)
+    );
     // The timer of a round ends quietly, and nothing reaches Stellar.
     assert!(commits(&g.tick(1)).is_empty());
     // Back while round 3 would still take stakes: that one is over.
@@ -495,7 +551,13 @@ fn a_market_that_goes_home_leaves_every_stake_to_claim() {
     g.env.advance_block();
     assert_eq!(g.market().unwrap().id, ID + 1);
     fails(g.stake("alice", 3, true, 1), PredictError::Closed);
-    for (name, round) in [("alice", 1), ("bob", 1), ("alice", 2), ("bob", 2), ("carol", 3)] {
+    for (name, round) in [
+        ("alice", 1),
+        ("bob", 1),
+        ("alice", 2),
+        ("bob", 2),
+        ("carol", 3),
+    ] {
         g.claim(name, round).assert_success();
     }
     assert_eq!(g.balances(), [1100, 900, 1000]);
@@ -525,7 +587,9 @@ fn a_round_with_stakes_ends_without_any_new_storage() {
         assert!(stakes > 0);
         g.env.advance_block();
         let ended = if release {
-            g.run("operator", || FlybyAppClient::new(&who("predict")).flyby_release(ID))
+            g.run("operator", || {
+                FlybyAppClient::new(&who("predict")).flyby_release(ID)
+            })
         } else {
             g.at(2 * ROUND + WAIT * 1000);
             g.tick(1)

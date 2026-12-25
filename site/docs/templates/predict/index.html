@@ -19,7 +19,7 @@ ensure(open, PredictError::Closed);</code></pre>
   </section>
   <section id="price">
     <h2>The feed's history decides</h2>
-    <p>The <a href="/docs/prices/">price feed</a> keeps the lowest and highest price of every second for a week. The contract takes the middle of the two for the second in which a round started, and for the one in which it ended. So the result is the same whoever works it out, and however late.</p>
+    <p>The <a href="/docs/prices/">price feed</a> keeps the lowest and highest price of every second for a week. The contract takes the middle of the two for the second in which a round started, and for the one in which it ended. So the result is the same whoever works it out, and however late. A round that nobody ended for almost a week gives all stakes back, as its prices are about to go.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>let middle = |r: Range| r.low + (r.high - r.low) / 2;
 if let Some(range) = feed.range(from, 1) {
     return Some(middle(range));
