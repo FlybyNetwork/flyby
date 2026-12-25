@@ -326,7 +326,11 @@ fn a_price_counts_for_half_a_second_and_warms_up_for_a_minute() {
     for second in 0..=60 {
         g.price(12_000 + second * 1000, PRICE);
         if second > 58 {
-            assert_eq!(sells(&g, 17 + second as u64 % 58), second == 60, "after {second} seconds");
+            assert_eq!(
+                sells(&g, 17 + second as u64 % 58),
+                second == 60,
+                "after {second} seconds"
+            );
         }
     }
 }
@@ -341,14 +345,18 @@ fn a_column_sells_until_a_second_before_it_starts() {
     let row = ROW_NOW + 1;
     g.tap("alice", 2, row, 100, 0).assert_success();
     g.at(g.now.get() + 1);
-    g.tap("bob", 2, row, 100, 0).fails(TaplineError::ColumnClosed);
+    g.tap("bob", 2, row, 100, 0)
+        .fails(TaplineError::ColumnClosed);
 }
 
 /// A climb raises the fast measure first, and the calm after it lowers it first.
 #[test]
 fn payouts_go_by_the_faster_of_the_two_measures_of_speed() {
     // Two minutes before the calm ends, the price went between two rows.
-    for (climb, step, calm, then) in [(12, 2 * ROW, 0, None), (20, 4 * ROW, 45, Some(PRICE + ROW / 2))] {
+    for (climb, step, calm, then) in [
+        (12, 2 * ROW, 0, None),
+        (20, 4 * ROW, 45, Some(PRICE + ROW / 2)),
+    ] {
         let g = Game::new();
         let (second, price) = (climb + calm, PRICE + climb * step);
         for s in 1..=second {
@@ -364,8 +372,16 @@ fn payouts_go_by_the_faster_of_the_two_measures_of_speed() {
         let pays = |level| {
             let far = tapline::odds::far(price, level, ROW, [then, None]);
             let low = if calm == 0 { price - 5 * step } else { price };
-            let market = Market { price, level, far, low, high: price };
-            [0, 1, 2, 3].map(|up| multiplier(&market, column * COLUMN, wait, (row + up) * ROW, ROW).unwrap_or(0))
+            let market = Market {
+                price,
+                level,
+                far,
+                low,
+                high: price,
+            };
+            [0, 1, 2, 3].map(|up| {
+                multiplier(&market, column * COLUMN, wait, (row + up) * ROW, ROW).unwrap_or(0)
+            })
         };
         let board = g.run("anyone", move || app().board(column, 1, row, 4));
         assert_eq!(board.assert_return_as::<Vec<u32>>(), pays(fast.max(slow)));
