@@ -641,6 +641,14 @@ test("a session that is full still lets players cash out, and do nothing else", 
   }
   await (await at9("9.9.8.8")).executeCallsAndWait({ calls: ten, gasLimit: gas(100_000_000n) });
   assert.equal(await left(), 28n);
+  // All of them together can fill it as well, each from an address that asked for nothing yet.
+  const crowd = await Promise.all(Array.from({ length: 40 }, (_, i) => at9(`9.9.10.${i}`)));
+  const turnedAway = await Promise.all(crowd.map((one) =>
+    one.executeCallsAndWait({ calls: Array.from({ length: 16 }, () => exit(1000n)), gasLimit: gas() }).then(() => false, (e: Error) => /Too many cash-outs/.test(String(e.cause)))));
+  const refusals = turnedAway.filter(Boolean).length;
+  assert(refusals > 0 && refusals < 30, `${refusals} of 40`);
+  // It fills again.
+  await sleep(2000);
   const askFor = (headers: Record<string, string>) =>
     fetch("http://127.0.0.1:9625/faucet", { method: "POST", headers, body: JSON.stringify({ engine: toBase58(player.account.address) }) });
   const none = await askFor({ "x-forwarded-for": "9.9.8.7" });
@@ -652,7 +660,7 @@ test("a session that is full still lets players cash out, and do nothing else", 
   // One sent again and again until it is heard of is one.
   await openWallet(heard, signer).executeCallsAndWait({ calls: [exit(1n)], gasLimit: gas() });
   for (let i = 0; i < 20; i++) assert.doesNotMatch(await again(), /Too many cash-outs/);
-  for (const wrong of [null, { a: 5 }, { a: "call" }]) assert.throws(() => waysOut([], wrong as never), /list of calls/);
+  for (const wrong of [null, { a: 5 }, { a: "call" }, { a: ["cancel"] }]) assert.throws(() => waysOut([], wrong as never), /list of calls/);
   // What an app lists goes on: a feed's price stands in for it here.
   listed[toBase58(feed)] = [toBase58(push(feed, 1n).entrypoint)];
   await run(await at9("9.9.8.5"), push(feed, 7n));

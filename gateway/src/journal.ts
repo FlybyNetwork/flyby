@@ -249,7 +249,16 @@ export type WaysOut = Map<string, Set<string>>;
 
 /** The cash-outs of these tokens, and what the operator lists in `ways-out.json`: names of calls by contract, in base58. */
 export function waysOut(tokens: string[], listed: Record<string, string[]>): WaysOut {
-  if (!listed || !Object.values(listed).every(Array.isArray)) throw new Error("ways-out.json has a list of calls for each contract");
+  const isCall = (name: unknown) => {
+    try {
+      return fromBase58(name as string, EXIT.length).length === EXIT.length;
+    } catch {
+      return false;
+    }
+  };
+  if (!listed || !Object.values(listed).every((calls) => Array.isArray(calls) && calls.every(isCall))) {
+    throw new Error("ways-out.json has a list of calls for each contract, by what `toBase58` makes of their entrypoints");
+  }
   return new Map([...Object.entries(listed).map(([app, calls]) => [app, new Set(calls)] as const), ...tokens.map((token) => [token, new Set([toBase58(EXIT)])] as const)]);
 }
 

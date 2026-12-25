@@ -25,6 +25,9 @@ const SECOND_MS: u64 = 1_000;
 /// How long the feed may be silent before a round has no price. A short silence must not give stakes
 /// back, or whoever is losing could cause one. The operator, who can cause any, could choose the moment.
 pub const WAIT: u64 = 30;
+/// The feed forgets a price after a week. Before that starts, a round has no result any more:
+/// else whoever ends it would choose the moment, and with it the price that is left.
+pub const FORGOTTEN: u64 = 604_800 - 2 * WAIT;
 /// The smallest stake, 0.1 XLM: the contract pays for the storage of each one.
 pub const LEAST: i128 = 1_000_000;
 /// Small enough that no share of a pot can overflow.
@@ -174,7 +177,11 @@ impl Predict {
     fn price(&self, ms: u64) -> Option<u64> {
         let feed = self.config.get().feed.client();
         let mut from = ms / SECOND_MS;
-        let mut left = (now_ms() / SECOND_MS).saturating_sub(from).min(WAIT);
+        let age = (now_ms() / SECOND_MS).saturating_sub(from);
+        if age >= FORGOTTEN {
+            return Some(0);
+        }
+        let mut left = age.min(WAIT);
         if left == 0 {
             return None;
         }
@@ -208,7 +215,11 @@ impl Predict {
         log_event(&ClosedEvent { round, closed });
         let last = self.last.get();
         // Rounds can be ended out of order, and Stellar keeps the newest.
-        if last.as_slice().first_chunk().is_some_and(|n| u64::from_be_bytes(*n) > round) {
+        if last
+            .as_slice()
+            .first_chunk()
+            .is_some_and(|n| u64::from_be_bytes(*n) > round)
+        {
             return last;
         }
         let state = encode(round, &closed);
@@ -369,10 +380,7 @@ impl FlybyApp for Predict {
             get_caller() == port.client().operator(),
             PredictError::NotAllowed,
         );
-        ensure(
-            self.here() == Some(delegation),
-            PredictError::WrongMarket,
-        );
+        ensure(self.here() == Some(delegation), PredictError::WrongMarket);
         self.here.set_exclusive(&false);
         let open = now_ms() / ROUND_MS;
         for round in open - 2..=open {

@@ -49,8 +49,6 @@ test("a pair whose offers stand still has a price for as long as the busiest one
     say("BTCUSDT", "100", "102");
   }
   assert.deepEqual(source.latest(), { price: 4, at: Date.now() });
-  t.mock.timers.tick(500);
-  assert.equal(source.latest(), undefined);
   // On a new connection the old offers may be gone.
   sockets[0]!.onclose!.call(null as never, {} as CloseEvent);
   t.mock.timers.tick(1000);
@@ -95,4 +93,22 @@ test("a feed whose price stands still has a post in every second", (t) => {
     const missed = Array.from({ length: 170 }, (_, i) => start + i).filter((s) => !seconds.has(s));
     assert.deepEqual(missed, [], `with blocks of ${blockMs} ms and posts ${leastMs} ms apart`);
   }
+});
+
+test("a pair that says nothing for a minute has no price, as its trade may have been halted", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let socket!: Partial<WebSocket>;
+  t.mock.property(globalThis, "WebSocket", class { constructor() { socket = this; } close() {} } as never);
+  const source = binance("ethusdt");
+  t.after(() => source.stop());
+  const say = (s: string) => socket.onmessage!.call(null as never, { data: JSON.stringify({ s, b: "3", a: "5" }) } as MessageEvent);
+  say("ETHUSDT");
+  const heard = (seconds: number) => {
+    for (let i = 0; i < seconds; i++) t.mock.timers.tick(1000), say("BTCUSDT");
+    return source.latest()?.price;
+  };
+  assert.equal(heard(59), 4);
+  assert.equal(heard(1), undefined);
+  say("ETHUSDT");
+  assert.equal(source.latest()?.price, 4);
 });

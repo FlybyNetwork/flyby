@@ -46,6 +46,10 @@ const MINUTE: u64 = 60;
 /// fitted without this, so it only ever lowers what a box pays.
 pub const LOOKS: [(u64, u64); 2] = [(120, 12), (300, 19)];
 
+/// How far a price went that nobody knows: in halves of the average move that is assumed.
+/// In four months of prices it was further than this for one second in 400.
+const UNKNOWN: u64 = 5;
+
 /// The table's sides: the formula's chance in percent, milliseconds to wait, and
 /// the average five-second move in thousandths of a fifth of a row.
 const PERCENTS: [u64; 7] = [0, 3, 10, 25, 50, 75, 100];
@@ -124,6 +128,25 @@ pub struct Market {
     pub high: u64,
 }
 
+/// More movement makes other rows likelier, but the one the price is in less so.
+fn assumed(inside: bool, level: u64, row: u64) -> u64 {
+    let least = if inside {
+        1
+    } else {
+        row.saturating_mul(446) / 1000
+    };
+    level.max(least).max(1)
+}
+
+/// What `Market::far` is, given the price at each of `LOOKS`, if there was one.
+pub fn far(price: u64, level: u64, row: u64, then: [Option<u64>; 2]) -> u64 {
+    let looks = LOOKS.iter().zip(then).map(|((_, part), then)| match then {
+        Some(then) => price.abs_diff(then) / part,
+        None => assumed(false, level, row) * UNKNOWN / 2,
+    });
+    looks.max().unwrap_or(0)
+}
+
 /// Whether a column that starts at this Unix second is ever sold.
 pub fn is_sold(starts: u64) -> bool {
     starts % HALF_HOUR >= CLOSED
@@ -136,13 +159,7 @@ pub fn multiplier(market: &Market, starts: u64, wait: u64, low: u64, row: u64) -
         return None;
     }
     let inside = low / row == market.price / row;
-    // More movement makes other rows likelier, but the one the price is in less so.
-    let least = if inside {
-        1
-    } else {
-        row.saturating_mul(446) / 1000
-    };
-    let level = market.level.max(least).max(1);
+    let level = assumed(inside, market.level, row);
     // A price that just moved a lot moves more in the next seconds, and a little
     // further the same way. That would make the row it is in look less likely.
     let (price, moves) = if inside {
