@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { type Flyby, friendbot, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { type Flyby, friendbot, lateBy, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 
 export function load<T>(file: string, fresh: () => T): T {
@@ -56,10 +56,11 @@ export async function gather(net: StellarNetwork, owner: Keypair, wanted: bigint
   await Promise.all(others.map(async (other) => {
     await friendbot(net, other.publicKey());
     await sendOnce(net, async () => {
-      const account = await openRpc(net).getAccount(other.publicKey());
+      const server = openRpc(net);
+      const account = await server.getAccount(other.publicKey());
       const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: net.passphrase })
         .addOperation(Operation.accountMerge({ destination: owner.publicKey() }))
-        .setTimeout(60)
+        .setTimeout(60 + (await lateBy(server)))
         .build();
       tx.sign(other);
       return tx;

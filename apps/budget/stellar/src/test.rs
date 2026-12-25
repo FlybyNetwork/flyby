@@ -95,5 +95,7 @@ fn limits_have_to_make_sense() {
     assert_eq!(open(MOST + 1, NOW + 60), Some(Error::BadLimit));
     assert_eq!(open(1, NOW), Some(Error::BadTime));
     assert_eq!(open(1, u64::MAX), Some(Error::BadTime));
+    // Longer than three days could outlast the session.
+    assert_eq!(open(1, NOW + 259_201), Some(Error::BadTime));
     assert_eq!(open(MOST, NOW + LONGEST), None);
 }

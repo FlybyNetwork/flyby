@@ -49,6 +49,9 @@ export function readOptions(net: StellarNetwork) {
   };
 }
 
+/** 5 XLM. Calls cost a small part of one. */
+const MOST_FEE = 50_000_000;
+
 /** Options for any generated contract client, with `key` paying and signing. */
 export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
   const { signTransaction } = "address" in key ? key : contract.basicNodeSigner(key, net.passphrase);
@@ -59,7 +62,12 @@ export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
     // The most to bid, 0.01 XLM. Stellar takes what the ledger's cheapest place costs, and the least
     // that the library bids never gets in when it is busy.
     fee: "100000",
-    signTransaction: ((xdr, options) => signTransaction(xdr, { ...options, address })) as contract.SignTransaction,
+    signTransaction: (async (xdr, options) => {
+      // Stellar's server says what a call costs, and the page's own key signs unseen.
+      const { fee } = TransactionBuilder.fromXdr(xdr, net.passphrase);
+      if (!(Number(fee) <= MOST_FEE)) throw new Error("Stellar's server asks for a fee of over 5 XLM, so nothing was signed");
+      return signTransaction(xdr, { ...options, address });
+    }) as contract.SignTransaction,
   };
 }
 
@@ -271,7 +279,7 @@ export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8A
   await sendSurely(net, async () => {
     const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), { fee: "1000000", networkPassphrase: net.passphrase })
       .addOperation(Operation.uploadContractWasm({ wasm }))
-      .setTimeout(60)
+      .setTimeout(60 + (await lateBy(server)))
       .build();
     const ready = await server.prepareTransaction(tx);
     ready.sign(key);

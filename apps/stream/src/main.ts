@@ -119,6 +119,8 @@ on("out", "Cashing out", async () => {
 on("open", "Signing the terms on Stellar", async () => {
   const [rate, time] = [typed(value("rate")), Math.round(Number(value("time")))];
   if (!(time > 0)) throw new Error("Enter how long it runs");
+  // The contract takes three days, by a clock that can be some seconds behind.
+  if (time > 259_000) throw new Error("Pay runs for 259,000 seconds at most, just under three days");
   if (rate * BigInt(time) > balance) throw new Error("You do not have that much");
   const to = value("to").trim() || earner.account;
   if (await needsMemo(flyby.status.network, to)) throw new Error("That address needs a memo, as an exchange's does, which this pay cannot carry");

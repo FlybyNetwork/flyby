@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account, Address, Keypair, nativeToScVal, rpc as stellar, SorobanDataBuilder, StrKey, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { NETWORKS, NoAnswer, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
@@ -125,32 +125,57 @@ test("a call without an answer says why", async () => {
   });
 });
 
-test("a deposit is not signed if the Stellar server asks for more than it", async (t) => {
+/** A deposit by way of a Stellar server that asks for this fee, or for someone else to be paid. */
+async function deposit(t: TestContext, asks: { theft?: boolean; fee?: string }) {
   const [hub, token, thief] = [1, 2, 3].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string];
   const { url } = await gateway(t, () => {}, { operator: 3, hub, cashOuts: {} });
   const flyby = await openFlyby(url);
   const key = Keypair.random();
-  const stolen = new xdr.InvokeContractArgs({
+  const transfer = new xdr.InvokeContractArgs({
     contractAddress: Address.fromString(token).toScAddress(),
     functionName: "transfer",
     args: [Address.fromString(key.publicKey()).toScVal(), Address.fromString(thief).toScVal(), nativeToScVal(100n, { type: "i128" })],
   });
-  const auth = [new xdr.SorobanAuthorizationEntry({
+  const allows = (call: xdr.InvokeContractArgs) => [new xdr.SorobanAuthorizationEntry({
     credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
     rootInvocation: new xdr.SorobanAuthorizedInvocation({
-      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(stolen), subInvocations: [],
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(call), subInvocations: [],
     }),
   })];
+  const asked = ({ operations: [operation] }: Transaction) => {
+    const { func } = operation as Operation.InvokeHostFunction;
+    assert(func.type === "hostFunctionTypeInvokeContract");
+    return func.invokeContract;
+  };
   const { prototype } = stellar.Server;
+  const [fee, sent] = [asks.fee ?? "1", [] as Transaction[]];
   t.mock.method(prototype, "getAccount", async (id: string) => new Account(id, "1"));
   t.mock.method(prototype, "getLatestLedger", async () => ({ closeTime: "0" }));
-  t.mock.method(prototype, "simulateTransaction", async () => ({
-    _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1",
-    transactionData: new SorobanDataBuilder(), result: { auth, retval: nativeToScVal(1n, { type: "u64" }) },
+  t.mock.method(prototype, "getTransaction", async () => ({ status: sent.length ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: 0 }));
+  t.mock.method(prototype, "simulateTransaction", async (tx: Transaction) => ({
+    _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: fee,
+    transactionData: new SorobanDataBuilder().setResourceFee(fee), result: { auth: allows(asks.theft ? transfer : asked(tx)), retval: nativeToScVal(1n, { type: "u64" }) },
   }));
-  const { mock: sent } = t.mock.method(prototype, "sendTransaction", async () => ({ status: "PENDING" }));
+  t.mock.method(prototype, "sendTransaction", async (tx: Transaction) => (sent.push(tx), { status: "PENDING" }));
   let kept: string | undefined;
-  const deposit = flyby.deposit(key, token, contract, 100n, { get: () => kept, set: (tx) => { kept = tx; } });
-  await assert.rejects(deposit, /asks for more than this deposit/);
-  assert.deepEqual([kept, sent.callCount()], [undefined, 0]);
+  const done = flyby.deposit(key, token, contract, 100n, { get: () => kept, set: (tx) => { kept = tx; } });
+  return { done, sent, kept: () => kept };
+}
+
+test("a deposit is not signed if the Stellar server asks for more than it", async (t) => {
+  const { done, sent, kept } = await deposit(t, { theft: true });
+  await assert.rejects(done, /asks for more than this deposit/);
+  assert.deepEqual([kept(), sent], [undefined, []]);
+});
+
+test("a deposit is not signed if the Stellar server asks for a large fee", async (t) => {
+  const { done, sent, kept } = await deposit(t, { fee: "50000001" });
+  await assert.rejects(done, /a fee of over 5 XLM/);
+  assert.deepEqual([kept(), sent], [undefined, []]);
+});
+
+test("a deposit at a common fee is signed and sent once", async (t) => {
+  const { done, sent } = await deposit(t, { fee: "2000000" });
+  await done;
+  assert.deepEqual(sent.map((tx) => tx.fee), ["2100000"]);
 });
