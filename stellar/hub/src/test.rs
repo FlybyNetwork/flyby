@@ -4,7 +4,7 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_counter::{Counter, CounterClient};
 use soroban_sdk::{
-    testutils::{Address as _, Events as _, Ledger as _},
+    testutils::{storage::{Instance as _, Persistent as _}, Address as _, Events as _, Ledger as _},
     token::StellarAssetClient,
     vec,
     xdr::{ContractEventBody, ScVal},
@@ -400,6 +400,32 @@ fn a_silent_operator_cannot_keep_a_record() {
 }
 
 #[test]
+fn a_record_that_is_away_cannot_be_handed_over_again() {
+    let w = world();
+    let (op, other) = (w.operator(1, 1), w.operator(1, 1));
+    w.delegate(op);
+    let (app, key) = (w.counter.address.clone(), w.alice.clone().to_xdr(&w.env));
+    let before = w.hub.record(&app, &key);
+    let empty = Bytes::new(&w.env);
+    for op in [op, other] {
+        let again = w.hub.try_delegate(&app, &key, &empty, &op, &w.id(9), &empty);
+        assert_eq!(again, Err(Ok(Error::AlreadyDelegated)));
+    }
+    assert_eq!(w.hub.record(&app, &key), before);
+}
+
+#[test]
+fn what_is_saved_lives_for_a_month() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.env.as_contract(&w.hub.address, || {
+        let store = w.env.storage();
+        assert_eq!(store.persistent().get_ttl(&Key::Operator(op)), TTL);
+        assert_eq!(store.instance().get_ttl(), TTL);
+    });
+}
+
+#[test]
 fn oversized_records_are_refused() {
     let w = world();
     let op = w.operator(1, 1);
@@ -553,9 +579,16 @@ fn deposits_respect_the_cap() {
     assert_eq!(w.deposit(op, 7, 1000), Ok(1));
     assert_eq!(w.deposit(op, 7, 1), Err(Some(Error::OverCap)));
 
-    w.hub.set_cap(&op, &w.token, &0);
+    // What was paid out makes room again.
     let to = Address::generate(&w.env);
-    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 1000)), Ok(1000));
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 400)), Ok(400));
+    assert_eq!(w.deposit(op, 7, 401), Err(Some(Error::OverCap)));
+    assert_eq!(w.deposit(op, 7, 400), Ok(2));
+
+    let bad = w.hub.try_set_cap(&op, &w.token, &-1);
+    assert_eq!(bad, Err(Ok(Error::BadAmount)));
+    w.hub.set_cap(&op, &w.token, &0);
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 1400)), Ok(1000));
     assert_eq!(w.deposit(op, 7, 1), Err(Some(Error::OverCap)));
 }
 
@@ -663,7 +696,12 @@ fn nobody_acts_for_someone_else() {
     let app = w.counter.address.clone();
     let key = w.alice.clone().to_xdr(&w.env);
     let empty = Bytes::new(&w.env);
+    // Late enough that only the missing signature stops a rollback.
+    let from = w.counter.request_undelegation(&w.alice);
+    w.env.ledger().set_sequence_number(from);
+    let signers = w.hub.operator(&op).signers;
     w.env.set_auths(&[]);
+    assert!(w.hub.try_register_operator(&w.alice, &signers, &1).is_err());
     assert!(w.hub.try_set_cap(&op, &w.token, &5).is_err());
     assert!(w.deposit(op, 7, 5).is_err());
     assert!(w

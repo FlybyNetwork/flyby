@@ -130,12 +130,22 @@ fn averages_follow_the_size_of_moves() {
     let quote = c.quote();
     assert!(quote.fast > quote.slow && quote.slow > 50, "{quote:?}");
 
-    // A short silence is forgiven, a long one starts again.
-    c.push(64_000, 26_000);
-    assert_eq!(c.quote().since, c.start);
-    c.push(68_000, 26_000);
+    // Quiet again, the averages come down by a part of what is left each second.
+    for second in 62..67 {
+        c.push(second * 1000, 26_000);
+    }
+    let before = c.quote();
+    c.push(67_000, 26_000);
     let quote = c.quote();
-    assert_eq!((quote.since, quote.fast), (c.start + 68, 0));
+    assert_eq!(quote.fast, before.fast - before.fast / 32);
+    assert!(quote.slow < before.slow && quote.slow > before.slow - before.slow / 32, "{quote:?}");
+
+    // A short silence is forgiven, a long one starts again.
+    c.push(70_000, 26_000);
+    assert_eq!(c.quote().since, c.start);
+    c.push(74_000, 26_000);
+    let quote = c.quote();
+    assert_eq!((quote.since, quote.fast), (c.start + 74, 0));
 }
 
 #[test]
