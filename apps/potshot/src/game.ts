@@ -321,7 +321,7 @@ export class Shooter {
   }
 
   spawn(seat: number) {
-    return run(this.#wallet, spawn.invocation(this.#app, gas(), { seat: BigInt(seat) }), spawn);
+    return run(this.#wallet, spawn.invocation(this.#app, gas(), { seat: BigInt(seat) }), spawn, 3000);
   }
 
   step(seat: number, path: Point[], yaw: number, pitch: number) {

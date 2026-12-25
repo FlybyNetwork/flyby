@@ -175,6 +175,48 @@ function popgun(colour: string) {
 }
 
 const PAPERS = 700;
+const TRACERS = 40;
+const TRACER_S = 0.09;
+
+/** The lines that shots leave behind for a moment. */
+export class Tracers {
+  readonly #scene: Scene;
+  readonly #all: { mesh: Mesh<CylinderGeometry, MeshBasicMaterial>; left: number }[] = [];
+
+  constructor(scene: Scene) {
+    this.#scene = scene;
+  }
+
+  add(from: Vector3, to: Vector3, color: string) {
+    // A hidden page hears of shots but never draws, which is when they would go.
+    if (this.#all.length >= TRACERS) this.#drop(0);
+    const mesh = new Mesh(
+      new CylinderGeometry(0.012, 0.012, from.distanceTo(to), 5, 1, true),
+      new MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false }),
+    );
+    mesh.position.copy(from).lerp(to, 0.5);
+    mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    this.#scene.add(mesh);
+    this.#all.push({ mesh, left: TRACER_S });
+  }
+
+  fade(seconds: number) {
+    for (let i = this.#all.length - 1; i >= 0; i--) {
+      const t = this.#all[i]!;
+      t.left -= seconds;
+      t.mesh.material.opacity = Math.max(0, t.left / TRACER_S) * 0.85;
+      if (t.left <= 0) this.#drop(i);
+    }
+  }
+
+  #drop(i: number) {
+    const { mesh } = this.#all[i]!;
+    this.#all.splice(i, 1);
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  }
+}
 
 export class Stage {
   readonly camera = new PerspectiveCamera(66, 1, 0.04, 140);
@@ -183,7 +225,7 @@ export class Stage {
   readonly #handCamera = new PerspectiveCamera(52, 1, 0.01, 5);
   readonly #renderer: WebGLRenderer;
   readonly #dolls = new Map<number, { doll: Doll; name: string }>();
-  readonly #tracers: { mesh: Mesh; left: number }[] = [];
+  readonly #tracers = new Tracers(this.#scene);
   readonly #papers: InstancedMesh;
   readonly #flying: { at: Vector3; by: Vector3; turn: Euler; spin: number; left: number }[] = [];
   readonly #puff: PointLight;
@@ -369,15 +411,7 @@ export class Stage {
     }
     this.#puff.position.copy(start);
     this.#puff.intensity = 1.6;
-    const long = start.distanceTo(end);
-    const mesh = new Mesh(
-      new CylinderGeometry(0.012, 0.012, long, 5, 1, true),
-      new MeshBasicMaterial({ color: COLOURS[seat]!, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false }),
-    );
-    mesh.position.copy(start).lerp(end, 0.5);
-    mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), way);
-    this.#scene.add(mesh);
-    this.#tracers.push({ mesh, left: 0.09 });
+    this.#tracers.add(start, end, COLOURS[seat]!);
     this.burst(to, 5, 1.2);
   }
 
@@ -442,17 +476,7 @@ export class Stage {
     const tick = Math.floor(performance.now() / 500) % 2;
     this.#bulbs.forEach((b, i) => b.color.set(i === tick ? "#fff0c0" : "#e79a45"));
     this.#puff.intensity *= Math.exp(-seconds * 30);
-    for (let i = this.#tracers.length - 1; i >= 0; i--) {
-      const t = this.#tracers[i]!;
-      t.left -= seconds;
-      const material = t.mesh.material as MeshBasicMaterial;
-      material.opacity = Math.max(0, t.left / 0.09) * 0.85;
-      if (t.left > 0) continue;
-      t.mesh.removeFromParent();
-      t.mesh.geometry.dispose();
-      material.dispose();
-      this.#tracers.splice(i, 1);
-    }
+    this.#tracers.fade(seconds);
     const place = new Matrix4();
     const turn = new Quaternion();
     const one = new Vector3(1, 1, 1);
