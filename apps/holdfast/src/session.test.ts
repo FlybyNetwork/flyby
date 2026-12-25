@@ -179,7 +179,7 @@ function browse(t: TestContext, search: string, up: string[]) {
       const { hostname, pathname } = new URL(url);
       if (pathname === "/game.json") return { json: async () => ({ app: "app", bots: [], hub: hostname }) };
       if (!up.some((name) => hostname.endsWith(name))) throw new Error("Nobody answers.");
-      return { ok: true, arrayBuffer: async () => {} };
+      return { ok: true, json: async () => ({}) };
     },
   });
   t.after(() => {
@@ -221,11 +221,37 @@ test("a region that cannot be opened is given up for the next try", async (t) =>
     throw new Error("not the session that was expected");
   };
   await assert.rejects(enter(ARENAS, {}), /not the session that was expected/);
-  assert.deepEqual([kept.size, location.search], [0, ""]);
+  assert.equal(kept.size, 0);
   opens = async () => ({});
   const seated = await enter(ARENAS, {});
   ({ stop } = seated);
-  assert.equal(seated.region, "us");
+  assert.deepEqual([seated.region, location.search], ["us", "?region=us"]);
+});
+
+test("a full arena sends the next try to another region, and then may be tried again", async (t) => {
+  const { kept, asked } = browse(t, "?region=eu", ["eu", "us"]);
+  join = () => {
+    someone(7, "somebody quicker");
+    throw refused("SeatTaken");
+  };
+  for (const name of ["eu", "us", "eu"]) {
+    asked.length = 0;
+    await assert.rejects(enter(ARENAS, {}), /All the places are taken/);
+    await new Promise(setImmediate);
+    assert.deepEqual([asked, kept.size], [[`https://${name}/game.json`], 0]);
+  }
+  join = (seat) => someone(seat, "me", { alive: false });
+  ({ stop } = await enter(ARENAS, {}));
+  assert.equal(kept.get("holdfast-region"), "us");
+});
+
+test("a list of one is as one address", async (t) => {
+  const { kept, location } = browse(t, "?play", []);
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => (asked.push(url), { json: async () => ({ app: "app", bots: [] }) })) as unknown as typeof fetch;
+  const seated = await enter(ARENAS.slice(0, 1), {});
+  ({ stop } = seated);
+  assert.deepEqual([asked, kept.size, location.search, seated.region], [["/game.json"], 0, "?play", undefined]);
 });
 
 test("a page with one address asks its own site, and leaves its address as it is", async (t) => {

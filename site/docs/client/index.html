@@ -54,7 +54,7 @@ if (!flyby) showHandOver();  // the record is home</code></pre><p>The <code>stat
 </section>
 <section id="regions">
 <h2>Play in the nearest region</h2>
-<p>An app can run in several regions, each with a session and contracts of its own. <code>pickRegion</code> asks them all at once and gives the one that answers this page fastest, after a second at most:</p><pre data-name="Your page"><code>import { openFlyby, pickRegion } from "@flyby/sdk";
+<p>An app can run in several regions, each with a session and contracts of its own. <code>pickRegion</code> asks them all at once and gives the one with room that answers this page fastest, after about a second:</p><pre data-name="Your page"><code>import { openFlyby, pickRegion } from "@flyby/sdk";
 
 const asked = new URLSearchParams(location.search).get("region");
 const region = await pickRegion(REGIONS, [asked, sessionStorage.getItem("region")]);

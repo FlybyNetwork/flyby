@@ -5,28 +5,29 @@ export interface Region {
 }
 
 const TRIES = 4;
+/** How long they are measured, and how long a slow line may take to hear from any. */
 const PICK_MS = 1000;
+const LAST_MS = 4000;
 
-/** The quickest of a few answers, in milliseconds. The first also opens the connection, so it hardly ever is. */
-async function roundTrip(gateway: string, signal: AbortSignal) {
-  let best = Number.POSITIVE_INFINITY;
+/** Tells `heard` how many milliseconds each of a few answers took. The first also opens the connection, so it hardly
+ * ever is the quickest. */
+async function ask(gateway: string, signal: AbortSignal, heard: (ms: number) => void) {
   for (let i = 0; i < TRIES && !signal.aborted; i++) {
     const start = performance.now();
     try {
       const answer = await fetch(`${gateway}/status`, { cache: "no-store", signal });
-      // Left unread, it would keep the connection from the next one.
-      await answer.arrayBuffer();
+      const { full, closing } = await answer.json();
       // A web server in front of a dead session is quick to say so.
-      if (answer.ok) best = Math.min(best, performance.now() - start);
+      if (answer.ok && !full && !closing) heard(performance.now() - start);
     } catch {
       // Only one more that did not answer.
     }
   }
-  return best;
 }
 
 /** The first of the regions `wanted` by name, such as one from the page's address, else the one that answers this page
- * fastest. That takes a second at most, and the first in the list counts if none answers by then. */
+ * fastest and has room. That takes a second, or on a slow line until the first answer. The first in the list counts if
+ * none comes within four. */
 export async function pickRegion<R extends Region>(regions: R[], wanted: (string | null | undefined)[] = []): Promise<R> {
   for (const name of wanted) {
     const known = regions.find((r) => r.name === name);
@@ -34,7 +35,26 @@ export async function pickRegion<R extends Region>(regions: R[], wanted: (string
   }
   if (regions.length === 1) return regions[0]!;
   if (!regions.length) throw new Error("There is no region to pick");
-  const signal = AbortSignal.timeout(PICK_MS);
-  const times = await Promise.all(regions.map(({ gateway }) => roundTrip(gateway, signal)));
-  return regions[times.indexOf(Math.min(...times))]!;
+  const best = regions.map(() => Number.POSITIVE_INFINITY);
+  const over = new AbortController();
+  await new Promise<void>((done) => {
+    let late = false;
+    const timers = [
+      setTimeout(() => {
+        late = true;
+        if (Math.min(...best) < Number.POSITIVE_INFINITY) done();
+      }, PICK_MS),
+      setTimeout(done, LAST_MS),
+    ];
+    const asked = regions.map(({ gateway }, i) => ask(gateway, over.signal, (ms) => {
+      best[i] = Math.min(best[i]!, ms);
+      if (late) done();
+    }));
+    void Promise.all(asked).then(() => {
+      timers.forEach(clearTimeout);
+      done();
+    });
+  });
+  over.abort();
+  return regions[best.indexOf(Math.min(...best))]!;
 }
