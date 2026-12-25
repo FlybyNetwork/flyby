@@ -160,7 +160,8 @@ export async function sendOnce(
       if (found.latestLedgerCloseTime > last + 30) break;
       if (!sent && found.latestLedgerCloseTime <= last) {
         const answer = await server.sendTransaction(tx);
-        if (answer.status === "ERROR") throw new Declined(`Stellar did not take the transaction ${hash}`);
+        // One from before may have landed already, and a server that is behind has not seen it.
+        if (answer.status === "ERROR" && !earlier) throw new Declined(`Stellar did not take the transaction ${hash}`);
         sent = answer.status !== "TRY_AGAIN_LATER";
       }
       await new Promise((done) => setTimeout(done, 1000));

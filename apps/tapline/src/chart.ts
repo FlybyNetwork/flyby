@@ -46,6 +46,8 @@ export class Chart {
   private hover?: { x: number; y: number };
   private aim?: { column: number; row: number };
   private pushed = false;
+  private told = 0;
+  private board?: Board;
   private now = 0;
   private colours: Record<"paper" | "ink" | "faint" | "rule" | "mark" | "win" | "loss", string>;
 
@@ -87,7 +89,9 @@ export class Chart {
       } else if (this.aim && (e.key === "Enter" || e.key === " ")) {
         // A held key must not go on buying as the squares move past.
         // Nor may a press buy another column than the one read out, which has begun meanwhile.
-        if (this.aim.column !== at.column) (this.aim = at), (this.pushed = true);
+        // Nor at odds far from those that were read out.
+        const change = payAt(this.board, at.column, at.row) / this.told;
+        if (this.aim.column !== at.column || change < 0.9 || change > 1.1) (this.aim = at), (this.pushed = true);
         else if (!e.repeat) tapped(at.column, at.row);
       } else return;
       e.preventDefault();
@@ -102,7 +106,7 @@ export class Chart {
     return this.aim && { ...this.aim, column: Math.max(this.aim.column, columnAt(this.now) + 1) };
   }
 
-  /** Whether a press found that the picked column had begun, and moved on instead. */
+  /** Whether a press found that the picked square was not as it was read out, and bought nothing. */
   moved() {
     const { pushed } = this;
     this.pushed = false;
@@ -114,6 +118,7 @@ export class Chart {
     if (!this.aimed) return "";
     const { column, row } = this.aimed;
     const pays = payAt(board, column, row);
+    this.told = pays;
     const says = pays ? `pays ${(pays / 100).toFixed(2)} times` : "not on sale";
     return `$${(row * STEP).toLocaleString("en-US")}, ${column - columnAt(this.now)} columns ahead: ${says}.`;
   }
@@ -149,6 +154,7 @@ export class Chart {
   }
 
   draw({ now, prices, board, marked, marks }: Scene) {
+    this.board = board;
     const { canvas, pen, colours } = this;
     const { width, height } = this.size;
     const scale = devicePixelRatio;

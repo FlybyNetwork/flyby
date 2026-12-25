@@ -20,7 +20,7 @@ const { stop, ...game } = await startHost(flyby, join(values.dir, `host-${flyby.
 // The page reads this to find the game.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
-writeFileSync(new URL("game.json", page), JSON.stringify(game));
+writeFileSync(new URL("game.json", page), JSON.stringify({ hub: flyby.status.hub, operator: flyby.status.operator, ...game }));
 log({ kind: "ready", ...game });
 const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();

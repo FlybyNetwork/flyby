@@ -176,10 +176,8 @@ function key() {
 }
 
 async function open() {
-  const [flyby, game] = await Promise.all([
-    openFlyby(GATEWAY),
-    fetch("/game.json").then((r) => r.json() as Promise<{ app: string; home: string; bots: string[] }>),
-  ]);
+  const game = await fetch("/game.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; home: string; bots: string[] }>);
+  const flyby = await openFlyby(GATEWAY, { expect: game });
   bots = game.bots;
   const player = new Gardener(flyby, game.app, key());
   whenMoved("/game.json", () => location.reload(), game.app);

@@ -92,6 +92,14 @@ test("one that never left is sent later, or replaced once it is too old", async 
   }
 });
 
+test("a transaction that a server behind the others refuses, as it landed already, is not called refused", async () => {
+  const { state, sign, server, kept } = ledger();
+  state.lose = state.forget = true;
+  setTimeout(() => (state.forget = false), 2500);
+  await sendSurely(net, sign, kept, server);
+  assert.equal(state.landed, 1);
+});
+
 test("a refused one is over, and the next is new", async () => {
   const { state, send } = ledger();
   state.refuse = true;
