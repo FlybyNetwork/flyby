@@ -652,6 +652,7 @@ test("a session that is full still lets players cash out, and do nothing else", 
   // One sent again and again until it is heard of is one.
   await openWallet(heard, signer).executeCallsAndWait({ calls: [exit(1n)], gasLimit: gas() });
   for (let i = 0; i < 20; i++) assert.doesNotMatch(await again(), /Too many cash-outs/);
+  for (const wrong of [null, { a: 5 }, { a: "call" }]) assert.throws(() => waysOut([], wrong as never), /list of calls/);
   // What an app lists goes on: a feed's price stands in for it here.
   listed[toBase58(feed)] = [toBase58(push(feed, 1n).entrypoint)];
   await run(await at9("9.9.8.5"), push(feed, 7n));

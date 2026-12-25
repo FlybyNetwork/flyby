@@ -89,7 +89,11 @@ const checkRoom = async () => {
   room = { ...now, memory: now.memory ?? room?.memory };
   short = shortOf(room);
   // Written while the session runs, as apps are set up.
-  listed = await readFile(join(dir, "ways-out.json"), "utf8").then((text) => JSON.parse(text)).catch((e) => {
+  listed = await readFile(join(dir, "ways-out.json"), "utf8").then((text) => {
+    const now = JSON.parse(text);
+    waysOut([], now);
+    return now;
+  }).catch((e) => {
     if (e.code !== "ENOENT") onError(e);
     return listed;
   });
