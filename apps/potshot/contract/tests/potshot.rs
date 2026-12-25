@@ -917,6 +917,19 @@ fn full_standings_make_room_only_for_more_wins() {
 }
 
 #[test]
+fn a_winner_known_from_stellar_counts_on() {
+    let known = [("dan", 6), ("ann", 5), ("eve", 5)].map(|(name, wins)| Winner { player: who(name), wins });
+    let state: Vec<u8> = known
+        .iter()
+        .flat_map(|w| [w.player.as_slice(), &w.wins.to_be_bytes()].concat())
+        .collect();
+    let s = duel_in(&state);
+    win(&s);
+    let [dan, _, eve] = known;
+    assert_eq!(s.standings(), [dan, Winner { player: who("ann"), wins: 6 }, eve]);
+}
+
+#[test]
 fn an_idle_seat_can_be_taken_and_a_late_round_ended() {
     let s = Session::open();
     s.enter("ann", 0);
