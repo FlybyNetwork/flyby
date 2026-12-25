@@ -583,6 +583,23 @@ fn a_shooter_can_be_hit_where_they_fired() {
 }
 
 #[test]
+fn nobody_comes_back_who_is_still_there() {
+    let s = duel();
+    let p = s.fighter(1).pose.at;
+    s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
+    s.pass(BACK_MS);
+    s.run("ben", || game().spawn(1)).refused(PotshotError::TooSoon);
+    let ben = s.fighter(1);
+    assert_eq!((ben.health, ben.pose.at), (HEALTH - BODY, p));
+    s.stay();
+    assert_eq!(s.fighter(1).away, 10);
+    s.pass(5000);
+    assert_eq!(s.fighter(1).away, 5010);
+    s.pass(AWAY_MS - 5000);
+    s.run("ben", || game().spawn(1)).assert_success();
+}
+
+#[test]
 fn a_shot_does_nothing_to_someone_who_just_came_back() {
     let s = Session::open();
     let names = ["ann", "ben", "cat", "dan", "eve"];

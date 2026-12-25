@@ -518,6 +518,18 @@ fn only_the_timer_contract_ticks_and_only_the_port_delivers() {
 }
 
 #[test]
+fn the_timer_comes_once_the_second_that_decides_is_over() {
+    let g = Game::new();
+    g.at(1000);
+    g.stake("alice", 1, true, 100).assert_success();
+    g.env.advance_block();
+    let round = g.number(1);
+    let task = move || FlybyTasksClient::new(&who("tasks")).task(&who("predict"), round);
+    let task = g.run("operator", task).assert_return_as::<Option<Task>>().unwrap();
+    assert_eq!((*task.due / 1_000_000, task.left), ((round + 2) * ROUND + 1000, 1));
+}
+
+#[test]
 fn one_claim_in_a_block() {
     let g = Game::new();
     g.at(1000);
