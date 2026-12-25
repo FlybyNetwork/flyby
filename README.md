@@ -141,9 +141,10 @@ Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
 Signing a tap to seeing it confirmed took 22 ms at the median on a rented server with
 8 cores, with the session and the player both on it. Far away it takes one trip to the
-gateway and back longer. With 50 players who tap again as soon as they can it took 70 ms,
-and with 200 of them 0.2 seconds, at some 900 taps a second:
-`node gateway/scripts/latency.ts 10 20 200 4`.
+gateway and back longer. With 50 players who tap again as soon as they can it took 0.1
+seconds, and with 200 of them 0.3 seconds, at some 600 taps a second. To time a session of
+your own, start its gateway with `--behind-proxy` and run
+`node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 20 4`.
 
 ## What to trust, and what is unfinished
 
