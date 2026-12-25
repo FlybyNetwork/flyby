@@ -343,10 +343,9 @@ export async function startServer(options: ServerOptions) {
           throw new Refusal(400, "Not a Stellar account");
         }
         // What it gives pays for more to be stored. Our own apps need it to start again.
-        const isOurs = isKnown(who) || who === HERE;
-        if (options.isFull() && !isOurs) throw new Refusal(507, `${FULL} gives nothing away`);
+        if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
         if (!gifts(who)) throw new Refusal(429, "Too many faucet requests; try again later");
-        await options.faucet(to, stellar, isOurs);
+        await options.faucet(to, stellar, isOurs(who));
         return json(who, response, {});
       }
       default:
@@ -389,9 +388,10 @@ export async function startServer(options: ServerOptions) {
     }
     if (method === "sendTransaction") {
       // The operator's own programs settle and pay out.
-      if (options.isFull() && !isKnown(who)) {
+      if (options.isFull() && !isOurs(who)) {
         const { count, again, isSigned } = options.journal.exits(params, options.waysOut());
-        if (!count) return refused(id, `${FULL} takes only cash-outs`);
+        // One it has may have run before the session was full, so it is not turned away as if it never did.
+        if (!count && !again) return refused(id, `${FULL} takes only cash-outs`);
         // They take room too, and a session that fills up stops for good.
         const tooMany = () => refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");
         if (!again) {
@@ -580,6 +580,8 @@ const KNOWN = "member ";
 /** Any program on this machine, when no proxy is said to stand before the gateway. */
 const HERE = "here";
 const isKnown = (who: string) => who === OWN || who.startsWith(KNOWN);
+/** Whether it may be one of the operator's own programs: with no proxy, all on this computer may. */
+const isOurs = (who: string) => isKnown(who) || who === HERE;
 
 function caller(request: IncomingMessage, behindProxy: boolean) {
   // One that a proxy we were not told of passed on comes from anywhere.

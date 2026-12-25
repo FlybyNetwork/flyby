@@ -224,9 +224,14 @@ const setUpSite = () => Promise.all([
 function letOut(file: string) {
   const { app, waysOut } = JSON.parse(readFileSync(join(root, file), "utf8")) as { app: string; waysOut?: string[] };
   const list = join(root, "gateway/data", network, "ways-out.json");
-  const listed = existsSync(list) ? JSON.parse(readFileSync(list, "utf8")) : {};
-  writeFileSync(`${list}.new`, JSON.stringify({ ...listed, [app]: waysOut ?? [] }, null, 2));
-  renameSync(`${list}.new`, list);
+  try {
+    const listed = existsSync(list) ? JSON.parse(readFileSync(list, "utf8")) : {};
+    writeFileSync(`${list}.new`, JSON.stringify({ ...listed, [app]: waysOut ?? [] }, null, 2), { flush: true });
+    renameSync(`${list}.new`, list);
+  } catch (e) {
+    // An operator edits it by hand. The session goes on with the last list that could be read.
+    say(`${list} cannot be read, so ${file} is not added to it. Mend it: ${e}`);
+  }
 }
 const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.

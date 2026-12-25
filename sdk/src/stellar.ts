@@ -128,7 +128,8 @@ export function checkAllowed<T>({ built }: contract.AssembledTransaction<T>, tok
   const transfer = [token, "transfer", ...args.map((arg) => arg.toXdr("base64"))].join(" ");
   const is = ({ function: asked }: xdr.SorobanAuthorizedInvocation, call: string) =>
     asked.type === "sorobanAuthorizedFunctionTypeContractFn" && callOf(asked.contractFn) === call;
-  const fits = func.type === "hostFunctionTypeInvokeContract" && auth.every(({ rootInvocation: root }) =>
+  // One alone, as each of several could pay for a deposit of its own.
+  const fits = func.type === "hostFunctionTypeInvokeContract" && auth.length <= 1 && auth.every(({ rootInvocation: root }) =>
     is(root, callOf(func.invokeContract)) && root.subInvocations.length <= 1 && root.subInvocations.every((sub) => is(sub, transfer) && !sub.subInvocations.length));
   if (!fits) throw new Error("The session's Stellar server asks for more than this deposit, so nothing was signed");
 }
@@ -148,6 +149,13 @@ export interface Kept {
   set(xdr?: string): void;
   /** False if what is kept was never sent, so that Stellar's refusal of it is final. */
   sent?: boolean;
+}
+
+/** Seconds that the clock here is behind the ledgers', a day at most. A transaction gets its end from this clock, and
+ * would be over before it is sent. */
+export async function lateBy(server: Pick<rpc.Server, "getLatestLedger">) {
+  const { closeTime } = await server.getLatestLedger();
+  return Math.min(86_400, Math.max(0, (Number(closeTime) || 0) - Math.floor(Date.now() / 1000)));
 }
 
 /** Ledgers close every five seconds or so. */

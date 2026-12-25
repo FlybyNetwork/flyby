@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Account, Address, Asset, Keypair, nativeToScVal, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { checkAllowed, type Kept, NETWORKS, NoAnswer, sendOnce, sendSurely } from "@flyby/sdk";
+import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, sendOnce, sendSurely } from "@flyby/sdk";
 
 const net = NETWORKS.local;
 const key = Keypair.random();
@@ -193,14 +193,21 @@ test("a caller that is there for one answer is not told of a failure while the t
   await assert.rejects(sendSurely(net, gone.sign, gone.kept, gone.server, 2), NoAnswer);
 });
 
+test("a clock that is behind the ledgers' is told by how much", async () => {
+  const server = (ahead: number) => ({ getLatestLedger: async () => ({ closeTime: String(Math.floor(Date.now() / 1000) + ahead) }) }) as unknown as rpc.Server;
+  assert.ok(Math.abs((await lateBy(server(120))) - 120) <= 1);
+  assert.equal(await lateBy(server(-3)), 0);
+  assert.equal(await lateBy(server(1e9)), 86_400);
+});
+
 test("nothing is signed that allows more than the deposit itself", () => {
   const [hub, token, thief] = [1, 2, 3].map((n) => StrKey.encodeContract(Buffer.alloc(32, n))) as [string, string, string];
   const from = key.publicKey();
   const to = (who: string, amount: bigint) => [Address.fromString(from).toScVal(), Address.fromString(who).toScVal(), nativeToScVal(amount, { type: "i128" })];
-  const built = (root: [string, string, ...xdr.ScVal[]], subs: [string, string, ...xdr.ScVal[]][]) => {
+  const built = (root: [string, string, ...xdr.ScVal[]], subs: [string, string, ...xdr.ScVal[]][], times = 1) => {
     const asked = ([contract, name, ...args]: [string, string, ...xdr.ScVal[]], subInvocations: xdr.SorobanAuthorizedInvocation[] = []) =>
       new xdr.SorobanAuthorizedInvocation({ function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(argsOf(contract, name, args)), subInvocations });
-    const auth = [new xdr.SorobanAuthorizationEntry({ credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation: asked(root, subs.map((s) => asked(s))) })];
+    const auth = Array.from({ length: times }, () => new xdr.SorobanAuthorizationEntry({ credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation: asked(root, subs.map((s) => asked(s))) }));
     const operation = Operation.invokeContractFunction({ contract: hub, function: "deposit", args: deposit, auth });
     return { built: new TransactionBuilder(new Account(from, "1"), { fee: "100", networkPassphrase: net.passphrase }).addOperation(operation).setTimeout(60).build() } as unknown as Parameters<typeof checkAllowed>[0];
   };
@@ -214,4 +221,5 @@ test("nothing is signed that allows more than the deposit itself", () => {
   assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(hub, 101n)]]), more);
   assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(thief, 100n)]]), more);
   assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(hub, 100n)], [thief, "transfer", ...to(thief, 9n)]]), more);
+  assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(hub, 100n)]], 2), more);
 });

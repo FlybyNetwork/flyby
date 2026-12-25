@@ -125,7 +125,7 @@ export class Journal {
   exits(params: unknown, ways: WaysOut) {
     const signed = signedIn(JSON.stringify({ method: "sendTransaction", params }));
     if (!signed) return { count: 0, again: false, isSigned: async () => false };
-    return { count: exitsIn(signed.tx.invocation, ways), again: this.#has(signed), isSigned: () => this.#isValid(signed) };
+    return { count: signed.tx.contracts_to_deploy.length ? 0 : exitsIn(signed.tx.invocation, ways), again: this.#has(signed), isSigned: () => this.#isValid(signed) };
   }
 
   #keep({ hash, signature }: Signed) {
