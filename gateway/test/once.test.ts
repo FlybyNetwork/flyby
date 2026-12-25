@@ -118,6 +118,13 @@ test("a caller that is there for one answer is not told of a failure while the t
   await sendSurely(net, sign, kept, server);
   assert.equal(state.landed, 1);
 
+  // Whoever sees the money arrive may forget the transaction before Stellar's answer is here.
+  const early = ledger();
+  early.state.lose = true;
+  setTimeout(() => early.kept.set(), 200);
+  await sendSurely(net, early.sign, early.kept, early.server);
+  assert.equal(early.state.landed, 1);
+
   // Refused for good, or turned away by the one who signs, it does not ask on.
   const bad = ledger();
   bad.state.refuse = true;
