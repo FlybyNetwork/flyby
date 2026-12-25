@@ -176,10 +176,9 @@ fn at(x: i32, y: i32, z: i32) -> Point {
     Point { x, y, z }
 }
 
-/// Ann keeps shooting Ben until a round is won, and is back at full rounds after.
-fn win(s: &Session) {
-    let number = s.round().number;
-    while s.round().number == number {
+/// Ann shoots Ben once more, who comes back for it if need be.
+fn kill(s: &Session) {
+    loop {
         if s.fighter(0).rounds == 0 {
             s.run("ann", || game().reload(0)).assert_success();
             s.pass(RELOAD_MS);
@@ -195,6 +194,17 @@ fn win(s: &Session) {
         let ben = s.fighter(1).pose.at;
         s.fire("ann", 0, at(ben.x, ben.y, 100), 0).assert_success();
         s.pass(SHOT_MS);
+        if !s.fighter(1).alive {
+            return;
+        }
+    }
+}
+
+/// Ann keeps shooting Ben until a round is won, and is back at full rounds after.
+fn win(s: &Session) {
+    let number = s.round().number;
+    while s.round().number == number {
+        kill(s);
     }
 }
 
@@ -740,6 +750,37 @@ fn a_runner_who_steps_in_every_block_is_where_they_were() {
     let then = been[been.len() - 30];
     s.fire("ann", 0, at(then.x, then.y, 100), 300).assert_success();
     assert_eq!(s.fighter(1).health, HEALTH - BODY);
+}
+
+#[test]
+fn the_fifteenth_kill_wins_and_no_other() {
+    let s = duel();
+    for kills in 1..15 {
+        kill(&s);
+        assert_eq!((s.round().number, s.fighter(0).kills), (1, kills));
+    }
+    kill(&s);
+    assert_eq!(s.round().number, 2);
+    assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 1 }]);
+}
+
+#[test]
+fn nothing_counts_once_the_time_is_up() {
+    let s = duel();
+    s.enter("cat", 2);
+    kill(&s);
+    let ends = s.round().ends;
+    s.pass(ends - 10 - s.now.get() / 1_000_000);
+    s.stay();
+    let p = s.fighter(0).pose.at;
+    s.pass(ends - s.now.get() / 1_000_000);
+    s.fire("cat", 2, at(p.x, p.y, 100), 0).refused(PotshotError::RoundOver);
+    s.run("cat", || game().step(2, vec![], 0, 0)).refused(PotshotError::RoundOver);
+    s.run("cat", || game().reload(2)).refused(PotshotError::RoundOver);
+    s.run("ben", || game().spawn(1)).refused(PotshotError::RoundOver);
+    s.run("anyone", || game().end()).assert_success();
+    s.pass(10);
+    assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 1 }]);
 }
 
 #[test]
