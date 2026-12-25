@@ -139,7 +139,17 @@ export async function signFor<T>(tx: contract.AssembledTransaction<T>, from: Key
   if (!("payer" in from)) return signCall(tx, addressOf(from));
   await from.approve(tx);
   // Checking the approval costs more, which only a second look tells. It throws if Stellar would refuse it.
-  void (await tx.simulate()).simulationData;
+  // Nobody is asked to approve again because that answer was lost.
+  for (let tries = 5; ; tries--) {
+    try {
+      await tx.simulate();
+      break;
+    } catch (e) {
+      if (tries <= 1) throw e;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+  void tx.simulationData;
   return signCall(tx, from.payer.publicKey());
 }
 
@@ -305,7 +315,7 @@ export async function refill(net: StellarNetwork, address: string, below = 1000n
       networkPassphrase: net.passphrase,
     })
       .addOperation(Operation.accountMerge({ destination: address }))
-      .setTimeout(60)
+      .setTimeout(60 + (await lateBy(server)))
       .build();
     tx.sign(spare);
     return tx;

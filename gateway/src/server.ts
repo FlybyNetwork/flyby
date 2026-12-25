@@ -391,7 +391,7 @@ export async function startServer(options: ServerOptions) {
       if (options.isFull() && !isOurs(who)) {
         const { count, again, isSigned } = options.journal.exits(params, options.waysOut());
         // One it has may have run before the session was full, so it is not turned away as if it never did.
-        if (!count && !again) return refused(id, `${FULL} takes only cash-outs`);
+        if (!count && !again) return refused(id, `${FULL} takes only cash-outs, and the calls that bring money out of its own apps`);
         // They take room too, and a session that fills up stops for good.
         const tooMany = () => refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");
         if (!again) {

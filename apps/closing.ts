@@ -1,7 +1,7 @@
 import type { Flyby } from "@flyby/sdk";
 
 const CLOSING = "This session is about to end and takes no more deposits. Finish what you are doing, then cash out: what is left in it cannot be paid out later.";
-const FULL = "This session has nearly run out of room, so for now it takes only cash-outs.";
+const FULL = "This session has nearly run out of room, so for now it takes only what brings money out: cash-outs, and in some apps a call like a refund.";
 
 /** Says so on top of the page while the session has no more room, and once it is about to end, as what is left in it then stays there. */
 export function whenClosing({ url }: Pick<Flyby, "url">) {

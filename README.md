@@ -235,8 +235,9 @@ Not built: private sessions, sessions in several regions, disputes.
   money out of the apps its operator lists: `/status` tells both. It takes ten of those a
   second from everyone together, so someone with twenty addresses can use them all up.
 - **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
-  some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
-  seconds per 40,000 blocks. After three days of full speed that passes the hour in
+  some 2 GB a day while idle and 4 GB an hour in use. Each call adds about 6 KB, so 100
+  calls a second take 2 GB an hour more. A restart reads it all back, 5
+  seconds per 40,000 blocks, however many calls are in them. After three days of full speed that passes the hour in
   which users can take their records home, so start a new session before then. A crash
   at a bad moment adds the time to index the last minute again, about as long as that
   minute was. Each block is two small files, so keep them on a filesystem that packs
@@ -283,7 +284,8 @@ Not built: private sessions, sessions in several regions, disputes.
 - **Two can play Potshot at full speed behind one internet address.** Someone who runs
   and shoots makes up to 39 calls a second, each counts as three with its answer, and the
   gateway lets each address make 300.
-  With more, players are held back now and then.
+  With more, players are held back now and then. Eight of them fill the disk with about
+  7 GB an hour on top of what the blocks take.
 - **A passkey account stays in one browser.** Tapline and the exchange can make a
   Stellar account that only your passkey spends from, with OpenZeppelin's account
   contract and Stellar's `smart-account-kit`, which has not been audited. Clear the

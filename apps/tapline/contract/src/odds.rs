@@ -43,7 +43,7 @@ const MINUTE: u64 = 60;
 
 /// A price that went far in minutes moves more, either way, than its averages say. For the seconds
 /// to look back: the part of that move that counts as an average five-second one. The table was
-/// fitted without this, so it only ever lowers what a box pays.
+/// fitted without this, so it only ever lowers what a box pays: also to less than the most, from where it is sold.
 pub const LOOKS: [(u64, u64); 2] = [(120, 12), (300, 19)];
 
 /// How far a price went that nobody knows: in halves of the average move that is assumed.

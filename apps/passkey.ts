@@ -1,5 +1,5 @@
 import { Asset, Keypair, Operation, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { type ContractSigner, friendbot, openRpc, sendOnce, type StellarNetwork } from "@flyby/sdk";
+import { type ContractSigner, friendbot, lateBy, openRpc, sendOnce, type StellarNetwork } from "@flyby/sdk";
 import { WalletError } from "./wallet.ts";
 
 /** Both are on the test network: an account's code, and the contract that checks a passkey's signature. */
@@ -87,7 +87,7 @@ export async function passkey(net: StellarNetwork, name: string, enough: bigint)
       fee: "100000",
       networkPassphrase: net.passphrase,
     });
-    const tx = await server.prepareTransaction(plain.addOperation(operation).setTimeout(60).build());
+    const tx = await server.prepareTransaction(plain.addOperation(operation).setTimeout(60 + (await lateBy(server))).build());
     tx.sign(payer);
     return tx;
   }

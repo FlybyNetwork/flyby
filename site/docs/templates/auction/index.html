@@ -11,7 +11,7 @@
       <li>The seller calls <code>open</code> on Stellar, which sends the auction to the session.</li>
       <li>While bidding is open, each bidder sends one seal and a deposit.</li>
       <li>For as long again, bidders show what they sealed.</li>
-      <li>A <a href="/docs/timers/">timer</a> looks at the auction every second. At the end it pays the seller on Stellar and sends the result home. If it could not look for over 3 seconds, the session was away, and it moves the end by as long, so nobody misses the time to show a bid. It does that three times at most: an auction has to end even if its timer is gone. The end of bidding moves too, but not once it has passed.</li>
+      <li>A <a href="/docs/timers/">timer</a> looks at the auction every second. At the end it pays the seller on Stellar and sends the result home. If it could not look for over 3 seconds, the session was away, and it moves the end by as long, so nobody misses the time to show a bid. It does that three times at most: an auction has to end even if its timer is gone. <strong>One gap is left:</strong> anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again. So if a session is short of room, runs no timers, and then goes away as well, bidders can lose time to show their bids. The end of bidding moves too, but not once it has passed.</li>
       <li>Every bidder takes back their deposit. The buyer's is less by the price. If something was sold, whoever did not show their bid gets a tenth less.</li>
     </ol>
   </section>
