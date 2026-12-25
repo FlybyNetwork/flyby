@@ -408,4 +408,10 @@ fn strangers_cannot_open_grow_or_tick() {
     let tick = || FlybyTickClient::new(&who("game")).flyby_tick(ROOM);
     fails(s.run("operator", grow), OvergrowError::NotAllowed);
     fails(s.run("operator", tick), OvergrowError::NotAllowed);
+    let forged = || {
+        let key = b"record".as_slice().try_into().unwrap();
+        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        FlybyAppClient::new(&who("game")).flyby_receive(ROOM, &HOME, key, state, data)
+    };
+    fails(s.run("operator", forged), OvergrowError::NotAllowed);
 }

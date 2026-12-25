@@ -230,4 +230,10 @@ fn strangers_get_nowhere() {
     fails(t.run("mallory", land), DiceError::NotAllowed);
     let elsewhere = t.receive(2, StellarAddress::Contract([9; 32]));
     fails(elsewhere, DiceError::Stranger);
+    let forged = || {
+        let key = b"record".as_slice().try_into().unwrap();
+        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        FlybyAppClient::new(&who("dice")).flyby_receive(2, &HOME, key, state, data)
+    };
+    fails(t.run("mallory", forged), DiceError::NotAllowed);
 }

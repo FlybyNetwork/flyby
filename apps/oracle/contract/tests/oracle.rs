@@ -181,6 +181,13 @@ fn goes_home_with_what_it_last_saved_and_stops() {
 fn takes_records_only_from_its_own_contract_and_of_the_right_size() {
     let s = Session::new();
     let stranger = StellarAddress::Contract([9; 32]);
+    let forged = || {
+        let key = b"record".as_slice().try_into().unwrap();
+        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        FlybyAppClient::new(&who("oracle")).flyby_receive(2, &HOME, key, state, data)
+    };
+    let forged = s.run("anyone", forged).assert_abort_as::<OracleError>();
+    assert_eq!(forged, OracleError::NotAllowed);
     assert!(!s.receive(2, stranger, 32).is_success());
     assert!(!s.receive(2, HOME, 16).is_success());
     let tick = || FlybyTickClient::new(&who("oracle")).flyby_tick(1);

@@ -489,10 +489,16 @@ fn no_round_starts_at_a_price_from_before_stakes_closed() {
 }
 
 #[test]
-fn only_the_timer_contract_ticks() {
+fn only_the_timer_contract_ticks_and_only_the_port_delivers() {
     let g = Game::new();
     let tick = || FlybyTickClient::new(&who("predict")).flyby_tick(1);
     fails(g.run("alice", tick), PredictError::NotAllowed);
+    let forged = || {
+        let key = b"record".as_slice().try_into().unwrap();
+        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        FlybyAppClient::new(&who("predict")).flyby_receive(ID + 1, &HOME, key, state, data)
+    };
+    fails(g.run("alice", forged), PredictError::NotAllowed);
 }
 
 #[test]
