@@ -38,14 +38,14 @@ test("nobody sees through the long walls", () => {
 test("nobody loses their seat while another is empty", () => {
   const match = new Match();
   const sit = (seat: number, heard: number) => match.fighters.set(seat, { seat, heard } as Fighter);
-  sit(0, 0);
+  sit(0, -Infinity);
   sit(1, Infinity);
   assert.deepEqual(match.free(), { empty: [2, 3, 4, 5, 6, 7], away: [0] });
   for (let seat = 2; seat < 8; seat++) sit(seat, Infinity);
   assert.deepEqual(match.free(), { empty: [], away: [0] });
   // Who stepped out a moment ago comes last.
-  sit(5, Date.now() - 16_000);
-  sit(3, Date.now() - 7_200_000);
+  sit(5, match.now() - 16_000);
+  sit(3, match.now() - 7_200_000);
   assert.deepEqual(match.free().away, [0, 3, 5]);
 });
 
@@ -76,8 +76,8 @@ test("a computer player leaves those alone who closed the page", (t) => {
 
 test("a computer player that leads keeps its seat until it is overtaken or the round is over", () => {
   const match = new Match();
-  match.round = { number: 0, starts: 0, ends: Date.now() + 60_000 };
-  const score = (seat: number, kills: number) => match.fighters.set(seat, { seat, kills, heard: Date.now() } as Fighter);
+  match.round = { number: 0, starts: 0, ends: match.now() + 60_000 };
+  const score = (seat: number, kills: number) => match.fighters.set(seat, { seat, kills, heard: match.now() } as Fighter);
   score(0, 9);
   score(1, 10);
   score(2, 0);
@@ -87,20 +87,20 @@ test("a computer player that leads keeps its seat until it is overtaken or the r
   assert(match.stays(1));
   for (let seat = 3; seat < SEATS; seat++) score(seat, 0);
   assert(!match.stays(1), "a person needs the place more");
-  match.fighters.get(7)!.heard = 0;
+  match.fighters.get(7)!.heard = -Infinity;
   assert(match.stays(1), "a person can have the place of someone who is gone");
   score(0, 11);
   assert(!match.leads(1));
-  match.round.ends = Date.now() - 1;
+  match.round.ends = match.now() - 1;
   assert(!match.leads(0));
 });
 
 test("whoever went away stays on the score list while their kills can win", () => {
   const match = new Match();
   const seat = (seat: number, kills: number, heard: number) => match.fighters.set(seat, { seat, kills, deaths: 0, heard } as Fighter);
-  seat(0, 7, Date.now());
-  seat(1, 10, 0);
-  seat(2, 0, 0);
+  seat(0, 7, match.now());
+  seat(1, 10, -Infinity);
+  seat(2, 0, -Infinity);
   assert.deepEqual(match.scores().map((f) => [f.seat, f.away]), [[1, true], [0, false]]);
 });
 

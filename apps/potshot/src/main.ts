@@ -363,6 +363,7 @@ for (const name of ["speed", "volume"] as const) {
   input.value = String(settings[name]);
   input.oninput = () => {
     settings[name] = Number(input.value);
+    active = performance.now();
     try {
       localStorage.setItem(SETTINGS, JSON.stringify(settings));
     } catch {
@@ -502,7 +503,8 @@ async function open() {
           if (!refusal(e) || e.message === "WrongRoom") throw e;
         });
       }
-      // That can take a while.
+      // That can take a while, and someone may have taken their place.
+      if (!playing) return;
       active = performance.now();
       const seat = mySeat();
       if (seat !== undefined) {

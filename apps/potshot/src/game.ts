@@ -85,7 +85,7 @@ export class Match {
 
   /** Everyone but those who closed the page: anybody may take their seat. */
   here() {
-    return [...this.fighters.values()].filter((f) => Date.now() < f.heard + AWAY_MS);
+    return [...this.fighters.values()].filter((f) => this.now() < f.heard + AWAY_MS);
   }
 
   /** Who is on the score list, best first. Someone who went away can still win with the kills they have. */
@@ -125,14 +125,13 @@ export class Match {
 
   /** The session's clock, as of the news that came fastest. */
   now() {
-    return Date.now() + (Number.isFinite(this.#ahead) ? this.#ahead : 0);
+    return performance.now() + (Number.isFinite(this.#ahead) ? this.#ahead : 0);
   }
 
   #told(time: number) {
     // News is never early. What is lost of an old lead comes back slowly, as clocks drift.
-    const ahead = time - Date.now();
-    // News is never this late: the clock here was set.
-    this.#ahead = ahead < this.#ahead - 5000 ? ahead : Math.max(ahead, this.#ahead - 0.05);
+    // Not by the time of day, which somebody can set.
+    this.#ahead = Math.max(time - performance.now(), this.#ahead - 0.05);
   }
 
   /** Where someone was at a moment, by the contract's own sum. */
@@ -168,6 +167,7 @@ export class Match {
         if (this.#held !== held) return;
         this.#held = undefined;
         const time = Number(BigInt(blockTimepoint) / 1_000_000n);
+        this.#ahead = Number.NEGATIVE_INFINITY;
         this.#told(time);
         // Between rounds the session has no kills any more, but those of the last one are still to be read.
         const rests = this.#scored < this.round.number && Number(before.value.number) === this.round.number && time < Number(now.value.starts);
@@ -187,7 +187,7 @@ export class Match {
             deaths: last.get(toBase58(f.player))?.deaths ?? Number(f.deaths),
             // Until when is not said.
             shield: f.safe ? this.now() + SHIELD_MS : 0,
-            heard: Date.now() - Number(f.away),
+            heard: this.now() - Number(f.away),
             yaw: fromYaw(f.pose.yaw),
             pitch: fromYaw(f.pose.pitch),
             trail: [{ time: 0, at: narrow(f.pose.at) }],
@@ -224,7 +224,7 @@ export class Match {
       // In one block, the contract has them where they fired.
       if (last.shot && last.time >= Number(time)) f.trail.push(last);
       if (f.trail.length > 24) f.trail.shift();
-      f.heard = Date.now();
+      f.heard = this.now();
       f.yaw = fromYaw(pose.yaw);
       f.pitch = fromYaw(pose.pitch);
     } else if (event.name === "ShotEvent") {
@@ -263,7 +263,7 @@ export class Match {
         for (const g of this.fighters.values()) Object.assign(g, { kills: 0, deaths: 0 });
         this.#on.seats?.();
       }
-      Object.assign(f, { alive: true, health: HEALTH, rounds: MAGAZINE, shield: Number(time) + SHIELD_MS, heard: Date.now() });
+      Object.assign(f, { alive: true, health: HEALTH, rounds: MAGAZINE, shield: Number(time) + SHIELD_MS, heard: this.now() });
       f.trail = [{ time: Number(time), at: narrow(at) }];
       this.#on.spawned?.(f.seat);
     } else if (event.name === "SeatEvent") {
@@ -272,7 +272,7 @@ export class Match {
       if (!player) this.fighters.delete(seat);
       else {
         this.fighters.set(seat, {
-          seat, name: toBase58(player), alive: false, health: 0, rounds: 0, kills: 0, deaths: 0, shield: 0, heard: Date.now(), yaw: 0, pitch: 0,
+          seat, name: toBase58(player), alive: false, health: 0, rounds: 0, kills: 0, deaths: 0, shield: 0, heard: this.now(), yaw: 0, pitch: 0,
           trail: [{ time: 0, at: { x: 0, y: 0, z: 0 } }],
         });
       }

@@ -123,3 +123,25 @@ test("the page has others where the contract looks for them", () => {
     }
   }
 });
+
+test("the game's clock does not follow someone who sets the computer's", async (t) => {
+  let [real, set] = [0, 0];
+  mock.method(performance, "now", () => real);
+  const session = 5e12;
+  mock.method(Date, "now", () => session + real);
+  const { match, hear, read } = page(t);
+  await (await read(last, last, fighter(0)))();
+  mock.method(Date, "now", () => session + real + set);
+  const late = () => Math.abs(match.now() - (session + real));
+  for (const by of [4000, -4000, 3_600_000]) {
+    set = by;
+    assert(late() < 1, `off by ${late()} ms once set by ${by}`);
+    assert.equal(match.here().length, 1, "still here");
+    real += 16;
+    hear("StepEvent", { seat: 0n, time: BigInt(session + real), pose: pose() });
+    assert(late() < 1);
+  }
+  // A computer that slept did not count.
+  hear("StepEvent", { seat: 0n, time: BigInt(session + real + 60_000), pose: pose() });
+  assert.equal(match.now(), session + real + 60_000);
+});
