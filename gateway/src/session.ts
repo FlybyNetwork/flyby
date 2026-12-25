@@ -277,6 +277,7 @@ export async function startSession(options: SessionOptions) {
       cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
       link: bridge.health,
       /** Pays nobody until told otherwise. What is owed is kept. */
+      unpaid: () => payments.unpaid(),
       hold: (yes: boolean) => void (held = yes),
       giveDollars: (receiver: ContractAddress) =>
         run(wallet, ERC20.v0_1.transfer.invocation(dollar.engine, gas(), { receiver, amount: GIFT })),

@@ -69,7 +69,6 @@ impl Counter {
             .get(&Key::Session)
             .ok_or(Error::NoSession)?;
         let state = Bytes::from_array(&env, &stored(&env, &user).to_be_bytes());
-        env.storage().persistent().remove(&Key::Count(user.clone()));
         Ok(hub(&env).delegate(
             &env.current_contract_address(),
             &user.to_xdr(&env),
@@ -88,7 +87,8 @@ impl Counter {
     pub fn rollback(env: Env, user: Address) -> Result<u64, Error> {
         user.require_auth();
         let state = hub(&env).rollback(&env.current_contract_address(), &user.clone().to_xdr(&env));
-        let count = decode(&state)?;
+        // A session can commit anything. If it is no count, the one it was lent stays.
+        let count = decode(&state).unwrap_or_else(|_| stored(&env, &user));
         env.storage().persistent().set(&Key::Count(user), &count);
         Ok(count)
     }

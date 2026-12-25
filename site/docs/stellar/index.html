@@ -53,7 +53,6 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64
         .get(&amp;Key::Session)
         .ok_or(Error::NoSession)?;
     let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
-    env.storage().persistent().remove(&amp;Key::Count(user.clone()));
     Ok(hub(&amp;env).delegate(
         &amp;env.current_contract_address(),
         &amp;user.to_xdr(&amp;env),
@@ -90,7 +89,8 @@ pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Err
 pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
     user.require_auth();
     let state = hub(&amp;env).rollback(&amp;env.current_contract_address(), &amp;user.clone().to_xdr(&amp;env));
-    let count = decode(&amp;state)?;
+    // A session can commit anything. If it is no count, the one it was lent stays.
+    let count = decode(&amp;state).unwrap_or_else(|_| stored(&amp;env, &amp;user));
     env.storage().persistent().set(&amp;Key::Count(user), &amp;count);
     Ok(count)
 }</code></pre>

@@ -686,6 +686,26 @@ test("an exit during a payment, read twice, and read again after it was paid, is
   assert.deepEqual([...hub.paid], [["a", 8n], ["b", huge]]);
 });
 
+test("those who wait for a cash-out are owed it, but for one that may have been paid", (t) => {
+  const file = owing([cashOut("a", 3n * 10n ** 9n), { ...cashOut("b", 5n * 10n ** 9n), token: "test" }]);
+  let payments = new Payments(file);
+  t.after(() => payments.close());
+  const owed = (token: string) => Math.ceil(Number(payments.unpaid().get(token) ?? 0n) / 1e9);
+  assert.deepEqual([owed("xlm"), owed("test")], [3, 5]);
+  const first = payments.next(false)!;
+  assert.deepEqual([owed("xlm"), owed("test")], [0, 5]);
+  // Nobody knows whether it was paid: not after the answer was lost, nor after a restart.
+  payments.failed(first, false);
+  payments.close();
+  payments = new Payments(file);
+  assert.deepEqual([owed("xlm"), owed("test")], [0, 5]);
+  assert.deepEqual(payments.next(false), first);
+  payments.failed(first, true);
+  assert.equal(owed("xlm"), 3);
+  payments.paid(first);
+  assert.deepEqual([...payments.unpaid().keys()], ["test"]);
+});
+
 test("after an hour without Stellar a payment is tried within half a minute", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const payments = new Payments(owing([cashOut("a", 1n)]));

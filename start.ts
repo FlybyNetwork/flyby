@@ -58,9 +58,10 @@ const works = (command: string, ...args: string[]) => output(command, ...args) !
 const show = (command: string, ...args: string[]) =>
   execFileSync(command, args, { stdio: "inherit", cwd: root });
 
-/** Stops a part when its input ends, which it does even if we are killed. */
+/** Stops a part when its input ends, which it does even if we are killed. Its threads load this too. */
 const ORPHANED = `data:text/javascript,${encodeURIComponent(
-  'process.stdin.once("end", () => process.kill(process.pid, "SIGTERM")).resume().unref();',
+  'import { isMainThread } from "node:worker_threads";' +
+    'if (isMainThread) process.stdin.once("end", () => process.kill(process.pid, "SIGTERM")).resume().unref();',
 )}`;
 const children: ChildProcess[] = [];
 let stopping = false;

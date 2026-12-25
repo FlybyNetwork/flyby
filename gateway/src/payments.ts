@@ -75,7 +75,8 @@ export class Payments {
   }
 
   /** The one that has waited longest, or the largest of each token in turn. Those that
-   * Stellar refused get one turn in ten while others wait: some can never be paid. */
+   * Stellar refused get one turn in ten while others wait: some can never be paid.
+   * Its try is counted first, so that one cut short is known to have maybe been paid. */
   next(largest: boolean) {
     const turn = this.#turn++;
     const first = (where: string, ...args: string[]) =>
@@ -88,7 +89,17 @@ export class Payments {
       return token === undefined ? undefined : first("refusals = 0 AND token = ? ORDER BY size DESC", String(token));
     };
     const row = turn % 10 === 9 ? (refused() ?? fresh()) : (fresh() ?? refused());
-    return row && read(row as Row);
+    if (!row) return;
+    const out = read(row as Row);
+    this.#db.prepare(`UPDATE payment SET tries = tries + 1 ${WHICH}`).run(...which(out));
+    return out;
+  }
+
+  /** What is owed to those who wait, for each token. It leaves out what may have been paid already, and
+   * rounds down, so that it never asks for more than Stellar should hold. */
+  unpaid() {
+    const rows = this.#db.prepare("SELECT token, SUM(size) AS size FROM payment WHERE tries = refusals GROUP BY token").all();
+    return new Map(rows.map(({ token, size }) => [String(token), BigInt(Math.floor(Number(size) * (1 - 1e-9)))]));
   }
 
   /** How many wait and for how long the first of them, and how many Stellar has refused. */
@@ -118,10 +129,11 @@ export class Payments {
    * this payment, so it keeps its place. */
   failed(out: CashOut, refused: boolean) {
     const row = this.#find(out);
-    const wait = Math.min(2000 * 2 ** ((refused ? row?.refusals : row?.tries) ?? 0), refused ? 600_000 : 30_000);
+    const before = refused ? row?.refusals : row && row.tries - 1;
+    const wait = Math.min(2000 * 2 ** Math.max(0, before ?? 0), refused ? 600_000 : 30_000);
     this.#db
-      .prepare(`UPDATE payment SET refusals = refusals + ?, tries = tries + 1, due = ? ${WHICH}`)
-      .run(Number(refused), Date.now() + wait, ...which(out));
+      .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, due = ? ${WHICH}`)
+      .run(Number(refused), Number(refused), Date.now() + wait, ...which(out));
   }
 
   close() {
