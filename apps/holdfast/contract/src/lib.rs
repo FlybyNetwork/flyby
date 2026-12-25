@@ -1,5 +1,5 @@
-//! Holdfast: up to eight players in one arena, everyone for themselves, first
-//! to fifteen kills. The contract moves nobody by itself: each player's steps
+//! Holdfast: up to eight players on one dock, everyone for themselves, first
+//! to twenty kills. The contract moves nobody by itself: each player's steps
 //! and shots are calls of their own, held to the same speed, walls and gun.
 //! What one player does and what is done to them are kept apart, so that all
 //! of them can act in the same block. Of two hits on one player in a block,
@@ -17,36 +17,46 @@ use thruput_sdk::storage::{Deletable, Map, Value};
 use thruput_sdk::*;
 
 pub mod arena;
+pub mod dock;
 
-use arena::{BLOCKS, Block, COST, EYE, JUMP, Point, SEATS, SPEED, STARTS};
+use arena::{COST, JUMP, Point, SEATS, SPEED};
+use dock::STARTS;
 
 thruput_sdk::declare_mock_contract!();
 
 /// Kills that win a round, and how long one lasts.
-pub const KILLS: u32 = 15;
-pub const ROUND_MS: u64 = 240_000;
+pub const KILLS: u32 = 20;
+pub const ROUND_MS: u64 = 360_000;
 /// Time to read the scores before the next round.
 pub const REST_MS: u64 = 8000;
 /// A player who sent no step for this long is not there: nobody can hurt them, and their seat may be taken.
 pub const AWAY_MS: u64 = 15_000;
 /// From a death to coming back, and how long nobody can hurt you then, unless you shoot.
-pub const BACK_MS: u64 = 2000;
-pub const SHIELD_MS: u64 = 1500;
+pub const BACK_MS: u64 = 3500;
+pub const SHIELD_MS: u64 = 3000;
 
 pub const HEALTH: u32 = 100;
-pub const BODY: u32 = 26;
-pub const HEAD: u32 = 55;
+/// Taken before health, and gone for this life.
+pub const ARMOR: u32 = 60;
+/// How long after the last hit health starts to come back, and how much of it a second.
+pub const HEAL_MS: u64 = 5000;
+pub const HEAL: u64 = 20;
 pub const MAGAZINE: u32 = 30;
-pub const SHOT_MS: u64 = 110;
-pub const RELOAD_MS: u64 = 1500;
+pub const SHOT_MS: u64 = 90;
+/// With rounds left in the gun, and with none.
+pub const RELOAD_MS: u64 = 2000;
+pub const EMPTY_MS: u64 = 2600;
 /// Shots sent on time can land this much too late, and the next one on time.
 pub const BUNCH_MS: u64 = 150;
-/// Longer than a jump off the highest place takes to land.
+/// Longer than a jump takes to land where it began, and a climb to the top.
 pub const AIR_MS: u64 = 1300;
+pub const CLIMB_MS: u64 = 2500;
 /// The most a player can have moved since their last call that arrived.
 pub const LEASH: i32 = 400;
 /// The most corners in one call.
 pub const PATH: usize = 16;
+/// The most of a shot's ray along x, y or z.
+pub const REACH: u32 = 20_000;
 /// How far back in time a shot may have been aimed, for what was on the player's screen.
 pub const REWIND_MS: u64 = 400;
 /// A page draws a move over no longer than this, however long the player stood before it.
@@ -91,6 +101,10 @@ pub struct Config {
     pub home: StellarAddress,
 }
 
+/// Of `Pose::stance`. The rest of it is only for others to see.
+pub const CROUCHED: u32 = 1;
+const STANCES: u32 = 15;
+
 /// Where a player is and looks. Angles are in 65,536ths of a turn.
 #[contract_type]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,6 +112,8 @@ pub struct Pose {
     pub at: Point,
     pub yaw: u32,
     pub pitch: i32,
+    /// Crouched 1, aiming 2, sprinting 4, reloading 8.
+    pub stance: u32,
 }
 
 /// Where a player was at a block time in milliseconds.
@@ -106,6 +122,7 @@ pub struct Pose {
 pub struct Mark {
     pub time: u64,
     pub at: Point,
+    pub crouched: bool,
 }
 
 /// What only the player's own steps write.
@@ -153,7 +170,9 @@ pub struct Gun {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Harm {
     pub life: u32,
-    pub taken: u32,
+    /// What was gone of health and armour after the last hit, and when that was.
+    pub hurt: u32,
+    pub worn: u32,
     pub at: u64,
     pub deaths: u32,
     pub round: u32,
@@ -179,6 +198,9 @@ pub struct Fighter {
     /// Whether nobody can hurt them yet.
     pub safe: bool,
     pub health: u32,
+    pub armor: u32,
+    /// Milliseconds since they were last hit.
+    pub hurt: u64,
     pub rounds: u32,
     pub kills: u32,
     pub deaths: u32,
@@ -212,6 +234,7 @@ pub struct SpawnEvent {
     pub life: u32,
     pub time: u64,
     pub at: Point,
+    pub yaw: u32,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -219,7 +242,9 @@ pub struct ShotEvent {
     pub seat: u32,
     /// The block time in milliseconds.
     pub time: u64,
+    /// The shooter's eyes, which are lower if they crouch.
     pub from: Point,
+    pub stance: u32,
     /// Where it ended.
     pub to: Point,
     pub hit: Option<Hit>,
@@ -229,8 +254,12 @@ pub struct ShotEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
     pub seat: u32,
-    pub head: bool,
+    /// Head 0, chest 1, stomach 2, leg 4.
+    pub zone: u32,
+    /// Of armour and health together, also what was more than they had.
+    pub damage: u32,
     pub health: u32,
+    pub armor: u32,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -282,22 +311,30 @@ fn encode(standings: &[Winner]) -> State {
     state.or_throw(HoldfastError::BadState)
 }
 
-/// Where a player was at `then`, between the two places kept around it.
-fn rewound(trail: &[Mark], then: u64) -> Option<Point> {
-    let i = trail.iter().position(|m| m.time <= then)?;
-    let Mark { time: start, at: a } = trail[i];
-    let Some(Mark { time: end, at: b }) = i.checked_sub(1).map(|i| trail[i]) else {
-        return Some(a);
-    };
-    let start = start.max(end.saturating_sub(GLIDE_MS));
-    let part = then.saturating_sub(start) as i32;
-    let whole = (end - start).max(1) as i32;
-    let mix = |a: i32, b: i32| a + (b - a) * part / whole;
-    Some(Point {
-        x: mix(a.x, b.x),
-        y: mix(a.y, b.y),
-        z: mix(a.z, b.z),
-    })
+/// Where a player was at `then`, between the two of these around it, newest first, and whether crouched.
+fn rewound(marks: impl Iterator<Item = Mark>, then: u64) -> Option<(Point, bool)> {
+    let mut next: Option<Mark> = None;
+    for mark in marks {
+        if mark.time > then {
+            next = Some(mark);
+            continue;
+        }
+        let Some(to) = next else {
+            return Some((mark.at, mark.crouched));
+        };
+        let start = mark.time.max(to.time.saturating_sub(GLIDE_MS));
+        let part = then.saturating_sub(start) as i32;
+        let whole = (to.time - start).max(1) as i32;
+        let mix = |a: i32, b: i32| a + (b - a) * part / whole;
+        let at = Point {
+            x: mix(mark.at.x, to.at.x),
+            y: mix(mark.at.y, to.at.y),
+            z: mix(mark.at.z, to.at.z),
+        };
+        let nearer = if part * 2 < whole { mark } else { to };
+        return Some((at, nearer.crouched));
+    }
+    None
 }
 
 impl Holdfast {
@@ -335,8 +372,18 @@ impl Holdfast {
     }
 
     fn alive(track: &Track, harm: &Harm, round: &Round, now: u64) -> bool {
-        let killed = harm.life == track.life && harm.taken >= HEALTH;
+        let killed = harm.life == track.life && harm.hurt >= HEALTH;
         track.round == round.number && !killed && now < track.trail[0].time + AWAY_MS
+    }
+
+    /// The health and armour someone has in this life.
+    fn left_to(harm: &Harm, life: u32, now: u64) -> (u32, u32) {
+        if harm.life != life {
+            return (HEALTH, ARMOR);
+        }
+        let healed = now.saturating_sub(harm.at + HEAL_MS) * HEAL / 1000;
+        let healed = if harm.hurt < HEALTH { healed.min(harm.hurt as u64) } else { 0 };
+        (HEALTH - harm.hurt + healed as u32, ARMOR - harm.worn)
     }
 
     /// The player's gun, if they fired it since their last step. A shot tells where they are, as a
@@ -346,34 +393,54 @@ impl Holdfast {
         (gun.life == track.life && gun.last.time >= track.trail[0].time).then_some(gun)
     }
 
+    /// Whether someone off the ground can still be as high as they are: in a jump, falling from where
+    /// they stood, or climbing.
+    fn holds(track: &Track, under: i32, now: u64) -> bool {
+        let up = now.saturating_sub(track.grounded);
+        let z = track.pose.at.z;
+        (up <= AIR_MS && z <= track.ground.max(under) + JUMP)
+            || z <= track.ground + JUMP - arena::sunk(up)
+            || (up <= CLIMB_MS && arena::ledge(track.pose.at, track.ground).is_some_and(|top| z <= top))
+    }
+
+    /// Whoever cannot still be up has come down, also if their page stood still.
+    fn fall(track: &mut Track, now: u64) {
+        let under = arena::rest(track.pose.at);
+        if track.pose.at.z <= under + 1 || Self::holds(track, under, now) {
+            return;
+        }
+        let up = now.saturating_sub(track.grounded);
+        track.pose.at.z = under.max(track.ground + JUMP - arena::sunk(up));
+        if track.pose.at.z == under {
+            track.ground = under;
+            track.grounded = now;
+            // Or they would be up again in the same call, and never have been down.
+            track.leash = 0;
+        }
+    }
+
     /// Moves the player, if they can have come this far, and tells what it cost. The way leads
     /// past where they `fired` last.
     fn go(track: &mut Track, path: &[Point], fired: Option<Gun>, now: u64) -> i32 {
         let since = now.saturating_sub(track.trail[0].time).min(1000) as i32;
         track.leash = LEASH.min(track.leash + SPEED * since / 1000);
-        // Whoever was up for longer than a jump takes has come down, also if their page stood still.
-        let under = arena::floor(track.pose.at);
-        if track.pose.at.z > under && now > track.grounded + AIR_MS {
-            track.pose.at.z = under;
-            track.ground = under;
-            track.grounded = now;
-        }
+        Self::fall(track, now);
         let stood = track.pose.at;
         let mut cost = 0;
         for to in path {
-            let from = track.pose.at;
-            cost += arena::cost(from, *to);
-            ensure(arena::passes(from, *to), HoldfastError::BadStep);
-            let ground = arena::floor(*to);
-            if to.z <= ground {
-                track.ground = ground;
+            ensure(arena::inside(*to), HoldfastError::BadStep);
+            cost += arena::cost(track.pose.at, *to);
+            let short = cost <= track.leash * COST;
+            ensure(short && arena::passes(track.pose.at, *to), HoldfastError::BadStep);
+            track.pose.at = *to;
+            let under = arena::rest(*to);
+            // A top that is not at a whole centimetre is kept as the one below, and a page rounds.
+            if to.z <= under + 1 {
+                track.ground = under;
                 track.grounded = now;
             } else {
-                let low = to.z <= ground.max(track.ground) + JUMP;
-                let brief = now <= track.grounded + AIR_MS;
-                ensure(low && brief, HoldfastError::BadStep);
+                ensure(Self::holds(track, under, now), HoldfastError::BadStep);
             }
-            track.pose.at = *to;
         }
         if let Some(gun) = fired {
             let (there, on) = (arena::cost(stood, gun.last.at), arena::cost(gun.last.at, track.pose.at));
@@ -388,7 +455,11 @@ impl Holdfast {
         }
         track.leash -= (cost + COST - 1) / COST;
         ensure(track.leash >= 0, HoldfastError::BadStep);
-        let mark = Mark { time: now, at: track.pose.at };
+        let mark = Mark {
+            time: now,
+            at: track.pose.at,
+            crouched: track.pose.stance & CROUCHED > 0,
+        };
         match track.trail.as_mut_slice() {
             [last, before, ..] if now < before.time + GAP_MS => *last = mark,
             _ => track.trail.insert(0, mark),
@@ -496,11 +567,6 @@ impl Holdfast {
         });
     }
 
-    /// Everything solid, for a page to draw and to walk by.
-    pub fn arena(&self) -> Vec<Block> {
-        BLOCKS.to_vec()
-    }
-
     pub fn round(&self) -> Round {
         self.round.get()
     }
@@ -510,7 +576,7 @@ impl Holdfast {
         let now = millis();
         let fighter = |(seat, track): (u32, Track)| {
             let (gun, harm) = (self.gun(seat), self.harm(seat));
-            let taken = if harm.life == track.life { harm.taken } else { 0 };
+            let (health, armor) = Self::left_to(&harm, track.life, now);
             Fighter {
                 seat,
                 player: track.player,
@@ -518,7 +584,9 @@ impl Holdfast {
                 alive: Self::alive(&track, &harm, &round, now),
                 away: now - track.trail[0].time,
                 safe: self.is_safe(seat, &track, now),
-                health: HEALTH.saturating_sub(taken),
+                health,
+                armor,
+                hurt: now.saturating_sub(harm.at),
                 rounds: if gun.life == track.life { gun.rounds } else { MAGAZINE },
                 kills: if gun.round == round.number { gun.kills } else { 0 },
                 deaths: if harm.round == round.number { harm.deaths } else { 0 },
@@ -554,7 +622,7 @@ impl Holdfast {
         let before = self.joined.at(&player).try_get().none_if_missing();
         self.joined.at_mut(&player).set_exclusive(&seat);
         let mut trail = Vec::with_capacity(1);
-        trail.push(Mark { time: now, at: Point::default() });
+        trail.push(Mark { time: now, ..Mark::default() });
         // Lives go on counting, so that nothing done to the last player here counts for this one.
         self.tracks.at_mut(&seat).set_exclusive(&Track {
             player,
@@ -603,24 +671,34 @@ impl Holdfast {
         let (here, coming): (Vec<_>, Vec<_>) = self
             .seated()
             .partition(|(n, t)| Self::alive(t, &self.harm(*n), &round, now));
-        let room = |start: &Point| here.iter().map(|(_, t)| arena::distance(*start, t.pose.at)).min();
-        let mut starts = STARTS;
+        let point = |(x, y, _): (i16, i16, u16)| Point {
+            x: x as i32,
+            y: y as i32,
+            z: 0,
+        };
+        let room = |start| here.iter().map(|(_, t)| arena::apart(point(start), t.pose.at)).min();
+        let mut starts = STARTS.map(|start| (room(start), start));
         starts.rotate_left(round.number as usize % STARTS.len());
-        starts.sort_by_key(|s| core::cmp::Reverse(room(s)));
+        starts.sort_by_key(|(room, _)| core::cmp::Reverse(*room));
         // Others may come back in the same block, unseen: each takes another start, those who are
         // away the ones left over.
         let turn = |n: u32, t: &Track| (now >= t.trail[0].time + AWAY_MS, n);
         let mine = turn(seat, &track);
-        let at = starts[coming.iter().filter(|(n, t)| turn(*n, t) < mine).count()];
+        let (_, start) = starts[coming.iter().filter(|(n, t)| turn(*n, t) < mine).count()];
+        let at = point(start);
         track.round = round.number;
         track.life += 1;
-        track.pose.at = at;
+        track.pose = Pose {
+            at,
+            yaw: start.2 as u32,
+            ..Pose::default()
+        };
         track.leash = 0;
         track.ground = at.z;
         track.grounded = now;
         track.shield = now + SHIELD_MS;
         track.trail.clear();
-        track.trail.push(Mark { time: now, at });
+        track.trail.push(Mark { time: now, at, crouched: false });
         track.walked = 0;
         self.tracks.at_mut(&seat).set_exclusive(&track);
         log_event(&SpawnEvent {
@@ -629,17 +707,19 @@ impl Holdfast {
             life: track.life,
             time: now,
             at,
+            yaw: track.pose.yaw,
         });
     }
 
     /// Moves the player along `path`, which has every corner since the last step.
-    pub fn step(&mut self, seat: u32, path: Vec<Point>, yaw: u32, pitch: i32) {
+    pub fn step(&mut self, seat: u32, path: Vec<Point>, yaw: u32, pitch: i32, stance: u32) {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
         ensure(here, HoldfastError::Down);
         ensure(path.len() <= PATH, HoldfastError::BadStep);
         let fired = self.fired(seat, &track);
+        track.pose.stance = stance & STANCES;
         track.walked = Self::go(&mut track, &path, fired, now);
         track.pose.yaw = yaw;
         track.pose.pitch = pitch;
@@ -655,7 +735,7 @@ impl Holdfast {
     /// Fires along `ray`, which ends where the shot would, from `at`, where the player
     /// can have come since their last step. `seen` is the block time in milliseconds
     /// of what was on the player's screen.
-    pub fn fire(&mut self, seat: u32, at: Point, ray: Point, seen: u64) {
+    pub fn fire(&mut self, seat: u32, at: Point, ray: Point, seen: u64, stance: u32) {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
@@ -672,68 +752,73 @@ impl Holdfast {
         }
         let ready = gun.rounds > 0 && now >= gun.ready;
         ensure(ready, HoldfastError::NotReady);
-        let long = [ray.x, ray.y, ray.z].iter().all(|v| v.abs() <= 10_000);
+        let long = [ray.x, ray.y, ray.z].iter().all(|v| v.unsigned_abs() <= REACH);
         ensure(long, HoldfastError::NotAllowed);
         gun.rounds -= 1;
         gun.ready = gun.ready.max(now.saturating_sub(BUNCH_MS)) + SHOT_MS;
         // The track is not kept, as only the player's own steps write it.
         let fired = self.fired(seat, &track);
         gun.gone = Self::go(&mut track, &[at], fired, now);
-        gun.last = Mark { time: now, at };
+        let crouched = stance & CROUCHED > 0;
+        gun.last = Mark { time: now, at, crouched };
 
         let mut from = at;
-        from.z += EYE;
+        from.z += arena::eye(crouched);
         let then = seen.clamp(now.saturating_sub(REWIND_MS), now);
         let mut end = arena::wall(from, ray);
         let mut struck = None;
-        for (n, mut other) in self.seated().filter(|(n, _)| *n != seat) {
+        for (n, other) in self.seated().filter(|(n, _)| *n != seat) {
             let harm = self.harm(n);
             if self.is_safe(n, &other, now) || !Self::alive(&other, &harm, &round, now) {
                 continue;
             }
-            if let Some(gun) = self.fired(n, &other) {
-                other.trail.insert(0, gun.last);
-            }
-            let Some(feet) = rewound(&other.trail, then) else {
+            let fired = self.fired(n, &other).map(|gun| gun.last);
+            let marks = fired.into_iter().chain(other.trail.iter().copied());
+            let Some((feet, low)) = rewound(marks, then) else {
                 continue;
             };
-            if let Some((t, head)) = arena::body(from, ray, feet).filter(|(t, _)| *t < end) {
+            if let Some((t, zone)) = arena::body(from, ray, feet, low).filter(|(t, _)| *t < end) {
                 end = t;
-                struck = Some((n, other.life, harm, head));
+                struck = Some((n, other.life, harm, zone));
             }
         }
-        let hit = struck.map(|(n, life, mut harm, head)| {
-            if harm.life != life {
-                harm.life = life;
-                harm.taken = 0;
-            }
+        let hit = struck.map(|(n, life, mut harm, zone)| {
+            let (health, armor) = Self::left_to(&harm, life, now);
+            let damage = arena::damage(zone, arena::part(arena::length(ray), end));
+            let soaked = damage.min(armor);
+            let health = health.saturating_sub(damage - soaked);
+            let armor = armor - soaked;
+            harm.life = life;
+            harm.hurt = HEALTH - health;
+            harm.worn = ARMOR - armor;
+            harm.at = now;
             if harm.round != round.number {
                 harm.round = round.number;
                 harm.deaths = 0;
             }
-            harm.taken += if head { HEAD } else { BODY };
-            harm.at = now;
-            if harm.taken >= HEALTH {
+            if health == 0 {
                 harm.deaths += 1;
                 gun.kills += 1;
             }
             self.harms.at_mut(&n).set_exclusive(&harm);
             Hit {
                 seat: n,
-                head,
-                health: HEALTH.saturating_sub(harm.taken),
+                zone,
+                damage,
+                health,
+                armor,
             }
         });
         self.guns.at_mut(&seat).set_exclusive(&gun);
-        let part = |ray: i32| ((ray as i64 * end as i64) >> 20) as i32;
         log_event(&ShotEvent {
             seat,
             time: now,
             from,
+            stance: stance & STANCES,
             to: Point {
-                x: from.x + part(ray.x),
-                y: from.y + part(ray.y),
-                z: from.z + part(ray.z),
+                x: from.x + arena::part(ray.x, end),
+                y: from.y + arena::part(ray.y, end),
+                z: from.z + arena::part(ray.z, end),
             },
             hit,
         });
@@ -750,9 +835,10 @@ impl Holdfast {
         let mut gun = self.gun(seat);
         let part = gun.life == track.life && gun.rounds < MAGAZINE;
         ensure(part && now + BUNCH_MS >= gun.ready, HoldfastError::NotReady);
+        let takes = if gun.rounds > 0 { RELOAD_MS } else { EMPTY_MS };
         gun.rounds = MAGAZINE;
         // The next shot may come as much sooner than this call did.
-        gun.ready = now + RELOAD_MS - BUNCH_MS;
+        gun.ready = now + takes - BUNCH_MS;
         self.guns.at_mut(&seat).set_exclusive(&gun);
     }
 
@@ -762,6 +848,22 @@ impl Holdfast {
         let round = self.round.get();
         ensure(now >= round.ends, HoldfastError::TooSoon);
         self.finish(round, now);
+    }
+}
+
+#[cfg(feature = "dev")]
+impl Holdfast {
+    /// Stands a player somewhere, for tests: nobody walks across the dock in the time of one.
+    pub fn put(seat: u32, at: Point) {
+        let mut game = thruput_sdk::storage::contract_state_root::<Self>();
+        let mut track = game.track(seat).unwrap();
+        let now = millis();
+        track.leash = LEASH;
+        track.pose.at = at;
+        track.ground = arena::rest(at);
+        track.grounded = now;
+        track.trail = [Mark { time: now, at, crouched: false }].into();
+        game.tracks.at_mut(&seat).set_exclusive(&track);
     }
 }
 

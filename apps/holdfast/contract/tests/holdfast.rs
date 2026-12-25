@@ -1,5 +1,6 @@
 use flyby_engine::*;
 use holdfast::arena::*;
+use holdfast::dock::{BOXES, STARTS};
 use holdfast::*;
 use thruput_sdk::*;
 
@@ -40,8 +41,18 @@ impl Session {
 
     fn open_with(state: &[u8]) -> Self {
         let chain = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
-        holdfast::register_mock_contract(&chain).deploy_contract_to(&who("game"));
+        // `BUILT=1 cargo test` plays what is shipped, in the memory it has there.
+        if std::env::var("BUILT").is_ok() {
+            for (name, code) in [("port", "flyby_port"), ("game", "holdfast")] {
+                let path = format!("{}/../../../contracts/engine/{code}.rv32a", env!("CARGO_MANIFEST_DIR"));
+                let contract = load_rv32_contract(path);
+                chain.setup_create_contract(&contract);
+                chain.setup_create_deployment(&who(name), &contract);
+            }
+        } else {
+            flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
+            holdfast::register_mock_contract(&chain).deploy_contract_to(&who("game"));
+        }
         let now = chain
             .transact(|tx| tx.call(&who("anyone")).run(get_block_timepoint))
             .assert_return_as::<TimePoint>();
@@ -85,8 +96,12 @@ impl Session {
 
     /// Everyone says that they are still there.
     fn stay(&self) {
+        self.stay_as(0);
+    }
+
+    fn stay_as(&self, stance: u32) {
         for (player, seat) in self.seated.borrow().clone() {
-            self.run(&player, move || game().step(seat, vec![], 0, 0));
+            self.run(&player, move || game().step(seat, vec![], 0, 0, stance));
         }
         self.pass(10);
     }
@@ -112,24 +127,26 @@ impl Session {
         self.run("anyone", || game().standings()).assert_return_as()
     }
 
-    /// Walks from a start to a place at the left edge, along the outer edge, where nothing stands.
-    fn put(&self, player: &str, seat: u32, to: Point) {
-        let from = self.fighter(seat).pose.at;
-        if from.x != 0 && from.y != 0 {
-            self.walk(player, seat, at(1750 * from.x.signum(), 1750 * from.y.signum(), 0));
-        }
-        let now = self.fighter(seat).pose.at;
-        if now.y.abs() == 1750 {
-            self.walk(player, seat, at(-1750, now.y, 0));
-        } else {
-            self.walk(player, seat, at(now.x.signum() * 1750, 1750, 0));
-            self.walk(player, seat, at(-1750, 1750, 0));
-        }
-        self.walk(player, seat, to);
+    fn put(&self, seat: u32, at: Point) {
+        self.stay();
+        self.run("game", move || Holdfast::put(seat, at)).assert_success();
+        self.pass(10);
+    }
+
+    /// What someone has lost of their health and armour.
+    fn hurt(&self, seat: u32) -> u32 {
+        let f = self.fighter(seat);
+        HEALTH + ARMOR - f.health - f.armor
+    }
+
+    fn walk(&self, player: &str, seat: u32, path: Vec<Point>) -> TransactResult {
+        let walked = self.run(player, move || game().step(seat, path, 0, 0, 0));
+        self.pass(10);
+        walked
     }
 
     fn step(&self, player: &str, seat: u32, at: Point) -> TransactResult {
-        self.run(player, move || game().step(seat, vec![at], 0, 0))
+        self.run(player, move || game().step(seat, vec![at], 0, 0, 0))
     }
 
     /// Fires from where the player stands at `target`.
@@ -142,61 +159,51 @@ impl Session {
             z: (target.z - at.z - EYE) * 2,
         };
         let seen = self.now.get() / 1_000_000 - ago;
-        let shot = self.run(player, move || game().fire(seat, at, ray, seen));
+        let shot = self.run(player, move || game().fire(seat, at, ray, seen, 0));
         // Reads see what a block did only after it.
         self.pass(10);
         shot
     }
-
-    /// Walks along the floor in long strides.
-    fn walk(&self, player: &str, seat: u32, to: Point) {
-        loop {
-            let at = self.fighter(seat).pose.at;
-            let far = distance(at, to);
-            if far == 0 {
-                return;
-            }
-            let part = far.min(240);
-            let next = Point {
-                x: at.x + (to.x - at.x) * part / far,
-                y: at.y + (to.y - at.y) * part / far,
-                z: 0,
-            };
-            self.pass(400);
-            self.stay();
-            let next = if part == far { to } else { next };
-            self.step(player, seat, next).assert_success();
-            // Else the next look finds them where they were.
-            self.pass(10);
-        }
-    }
 }
 
-fn at(x: i32, y: i32, z: i32) -> Point {
+const fn at(x: i32, y: i32, z: i32) -> Point {
     Point { x, y, z }
 }
 
+/// Open floor, where nothing stands round them. A shot at `AIM` hits their chest from as far as they are apart.
+const ANN: Point = at(350, -2100, 0);
+const BEN: Point = at(350, -1700, 0);
+const CAT: Point = at(350, -1330, 0);
+const AIM: i32 = 130;
+const BODY: u32 = 33;
+const EYE: i32 = 162;
+/// A container beside them, 259 high, and either side of it.
+const EAST: Point = at(-440, -1800, 0);
+const WEST: Point = at(-760, -1800, 0);
+
 /// Ann shoots Ben once more, who comes back for it if need be.
 fn kill(s: &Session) {
-    loop {
-        if s.fighter(0).rounds == 0 {
-            s.run("ann", || game().reload(0)).assert_success();
-            s.pass(RELOAD_MS);
+    if !s.fighter(1).alive {
+        s.pass(BACK_MS);
+        s.run("ben", || game().spawn(1)).assert_success();
+        s.pass(10);
+        s.put(1, BEN);
+        s.pass(SHIELD_MS);
+    }
+    s.stay();
+    pop(s, "ann", 0, 1);
+}
+
+/// Shoots someone until they are dead.
+fn pop(s: &Session, by: &str, seat: u32, whom: u32) {
+    while s.fighter(whom).alive {
+        if s.fighter(seat).rounds == 0 {
+            s.run(by, move || game().reload(seat)).assert_success();
+            s.pass(EMPTY_MS);
         }
-        if !s.fighter(1).alive {
-            s.pass(BACK_MS);
-            s.run("ben", || game().spawn(1)).assert_success();
-            s.pass(10);
-            // No further than Ann can see, as a round has no time to spare. His shield is over by then.
-            let y = s.fighter(1).pose.at.y;
-            s.put("ben", 1, at(-1750, if y < 0 { -1750 } else { 1750 }, 0));
-        }
-        let ben = s.fighter(1).pose.at;
-        s.fire("ann", 0, at(ben.x, ben.y, 100), 0).assert_success();
+        let p = s.fighter(whom).pose.at;
+        s.fire(by, seat, at(p.x, p.y, AIM), 0).assert_success();
         s.pass(SHOT_MS);
-        if !s.fighter(1).alive {
-            return;
-        }
     }
 }
 
@@ -219,39 +226,35 @@ fn duel_in(state: &[u8]) -> Session {
     s.enter("ann", 0);
     s.enter("ben", 1);
     assert_ne!(s.fighter(0).pose.at, s.fighter(1).pose.at);
-    s.put("ann", 0, at(-1750, 600, 0));
-    s.put("ben", 1, at(-1750, 1000, 0));
-    s.pass(2000);
+    s.put(0, ANN);
+    s.put(1, BEN);
+    s.pass(SHIELD_MS);
     s
 }
 
 #[test]
-fn every_start_is_clear_and_has_its_twin() {
-    for start in STARTS {
-        assert!(passes(start, start), "{start:?}");
-        let twin = at(-start.x, -start.y, start.z);
-        assert!(STARTS.contains(&twin), "{start:?}");
-    }
-    for b in BLOCKS {
-        let twin = Block {
-            low: at(-b.high.x, -b.high.y, b.low.z),
-            high: at(-b.low.x, -b.low.y, b.high.z),
-        };
-        assert!(BLOCKS.contains(&twin), "{b:?}");
+fn every_start_is_clear_and_on_the_ground() {
+    for (x, y, _) in STARTS {
+        let start = at(x as i32, y as i32, 0);
+        assert!(inside(start) && passes(start, start) && floor(start) == 0, "{start:?}");
     }
 }
 
 #[test]
 fn nobody_walks_through_a_wall() {
-    // The long wall at y 1000, from both sides.
-    assert!(!passes(at(-600, 900, 0), at(-600, 1100, 0)));
-    assert!(!passes(at(-600, 900, 0), at(-600, 990, 0)));
-    assert!(passes(at(-600, 900, 0), at(-500, 900, 0)));
-    assert!(!passes(at(1800, 0, 0), at(1870, 0, 0)));
-    // Up the steps to the deck, but not up its side.
-    assert!(passes(at(-750, 200, 0), at(-650, 200, 40)));
-    assert!(passes(at(-410, 200, 120), at(-300, 200, 160)));
-    assert!(!passes(at(0, -450, 0), at(0, -300, 160)));
+    assert!(!passes(EAST, WEST) && !passes(WEST, EAST));
+    assert!(!passes(EAST, at(-460, -1800, 0)));
+    assert!(passes(EAST, at(-440, -2000, 0)));
+    // The wall round the yard, and past everything.
+    assert!(!passes(at(-6200, 0, 0), at(-6230, 0, 0)));
+    assert!(passes(at(8800, -4000, -300), at(8870, -4000, -300)));
+    for out in [at(8871, -4000, -300), at(8000, -4421, -300), at(8000, -4000, -401), at(-6100, -4100, -1)] {
+        assert!(!inside(out), "{out:?}");
+    }
+    // Up a stair, but not up its side.
+    assert!(passes(at(-5380, -3860, 0), at(-5380, -3830, 25)));
+    assert!(passes(at(-5380, -3830, 25), at(-5380, -3800, 50)));
+    assert!(!passes(at(-5290, -3600, 0), at(-5340, -3600, 200)));
 }
 
 #[test]
@@ -259,7 +262,8 @@ fn a_player_moves_no_faster_than_running() {
     let s = Session::open();
     s.enter("ann", 0);
     let from = s.fighter(0).pose.at;
-    let inward = |far: i32| at(from.x - from.x.signum() * far, from.y, 0);
+    assert_eq!(from, at(-6100, -650, 0));
+    let inward = |far: i32| at(from.x + far, from.y, 0);
     s.pass(90);
     // A tenth of a second at 640 cm a second.
     s.step("ann", 0, inward(66)).refused(HoldfastError::BadStep);
@@ -280,15 +284,13 @@ fn a_jump_has_a_height_and_an_end() {
     s.pass(400);
     s.step("ann", 0, up(JUMP + 1)).refused(HoldfastError::BadStep);
     s.step("ann", 0, up(JUMP)).assert_success();
-    s.pass(AIR_MS);
+    s.pass(AIR_MS - 411 - 20);
     s.step("ann", 0, up(JUMP - 1)).assert_success();
-    s.pass(10);
-    // Whoever stays up for longer than a jump takes is on the floor, also one who says nothing new.
-    s.run("ann", || game().step(0, vec![], 0, 0)).assert_success();
-    s.pass(10);
-    assert_eq!(s.fighter(0).pose.at.z, JUMP - 1);
-    s.pass(AIR_MS);
-    s.run("ann", || game().step(0, vec![], 0, 0)).assert_success();
+    s.pass(200);
+    // Whoever stays up for longer than a jump takes is on the floor, also one who says nothing new,
+    // and is not up again before they were there.
+    s.step("ann", 0, up(JUMP - 1)).refused(HoldfastError::BadStep);
+    s.run("ann", || game().step(0, vec![], 0, 0, 0)).assert_success();
     s.pass(10);
     assert_eq!(s.fighter(0).pose.at.z, 0);
     s.pass(100);
@@ -297,28 +299,163 @@ fn a_jump_has_a_height_and_an_end() {
 
 #[test]
 fn a_jump_off_a_step_starts_from_its_height() {
-    let s = Session::open();
-    s.enter("ann", 0);
-    s.put("ann", 0, at(-1750, 200, 0));
-    s.walk("ann", 0, at(-760, 200, 0));
-    for (x, z) in [(-650, 40), (-530, 80), (-410, 120)] {
-        s.pass(400);
-        s.step("ann", 0, at(x, 200, z)).assert_success();
-    }
-    s.pass(400);
-    let off = |z: i32| at(-410, 400, z);
-    s.step("ann", 0, off(120 + JUMP + 1)).refused(HoldfastError::BadStep);
-    s.step("ann", 0, off(120 + JUMP)).assert_success();
+    let s = duel();
+    s.put(0, at(-5380, -3860, 0));
+    // Every tread of a flight in one call.
+    let flight: Vec<Point> = (0..12).map(|n| at(-5380, -3825 + 30 * n, 25 * (n + 1))).collect();
+    s.walk("ann", 0, flight).assert_success();
+    assert_eq!(s.fighter(0).pose.at, at(-5380, -3495, 300));
+    let up = |z: i32| at(-240, -2300, z);
+    s.put(0, up(200));
+    s.step("ann", 0, up(200 + JUMP + 1)).refused(HoldfastError::BadStep);
+    s.step("ann", 0, up(200 + JUMP)).assert_success();
 }
 
 #[test]
-fn no_jump_gets_anyone_over_a_long_wall() {
-    // From the deck to the wall at y 1000, and as high as anybody gets: on the cover in the middle.
-    for z in [160 + JUMP, 280 + JUMP] {
-        assert!(passes(at(-300, 312, z), at(-300, 600, z)));
-        assert!(!passes(at(-300, 900, z), at(-300, 985, z)));
-        assert!(!passes(at(-300, 900, z), at(-300, 1100, z)));
+fn climbs_go_as_high_as_a_player_reaches() {
+    let s = duel();
+    // Two crates on each other, 200 high, with their side at x -181. The body's is 30 from its middle.
+    let foot = at(-150, -2300, 0);
+    s.put(0, foot);
+    let up = |z: i32| at(foot.x, foot.y, z);
+    s.step("ann", 0, up(201)).refused(HoldfastError::BadStep);
+    s.step("ann", 0, up(200)).assert_success();
+    s.pass(1000);
+    // On from the top of the side, and there it is no climb any more.
+    s.walk("ann", 0, vec![at(-240, foot.y, 200)]).assert_success();
+    s.pass(CLIMB_MS + 100);
+    s.step("ann", 0, at(-240, foot.y, 201)).assert_success();
+    assert_eq!(floor(at(-240, foot.y, 200)), 200);
+
+    // Out of reach: not a centimetre more than a jump.
+    s.put(0, at(-181 + 30 + GRASP + 1, foot.y, 0));
+    s.step("ann", 0, at(-50, foot.y, JUMP + 1)).refused(HoldfastError::BadStep);
+    s.put(0, at(-181 + 30 + GRASP - 1, foot.y, 0));
+    s.step("ann", 0, at(-52, foot.y, JUMP + 1)).assert_success();
+
+    // A container is higher than anybody climbs from the ground, by nine.
+    assert_eq!(ledge(EAST, 259 - CLIMB), Some(259));
+    assert_eq!(ledge(EAST, 259 - CLIMB - 1), None);
+    s.put(0, EAST);
+    s.step("ann", 0, Point { z: 250, ..EAST }).refused(HoldfastError::BadStep);
+}
+
+#[test]
+fn nobody_hangs_on_a_side_for_long() {
+    let s = duel();
+    let foot = at(-150, -2300, 0);
+    s.put(0, foot);
+    let up = |z: i32| at(foot.x, foot.y, z);
+    s.step("ann", 0, up(190)).assert_success();
+    s.pass(CLIMB_MS - 50);
+    s.step("ann", 0, up(191)).assert_success();
+    s.pass(100);
+    s.step("ann", 0, up(191)).refused(HoldfastError::BadStep);
+    s.walk("ann", 0, vec![]).assert_success();
+    assert_eq!(s.fighter(0).pose.at, foot);
+}
+
+/// As the page moves a body that stepped off at `top`, told every 33 ms and heard of 100 ms late.
+fn fall(s: &Session, off: Point, bottom: i32) {
+    let mut path = vec![];
+    for tick in 1.. {
+        let ms = tick * 1000 / 64;
+        let z = off.z - 762 * ms / 1000 * ms / 1000;
+        path.push(Point { z: z.max(bottom), ..off });
+        if tick % 2 == 0 {
+            s.pass(21);
+            s.walk("ann", 0, std::mem::take(&mut path)).assert_success();
+            if z <= bottom {
+                return;
+            }
+        }
     }
+}
+
+#[test]
+fn falls_are_as_high_as_what_stands_on_the_dock() {
+    let s = duel();
+    // Three containers on each other, and the crane's highest beam.
+    let beam = (0..BOXES.len()).map(block).filter(|b| b.high.z - b.low.z > 60 && b.high.x - b.low.x > 100).max_by_key(|b| b.high.z);
+    let beam = beam.unwrap();
+    let mut far = 0;
+    for (top, y) in [(at(1500, 90, 777), 160), (at((beam.low.x + beam.high.x) / 2, beam.high.y - 10, beam.high.z), beam.high.y + 40)] {
+        assert_eq!(rest(top), top.z);
+        s.put(0, top);
+        s.pass(100);
+        let mut off = Point { y, ..top };
+        while !passes(off, off) || rest(off) > top.z - 700 {
+            off.y += 50;
+        }
+        assert!(off.y - top.y < 400, "{top:?} {off:?}");
+        s.pass(700);
+        s.walk("ann", 0, vec![off]).assert_success();
+        fall(&s, off, rest(off));
+        far = far.max(top.z - rest(off));
+        assert_eq!(s.fighter(0).pose.at.z, rest(off));
+    }
+    assert!(far >= 800, "{far}");
+}
+
+#[test]
+fn whoever_falls_does_not_stay_up() {
+    let s = duel();
+    // Farther out than hands reach back.
+    let off = at(1500, 260, 777);
+    s.put(0, at(1500, 90, 777));
+    s.walk("ann", 0, vec![off]).assert_success();
+    // A jump's time is theirs, and then they are on their way.
+    s.pass(1200);
+    s.step("ann", 0, off).assert_success();
+    s.pass(400);
+    s.step("ann", 0, off).refused(HoldfastError::BadStep);
+    s.walk("ann", 0, vec![]).assert_success();
+    let z = s.fighter(0).pose.at.z;
+    assert!((rest(off) + 1..777).contains(&z), "{z}");
+    s.pass(1000);
+    s.walk("ann", 0, vec![]).assert_success();
+    assert_eq!(s.fighter(0).pose.at.z, rest(off));
+}
+
+#[test]
+fn water_carries_a_swimmer() {
+    let s = duel();
+    let sea = |x: i32, z: i32| at(7900 + x, -4000, z);
+    s.put(0, sea(0, -370));
+    s.pass(1000);
+    s.step("ann", 0, sea(300, BED - 1)).refused(HoldfastError::BadStep);
+    s.step("ann", 0, sea(300, -370)).assert_success();
+    // For as long as they like, anywhere under the surface.
+    for z in [-250, WATER, -400] {
+        s.pass(AIR_MS + CLIMB_MS);
+        s.walk("ann", 0, vec![sea(300, z)]).assert_success();
+    }
+    s.pass(1000);
+    s.walk("ann", 0, vec![sea(300, WATER)]).assert_success();
+    s.pass(1000);
+    s.step("ann", 0, sea(300, WATER + JUMP + 1)).refused(HoldfastError::BadStep);
+    s.walk("ann", 0, vec![sea(300, WATER + JUMP)]).assert_success();
+    // They fall back to the surface, and not to the bed.
+    s.pass(AIR_MS + 100);
+    s.walk("ann", 0, vec![]).assert_success();
+    assert_eq!(s.fighter(0).pose.at, sea(300, WATER));
+    // Out over the quay's steps.
+    assert!(!passes(at(6060, 2000, -300), at(6000, 2000, 0)));
+}
+
+#[test]
+fn nobody_leaves_the_world() {
+    let s = duel();
+    let far = [at(i32::MAX, i32::MIN, i32::MAX), at(i32::MIN, 0, 0), at(0, i32::MAX, 0), at(350, -2100, i32::MAX), at(350, -2100, i32::MIN)];
+    for to in far {
+        s.step("ann", 0, to).refused(HoldfastError::BadStep);
+        s.run("ann", move || game().fire(0, to, at(0, 1, 0), 0, 0)).refused(HoldfastError::BadStep);
+        s.run("ann", move || game().fire(0, ANN, to, u64::MAX, u32::MAX)).refused(HoldfastError::NotAllowed);
+    }
+    s.run("ann", move || game().fire(0, ANN, at(0, 0, 0), u64::MAX, u32::MAX)).assert_success();
+    s.run("ann", move || game().step(0, vec![ANN; PATH], u32::MAX, i32::MIN, u32::MAX)).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(0).pose.stance, 15);
 }
 
 #[test]
@@ -330,7 +467,7 @@ fn many_short_corners_are_no_faster_than_one_long_step() {
         s.pass(15);
         // Each corner is 1.41 cm on.
         let path: Vec<Point> = (1..=16).map(|i| at(from.x + far + i, from.y - far - i, 0)).collect();
-        s.run("ann", move || game().step(0, path, 0, 0));
+        s.run("ann", move || game().step(0, path, 0, 0, 0));
         s.pass(10);
         far = from.y - s.fighter(0).pose.at.y;
     }
@@ -357,23 +494,21 @@ fn nobody_shoots_from_where_they_are_not_or_through_their_shield() {
     let me = s.fighter(0).pose.at;
     let ben = s.fighter(1).pose.at;
     let far = at(me.x, me.y - LEASH - 1, 0);
-    s.run("ann", move || game().fire(0, far, at(0, 1000, 0), 0))
+    s.run("ann", move || game().fire(0, far, at(0, 1000, 0), 0, 0))
         .refused(HoldfastError::BadStep);
     // Nor from higher than they can jump, or farther than they can have come.
     let high = at(me.x, me.y, JUMP + 1);
-    s.run("ann", move || game().fire(0, high, at(0, 1000, 0), 0))
+    s.run("ann", move || game().fire(0, high, at(0, 1000, 0), 0, 0))
         .refused(HoldfastError::BadStep);
     s.step("ann", 0, at(me.x, me.y - LEASH, 0)).assert_success();
     s.pass(10);
-    s.run("ann", move || game().fire(0, me, at(0, 1000, 0), 0))
+    s.run("ann", move || game().fire(0, me, at(0, 1000, 0), 0, 0))
         .refused(HoldfastError::BadStep);
     s.pass(1000);
     s.step("ann", 0, me).assert_success();
     s.pass(10);
-    for _ in 0..4 {
-        s.fire("ann", 0, at(ben.x, ben.y, 100), 0).assert_success();
-        s.pass(SHOT_MS);
-    }
+    assert_eq!(ben, BEN);
+    pop(&s, "ann", 0, 1);
     s.pass(BACK_MS);
     s.run("ben", || game().spawn(1)).assert_success();
     s.pass(10);
@@ -385,7 +520,7 @@ fn nobody_shoots_from_where_they_are_not_or_through_their_shield() {
 
 /// Fires from a place that is not the last one the player stepped to.
 fn fire_from(s: &Session, player: &str, seat: u32, from: Point) -> TransactResult {
-    let shot = s.run(player, move || game().fire(seat, from, at(0, 1000, 0), 0));
+    let shot = s.run(player, move || game().fire(seat, from, at(0, 1000, 0), 0, 0));
     s.pass(SHOT_MS);
     shot
 }
@@ -398,7 +533,7 @@ fn a_shot_costs_the_way_to_where_it_is_fired() {
     fire_from(&s, "ann", 0, aside).assert_success();
     // Not back at once, neither to fire nor to stand there.
     fire_from(&s, "ann", 0, home).refused(HoldfastError::BadStep);
-    s.run("ann", || game().step(0, vec![], 0, 0)).refused(HoldfastError::BadStep);
+    s.run("ann", || game().step(0, vec![], 0, 0, 0)).refused(HoldfastError::BadStep);
     // There is where she is now.
     for _ in 0..5 {
         fire_from(&s, "ann", 0, aside).assert_success();
@@ -421,7 +556,7 @@ fn whoever_runs_and_fires_is_never_held_back() {
         s.pass(50);
         let from = place(ms + 50);
         let rounds = s.fighter(0).rounds;
-        let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
+        let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0, 0));
         s.pass(60);
         if s.fighter(0).rounds == rounds {
             shot.refused(HoldfastError::NotReady);
@@ -440,11 +575,11 @@ fn a_shot_costs_as_much_in_the_block_of_a_step() {
     s.pass(1000);
     // Calls are in one block until time passes.
     s.step("ben", 1, home).assert_success();
-    s.run("ben", move || game().fire(1, aside, at(0, 1000, 0), 0)).assert_success();
+    s.run("ben", move || game().fire(1, aside, at(0, 1000, 0), 0, 0)).assert_success();
     s.pass(10);
     // They are where they fired: that is where they are hit, and home is too far.
-    s.fire("ann", 0, at(aside.x, aside.y, 100), 0).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.fire("ann", 0, at(aside.x, aside.y, AIM), 0).assert_success();
+    assert_eq!(s.hurt(1), BODY - 1);
     s.step("ben", 1, home).refused(HoldfastError::BadStep);
     s.pass(1000);
     s.step("ben", 1, home).refused(HoldfastError::BadStep);
@@ -462,7 +597,7 @@ fn whoever_runs_and_fires_in_one_block_is_never_held_back() {
             let from = place(ms - early);
             s.step("ann", 0, place(ms)).assert_success();
             let rounds = s.fighter(0).rounds;
-            let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
+            let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0, 0));
             s.pass(120);
             if s.fighter(0).rounds == rounds {
                 shot.refused(HoldfastError::NotReady);
@@ -478,11 +613,7 @@ fn whoever_runs_and_fires_in_one_block_is_never_held_back() {
 fn a_leader_who_left_after_the_end_has_won() {
     for leaves in [true, false] {
         let s = duel();
-        while s.fighter(1).alive {
-            let p = s.fighter(1).pose.at;
-            s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
-            s.pass(SHOT_MS);
-        }
+        pop(&s, "ann", 0, 1);
         s.pass(ROUND_MS);
         if leaves {
             s.run("ann", || game().leave(0)).assert_success();
@@ -503,20 +634,13 @@ fn a_leader_who_left_after_the_end_has_won() {
 fn nobody_wins_with_fewer_kills_than_someone_who_left() {
     for leaves in [true, false] {
         let s = duel();
-        let pop = |name: &'static str, seat: u32, whom: u32| {
-            while s.fighter(whom).alive {
-                let p = s.fighter(whom).pose.at;
-                s.fire(name, seat, at(p.x, p.y, 100), 0).assert_success();
-                s.pass(SHOT_MS);
-            }
-            s.pass(BACK_MS);
-        };
         for (whom, name) in [(1, "ben"), (1, "ben"), (0, "ann")] {
             let (seat, by) = if whom == 1 { (0, "ann") } else { (1, "ben") };
-            pop(by, seat, whom);
+            pop(&s, by, seat, whom);
+            s.pass(BACK_MS);
             s.run(name, move || game().spawn(whom)).assert_success();
             s.pass(10);
-            s.put(name, whom, at(-1750, if whom == 1 { 1000 } else { 600 }, 0));
+            s.put(whom, if whom == 1 { BEN } else { ANN });
             s.pass(SHIELD_MS);
         }
         assert_eq!([s.fighter(0).kills, s.fighter(1).kills], [2, 1]);
@@ -548,12 +672,9 @@ fn nobody_wins_with_as_many_kills_as_someone_who_left() {
     s.pass(BACK_MS);
     s.run("ben", || game().spawn(1)).assert_success();
     s.pass(10);
-    s.put("ben", 1, at(-1750, 1000, 0));
-    while s.fighter(0).alive {
-        let p = s.fighter(0).pose.at;
-        s.fire("ben", 1, at(p.x, p.y, 100), 0).assert_success();
-        s.pass(SHOT_MS);
-    }
+    s.put(1, BEN);
+    s.stay();
+    pop(&s, "ben", 1, 0);
     assert_eq!([s.fighter(0).kills, s.fighter(1).kills], [1, 1]);
     s.run("ann", || game().leave(0)).assert_success();
     s.pass(ROUND_MS);
@@ -566,7 +687,7 @@ fn nobody_wins_with_as_many_kills_as_someone_who_left() {
 fn a_shot_that_meets_nothing_ends_where_its_ray_does() {
     let s = duel();
     let feet = s.fighter(0).pose.at;
-    let shot = s.run("ann", move || game().fire(0, feet, at(200, -100, 60), 0));
+    let shot = s.run("ann", move || game().fire(0, feet, at(200, -100, 60), 0, 0));
     shot.assert_success();
     let shot = &shot.filter_events::<ShotEvent>(&who("game"))[0];
     let end = at(feet.x + 200, feet.y - 100, feet.z + EYE + 60);
@@ -585,14 +706,10 @@ fn kills_of_an_earlier_round_do_not_stay_behind() {
     s.run("ben", || game().spawn(1)).assert_success();
     s.pass(10);
     s.enter("cat", 2);
-    s.put("ben", 1, at(-1750, 1000, 0));
-    s.put("cat", 2, at(-1750, 600, 0));
+    s.put(1, BEN);
+    s.put(2, ANN);
     s.pass(SHIELD_MS);
-    while s.fighter(2).alive {
-        let p = s.fighter(2).pose.at;
-        s.fire("ben", 1, at(p.x, p.y, 100), 0).assert_success();
-        s.pass(SHOT_MS);
-    }
+    pop(&s, "ben", 1, 2);
     s.pass(ROUND_MS);
     s.run("anyone", || game().end()).assert_success();
     s.pass(10);
@@ -605,24 +722,23 @@ fn a_shooter_can_be_hit_where_they_fired() {
     let s = duel();
     let home = s.fighter(1).pose.at;
     let aside = at(home.x + 300, home.y, 0);
-    s.run("ben", move || game().fire(1, aside, at(0, 1000, 0), 0)).assert_success();
+    s.run("ben", move || game().fire(1, aside, at(0, 1000, 0), 0, 0)).assert_success();
     s.pass(50);
-    s.fire("ann", 0, at(aside.x, aside.y, 100), 0).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.fire("ann", 0, at(aside.x, aside.y, AIM), 0).assert_success();
+    assert_eq!(s.hurt(1), BODY);
     s.pass(SHOT_MS);
-    s.fire("ann", 0, at(home.x, home.y, 100), 0).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.fire("ann", 0, at(home.x, home.y, AIM), 0).assert_success();
+    assert_eq!(s.hurt(1), BODY);
 }
 
 #[test]
 fn nobody_comes_back_who_is_still_there() {
     let s = duel();
     let p = s.fighter(1).pose.at;
-    s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
+    s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
     s.pass(BACK_MS);
     s.run("ben", || game().spawn(1)).refused(HoldfastError::TooSoon);
-    let ben = s.fighter(1);
-    assert_eq!((ben.health, ben.pose.at), (HEALTH - BODY, p));
+    assert_eq!((s.hurt(1), s.fighter(1).pose.at), (BODY, p));
     s.stay();
     assert_eq!(s.fighter(1).away, 10);
     s.pass(5000);
@@ -633,45 +749,65 @@ fn nobody_comes_back_who_is_still_there() {
 
 #[test]
 fn a_shot_does_nothing_to_someone_who_just_came_back() {
-    let s = Session::open();
-    let names = ["ann", "ben", "cat", "dan", "eve"];
-    for (seat, name) in names.iter().enumerate() {
-        s.enter(name, seat as u32);
+    let s = duel();
+    pop(&s, "ann", 0, 1);
+    s.pass(BACK_MS);
+    for fires in [false, true] {
+        s.stay();
+        if fires {
+            pop(&s, "ann", 0, 1);
+            s.pass(BACK_MS);
+        }
+        s.run("ben", || game().spawn(1)).assert_success();
+        let came = s.now.get() / 1_000_000;
+        s.pass(10);
+        s.put(1, BEN);
+        s.pass(came + SHIELD_MS - 1 - s.now.get() / 1_000_000);
+        s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
+        assert_eq!(s.hurt(1), 0);
+        // Nor any longer than that, and at an end when they fire.
+        if fires {
+            s.run("ben", || game().spawn(1)).refused(HoldfastError::TooSoon);
+        }
+        s.pass(SHOT_MS);
+        s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
+        assert_eq!(s.hurt(1), BODY);
     }
-    let places: Vec<Point> = (0..5).map(|n| s.fighter(n).pose.at).collect();
-    let open = |a: Point, b: Point| {
-        let ray = at((b.x - a.x) * 2, (b.y - a.y) * 2, (100 - EYE) * 2);
-        let from = at(a.x, a.y, EYE);
-        body(from, ray, b).is_some_and(|(t, _)| t < wall(from, ray))
-    };
-    let last = places[4];
-    let shooter = (0..4).find(|n| open(places[*n], last)).unwrap();
-    let chest = at(last.x, last.y, 100);
-    let shoot = || s.fire(names[shooter], shooter as u32, chest, 0).assert_success();
-    shoot();
-    assert_eq!(s.fighter(4).health, HEALTH);
-    s.pass(SHIELD_MS);
-    shoot();
-    assert_eq!(s.fighter(4).health, HEALTH - BODY);
+}
+
+#[test]
+fn a_shot_of_their_own_ends_the_protection() {
+    let s = duel();
+    pop(&s, "ann", 0, 1);
+    s.pass(BACK_MS);
+    s.run("ben", || game().spawn(1)).assert_success();
+    s.pass(10);
+    s.put(1, BEN);
+    s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
+    assert_eq!((s.hurt(1), s.fighter(1).safe), (0, true));
+    s.fire("ben", 1, at(BEN.x, 0, 3000), 0).assert_success();
+    s.pass(SHOT_MS);
+    s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
+    assert_eq!((s.hurt(1), s.fighter(1).safe), (BODY, false));
 }
 
 #[test]
 fn shots_hurt_kill_and_count() {
     let s = duel();
-    let chest = |s: &Session| {
+    let shoot = || {
         let p = s.fighter(1).pose.at;
-        at(p.x, p.y, 100)
-    };
-    for hits in 1..=3 {
-        s.fire("ann", 0, chest(&s), 0).assert_success();
-        assert_eq!(s.fighter(1).health, HEALTH - BODY * hits);
+        s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
         s.pass(SHOT_MS);
-    }
-    s.fire("ann", 0, chest(&s), 0).assert_success();
-    s.pass(10);
+        let ben = s.fighter(1);
+        (ben.armor, ben.health)
+    };
+    // Armour first, and what is over goes on to health.
+    let left = [shoot(), shoot(), shoot(), shoot()];
+    assert_eq!(left, [(27, 100), (0, 94), (0, 61), (0, 28)]);
+    assert_eq!(shoot(), (0, 0));
     let (ann, ben) = (s.fighter(0), s.fighter(1));
-    assert_eq!((ann.kills, ann.rounds), (1, MAGAZINE - 4));
-    assert_eq!((ben.alive, ben.health, ben.deaths), (false, 0, 1));
+    assert_eq!((ann.kills, ann.rounds), (1, MAGAZINE - 5));
+    assert_eq!((ben.alive, ben.deaths), (false, 1));
     // The dead neither walk nor shoot, and come back after a while.
     let there = ben.pose.at;
     s.step("ben", 1, there).refused(HoldfastError::Down);
@@ -679,47 +815,159 @@ fn shots_hurt_kill_and_count() {
     s.pass(BACK_MS);
     s.run("ben", || game().spawn(1)).assert_success();
     s.pass(10);
-    assert_eq!((s.fighter(1).alive, s.fighter(1).health), (true, HEALTH));
+    assert_eq!((s.fighter(1).alive, s.hurt(1)), (true, 0));
+}
+
+/// The part of someone at `feet` that a level shot at this height meets.
+fn zone(high: i32, crouched: bool, aside: i32) -> Option<u32> {
+    let feet = at(1000, 500, 259);
+    let from = at(feet.x + aside, feet.y - 400, feet.z + high);
+    body(from, at(0, 800, 0), feet, crouched).map(|(_, zone)| zone)
 }
 
 #[test]
-fn a_head_shot_hurts_more_and_a_wall_stops_everything() {
+fn a_body_has_four_parts_and_is_lower_when_it_crouches() {
+    let standing = [(1, LEG), (89, LEG), (90, STOMACH), (114, STOMACH), (115, CHEST), (149, CHEST), (150, HEAD), (179, HEAD)];
+    let crouched = [(1, LEG), (44, LEG), (45, STOMACH), (64, STOMACH), (65, CHEST), (94, CHEST), (95, HEAD), (124, HEAD)];
+    for (low, parts, tall) in [(false, standing, 180), (true, crouched, 125)] {
+        for (high, part) in parts {
+            assert_eq!(zone(high, low, 0), Some(part), "{high}");
+            // The head is 26 wide, the rest 50.
+            let half = if part == HEAD { 13 } else { 25 };
+            assert_eq!((zone(high, low, half - 1), zone(high, low, half)), (Some(part), None), "{high}");
+        }
+        assert_eq!((zone(tall, low, 0), zone(0, low, 0)), (None, None));
+    }
+}
+
+#[test]
+fn shots_weaken_as_holdfasts_do() {
+    for (zone, whole) in [(HEAD, 132.0), (CHEST, 33.0), (STOMACH, 41.0), (LEG, 25.0)] {
+        assert_eq!(damage(zone, 0) as f64, whole);
+        for far in 0..=34_642 {
+            let exact: f64 = whole * 0.97f64.powf(far as f64 / 952.5);
+            assert_eq!(damage(zone, far) as f64, exact.round(), "{zone} at {far}: {exact}");
+        }
+    }
+}
+
+#[test]
+fn a_hit_says_where_and_how_much() {
     let s = duel();
-    let p = s.fighter(1).pose.at;
-    s.fire("ann", 0, at(p.x, p.y, NECK + 12), 0).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - HEAD);
-    // The long wall at y 1000 stands between these two.
-    let (from, ray) = (at(-600, 700, EYE), at(0, 600, 0));
-    let hidden = at(-600, 1200, 0);
-    assert!(body(from, ray, hidden).unwrap().0 > wall(from, ray));
+    // Level at the height of the eyes is the head.
+    let shot = s.fire("ann", 0, at(BEN.x, BEN.y, EYE), 0);
+    let hit = shot.filter_events::<ShotEvent>(&who("game"))[0].payload().hit.unwrap();
+    // 375 cm away, where 132 is 130.4: 60 of it armour.
+    assert_eq!(hit, Hit { seat: 1, zone: HEAD, damage: 130, health: 30, armor: 0 });
+    s.pass(SHOT_MS);
+    s.fire("ann", 0, at(BEN.x, BEN.y, 60), 0).assert_success();
+    assert_eq!(s.fighter(1).health, 30 - 25);
+}
+
+#[test]
+fn the_eyes_and_the_body_are_lower_in_a_crouch() {
+    let s = duel();
+    let shoot = |stance: u32| {
+        let shot = s.run("ann", move || game().fire(0, ANN, at(0, 800, 0), 0, stance));
+        shot.assert_success();
+        s.pass(SHOT_MS);
+        let shot = &shot.filter_events::<ShotEvent>(&who("game"))[0];
+        let shot = shot.payload();
+        (shot.from.z, shot.stance, shot.hit.map(|h| h.zone))
+    };
+    assert_eq!(shoot(0), (162, 0, Some(HEAD)));
+    assert_eq!(shoot(CROUCHED | 8), (121, 9, Some(CHEST)));
+    // Ben ducks: level from standing eyes is over him, from low ones it meets his head.
+    pop(&s, "ann", 0, 1);
+    kill(&s);
+    s.pass(BACK_MS);
+    s.run("ben", || game().spawn(1)).assert_success();
+    s.pass(10);
+    s.put(1, BEN);
+    s.run("ben", || game().step(1, vec![], 0, 0, CROUCHED)).assert_success();
+    s.pass(SHIELD_MS);
+    s.stay_as(CROUCHED);
+    s.pass(REWIND_MS);
+    let now = || s.now.get() / 1_000_000;
+    let level = |stance: u32| {
+        let seen = now();
+        let shot = s.run("ann", move || game().fire(0, ANN, at(0, 800, 0), seen, stance));
+        s.pass(SHOT_MS);
+        shot.filter_events::<ShotEvent>(&who("game"))[0].payload().hit.map(|h| h.zone)
+    };
+    assert_eq!((level(0), level(CROUCHED)), (None, Some(HEAD)));
+}
+
+#[test]
+fn a_shot_meets_whoever_stood_when_it_was_seen() {
+    let s = duel();
+    s.pass(500);
+    s.run("ben", || game().step(1, vec![], 0, 0, 0)).assert_success();
+    s.pass(200);
+    s.run("ben", || game().step(1, vec![], 0, 0, CROUCHED)).assert_success();
+    s.pass(50);
+    let level = |ago: u64| {
+        let seen = s.now.get() / 1_000_000 - ago;
+        s.run("ann", move || game().fire(0, ANN, at(0, 800, 0), seen, 0)).assert_success();
+        s.pass(10);
+        s.hurt(1)
+    };
+    assert_eq!(level(0), 0);
+    s.pass(SHOT_MS);
+    assert_eq!(level(250), 130);
+}
+
+#[test]
+fn health_comes_back_after_a_while_and_armour_never() {
+    let s = duel();
+    for _ in 0..3 {
+        s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+    let hit = s.now.get() / 1_000_000 - SHOT_MS - 10;
+    let after = |ms: u64| {
+        s.pass(hit + ms - s.now.get() / 1_000_000);
+        let ben = s.fighter(1);
+        assert_eq!((ben.armor, ben.hurt), (0, ms));
+        ben.health
+    };
+    assert_eq!([after(HEAL_MS - 1), after(HEAL_MS), after(HEAL_MS + 49), after(HEAL_MS + 50)], [61, 61, 61, 62]);
+    assert_eq!([after(HEAL_MS + 1000), after(HEAL_MS + 1949), after(HEAL_MS + 1950)], [81, 99, 100]);
+    s.stay();
+    // The next hit counts from there, and the wait begins again.
+    s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
+    assert_eq!(s.fighter(1).health, 100 - BODY);
+    s.pass(1000);
+    assert_eq!(s.fighter(1).health, 100 - BODY);
+    // The dead stay so.
+    pop(&s, "ann", 0, 1);
+    s.pass(HEAL_MS + 2000);
+    assert_eq!((s.fighter(1).alive, s.fighter(1).health), (false, 0));
 }
 
 #[test]
 fn neither_a_step_nor_a_shot_goes_through_a_wall() {
     let s = duel();
-    // The long wall at y 1000 is between them.
-    for (name, seat, y) in [("ann", 0, 900), ("ben", 1, 1100)] {
-        s.walk(name, seat, at(-1750, y, 0));
-        s.walk(name, seat, at(-1000, y, 0));
-    }
+    s.put(0, EAST);
+    s.put(1, WEST);
     s.pass(1000);
-    s.fire("ann", 0, at(-1000, 1100, 100), 0).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH);
-    s.step("ann", 0, at(-1000, 1100, 0)).refused(HoldfastError::BadStep);
+    s.fire("ann", 0, at(WEST.x, WEST.y, AIM), 0).assert_success();
+    assert_eq!(s.hurt(1), 0);
+    s.step("ann", 0, WEST).refused(HoldfastError::BadStep);
     // It is not too far.
-    s.step("ann", 0, at(-1200, 900, 0)).assert_success();
+    s.step("ann", 0, at(EAST.x + 320, EAST.y, 0)).assert_success();
 }
 
 #[test]
 fn a_step_has_few_corners_and_a_ray_an_end() {
     let s = duel();
     let home = s.fighter(0).pose.at;
-    s.run("ann", move || game().step(0, vec![home; PATH + 1], 0, 0)).refused(HoldfastError::BadStep);
-    s.run("ann", move || game().step(0, vec![home; PATH], 0, 0)).assert_success();
+    s.run("ann", move || game().step(0, vec![home; PATH + 1], 0, 0, 0)).refused(HoldfastError::BadStep);
+    s.run("ann", move || game().step(0, vec![home; PATH], 0, 0, 0)).assert_success();
     s.pass(10);
-    let fire = |far: i32| s.run("ann", move || game().fire(0, home, at(0, far, 0), 0));
-    fire(10_001).refused(HoldfastError::NotAllowed);
-    fire(10_000).assert_success();
+    let fire = |far: i32| s.run("ann", move || game().fire(0, home, at(0, far, 0), 0, 0));
+    fire(REACH as i32 + 1).refused(HoldfastError::NotAllowed);
+    fire(REACH as i32).assert_success();
 }
 
 /// Even for a page that says it saw something older.
@@ -729,17 +977,17 @@ fn a_shot_hits_nothing_that_was_gone_for_longer_than_it_may_look_back() {
     let left = s.fighter(1).pose.at;
     s.step("ben", 1, at(left.x + 200, left.y, 0)).assert_success();
     s.pass(REWIND_MS + 50);
-    s.fire("ann", 0, at(left.x, left.y, 100), REWIND_MS + 100).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH);
+    s.fire("ann", 0, at(left.x, left.y, AIM), REWIND_MS + 100).assert_success();
+    assert_eq!(s.hurt(1), 0);
     s.pass(SHOT_MS);
-    s.fire("ann", 0, at(left.x + 200, left.y, 100), REWIND_MS + 5000).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.fire("ann", 0, at(left.x + 200, left.y, AIM), REWIND_MS + 5000).assert_success();
+    assert_eq!(s.hurt(1), BODY);
 }
 
 #[test]
 fn the_gun_keeps_its_pace_and_empties() {
     let s = duel();
-    let sky = at(-1750, 800, 2000);
+    let sky = at(350, -1900, 2000);
     s.fire("ann", 0, sky, 0).assert_success();
     // One shot may catch up with the one before, but no more than one.
     s.fire("ann", 0, sky, 0).assert_success();
@@ -751,12 +999,30 @@ fn the_gun_keeps_its_pace_and_empties() {
     s.pass(SHOT_MS);
     s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
     s.run("ann", || game().reload(0)).assert_success();
-    s.pass(RELOAD_MS / 2);
+    s.pass(EMPTY_MS / 2);
     s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
-    s.pass(RELOAD_MS / 2);
+    s.pass(EMPTY_MS / 2);
     // A full gun has nothing to reload.
     s.run("ann", || game().reload(0)).refused(HoldfastError::NotReady);
     s.fire("ann", 0, sky, 0).assert_success();
+}
+
+#[test]
+fn a_reload_takes_longer_with_the_gun_empty() {
+    for (shots, takes) in [(1, RELOAD_MS), (MAGAZINE - 1, RELOAD_MS), (MAGAZINE, EMPTY_MS)] {
+        let s = duel();
+        let sky = at(350, -1900, 2000);
+        for _ in 0..shots {
+            s.fire("ann", 0, sky, 0).assert_success();
+            s.pass(SHOT_MS);
+        }
+        s.pass(BUNCH_MS);
+        s.run("ann", || game().reload(0)).assert_success();
+        s.pass(takes - BUNCH_MS - 1);
+        s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
+        s.fire("ann", 0, sky, 0).assert_success();
+        assert_eq!(s.fighter(0).rounds, MAGAZINE - 1);
+    }
 }
 
 /// The engine runs the call that lost again in the next block, as it does here.
@@ -764,24 +1030,24 @@ fn the_gun_keeps_its_pace_and_empties() {
 fn two_hits_on_one_player_in_a_block_both_count() {
     let s = duel();
     s.enter("cat", 2);
-    s.put("cat", 2, at(-1750, 1400, 0));
-    s.pass(2000);
+    s.put(2, CAT);
+    s.pass(SHIELD_MS);
     s.stay();
     let ben = s.fighter(1).pose.at;
     let shoot = |player: &str, seat: u32, ray: Point| {
         let at = s.fighter(seat).pose.at;
         let seen = s.now.get() / 1_000_000;
-        s.run(player, move || game().fire(seat, at, ray, seen))
+        s.run(player, move || game().fire(seat, at, ray, seen, 0))
     };
-    let from_cat = at(0, (ben.y - 1400) * 2, -160);
+    let from_cat = at(0, (ben.y - CAT.y) * 2, -160);
     shoot("ann", 0, at(0, 800, -160)).assert_success();
     assert!(!shoot("cat", 2, from_cat).is_success());
     s.pass(10);
-    let after_one = s.fighter(1).health;
-    assert!(after_one < HEALTH);
+    let after_one = s.hurt(1);
+    assert!(after_one > 0);
     shoot("cat", 2, from_cat).assert_success();
     s.pass(10);
-    assert_eq!(s.fighter(1).health, 2 * after_one - HEALTH);
+    assert_eq!(s.hurt(1), 2 * after_one);
 }
 
 /// Or the kill would be missing from the score that is kept.
@@ -791,7 +1057,7 @@ fn nobody_leaves_in_the_block_of_their_own_shot() {
     let at = s.fighter(0).pose.at;
     let ray = Point { x: 0, y: 800, z: 0 };
     let seen = s.now.get() / 1_000_000;
-    s.run("ann", move || game().fire(0, at, ray, seen)).assert_success();
+    s.run("ann", move || game().fire(0, at, ray, seen, 0)).assert_success();
     assert!(!s.run("ann", || game().leave(0)).is_success());
     s.pass(10);
     s.run("ann", || game().leave(0)).assert_success();
@@ -806,12 +1072,12 @@ fn a_shot_hits_what_was_on_the_screen() {
         s.pass(100);
         s.step("ben", 1, at(before.x + 60 * i, before.y, 0)).assert_success();
     }
-    let aim = at(before.x, before.y, 100);
+    let aim = at(before.x, before.y, AIM);
     s.fire("ann", 0, aim, 0).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH);
+    assert_eq!(s.hurt(1), 0);
     s.pass(SHOT_MS);
     s.fire("ann", 0, aim, 210 + SHOT_MS).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    assert_eq!(s.hurt(1), BODY);
 }
 
 #[test]
@@ -819,12 +1085,12 @@ fn a_player_who_steps_in_every_block_can_be_hit() {
     let s = duel();
     let p = s.fighter(1).pose.at;
     for _ in 0..60 {
-        s.run("ben", || game().step(1, vec![], 0, 0)).assert_success();
+        s.run("ben", || game().step(1, vec![], 0, 0, 0)).assert_success();
         s.pass(10);
     }
     for (shots, ago) in [0, 150, REWIND_MS].into_iter().enumerate() {
-        s.fire("ann", 0, at(p.x, p.y, 100), ago).assert_success();
-        assert_eq!(s.fighter(1).health, HEALTH - BODY * (shots as u32 + 1), "{ago} ms ago");
+        s.fire("ann", 0, at(p.x, p.y, AIM), ago).assert_success();
+        assert_eq!(s.hurt(1), BODY * (shots as u32 + 1), "{ago} ms ago");
         s.pass(SHOT_MS);
     }
 }
@@ -842,14 +1108,14 @@ fn a_runner_who_steps_in_every_block_is_where_they_were() {
         s.pass(10);
     }
     let then = been[been.len() - 30];
-    s.fire("ann", 0, at(then.x, then.y, 100), 300).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.fire("ann", 0, at(then.x, then.y, AIM), 300).assert_success();
+    assert_eq!(s.hurt(1), BODY);
 }
 
 #[test]
-fn the_fifteenth_kill_wins_and_no_other() {
+fn the_twentieth_kill_wins_and_no_other() {
     let s = duel();
-    for kills in 1..15 {
+    for kills in 1..KILLS {
         kill(&s);
         assert_eq!((s.round().number, s.fighter(0).kills), (1, kills));
     }
@@ -868,8 +1134,8 @@ fn nothing_counts_once_the_time_is_up() {
     s.stay();
     let p = s.fighter(0).pose.at;
     s.pass(ends - s.now.get() / 1_000_000);
-    s.fire("cat", 2, at(p.x, p.y, 100), 0).refused(HoldfastError::RoundOver);
-    s.run("cat", || game().step(2, vec![], 0, 0)).refused(HoldfastError::RoundOver);
+    s.fire("cat", 2, at(p.x, p.y, AIM), 0).refused(HoldfastError::RoundOver);
+    s.run("cat", || game().step(2, vec![], 0, 0, 0)).refused(HoldfastError::RoundOver);
     s.run("cat", || game().reload(2)).refused(HoldfastError::RoundOver);
     s.run("ben", || game().spawn(1)).refused(HoldfastError::RoundOver);
     s.run("anyone", || game().end()).assert_success();
@@ -881,11 +1147,7 @@ fn nothing_counts_once_the_time_is_up() {
 fn the_rest_counts_from_when_the_round_was_over() {
     for late in [REST_MS / 2, REST_MS + 1000] {
         let s = duel();
-        while s.fighter(1).alive {
-            let p = s.fighter(1).pose.at;
-            s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
-            s.pass(SHOT_MS);
-        }
+        pop(&s, "ann", 0, 1);
         s.run("ann", || game().leave(0)).assert_success();
         let over = s.round().ends;
         s.pass(over + late - s.now.get() / 1_000_000);
@@ -913,11 +1175,11 @@ fn two_quick_steps_hide_nobody() {
     s.pass(400);
     s.step("ben", 1, aside).assert_success();
     s.pass(10);
-    s.fire("ann", 0, at(home.x, home.y, 100), 300).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH);
+    s.fire("ann", 0, at(home.x, home.y, AIM), 300).assert_success();
+    assert_eq!(s.hurt(1), 0);
     s.pass(SHOT_MS);
-    s.fire("ann", 0, at(aside.x, aside.y, 100), 250).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.fire("ann", 0, at(aside.x, aside.y, AIM), 250).assert_success();
+    assert_eq!(s.hurt(1), BODY - 1);
 }
 
 #[test]
@@ -931,10 +1193,10 @@ fn halfway_through_a_step_they_are_halfway() {
     s.step("ben", 1, off(390)).assert_success();
     let then = s.now.get() / 1_000_000 - GLIDE_MS / 2;
     s.pass(10);
-    for (far, health) in [(0, HEALTH), (390, HEALTH), (195, HEALTH - BODY)] {
+    for (far, hurt) in [(0, 0), (390, 0), (195, BODY)] {
         let p = off(far);
-        s.fire("ann", 0, at(p.x, p.y, 100), s.now.get() / 1_000_000 - then).assert_success();
-        assert_eq!(s.fighter(1).health, health, "{far} from home");
+        s.fire("ann", 0, at(p.x, p.y, AIM), s.now.get() / 1_000_000 - then).assert_success();
+        assert_eq!(s.hurt(1), hurt, "{far} from home");
         s.pass(SHOT_MS);
     }
 }
@@ -966,9 +1228,9 @@ fn a_player_who_went_away_is_not_there() {
     s.run("ann", || game().spawn(0)).assert_success();
     s.pass(10);
     s.seated.borrow_mut().retain(|(name, _)| name == "ann");
-    s.put("ann", 0, me);
+    s.put(0, me);
     assert!(!s.fighter(1).alive);
-    s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
+    s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
     assert_eq!((s.fighter(0).kills, s.fighter(1).health), (0, HEALTH));
     s.run("ben", || game().spawn(1)).assert_success();
 }
@@ -990,12 +1252,9 @@ fn a_round_won_is_kept_on_stellar() {
     }
     assert_eq!((s.fighter(0).kills, s.fighter(1).deaths), (0, 0));
     // One kill is enough when the time is up, and a draw is nobody's.
-    s.put("ann", 0, at(-1750, 600, 0));
-    s.put("ben", 1, at(-1750, 1000, 0));
-    while s.fighter(1).alive {
-        s.fire("ann", 0, at(-1750, 1000, 100), 0).assert_success();
-        s.pass(SHOT_MS);
-    }
+    s.put(0, ANN);
+    s.put(1, BEN);
+    pop(&s, "ann", 0, 1);
     s.pass(ROUND_MS);
     s.run("anyone", || game().end()).assert_success();
     s.pass(10);
@@ -1040,11 +1299,7 @@ fn only_the_port_brings_the_games_own_room_and_only_once() {
 #[test]
 fn nobody_wins_a_round_that_ends_after_the_room_closed() {
     let s = duel();
-    while s.fighter(1).alive {
-        let p = s.fighter(1).pose.at;
-        s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
-        s.pass(SHOT_MS);
-    }
+    pop(&s, "ann", 0, 1);
     s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(1)).assert_success();
     s.pass(ROUND_MS);
     let ended = s.run("anyone", || game().end());
@@ -1059,10 +1314,7 @@ fn nobody_wins_a_round_that_ends_after_the_room_closed() {
 #[test]
 fn a_round_whose_time_is_up_counts_before_the_room_closes() {
     let s = duel();
-    while s.fighter(1).alive {
-        s.fire("ann", 0, at(-1750, 1000, 100), 0).assert_success();
-        s.pass(SHOT_MS);
-    }
+    pop(&s, "ann", 0, 1);
     s.pass(ROUND_MS);
     let sent = s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(1));
     let sent = sent.filter_events::<CommitEvent>(&who("port"));
@@ -1085,12 +1337,12 @@ fn there_is_no_ninth_seat() {
 #[test]
 fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     let s = duel();
-    s.fire("ann", 0, at(-1750, 1000, 100), 0).assert_success();
-    s.fire("ben", 1, at(1000, 1000, 100), 0).assert_success();
+    s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
+    s.fire("ben", 1, at(1000, 1000, AIM), 0).assert_success();
     s.run("ann", || game().leave(1)).refused(HoldfastError::NotAllowed);
     s.run("ben", || game().leave(1)).assert_success();
     s.pass(10);
-    s.run("ben", || game().step(1, vec![], 0, 0)).refused(HoldfastError::NotAllowed);
+    s.run("ben", || game().step(1, vec![], 0, 0, 0)).refused(HoldfastError::NotAllowed);
     s.seated.borrow_mut().retain(|(name, _)| name == "ann");
     // At once, and Ben may sit down elsewhere.
     s.enter("cat", 1);
@@ -1108,8 +1360,8 @@ fn whoever_takes_a_seat_that_was_left_starts_afresh() {
 fn whoever_takes_the_seat_of_someone_away_is_unhurt() {
     let s = duel();
     let p = s.fighter(1).pose.at;
-    s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
-    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
+    assert_eq!(s.hurt(1), BODY);
     s.pass(AWAY_MS);
     for seat in 2..SEATS {
         s.run(&format!("p{seat}"), move || game().join(seat)).assert_success();
@@ -1125,13 +1377,13 @@ fn whoever_takes_the_seat_of_someone_away_is_unhurt() {
 fn the_dead_neither_shoot_nor_reload() {
     let s = duel();
     // So that there is something to reload.
-    s.fire("ben", 1, at(1000, 1000, 100), 0).assert_success();
+    s.fire("ben", 1, at(1000, 1000, AIM), 0).assert_success();
     kill(&s);
     s.pass(RELOAD_MS);
     let p = s.fighter(0).pose.at;
-    s.fire("ben", 1, at(p.x, p.y, 100), 0).refused(HoldfastError::Down);
+    s.fire("ben", 1, at(p.x, p.y, AIM), 0).refused(HoldfastError::Down);
     s.run("ben", || game().reload(1)).refused(HoldfastError::Down);
-    assert_eq!(s.fighter(0).health, HEALTH);
+    assert_eq!(s.hurt(0), 0);
 }
 
 #[test]
@@ -1142,7 +1394,7 @@ fn those_who_come_in_one_block_stand_apart() {
         let places: Vec<Point> = seats.map(|n| s.fighter(n).pose.at).collect();
         for (i, a) in places.iter().enumerate() {
             for b in &places[..i] {
-                assert!(arena::distance(*a, *b) > 500, "{places:?}");
+                assert!(apart(*a, *b) > 500 * 500, "{places:?}");
             }
         }
     };
@@ -1166,14 +1418,14 @@ fn nobody_wins_a_draw() {
     for (name, seat, foe) in [("ann", 0, 1), ("ben", 1, 0)] {
         while s.fighter(foe).alive {
             let p = s.fighter(foe).pose.at;
-            s.fire(name, seat, at(p.x, p.y, 100), 0).assert_success();
+            s.fire(name, seat, at(p.x, p.y, AIM), 0).assert_success();
             s.pass(SHOT_MS);
         }
         if seat == 0 {
             s.pass(BACK_MS);
             s.run("ben", || game().spawn(1)).assert_success();
             s.pass(10);
-            s.put("ben", 1, at(-1750, 1000, 0));
+            s.put(1, BEN);
         }
     }
     assert_eq!((s.fighter(0).kills, s.fighter(1).kills), (1, 1));
@@ -1209,9 +1461,9 @@ fn full_standings_make_room_only_for_more_wins() {
             s.run(name, move || game().spawn(seat)).assert_success();
             s.pass(10);
         }
-        s.put("ann", 0, at(-1750, 600, 0));
-        s.put("ben", 1, at(-1750, 1000, 0));
-        s.pass(2000);
+        s.put(0, ANN);
+        s.put(1, BEN);
+        s.pass(SHIELD_MS);
         win(&s);
         after[WINNERS - 1] = Winner { player: who("ann"), wins: 2 };
         assert_eq!(s.standings(), after);
