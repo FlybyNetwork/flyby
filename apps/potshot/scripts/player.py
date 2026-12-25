@@ -5,7 +5,7 @@ Usage: python3 scripts/player.py UAL1_Standard.glb public/player.glb"""
 
 import json, struct, sys
 
-CLIPS = ["Pistol_Idle_Loop", "Pistol_Shoot", "Pistol_Reload", "Jog_Fwd_Loop", "Jump_Loop", "Death01", "Dance_Loop"]
+CLIPS = ["Pistol_Idle_Loop", "Jog_Fwd_Loop", "Jump_Loop", "Death01", "Dance_Loop"]
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 SIZE = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
 

@@ -46,7 +46,7 @@ export const floor = (blocks: Block[], p: Point) =>
   blocks.reduce((top, b) => (under(b, p) && b.high.z <= p.z + STEP_UP ? Math.max(top, b.high.z) : top), 0);
 
 /** Blocks this high stop a player at any height. */
-const WALL = 300;
+export const WALL = 300;
 
 /** Whether the contract lets a player go from one whole place to another. */
 export function passes(blocks: Block[], from: Point, to: Point): boolean {

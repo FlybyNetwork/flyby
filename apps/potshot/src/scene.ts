@@ -449,8 +449,8 @@ export class Stage {
   }
 
   /** Looks through someone's eyes. */
-  eye(p: Point, yaw: number, pitch: number, height = EYE) {
-    this.camera.position.copy(at({ ...p, z: p.z + height }));
+  eye(p: Point, yaw: number, pitch: number) {
+    this.camera.position.copy(at({ ...p, z: p.z + EYE }));
     this.camera.rotation.set(pitch, -yaw, 0);
   }
 

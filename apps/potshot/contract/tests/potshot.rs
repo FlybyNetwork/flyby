@@ -853,6 +853,54 @@ fn a_round_won_is_kept_on_stellar() {
     s.run("cat", || game().join(2)).refused(PotshotError::WrongRoom);
 }
 
+#[test]
+fn only_the_port_brings_the_games_own_room_and_only_once() {
+    let bring = |s: &Session, caller: &str, delegation: u64, app: StellarAddress, state: &[u8]| {
+        let state: State = state.try_into().unwrap();
+        s.run(caller, move || {
+            let key = b"room".as_slice().try_into().unwrap();
+            let data = [].as_slice().try_into().unwrap();
+            FlybyAppClient::new(&who("game")).flyby_receive(delegation, &app, key, state, data)
+        })
+    };
+    let known = [who("ann").as_ref(), &3u32.to_be_bytes()].concat();
+    let s = Session::open_with(&known);
+    let release = |caller: &str, delegation: u64| {
+        s.run(caller, move || FlybyAppClient::new(&who("game")).flyby_release(delegation))
+    };
+    bring(&s, "port", 2, HOME, &[]).refused(PotshotError::WrongRoom);
+    release("operator", 2).refused(PotshotError::WrongRoom);
+    release("operator", 1).assert_success();
+    s.pass(10);
+    release("operator", 1).refused(PotshotError::WrongRoom);
+    bring(&s, "operator", 2, HOME, &[]).refused(PotshotError::NotAllowed);
+    bring(&s, "port", 2, StellarAddress::Contract([9; 32]), &[]).refused(PotshotError::Stranger);
+    bring(&s, "port", 2, HOME, &known[1..]).refused(PotshotError::BadState);
+    assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 3 }]);
+    bring(&s, "port", 2, HOME, &[]).assert_success();
+    s.pass(10);
+    assert!(s.standings().is_empty());
+    s.enter("ann", 0);
+}
+
+#[test]
+fn nobody_wins_a_round_that_ends_after_the_room_closed() {
+    let s = duel();
+    while s.fighter(1).alive {
+        let p = s.fighter(1).pose.at;
+        s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+    s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(1)).assert_success();
+    s.pass(ROUND_MS);
+    let ended = s.run("anyone", || game().end());
+    let told = ended.filter_events::<RoundEvent>(&who("game"));
+    assert_eq!(told.len(), 1);
+    assert!(told[0].payload().winner.is_none());
+    s.pass(10);
+    assert!(s.standings().is_empty());
+}
+
 /// Nobody may have ended it yet when the standings go home.
 #[test]
 fn a_round_whose_time_is_up_counts_before_the_room_closes() {

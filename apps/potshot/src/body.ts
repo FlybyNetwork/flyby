@@ -122,7 +122,7 @@ export class Body {
   }
 
   /** Fires if the gun can; `seen` is the session's time of what is on the screen. */
-  fire(seen: number, from = { yaw: this.yaw, pitch: this.pitch }) {
+  fire(seen: number) {
     const now = performance.now();
     if (now < this.busy || this.#flying >= FLYING) return false;
     this.reloading = false;
@@ -137,7 +137,7 @@ export class Body {
     this.busy = Math.max(this.busy, now - LATE_MS) + SHOT_MS;
     this.#flying++;
     this.#shots = [...this.#shots, at];
-    this.#player.fire(this.seat, at, look(from.yaw, from.pitch), seen).then(() => {
+    this.#player.fire(this.seat, at, look(this.yaw, this.pitch), seen).then(() => {
       this.#flying--;
       this.took = performance.now() - now;
     }, (e) => {
