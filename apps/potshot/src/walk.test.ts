@@ -4,7 +4,7 @@ import { mock, test } from "node:test";
 import { blocks, starts } from "./arena.fixture.ts";
 import { type Block, COST, cost, distance, floor, JUMP, LEASH, passes, type Point, RADIUS, SPEED } from "./arena.ts";
 import { Body } from "./body.ts";
-import { type Fighter, Match, type Shooter } from "./game.ts";
+import { type Fighter, Match, PATH, type Shooter } from "./game.ts";
 import { Path } from "./path.ts";
 import { type Keys, TICK, Walker } from "./walk.ts";
 
@@ -160,6 +160,43 @@ test("a page that stood still in the middle of a jump goes on from where the ses
     assert(distance(referee.at, body.walker.at) < 40, `way ${way}: apart`);
   }
   assert(fell > 2, "nobody fell");
+});
+
+test("a walk with more corners than one call holds is told in several, whole and in order", async (t) => {
+  let now = 0;
+  mock.method(performance, "now", () => now);
+  t.after(() => mock.restoreAll());
+  const match = new Match();
+  match.blocks = blocks;
+  const told: Point[][] = [];
+  let answer = () => {};
+  const step = (_: number, path: Point[]) => (told.push(path), new Promise<void>((done) => (answer = done)));
+  const body = new Body(match, { step } as unknown as Shooter, 0, starts[0]!, 30);
+  const keys: Keys = { forward: 0, right: 0, jump: true, slow: false };
+  // The same walk, told to nobody.
+  const walker = new Walker(blocks, starts[0]!);
+  const path = new Path(blocks, starts[0]!);
+  const move = () => {
+    now += TICK * 1000;
+    body.move(TICK, keys);
+    walker.tick(keys, 0);
+    path.walked(walker.at, walker);
+  };
+  while (!told.length) move();
+  const first = path.take();
+  // Two corners a jump, while the session does not answer.
+  for (let i = 0; i < 12 / TICK; i++) move();
+  const due = path.take();
+  assert(due.length > PATH, `only ${due.length} corners`);
+  keys.jump = false;
+  for (let calls = 1; told.flat().length < first.length + due.length; ) {
+    answer();
+    await new Promise(setImmediate);
+    for (let i = 0; i < 20 && told.length === calls; i++) move();
+    assert.equal(told.length, ++calls, "nothing more was told");
+  }
+  assert(told.every((places) => places.length <= PATH), "more than the contract reads");
+  assert.deepEqual(told.flat().slice(0, first.length + due.length - 1), [...first, ...due.slice(0, -1)]);
 });
 
 test("a page holds its fire while a slow session owes it too many answers", (t) => {
