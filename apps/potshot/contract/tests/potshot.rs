@@ -394,8 +394,12 @@ fn whoever_runs_and_fires_is_never_held_back() {
         s.step("ann", 0, place(ms)).assert_success();
         s.pass(50);
         let from = place(ms + 50);
-        s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
+        let rounds = s.fighter(0).rounds;
+        let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
         s.pass(60);
+        if s.fighter(0).rounds == rounds {
+            shot.refused(PotshotError::NotReady);
+        }
         if s.fighter(0).rounds == 0 {
             s.run("ann", || game().reload(0)).assert_success();
         }
@@ -431,8 +435,12 @@ fn whoever_runs_and_fires_in_one_block_is_never_held_back() {
         for ms in (0..3900).step_by(120) {
             let from = place(ms - early);
             s.step("ann", 0, place(ms)).assert_success();
-            s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
+            let rounds = s.fighter(0).rounds;
+            let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
             s.pass(120);
+            if s.fighter(0).rounds == rounds {
+                shot.refused(PotshotError::NotReady);
+            }
             if s.fighter(0).rounds == 0 {
                 s.run("ann", || game().reload(0)).assert_success();
             }
