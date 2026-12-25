@@ -1,4 +1,4 @@
-import { Address, contract, hash, Keypair, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -95,7 +95,7 @@ export function checkHub({ simulation, result, options }: contract.AssembledTran
   const code = Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);
   // The first contract that says so is the one that refused: a token can, too.
   const refused = simulation?.events.map(({ event }) => event).find(({ body }) => scValToNative(body.v0.topics[0]!) === "error");
-  const by = refused?.contractId && StrKey.encodeContract(Buffer.from(String(refused.contractId), "hex"));
+  const by = refused?.contractId && StrKey.encodeContract(Uint8Array.from(String(refused.contractId).match(/../g)!, (byte) => parseInt(byte, 16)));
   if (by && by !== options.contractId) {
     throw new Error(`The token refused: ${TOKEN_ERRORS[code] ?? `error ${code}`}`, { cause: error });
   }
@@ -117,6 +117,22 @@ export async function signCall<T>(tx: contract.AssembledTransaction<T>, address:
   return signed;
 }
 
+const callOf = ({ contractAddress, functionName, args }: xdr.InvokeContractArgs) =>
+  [Address.fromScAddress(contractAddress), functionName, ...args.map((arg) => arg.toXdr("base64"))].join(" ");
+
+/** Throws if signing a call would allow more than the call itself and this one transfer in it. What there
+ * is to allow comes from the Stellar server, which someone who takes a gateway's address over can name. */
+export function checkAllowed<T>({ built }: contract.AssembledTransaction<T>, token: string, from: string, to: string, amount: bigint) {
+  const { func, auth = [] } = built!.operations[0] as Operation.InvokeHostFunction;
+  const args = [Address.fromString(from).toScVal(), Address.fromString(to).toScVal(), nativeToScVal(amount, { type: "i128" })];
+  const transfer = [token, "transfer", ...args.map((arg) => arg.toXdr("base64"))].join(" ");
+  const is = ({ function: asked }: xdr.SorobanAuthorizedInvocation, call: string) =>
+    asked.type === "sorobanAuthorizedFunctionTypeContractFn" && callOf(asked.contractFn) === call;
+  const fits = func.type === "hostFunctionTypeInvokeContract" && auth.every(({ rootInvocation: root }) =>
+    is(root, callOf(func.invokeContract)) && root.subInvocations.length <= 1 && root.subInvocations.every((sub) => is(sub, transfer) && !sub.subInvocations.length));
+  if (!fits) throw new Error("The session's Stellar server asks for more than this deposit, so nothing was signed");
+}
+
 /** Has the account behind `from` agree to a call, and returns the call signed. */
 export async function signFor<T>(tx: contract.AssembledTransaction<T>, from: Keypair | StellarSigner | ContractSigner) {
   if (!("payer" in from)) return signCall(tx, addressOf(from));
@@ -131,6 +147,9 @@ export interface Kept {
   get(): string | null | undefined;
   set(xdr?: string): void;
 }
+
+/** Ledgers close every five seconds or so. */
+const STILL_MS = 120_000;
 
 /** Sends a transaction and returns its hash once it is on the ledger. Called
  * again with the same `kept`, it finishes the earlier one, and signs a new one
@@ -149,8 +168,10 @@ export async function sendOnce(
     const hash = Array.from(tx.hash(), (byte) => byte.toString(16).padStart(2, "0")).join("");
     const last = Number(tx.timeBounds!.maxTime);
     let sent = false;
+    let [ledger, since] = [0, Date.now()];
     for (;;) {
       const found = await server.getTransaction(hash);
+      if (found.latestLedgerCloseTime !== ledger) [ledger, since] = [found.latestLedgerCloseTime, Date.now()];
       if (found.status === "SUCCESS") return hash;
       if (found.status === "FAILED") {
         kept.set();
@@ -158,6 +179,8 @@ export async function sendOnce(
       }
       // Half a minute more, as the next answer may come from a server behind this one.
       if (found.latestLedgerCloseTime > last + 30) break;
+      // What is kept stays, as it may land once ledgers close again.
+      if (Date.now() - since > STILL_MS) throw new NoAnswer("Stellar has closed no ledger for two minutes. Try again later");
       if (!sent && found.latestLedgerCloseTime <= last) {
         const answer = await server.sendTransaction(tx);
         // One from before may have landed already, and a server that is behind has not seen it.
@@ -203,7 +226,7 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
     try {
       return await sendOnce(net, signOnce, held, server);
     } catch (e) {
-      if (!ours || e instanceof Declined) throw e;
+      if (!ours || e instanceof Declined || e instanceof NoAnswer) throw e;
       if (--tries <= 0) throw new NoAnswer("Stellar does not say what became of the transaction. Look at the account before you send it again", { cause: e });
       await new Promise((done) => setTimeout(done, 1000));
     }

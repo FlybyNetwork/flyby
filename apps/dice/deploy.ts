@@ -12,5 +12,6 @@ await launch({
   Home,
   initialize: (at, { port, home, random }) =>
     Dice.v0_1.initialize.invocation(at, gas(), { config: { port, home, random } }),
+  waysOut: [Dice.v0_1.bank],
   join: (home, session) => home.set_session(session),
 });

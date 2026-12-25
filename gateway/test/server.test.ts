@@ -33,7 +33,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type ContractCall, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER } from "../src/council.ts";
-import { type Block, Journal } from "../src/journal.ts";
+import { type Block, Journal, waysOut } from "../src/journal.ts";
 import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
@@ -85,6 +85,7 @@ before(async () => {
     link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,
     isFull: () => false,
+    waysOut: () => new Map(),
     faucet: async (to, _, own) => (askers.push(own ? "own" : "stranger"), void (await fund(operator, to, 20n * TOKEN))),
   };
   stop.unshift(await startServer(options));
@@ -581,7 +582,8 @@ test("a session that is full still lets players cash out, and do nothing else", 
   await run(operator, ERC20.v0_1.mint.invocation(token, gas(), { receiver: player.account.address, amount: 100n }));
   const feed = await feedOf(player);
   const status = { ...options.status, tokens: [{ stellar: "", engine: toBase58(token), symbol: "XLM", decimals: 7 }] };
-  t.after(await startServer({ ...options, port: 9625, status, isFull: () => true }));
+  t.after(await startServer({ ...options, port: 9625, status, isFull: () => true, waysOut: () => waysOut([toBase58(token)], listed) }));
+  const listed: Record<string, string[]> = {};
   const client = await connect("http://127.0.0.1:9625/rpc", { headers: { "x-forwarded-for": "8.8.4.4" } });
   const wallet = openWallet(client, signer);
   const exit = (amount: bigint) =>
@@ -621,7 +623,15 @@ test("a session that is full still lets players cash out, and do nothing else", 
   }
   await (await at9("9.9.8.8")).executeCallsAndWait({ calls: ten, gasLimit: gas(100_000_000n) });
   assert.equal(await left(), 28n);
-  await assert.rejects(openFlyby("http://127.0.0.1:9625").then((f) => f.faucet(player.account.address)), (e: Error) => e instanceof NotTaken && /gives nothing away/.test(e.message));
+  const askFor = (headers: Record<string, string>) =>
+    fetch("http://127.0.0.1:9625/faucet", { method: "POST", headers, body: JSON.stringify({ engine: toBase58(player.account.address) }) });
+  const none = await askFor({ "x-forwarded-for": "9.9.8.7" });
+  assert.deepEqual([none.status, /gives nothing away/.test(await none.text())], [503, true]);
+  // Our own apps top up when they start again.
+  assert.equal((await askFor({})).status, 200);
+  // What an app lists goes on: a feed's price stands in for it here.
+  listed[toBase58(feed)] = [toBase58(push(feed, 1n).entrypoint)];
+  await run(await at9("9.9.8.5"), push(feed, 7n));
 });
 
 test("contracts that log without end hold up nobody else's events", async (t) => {

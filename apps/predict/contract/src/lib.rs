@@ -22,6 +22,9 @@ pub const ROUND_MS: u64 = 30_000;
 /// seconds before it, and be of a source that was silent for half a second more.
 pub const CLOSED_MS: u64 = 4_000;
 const SECOND_MS: u64 = 1_000;
+/// How long the feed may be silent before a round has no price. As the next one counts, nobody gains
+/// from holding up the session at the end of a round they are losing.
+pub const WAIT: u64 = 30;
 /// The smallest stake, 0.1 XLM: the contract pays for the storage of each one.
 pub const LEAST: i128 = 1_000_000;
 /// Small enough that no share of a pot can overflow.
@@ -166,14 +169,32 @@ impl Predict {
         here.then(|| self.market.get())
     }
 
-    /// The middle of the prices in the second that starts at `ms`, once it is over.
+    /// The middle of the prices in the first second that has any, from the one at `ms` on.
+    /// None while it is not over, and 0 once there was none for too long.
     fn price(&self, ms: u64) -> Option<u64> {
-        if now_ms() < ms + SECOND_MS {
+        let feed = self.config.get().feed.client();
+        let mut from = ms / SECOND_MS;
+        let mut left = (now_ms() / SECOND_MS).saturating_sub(from).min(WAIT);
+        if left == 0 {
             return None;
         }
-        let feed = self.config.get().feed;
-        let range = feed.client().range(ms / SECOND_MS, 1)?;
-        Some(range.low + (range.high - range.low) / 2)
+        let middle = |r: Range| r.low + (r.high - r.low) / 2;
+        if let Some(range) = feed.range(from, 1) {
+            return Some(middle(range));
+        }
+        if feed.range(from, left as u32).is_none() {
+            return (left == WAIT).then_some(0);
+        }
+        while left > 1 {
+            let half = left / 2;
+            if feed.range(from, half as u32).is_some() {
+                left = half;
+            } else {
+                from += half;
+                left -= half;
+            }
+        }
+        feed.range(from, 1).map(middle)
     }
 
     /// Writes down how a round ended, tells Stellar, and gives what it is owed for the round.
@@ -220,7 +241,7 @@ impl Predict {
 
     pub fn market(&self) -> Option<Market> {
         let open = now_ms() / ROUND_MS;
-        let start = self.price(open * ROUND_MS);
+        let start = self.price(open * ROUND_MS).filter(|price| *price > 0);
         self.here().map(|id| Market { id, open, start })
     }
 
@@ -238,11 +259,8 @@ impl Predict {
             return closed.filter(|c| c.up + c.down > 0);
         }
         let ends = (round + 2) * ROUND_MS;
-        if now_ms() < ends + SECOND_MS {
-            return None;
-        }
-        let start = self.price(ends - ROUND_MS).unwrap_or(0);
-        let end = self.price(ends).unwrap_or(0);
+        let end = self.price(ends)?;
+        let start = self.price(ends - ROUND_MS)?;
         Some(Closed {
             outcome: outcome(start, end, up, down),
             start,
@@ -380,7 +398,8 @@ impl FlybyTick for Predict {
     fn flyby_tick(&mut self, round: u64) -> bool {
         let tasks = self.config.get().tasks;
         ensure(tasks == get_caller(), PredictError::NotAllowed);
-        self.settle(round);
+        // It comes again while the last price does not.
+        ensure(self.settle(round).is_some(), PredictError::NotOver);
         false
     }
 }

@@ -7,7 +7,7 @@ import { type Client, engineAddress, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
-import { type Journal, MOST_BLOCKS, refused } from "./journal.ts";
+import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import type { Pace } from "./pace.ts";
 import type { Room } from "./space.ts";
 import { allOf, type EngineEvent, tail } from "./tail.ts";
@@ -116,6 +116,8 @@ export interface ServerOptions {
   isLow: () => boolean;
   /** Whether they are too full for any call but a cash-out. */
   isFull: () => boolean;
+  /** What may still be called then. */
+  waysOut: () => WaysOut;
   /** Funds an engine account, and a Stellar one if given. */
   /** `own` is a program on this machine, or a member of the council. */
   faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean) => Promise<void>;
@@ -340,10 +342,11 @@ export async function startServer(options: ServerOptions) {
         if (stellar !== undefined && !StrKey.isValidEd25519PublicKey(stellar)) {
           throw new Refusal(400, "Not a Stellar account");
         }
-        // What it gives pays for more to be stored.
-        if (options.isFull()) throw new Refusal(503, `${FULL} gives nothing away`);
+        // What it gives pays for more to be stored. Our own apps need it to start again.
+        const isOurs = isKnown(who) || who === HERE;
+        if (options.isFull() && !isOurs) throw new Refusal(503, `${FULL} gives nothing away`);
         if (!gifts(who)) throw new Refusal(429, "Too many faucet requests; try again later");
-        await options.faucet(to, stellar, isKnown(who) || who === HERE);
+        await options.faucet(to, stellar, isOurs);
         return json(who, response, {});
       }
       default:
@@ -385,8 +388,9 @@ export async function startServer(options: ServerOptions) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
     if (method === "sendTransaction") {
-      if (options.isFull()) {
-        const { count, again, isSigned } = options.journal.exits(params, new Set(options.status.tokens.map(({ engine }) => engine)));
+      // The operator's own programs settle and pay out.
+      if (options.isFull() && !isKnown(who)) {
+        const { count, again, isSigned } = options.journal.exits(params, options.waysOut());
         if (!count) return refused(id, `${FULL} takes only cash-outs`);
         // They take room too, and a session that fills up stops for good.
         const tooMany = () => refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");

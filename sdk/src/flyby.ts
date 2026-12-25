@@ -6,7 +6,7 @@ import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
 import { type Client, connect, gas, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
-  addressOf, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendSurely, signFor, type StellarNetwork,
+  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -205,6 +205,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         if (now.cashOuts.held) throw new NotTaken("This session pays nobody out for now, so it takes no deposits either");
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
+        checkAllowed(tx, token, args.from, status.hub, amount);
         return signFor(tx, from);
       };
       let xdr: string | undefined;

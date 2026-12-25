@@ -47,13 +47,15 @@ export interface App<Home> {
   initialize: (at: ContractAddress, place: Place) => Parameters<typeof run>[1];
   /** Whether `join` was done, for one that can be done only once. */
   joined?: (flyby: Flyby, home: string) => Promise<boolean>;
+  /** Calls of its contract on the session that bring players' money out. They go on while the session is nearly out of room. */
+  waysOut?: { entrypoint: Uint8Array }[];
   /** Tells the contract on Stellar where its records go. */
   join: (home: Home, session: { operator: number; engine_app: Buffer }) => Promise<contract.AssembledTransaction<unknown>>;
 }
 
 const seed = () => randomBytes(32).toString("hex");
 
-export async function launch<Home>({ stellar, engine, Home, initialize, joined, join: joinSession }: App<Home>) {
+export async function launch<Home>({ stellar, engine, Home, initialize, joined, waysOut, join: joinSession }: App<Home>) {
   const { values } = parseArgs({
     options: {
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
@@ -122,6 +124,6 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   }
 
   mkdirSync(dirname(values.out), { recursive: true });
-  writeFileSync(values.out, JSON.stringify({ hub, operator, home: saved.home, app: saved.app, ...(stays && { old: true }) }));
+  writeFileSync(values.out, JSON.stringify({ hub, operator, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(stays && { old: true }) }));
   console.log(`Contracts: ${saved.home} on Stellar, ${saved.app} on the session`);
 }

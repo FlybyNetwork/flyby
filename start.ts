@@ -5,7 +5,7 @@
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -220,18 +220,27 @@ const setUpSite = () => Promise.all([
   finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]),
   finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...at]),
 ]);
+/** Lets the players of an app take their money out of it, also while the session is nearly out of room. */
+function letOut(file: string) {
+  const { app, waysOut } = JSON.parse(readFileSync(join(root, file), "utf8")) as { app: string; waysOut?: string[] };
+  const list = join(root, "gateway/data", network, "ways-out.json");
+  const listed = existsSync(list) ? JSON.parse(readFileSync(list, "utf8")) : {};
+  writeFileSync(`${list}.new`, JSON.stringify({ ...listed, [app]: waysOut ?? [] }, null, 2));
+  renameSync(`${list}.new`, list);
+}
 const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 await Promise.all([
   setUpSite().then(() => page("flyby", "site", "5172", ["counter", "oracle"].some((name) => isOld(`site/public/${name}.json`)))),
   start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => page("tapline", "apps/tapline", "5173", old)),
+    .then((old) => (letOut("apps/tapline/public/market.json"), page("tapline", "apps/tapline", "5173", old))),
   start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("overgrow", "apps/overgrow", "5174", old)),
   start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => page("exchange", "apps/exchange", "5175", old)),
+    .then((old) => (letOut("apps/exchange/public/market.json"), page("exchange", "apps/exchange", "5175", old))),
   ...Object.entries(templates).map(async ([name, port]) => {
     await setUp(name);
+    letOut(`apps/${name}/public/app.json`);
     await page(name, `apps/${name}`, port, isOld(`apps/${name}/public/app.json`));
   }),
 ]);

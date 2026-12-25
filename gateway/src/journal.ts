@@ -122,10 +122,10 @@ export class Journal {
   };
 
   /** The cash-outs in a call, and whether the same call came before, as a client sends one again until it hears of it. */
-  exits(params: unknown, tokens: Set<string>) {
+  exits(params: unknown, ways: WaysOut) {
     const signed = signedIn(JSON.stringify({ method: "sendTransaction", params }));
     if (!signed) return { count: 0, again: false, isSigned: async () => false };
-    return { count: exitsIn(signed.tx.invocation, tokens), again: this.#has(signed), isSigned: () => this.#isValid(signed) };
+    return { count: exitsIn(signed.tx.invocation, ways), again: this.#has(signed), isSigned: () => this.#isValid(signed) };
   }
 
   #keep({ hash, signature }: Signed) {
@@ -244,11 +244,19 @@ export const refused = (id: unknown, message: string) => ({
   jsonrpc: "2.0", id, error: { code: -32602, message, data: { kind: "invalidParams" } },
 });
 
-/** How many cash-outs this call to the engine makes, or none if it does anything else too. */
-function exitsIn(root: Invocation, tokens: Set<string>) {
+/** What players may still call while a session is full, by contract: each brings their money out. */
+export type WaysOut = Map<string, Set<string>>;
+
+/** The cash-outs of these tokens, and what the operator lists in `ways-out.json`: names of calls by contract, in base58. */
+export function waysOut(tokens: string[], listed: Record<string, string[]>): WaysOut {
+  return new Map([...Object.entries(listed).map(([app, calls]) => [app, new Set(calls)] as const), ...tokens.map((token) => [token, new Set([toBase58(EXIT)])] as const)]);
+}
+
+/** How many of those this call to the engine makes, or none if it does anything else too. */
+function exitsIn(root: Invocation, ways: WaysOut) {
   try {
     const { wrapper, requestedCalls: calls } = decodeDefaultWalletRequests(root)!;
-    const isExit = (call: Invocation) => tokens.has(toBase58(call.invoked_address)) && toBase58(call.entrypoint) === toBase58(EXIT);
+    const isExit = (call: Invocation) => ways.get(toBase58(call.invoked_address))?.has(toBase58(call.entrypoint));
     return wrapper === "DefaultWallet.execute" && calls.every(isExit) ? calls.length : 0;
   } catch {
     return 0;

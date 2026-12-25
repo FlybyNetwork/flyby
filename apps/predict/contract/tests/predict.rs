@@ -320,13 +320,35 @@ fn a_round_that_decides_nothing_gives_everything_back() {
                 g.price(ms + 10, price);
             }
         }
-        // Prices around those seconds do not stand in for them.
-        g.price(2 * ROUND + 1000, 700);
+        g.at(2 * ROUND + WAIT * 1000);
         g.tick(1).assert_success();
         assert_eq!(g.outcome(1), Some(Outcome::Void));
         g.claim("alice", 1).assert_success();
         assert_eq!(g.claim("bob", 1).is_success(), both);
         assert_eq!(g.balances(), [FUND; 3]);
+    }
+}
+
+/// Or whoever is losing could hold up the session for that second, and take their stake back.
+#[test]
+fn a_round_whose_last_second_has_no_price_ends_with_the_next() {
+    for gap in [1, 2, 7, WAIT - 1] {
+        let g = Game::new();
+        g.at(1000);
+        g.stake("alice", 1, true, 100).assert_success();
+        g.env.advance_block();
+        g.stake("bob", 1, false, 100).assert_success();
+        g.price(ROUND + 10, 500);
+        g.price(2 * ROUND - 2000, 900);
+        g.at(2 * ROUND + gap * 1000);
+        assert_eq!(g.outcome(1), None);
+        fails(g.claim("alice", 1), PredictError::NotOver);
+        g.price(2 * ROUND + gap * 1000 + 500, 400);
+        g.price(2 * ROUND + (gap + 1) * 1000 + 500, 800);
+        g.tick(1).assert_success();
+        assert_eq!((g.outcome(1), g.result(1).unwrap().end), (Some(Outcome::Down), 400));
+        g.claim("bob", 1).assert_success();
+        assert_eq!(g.balances(), [900, 1100, 1000]);
     }
 }
 
@@ -505,7 +527,7 @@ fn a_round_with_stakes_ends_without_any_new_storage() {
         let ended = if release {
             g.run("operator", || FlybyAppClient::new(&who("predict")).flyby_release(ID))
         } else {
-            g.at(2 * ROUND + 1000);
+            g.at(2 * ROUND + WAIT * 1000);
             g.tick(1)
         };
         ended.assert_success();

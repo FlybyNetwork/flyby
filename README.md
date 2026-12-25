@@ -226,8 +226,9 @@ Not built: private sessions, sessions in several regions, disputes.
 
 ### Running a session
 
-- **It stops for good when it is full.** So it takes only cash-outs with less than 2 GB of
-  disk left, or on Linux with 55% of the engine's memory in use: `/status` tells both.
+- **It stops for good when it is full.** So with less than 2 GB of disk left, or on Linux
+  with 55% of the engine's memory in use, it takes only cash-outs and the calls that bring
+  money out of the apps its operator lists: `/status` tells both.
 - **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
   some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
   seconds per 40,000 blocks. After three days of full speed that passes the hour in

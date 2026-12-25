@@ -2,8 +2,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Account, Asset, Keypair, Operation, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
-import { type Kept, NETWORKS, NoAnswer, sendOnce, sendSurely } from "@flyby/sdk";
+import { Account, Address, Asset, Keypair, nativeToScVal, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { checkAllowed, type Kept, NETWORKS, NoAnswer, sendOnce, sendSurely } from "@flyby/sdk";
 
 const net = NETWORKS.local;
 const key = Keypair.random();
@@ -120,7 +120,7 @@ test("one that is only just too old is waited out, then replaced", async () => {
   assert.equal(state.landed, 1);
 });
 
-test("a caller that is there for one answer is not told of a failure while the transaction may have landed", async () => {
+test("a caller that is there for one answer is not told of a failure while the transaction may have landed", async (t) => {
   const { state, sign, server, kept } = ledger();
   state.lose = true;
   await sendSurely(net, sign, kept, server);
@@ -166,7 +166,40 @@ test("a caller that is there for one answer is not told of a failure while the t
   await assert.rejects(sendSurely(net, first.sign, first.kept, first.server, 1));
   assert.equal(first.kept.get(), "another");
 
+  // A server that answers, but whose ledger stands still.
+  const still = ledger();
+  const now = Date.now;
+  let later = 0;
+  t.mock.method(Date, "now", () => now() + later);
+  const standing = { ...still.server, sendTransaction: async () => ({ status: "PENDING" }), getTransaction: async () => ((later += 50_000), { status: "NOT_FOUND", latestLedgerCloseTime: 1 }) };
+  await assert.rejects(sendSurely(net, still.sign, still.kept, standing as unknown as typeof still.server), (e) => e instanceof NoAnswer && /closed no ledger/.test(e.message));
+  assert(still.kept.get(), "it may land yet");
+  t.mock.restoreAll();
+
   const gone = ledger();
   gone.state.deaf = true;
   await assert.rejects(sendSurely(net, gone.sign, gone.kept, gone.server, 2), NoAnswer);
+});
+
+test("nothing is signed that allows more than the deposit itself", () => {
+  const [hub, token, thief] = [1, 2, 3].map((n) => StrKey.encodeContract(Buffer.alloc(32, n))) as [string, string, string];
+  const from = key.publicKey();
+  const to = (who: string, amount: bigint) => [Address.fromString(from).toScVal(), Address.fromString(who).toScVal(), nativeToScVal(amount, { type: "i128" })];
+  const built = (root: [string, string, ...xdr.ScVal[]], subs: [string, string, ...xdr.ScVal[]][]) => {
+    const asked = ([contract, name, ...args]: [string, string, ...xdr.ScVal[]], subInvocations: xdr.SorobanAuthorizedInvocation[] = []) =>
+      new xdr.SorobanAuthorizedInvocation({ function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(argsOf(contract, name, args)), subInvocations });
+    const auth = [new xdr.SorobanAuthorizationEntry({ credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation: asked(root, subs.map((s) => asked(s))) })];
+    const operation = Operation.invokeContractFunction({ contract: hub, function: "deposit", args: deposit, auth });
+    return { built: new TransactionBuilder(new Account(from, "1"), { fee: "100", networkPassphrase: net.passphrase }).addOperation(operation).setTimeout(60).build() } as unknown as Parameters<typeof checkAllowed>[0];
+  };
+  const argsOf = (contract: string, name: string, args: xdr.ScVal[]) =>
+    new xdr.InvokeContractArgs({ contractAddress: Address.fromString(contract).toScAddress(), functionName: name, args });
+  const deposit = [Address.fromString(from).toScVal(), nativeToScVal(100n, { type: "i128" })];
+  const check = (...of: Parameters<typeof built>) => checkAllowed(built(...of), token, from, hub, 100n);
+  check([hub, "deposit", ...deposit], [[token, "transfer", ...to(hub, 100n)]]);
+  const more = /asks for more than this deposit/;
+  assert.throws(() => check([token, "transfer", ...to(thief, 100n)], []), more);
+  assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(hub, 101n)]]), more);
+  assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(thief, 100n)]]), more);
+  assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(hub, 100n)], [thief, "transfer", ...to(thief, 9n)]]), more);
 });

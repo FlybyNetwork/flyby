@@ -7,7 +7,11 @@ const say = (text: string) => { $("notice").textContent = text; };
 
 const contracts = await (await fetch("/app.json")).json();
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
-const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts });
+const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts })
+  .catch((e) => {
+    say(`The session is not there: ${e.message}`);
+    throw e;
+  });
 const trip = new Trip(flyby, contracts);
 
 /** One button at a time. `next` are the ones that make sense once this one is done. */

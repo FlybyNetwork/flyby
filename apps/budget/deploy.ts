@@ -12,5 +12,6 @@ await launch({
   Home,
   initialize: (at, { port, home, tasks, xlm }) =>
     Budgets.v0_1.initialize.invocation(at, gas(), { config: { port, home, tasks, token: xlm } }),
+  waysOut: [Budgets.v0_1.close],
   join: (home, session) => home.set_session(session),
 });
