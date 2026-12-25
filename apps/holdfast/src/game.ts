@@ -2,32 +2,42 @@
 
 import { engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { type Block, EYE, type Point } from "./arena.ts";
 import { decodeEvent, Holdfast } from "./holdfast.ts";
+
+/** In whole centimetres from the middle of the dock: east, south and up. */
+export interface Point { x: number; y: number; z: number }
 
 type News = { event: NonNullable<ReturnType<typeof decodeEvent>>; block: number };
 
 // As in the contract.
 export const SEATS = 8;
-export const KILLS = 15;
+export const KILLS = 20;
 export const HEALTH = 100;
+export const ARMOR = 60;
 export const MAGAZINE = 30;
-export const SHOT_MS = 110;
-export const RELOAD_MS = 1500;
-export const BACK_MS = 2000;
-export const SHIELD_MS = 1500;
+export const SHOT_MS = 90;
+/** With rounds left in the gun, and with none. */
+export const RELOAD_MS = 2000;
+export const EMPTY_MS = 2600;
+export const BACK_MS = 3500;
+export const SHIELD_MS = 3000;
 export const AWAY_MS = 15_000;
+/** How long after a hit health starts to come back, and how much of it a second. */
+export const HEAL_MS = 5000;
+export const HEAL = 20;
 /** The most corners a call takes, and how far back a shot looks. */
 export const PATH = 16;
 export const REWIND_MS = 400;
 export const REST_MS = 8000;
 export const GLIDE_MS = 100;
-/** How far behind the newest news the others are drawn, so that there is always a next place to draw them towards. */
-export const DELAY_MS = 120;
-/** How far a shot flies. */
-export const REACH = 6000;
+/** What a player is doing, added up. Only the first means anything to the contract. */
+export const CROUCHED = 1;
+export const AIMING = 2;
+export const SPRINTING = 4;
+export const RELOADING = 8;
+export const eye = (stance: number) => (stance & CROUCHED ? 121 : 162);
 
-const { join, leave, spawn, step, fire, reload, end, fighters, round, arena, standings } = Holdfast.v0_1;
+const { join, leave, spawn, step, fire, reload, end, fighters, round, standings } = Holdfast.v0_1;
 
 export const TURN = 2 * Math.PI;
 export const toYaw = (angle: number) => BigInt(Math.round((angle / TURN) * 65536) & 65535);
@@ -41,21 +51,30 @@ export interface Fighter {
   seat: number;
   name: string;
   alive: boolean;
-  health: number;
+  /** By this clock, as the contract heals them. */
+  readonly health: number;
+  /** What the last hit left, and when it was. */
+  left: number;
+  hurt: number;
+  armor: number;
   rounds: number;
   kills: number;
   deaths: number;
   shield: number;
   /** When there was last news of them, by this clock. */
   heard: number;
+  /** Radians: 0 looks along -y, and to the left and up are more. */
   yaw: number;
   pitch: number;
+  stance: number;
   /** Newest last: block times in milliseconds, and where they were. A `shot` tells that too, until the next step. */
   trail: { time: number; at: Point; shot?: true }[];
 }
 
 export interface Round { number: number; starts: number; ends: number }
-export interface Shot { seat: number; from: Point; to: Point; hit?: { seat: number; head: boolean; health: number } }
+/** Zones are head 0, chest 1, stomach 2, leg 4. */
+export interface Hit { seat: number; zone: number; damage: number; health: number; armor: number }
+export interface Shot { seat: number; time: number; from: Point; to: Point; hit?: Hit }
 
 export interface Watcher {
   shot?(shot: Shot): void;
@@ -66,12 +85,31 @@ export interface Watcher {
   connected?(): void;
 }
 
+/** Where someone was at a moment, by the contract's own sum. */
+export function placed({ trail }: Pick<Fighter, "trail">, then: number): Point {
+  let i = trail.length - 1;
+  while (i > 0 && trail[i]!.time > then) i--;
+  const [a, b] = [trail[i]!, trail[i + 1]];
+  if (!b) return a.at;
+  const start = Math.max(a.time, b.time - GLIDE_MS);
+  const part = Math.max(0, Math.min(1, (then - start) / Math.max(1, b.time - start)));
+  const mix = (a: number, b: number) => a + (b - a) * part;
+  return { x: mix(a.at.x, b.at.x), y: mix(a.at.y, b.at.y), z: mix(a.at.z, b.at.z) };
+}
+
+const healed = (since: number) => Math.floor((Math.max(0, since - HEAL_MS) * HEAL) / 1000);
+/** Someone whose health is worked out whenever it is asked for. */
+const fighter = (now: () => number, known: Omit<Fighter, "health">): Fighter =>
+  Object.defineProperty(known as Fighter, "health", {
+    enumerable: true,
+    get: () => (known.left ? Math.min(HEALTH, known.left + healed(now() - known.hurt)) : 0),
+  });
+
 /** What everyone in the arena is doing, as the session last said. */
 export class Match {
   readonly fighters = new Map<number, Fighter>();
   round: Round = { number: 0, starts: 0, ends: 0 };
-  blocks: Block[] = [];
-  /** Whether it knows who sits where, and not only the arena. */
+  /** Whether it knows who sits where. */
   isRead = false;
   /** How far the session's clock is ahead of this one, in milliseconds. */
   #ahead = Number.NEGATIVE_INFINITY;
@@ -80,6 +118,7 @@ export class Match {
   /** The round that the kills shown are from. */
   #scored = 0;
   readonly #on: Watcher;
+  readonly placed = placed;
 
   constructor(on: Watcher = {}) {
     this.#on = on;
@@ -136,17 +175,8 @@ export class Match {
     this.#ahead = Math.max(time - performance.now(), this.#ahead - 0.05);
   }
 
-  /** Where someone was at a moment, by the contract's own sum. */
-  static placed(fighter: Fighter, then: number): Point {
-    const { trail } = fighter;
-    let i = trail.length - 1;
-    while (i > 0 && trail[i]!.time > then) i--;
-    const [a, b] = [trail[i]!, trail[i + 1]];
-    if (!b) return a.at;
-    const start = Math.max(a.time, b.time - GLIDE_MS);
-    const part = Math.max(0, Math.min(1, (then - start) / Math.max(1, b.time - start)));
-    const mix = (a: number, b: number) => a + (b - a) * part;
-    return { x: mix(a.at.x, b.at.x), y: mix(a.at.y, b.at.y), z: mix(a.at.z, b.at.z) };
+  #sit(known: Omit<Fighter, "health">) {
+    this.fighters.set(known.seat, fighter(() => this.now(), known));
   }
 
   follow(flyby: Flyby, app: ContractAddress) {
@@ -156,9 +186,6 @@ export class Match {
       connected: async () => {
         const held: News[] = [];
         this.#held = held;
-        if (!this.blocks.length) {
-          this.blocks = (await arena.view(at)).value.map(({ low, high }) => ({ low: narrow(low), high: narrow(high) }));
-        }
         // A round can end between these: the kills are from the first one then, or none.
         const before = await round.view(at);
         const all = await fighters.view(at);
@@ -178,12 +205,14 @@ export class Match {
         if (!rests) this.#scored = Number(before.value.number);
         this.fighters.clear();
         for (const f of all.value) {
-          const seat = Number(f.seat);
-          this.fighters.set(seat, {
-            seat,
+          const [health, since] = [Number(f.health), Number(f.hurt)];
+          this.#sit({
+            seat: Number(f.seat),
             name: toBase58(f.player),
             alive: f.alive,
-            health: Number(f.health),
+            left: health > 0 && health < HEALTH ? health - healed(since) : health,
+            hurt: time - since,
+            armor: Number(f.armor),
             rounds: Number(f.rounds),
             kills: last.get(toBase58(f.player))?.kills ?? Number(f.kills),
             deaths: last.get(toBase58(f.player))?.deaths ?? Number(f.deaths),
@@ -192,6 +221,7 @@ export class Match {
             heard: this.now() - Number(f.away),
             yaw: fromYaw(f.pose.yaw),
             pitch: fromYaw(f.pose.pitch),
+            stance: Number(f.pose.stance),
             trail: [{ time: 0, at: narrow(f.pose.at) }],
           });
         }
@@ -230,33 +260,37 @@ export class Match {
       f.heard = this.now();
       f.yaw = fromYaw(pose.yaw);
       f.pitch = fromYaw(pose.pitch);
+      f.stance = Number(pose.stance);
     } else if (event.name === "ShotEvent") {
-      const { seat, time, from, to, hit } = event.fields;
+      const { seat, time, from, stance, to, hit } = event.fields;
       this.#told(Number(time));
       const shooter = this.fighters.get(Number(seat));
       if (shooter) {
         shooter.shield = 0;
         shooter.rounds = Math.max(0, shooter.rounds - 1);
+        shooter.stance = Number(stance);
         const feet = narrow(from);
         const last = shooter.trail.at(-1)!;
         // As the contract has it: they are where they fired, until their next step.
         if (last.shot) shooter.trail.pop();
-        if (Number(time) >= shooter.trail.at(-1)!.time) shooter.trail.push({ time: Number(time), at: { ...feet, z: feet.z - EYE }, shot: true });
+        if (Number(time) >= shooter.trail.at(-1)!.time) shooter.trail.push({ time: Number(time), at: { ...feet, z: feet.z - eye(shooter.stance) }, shot: true });
       }
-      const struck = hit && { seat: Number(hit.seat), head: hit.head, health: Number(hit.health) };
+      const struck = hit && {
+        seat: Number(hit.seat), zone: Number(hit.zone), damage: Number(hit.damage), health: Number(hit.health), armor: Number(hit.armor),
+      };
       const other = struck && this.fighters.get(struck.seat);
       if (struck && other) {
-        other.health = struck.health;
+        Object.assign(other, { left: struck.health, hurt: Number(time), armor: struck.armor });
         if (!struck.health) {
           other.alive = false;
           other.deaths++;
           if (shooter) shooter.kills++;
         }
       }
-      this.#on.shot?.({ seat: Number(seat), from: narrow(from), to: narrow(to), hit: struck ?? undefined });
+      this.#on.shot?.({ seat: Number(seat), time: Number(time), from: narrow(from), to: narrow(to), hit: struck ?? undefined });
       if (struck && !struck.health) this.#on.seats?.();
     } else if (event.name === "SpawnEvent") {
-      const { seat, time, at, round } = event.fields;
+      const { seat, time, at, yaw, round } = event.fields;
       const f = this.fighters.get(Number(seat));
       this.#told(Number(time));
       // One in the very block that ended their round came too late.
@@ -266,7 +300,10 @@ export class Match {
         for (const g of this.fighters.values()) Object.assign(g, { kills: 0, deaths: 0 });
         this.#on.seats?.();
       }
-      Object.assign(f, { alive: true, health: HEALTH, rounds: MAGAZINE, shield: Number(time) + SHIELD_MS, heard: this.now() });
+      Object.assign(f, {
+        alive: true, left: HEALTH, hurt: 0, armor: ARMOR, rounds: MAGAZINE, shield: Number(time) + SHIELD_MS, heard: this.now(),
+        yaw: fromYaw(yaw), pitch: 0, stance: 0,
+      });
       f.trail = [{ time: Number(time), at: narrow(at) }];
       this.#on.spawned?.(f.seat);
     } else if (event.name === "SeatEvent") {
@@ -274,8 +311,9 @@ export class Match {
       const player = event.fields.player;
       if (!player) this.fighters.delete(seat);
       else {
-        this.fighters.set(seat, {
-          seat, name: toBase58(player), alive: false, health: 0, rounds: 0, kills: 0, deaths: 0, shield: 0, heard: this.now(), yaw: 0, pitch: 0,
+        this.#sit({
+          seat, name: toBase58(player), alive: false, left: 0, hurt: 0, armor: 0, rounds: 0, kills: 0, deaths: 0, shield: 0, heard: this.now(),
+          yaw: 0, pitch: 0, stance: 0,
           trail: [{ time: 0, at: { x: 0, y: 0, z: 0 } }],
         });
       }
@@ -325,14 +363,16 @@ export class Shooter {
     return run(this.#wallet, spawn.invocation(this.#app, gas(), { seat: BigInt(seat) }), spawn, 3000);
   }
 
-  step(seat: number, path: Point[], yaw: number, pitch: number) {
-    const args = { seat: BigInt(seat), path: path.map(wide), yaw: toYaw(yaw), pitch: BigInt(Math.round((pitch / TURN) * 65536)) };
+  step(seat: number, path: Point[], yaw: number, pitch: number, stance: number) {
+    const args = {
+      seat: BigInt(seat), path: path.map(wide), yaw: toYaw(yaw), pitch: BigInt(Math.round((pitch / TURN) * 65536)), stance: BigInt(stance),
+    };
     return run(this.#wallet, step.invocation(this.#app, gas(), args), step, 3000);
   }
 
   /** `seen` is the session's time of what was on the screen. */
-  fire(seat: number, at: Point, ray: Point, seen: number) {
-    const args = { seat: BigInt(seat), at: wide(at), ray: wide(ray), seen: BigInt(Math.round(seen)) };
+  fire(seat: number, at: Point, ray: Point, seen: number, stance: number) {
+    const args = { seat: BigInt(seat), at: wide(at), ray: wide(ray), seen: BigInt(Math.max(0, Math.round(seen))), stance: BigInt(stance) };
     return run(this.#wallet, fire.invocation(this.#app, gas(), args), fire, 3000);
   }
 
@@ -357,10 +397,4 @@ export class Shooter {
 export async function best(flyby: Flyby, app: ContractAddress) {
   const { value, stateBlockHeight } = await standings.view({ client: flyby.client, address: app, args: undefined });
   return { block: Number(stateBlockHeight), winners: value.map((w) => ({ name: toBase58(w.player), wins: Number(w.wins) })) };
-}
-
-/** Which way a player looks, as a ray of `REACH`. */
-export function look(yaw: number, pitch: number): Point {
-  const flat = Math.cos(pitch) * REACH;
-  return { x: Math.round(Math.sin(yaw) * flat), y: Math.round(Math.cos(yaw) * flat), z: Math.round(Math.sin(pitch) * REACH) };
 }

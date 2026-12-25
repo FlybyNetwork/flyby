@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
 import type { Flyby } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { EYE, type Point } from "./arena.ts";
-import { type Fighter, GLIDE_MS, Match } from "./game.ts";
+import { CROUCHED, eye, GLIDE_MS, Match, placed, type Point } from "./game.ts";
 import { Holdfast, holdfast } from "./holdfast.ts";
 
 const wide = ({ x, y, z }: Point) => ({ x: BigInt(x), y: BigInt(y), z: BigInt(z) });
 const middle = wide({ x: 0, y: 0, z: 0 });
-const pose = (at = middle) => ({ at, yaw: 0n, pitch: 0n });
+const EYE = eye(0);
+const pose = (at = middle, stance = 0n) => ({ at, yaw: 0n, pitch: 0n, stance });
 const fighter = (seat: number, kills = 0n, alive = false) => ({
-  seat: BigInt(seat), player: new Uint8Array(32).fill(seat + 1), alive, health: 100n, rounds: 30n, kills, deaths: 0n, safe: false, away: 0n,
+  seat: BigInt(seat), player: new Uint8Array(32).fill(seat + 1), alive, health: 100n, armor: 60n, hurt: 0n, rounds: 30n, kills, deaths: 0n, safe: false, away: 0n,
   pose: pose(),
 });
 const [last, next] = [1n, 2n].map((number) => ({ number, starts: 0n, ends: 0n }));
@@ -19,11 +19,10 @@ const resting = { ...next!, starts: BigInt(Date.now() + 60_000) };
 /** A page on a session that says what the test wants, as of block 9. */
 function page(t: TestContext) {
   t.after(() => mock.restoreAll());
-  const { arena, round, fighters } = Holdfast.v0_1;
+  const { round, fighters } = Holdfast.v0_1;
   let rounds: unknown[] = [];
   let there: unknown[] = [];
   const view = (value: () => unknown) => (async () => ({ value: value(), stateBlockHeight: 9n })) as never;
-  mock.method(arena, "view", view(() => [{ low: middle, high: middle }]));
   mock.method(round, "view", view(() => rounds.shift()));
   mock.method(fighters, "view", view(() => there));
   for (const name of ["RoundEvent", "SeatEvent", "ShotEvent", "SpawnEvent", "StepEvent"] as const) {
@@ -49,7 +48,8 @@ function page(t: TestContext) {
 }
 
 const shot = (seat: number, time: number, from: Point, killed?: number) => ({
-  seat: BigInt(seat), time: BigInt(time), from: wide(from), to: middle, hit: killed === undefined ? null : { seat: BigInt(killed), head: false, health: 0n },
+  seat: BigInt(seat), time: BigInt(time), from: wide(from), stance: 0n, to: middle,
+  hit: killed === undefined ? null : { seat: BigInt(killed), zone: 1n, damage: 33n, health: 0n, armor: 0n },
 });
 
 test("a page that connects again between rounds still has the scores of the last", async (t) => {
@@ -68,10 +68,10 @@ test("a page that connects again between rounds still has the scores of the last
 test("the first player of a round clears the scores of the last", async (t) => {
   const { match, read, hear, kills } = page(t);
   await (await read(last, next, fighter(0, 3n), fighter(1, 5n)))();
-  hear("SpawnEvent", { seat: 0n, time: 5n, at: middle, round: 2n });
+  hear("SpawnEvent", { seat: 0n, time: 5n, at: middle, yaw: 0n, round: 2n });
   assert.deepEqual(kills(), [0, 0]);
   hear("ShotEvent", shot(0, 6, { x: 0, y: 0, z: EYE }, 1));
-  hear("SpawnEvent", { seat: 1n, time: 7n, at: middle, round: 2n });
+  hear("SpawnEvent", { seat: 1n, time: 7n, at: middle, yaw: 0n, round: 2n });
   assert.deepEqual(kills(), [1, 0]);
   assert(match.contested());
 });
@@ -118,7 +118,7 @@ test("the page has others where the contract looks for them", () => {
     let time = 1000;
     const trail = Array.from({ length: 2 + pick(20) }, () => ({ time: (time += 10 + pick(pick(4) ? 60 : 900)), at: { x: pick(3000), y: pick(3000), z: pick(200) } }));
     for (let then = trail[0]!.time; then < time + 50; then += 1 + pick(20)) {
-      const [here, there] = [Match.placed({ trail } as unknown as Fighter, then), rewound(trail.toReversed(), then)];
+      const [here, there] = [placed({ trail }, then), rewound(trail.toReversed(), then)];
       for (const way of ["x", "y", "z"] as const) assert(Math.abs(here[way] - there[way]) < 1, `${then}: ${here[way]} ${there[way]}`);
     }
   }
@@ -172,7 +172,7 @@ test("a slow reading is dropped once a newer one was taken", async (t) => {
   mock.method(Holdfast.v0_1.fighters, "view", async () => (await new Promise<void>((done) => (go = done)), { value: [fighter(0, 1n)], stateBlockHeight: 9n }));
   const slow = await read(last, last, fighter(0, 1n));
   await new Promise(setImmediate);
-  assert.deepEqual([match.blocks.length, match.isRead], [1, false], "the arena is known before who sits where");
+  assert(!match.isRead);
   mock.method(Holdfast.v0_1.fighters, "view", real);
   await (await read(last, last, fighter(0, 5n)))();
   assert(match.isRead);
@@ -180,4 +180,38 @@ test("a slow reading is dropped once a newer one was taken", async (t) => {
   go();
   await slow();
   assert.deepEqual(kills(), [5]);
+});
+
+test("health comes back by the session's clock, and armour does not", async (t) => {
+  let real = 0;
+  mock.method(performance, "now", () => real);
+  mock.method(Date, "now", () => 5e12 + real);
+  const { match, read, hear } = page(t);
+  // Hit seven seconds ago, so that two of healing are in what the session says.
+  await (await read(last, last, fighter(0, 0n, true), { ...fighter(1, 0n, true), health: 90n, hurt: 7000n }))();
+  const { placed: where, fighters } = match;
+  const ben = () => fighters.get(1)!;
+  assert.equal(ben().health, 90);
+  real += 300;
+  assert.equal(ben().health, 96);
+  real += 1000;
+  assert.equal(ben().health, 100);
+  const hit = { seat: 1n, zone: 2n, damage: 41n, health: 70n, armor: 19n };
+  hear("ShotEvent", { ...shot(0, 5e12 + real, { x: 0, y: 0, z: EYE }), hit });
+  for (const [ms, health] of [[0, 70], [5000, 70], [5050, 71], [9000, 100]] as const) {
+    real += ms;
+    assert.deepEqual([ben().health, ben().armor], [health, 19]);
+    real -= ms;
+  }
+  hear("ShotEvent", { ...shot(0, 5e12 + real + 1, { x: 0, y: 0, z: EYE }, 1) });
+  real += 20_000;
+  assert.deepEqual([ben().health, ben().alive], [0, false]);
+  assert.deepEqual(where(ben(), 5e12), { x: 0, y: 0, z: 0 });
+});
+
+test("whoever crouches to fire has their feet where they are", async (t) => {
+  const { match, read, hear } = page(t);
+  await (await read(last, last, fighter(0, 0n, true)))();
+  hear("ShotEvent", { ...shot(0, 100, { x: 5, y: 0, z: 259 + eye(CROUCHED) }), stance: BigInt(CROUCHED) });
+  assert.deepEqual(match.fighters.get(0)!.trail.at(-1)!.at, { x: 5, y: 0, z: 259 });
 });
