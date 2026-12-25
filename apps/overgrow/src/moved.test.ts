@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { whenMoved } from "../../moved.ts";
 
 test("a page starts over when, and only when, its session is replaced", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   let answer = () => Response.json({ app: "old" });
   t.mock.method(globalThis, "fetch", async () => answer());
   let moves = 0;
@@ -23,25 +23,25 @@ test("a page starts over when, and only when, its session is replaced", async (t
 });
 
 test("a page that was not told its contract goes by the first it reads", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   let answer = () => new Response("", { status: 404 });
-  t.mock.method(globalThis, "fetch", async () => answer());
+  const { mock } = t.mock.method(globalThis, "fetch", async () => answer());
   let moves = 0;
   const settled = () => new Promise((done) => setImmediate(done));
-  const later = () => (t.mock.timers.tick(15_000), settled());
+  const pass = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) t.mock.timers.tick(1000), await settled();
+  };
   whenMoved("/game.json", () => moves++);
   await settled();
+  await pass(120);
+  assert.equal(mock.callCount(), 121, "once a second while there is no file");
   answer = () => Response.json({ app: "old" });
-  t.mock.timers.tick(1000);
-  await settled();
+  await pass(1);
   answer = () => Response.json({ app: "new" });
-  t.mock.timers.tick(1000);
-  await settled();
+  await pass(14);
   assert.equal(moves, 0, "asks less often once it knows");
-  answer = () => Response.json({ app: "old" });
-  await later();
-  assert.equal(moves, 0);
-  answer = () => Response.json({ app: "new" });
-  await later();
+  await pass(1);
+  assert.equal(moves, 1);
+  await pass(60);
   assert.equal(moves, 1);
 });

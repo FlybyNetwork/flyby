@@ -1,4 +1,4 @@
-import { type Flyby, gas, needsMemo, openRpc, run, sendOnce, TOKEN } from "@flyby/sdk";
+import { type Flyby, gas, lateBy, needsMemo, openRpc, run, sendOnce, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { Asset, Keypair, Operation, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { keys } from "../../account.ts";
@@ -60,7 +60,7 @@ export class Earner {
       const source = await server.getAccount(this.account);
       const tx = new TransactionBuilder(source, { fee: "10000", networkPassphrase: network.passphrase })
         .addOperation(payment)
-        .setTimeout(60)
+        .setTimeout(60 + (await lateBy(server)))
         .build();
       tx.sign(this.#stellar);
       return tx;

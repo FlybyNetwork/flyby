@@ -2,8 +2,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Account, Address, Asset, Keypair, nativeToScVal, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, sendOnce, sendSurely } from "@flyby/sdk";
+import { Account, Address, Asset, type contract, Keypair, nativeToScVal, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, sendOnce, sendSurely, signFor } from "@flyby/sdk";
 
 const net = NETWORKS.local;
 const key = Keypair.random();
@@ -230,4 +230,33 @@ test("nothing is signed that allows more than the deposit itself", () => {
   assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(thief, 100n)]]), more);
   assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(hub, 100n)], [thief, "transfer", ...to(thief, 9n)]]), more);
   assert.throws(() => check([hub, "deposit", ...deposit], [[token, "transfer", ...to(hub, 100n)]], 2), more);
+});
+
+test("someone who approved with a passkey is not asked again because an answer was lost", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const built = new TransactionBuilder(new Account(key.publicKey(), "5"), { fee: "100", networkPassphrase: net.passphrase })
+    .addOperation(Operation.bumpSequence({ bumpTo: "0" })).setTimeout(60).build();
+  let [asked, looks] = [0, 0];
+  const call = (lost: number) => ({
+    built,
+    simulate: async () => {
+      if (++looks <= lost) throw new Error("the answer was lost");
+    },
+    simulationData: {},
+    sign: async () => built.sign(key),
+    signed: built,
+  }) as unknown as contract.AssembledTransaction<unknown>;
+  const from = { address: "", payer: key, approve: async () => void asked++ };
+  const wait = async <T>(work: Promise<T>) => {
+    let over = false;
+    const done = work.finally(() => (over = true));
+    done.catch(() => {});
+    while (!over) t.mock.timers.tick(1000), await new Promise(setImmediate);
+    return done;
+  };
+  await wait(signFor(call(2), from));
+  assert.deepEqual([asked, looks], [1, 3]);
+  looks = 0;
+  await assert.rejects(wait(signFor(call(Infinity), from)), /lost/);
+  assert.deepEqual([asked, looks], [2, 5]);
 });
