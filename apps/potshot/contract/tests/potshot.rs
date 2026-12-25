@@ -542,6 +542,38 @@ fn nobody_wins_with_fewer_kills_than_someone_who_left() {
 }
 
 #[test]
+fn nobody_wins_with_as_many_kills_as_someone_who_left() {
+    let s = duel();
+    kill(&s);
+    s.pass(BACK_MS);
+    s.run("ben", || game().spawn(1)).assert_success();
+    s.pass(10);
+    s.put("ben", 1, at(-1750, 1000, 0));
+    while s.fighter(0).alive {
+        let p = s.fighter(0).pose.at;
+        s.fire("ben", 1, at(p.x, p.y, 100), 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+    assert_eq!([s.fighter(0).kills, s.fighter(1).kills], [1, 1]);
+    s.run("ann", || game().leave(0)).assert_success();
+    s.pass(ROUND_MS);
+    s.run("anyone", || game().end()).assert_success();
+    s.pass(10);
+    assert_eq!((s.round().number, s.standings()), (2, vec![]));
+}
+
+#[test]
+fn a_shot_that_meets_nothing_ends_where_its_ray_does() {
+    let s = duel();
+    let feet = s.fighter(0).pose.at;
+    let shot = s.run("ann", move || game().fire(0, feet, at(200, -100, 60), 0));
+    shot.assert_success();
+    let shot = &shot.filter_events::<ShotEvent>(&who("game"))[0];
+    let end = at(feet.x + 200, feet.y - 100, feet.z + EYE + 60);
+    assert_eq!((shot.payload().to, shot.payload().hit), (end, None));
+}
+
+#[test]
 fn kills_of_an_earlier_round_do_not_stay_behind() {
     let s = duel();
     win(&s);
