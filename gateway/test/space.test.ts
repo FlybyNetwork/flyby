@@ -41,6 +41,7 @@ test("a session slows down before it takes only cash-outs, for its disk and for 
   assert.deepEqual(at(1, 0.1), [true, true]);
   assert.deepEqual(at(500, 0.4), [true, false]);
   assert.deepEqual(at(500, 0.6), [true, true]);
+  assert.match(shortOf({ freeGb: 5, memory: 0.6 }).low!, /5 GB .* and 60%/);
 });
 
 test("memory is given as the engine takes it", () => {

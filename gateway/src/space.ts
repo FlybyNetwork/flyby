@@ -46,6 +46,9 @@ export async function roomIn(dir: string, given = ENGINE_MEMORY): Promise<Room> 
 
 /** Whether it is time to slow down, and whether to take only cash-outs: a full disk or memory stops the engine for good. */
 export const shortOf = ({ freeGb, memory = 0 }: Room) => ({
-  low: freeGb < LOW_GB ? `Only ${freeGb} GB of disk left` : memory > LOW_MEMORY ? `${Math.round(memory * 100)}% of the engine's memory is in use` : undefined,
+  low: [
+    freeGb < LOW_GB && `Only ${freeGb} GB of disk are left`,
+    memory > LOW_MEMORY && `${Math.round(memory * 100)}% of the engine's memory is in use`,
+  ].filter(Boolean).join(" and ") || undefined,
   full: freeGb < FULL_GB || memory > FULL_MEMORY,
 });

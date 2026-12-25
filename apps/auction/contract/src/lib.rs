@@ -292,6 +292,9 @@ impl Auction {
     pub fn settle(&mut self, auction: u64) {
         let mut sale = self.running(auction);
         if self.was_away(auction, &mut sale) {
+            // It gets no more time until the timer has looked again: a session that is short
+            // of room takes calls, but runs no timers.
+            self.looks.at_mut(&auction).set(&TimePoint::new(u64::MAX));
             let tasks = self.config.get().tasks;
             return tasks.client().schedule(auction, BEAT_MS, u32::MAX);
         }

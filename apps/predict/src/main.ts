@@ -157,12 +157,16 @@ const { again } = flyby.watch({
 });
 
 let known = 0;
+let asked = 0;
 setInterval(() => {
   draw();
   // Nothing on the session says that a round started, and its first price comes a second later.
   const now = Math.floor(clock.now() / ROUND_MS) + Math.floor((clock.now() - KNOWN_MS) / ROUND_MS);
-  if (now === known) return;
+  // A feed that was silent then has its first price later.
+  const late = market?.start === null && performance.now() - asked > KNOWN_MS;
+  if (now === known && !late) return;
   known = now;
+  asked = performance.now();
   again().catch((e) => console.warn("Could not read the market:", e));
 }, 100);
 $("notice").textContent = "";
