@@ -754,6 +754,8 @@ fn the_gun_keeps_its_pace_and_empties() {
     s.pass(RELOAD_MS / 2);
     s.fire("ann", 0, sky, 0).refused(PotshotError::NotReady);
     s.pass(RELOAD_MS / 2);
+    // A full gun has nothing to reload.
+    s.run("ann", || game().reload(0)).refused(PotshotError::NotReady);
     s.fire("ann", 0, sky, 0).assert_success();
 }
 
@@ -1100,6 +1102,36 @@ fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     s.run("ben", || game().spawn(2)).refused(PotshotError::TooSoon);
     s.pass(BACK_MS);
     s.run("ben", || game().spawn(2)).assert_success();
+}
+
+#[test]
+fn whoever_takes_the_seat_of_someone_away_is_unhurt() {
+    let s = duel();
+    let p = s.fighter(1).pose.at;
+    s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+    s.pass(AWAY_MS);
+    for seat in 2..SEATS {
+        s.run(&format!("p{seat}"), move || game().join(seat)).assert_success();
+        s.pass(10);
+    }
+    s.seated.borrow_mut().clear();
+    s.enter("cat", 1);
+    let cat = s.fighter(1);
+    assert_eq!((cat.player, cat.alive, cat.health), (who("cat"), true, HEALTH));
+}
+
+#[test]
+fn the_dead_neither_shoot_nor_reload() {
+    let s = duel();
+    // So that there is something to reload.
+    s.fire("ben", 1, at(1000, 1000, 100), 0).assert_success();
+    kill(&s);
+    s.pass(RELOAD_MS);
+    let p = s.fighter(0).pose.at;
+    s.fire("ben", 1, at(p.x, p.y, 100), 0).refused(PotshotError::Down);
+    s.run("ben", || game().reload(1)).refused(PotshotError::Down);
+    assert_eq!(s.fighter(0).health, HEALTH);
 }
 
 #[test]
