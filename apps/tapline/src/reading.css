@@ -102,5 +102,5 @@ td.n { font-family: "Martian Mono Variable", ui-monospace, monospace; font-weigh
 .month .up { fill: var(--ink); }
 .month .down { fill: var(--mark); stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .month figcaption { display: flex; justify-content: space-between; gap: 1rem; padding: 0.8rem var(--side) 0; border-top: 1px solid var(--ink); font: 600 0.9rem "Martian Mono Variable", ui-monospace, monospace; }
-.month .mid { text-align: center; }
+.month .mid { margin-left: auto; text-align: center; }
 .month figure p { padding: 0.5rem var(--side) 1.4rem; font-size: 0.95rem; }
