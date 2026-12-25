@@ -18,7 +18,7 @@ export const preview = (at: string, pages = ["index.html"]) =>
           const names = loadEnv(mode, process.cwd(), "VITE_");
           return html
             // Link previews need the picture's full address.
-            .replace('content="/social.png"', `content="${names[at] ?? ""}/social.png"`)
+            .replace(/content="(\/social\.\w+)"/, `content="${names[at] ?? ""}$1"`)
             .replaceAll("http://localhost:5172", names.VITE_FLYBY ?? "http://localhost:5172");
         },
       },

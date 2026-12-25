@@ -46,6 +46,8 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
 <h2>What to test</h2>
 <ul>
 <li>A stranger's record: <code>receive</code> with another <code>app</code> must be refused.</li>
+<li>A forged delivery: <code>flyby_receive</code> must refuse anyone but the port.</li>
+<li>A forged release: <code>flyby_release</code> must refuse anyone but the port's operator.</li>
 <li>A stranger's move: another caller, and a player of another record.</li>
 <li>A release in the middle of something. The operator can ask at any moment, so <code>flyby_release</code> must always work.</li>
 <li>The same record twice: home, then handed over again under a new number.</li>

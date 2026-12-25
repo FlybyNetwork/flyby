@@ -1,0 +1,25 @@
+// Runs a Holdfast arena through a public Flyby gateway: deploys the game once and opens its room. After that the
+// game needs no host. The keys of its computer players are made and funded here, for whoever plays them.
+
+import { randomBytes } from "node:crypto";
+import { engineAddress, type Flyby, gas } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { openRoom, type Room } from "../../room.ts";
+import { load, save } from "../../saved.ts";
+import { SEATS } from "../src/game.ts";
+import { Holdfast } from "../src/holdfast.ts";
+
+const CODE = new URL("../../../contracts/engine/holdfast.rv32a", import.meta.url);
+
+export async function startHost(flyby: Flyby, file: string, report: (event: Record<string, unknown>) => void) {
+  const seed = () => randomBytes(32).toString("hex");
+  const saved = load<Room>(file, () => ({ stellar: seed(), engine: seed(), bots: Array.from({ length: SEATS - 1 }, seed) }));
+  const { home, app } = await openRoom(flyby, saved, () => save(file, saved), report, {
+    code: CODE,
+    start: (home) => (at) =>
+      Holdfast.v0_1.initialize.invocation(at, gas(), { config: { port: engineAddress(flyby.status.port), home } }),
+  });
+
+  const bots = saved.bots.map((key) => toBase58(flyby.wallet(Buffer.from(key, "hex")).account.address));
+  return { app, home, bots, stop: () => {} };
+}

@@ -1011,16 +1011,77 @@ test("the engine slows down for background programs and speeds up for people", a
   for (let i = 0; i < 100 && options.pace.blockMs() === 10; i++) await sleep(100);
   assert.equal(options.pace.blockMs(), 500);
 
-  // Nor must the reads of a page that nobody looks at.
-  const page = { hidden: true };
+  // Nor must the reads of a page that nobody looks at, or that nobody has touched for long.
+  const page = Object.assign(new EventTarget(), { hidden: true });
   Object.assign(globalThis, { document: page });
   t.after(() => Reflect.deleteProperty(globalThis, "document"));
-  const { client } = await openFlyby(url);
+  const watched = await openFlyby(url);
+  const { client } = watched;
   await client.getChainTip();
   assert.equal(options.pace.blockMs(), 500);
   page.hidden = false;
   await client.getChainTip();
   assert.equal(options.pace.blockMs(), 10);
+  const { now } = Date;
+  t.after(() => (Date.now = now));
+  Date.now = () => now() + 901_000;
+  for (let i = 0; i < 100 && options.pace.blockMs() === 10; i++) await sleep(100), await client.getChainTip();
+  assert.equal(options.pace.blockMs(), 500);
+  let connected = 0;
+  t.after(watched.follow({ contracts, take: () => {}, connected: () => connected++ }));
+  for (let i = 0; i < 40 && !connected; i++) await sleep(50);
+  assert.equal(connected, 1);
+  await sleep(200);
+  assert.equal(options.pace.blockMs(), 500);
+  page.dispatchEvent(new Event("pointermove"));
+  for (let i = 0; i < 20 && options.pace.blockMs() !== 10; i++) await sleep(50);
+  assert.equal(options.pace.blockMs(), 10);
+});
+
+test("a page keeps the session awake only while someone is at it", async (t) => {
+  const asked: string[] = [];
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const [{ fetch }, { now }] = [globalThis, Date];
+  let later = 0;
+  Object.assign(globalThis, {
+    document: page,
+    fetch: (to: string, init?: RequestInit) => {
+      if (to.includes("/rpc")) asked.push(to.includes("&background") ? "background" : "awake");
+      return fetch(to, init);
+    },
+  });
+  Date.now = () => now() + later;
+  t.after(() => {
+    Object.assign(globalThis, { fetch });
+    Date.now = now;
+    Reflect.deleteProperty(globalThis, "document");
+  });
+  // A page that could not start opens it again and again.
+  for (let i = 0; i < 5; i++) await openFlyby(url);
+  const { client } = await openFlyby(url);
+  const since = async (work: () => unknown) => {
+    asked.length = 0;
+    await work();
+    return [...asked];
+  };
+  const touch = (kind: string) => since(() => page.dispatchEvent(new Event(kind)));
+  const call = () => since(() => client.getChainTip());
+  assert.deepEqual(await call(), ["awake"]);
+  assert.deepEqual(await touch("pointermove"), [], "it is awake already");
+  later += 600_000;
+  assert.deepEqual(await touch("pointermove"), ["awake"], "it rests by now, and nothing else calls");
+  later += 901_000;
+  assert.deepEqual(await call(), ["background"]);
+  page.hidden = true;
+  assert.deepEqual(await touch("visibilitychange"), []);
+  later += 901_000;
+  page.hidden = false;
+  assert.deepEqual(await touch("visibilitychange"), ["awake"], "someone came back");
+  // One opened in the background has woken nothing yet.
+  page.hidden = true;
+  await openFlyby(url);
+  page.hidden = false;
+  assert.deepEqual(await touch("visibilitychange"), ["awake"], "someone came for the first time");
 });
 
 test("blocks are told with every call signed, except the newest", async () => {

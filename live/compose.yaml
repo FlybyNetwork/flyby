@@ -14,6 +14,7 @@ x-names: &names
   VITE_PREDICT: https://predict.flyby.network
   VITE_BUDGET: https://budget.flyby.network
   VITE_STREAM: https://stream.flyby.network
+  VITE_HOLDFAST: https://holdfast.flyby.network
   VITE_GATEWAY: https://session.flyby.network
 services:
   flyby:
@@ -38,6 +39,7 @@ services:
       - predict:/flyby/apps/predict/data
       - budget:/flyby/apps/budget/data
       - stream:/flyby/apps/stream/data
+      - holdfast:/flyby/apps/holdfast/data
       - site:/flyby/site/data
       - dist:/flyby/dist
   web:
@@ -66,6 +68,7 @@ volumes:
   predict:
   budget:
   stream:
+  holdfast:
   site:
   dist:
   certificates:

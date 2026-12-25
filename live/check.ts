@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
-const apps = ["OVERGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM"].map((name) => {
+const apps = ["OVERGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "HOLDFAST"].map((name) => {
   const at = process.env[`VITE_${name}`];
   assert(at, `VITE_${name} is not set`);
   return `${at}/`;
@@ -19,13 +19,13 @@ const pages = [
   ...["/", "/docs/", "/docs/first-app/", "/docs/council/", "/apps/", "/use/", "/status/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
   ...["/", "/play/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   ...apps,
-  ...["OVERGROW", "EXCHANGE"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
+  ...["OVERGROW", "EXCHANGE", "HOLDFAST"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
 ];
 for (const page of pages) {
   const answer = await get(page);
   assert.match(answer.headers.get("content-security-policy") ?? "", /script-src 'self'.*frame-ancestors 'none'/, page);
   const text = await answer.text();
-  const own = /docs|skill/.test(page) || !/(localhost|127\.0\.0\.1):(517\d|8787)/.test(text);
+  const own = /docs|skill/.test(page) || !/(localhost|127\.0\.0\.1):(51[78]\d|8787)/.test(text);
   assert(own, `${page} names a development address`);
   const image = text.match(/og:image" content="([^"]+)"/)?.[1];
   if (!page.endsWith(".md")) {

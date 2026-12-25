@@ -118,12 +118,16 @@ impl Game {
     }
 
     fn receive(&self, arrival: u64) -> TransactResult {
+        self.receive_from(arrival, HOME)
+    }
+
+    fn receive_from(&self, arrival: u64, app: StellarAddress) -> TransactResult {
         self.run("operator", move || {
             let empty: [u8; 0] = [];
             port().receive(
                 arrival,
                 &who("predict"),
-                &HOME,
+                &app,
                 b"market".as_slice().try_into().unwrap(),
                 empty.as_slice().try_into().unwrap(),
                 empty.as_slice().try_into().unwrap(),
@@ -334,6 +338,22 @@ fn a_lower_price_pays_the_other_side() {
 }
 
 #[test]
+fn a_second_with_two_prices_counts_as_the_middle() {
+    let g = Game::new();
+    g.at(1000);
+    g.stake("alice", 1, true, 100).assert_success();
+    g.env.advance_block();
+    g.stake("carol", 1, false, 100).assert_success();
+    g.price(ROUND + 10, 200);
+    g.price(ROUND + 500, 100);
+    g.price(2 * ROUND + 10, 140);
+    g.at(2 * ROUND + 1000);
+    g.tick(1).assert_success();
+    let closed = g.result(1).unwrap();
+    assert_eq!((closed.start, closed.end, closed.outcome), (150, 140, Outcome::Down));
+}
+
+#[test]
 fn a_round_that_decides_nothing_gives_everything_back() {
     // One side only, a price that stood still, and one missing at the start or at the end.
     for (both, start, end) in [
@@ -489,10 +509,42 @@ fn no_round_starts_at_a_price_from_before_stakes_closed() {
 }
 
 #[test]
-fn only_the_timer_contract_ticks() {
+fn only_the_timer_contract_ticks_and_only_the_port_delivers() {
     let g = Game::new();
     let tick = || FlybyTickClient::new(&who("predict")).flyby_tick(1);
     fails(g.run("alice", tick), PredictError::NotAllowed);
+    let forged = || {
+        let key = b"record".as_slice().try_into().unwrap();
+        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        FlybyAppClient::new(&who("predict")).flyby_receive(ID + 1, &HOME, key, state, data)
+    };
+    fails(g.run("alice", forged), PredictError::NotAllowed);
+}
+
+#[test]
+fn there_is_one_market_and_it_is_its_own() {
+    let g = Game::new();
+    g.env.advance_block();
+    let release = |id: u64| move || FlybyAppClient::new(&who("predict")).flyby_release(id);
+    fails(g.receive(ID + 1), PredictError::WrongMarket);
+    fails(g.run("operator", release(ID + 1)), PredictError::WrongMarket);
+    g.run("operator", release(ID)).assert_success();
+    g.env.advance_block();
+    fails(g.receive_from(ID + 1, StellarAddress::Contract([9; 32])), PredictError::Stranger);
+    fails(g.run("operator", release(ID)), PredictError::WrongMarket);
+    g.receive(ID + 1).assert_success();
+}
+
+#[test]
+fn the_timer_comes_once_the_second_that_decides_is_over() {
+    let g = Game::new();
+    g.at(1000);
+    g.stake("alice", 1, true, 100).assert_success();
+    g.env.advance_block();
+    let round = g.number(1);
+    let task = move || FlybyTasksClient::new(&who("tasks")).task(&who("predict"), round);
+    let task = g.run("operator", task).assert_return_as::<Option<Task>>().unwrap();
+    assert_eq!((*task.due / 1_000_000, task.left), ((round + 2) * ROUND + 1000, 1));
 }
 
 #[test]

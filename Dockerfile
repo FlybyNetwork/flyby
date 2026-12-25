@@ -5,7 +5,7 @@ FROM node:24-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates procps && rm -rf /var/lib/apt/lists/*
 COPY --from=engine /engine/bin/thruput /usr/local/bin/
 WORKDIR /flyby
-RUN mkdir -p dist gateway/data apps/tapline/data apps/overgrow/data apps/exchange/data apps/dice/data apps/auction/data apps/predict/data apps/budget/data apps/stream/data site/data && chown -R node:node /flyby
+RUN mkdir -p dist gateway/data apps/tapline/data apps/overgrow/data apps/exchange/data apps/dice/data apps/auction/data apps/predict/data apps/budget/data apps/stream/data apps/holdfast/data site/data && chown -R node:node /flyby
 USER node
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node sdk/package.json sdk/
@@ -20,6 +20,7 @@ COPY --chown=node:node apps/auction/package.json apps/auction/
 COPY --chown=node:node apps/predict/package.json apps/predict/
 COPY --chown=node:node apps/budget/package.json apps/budget/
 COPY --chown=node:node apps/stream/package.json apps/stream/
+COPY --chown=node:node apps/holdfast/package.json apps/holdfast/
 COPY --chown=node:node site/package.json site/
 RUN npm ci
 COPY --chown=node:node . .

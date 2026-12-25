@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Apps on Flyby</title>
-    <meta name="description" content="Eight apps that run on Flyby: games, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
+    <meta name="description" content="Nine apps that run on Flyby: a shooter and other games, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
     <meta name="theme-color" content="#e6ebe4" />
     <meta property="og:title" content="Apps on Flyby" />
-    <meta property="og:description" content="Eight apps that run on Flyby: games, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
+    <meta property="og:description" content="Nine apps that run on Flyby: a shooter and other games, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -15,7 +15,7 @@
   <body>
     <main id="main" class="projects">
       <div class="opening">
-        <h1>Eight apps, one platform</h1>
+        <h1>Nine apps, one platform</h1>
         <p class="lede">Each is one or two small contracts and a page, built on what every other app gets. Play them with test money, then copy the one closest to your idea.</p>
       </div>
 
@@ -48,6 +48,22 @@
             <div><dt>On Stellar</dt><dd>The best twenty players, written after every round won</dd></div>
           </dl>
           <p class="see">Source: <code>apps/overgrow</code></p>
+        </div>
+      </section>
+
+      <section id="holdfast" class="project">
+        <a class="app" data-app="holdfast">
+          <img src="/src/shots/holdfast.jpg" width="1800" height="1140" loading="lazy" alt="Holdfast: the view over a rifle with a red dot sight, between rusty containers at a dock." />
+        </a>
+        <div>
+          <h2><a data-app="holdfast">Holdfast</a></h2>
+          <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
+          <p>The contract knows every container of the dock, the running speed and the rifle, and decides every step and shot itself. A shot counts if it was on target when the shooter's page says it saw them, up to 0.4 seconds ago.</p>
+          <dl class="terms">
+            <div><dt>Uses</dt><dd>Many calls a second from every player, events, computer players that use the same calls as you</dd></div>
+            <div><dt>On Stellar</dt><dd>The best twenty players, written after every round won</dd></div>
+          </dl>
+          <p class="see">Source of the contract: <code>apps/holdfast</code></p>
         </div>
       </section>
 

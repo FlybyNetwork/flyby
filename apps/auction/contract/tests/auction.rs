@@ -295,6 +295,21 @@ fn two_bids_shown_in_one_block_do_not_both_win() {
 }
 
 #[test]
+fn the_first_of_two_equal_bids_buys() {
+    let h = House::new();
+    h.bid("alice", 300, 300).assert_success();
+    h.bid("bob", 300, 300).assert_success();
+    h.bid("carol", 0, 300).assert_success();
+    h.at(PHASE);
+    fails(h.show("carol", 0), AuctionError::BadAmount);
+    h.show("bob", 300).assert_success();
+    h.at(PHASE + 1);
+    h.show("alice", 300).assert_success();
+    h.at(PHASE + 2);
+    assert_eq!(h.sale().best.unwrap().bidder, who("bob"));
+}
+
+#[test]
 fn an_auction_called_off_gives_everything_back() {
     let h = House::new();
     h.bid("alice", 300, 500).assert_success();
@@ -502,4 +517,10 @@ fn records_from_elsewhere_are_refused() {
     fails(h.receive(5, HOME, u32::MAX), AuctionError::BadState);
     let tick = || FlybyTickClient::new(&who("auction")).flyby_tick(ID);
     fails(h.run("alice", tick), AuctionError::NotAllowed);
+    let forged = || {
+        let key = b"record".as_slice().try_into().unwrap();
+        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        FlybyAppClient::new(&who("auction")).flyby_receive(ID + 1, &HOME, key, state, data)
+    };
+    fails(h.run("alice", forged), AuctionError::NotAllowed);
 }

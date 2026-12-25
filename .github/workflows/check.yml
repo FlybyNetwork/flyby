@@ -15,7 +15,7 @@ jobs:
       - run: npm run check
       - run: sh live/door.check.sh
       - run: node --test --experimental-test-module-mocks "apps/*.test.ts"
-      - run: npm test -w site -w apps/tapline -w apps/overgrow -w apps/exchange -w apps/stream -w apps/auction -w apps/predict -w apps/budget
+      - run: npm test -w site -w apps/tapline -w apps/overgrow -w apps/exchange -w apps/stream -w apps/auction -w apps/predict -w apps/budget -w apps/holdfast
       - run: node --test --test-force-exit test/bridge.test.ts test/once.test.ts test/services.test.ts test/saver.test.ts test/index-price.test.ts test/prices.test.ts test/member.test.ts test/stock.test.ts test/tail.test.ts test/keys.test.ts test/numbers.test.ts test/space.test.ts test/signature.test.ts test/client.test.ts test/prover.test.ts
         working-directory: gateway
   contracts:
@@ -28,6 +28,10 @@ jobs:
       - run: sh contracts/sources.sh | diff contracts/sources.txt -
       - run: cargo test --locked --no-fail-fast
         working-directory: ${{ matrix.chain }}
+      # Only the built contract has the little memory it really gets.
+      - if: matrix.chain == 'engine'
+        run: BUILT=1 cargo test --locked -p holdfast full_room
+        working-directory: engine
   # What needs the session's engine and a Stellar network of its own.
   session:
     runs-on: ubuntu-latest
@@ -46,7 +50,7 @@ jobs:
       - run: >
           curl -sf --retry 60 --retry-delay 3 --retry-all-errors
           "http://127.0.0.1:8400/friendbot?addr=GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"
-      - run: node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/council.test.ts
+      - run: node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/stellar.test.ts test/roundtrip.test.ts test/crash.test.ts test/room.test.ts test/council.test.ts
         working-directory: gateway
       # All of it at once, the way the README says.
       - run: |

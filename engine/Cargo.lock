@@ -483,6 +483,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "holdfast"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-port",
+ "holdfast",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"

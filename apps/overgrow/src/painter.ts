@@ -53,6 +53,8 @@ export class Painter {
 
   seed(seat: number, cell: number) {
     this.seeds.push({ seat, cell, at: performance.now() });
+    // They go as they are drawn, which a hidden page never does.
+    if (this.seeds.length > this.now.length) this.seeds.shift();
   }
 
   cellAt(event: MouseEvent) {

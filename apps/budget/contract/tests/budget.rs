@@ -305,8 +305,17 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.receive(next, HOME, 0, ends), BudgetError::BadTerms);
     fails(w.receive(next, HOME, MOST + 1, ends), BudgetError::BadTerms);
     fails(w.receive(next, HOME, 1, u64::MAX), BudgetError::BadTerms);
+    for amount in [0, -1, MOST, MOST + 1] {
+        fails(w.fund(amount), BudgetError::BadAmount);
+    }
     let tick = || FlybyTickClient::new(&who("budgets")).flyby_tick(ID);
     fails(w.run("agent", tick), BudgetError::NotAllowed);
+    let forged = move || {
+        let key = b"record".as_slice().try_into().unwrap();
+        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        FlybyAppClient::new(&who("budgets")).flyby_receive(next, &HOME, key, state, data)
+    };
+    fails(w.run("agent", forged), BudgetError::NotAllowed);
     // One that arrives after its time still ends.
     w.receive(next, HOME, 1, w.start - 5000).assert_success();
 }

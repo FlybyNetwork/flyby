@@ -165,6 +165,8 @@ fn a_record_runs_commits_and_goes_home() {
     s.next_block();
     s.increment().assert_abort();
     s.run("alice", || counter().commit(1)).assert_abort();
+    let left = s.run("alice", || port().delegation(1));
+    assert_eq!(left.assert_return_as::<Option<Delegation>>(), None);
 }
 
 #[test]
@@ -380,6 +382,9 @@ fn tokens_move_like_any_other_on_the_engine() {
         (s.balance("alice"), s.balance("bob"), s.balance("carol")),
         (45, 30, 25)
     );
+    // It would take the balance with it.
+    s.run("bob", || token().delete_balance()).assert_abort();
+    s.run("dave", || token().delete_balance()).assert_success();
 }
 
 #[test]

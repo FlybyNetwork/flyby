@@ -1,0 +1,62 @@
+:root {
+  color-scheme: dark; --night: #0b0d0f; --deck: #14181c; --line: #2a3037; --paper: #eef1f4; --dim: #aab3bd; --signal: #f4c95d; --rust: #e2674a;
+  font-family: "Archivo Variable", system-ui, sans-serif; font-size: 1.08rem; line-height: 1.55; color: var(--paper); background: var(--night);
+}
+* { box-sizing: border-box; margin: 0; }
+a { color: inherit; text-decoration-color: var(--signal); text-underline-offset: 4px; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+header, main, footer, .hello { width: min(68rem, 100% - 2.6rem); margin-inline: auto; }
+h1, h2, .name { font-stretch: 122%; font-weight: 800; line-height: 1.02; text-wrap: balance; }
+
+.top { background: linear-gradient(90deg, rgb(8 10 12 / 0.95), rgb(8 10 12 / 0.72) 45%, rgb(8 10 12 / 0.15)), linear-gradient(#0000 60%, var(--night)), url("./dock.webp") 60% 45% / cover; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 1.4rem 0; }
+.name { font-size: 1.15rem; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; }
+.go { padding: 0.8rem 1.7rem; border-radius: 3px; background: var(--signal); color: #14171b; font-weight: 750; text-decoration: none; }
+.go:hover { background: #f7d57e; }
+.hello { padding: clamp(3.5rem, 11vw, 8rem) 0 clamp(4rem, 12vw, 9rem); }
+h1 { font-size: clamp(2.5rem, 6.6vw, 5rem); max-width: 13ch; letter-spacing: -0.015em; }
+.lede { margin-top: 1.4rem; max-width: 35rem; font-size: 1.28rem; line-height: 1.45; color: #d4dae0; }
+h2 { font-size: clamp(1.6rem, 3.4vw, 2.4rem); margin-bottom: 1rem; }
+section { padding-top: clamp(3.4rem, 8vw, 6rem); }
+section > p { max-width: 41rem; color: #d4dae0; }
+section > p + p, .plan + p, ul + p { margin-top: 1.05rem; }
+
+.plan { margin-top: 1.8rem; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: #20262c; }
+.plan svg { display: block; width: 100%; }
+.wall { fill: #56636f; stroke: #20262c; stroke-width: 4; }
+.low { fill: #39434c; stroke: #20262c; stroke-width: 4; }
+.you { fill: var(--paper); }
+.there { fill: var(--rust); }
+.seen { fill: none; stroke: var(--signal); stroke-width: 10; stroke-dasharray: 26 16; }
+.plan .name { font-size: 62px; letter-spacing: 0; fill: var(--paper); font-stretch: 100%; text-transform: none; }
+.shot { stroke-width: 9; stroke-linecap: round; opacity: 0; }
+.shot.hit { stroke: var(--signal); }
+.shot.miss { stroke: #aab3bd; }
+.say { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.9rem 1.8rem; align-items: center; padding: 1.2rem 1.4rem 1.4rem; background: var(--deck); }
+.say button { min-height: 3rem; border: 0; border-radius: 3px; padding: 0 1.7rem; cursor: pointer; font: inherit; font-weight: 750; background: var(--signal); color: #14171b; }
+.say button:hover { background: #f7d57e; }
+.say .quiet { background: none; box-shadow: inset 0 0 0 1px #56636f; color: var(--paper); font-weight: 600; min-width: 6.4rem; }
+.say .quiet:hover { background: #262d34; }
+.say label { font-weight: 600; }
+.say output { font-variant-numeric: tabular-nums; }
+.say input { display: block; width: 100%; accent-color: var(--signal); min-height: 1.6rem; }
+#verdict { grid-column: 1 / -1; min-height: 3.1em; font-size: 1.15rem; }
+
+.refuses ul { list-style: none; padding: 0; margin-top: 1.9rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 1.5rem 2.8rem; }
+.refuses li { color: #d4dae0; }
+.refuses b { display: block; color: var(--paper); font-size: 1.15rem; }
+.who dl { margin-top: 1.4rem; }
+.who div { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 0.2rem 2rem; padding: 1.1rem 0; border-top: 1px solid var(--line); }
+dt { font-weight: 750; font-size: 1.15rem; }
+dd { max-width: 38rem; color: #d4dae0; }
+.limits h3 { margin: 1.8rem 0 0.3rem; font-size: 1.15rem; }
+.limits p { max-width: 41rem; color: #d4dae0; }
+.limits p + p { margin-top: 1rem; }
+footer { display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; padding: 1.8rem 0 2.6rem; margin-top: clamp(3.4rem, 8vw, 6rem); border-top: 1px solid var(--line); font-weight: 600; }
+footer span { margin-left: auto; font-weight: 450; color: var(--dim); }
+@media (max-width: 44rem) {
+  .say { grid-template-columns: 1fr auto; }
+  .say label { grid-column: 1 / -1; order: -1; }
+  .who div { grid-template-columns: minmax(0, 1fr); }
+  footer span { margin-left: 0; }
+}

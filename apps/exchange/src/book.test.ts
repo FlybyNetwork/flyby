@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { past } from "../../past.ts";
 import { readFileSync } from "node:fs";
-import { inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
+import { forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 
 const own = (price: number, lots: number, buy = true): Offer => ({ id: 1n, buy, price, lots });
 
@@ -57,4 +57,12 @@ test("the past is read over many pages, empty ones too, and joined to what came 
   const joined = rejoin([...some].reverse(), new Set(shown), now).map((t) => t.id);
   assert.deepEqual(joined.slice(-3), ["177", "179", "181"]);
   assert.equal(joined.length, some.length + 1);
+});
+
+test("a price holds until the next, so the last old one stays", () => {
+  const prices = [1, 2, 3, 4].map((at) => ({ at }));
+  forget(prices, 3);
+  assert.deepEqual(prices.map((p) => p.at), [2, 3, 4]);
+  forget(prices, 9);
+  assert.deepEqual(prices.map((p) => p.at), [4]);
 });

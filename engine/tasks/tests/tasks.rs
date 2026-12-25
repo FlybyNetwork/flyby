@@ -120,4 +120,7 @@ fn only_the_app_ends_its_task() {
     c.at(80);
     assert_eq!(c.task(7), None);
     fails(c.start(0, 49, 1), TaskError::TooOften);
+    c.start(0, 50, 0).assert_success();
+    c.at(90);
+    assert_eq!(c.task(0), None);
 }

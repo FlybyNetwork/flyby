@@ -14,7 +14,7 @@ Stellar closes a ledger about every five seconds. A session is a fast chain run 
 - [Templates](/docs/templates/): [dice](/docs/templates/dice/), [sealed-bid auction](/docs/templates/auction/), [up or down](/docs/templates/predict/), [a budget for a program](/docs/templates/budget/), [pay by the second](/docs/templates/stream/)
 - Reference: [hub](/docs/reference/hub/), [port](/docs/reference/port/), [services](/docs/reference/services/), [TypeScript](/docs/reference/typescript/), [HTTP](/docs/reference/http/), [limits](/docs/reference/limits/), [errors](/docs/reference/errors/)
 - [Run an operator](/docs/operator/), [a council](/docs/council/), [questions](/docs/faq/), [when something goes wrong](/docs/troubleshooting/), [what changed](/docs/changelog/)
-- [Apps](/apps/): the eight that run now, what each uses, and which to copy
+- [Apps](/apps/): the nine that run now, what each uses, and which to copy
 - [What to build](/use/): games, trading, auctions, payments, agents and devices, and what does not fit
 - [Status](/status/): whether each part answers right now
 - [Explorer](/explorer/): the session's pace, and every hub event it had in the last hour

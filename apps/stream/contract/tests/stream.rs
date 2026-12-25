@@ -312,6 +312,17 @@ fn nothing_is_added_after_its_time_and_anyone_can_close_it() {
 }
 
 #[test]
+fn a_stream_holds_no_more_than_the_most_in_all_its_time() {
+    let w = World::new();
+    w.at(1000);
+    // What was earned counts, and what was paid out does too.
+    fails(w.fund(MOST - FUNDS + 1), StreamError::BadAmount);
+    assert_eq!(paid(&w.collect()), [(TO, RATE)]);
+    w.at(1001);
+    fails(w.fund(MOST - FUNDS + 1), StreamError::BadAmount);
+}
+
+#[test]
 fn one_stream_never_pays_for_another() {
     let w = World::new();
     w.receive(ID + 1, HOME, RATE, w.start + ENDS)
@@ -344,6 +355,12 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.fund(MOST), StreamError::BadAmount);
     let tick = || FlybyTickClient::new(&who("streams")).flyby_tick(ID);
     fails(w.run("anyone", tick), StreamError::NotAllowed);
+    let forged = move || {
+        let key = b"record".as_slice().try_into().unwrap();
+        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        FlybyAppClient::new(&who("streams")).flyby_receive(next, &HOME, key, state, data)
+    };
+    fails(w.run("anyone", forged), StreamError::NotAllowed);
     // One that arrives after its time still ends.
     w.receive(next, HOME, 1, w.start - 5000).assert_success();
 }
