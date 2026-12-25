@@ -38,7 +38,7 @@
           <button id="start" disabled>Get 100 test XLM</button>
           <form>
             <label>XLM a second <input id="rate" type="number" min="0" step="any" value="0.25" /></label>
-            <label>For how many seconds <input id="time" type="number" min="1" step="1" value="120" /></label>
+            <label>For how many seconds, 259,000 at most <input id="time" type="number" min="1" max="259000" step="1" value="120" /></label>
             <label class="wide">To which Stellar account <input id="to" autocomplete="off" spellcheck="false" /></label>
             <button id="open" disabled>Start paying</button>
             <button id="fund" type="button" disabled hidden>Add the money</button>

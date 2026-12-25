@@ -91,6 +91,8 @@ const isAway = async () => Boolean((await hub.record({ app: appId, key })).resul
 
 console.log("\nPlay on the engine");
 const delegation = await step("  Hand the counter over", async () => {
+  // A full session would send it straight back.
+  await flyby.hasRoom();
   const tx = await onStellar.delegate({
     user: user.publicKey(),
     player: me,
