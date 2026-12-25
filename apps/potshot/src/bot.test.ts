@@ -73,3 +73,19 @@ test("a computer player leaves those alone who closed the page", (t) => {
   assert(shotsAt(0) > 0);
   assert.equal(shotsAt(AWAY_MS), 0);
 });
+
+test("a computer player that leads keeps its seat until it is overtaken or the round is over", () => {
+  const match = new Match();
+  match.round = { number: 0, starts: 0, ends: Date.now() + 60_000 };
+  const score = (seat: number, kills: number) => match.fighters.set(seat, { seat, kills } as Fighter);
+  score(0, 9);
+  score(1, 10);
+  score(2, 0);
+  assert.deepEqual([0, 1, 2].map((n) => match.leads(n)), [false, true, false]);
+  score(0, 10);
+  assert(match.leads(1), "leaving would take the win of whoever is level");
+  score(0, 11);
+  assert(!match.leads(1));
+  match.round.ends = Date.now() - 1;
+  assert(!match.leads(0));
+});

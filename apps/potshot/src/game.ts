@@ -99,6 +99,12 @@ export class Match {
     return this.#scored === this.round.number && [...this.fighters.values()].some((f) => f.kills > 0);
   }
 
+  /** Whether nobody has more kills in the round. Whoever leaves like that takes its win away from everyone. */
+  leads(seat: number) {
+    const kills = this.fighters.get(seat)?.kills ?? 0;
+    return this.contested() && this.now() < this.round.ends && kills > 0 && ![...this.fighters.values()].some((f) => f.kills > kills);
+  }
+
   /** The session's clock, as of the news that came fastest. */
   now() {
     return Date.now() + (Number.isFinite(this.#ahead) ? this.#ahead : 0);

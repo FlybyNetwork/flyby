@@ -77,9 +77,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
         return;
       }
       if (i >= wanted) {
-        // Whoever leaves with the most kills takes the round's win away from everyone.
-        const { kills } = match.fighters.get(seat)!;
-        const leads = people > 0 && now < round.ends && kills > 0 && ![...match.fighters.values()].some((f) => f.kills > kills);
+        const leads = people > 0 && match.leads(seat);
         if (idle && !leads) void act(bot, bot.player.leave(seat));
         if (!leads) return;
       }
