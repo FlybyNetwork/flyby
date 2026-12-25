@@ -10,6 +10,8 @@ const STUCK_MS = 20_000;
 const EVERY_MS = 5000;
 /** The operator is warned below this too. */
 const LOW_GB = 10;
+/** From here on the session runs slowly. */
+const LOW_MEMORY = 0.3;
 /** They go one a ledger, so a minute or two is only a queue. */
 const SLOW_S = 300;
 
@@ -39,7 +41,7 @@ onSession((s) => {
   status = s?.status;
   if (!s) {
     show("session", false, "It does not answer from here");
-    for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "council"]) show(name, undefined, "Unknown while the session does not answer");
+    for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "memory", "council"]) show(name, undefined, "Unknown while the session does not answer");
     return;
   }
   show("session", !s.status.closing, s.status.closing ? "It answers, and is about to end. Cash out what you have in it" : "It answers");
@@ -47,7 +49,7 @@ onSession((s) => {
     const pace = `${paceText(s)} a second`;
     show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : isResting(s) ? `Resting, ${pace}. Any call wakes it` : pace);
   }
-  const { freeGb, cashOuts, link } = s.status;
+  const { freeGb, memory, cashOuts, link } = s.status;
   // An older gateway does not say.
   if (!cashOuts) show("cashouts", true, "It does not say how many wait");
   else {
@@ -67,6 +69,8 @@ onSession((s) => {
       : waiting ? `On its way: ${waiting.toLocaleString("en")}${own}` : `All saved${own}`);
   }
   show("disk", freeGb >= LOW_GB, freeGb >= LOW_GB ? `${freeGb.toLocaleString("en")} GB free` : `Only ${freeGb} GB free`);
+  if (memory === undefined) show("memory", true, "It does not say");
+  else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "At" : "Little left: at"} most ${Math.ceil(memory * 100)}% of the engine's memory is used`);
 });
 onLedger((l) =>
   show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node does not answer from here, or has no new ledgers"),

@@ -16,7 +16,7 @@ jobs:
       - run: sh live/door.check.sh
       - run: node --test --experimental-test-module-mocks "apps/*.test.ts"
       - run: npm test -w site -w apps/tapline -w apps/overgrow -w apps/exchange -w apps/stream -w apps/auction -w apps/predict -w apps/budget
-      - run: node --test --test-force-exit test/bridge.test.ts test/once.test.ts test/services.test.ts test/saver.test.ts test/index-price.test.ts test/prices.test.ts test/member.test.ts test/stock.test.ts test/tail.test.ts test/keys.test.ts test/numbers.test.ts test/signature.test.ts test/client.test.ts test/prover.test.ts
+      - run: node --test --test-force-exit test/bridge.test.ts test/once.test.ts test/services.test.ts test/saver.test.ts test/index-price.test.ts test/prices.test.ts test/member.test.ts test/stock.test.ts test/tail.test.ts test/keys.test.ts test/numbers.test.ts test/space.test.ts test/signature.test.ts test/client.test.ts test/prover.test.ts
         working-directory: gateway
   contracts:
     runs-on: ubuntu-latest
