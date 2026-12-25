@@ -295,7 +295,7 @@ npm run latency --workspace gateway           # tap and timer speeds on your mac
 `contracts/` holds the built contracts, so running Flyby needs no contract build.
 `npm run contracts` rebuilds them, with the `stellar` command-line tool. On a Mac with
 Apple silicon it gives the same bytes as in `contracts/`. On Linux the hub and all
-contracts of a session come out the same too, but four of the apps' do not.
+contracts of a session come out the same too, but some of the apps' do not.
 
 ## Licence
 
