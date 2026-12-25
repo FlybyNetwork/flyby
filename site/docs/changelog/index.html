@@ -9,7 +9,7 @@
 <li><a data-app="potshot">Potshot</a>, a shooter for eight in which a contract decides every step and shot.</li>
 <li>A session slows down, and then takes only cash-outs, before what apps store fills <a href="/docs/operator/">the engine's memory</a>. <a href="/docs/reference/http/#status"><code>/status</code></a> has <code>memory</code>, the share in use, on Linux, and <code>full</code> once only cash-outs are taken. The SDK then refuses deposits, and timers and random values wait. An operator lists <a href="/docs/operator/">what else goes on</a>, so that nobody's money stays in an app.</li>
 <li><b>Changes your client:</b> a <code>sendTransaction</code> that a nearly full session turns away is answered with JSON-RPC error -32602 and a reason, no longer with HTTP 503.</li>
-<li>A page that nobody has touched for 15 minutes counts as a hidden one: its reads no longer keep the session at full speed. <a href="/docs/client/#stream-events">The next touch</a> wakes it.</li>
+<li>A page that nobody has touched for 15 minutes counts as a hidden one: its calls no longer keep the session at full speed. <a href="/docs/client/#stream-events">The next touch</a> wakes it.</li>
 <li><code>deposit</code> signs nothing that allows more than the deposit itself, whatever the session's Stellar server asks for.</li>
 <li>Templates: in <a href="/docs/templates/predict/">Predict</a> the next price counts when a round's last second has none, as the losing side could cause that and take its stakes back. A copy you made keeps the old rule.</li>
 <li><code>run</code> throws a <code>NotTaken</code> when the session turned a call away, with the reason. Such a call never ran.</li>

@@ -88,6 +88,8 @@ const ANSWER_MS = 10_000;
 const FRESH_MS = 2000;
 /** Without a touch for this long, nobody is taken to be at a page any more. */
 const ALONE_MS = 900_000;
+/** A little less than a session stays at full speed after a call. */
+const AWAKE_MS = 240_000;
 
 async function statusOf(url: string): Promise<Status> {
   const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
@@ -107,19 +109,25 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   }
   const page = globalThis.document as Document | undefined;
   let touched = performance.now();
+  /** The last call that keeps the session at full speed. */
+  let called = touched;
   // A page that nobody is at must not keep the engine at full speed.
   const alone = () => background || !!page && (page.hidden || performance.now() > touched + ALONE_MS);
   const client = await connect(`${url}/rpc?receipt`, {
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
-    fetch: (rpc, init) => fetch(alone() ? `${rpc}&background` : rpc, init),
+    fetch: (rpc, init) => {
+      if (alone()) return fetch(`${rpc}&background`, init);
+      called = performance.now();
+      return fetch(rpc, init);
+    },
   });
-  for (const kind of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+  // Coming back to the page is a touch too.
+  for (const kind of ["pointerdown", "pointermove", "keydown", "wheel", "visibilitychange"]) {
     page?.addEventListener(kind, () => {
-      const was = alone();
       touched = performance.now();
       // Any call wakes the engine, and this page may have none to make.
-      if (was && !alone()) client.getChainTip().catch(() => {});
+      if (!alone() && touched > called + AWAKE_MS) client.getChainTip().catch(() => {});
     }, { capture: true, passive: true });
   }
   const showFrom = readFrom(client);
