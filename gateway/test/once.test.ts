@@ -125,6 +125,15 @@ test("a caller that is there for one answer is not told of a failure while the t
   await sendSurely(net, early.sign, early.kept, early.server);
   assert.equal(early.state.landed, 1);
 
+  // If that one never lands, no other is signed for what is not wanted any more.
+  const dropped = ledger();
+  let signed = 0;
+  dropped.state.deaf = true;
+  setTimeout(() => dropped.kept.set(), 200);
+  setTimeout(() => Object.assign(dropped.state, { deaf: false, late: 200 }), 500);
+  await assert.rejects(sendSurely(net, () => (signed++, dropped.sign()), dropped.kept, dropped.server), /not wanted any more/);
+  assert.deepEqual([signed, dropped.state.landed], [1, 0]);
+
   // Refused for good, or turned away by the one who signs, it does not ask on.
   const bad = ledger();
   bad.state.refuse = true;

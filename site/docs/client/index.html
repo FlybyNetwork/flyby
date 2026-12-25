@@ -92,15 +92,17 @@ useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</
 </section>
 <section id="deposits-that-survive">
 <h2>Deposits that survive a reload</h2>
-<p>A page can close between signing and hearing back. Give <code>deposit</code> a place to keep the signed transaction, and the next try finishes that one:</p><pre data-name="Your page"><code>const kept = {
-  get: () =&gt; localStorage.getItem("deposit") ?? undefined,
-  set: (tx?: string) =&gt; (tx ? localStorage.setItem("deposit", tx) : localStorage.removeItem("deposit")),
+<p>A page can close between signing and hearing back. Give <code>deposit</code> a place to keep the signed transaction, and the next try finishes that one:</p><pre data-name="Your page"><code>const { hub, operator } = flyby.status;
+const name = `deposit ${hub} ${operator}`;  // one signed for another session is of no use here
+const kept = {
+  get: () =&gt; localStorage.getItem(name) ?? undefined,
+  set: (tx?: string) =&gt; (tx ? localStorage.setItem(name, tx) : localStorage.removeItem(name)),
 };
 async function deposit() {
   await flyby.deposit(from, token, player.account.address, 10n * TOKEN, kept);
   kept.set(undefined);  // done: the next deposit is a new one
 }
-if (kept.get()) await deposit();  // when the page loads</code></pre><p>Finish a kept one when the page loads, before the player can ask for another: until then a new one counts as the same. It has to be the same account and amount, so if those can change, save them too.</p><p>Save the player's key first too. The deposit belongs to it, so a page that makes a new key on each load loses the tokens.</p><p>Then wait for the balance to change on the session, before you let the player spend it.</p>
+if (kept.get()) await deposit();  // when the page loads</code></pre><p>Finish a kept one when the page loads, before the player can ask for another: until then a new one counts as the same. It has to be the same account and amount, so if those can change, put them in the name too.</p><p>Save the player's key first too. The deposit belongs to it, so a page that makes a new key on each load loses the tokens.</p><p>Then wait for the balance to change on the session, before you let the player spend it.</p>
 </section>
 <section id="bindings">
 <h2>Typed calls for your contracts</h2>

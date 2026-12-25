@@ -17,7 +17,7 @@ const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const app = toBase58(address(7));
 
 /** Starts the services with an engine that has these events and accepts these calls. */
-function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client) {
+function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean) {
   mock.method(FlybyRandom.v0_1.key, "view", async () => {
     if (theirs === null) throw new Error("No such method");
     return { value: address(theirs) };
@@ -43,6 +43,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
       return { point: new Uint8Array(32), challenge: new Uint8Array(16), response: new Uint8Array(32) } as any;
     },
     blockMs: 2,
+    isFull,
     owed,
     save: (now) => saves.push(now),
     onError: () => {},
@@ -324,6 +325,21 @@ test("a timer survives lost calls and nine refusals, and is dropped at the tenth
   await stop();
   assert.equal(engine.calls, 35);
   assert.deepEqual(timers(), []);
+});
+
+test("timers and random values wait while the session is full, and none is lost", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: { every_ms: 60_000n, left: 99n, due: 0n }, at: 60n }));
+  let full = true;
+  let calls = 0;
+  const owed = { block: "50", tasks: [{ app, tag: "1" }], requests: [{ app, tag: "9", count: "1", seed: "00".repeat(32) }] };
+  const { starting } = start(t, owed, [], async () => { calls++; return {}; }, 5, async () => {}, undefined, () => full);
+  const stop = await starting;
+  await sleep(200);
+  assert.equal(calls, 0);
+  full = false;
+  await until(() => calls >= 2);
+  await stop();
 });
 
 test("a random request survives lost calls and is dropped at its thousandth refusal", async (t) => {

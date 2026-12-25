@@ -3,12 +3,13 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
+import { FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import {
-  derivePubkeyAccountAddress, deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, networkHash, pubkeyAccountPreimage,
+  decodeDefaultWalletRequests, derivePubkeyAccountAddress, deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, networkHash, pubkeyAccountPreimage,
   serializeTransaction, toBase58, transactionSignaturePreimage,
 } from "@thruputchain/client";
 import { isSigned } from "./signature.ts";
-import { AuthClaimType, CryptographicScheme, sha256Hash } from "@thruputchain/protocol";
+import { AuthClaimType, CryptographicScheme, type Invocation, sha256Hash } from "@thruputchain/protocol";
 
 /** What the engine says of a block, and the calls in it, signed, as `0x…`. */
 export interface Block {
@@ -114,8 +115,7 @@ export class Journal {
     if (!sends(request?.body)) return fetch(url, request);
     const signed = signedIn(request?.body);
     if (!signed || !(this.#has(signed) || await this.#isValid(signed))) {
-      const error = { code: -32602, message: "The call is not signed by the key of the account it is for" };
-      return Response.json({ jsonrpc: "2.0", id: JSON.parse(request!.body as string).id, error });
+      return Response.json(refused(JSON.parse(request!.body as string).id, "The call is not signed by the key of the account it is for"));
     }
     await this.#keep(signed);
     return fetch(url, request);
@@ -229,6 +229,25 @@ const sends = (body: unknown) => typeof body === "string" && body.includes('"sen
 
 type Signed = NonNullable<ReturnType<typeof signedIn>>;
 type Write = { row: Pick<Signed, "hash" | "signature">; done: () => void; failed: (why: unknown) => void };
+
+const EXIT = FlybyToken.v0_1.exit.entrypoint;
+
+/** The answer that tells a client for certain that its call was not taken. */
+export const refused = (id: unknown, message: string) => ({
+  jsonrpc: "2.0", id, error: { code: -32602, message, data: { kind: "invalidParams" } },
+});
+
+/** How many cash-outs this call to the engine makes, or none if it does anything else too. */
+export function exitsIn(params: unknown, tokens: Set<string>) {
+  const root = signedIn(JSON.stringify({ method: "sendTransaction", params }))?.tx.invocation;
+  try {
+    const { wrapper, requestedCalls: calls } = decodeDefaultWalletRequests(root!)!;
+    const isExit = (call: Invocation) => tokens.has(toBase58(call.invoked_address)) && toBase58(call.entrypoint) === toBase58(EXIT);
+    return wrapper === "DefaultWallet.execute" && calls.every(isExit) ? calls.length : 0;
+  } catch {
+    return 0;
+  }
+}
 
 /** Of a request that sends a call: the call, and its signature, which follows it. */
 function signedIn(body: unknown) {

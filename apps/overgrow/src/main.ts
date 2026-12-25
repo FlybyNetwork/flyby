@@ -1,7 +1,7 @@
 import "@fontsource-variable/figtree";
 import "@fontsource/caprasimo";
 import "./style.css";
-import { engineAddress, openFlyby, openRpc, refusal } from "@flyby/sdk";
+import { engineAddress, NotTaken, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { whenClosing } from "../../closing.ts";
@@ -139,6 +139,7 @@ async function plant(cell: number) {
   } catch (e) {
     console.warn(e);
     if (e instanceof Error && e.message === "TooSoon") notice("Your next seed is not ready yet.");
+    else if (e instanceof NotTaken) notice(`${e.message}.`);
     else if (!refusal(e)) notice("No answer. If your seed took, it will show in the garden.");
   } finally {
     planting = false;

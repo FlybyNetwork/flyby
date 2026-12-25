@@ -34,6 +34,8 @@ function offers(data: unknown) {
 
 /** Binance speaks only when an offer changes. This pair is never quiet, so while it is heard, a quieter one's last offers stand. */
 const BUSIEST = "btcusdt";
+/** But not for longer than this: trade in it may have been halted. */
+const STANDS_MS = 60_000;
 
 /** Follows the middle of the best bid and offer on Binance's public market data. */
 export function binance(symbol: string): PriceSource {
@@ -46,6 +48,7 @@ export function binance(symbol: string): PriceSource {
     const mine = new WebSocket(`wss://data-stream.binance.vision/ws/${pairs.join("/")}`);
     // What it said before may have changed since.
     let said: number | undefined;
+    let saidAt = 0;
     socket = mine;
     retry = setTimeout(open, DEAD_MS);
     mine.onmessage = ({ data }) => {
@@ -54,8 +57,11 @@ export function binance(symbol: string): PriceSource {
       // What cannot be read, or has no offers on one side, is no price.
       const now = offers(data);
       if (!now) return;
-      if (now.pair === symbol) said = now.bid > 0 && now.ask >= now.bid ? (now.bid + now.ask) / 2 : undefined;
-      if (said !== undefined) last = { price: said, at: Date.now() };
+      if (now.pair === symbol) {
+        said = now.bid > 0 && now.ask >= now.bid ? (now.bid + now.ask) / 2 : undefined;
+        saidAt = Date.now();
+      }
+      if (said !== undefined && Date.now() - saidAt < STANDS_MS) last = { price: said, at: Date.now() };
     };
     mine.onclose = () => {
       if (mine !== socket) return;

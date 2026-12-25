@@ -51,7 +51,10 @@ const buttons = [...document.querySelectorAll<HTMLButtonElement>("#life [data-st
 
 export function showStep(name: string) {
   const step = STEPS[name]!;
-  document.getElementById("stage")!.dataset.at = name;
+  const stage = document.getElementById("stage")!;
+  // A screen reader would read all of it out again.
+  if (stage.dataset.at === name) return;
+  stage.dataset.at = name;
   for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.step === name));
   for (const key of ["stellar", "session", "call", "event", "says"] as const) part(key).textContent = step[key];
 }

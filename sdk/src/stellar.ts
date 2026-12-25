@@ -160,7 +160,7 @@ export async function sendOnce(
       if (found.latestLedgerCloseTime > last + 30) break;
       if (!sent && found.latestLedgerCloseTime <= last) {
         const answer = await server.sendTransaction(tx);
-        if (answer.status === "ERROR") throw new NotTaken(`Stellar did not take the transaction ${hash}`);
+        if (answer.status === "ERROR") throw new Declined(`Stellar did not take the transaction ${hash}`);
         sent = answer.status !== "TRY_AGAIN_LATER";
       }
       await new Promise((done) => setTimeout(done, 1000));
@@ -173,19 +173,31 @@ export async function sendOnce(
   }
 }
 
-class NotTaken extends Error {}
+class Declined extends Error {}
 
 /** `sendOnce` for a caller that is there for one answer: while Stellar does not answer it asks on, as a
  * transaction that was sent may have landed, and whoever hears that it failed sends another one. */
 export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transaction>, kept: Kept, server?: Parameters<typeof sendOnce>[3], tries = 60) {
   // `kept` may be cleared from outside while this one is still out: that must not have another one signed.
   let ours = kept.get();
-  const held: Kept = { get: () => ours, set: (xdr) => { ours = xdr; kept.set(xdr); } };
+  let isDone = false;
+  const held: Kept = {
+    get: () => ours,
+    set: (xdr) => {
+      if (!xdr) isDone = kept.get() !== ours;
+      ours = xdr;
+      kept.set(xdr);
+    },
+  };
+  const signOnce = async () => {
+    if (isDone) throw new Error("The transaction did not land, and is not wanted any more");
+    return sign();
+  };
   for (;;) {
     try {
-      return await sendOnce(net, sign, held, server);
+      return await sendOnce(net, signOnce, held, server);
     } catch (e) {
-      if (!ours || e instanceof NotTaken) throw e;
+      if (!ours || e instanceof Declined) throw e;
       if (--tries <= 0) throw new NoAnswer("Stellar does not say what became of the transaction. Look at the account before you send it again", { cause: e });
       await new Promise((done) => setTimeout(done, 1000));
     }

@@ -21,6 +21,7 @@ Rss:                   4 kB
 test("the engine's memory is the mapping of the size it was given", () => {
   assert.equal(usedOf(smaps, 8 * 1024 ** 3), 30304 * 1024);
   assert.equal(usedOf(smaps, 4 * 1024 ** 3), undefined);
+  assert.equal(usedOf(smaps.replace("Pss:               30304 kB\n", "Pss:               30304 kB\nSwap:               1000 kB\n"), 8 * 1024 ** 3), 31304 * 1024);
   assert.equal(usedOf(smaps + smaps.replace("30304 kB", "44 kB"), 8 * 1024 ** 3), 30304 * 1024);
 });
 
@@ -30,7 +31,7 @@ test("without an engine to look at, a session still tells what is left on its di
   assert.equal(memory, undefined);
 });
 
-test("a session slows down before it takes no more calls, for its disk and for its memory", () => {
+test("a session slows down before it takes only cash-outs, for its disk and for its memory", () => {
   const at = (freeGb: number, memory: number) => {
     const { low, full } = shortOf({ freeGb, memory });
     return [low !== undefined, full];

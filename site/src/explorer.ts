@@ -3,7 +3,7 @@ import { openHub, type Status } from "@flyby/sdk";
 import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { whenMoved } from "../../apps/moved.ts";
-import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, tokens, txLink } from "./entries.ts";
+import { aboutLink, detail, known, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
 import { onLedger, onSession } from "./pulse.ts";
 import { showDraws } from "./draws.ts";
@@ -22,6 +22,7 @@ let shown = PAGE;
 let ledger = 0;
 let status: Status | undefined;
 let hub: Hub | undefined;
+let named = false;
 
 const bars = Array.from({ length: BARS }, () => document.createElement("i"));
 $("bars").replaceChildren(...bars);
@@ -46,15 +47,17 @@ function draw() {
   const rows = found
     .slice(-shown)
     .reverse()
-    .map((e) =>
-      row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), txLink(e.tx)]),
-    );
+    .map((e) => ({
+      // Names come later than the first events.
+      id: `${named} ${e.id}`,
+      make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), txLink(e.tx)]),
+    }));
   if (rows.length === 0) {
     const none = row(["Nothing like this in the last hour. New events appear by themselves."]);
     none.firstElementChild!.setAttribute("colspan", "6");
-    rows.push(none);
+    rows.push({ id: "none", make: () => none });
   }
-  $("entries").replaceChildren(...rows);
+  showRows($("entries"), rows);
   $("more").hidden = found.length <= shown;
 }
 
@@ -209,6 +212,9 @@ onSession((s) => {
   status = found;
   hub = openHub(status.network, status.hub);
   $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
-  void learnNames(status).then(draw, (e) => console.warn("Names are missing:", e));
+  void learnNames(status).then(() => {
+    named = true;
+    draw();
+  }, (e) => console.warn("Names are missing:", e));
   void readHub(status, take);
 });

@@ -7,7 +7,7 @@ import { type Client, engineAddress, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
-import { type Journal, MOST_BLOCKS } from "./journal.ts";
+import { exitsIn, type Journal, MOST_BLOCKS, refused } from "./journal.ts";
 import type { Pace } from "./pace.ts";
 import type { Room } from "./space.ts";
 import { allOf, type EngineEvent, tail } from "./tail.ts";
@@ -61,6 +61,10 @@ const KEPT_BYTES = 300_000;
 const KEPT_BYTES_BURST = 10_000_000;
 /** When the disk runs low, a byte counts for this many. */
 const SCARCE = 20;
+/** Cash-outs a second for each caller while nothing else is taken, how many at once, and how many times as much from all. */
+const EXITS = 0.5;
+const EXITS_BURST = 16;
+const EXITS_FROM_ALL = 20;
 /** Bytes of answers that one place, or all, may leave unread, and for how long. */
 const MAX_UNREAD_EACH = 48_000_000;
 const MAX_UNREAD = 400_000_000;
@@ -103,13 +107,13 @@ export interface ServerOptions {
   journal: Journal;
   client: Client;
   pace: Pace;
-  status: Omit<Status, "block" | "freeGb" | "memory" | "cashOuts" | "link">;
+  status: Omit<Status, "block" | "freeGb" | "memory" | "full" | "cashOuts" | "link">;
   room: () => Room;
   cashOuts: () => Status["cashOuts"];
   link: () => Status["link"];
   /** Whether little of the disk or of the engine's memory is left. */
   isLow: () => boolean;
-  /** Whether they are too full for any call. */
+  /** Whether they are too full for any call but a cash-out. */
   isFull: () => boolean;
   /** Funds an engine account, and a Stellar one if given. */
   /** `own` is a program on this machine, or a member of the council. */
@@ -145,6 +149,7 @@ export async function startServer(options: ServerOptions) {
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
+  const exiting = allowance(EXITS, EXITS_BURST);
   const members = (options.status.council?.members ?? []).map(({ key }) => StrKey.decodeEd25519PublicKey(key));
   const held = tally();
   const asked = tally();
@@ -301,7 +306,7 @@ export async function startServer(options: ServerOptions) {
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
         const { blockHeight } = await client.getChainTip();
-        return json(who, response, { ...options.status, block: Number(blockHeight), ...options.room(), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc":
         if (!background) await pace.called();
@@ -377,7 +382,12 @@ export async function startServer(options: ServerOptions) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
     if (method === "sendTransaction") {
-      if (options.isFull()) throw new Refusal(503, "This session has nearly run out of room, so it takes no more calls until its operator makes room");
+      if (options.isFull()) {
+        const exits = exitsIn(params, new Set(options.status.tokens.map(({ engine }) => engine)));
+        if (!exits) return refused(id, "This session has nearly run out of room, so until its operator makes room it takes only cash-outs");
+        // They take room too, and a session that fills up stops for good.
+        if (!exiting(who, exits) || !exiting("all", exits / EXITS_FROM_ALL)) return refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");
+      }
       const size = JSON.stringify(params ?? null).length;
       if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
     }

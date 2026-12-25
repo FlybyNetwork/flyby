@@ -79,6 +79,8 @@ export interface SessionOptions {
   closing?: boolean;
   /** Pay nobody before `hold(false)`, when someone has seen that Stellar holds what is owed. */
   holdFirst?: boolean;
+  /** While its disk or memory is nearly full, timers and random values wait: what they call may store more. */
+  isFull?: () => boolean;
   report: (event: BridgeEvent) => void;
   onError: (error: unknown) => void;
   /** The engine stopped by itself, and the session with it. */
@@ -198,6 +200,7 @@ export async function startSession(options: SessionOptions) {
       key: await prover.key,
       prove: prover.prove,
       blockMs: options.blockMs,
+      isFull: options.isFull,
       owed: saved.owed,
       save: (owed) => {
         saved.owed = owed;

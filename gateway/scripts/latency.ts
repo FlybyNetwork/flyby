@@ -1,9 +1,12 @@
 // Times signed calls (sign, send, confirmed) and timed tasks against a real node.
-// Usage: node scripts/latency.ts [blockMs] [taps] [players]
-// Players all tap at once, each on a record of their own.
+// Usage: node scripts/latency.ts [blockMs] [taps] [players] [programs]
+// Players all tap at once, each on a record of their own. One program signs only some 400 calls a second,
+// so many players need more of them.
 
+import { fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -11,14 +14,40 @@ import { Ed25519Signer, fixedBytes, toBase58 } from "@thruputchain/client";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { connect, deploy, fund, gas, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
+import { connect, deploy, engineAddress, fund, gas, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
 import { startServices } from "../src/services.ts";
 
+interface Part {
+  url: string;
+  counter: string;
+  taps: number;
+  players: { seed: string; delegation: string }[];
+}
+async function play({ url, counter, taps, players }: Part) {
+  const client = await connect(url);
+  const times: number[] = [];
+  await Promise.all(players.map(async ({ seed, delegation }) => {
+    const wallet = openWallet(client, Ed25519Signer.fromSeed(Buffer.from(seed, "hex")));
+    for (let i = 0; i < taps; i++) {
+      const from = performance.now();
+      await run(wallet, Counter.v0_1.increment.invocation(engineAddress(counter), gas(), { delegation: BigInt(delegation) }));
+      times.push(performance.now() - from);
+    }
+  }));
+  return times;
+}
+if (process.send) {
+  process.on("message", async (part: Part) => process.send!(await play(part), () => process.exit()));
+  process.send("ready");
+  await new Promise(() => {});
+}
+
 const blockMs = Number(process.argv[2] ?? 10);
 const taps = Number(process.argv[3] ?? 200);
 const crowd = Number(process.argv[4] ?? 1);
+const programs = Number(process.argv[5] ?? 1);
 const home = { case: "Contract", value: [fixedBytes(new Uint8Array(32).fill(7), 32)] } as const;
 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -43,9 +72,10 @@ try {
     }),
   );
 
-  const players = [];
+  const players: { wallet: ReturnType<typeof openWallet>; seed: string; delegation: bigint }[] = [];
   for (let i = 1n; i <= crowd; i++) {
-    const wallet = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
+    const seed = randomBytes(32);
+    const wallet = openWallet(client, Ed25519Signer.fromSeed(seed));
     await fund(operator, wallet.account.address, 10n * TOKEN);
     await run(
       operator,
@@ -58,20 +88,21 @@ try {
         data: wallet.account.address,
       }),
     );
-    players.push({ wallet, delegation: i });
+    players.push({ wallet, seed: seed.toString("hex"), delegation: i });
   }
   const { wallet: player } = players[0]!;
 
+  const parts = Array.from({ length: programs }, (_, n): Part => ({
+    url: node.url, counter: toBase58(counter), taps,
+    players: players.filter((_, i) => i % programs === n).map(({ seed, delegation }) => ({ seed, delegation: String(delegation) })),
+  }));
+  const others = programs > 1 ? parts.map(() => fork(import.meta.filename)) : [];
+  await Promise.all(others.map((other) => once(other, "message")));
   const start = (await client.getChainTip()).blockHeight;
   const began = performance.now();
-  const times: number[] = [];
-  await Promise.all(players.map(async ({ wallet, delegation }) => {
-    for (let i = 0; i < taps; i++) {
-      const from = performance.now();
-      await run(wallet, Counter.v0_1.increment.invocation(counter, gas(), { delegation }));
-      times.push(performance.now() - from);
-    }
-  }));
+  const times = others.length
+    ? (await Promise.all(others.map((other, n) => (other.send(parts[n]!), once(other, "message"))))).flatMap(([times]) => times as number[])
+    : await play(parts[0]!);
   const seconds = (performance.now() - began) / 1000;
   const rate = Number((await client.getChainTip()).blockHeight - start) / seconds;
   const countOf = async (delegation: bigint): Promise<bigint> => {

@@ -61,6 +61,8 @@ export interface ServiceOptions {
   /** Shows the one value that a request can have. */
   prove: ReturnType<typeof randomProver>["prove"];
   blockMs: number;
+  /** While this says so, nothing is sent. */
+  isFull?: () => boolean;
   owed: Owed;
   save: (owed: Owed) => void;
   onError: (error: unknown) => void;
@@ -406,6 +408,7 @@ export async function startServices(o: ServiceOptions) {
     const now = Date.now();
     if (lines.size && now - behindAt > CALM_MS) closeLines();
     proveNext(now);
+    if (o.isFull?.()) return;
     const busy = (key: string) => (sending.get(appOf(key)) ?? 0) >= MOST_SENDING;
     // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
     const ready = (jobs: Map<string, Job>) => [...jobs].filter(([key, j]) => j.due <= now && !j.sending && !busy(key));
