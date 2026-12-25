@@ -401,7 +401,7 @@ impl Potshot {
     fn finish_late(&mut self, now: u64) {
         let round = self.round.get();
         if now >= round.ends {
-            self.finish(round, now, None);
+            self.finish(round, now);
         }
     }
 
@@ -422,13 +422,10 @@ impl Potshot {
     }
 
     /// Ends the round and opens the next.
-    fn finish(&mut self, round: Round, now: u64, last: Option<(u32, u32)>) {
-        let kills = |n: u32| match last {
-            // The kill that ends the round is not in the storage yet.
-            Some((seat, kills)) if seat == n => kills,
-            _ => Some(self.gun(n))
-                .filter(|g| g.round == round.number)
-                .map_or(0, |g| g.kills),
+    fn finish(&mut self, round: Round, now: u64) {
+        let kills = |n: u32| {
+            let gun = Some(self.gun(n)).filter(|g| g.round == round.number);
+            gun.map_or(0, |g| g.kills)
         };
         let scores: Vec<_> = self.seated().map(|(n, t)| (kills(n), t.player)).collect();
         let best = scores.iter().map(|(k, _)| *k).max().unwrap_or(0);
@@ -739,7 +736,7 @@ impl Potshot {
             hit,
         });
         if gun.kills >= KILLS {
-            self.finish(round, now, Some((seat, gun.kills)));
+            self.finish(round, now);
         }
     }
 
@@ -762,7 +759,7 @@ impl Potshot {
         let now = millis();
         let round = self.round.get();
         ensure(now >= round.ends, PotshotError::TooSoon);
-        self.finish(round, now, None);
+        self.finish(round, now);
     }
 }
 

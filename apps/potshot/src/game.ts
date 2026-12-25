@@ -17,6 +17,9 @@ export const RELOAD_MS = 1500;
 export const BACK_MS = 2000;
 export const SHIELD_MS = 1500;
 export const AWAY_MS = 15_000;
+/** The most corners a call takes, and how far back a shot looks. */
+export const PATH = 16;
+export const REWIND_MS = 400;
 const REST_MS = 8000;
 export const GLIDE_MS = 100;
 /** How far behind the newest news the others are drawn, so that there is always a next place to draw them towards. */

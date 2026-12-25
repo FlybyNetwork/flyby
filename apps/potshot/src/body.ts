@@ -1,14 +1,12 @@
 // Someone's own body: walks at once, and tells the session about it as fast as it answers.
 
 import { COST, cost, floor, LEASH, passes, type Point } from "./arena.ts";
-import { look, MAGAZINE, type Match, RELOAD_MS, type Shooter, SHOT_MS } from "./game.ts";
+import { look, MAGAZINE, type Match, PATH, RELOAD_MS, type Shooter, SHOT_MS } from "./game.ts";
 import { Path, whole } from "./path.ts";
 import { type Keys, TICK, Walker } from "./walk.ts";
 
 /** One who stands still only says that they are there. */
 const STILL_MS = 400;
-/** The most corners the contract takes at once. */
-const MOST = 16;
 
 /** More unanswered shots than this only keep a slow session busy. */
 const FLYING = 8;
@@ -89,20 +87,21 @@ export class Body {
   async #tell() {
     this.#sending = true;
     this.#sentAt = performance.now();
-    const [before, deaths] = [this.#shots, this.me?.deaths];
+    const [before, me, life] = [this.#shots, this.me, this.me?.shield];
     const all = [...this.#late, ...this.#path.take()];
-    this.#late = all.slice(MOST);
+    this.#late = all.slice(PATH);
     try {
-      await this.#player.step(this.seat, all.slice(0, MOST), this.yaw, this.pitch);
+      await this.#player.step(this.seat, all.slice(0, PATH), this.yaw, this.pitch);
       this.#shots = this.#shots.filter((shot) => !before.includes(shot));
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       // Back to where the session has them.
       if (why === "BadStep" && this.#home) this.#put(this.#home);
       // Silent for too long to still be there, if no shot says so in a moment: `spawn` brings them back.
-      else if (why === "Down" && this.me) {
+      else if (why === "Down" && me) {
         this.#silent ??= setTimeout(() => {
-          if (this.me?.deaths === deaths) this.me!.alive = false;
+          // They may be back in a new life, or the session was read again.
+          if (this.me === me && me!.shield === life) me!.alive = false;
         }, 300);
       }
       else if (why !== "RoundOver") console.warn("A step was lost:", e);

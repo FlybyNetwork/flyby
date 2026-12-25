@@ -813,7 +813,11 @@ fn a_round_whose_time_is_up_counts_before_the_room_closes() {
         s.pass(SHOT_MS);
     }
     s.pass(ROUND_MS);
-    s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(1)).assert_success();
+    let sent = s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(1));
+    let sent = sent.filter_events::<CommitEvent>(&who("port"));
+    let last = sent.last().unwrap().payload();
+    assert!(last.release);
+    assert_eq!(last.state.as_slice(), [who("ann").as_ref(), &1u32.to_be_bytes()].concat());
     s.pass(10);
     assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 1 }]);
 }

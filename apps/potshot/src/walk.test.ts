@@ -6,7 +6,7 @@ import { type Block, COST, cost, distance, floor, JUMP, LEASH, passes, type Poin
 import { Body } from "./body.ts";
 import { type Fighter, Match, type Shooter } from "./game.ts";
 import { Path } from "./path.ts";
-import { TICK, Walker } from "./walk.ts";
+import { type Keys, TICK, Walker } from "./walk.ts";
 
 const rules = readFileSync(new URL("../contract/src/lib.rs", import.meta.url), "utf8");
 const sizes = readFileSync(new URL("../contract/src/arena.rs", import.meta.url), "utf8");
@@ -174,6 +174,27 @@ test("a page holds its fire while a slow session owes it too many answers", (t) 
   for (let i = 0; i < 20; i++, now += 200) body.fire(0);
   assert.equal(sent, 8);
   assert.equal(body.rounds, 22);
+});
+
+test("a step refused in one life does not end the next", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.restoreAll());
+  mock.method(performance, "now", () => 1000);
+  const match = new Match();
+  match.blocks = blocks;
+  const refused = async (since: (me: Fighter) => void) => {
+    const me = { seat: 0, alive: true, shield: 5, trail: [] } as unknown as Fighter;
+    match.fighters.set(0, me);
+    const body = new Body(match, { step: () => Promise.reject(new Error("Down")) } as unknown as Shooter, 0, starts[0]!, 30);
+    body.move(0.02, {} as Keys);
+    await new Promise((done) => setImmediate(done));
+    since(me);
+    t.mock.timers.tick(300);
+    return match.fighters.get(0)!.alive;
+  };
+  assert.equal(await refused(() => {}), false);
+  assert.equal(await refused((me) => (me.shield = 6)), true);
+  assert.equal(await refused((me) => match.fighters.set(0, { ...me })), true);
 });
 
 test("a refused shot does not make a page forget the one after it", async (t) => {

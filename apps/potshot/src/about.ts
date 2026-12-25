@@ -3,10 +3,10 @@ import "@fontsource/bungee";
 import "./about.css";
 import source from "../contract/src/arena.rs?raw";
 import { enters, EYE, type Point, RADIUS, TALL, wall } from "./arena.ts";
+import { REWIND_MS } from "./game.ts";
 import { plan } from "./plan.ts";
 
-/** How far back the contract looks, in milliseconds, and how fast a page runs, in centimetres each. */
-const REWIND_MS = 400;
+/** How fast a page runs, in centimetres a millisecond. */
 const PACE = 0.58;
 const YOU = { x: 700, y: -1650, z: EYE };
 const [FROM, TO, LANE] = [450, -650, -800];

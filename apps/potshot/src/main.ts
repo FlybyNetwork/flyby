@@ -1,7 +1,7 @@
 import "@fontsource-variable/familjen-grotesk";
 import "@fontsource/bungee";
 import "./style.css";
-import { engineAddress, openFlyby, openRpc, refusal } from "@flyby/sdk";
+import { engineAddress, NotTaken, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as Standings } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { whenClosing } from "../../closing.ts";
@@ -164,6 +164,7 @@ function spawned(seat: number) {
 function over(name: string | undefined, block: number, played: boolean) {
   winner = { name, played, until: match.round.starts };
   body = undefined;
+  killer = "";
   if (name) stage.burst({ x: 0, y: 0, z: 420 }, 500, 7);
   if (name === me?.name) [660, 830, 990, 1320].forEach((p, i) => setTimeout(() => sound.bell(p, 0.3), i * 130));
   if (name) void standings({ name, block });
@@ -392,6 +393,7 @@ const alone = () => new Promise<boolean>((may) => {
 function stop() {
   playing = false;
   body = undefined;
+  killer = "";
   release?.();
   release = undefined;
   if (locked()) document.exitPointerLock();
@@ -508,7 +510,7 @@ async function open() {
       stop();
       $("trouble").textContent = e instanceof Error && e.message === "WrongRoom"
         ? "The arena is closed: its standings went home to Stellar."
-        : "Could not get you a place. Try again.";
+        : e instanceof NotTaken ? `${e.message}.` : "Could not get you a place. Try again.";
     } finally {
       play.disabled = false;
     }
