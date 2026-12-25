@@ -389,6 +389,66 @@ fn payouts_go_by_the_faster_of_the_two_measures_of_speed() {
     }
 }
 
+/// The one second known from around then may be five off, and its middle counts.
+#[test]
+fn far_boxes_go_by_the_middle_of_the_nearest_second_known() {
+    let g = Game::new();
+    for second in (1..=4).chain(15..=130) {
+        if second == 15 {
+            g.price(15_000, PRICE + 60 * ROW);
+        }
+        g.price(second * 1000 + 500, PRICE + second as u64 / 3);
+    }
+    let (second, column) = (130, g.column + 29);
+    g.open(29);
+    let quote = g.run("anyone", || feed().quote());
+    let Quote {
+        price, fast, slow, ..
+    } = quote.assert_return_as::<Option<Quote>>().unwrap();
+    let from = g.column * COLUMN + second - 4;
+    let last = g.run("anyone", move || feed().range(from, 5));
+    let Range { low, high, .. } = last.assert_return_as::<Option<Range>>().unwrap();
+    let then = PRICE + 5 + (60 * ROW - 5) / 2;
+    let row = price / ROW + 4;
+    let pays = |then| {
+        let far = tapline::odds::far(price, fast.max(slow), ROW, [then, None]);
+        let market = Market {
+            price,
+            level: fast.max(slow),
+            far,
+            low,
+            high,
+        };
+        let wait = (column * COLUMN * SECOND - g.now.get()) / 1_000_000;
+        multiplier(&market, column * COLUMN, wait, row * ROW, ROW).unwrap_or(0)
+    };
+    let board = g.run("anyone", move || app().board(column, 1, row, 1));
+    assert_eq!(board.assert_return_as::<Vec<u32>>(), [pays(Some(then))]);
+    assert_ne!(pays(Some(then)), pays(None));
+}
+
+#[test]
+fn a_column_that_is_not_open_shows_no_prices() {
+    let g = Game::new();
+    assert!(g.board(3).iter().all(|pays| *pays == 0));
+    g.open(3);
+    assert!(g.board(3).iter().any(|pays| *pays > 0));
+}
+
+#[test]
+fn it_does_not_start_without_a_row_or_a_least_stake() {
+    let chain = TestEnvironment::no_cost();
+    tapline::register_mock_contract(&chain).deploy_contract_to(&who("tapline"));
+    for (row, least) in [(0, 10), (ROW, 0), (0, 0)] {
+        let start = move || {
+            let (token, feed) = (Address::new(who("token")), Address::new(who("feed")));
+            app().initialize(&who("owner"), &token, &feed, row, least)
+        };
+        let done = chain.transact(|tx| tx.call(&who("owner")).run(start));
+        done.fails(TaplineError::BadAmount);
+    }
+}
+
 #[test]
 fn a_tap_is_refused_unless_every_limit_allows_it() {
     let g = Game::new();
