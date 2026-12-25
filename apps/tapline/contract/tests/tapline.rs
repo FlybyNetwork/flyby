@@ -710,12 +710,43 @@ fn far_boxes_pay_less_after_the_price_went_far_in_minutes() {
     let board: Vec<u32> = g
         .run("anyone", move || app().board(column, 1, row, 8))
         .assert_return_as();
-    // Two minutes back, halfway through that second's rise of a dollar.
-    let far = (120 * dollar + dollar / 2) / 12;
+    // Two minutes back, halfway through that second's rise of a dollar. Five minutes back is unknown.
+    let far = ((120 * dollar + dollar / 2) / 12).max(quote.fast.max(quote.slow) * 5 / 2);
     assert_eq!(board, (0..8).map(|away| at(far, away)).collect::<Vec<_>>());
     assert!(board[4] > 0 && board[4] < at(0, 4) * 3 / 4);
     // The row the price is in pays what it did.
     assert_eq!(board[0], at(0, 0));
+}
+
+/// The payouts of the five rows from the price up, after a climb of a dollar a second.
+fn climbed(prices: impl Iterator<Item = i64>) -> Vec<u32> {
+    let g = Game::new();
+    let mut last = 0;
+    for second in prices {
+        g.price(second * 1000, PRICE + second as u64 * ROW / 5);
+        last = second as u64;
+    }
+    g.open(last / COLUMN + 3);
+    let (column, row) = (g.column + last / COLUMN + 3, (PRICE + last * ROW / 5) / ROW);
+    g.run("anyone", move || app().board(column, 1, row, 5))
+        .assert_return_as()
+}
+
+#[test]
+fn a_price_that_was_missing_minutes_ago_does_not_raise_what_far_boxes_pay() {
+    let whole = climbed(1..=370);
+    // Around each second that is looked back at: 250 and 70.
+    let gaps = |second: &i64| !(249..=251).contains(second) && !(69..=71).contains(second);
+    let gapped = climbed((1..=370).filter(gaps));
+    for (gapped, whole) in gapped.iter().zip(&whole) {
+        assert!(gapped.abs_diff(*whole) <= whole / 20, "{gapped} {whole}");
+    }
+    // Nothing is known from before the price was away: it may have gone far.
+    let back = climbed((1..=20).chain(300..=370));
+    assert!(
+        back[4] > 0 && back[4] <= whole[4] * 6 / 5,
+        "{back:?} {whole:?}"
+    );
 }
 
 /// Expected values come from `expected` and `corners` in `backtest/backtest.py`.

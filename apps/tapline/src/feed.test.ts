@@ -15,6 +15,12 @@ class Session extends Prices {
   say(price: number, late = 0) {
     this.hear(price, Date.now() - late);
   }
+  asked(from: number, low: number, high: number) {
+    this.live.fill(from, low, high);
+  }
+  heard(price: number, at: number) {
+    this.live.push(price, at);
+  }
   tapped(column: number, row: number) {
     return this.outcome(column, PRICE + row * UNIT, UNIT);
   }
@@ -131,4 +137,24 @@ test("a touch just before the end counts, however late its price arrives", (t) =
   assert.equal(page.tapped(200_000_000, 5), undefined);
   page.say(PRICE + 3 * UNIT);
   assert.equal(page.tapped(200_000_000, 5), "lost");
+});
+
+test("the board counts how far the price went, also before the page was opened", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-20") });
+  const far = (before: "heard" | "asked" | "unknown", ...missing: number[]) => {
+    const page = new Session(0);
+    const seconds = before === "heard" ? 400 : 5;
+    const now = Math.floor(Date.now() / 1000);
+    const at = (second: number) => PRICE + (second - now) * UNIT;
+    if (before === "asked") for (let from = now - 330; from < now - 10; from += 30) page.asked(from, at(from), at(from + 29));
+    for (let second = now - seconds; second <= now; second++) if (!missing.includes(now - second)) page.heard(at(second), second * 1000);
+    page.source = "live";
+    return page.market()!.far / UNIT;
+  };
+  // 300 dollars in five minutes, a nineteenth of that.
+  assert.ok(Math.abs(far("heard") - 300 / 19) < 0.1);
+  assert.ok(Math.abs(far("heard", 119, 120, 121, 299, 300, 301) - 300 / 19) < 0.3);
+  assert.ok(Math.abs(far("asked") - 300 / 19) < 1);
+  // Twice and a half the average move of a dollar, or the least that is assumed.
+  assert.ok(Math.abs(far("unknown") - 2.5 * 2.23) < 0.1);
 });

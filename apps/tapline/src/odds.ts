@@ -93,9 +93,16 @@ export interface Price {
  * to look back: the part of that move that counts as an average five-second one. The table was
  * fitted without this, so it only ever lowers what a square pays. */
 export const LOOKS = [[120, 12], [300, 19]] as const;
+/** How far a price went that nobody knows: in halves of the average move that is assumed. */
+const UNKNOWN = 5n;
 
 /** More movement makes other rows likelier, but the one the price is in less so. */
 export const assumed = (inside: boolean, level: number) => max(BigInt(level), inside ? 1n : (ROW * 446n) / 1000n);
+
+/** What `Market.far` is, given the price at each of `LOOKS`, if there was one. */
+export const farOf = (price: number, level: number, then: (number | undefined)[]) =>
+  Math.max(...LOOKS.map(([, part], i) =>
+    then[i] === undefined ? Number((assumed(false, level) * UNKNOWN) / 2n) : Math.floor(Math.abs(price - then[i]) / part)));
 
 const likelier = (starts: number) => (starts % 60 ? 100n : MARKED[starts % 300 ? 0 : 1]);
 

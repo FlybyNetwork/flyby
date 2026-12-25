@@ -3,12 +3,16 @@
 
 import { clockGap } from "../../clock.ts";
 import { COLUMN, outcome, remember } from "./market.ts";
-import { LOOKS, type Market } from "./odds.ts";
+import { farOf, LOOKS, type Market } from "./odds.ts";
 
 /** Prices are kept as the feed posts them, with 8 decimals. */
 export const UNIT = 100_000_000;
 const PATIENCE = 3;
 const WARM_UP = 60;
+/** Seconds to either side in which a price will do for one that is missing. */
+const NEAR = 5;
+/** What a page asks the contract for at once, when it needs the minutes before it was opened. */
+const PIECE = 30;
 /** A live price older than this is not live any more. */
 const SILENT_MS = 3000;
 const GATEWAY = import.meta.env?.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -20,7 +24,7 @@ class Book {
   since = 0;
   fast = 0;
   slow = 0;
-  private bars = new Map<number, { low: number; high: number; close: number }>();
+  private bars = new Map<number, { low: number; high: number; close?: number }>();
 
   push(price: number, at: number) {
     const second = Math.floor(at / 1000);
@@ -43,10 +47,22 @@ class Book {
   private close(second: number) {
     const past = this.bars.get(second - 5);
     const seen = second - this.since - 4;
-    if (!past || seen <= 0) return;
+    if (past?.close === undefined || seen <= 0) return;
     const size = Math.abs(this.price - past.close);
     this.fast += (size - this.fast) / Math.min(seen, 32);
     this.slow += (size - this.slow) / Math.min(seen, 256);
+  }
+
+  /** The range of a piece from before this page listened, which stands for each of its seconds. */
+  fill(from: number, low: number, high: number) {
+    for (let second = from; second < from + PIECE; second++) if (!this.bars.has(second)) this.bars.set(second, { low, high });
+  }
+
+  /** The price in the middle of that second, or near it. */
+  middle(second: number) {
+    let bar = this.range(second, 1);
+    if (!bar.complete) bar = this.range(second - NEAR, 2 * NEAR + 1);
+    return bar.high >= bar.low ? (bar.low + bar.high) / 2 : undefined;
   }
 
   range(from: number, seconds: number) {
@@ -114,11 +130,8 @@ export class Prices {
     // A page that just connected has not heard five seconds yet.
     const { low, high } = this.book.range(Math.floor(at / 1000) - 4, 5);
     const level = Math.round(Math.max(fast, slow));
-    const looks = LOOKS.map(([back, part]) => {
-      const then = this.book.range(Math.floor(at / 1000) - back, 1);
-      return then.complete ? Math.floor(Math.abs(price - (then.low + then.high) / 2) / part) : 0;
-    });
-    return { price, level, far: Math.max(...looks), low: Math.min(price, low), high: Math.max(price, high) };
+    const far = farOf(price, level, LOOKS.map(([back]) => this.book.middle(Math.floor(at / 1000) - back)));
+    return { price, level, far, low: Math.min(price, low), high: Math.max(price, high) };
   }
 
   /** How a tap ended. A miss is certain only once a price from after the column is here. */
@@ -164,6 +177,13 @@ export class Prices {
         if (!value) return;
         const { since, fast, slow, price, at } = value;
         this.restore({ since: Number(since), fast: Number(fast), slow: Number(slow) }, Number(price), Number(at / 1_000_000n));
+        // The last seconds are for the page to hear, one by one.
+        const end = Number(at / 1_000_000_000n) - 2 * NEAR;
+        const starts = Array.from({ length: Math.ceil(LOOKS[1][0] / PIECE) + 1 }, (_, i) => end - (i + 1) * PIECE);
+        await Promise.all(starts.map(async (from) => {
+          const { value } = await FlybyFeed.v0_1.range.view({ client: flyby.client, address: feed, args: { from: BigInt(from), seconds: BigInt(PIECE) } });
+          if (value) this.live.fill(from, Number(value.low), Number(value.high));
+        }));
       },
       take: (events) => {
         for (const event of events) {

@@ -31,6 +31,8 @@ const LEAD: u64 = SECOND;
 const STALE: u64 = SECOND / 2;
 /// Taps wait until prices have run unbroken this many seconds.
 const WARM_UP: u64 = 60;
+/// Seconds to either side in which a price will do for one that is missing.
+const NEAR: u64 = 5;
 /// A column can lose at most this part of the free pool,
 const ROOM: i128 = 20;
 /// and one tap can win at most this part of what is left of that.
@@ -176,12 +178,13 @@ impl Tapline {
             return None;
         }
         let Range { low, high, .. } = feed.range(second.saturating_sub(4), 5)?;
-        let looks = odds::LOOKS.iter().filter_map(|(back, part)| {
-            let then = feed.range(second.saturating_sub(*back), 1)?;
-            let middle = then.low + (then.high - then.low) / 2;
-            Some(quote.price.abs_diff(middle) / part)
+        let then = odds::LOOKS.map(|(back, _)| {
+            let then = second.saturating_sub(back);
+            let near = || feed.range(then.saturating_sub(NEAR), 2 * NEAR as u32 + 1);
+            let bar = feed.range(then, 1).or_else(near)?;
+            Some(bar.low + (bar.high - bar.low) / 2)
         });
-        let far = looks.max().unwrap_or(0);
+        let far = odds::far(quote.price, level, config.row, then);
         Some(odds::Market {
             price: quote.price,
             level,
