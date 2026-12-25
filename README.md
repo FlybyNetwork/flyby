@@ -139,9 +139,11 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 Hub: [`CDD427BK…HGXI`](https://stellar.expert/explorer/testnet/contract/CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI).
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
-Signing a tap to seeing it confirmed took 29 ms at the median on a laptop, with
-the session and the player on the same machine. Far away it takes one trip to the
-gateway and back longer.
+Signing a tap to seeing it confirmed took 22 ms at the median on a rented server with
+8 cores, with the session and the player both on it. Far away it takes one trip to the
+gateway and back longer. With 50 players who tap again as soon as they can it took 70 ms,
+and with 200 of them 0.2 seconds, at some 900 taps a second:
+`node gateway/scripts/latency.ts 10 20 200 4`.
 
 ## What to trust, and what is unfinished
 
@@ -224,6 +226,8 @@ Not built: private sessions, sessions in several regions, disputes.
 
 ### Running a session
 
+- **It stops for good when it is full.** So it takes only cash-outs with less than 2 GB of
+  disk left, or on Linux with 55% of the engine's memory in use: `/status` tells both.
 - **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
   some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
   seconds per 40,000 blocks. After three days of full speed that passes the hour in

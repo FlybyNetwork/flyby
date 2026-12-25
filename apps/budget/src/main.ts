@@ -184,7 +184,7 @@ on("run", "", async () => {
 on("close", "Taking back what is left", async () => {
   await me.close(me.place!.session);
   await again();
-  return "What was left is back in your balance.";
+  return "What was left is on its way to you on Stellar.";
 });
 on("end", "Asking Stellar to end it", async () => {
   const { id, session } = me.place!;

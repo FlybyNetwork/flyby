@@ -156,7 +156,7 @@ on("end", "Asking Stellar to end it", async () => {
 on("close", "Paying what was earned", async () => {
   await me.close(me.place!.session);
   await again();
-  return "What was earned is paid, and the rest is back in your balance.";
+  return "What was earned is paid, and the rest is on its way back to you on Stellar.";
 });
 
 const { again } = flyby.watch({
