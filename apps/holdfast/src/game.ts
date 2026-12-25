@@ -395,6 +395,13 @@ export class Shooter {
     return mine && Number(mine.rounds);
   }
 
+  /** Milliseconds to the session and back. */
+  async ping() {
+    const start = performance.now();
+    await this.#flyby.client.getChainTip();
+    return performance.now() - start;
+  }
+
   /** Ends a round whose time is up. */
   end() {
     return run(this.#wallet, end.invocation(this.#app, gas()), end);
