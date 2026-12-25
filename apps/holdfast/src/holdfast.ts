@@ -49,7 +49,7 @@ export namespace holdfast {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
 
-    export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.holdfast$v0_1$Pose; "alive": boolean; "away": bigint; "safe": boolean; "health": bigint; "armor": bigint; "hurt": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
+    export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.holdfast$v0_1$Pose; "told": bigint; "alive": boolean; "away": bigint; "safe": boolean; "health": bigint; "armor": bigint; "hurt": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
 
     export interface Hit { "seat": bigint; "zone": bigint; "damage": bigint; "health": bigint; "armor": bigint; }
 
@@ -96,7 +96,7 @@ export namespace holdfast {
     export interface StepEvent extends __gh_client_contract.DecodedContractEvent<
       "StepEvent",
       {  },
-      { "seat": bigint; "time": bigint; "pose": __gh_codegen.holdfast$v0_1$Pose }
+      { "seat": bigint; "time": bigint; "pose": __gh_codegen.holdfast$v0_1$Pose; "told": bigint }
     > {}
 
     export type StepEventFilter = globalThis.Record<string, never>;
@@ -183,6 +183,7 @@ export namespace Holdfast {
 
     export interface StepArgs {
       seat: bigint;
+      first: bigint;
       path: __gh_codegen.holdfast$v0_1$arena$Point[];
       yaw: bigint;
       pitch: bigint;
@@ -322,6 +323,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("step"),
           args: [
             { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+            { name: __gh_s("first"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
             { name: __gh_s("path"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } }, max_len: 4294967295n } } },
             { name: __gh_s("yaw"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
             { name: __gh_s("pitch"), ty: { v: __gh_contract_spec.ContractTypeKind.I32 } },
@@ -373,6 +375,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Pose") }, args: [] } } },
+          { name: __gh_s("told"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("alive"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           { name: __gh_s("away"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("safe"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
@@ -527,6 +530,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Pose") }, args: [] } } },
+        { name: __gh_s("told"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
       ],
     },
   ],
@@ -907,24 +911,29 @@ export const Holdfast = {
           type: spec.interfaces[1]!.methods[10]!.args[0]!.ty,
         },
         {
+          abiName: "first",
+          publicName: "first",
+          type: spec.interfaces[1]!.methods[10]!.args[1]!.ty,
+        },
+        {
           abiName: "path",
           publicName: "path",
-          type: spec.interfaces[1]!.methods[10]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[10]!.args[2]!.ty,
         },
         {
           abiName: "yaw",
           publicName: "yaw",
-          type: spec.interfaces[1]!.methods[10]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[10]!.args[3]!.ty,
         },
         {
           abiName: "pitch",
           publicName: "pitch",
-          type: spec.interfaces[1]!.methods[10]!.args[3]!.ty,
+          type: spec.interfaces[1]!.methods[10]!.args[4]!.ty,
         },
         {
           abiName: "stance",
           publicName: "stance",
-          type: spec.interfaces[1]!.methods[10]!.args[4]!.ty,
+          type: spec.interfaces[1]!.methods[10]!.args[5]!.ty,
         },
       ],
       returnType: spec.interfaces[1]!.methods[10]!.return_type,
@@ -1043,6 +1052,7 @@ export const holdfast = {
         { name: "seat", type: spec.events[4]!.fields[0]!.ty },
         { name: "time", type: spec.events[4]!.fields[1]!.ty },
         { name: "pose", type: spec.events[4]!.fields[2]!.ty },
+        { name: "told", type: spec.events[4]!.fields[3]!.ty },
       ],
       codecs: __gh_codecs,
     }),

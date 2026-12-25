@@ -142,6 +142,8 @@ pub struct Track {
     pub walked: i32,
     /// Counts the steps, so that a shot can say which one it knew of.
     pub steps: u32,
+    /// Counts the corners of this life that steps have told.
+    pub told: u32,
     /// The round and life they last came into.
     pub round: u32,
     pub life: u32,
@@ -196,6 +198,7 @@ pub struct Fighter {
     pub seat: u32,
     pub player: ContractAddress,
     pub pose: Pose,
+    pub told: u32,
     pub alive: bool,
     /// Milliseconds since their last step.
     pub away: u64,
@@ -229,6 +232,7 @@ pub struct StepEvent {
     /// The block time in milliseconds.
     pub time: u64,
     pub pose: Pose,
+    pub told: u32,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -630,6 +634,7 @@ impl Holdfast {
                 seat,
                 player: track.player,
                 pose: track.pose,
+                told: track.told,
                 alive: Self::alive(&track, &harm, &round, now),
                 away: now - track.trail[0].time,
                 safe: self.is_safe(seat, &track, now),
@@ -689,6 +694,7 @@ impl Holdfast {
             trail,
             walked: 0,
             steps: 0,
+            told: 0,
             round: 0,
             life: old.map_or(1, |t| t.life + 1),
             shield: 0,
@@ -757,6 +763,7 @@ impl Holdfast {
         track.trail.clear();
         track.trail.push(Mark { time: now, at, crouched: false });
         track.walked = 0;
+        track.told = 0;
         self.tracks.at_mut(&seat).set_exclusive(&track);
         log_event(&SpawnEvent {
             seat,
@@ -768,17 +775,25 @@ impl Holdfast {
         });
     }
 
-    /// Moves the player along `path`, which has every corner since the last step.
-    pub fn step(&mut self, seat: u32, path: Vec<Point>, yaw: u32, pitch: i32, stance: u32) {
+    /// Moves the player along `path`, which has every corner since the last step they know was taken.
+    /// `first` is how many corners of this life came before it: a step that comes late or twice
+    /// changes nothing, and the next one makes up for one that is lost.
+    pub fn step(&mut self, seat: u32, first: u32, path: Vec<Point>, yaw: u32, pitch: i32, stance: u32) {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
         ensure(here, HoldfastError::Down);
         ensure(path.len() <= PATH, HoldfastError::BadStep);
+        let known = track.told.checked_sub(first).or_throw(HoldfastError::BadStep) as usize;
+        if known > 0 && known >= path.len() {
+            return;
+        }
+        let path = &path[known..];
+        track.told += path.len() as u32;
         let fired = self.fired(seat, &track);
         track.pose.stance = stance & STANCES;
         Self::settle(&mut track, now);
-        let cost = Self::go(&mut track, &path, true, fired, now);
+        let cost = Self::go(&mut track, path, true, fired, now);
         track.walked = cost.or_throw(HoldfastError::BadStep);
         track.steps = track.steps.wrapping_add(1);
         let mark = Mark {
@@ -799,6 +814,7 @@ impl Holdfast {
             seat,
             time: now,
             pose,
+            told: track.told,
         });
     }
 

@@ -69,6 +69,8 @@ export interface Fighter {
   stance: number;
   /** Newest last: block times in milliseconds, and where they were. A `shot` tells that too, until the next step. */
   trail: { time: number; at: Point; shot?: true }[];
+  /** How many corners of this life their steps have told. */
+  told: number;
 }
 
 export interface Round { number: number; starts: number; ends: number }
@@ -227,6 +229,7 @@ export class Match {
             pitch: fromYaw(f.pose.pitch),
             stance: Number(f.pose.stance),
             trail: [{ time: 0, at: narrow(f.pose.at) }],
+            told: Number(f.told),
           });
         }
         this.isRead = true;
@@ -251,7 +254,7 @@ export class Match {
 
   #take(event: News["event"], block: number) {
     if (event.name === "StepEvent") {
-      const { seat, time, pose } = event.fields;
+      const { seat, time, pose, told } = event.fields;
       const f = this.fighters.get(Number(seat));
       this.#told(Number(time));
       if (!f) return;
@@ -262,6 +265,7 @@ export class Match {
       if (last.shot && last.time >= Number(time)) f.trail.push(last);
       if (f.trail.length > 24) f.trail.shift();
       f.heard = this.now();
+      f.told = Number(told);
       f.yaw = fromYaw(pose.yaw);
       f.pitch = fromYaw(pose.pitch);
       f.stance = Number(pose.stance);
@@ -307,7 +311,7 @@ export class Match {
       }
       Object.assign(f, {
         alive: true, left: HEALTH, hurt: 0, armor: ARMOR, rounds: MAGAZINE, shield: Number(time) + SHIELD_MS, heard: this.now(),
-        yaw: fromYaw(yaw), pitch: 0, stance: 0,
+        yaw: fromYaw(yaw), pitch: 0, stance: 0, told: 0,
       });
       f.trail = [{ time: Number(time), at: narrow(at) }];
       this.#on.spawned?.(f.seat);
@@ -320,6 +324,7 @@ export class Match {
           seat, name: toBase58(player), alive: false, left: 0, hurt: 0, armor: 0, rounds: 0, kills: 0, deaths: 0, shield: 0, heard: this.now(),
           yaw: 0, pitch: 0, stance: 0,
           trail: [{ time: 0, at: { x: 0, y: 0, z: 0 } }],
+          told: 0,
         });
       }
       this.#on.seats?.();
@@ -368,9 +373,13 @@ export class Shooter {
     return run(this.#wallet, spawn.invocation(this.#app, gas(), { seat: BigInt(seat) }), spawn, 3000);
   }
 
-  step(seat: number, path: Point[], yaw: number, pitch: number, stance: number) {
+  /**
+   * Moves along `path`, whose first corner is number `first` of this life. Several may be on their way
+   * at once, each with the corners of those before it that have no answer yet.
+   */
+  step(seat: number, first: number, path: Point[], yaw: number, pitch: number, stance: number) {
     const args = {
-      seat: BigInt(seat), path: path.map(wide), yaw: toYaw(yaw), pitch: BigInt(Math.round((pitch / TURN) * 65536)), stance: BigInt(stance),
+      seat: BigInt(seat), first: BigInt(first), path: path.map(wide), yaw: toYaw(yaw), pitch: BigInt(Math.round((pitch / TURN) * 65536)), stance: BigInt(stance),
     };
     return run(this.#wallet, step.invocation(this.#app, gas(), args), step, 3000);
   }

@@ -102,7 +102,7 @@ impl Session {
 
     fn stay_as(&self, stance: u32) {
         for (player, seat) in self.seated.borrow().clone() {
-            self.run(&player, move || game().step(seat, vec![], 0, 0, stance));
+            self.told(&player, seat, vec![], stance);
         }
         self.pass(10);
     }
@@ -115,9 +115,12 @@ impl Session {
         self.pass(10);
     }
 
+    fn fighters(&self) -> Vec<Fighter> {
+        self.run("anyone", || game().fighters()).assert_return_as()
+    }
+
     fn fighter(&self, seat: u32) -> Fighter {
-        let all: Vec<Fighter> = self.run("anyone", || game().fighters()).assert_return_as();
-        all.into_iter().find(|f| f.seat == seat).unwrap()
+        self.fighters().into_iter().find(|f| f.seat == seat).unwrap()
     }
 
     fn round(&self) -> Round {
@@ -141,13 +144,19 @@ impl Session {
     }
 
     fn walk(&self, player: &str, seat: u32, path: Vec<Point>) -> TransactResult {
-        let walked = self.run(player, move || game().step(seat, path, 0, 0, 0));
+        let walked = self.told(player, seat, path, 0);
         self.pass(10);
         walked
     }
 
     fn step(&self, player: &str, seat: u32, at: Point) -> TransactResult {
-        self.run(player, move || game().step(seat, vec![at], 0, 0, 0))
+        self.told(player, seat, vec![at], 0)
+    }
+
+    /// A step that is on time.
+    fn told(&self, player: &str, seat: u32, path: Vec<Point>, stance: u32) -> TransactResult {
+        let first = self.fighters().iter().find(|f| f.seat == seat).map_or(0, |f| f.told);
+        self.run(player, move || game().step(seat, first, path, 0, 0, stance))
     }
 
     /// Fires from where the player stands at `target`.
@@ -291,7 +300,7 @@ fn a_jump_has_a_height_and_an_end() {
     // Whoever stays up for longer than a jump takes is on the floor, also one who says nothing new,
     // and is not up again before they were there.
     s.step("ann", 0, up(JUMP - 1)).refused(HoldfastError::BadStep);
-    s.run("ann", || game().step(0, vec![], 0, 0, 0)).assert_success();
+    s.told("ann", 0, vec![], 0).assert_success();
     s.pass(10);
     assert_eq!(s.fighter(0).pose.at.z, 0);
     s.pass(100);
@@ -539,9 +548,69 @@ fn nobody_leaves_the_world() {
         s.run("ann", move || game().fire(0, vec![ANN], to, u64::MAX, u32::MAX)).refused(HoldfastError::NotAllowed);
     }
     s.run("ann", move || game().fire(0, vec![ANN], at(0, 0, 0), u64::MAX, u32::MAX)).assert_success();
-    s.run("ann", move || game().step(0, vec![ANN; PATH], u32::MAX, i32::MIN, u32::MAX)).assert_success();
+    s.run("ann", move || game().step(0, 0, vec![ANN; PATH], u32::MAX, i32::MIN, u32::MAX)).assert_success();
     s.pass(10);
     assert_eq!(s.fighter(0).pose.stance, 15);
+}
+
+#[test]
+fn a_step_may_come_late_or_twice_or_not_at_all() {
+    let s = duel();
+    let on = |far: i32| at(ANN.x, ANN.y + far, 0);
+    let step = |first: u32, path: Vec<Point>, yaw: u32| {
+        let stepped = s.run("ann", move || game().step(0, first, path, yaw, 0, 0));
+        s.pass(10);
+        stepped
+    };
+    let is = |at: Point, told: u32, yaw: u32| {
+        let f = s.fighter(0);
+        assert_eq!((f.pose.at, f.told, f.pose.yaw), (at, told, yaw));
+    };
+    s.pass(1000);
+    step(0, vec![on(20), on(40)], 1).assert_success();
+    is(on(40), 2, 1);
+    // The fourth is here before the third, whose corner it has too.
+    step(2, vec![on(60), on(80)], 4).assert_success();
+    is(on(80), 4, 4);
+    // Late or once more, they change nothing, wherever they go.
+    for (first, path) in [(2, vec![on(60)]), (2, vec![on(60), on(80)]), (0, vec![on(20), on(40)]), (3, vec![on(9000)]), (0, vec![])] {
+        let late = step(first, path, 9);
+        late.assert_success();
+        assert!(late.filter_events::<StepEvent>(&who("game")).is_empty());
+        is(on(80), 4, 4);
+    }
+    // Only what is new is gone, and must be a way they can go.
+    step(2, vec![on(60), on(80), on(9000)], 9).refused(HoldfastError::BadStep);
+    step(2, vec![on(60), on(80), on(100)], 5).assert_success();
+    is(on(100), 5, 5);
+    // One that knows of corners nobody told.
+    step(6, vec![on(120)], 9).refused(HoldfastError::BadStep);
+    step(u32::MAX, vec![], 9).refused(HoldfastError::BadStep);
+    // Standing still is told too.
+    step(5, vec![], 6).assert_success();
+    is(on(100), 5, 6);
+}
+
+#[test]
+fn a_new_life_counts_its_corners_anew() {
+    let s = duel();
+    s.walk("ann", 0, vec![ANN]).assert_success();
+    assert_eq!(s.fighter(0).told, 1);
+    s.put(1, at(ANN.x + 200, ANN.y, 0));
+    let mut shots = 0;
+    while s.fighter(0).alive {
+        s.fire("ben", 1, ANN, 0).assert_success();
+        s.pass(SHOT_MS);
+        shots += 1;
+        assert!(shots < 20);
+    }
+    s.pass(BACK_MS);
+    s.run("ann", || game().spawn(0)).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(0).told, 0);
+    let here = s.fighter(0).pose.at;
+    s.run("ann", move || game().step(0, 1, vec![here], 0, 0, 0)).refused(HoldfastError::BadStep);
+    s.run("ann", move || game().step(0, 0, vec![here], 0, 0, 0)).assert_success();
 }
 
 #[test]
@@ -553,7 +622,7 @@ fn many_short_corners_are_no_faster_than_one_long_step() {
         s.pass(15);
         // Each corner is 1.41 cm on.
         let path: Vec<Point> = (1..=16).map(|i| at(from.x + far + i, from.y - far - i, 0)).collect();
-        s.run("ann", move || game().step(0, path, 0, 0, 0));
+        s.told("ann", 0, path, 0);
         s.pass(10);
         far = from.y - s.fighter(0).pose.at.y;
     }
@@ -619,7 +688,7 @@ fn a_shot_costs_the_way_to_where_it_is_fired() {
     fire_from(&s, "ann", 0, aside).assert_success();
     // Not back at once, neither to fire nor to stand there.
     fire_from(&s, "ann", 0, home).refused(HoldfastError::BadStep);
-    s.run("ann", || game().step(0, vec![], 0, 0, 0)).refused(HoldfastError::BadStep);
+    s.told("ann", 0, vec![], 0).refused(HoldfastError::BadStep);
     // There is where she is now.
     for _ in 0..5 {
         fire_from(&s, "ann", 0, aside).assert_success();
@@ -819,7 +888,7 @@ fn whoever_runs_round_a_wall_and_fires_is_never_held_back() {
             // As a page tells it: with what the step before had, as that may not be there yet.
             let path = way((from - 70).max(0), to);
             let rounds = s.fighter(0).rounds;
-            let mut fire = || shoot_from(&s, &path).assert_success();
+            let fire = || shoot_from(&s, &path).assert_success();
             if shot_first {
                 fire();
             }
@@ -1142,7 +1211,7 @@ fn the_eyes_and_the_body_are_lower_in_a_crouch() {
     s.run("ben", || game().spawn(1)).assert_success();
     s.pass(10);
     s.put(1, BEN);
-    s.run("ben", || game().step(1, vec![], 0, 0, CROUCHED)).assert_success();
+    s.told("ben", 1, vec![], CROUCHED).assert_success();
     s.pass(SHIELD_MS);
     s.stay_as(CROUCHED);
     s.pass(REWIND_MS);
@@ -1160,9 +1229,9 @@ fn the_eyes_and_the_body_are_lower_in_a_crouch() {
 fn a_shot_meets_whoever_stood_when_it_was_seen() {
     let s = duel();
     s.pass(500);
-    s.run("ben", || game().step(1, vec![], 0, 0, 0)).assert_success();
+    s.told("ben", 1, vec![], 0).assert_success();
     s.pass(200);
-    s.run("ben", || game().step(1, vec![], 0, 0, CROUCHED)).assert_success();
+    s.told("ben", 1, vec![], CROUCHED).assert_success();
     s.pass(50);
     let level = |ago: u64| {
         let seen = s.now.get() / 1_000_000 - ago;
@@ -1220,8 +1289,8 @@ fn neither_a_step_nor_a_shot_goes_through_a_wall() {
 fn a_step_has_few_corners_and_a_ray_an_end() {
     let s = duel();
     let home = s.fighter(0).pose.at;
-    s.run("ann", move || game().step(0, vec![home; PATH + 1], 0, 0, 0)).refused(HoldfastError::BadStep);
-    s.run("ann", move || game().step(0, vec![home; PATH], 0, 0, 0)).assert_success();
+    s.told("ann", 0, vec![home; PATH + 1], 0).refused(HoldfastError::BadStep);
+    s.told("ann", 0, vec![home; PATH], 0).assert_success();
     s.pass(10);
     let fire = |far: i32| s.run("ann", move || game().fire(0, vec![home], at(0, far, 0), 0, 0));
     fire(REACH as i32 + 1).refused(HoldfastError::NotAllowed);
@@ -1343,7 +1412,7 @@ fn a_player_who_steps_in_every_block_can_be_hit() {
     let s = duel();
     let p = s.fighter(1).pose.at;
     for _ in 0..60 {
-        s.run("ben", || game().step(1, vec![], 0, 0, 0)).assert_success();
+        s.told("ben", 1, vec![], 0).assert_success();
         s.pass(10);
     }
     for (shots, ago) in [0, 150, REWIND_MS].into_iter().enumerate() {
@@ -1393,7 +1462,7 @@ fn nothing_counts_once_the_time_is_up() {
     let p = s.fighter(0).pose.at;
     s.pass(ends - s.now.get() / 1_000_000);
     s.fire("cat", 2, at(p.x, p.y, AIM), 0).refused(HoldfastError::RoundOver);
-    s.run("cat", || game().step(2, vec![], 0, 0, 0)).refused(HoldfastError::RoundOver);
+    s.told("cat", 2, vec![], 0).refused(HoldfastError::RoundOver);
     s.run("cat", || game().reload(2)).refused(HoldfastError::RoundOver);
     s.run("ben", || game().spawn(1)).refused(HoldfastError::RoundOver);
     s.run("anyone", || game().end()).assert_success();
@@ -1600,7 +1669,7 @@ fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     s.run("ann", || game().leave(1)).refused(HoldfastError::NotAllowed);
     s.run("ben", || game().leave(1)).assert_success();
     s.pass(10);
-    s.run("ben", || game().step(1, vec![], 0, 0, 0)).refused(HoldfastError::NotAllowed);
+    s.told("ben", 1, vec![], 0).refused(HoldfastError::NotAllowed);
     s.seated.borrow_mut().retain(|(name, _)| name == "ann");
     // At once, and Ben may sit down elsewhere.
     s.enter("cat", 1);
@@ -1932,7 +2001,8 @@ fn costs() {
         s.pass(1000);
         for corners in [0, 1, 4, 16] {
             let path = (0..corners).map(|n| at(place.x, place.y + 24 * ((n + 1) % 2), place.z)).collect();
-            measure(&format!("step of {corners} {name}"), 0, Box::new(move || game().step(0, path, 0, 0, 0)));
+            let first = s.fighter(0).told;
+            measure(&format!("step of {corners} {name}"), 0, Box::new(move || game().step(0, first, path, 0, 0, 0)));
             s.pass(1000);
         }
     }
