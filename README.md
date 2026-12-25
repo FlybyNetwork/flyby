@@ -228,7 +228,8 @@ Not built: private sessions, sessions in several regions, disputes.
 
 - **It stops for good when it is full.** So with less than 2 GB of disk left, or on Linux
   with 55% of the engine's memory in use, it takes only cash-outs and the calls that bring
-  money out of the apps its operator lists: `/status` tells both.
+  money out of the apps its operator lists: `/status` tells both. It takes ten of those a
+  second from everyone together, so someone with twenty addresses can use them all up.
 - **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
   some 2 GB a day while idle and 4 GB an hour in use. A restart reads it all back, 5
   seconds per 40,000 blocks. After three days of full speed that passes the hour in
@@ -252,10 +253,11 @@ Not built: private sessions, sessions in several regions, disputes.
 ### The apps
 
 - **Tapline is for test money.** Its odds aim to keep at least 8% for the house. On
-  75 days of real prices, a fifth of them held back at a time, they kept 21% of blind taps,
-  and none of over 600 kinds of square clearly paid the player. A market unlike those days
-  can beat them: odds fitted on the calm first half kept 8% of the wild second half, and
-  the best kind of square there paid the player 23%. See `apps/tapline/backtest`.
+  116 days of real prices, a fifth of them held back at a time, they kept 22% of blind taps,
+  and none of over 2,800 kinds of square clearly paid the player. Bitcoin jumps by the
+  clock, so nothing is sold in the first minute of an hour or half hour. A market unlike those days
+  can beat them: odds fitted on the calmer first half kept 6% of the wild second half, and
+  the best kind of square there paid the player 31%. See `apps/tapline/backtest`.
 - **A player who sees prices before Tapline's board does can beat it.** Its odds come from the
   feed, which is always a little behind Binance. A brake bounds the loss: no new column
   opens while the pool is down more than a tenth of what it has free, over this clock hour
@@ -265,8 +267,8 @@ Not built: private sessions, sessions in several regions, disputes.
   fewer than three seconds of prices is void: all its stakes go back, winners' too.
 - **Exchange is for test money.** Its dollar, TESTUSD, comes from the faucet and is
   worth nothing. Offers trade by best price, then age, up to 32 a side. Past
-  that, the one that promises the least goes, and its tokens go back; every 2% away from
-  the best price halve what a promise counts for. An offer can carry
+  that, the one that promises the least goes, and its tokens go back. A promise counts for
+  less the further it is from the best price: 0.1% away for half, 0.2% for a third. An offer can carry
   a time from which it no longer trades. The market maker's last ten seconds, so if it
   stops at a bad moment they can still be taken for that long.
   It trusts its price: one that is wrong for more than a minute costs it money that

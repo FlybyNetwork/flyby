@@ -54,16 +54,17 @@ for (const { url } of council?.members ?? []) {
   console.log("ok", url, block - seen, "blocks behind");
 }
 
-/** Waits for the first event of an app that a program of ours keeps moving, also when nobody plays. */
+/** Waits for the first event of an app that a program of ours keeps moving, also when nobody plays. Tapline opens
+ * nothing for a while around an hour and a half hour. */
 async function moves(what: string, page: string) {
   const { app } = (await (await get(`${page}/market.json`)).json()) as { app: string };
-  const events = await fetch(`${VITE_GATEWAY}/events?background&contract=${app}`, { signal: AbortSignal.timeout(60_000) });
+  const events = await fetch(`${VITE_GATEWAY}/events?background&contract=${app}`, { signal: AbortSignal.timeout(180_000) });
   try {
     for await (const chunk of events.body!) if (/^data:/m.test(Buffer.from(chunk).toString())) return console.log("ok", what);
   } catch {
     // Said below.
   }
-  throw new Error(`${what} has done nothing for a minute`);
+  throw new Error(`${what} has done nothing for three minutes`);
 }
 await moves("Tapline's keeper", VITE_TAPLINE!);
 await moves("the exchange's market maker", process.env.VITE_EXCHANGE!);

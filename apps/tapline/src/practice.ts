@@ -94,7 +94,7 @@ export function startPractice() {
     const pays: number[] = [];
     for (let c = column; c < column + COLUMNS; c++) {
       const wait = c * COLUMN * 1000 - now;
-      for (let r = row; r < row + ROWS; r++) pays.push(wait >= LEAD_MS ? multiplier(market, Math.floor(wait), r) : 0);
+      for (let r = row; r < row + ROWS; r++) pays.push(wait >= LEAD_MS ? multiplier(market, c, Math.floor(wait), r) : 0);
     }
     board = { column, row, pays };
     $("quote").textContent = dollars(market.price / UNIT, 2);

@@ -13,6 +13,8 @@ const $ = <T extends Element = HTMLElement>(id: string) => document.getElementBy
 /** An example price and moment: the next column starts in two and a half seconds. */
 const BASE = 48_000;
 const WAIT_MS = 2500;
+/** A column that does not start with a minute. */
+const ORDINARY = 200;
 const ROWS = 13;
 const HALF = (ROWS - 1) / 2;
 const TOP = BASE / 5 + HALF;
@@ -63,7 +65,7 @@ function show() {
   // As if the price had rested for five seconds.
   const market = { price: now, level: Math.round(size * UNIT), low: now, high: now };
   const wait = (column: number) => WAIT_MS + column * COLUMN * 1000;
-  priced = cells.map((_, i) => price(market, wait(i % COLUMNS), TOP - Math.floor(i / COLUMNS)));
+  priced = cells.map((_, i) => price(market, ORDINARY, wait(i % COLUMNS), TOP - Math.floor(i / COLUMNS)));
   cells.forEach((cell, i) => {
     const at = priced[i]!;
     const chosen = i === picked.row * COLUMNS + picked.column;
