@@ -63,13 +63,22 @@ export async function readEvents(client: Client, wanted: Filter[], from: bigint)
   return { events, upTo, tip: least(parts.map((p) => p.tip)) };
 }
 
+/** While nobody wants an event, only the newest block is asked for, this often. */
+const UNWANTED_MS = 20;
+
+/** Rests until the next block is nearly due and then looks for it often, which finds it as soon as
+ * looking all the time would. A block that stays out is looked for every `lateMs`. */
+export const byBlock = (blockMs: number, lateMs: number) => (age: number) =>
+  age < 0.7 * blockMs ? 0.7 * blockMs - age : age < 2 * blockMs ? 1 : lateMs;
+
 /** Calls `take` with each new event that fits a filter, each contract's in order, until
  * stopped. Starts from the next block unless given one. `filters` hears up to which block
- * the events were told, as it is asked before each read. */
+ * the events were told, as it is asked before each read. `everyMs` is how long to rest between
+ * reads, or tells it from how many milliseconds ago the newest block was found. */
 export function tail(
   client: Client,
   filters: (told: bigint) => Filter[],
-  everyMs: number,
+  everyMs: number | ((age: number) => number),
   take: (events: EngineEvent[], behind: boolean) => void,
   onError: (error: unknown) => void,
   start?: bigint,
@@ -79,6 +88,8 @@ export function tail(
     // Whoever calls has what this returns before `filters` asks for it.
     await undefined;
     let from = start;
+    let newest = -1n;
+    let found = Number.NEGATIVE_INFINITY;
     while (!stop.signal.aborted) {
       try {
         // First, as whoever `filters` names may be told that nothing from now on is missed.
@@ -86,17 +97,19 @@ export function tail(
         const wanted = filters(from - 1n);
         if (!wanted.length) {
           from = (await client.getChainTip()).blockHeight + 1n;
-          await sleep(everyMs);
+          await sleep(UNWANTED_MS);
           continue;
         }
         const { events, upTo, tip } = await readEvents(client, wanted, from);
+        // One that is behind has blocks to read, however new the newest is.
+        if (tip > newest && upTo === tip) [newest, found] = [tip, performance.now()];
         if (upTo >= from) from = upTo + 1n;
         if (events.length) take(events, upTo < tip);
       } catch (e) {
         onError(e);
         await sleep(200);
       }
-      await sleep(everyMs);
+      await sleep(typeof everyMs === "number" ? everyMs : everyMs(performance.now() - found));
     }
   })();
   return async () => {

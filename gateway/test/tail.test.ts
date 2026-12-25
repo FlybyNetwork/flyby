@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import type { Client } from "@flyby/sdk";
-import { readEvents, tail } from "../src/tail.ts";
+import { byBlock, readEvents, tail } from "../src/tail.ts";
 
 test("nobody is told that it follows before the block to begin from is known", async () => {
   let tips = 0;
@@ -58,4 +58,39 @@ test("reading ends at the block that was the last one when it began", async () =
   const { events, upTo } = await Promise.race([readEvents(client, any, 1n), sleep(1000).then(() => assert.fail(`still reading after ${pages} pages`))]);
   assert.equal(upTo, 3n);
   assert.equal(events.length, 3);
+});
+
+test("the next block is looked for often once it is due, and one that stays out less often", () => {
+  const rest = byBlock(10, 5);
+  assert.deepEqual([0, 4, 7, 12, 19, 20, 500, Number.POSITIVE_INFINITY].map(rest), [7, 3, 1, 1, 1, 5, 5, 5]);
+});
+
+test("how long to rest is told from the newest block, but not while others wait to be read", async () => {
+  // The engine makes a block between the second read and the third, with more events than one read takes.
+  const tips = [5n, 5n, 6n, 6n, 6n];
+  let reads = 0;
+  const client = {
+    async getEvents({ cursor }: any) {
+      const read = cursor ? reads : ++reads;
+      const latestIndexedBlockHeight = tips[Math.min(read, tips.length) - 1]!;
+      const many = read === 3;
+      const events = Array.from({ length: many ? 5000 : 1 }, (_, i) => ({ blockHeight: many && i < 4000 ? 5n : 6n }));
+      return { events: read < 3 ? [] : events, latestIndexedBlockHeight, nextCursor: many ? "more" : null };
+    },
+  } as unknown as Client;
+  const ages: number[] = [];
+  const stop = tail(client, () => any, (age) => (ages.push(age), 20), () => {}, (e) => assert.fail(String(e)), 5n);
+  while (ages.length < 5) await sleep(5);
+  await stop();
+  assert(ages[0]! < ages[1]! && ages[1]! < ages[2]!, `a block that is not read to its end counts as found: ${ages}`);
+  assert(ages[3]! < ages[2]! && ages[3]! < ages[4]!, `the newest block was not noticed: ${ages}`);
+});
+
+test("little is asked while nobody wants an event", async () => {
+  let asked = 0;
+  const client = { getChainTip: async () => ({ blockHeight: BigInt(++asked) }) } as unknown as Client;
+  const stop = tail(client, () => [], 1, () => assert.fail("nobody wanted it"), () => {});
+  await sleep(200);
+  await stop();
+  assert(asked >= 2 && asked <= 12, `asked ${asked} times`);
 });

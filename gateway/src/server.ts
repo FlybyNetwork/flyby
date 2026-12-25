@@ -10,7 +10,7 @@ import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import type { Pace } from "./pace.ts";
 import type { Room } from "./space.ts";
-import { allOf, type EngineEvent, tail } from "./tail.ts";
+import { allOf, byBlock, type EngineEvent, tail } from "./tail.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
  * these get through. */
@@ -82,10 +82,13 @@ const MAX_CONTRACTS = 8;
 /** A reader this far behind is cut off; it reconnects and reads the state afresh. */
 const MAX_BACKLOG = 1_000_000;
 const POLL_MS = 5;
+/** So few calls at once are asked about more often, as each question costs the engine and us. */
+const QUICK_MS = 2;
+const QUICK_HELD = 8;
 /** A call that has not run after a few blocks is asked about less often. */
 const SLOW_AFTER_MS = 100;
 const SLOW_POLL_MS = 25;
-const RECEIPT_MS = 2;
+const RECEIPT_MS = 1;
 const VIEW_TRIES = 20;
 /** How long a question about an unfinished transaction is held for an answer,
  * so callers need not ask over and over. */
@@ -192,7 +195,7 @@ export async function startServer(options: ServerOptions) {
       }
       return allOf([...all.values()]);
     },
-    POLL_MS,
+    byBlock(options.status.blockMs, POLL_MS),
     (events, behind) => {
       const wire = events.map(toWire);
       pass(wire);
@@ -447,12 +450,12 @@ export async function startServer(options: ServerOptions) {
         }
       }
       const waited = Date.now() - began;
-      const again =
-        method === "getTransactionStatus"
-          ? UNFINISHED.test(text) && waited < holdMs
-          : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
+      const isStatus = method === "getTransactionStatus";
+      const again = isStatus
+        ? UNFINISHED.test(text) && waited < holdMs
+        : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
       if (!again) return text;
-      await sleep(waited < SLOW_AFTER_MS ? POLL_MS : SLOW_POLL_MS);
+      await sleep(waited >= SLOW_AFTER_MS ? SLOW_POLL_MS : isStatus && held.all() <= QUICK_HELD ? QUICK_MS : POLL_MS);
     }
   }
 
