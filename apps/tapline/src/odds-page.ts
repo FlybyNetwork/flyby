@@ -62,8 +62,8 @@ function show() {
   const offset = Number(calm.value);
   const size = Number(level.value);
   const now = Math.round((BASE + offset) * UNIT);
-  // As if the price had rested for five seconds.
-  const market = { price: now, level: Math.round(size * UNIT), low: now, high: now };
+  // As if the price had rested for five seconds, and gone nowhere in five minutes.
+  const market = { price: now, level: Math.round(size * UNIT), far: 0, low: now, high: now };
   const wait = (column: number) => WAIT_MS + column * COLUMN * 1000;
   priced = cells.map((_, i) => price(market, ORDINARY, wait(i % COLUMNS), TOP - Math.floor(i / COLUMNS)));
   cells.forEach((cell, i) => {

@@ -11,7 +11,7 @@ import { passkey } from "../../passkey.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, remember, ROW, XLM } from "./market.ts";
-import { FASTEST, isSold } from "./odds.ts";
+import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player, steps as setUp } from "./player.ts";
 import { Tapline } from "./tapline.ts";
 import { decodeTap, undone } from "./taps.ts";
@@ -360,11 +360,7 @@ async function open() {
     if (late) return "Paused while prices arrive late";
     const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * ROW);
     if (racing) return "Paused while the price moves this fast";
-    let column = columnAt(engineNow()) + 1;
-    if (isSold(column)) return "No squares are on sale right now";
-    while (!isSold(column)) column++;
-    const back = (column - COLUMNS) * COLUMN - Math.floor(engineNow() / 1000);
-    return `No squares in the first minute of an hour or half hour, when Bitcoin often jumps. ${back > 0 ? `Back in ${back} s` : "Back now"}`;
+    return whyUnsold(columnAt(engineNow()) + 1, engineNow()) ?? "No squares are on sale right now";
   };
 
   let asking = false;

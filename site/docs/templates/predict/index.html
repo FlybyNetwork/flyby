@@ -24,7 +24,7 @@ ensure(open, PredictError::Closed);</code></pre>
 if let Some(range) = feed.range(from, 1) {
     return Some(middle(range));
 }</code></pre>
-    <p>If that second has no price, the next one that has counts, for up to half a minute. Were stakes to go back at once, a player who is about to lose could hold the session up for that second. A round without any price has no winner, and neither has one with an unchanged price or an empty side. Everyone then claims their own stake back.</p>
+    <p>If that second has no price, the next one that has counts, for up to half a minute. Were stakes to go back at once, a player who is about to lose could hold the session up for that second. The operator can hold it up for longer, and so choose which price counts: that much trust in them stays. A round without any price has no winner, and neither has one with an unchanged price or an empty side. Everyone then claims their own stake back.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>fn outcome(start: u64, end: u64, up: i128, down: i128) -> Outcome {
     if start == 0 || end == 0 || start == end || up == 0 || down == 0 {
         Outcome::Void

@@ -84,8 +84,10 @@ impl House {
             })
             .assert_success();
             h.env.advance_block();
-            h.run(name, || token().adjust_allowance(&who("auction"), FUND * ONE))
-                .assert_success();
+            h.run(name, || {
+                token().adjust_allowance(&who("auction"), FUND * ONE)
+            })
+            .assert_success();
         }
         let now = h
             .run("operator", get_block_timepoint)
@@ -442,6 +444,25 @@ fn an_auction_whose_timer_stopped_can_be_ended_by_hand() {
     h.at(11 * PHASE);
     assert!(h.sale().over);
     assert_eq!(h.balance("auction"), 0);
+}
+
+/// As in a session that is short of room, which takes calls and runs no timers.
+#[test]
+fn ending_by_hand_adds_lost_time_only_once() {
+    let h = House::new();
+    h.bid("alice", 300, 300).assert_success();
+    h.leap(PHASE + 1_000);
+    h.show("alice", 300).assert_success();
+    h.leap(2 * PHASE + 1);
+    h.run("bob", || house().settle(ID)).assert_success();
+    // Time was lost since the timer last looked, at the start.
+    h.leap(4 * PHASE);
+    fails(h.run("bob", || house().settle(ID)), AuctionError::WrongTime);
+    h.leap(4 * PHASE + 1);
+    h.run("bob", || house().settle(ID)).assert_success();
+    h.leap(4 * PHASE + 2);
+    assert!(h.sale().over);
+    h.refund("alice").assert_success();
 }
 
 #[test]

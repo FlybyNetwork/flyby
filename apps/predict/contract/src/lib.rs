@@ -22,8 +22,8 @@ pub const ROUND_MS: u64 = 30_000;
 /// seconds before it, and be of a source that was silent for half a second more.
 pub const CLOSED_MS: u64 = 4_000;
 const SECOND_MS: u64 = 1_000;
-/// How long the feed may be silent before a round has no price. As the next one counts, nobody gains
-/// from holding up the session at the end of a round they are losing.
+/// How long the feed may be silent before a round has no price. A short silence must not give stakes
+/// back, or whoever is losing could cause one. The operator, who can cause any, could choose the moment.
 pub const WAIT: u64 = 30;
 /// The smallest stake, 0.1 XLM: the contract pays for the storage of each one.
 pub const LEAST: i128 = 1_000_000;

@@ -41,6 +41,11 @@ const HALF_HOUR: u64 = 1800;
 const MARKED: [u64; 2] = [125, 150];
 const MINUTE: u64 = 60;
 
+/// A price that went far in minutes moves more, either way, than its averages say. For the seconds
+/// to look back: the part of that move that counts as an average five-second one. The table was
+/// fitted without this, so it only ever lowers what a box pays.
+pub const LOOKS: [(u64, u64); 2] = [(120, 12), (300, 19)];
+
 /// The table's sides: the formula's chance in percent, milliseconds to wait, and
 /// the average five-second move in thousandths of a fifth of a row.
 const PERCENTS: [u64; 7] = [0, 3, 10, 25, 50, 75, 100];
@@ -112,6 +117,8 @@ pub struct Market {
     pub price: u64,
     /// The average size of a five-second move.
     pub level: u64,
+    /// The same as its moves over minutes have it, by `LOOKS`: for rows the price is not in.
+    pub far: u64,
     /// The range of the last five seconds, the one under way included.
     pub low: u64,
     pub high: u64,
@@ -151,18 +158,12 @@ pub fn multiplier(market: &Market, starts: u64, wait: u64, low: u64, row: u64) -
             level + more as u64,
         )
     };
-    let start = deviation(moves, wait);
-    let spread = deviation(moves, crate::COLUMN * 1000).max(1);
-    let (bottom, top) = (low as i128, low as i128 + row as i128);
-
-    let mut chance = 0;
-    for (i, weight) in WEIGHTS.iter().enumerate() {
-        let at = price + (i as i128 - 16) * start / 4;
-        let gap = (bottom - at).max(at - top).max(0);
-        chance += weight * touch(gap, spread);
+    let mut chance = formula(price, moves, wait, low, row);
+    if !inside && market.far > moves {
+        chance = chance.max(formula(price, market.far, wait, low, row));
     }
     let speed = (level as u128 * 5000 / row as u128) as u64;
-    let held = real(inside, chance / ONE, wait, speed);
+    let held = real(inside, chance, wait, speed);
     let likelier = if starts.is_multiple_of(5 * MINUTE) {
         MARKED[1]
     } else if starts.is_multiple_of(MINUTE) {
@@ -172,6 +173,20 @@ pub fn multiplier(market: &Market, starts: u64, wait: u64, low: u64, row: u64) -
     };
     let pays = 100 * FAIR * ONE / (held * likelier);
     (LEAST..=MOST).contains(&pays).then_some(pays as u32)
+}
+
+/// The random walk's chance that the price is in the box at some moment of its column.
+fn formula(price: i128, moves: u64, wait: u64, low: u64, row: u64) -> u64 {
+    let start = deviation(moves, wait);
+    let spread = deviation(moves, crate::COLUMN * 1000).max(1);
+    let (bottom, top) = (low as i128, low as i128 + row as i128);
+    let mut chance = 0;
+    for (i, weight) in WEIGHTS.iter().enumerate() {
+        let at = price + (i as i128 - 16) * start / 4;
+        let gap = (bottom - at).max(at - top).max(0);
+        chance += weight * touch(gap, spread);
+    }
+    chance / ONE
 }
 
 /// Standard deviation of the price after `ms` milliseconds: the average size

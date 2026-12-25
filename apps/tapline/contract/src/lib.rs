@@ -176,9 +176,16 @@ impl Tapline {
             return None;
         }
         let Range { low, high, .. } = feed.range(second.saturating_sub(4), 5)?;
+        let looks = odds::LOOKS.iter().filter_map(|(back, part)| {
+            let then = feed.range(second.saturating_sub(*back), 1)?;
+            let middle = then.low + (then.high - then.low) / 2;
+            Some(quote.price.abs_diff(middle) / part)
+        });
+        let far = looks.max().unwrap_or(0);
         Some(odds::Market {
             price: quote.price,
             level,
+            far,
             low,
             high,
         })
