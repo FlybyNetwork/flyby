@@ -43,3 +43,8 @@ export function rejoin<T extends { id: string }>(listed: T[], before: Set<T>, no
   const known = new Set(listed.map((t) => t.id));
   return [...listed, ...now.filter((t) => !before.has(t) && !known.has(t.id))];
 }
+
+/** Drops what is older than `since`, but for the last of it, which still held then. */
+export function forget(prices: { at: number }[], since: number) {
+  while (prices.length > 1 && prices[1]!.at < since) prices.shift();
+}

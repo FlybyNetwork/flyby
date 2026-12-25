@@ -110,7 +110,7 @@ function seen(shot: Shot) {
   // One's own is on the screen already.
   if (!mine) {
     stage.shot(shot.seat, shot.from, shot.to, false);
-    sound.play("shot", away(shot.from));
+    if (playing && !document.hidden) sound.play("shot", away(shot.from));
   }
   if (!shot.hit) return;
   const { seat, head, health } = shot.hit;

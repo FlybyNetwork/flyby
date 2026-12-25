@@ -89,7 +89,7 @@ useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</
 <li>Events come within milliseconds of their block. Pass each to your binding's <code>decodeEvent</code>.</li>
 <li>The stream reconnects by itself, and what happened in between is not sent again. Read the state in <code>connected</code>, which also runs the first time.</li>
 <li>A read through <code>flyby.client</code> is never older than an event you were given or a call your wallet made. If the session is busy, the read waits for that, but after two seconds it gives what there is.</li>
-<li>While the tab is hidden, the stream stops keeping the session at full speed.</li>
+<li>While the tab is hidden, or nobody has touched the page for 15 minutes, neither the stream nor your reads keep the session at full speed. The next touch wakes it.</li>
 </ul>
 </section>
 <section id="deposits-that-survive">

@@ -1011,8 +1011,8 @@ test("the engine slows down for background programs and speeds up for people", a
   for (let i = 0; i < 100 && options.pace.blockMs() === 10; i++) await sleep(100);
   assert.equal(options.pace.blockMs(), 500);
 
-  // Nor must the reads of a page that nobody looks at.
-  const page = { hidden: true };
+  // Nor must the reads of a page that nobody looks at, or that nobody has touched for long.
+  const page = Object.assign(new EventTarget(), { hidden: true });
   Object.assign(globalThis, { document: page });
   t.after(() => Reflect.deleteProperty(globalThis, "document"));
   const { client } = await openFlyby(url);
@@ -1020,6 +1020,14 @@ test("the engine slows down for background programs and speeds up for people", a
   assert.equal(options.pace.blockMs(), 500);
   page.hidden = false;
   await client.getChainTip();
+  assert.equal(options.pace.blockMs(), 10);
+  const { now } = performance;
+  t.after(() => (performance.now = now));
+  performance.now = () => now.call(performance) + 901_000;
+  for (let i = 0; i < 100 && options.pace.blockMs() === 10; i++) await sleep(100), await client.getChainTip();
+  assert.equal(options.pace.blockMs(), 500);
+  page.dispatchEvent(new Event("pointermove"));
+  for (let i = 0; i < 20 && options.pace.blockMs() !== 10; i++) await sleep(50);
   assert.equal(options.pace.blockMs(), 10);
 });
 

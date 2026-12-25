@@ -6,7 +6,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { type How, TooLittle } from "../../account.ts";
 import { past } from "../../past.ts";
-import { inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
+import { forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 import { clockGap } from "../../clock.ts";
 import { whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
@@ -88,13 +88,9 @@ const chart = new Chart($<HTMLCanvasElement>("chart"), (price, keys) => {
 $("chart").addEventListener("keydown", (e) => {
   if (/^(Arrow|Page)/.test(e.key) && chart.aimed !== undefined) tell(chart.aimed);
 });
-/** Drops the prices that no longer show. */
-function forget(now: number) {
-  while (prices.length > 1 && prices[1]!.at < now - PAST) prices.shift();
-}
 requestAnimationFrame(function frame() {
   const now = engineNow();
-  forget(now);
+  forget(prices, now - PAST);
   const shown = trades.filter((t) => t.at > now - PAST);
   chart.draw({ now, prices, trades: shown, bids, asks, mine, offer: ready ? offer : undefined, label, amount: xlmOf });
   requestAnimationFrame(frame);
@@ -430,7 +426,7 @@ async function open() {
           ahead = clockGap(ahead, quote.at - Date.now());
           prices.push(quote);
           // A hidden page draws nothing, and would have hours of them to drop at once.
-          forget(quote.at);
+          forget(prices, quote.at - PAST);
           continue;
         }
         const trade = readTrade(e, block, engineNow());

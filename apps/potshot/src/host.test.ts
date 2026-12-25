@@ -19,6 +19,7 @@ function company(t: TestContext, number: number, told = (event: object): void =>
   let [ended, tries, closed] = [0, 0, false];
   const player = (name: string) => ({
     name,
+    fund: async () => {},
     join: async (seat: number) => {
       if (closed) {
         tries++;

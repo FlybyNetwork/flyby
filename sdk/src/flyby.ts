@@ -86,6 +86,8 @@ export interface OpenOptions {
 /** The gateway waits for the engine no longer than this either. */
 const ANSWER_MS = 10_000;
 const FRESH_MS = 2000;
+/** Without a touch for this long, nobody is taken to be at a page any more. */
+const ALONE_MS = 900_000;
 
 async function statusOf(url: string): Promise<Status> {
   const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
@@ -104,12 +106,22 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
   const page = globalThis.document as Document | undefined;
+  let touched = performance.now();
+  // A page that nobody is at must not keep the engine at full speed.
+  const alone = () => background || !!page && (page.hidden || performance.now() > touched + ALONE_MS);
   const client = await connect(`${url}/rpc?receipt`, {
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
-    // A page nobody looks at must not keep the engine at full speed.
-    fetch: (rpc, init) => fetch(background || page?.hidden ? `${rpc}&background` : rpc, init),
+    fetch: (rpc, init) => fetch(alone() ? `${rpc}&background` : rpc, init),
   });
+  for (const kind of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+    page?.addEventListener(kind, () => {
+      const was = alone();
+      touched = performance.now();
+      // Any call wakes the engine, and this page may have none to make.
+      if (was && !alone()) client.getChainTip().catch(() => {});
+    }, { capture: true, passive: true });
+  }
   const showFrom = readFrom(client);
   /** The newest block we know of, and when we heard of it. */
   let tip = { height: BigInt(status.block), at: performance.now() };
@@ -138,7 +150,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       for (const { block } of events) saw(BigInt(block));
       options.take(events);
     };
-    return follow(url, { ...options, take }, background, saw);
+    return follow(url, { ...options, take }, alone, saw);
   }
 
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
@@ -428,13 +440,12 @@ const SILENT_MS = 60_000;
 function follow(
   url: string,
   { contracts, take, connected }: FollowOptions,
-  background: boolean,
+  alone: () => boolean,
   saw: (block: bigint) => void,
 ) {
   const query = contracts.map((c) => `contract=${toBase58(c)}`).join("&");
   const page = globalThis.document as Document | undefined;
   const stop = new AbortController();
-  // A page nobody looks at must not keep the engine at full speed.
   let turn = new AbortController();
   page?.addEventListener("visibilitychange", () => turn.abort(), { signal: stop.signal });
   async function ready() {
@@ -458,7 +469,7 @@ function follow(
         silence = setTimeout((mine: AbortController) => mine.abort(), SILENT_MS, turn);
       };
       heard();
-      const quiet = background || page?.hidden ? "&background" : "";
+      const quiet = alone() ? "&background" : "";
       try {
         const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
         if (!answer.ok || !answer.body) throw new Error(await answer.text());

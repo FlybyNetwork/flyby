@@ -91,7 +91,7 @@ export function keepCompany(match: Match, bots: Bot[], report: (event: Record<st
         // Each its own: of the empty ones from the last, as people sit down from the first.
         const nth = waiting.indexOf(bot);
         const mine = empty.length ? empty.at(-1 - nth) : away[nth];
-        if (idle && i < wanted && mine !== undefined) void act(bot, bot.player.join(mine));
+        if (idle && i < wanted && mine !== undefined) void act(bot, bot.player.fund().then(() => bot.player.join(mine)));
         return;
       }
       if (i >= wanted) {
