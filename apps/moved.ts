@@ -6,7 +6,8 @@ export function whenMoved(file: string, moved: () => void, app?: string) {
     const now = await fetch(file, { cache: "no-store" })
       .then((r) => r.json() as Promise<{ app?: string }>)
       .catch(() => undefined);
-    if (!now?.app) return;
+    // Until it knows what to compare with, a move would go unseen.
+    if (!now?.app) return void (app || setTimeout(check, 1000));
     app ??= now.app;
     if (now.app === app) return;
     clearInterval(timer);

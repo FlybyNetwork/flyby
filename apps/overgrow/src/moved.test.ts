@@ -23,7 +23,7 @@ test("a page starts over when, and only when, its session is replaced", async (t
 });
 
 test("a page that was not told its contract goes by the first it reads", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   let answer = () => new Response("", { status: 404 });
   t.mock.method(globalThis, "fetch", async () => answer());
   let moves = 0;
@@ -32,7 +32,13 @@ test("a page that was not told its contract goes by the first it reads", async (
   whenMoved("/game.json", () => moves++);
   await settled();
   answer = () => Response.json({ app: "old" });
-  await later();
+  t.mock.timers.tick(1000);
+  await settled();
+  answer = () => Response.json({ app: "new" });
+  t.mock.timers.tick(1000);
+  await settled();
+  assert.equal(moves, 0, "asks less often once it knows");
+  answer = () => Response.json({ app: "old" });
   await later();
   assert.equal(moves, 0);
   answer = () => Response.json({ app: "new" });

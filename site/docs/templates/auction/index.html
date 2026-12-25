@@ -44,7 +44,7 @@
   <section id="refused">
     <h2>A refused call is public too</h2>
     <p>Everyone can read the calls of a session, also one that the contract refused. A <code>show</code> has the bid in it. So bidding never opens again once its time is up, even if the session was away: a rival could read the bid and go just above it. And the page does not send a <code>show</code> before the session's own clock says that bidding is over, as the clock in a browser can be wrong.</p>
-    <pre data-src="apps/auction/contract/src/lib.rs"><code>if now &lt; sale.shows {
+    <pre data-src="apps/auction/contract/src/lib.rs"><code>if at &lt; sale.shows {
     sale.shows = TimePoint::new(*sale.shows + gap);
 }
 sale.ends = TimePoint::new(*sale.ends + gap);</code></pre>

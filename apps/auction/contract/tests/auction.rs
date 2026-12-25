@@ -466,6 +466,25 @@ fn ending_by_hand_adds_lost_time_only_once() {
 }
 
 #[test]
+fn ending_by_hand_costs_nobody_time_to_bid() {
+    // However often a bidder calls while no timer runs.
+    for calls in [vec![], vec![4_000], vec![1_000, 2_000, 3_500, 6_000, 9_000]] {
+        let h = House::new();
+        for at in calls {
+            h.leap(at);
+            h.run("alice", || house().settle(ID));
+        }
+        h.leap(PHASE - 500);
+        h.tick().assert_success();
+        h.leap(PHASE - 499);
+        let left = *h.sale().shows - h.start - (PHASE - 500) * 1_000_000;
+        assert!(left >= (PHASE - 1) * 1_000_000, "{left}");
+        h.at(2 * PHASE - 1_000);
+        h.bid("bob", 500, 500).assert_success();
+    }
+}
+
+#[test]
 fn an_auction_without_bids_sells_nothing() {
     let h = House::new();
     h.at(2 * PHASE);

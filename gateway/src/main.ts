@@ -154,14 +154,18 @@ const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: nu
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
 const CHECK_MS = 60_000;
+/** A quiet market leaves gaps of up to a second. Those are nothing to tell. */
+const AWAY_MS = 10_000;
 /** Says when what a price is compared with goes away, and when it is back. */
 const noticed = (name: string, source: PriceSource, gone = "without one of the sources it is checked against", back = "checked against a second source again") => {
   let there = true;
+  let heard = Date.now();
   const timer = setInterval(() => {
-    const now = !!source.latest();
+    if (source.latest()) heard = Date.now();
+    const now = Date.now() - heard < AWAY_MS;
     if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
     there = now;
-  }, CHECK_MS);
+  }, 1000);
   parts.push(() => clearInterval(timer));
   return source;
 };
