@@ -394,11 +394,9 @@ function stop() {
 let standings: (win?: { name: string; block: number }) => Promise<void> = async () => {};
 
 async function open() {
-  const [flyby, game] = await Promise.all([
-    openFlyby(GATEWAY),
-    fetch("/game.json").then((r) => r.json() as Promise<{ app: string; home: string; bots: string[] }>),
-    stage.load(),
-  ]);
+  // Only the session this page was made for, whatever answers at the gateway's address.
+  const found = fetch("/game.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; home: string; bots: string[] }>);
+  const [flyby, game] = await Promise.all([found.then((expect) => openFlyby(GATEWAY, { expect })), found, stage.load()]);
   bots = game.bots;
   const player = new Shooter(flyby, game.app, key());
   whenMoved("/game.json", () => location.reload(), game.app);

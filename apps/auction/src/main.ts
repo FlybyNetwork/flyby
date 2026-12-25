@@ -182,6 +182,7 @@ const value = (id: string) => $<HTMLInputElement>(id).value;
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
   await me.start(() => {}, () => {});
   await again();
+  return "Your test money is here.";
 });
 on("out", "Cashing out", async () => {
   const amount = await me.cashOut(me.account);
@@ -197,6 +198,7 @@ on("sell", "Putting it up for sale on Stellar", async () => {
 on("older", "Looking further back", async () => {
   pages++;
   await stellar();
+  return "Older ones are in the list.";
 });
 on("bid", "Sealing your bid", async () => {
   await me.bid(lot()!, typed(value("amount")), typed(value("deposit")));
@@ -206,11 +208,12 @@ on("bid", "Sealing your bid", async () => {
 on("show", "Showing your bid", async () => {
   await me.show(lot()!.auction);
   await again();
+  return "Your bid is shown. The highest one shown buys when the time is up.";
 });
 on("settle", "Ending the auction", async () => {
   await me.settle(lot()!.auction);
   await again();
-  if (!seen.sale?.over) return "The session was away for a while, so the sale goes on for the time it lost.";
+  return seen.sale?.over ? "The auction is over." : "The session was away for a while, so the sale goes on for the time it lost.";
 });
 on("refund", "Taking back your deposit", async () => {
   await me.refund(lot()!.auction);

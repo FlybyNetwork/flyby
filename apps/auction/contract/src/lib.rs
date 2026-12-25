@@ -24,7 +24,7 @@ pub const AWAY_MS: u64 = 3_000;
 pub const MOST_STALLS: u32 = 3;
 /// The smallest deposit, 1 XLM: the contract pays for the storage of each bid.
 pub const LEAST: i128 = 10_000_000;
-/// The seller gets this part of the deposit of a bid that was not shown.
+/// A bid that was not shown costs this part of its deposit.
 pub const FORFEIT: i128 = 10;
 
 #[contract_exception]
@@ -299,8 +299,10 @@ impl Auction {
     }
 
     /// Gives back the caller's deposit, less the price if they bought. If someone
-    /// bought and the caller never showed their bid, a part goes to the seller: else
-    /// one person could seal many bids, and show only the cheapest that wins.
+    /// bought and the caller never showed their bid, a part stays here, for what bids
+    /// cost to store: else one person could seal many, and show only the cheapest
+    /// that wins. The seller does not get it, as they may be the operator, who could
+    /// leave out the others' calls to `show`.
     pub fn refund(&mut self, auction: u64) {
         let sale = self.find(auction);
         ensure(sale.over, AuctionError::NotOver);
@@ -311,9 +313,6 @@ impl Auction {
         let kept_back = !shown && sale.best.is_some() && sale.stalls == 0;
         let forfeit = if kept_back { deposit / FORFEIT } else { 0 };
         let token = self.config.get().token;
-        if forfeit > 0 {
-            FlybyTokenClient::new(&token).exit(&sale.seller, forfeit);
-        }
         if deposit > forfeit {
             token.client().transfer(&bidder, deposit - forfeit);
         }

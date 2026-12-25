@@ -6,14 +6,14 @@ import { address } from "../../pretend.ts";
 import { buttons } from "../../buttons.ts";
 
 /** Presses a button, and gives what the page says then. */
-async function press(work: () => Promise<void>) {
+async function press(work: (notice: { textContent: string }) => Promise<string>) {
   const notice = { textContent: "" };
   let click = async (_: object) => {};
   const button = { addEventListener: (_: string, pressed: typeof click) => (click = pressed) };
   Object.assign(globalThis, {
     document: { getElementById: (id: string) => (id === "notice" ? notice : button), querySelectorAll: () => [] },
   });
-  buttons(() => [], () => {}).on("stake", "", work);
+  buttons(() => [], () => {}).on("stake", "", () => work(notice));
   await click({ preventDefault() {} });
   return notice.textContent;
 }
@@ -25,9 +25,11 @@ async function call(answer: () => Promise<unknown>) {
 
 test("a call that nobody answered is not said to have failed, as it may have landed", async () => {
   for (const why of [new TypeError("Failed to fetch"), new Error("Timed out waiting for the receipt")]) {
-    assert.match(await press(() => call(() => Promise.reject(why))), /^No answer/);
+    assert.match(await press(() => call(() => Promise.reject(why)).then(() => "Done")), /^No answer/);
   }
-  assert.equal(await press(() => call(async () => ({}))), "");
+  assert.equal(await press(() => call(async () => ({})).then(() => "5 XLM is on up.")), "5 XLM is on up.");
+  // What an event said meanwhile stays.
+  assert.equal(await press(async (notice) => (notice.textContent = "A one. The pot is gone.", "")), "A one. The pot is gone.");
   const own = await press(async () => { throw new Error("You do not have that much"); });
   assert.equal(own, "That did not work: You do not have that much");
 });
@@ -45,14 +47,14 @@ test("the button that was pressed keeps the keyboard's place, and does nothing u
   });
   const states = () => [out, stake].map((b) => [b.disabled, b.ariaDisabled]);
   let staked = 0;
-  let done = () => {};
+  let done = (_: string) => {};
   const { on, draw } = buttons(() => (staked ? ["out"] : ["out", "stake"]), () => {});
   on("stake", "", () => new Promise((finish) => (staked++, (done = finish))));
   draw();
   assert.deepEqual(states(), [[false, "false"], [false, "false"]]);
   const first = click({ preventDefault() {} });
   assert.deepEqual(states(), [[true, "true"], [false, "true"]]);
-  done();
+  done("");
   await first;
   // Not on offer any more, and still in focus.
   assert.deepEqual(states(), [[false, "false"], [false, "true"]]);

@@ -33,12 +33,39 @@ async function ask<T>(question: Promise<T>) {
   }
 }
 
+/** The kit's list of wallets knows only the mouse. This lets the keyboard use it, until the function it gives is called. */
+function withKeys(list: HTMLElement, close: () => void) {
+  const mend = () => {
+    const wallets = [...list.querySelectorAll("li")].filter((item) => !item.role);
+    for (const item of wallets) Object.assign(item, { role: "button", tabIndex: 0 });
+    if (!list.contains(document.activeElement)) wallets[0]?.focus();
+  };
+  const press = (e: KeyboardEvent) => {
+    if (e.key === "Escape") return close();
+    const item = document.activeElement;
+    if ((e.key !== "Enter" && e.key !== " ") || !(item instanceof HTMLLIElement) || !list.contains(item)) return;
+    e.preventDefault();
+    if (!e.repeat) item.click();
+  };
+  const watch = new MutationObserver(mend);
+  watch.observe(list, { childList: true, subtree: true });
+  mend();
+  addEventListener("keydown", press);
+  return () => {
+    watch.disconnect();
+    removeEventListener("keydown", press);
+  };
+}
+
 /** Lets the player pick a wallet and an account in it. */
 export async function connect(theme: object): Promise<StellarSigner> {
   const { kit: wallet, close } = await loaded(theme);
-  // The list of wallets knows only the mouse.
-  const leave = (e: KeyboardEvent) => e.key === "Escape" && close();
-  addEventListener("keydown", leave);
-  const { address } = await ask(wallet.authModal()).finally(() => removeEventListener("keydown", leave));
+  const from = document.activeElement;
+  const picked = wallet.authModal();
+  const keys = withKeys(document.body.lastElementChild as HTMLElement, close);
+  const { address } = await ask(picked).finally(() => {
+    keys();
+    if (from instanceof HTMLElement) from.focus();
+  });
   return { address, signTransaction: (xdr, options) => ask(wallet.signTransaction(xdr, options)) };
 }

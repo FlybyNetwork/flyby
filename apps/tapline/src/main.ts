@@ -62,7 +62,7 @@ const say = (text: string) => {
 
 const chart = new Chart($<HTMLCanvasElement>("chart"), tap);
 $("chart").addEventListener("keydown", (e) => {
-  if (e.key.startsWith("Arrow")) say(chart.describe(board));
+  if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
 });
 requestAnimationFrame(function frame() {
   const now = engineNow();
@@ -275,10 +275,9 @@ function closed(why: string) {
 }
 
 async function open() {
-  const [flyby, market] = await Promise.all([
-    openFlyby(GATEWAY),
-    fetch("/market.json").then((r) => r.json() as Promise<{ app: string }>),
-  ]);
+  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string }>);
+  // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
+  const flyby = await openFlyby(GATEWAY, { expect: market });
   const app = engineAddress(market.app);
   const feed = engineAddress(flyby.status.feeds[0]!.engine);
   const { client } = flyby;

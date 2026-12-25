@@ -19,6 +19,7 @@ const { values } = parseArgs({
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
 const flyby = await openFlyby(values.gateway, { background: true });
+const { hub, operator } = flyby.status;
 const keeper = await startKeeper(flyby, {
   file: join(values.dir, `keeper-${flyby.status.port}.json`),
   pool: BigInt(values.pool) * XLM,
@@ -28,7 +29,7 @@ const keeper = await startKeeper(flyby, {
 // The page reads this to find the market.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
-writeFileSync(new URL("market.json", page), JSON.stringify({ app: toBase58(keeper.app) }));
+writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, app: toBase58(keeper.app) }));
 log({ kind: "ready", app: toBase58(keeper.app) });
 const fill = () => void topUp(flyby, keeper.app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();

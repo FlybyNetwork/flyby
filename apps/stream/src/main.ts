@@ -109,6 +109,7 @@ async function payouts(id: bigint) {
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
   await me.start(() => {}, () => {});
   await again();
+  return "Your test money is here.";
 });
 on("out", "Cashing out", async () => {
   const amount = await me.cashOut(me.account);
@@ -131,6 +132,7 @@ on("open", "Signing the terms on Stellar", async () => {
 on("fund", "Adding the money", async () => {
   await me.fund(me.place!.session, clock.now());
   await again();
+  return "The money is in, and the pay is running.";
 });
 on("collect", "Sending it to Stellar", async () => {
   await earner.collect(me.place!.session);
@@ -154,6 +156,7 @@ on("end", "Asking Stellar to end it", async () => {
 on("close", "Paying what was earned", async () => {
   await me.close(me.place!.session);
   await again();
+  return "What was earned is paid, and the rest is back in your balance.";
 });
 
 const { again } = flyby.watch({

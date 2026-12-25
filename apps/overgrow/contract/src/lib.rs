@@ -277,9 +277,9 @@ impl Overgrow {
         state.map(|state| decode(&state)).unwrap_or_default()
     }
 
-    /// Takes an empty seat.
+    /// Takes an empty seat, and starts the garden's timer if it stopped: only that frees seats.
     pub fn join(&mut self, seat: u32) {
-        ensure(self.open_room().is_some(), OvergrowError::WrongRoom);
+        self.wake();
         ensure((seat as usize) < SEATS, OvergrowError::SeatTaken);
         ensure(self.seat(seat).is_none(), OvergrowError::SeatTaken);
         let player = get_caller();

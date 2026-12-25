@@ -20,8 +20,8 @@ export function buttons(works: () => string[], drawn: () => void) {
     drawn();
   }
 
-  /** `work` may return what to say once it is done. */
-  function on(id: string, doing: string, work: () => Promise<string | void>) {
+  /** `work` returns what to say once it is done, or nothing if its events say it. */
+  function on(id: string, doing: string, work: () => Promise<string>) {
     const button = $<HTMLButtonElement>(id);
     button.addEventListener("click", async (event) => {
       event.preventDefault();
@@ -31,7 +31,8 @@ export function buttons(works: () => string[], drawn: () => void) {
       say(doing);
       draw();
       try {
-        say((await work()) ?? "");
+        const done = await work();
+        if (done || $("notice").textContent === doing) say(done);
       } catch (e) {
         // Whoever presses again after a call that did land pays twice.
         say(e instanceof NoAnswer

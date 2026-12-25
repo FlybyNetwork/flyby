@@ -75,11 +75,18 @@ const offer = (price: number) => {
   return { buy, text: `${buy ? "Buy" : "Sell"} ${amount} at ${label(price)}` };
 };
 
-const chart = new Chart($<HTMLCanvasElement>("chart"), (price) => {
-  if (ready) void place({ buy: offer(price).buy, price, lots: lots(), rest: true });
+/** What was last read out to someone who uses the keys. */
+let told = "";
+const tell = (price: number) => ($("said").textContent = told = offer(price).text);
+
+const chart = new Chart($<HTMLCanvasElement>("chart"), (price, keys) => {
+  if (!ready) return;
+  // The market may have passed the price since, and then the order would be the other way round.
+  if (keys && offer(price).text !== told) return void tell(price);
+  void place({ buy: offer(price).buy, price, lots: lots(), rest: true });
 });
 $("chart").addEventListener("keydown", (e) => {
-  if (/^(Arrow|Page)/.test(e.key) && chart.aimed !== undefined) $("said").textContent = offer(chart.aimed).text;
+  if (/^(Arrow|Page)/.test(e.key) && chart.aimed !== undefined) tell(chart.aimed);
 });
 requestAnimationFrame(function frame() {
   const now = engineNow();
@@ -338,10 +345,9 @@ function whyNot(e: unknown) {
 }
 
 async function open() {
-  const [flyby, market] = await Promise.all([
-    openFlyby(GATEWAY),
-    fetch("/market.json").then((r) => r.json() as Promise<{ app: string; maker: string }>),
-  ]);
+  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; maker: string }>);
+  // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
+  const flyby = await openFlyby(GATEWAY, { expect: market });
   const { client, status } = flyby;
   const app = engineAddress(market.app);
   const maker = engineAddress(market.maker).join();

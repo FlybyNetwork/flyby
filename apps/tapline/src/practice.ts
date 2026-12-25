@@ -69,7 +69,7 @@ export function startPractice() {
 
   const chart = new Chart(canvas, tap);
   canvas.addEventListener("keydown", (e) => {
-    if (e.key.startsWith("Arrow")) say(chart.describe(board));
+    if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
   });
   $("again").onclick = () => {
     points = START;

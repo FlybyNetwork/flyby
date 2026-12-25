@@ -44,7 +44,7 @@ async function again(saved: object, result: () => unknown = () => null) {
 }
 
 test("a page is told whether its contracts are older than the ones it would be built for", async () => {
-  const at = { home: HOME, app: toBase58(address(1)) };
+  const at = { hub: HOME, operator: 1, home: HOME, app: toBase58(address(1)) };
   assert.deepEqual(await again({ hash: built, joined: true }), at);
   assert.deepEqual(await again({ hash: "of other code", joined: true }), { ...at, old: true });
 });

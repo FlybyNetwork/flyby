@@ -41,7 +41,7 @@ export class Chart {
   private aim?: number;
   private colours: Record<"paper" | "ink" | "faint" | "rule" | "buy" | "sell" | "buy-wash" | "sell-wash", string>;
 
-  constructor(canvas: HTMLCanvasElement, tapped: (price: number) => void) {
+  constructor(canvas: HTMLCanvasElement, tapped: (price: number, keys?: boolean) => void) {
     this.canvas = canvas;
     this.pen = canvas.getContext("2d")!;
     const style = getComputedStyle(document.documentElement);
@@ -68,7 +68,7 @@ export class Chart {
         this.aim = Math.max(1, (this.aim ?? Math.round(this.middle)) + step * unit);
       } else if ((e.key === "Enter" || e.key === " ") && this.aim !== undefined) {
         // A held key must not go on ordering.
-        if (!e.repeat) tapped(this.aim);
+        if (!e.repeat) tapped(this.aim, true);
       }
       else return;
       e.preventDefault();
