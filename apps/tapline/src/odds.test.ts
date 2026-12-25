@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CHANCES, CLOSED, FAIR, FASTEST, LEAST, LEVELS, MARKED, MOST, multiplier, PERCENTS, REACH, TOUCH, WAITS, WEIGHTS } from "./odds.ts";
+import { CHANCES, CLOSED, FAIR, FASTEST, LEAST, LEVELS, LOOKS, MARKED, MOST, multiplier, PERCENTS, REACH, TOUCH, WAITS, WEIGHTS, whyUnsold } from "./odds.ts";
 
 const rust = readFileSync(new URL("../contract/src/odds.rs", import.meta.url), "utf8");
 const numbers = (name: string) => {
@@ -16,6 +16,7 @@ test("the tables are the contract's", () => {
   assert.deepEqual([PERCENTS, WAITS, LEVELS], ["PERCENTS", "WAITS", "LEVELS"].map(numbers));
   assert.deepEqual([FAIR, LEAST, MOST, REACH, FASTEST, CLOSED].map(BigInt), ["FAIR", "LEAST", "MOST", "REACH", "FASTEST", "CLOSED"].flatMap(numbers));
   assert.deepEqual([...MARKED], numbers("MARKED"));
+  assert.deepEqual(LOOKS.flat().map(BigInt), numbers("LOOKS"));
 });
 
 /** Price, level, the range of five seconds, column, wait in ms, row, and what `odds::multiplier` returned. */
@@ -35,13 +36,34 @@ const PRICED = [
 
 test("squares are priced as the contract prices them", () => {
   for (const [price, level, low, high, column, wait, row, pays] of PRICED) {
-    assert.equal(multiplier({ price, level, low, high }, column, wait, row), pays);
+    assert.equal(multiplier({ price, level, far: 0, low, high }, column, wait, row), pays);
+  }
+});
+
+test("squares pay what the backtest says, after a long move too", () => {
+  const tests = readFileSync(new URL("../contract/tests/tapline.rs", import.meta.url), "utf8");
+  const vectors = tests.match(/const VECTORS: [^=]*= \[([^;]*)\];/)![1]!.match(/\([^)]*\)/g)!.map((one) => one.replaceAll("_", "").match(/-?\d+/g)!.map(Number));
+  assert.equal(vectors.length, 67);
+  for (const [level, far, wait, away, below, above, pays] of vectors as [number, number, number, number, number, number, number][]) {
+    // Those are not sold, whatever they would pay.
+    if (level > FASTEST * 500) continue;
+    const price = 6_000_250_000_000;
+    const market = { price, level: level * 1e6, far: far * 1e6, low: price - below * 1e8, high: price + above * 1e8 };
+    assert.ok(Math.abs(multiplier(market, 121, wait, 12_000 + away) - pays) <= 2, `${level} ${far} ${wait} ${away}`);
   }
 });
 
 test("nothing is sold while the price races", () => {
   const price = 5e12;
-  const at = (level: number) => multiplier({ price, level, low: price, high: price }, 121, 9000, 10_002);
+  const at = (level: number) => multiplier({ price, level, far: 0, low: price, high: price }, 121, 9000, 10_002);
   assert.ok(at(40e8) > 0);
   assert.equal(at(41e8), 0);
+});
+
+test("it says why nothing is sold just after an hour, and only then", () => {
+  const at = (second: number) => whyUnsold(Math.floor(second / 5) + 1, second * 1000);
+  assert.equal(at(3600 - 6), undefined);
+  assert.match(at(3600 - 5)!, /Back in 25 s/);
+  assert.match(at(3600 + 19)!, /Back in 1 s/);
+  assert.equal(at(3600 + 20), undefined);
 });

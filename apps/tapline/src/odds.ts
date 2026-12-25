@@ -1,7 +1,7 @@
 // The contract's pricing rules, for the practice board and the odds page.
 // `odds.test.ts` holds this to `contract/src/odds.rs`.
 
-import { COLUMN, ROW } from "./market.ts";
+import { COLUMN, COLUMNS, ROW } from "./market.ts";
 
 const ONE = 1n << 20n;
 export const FAIR = 92n;
@@ -27,6 +27,13 @@ export const CLOSED = 60;
 /** One that starts with a minute, or a fifth minute, pays for a touch as if it were this many hundredths as likely. */
 export const MARKED = [125n, 150n] as const;
 export const isSold = (column: number) => (column * COLUMN) % 1800 >= CLOSED;
+/** What to say when none is sold from this one on, or nothing. */
+export function whyUnsold(column: number, now: number) {
+  let next = column;
+  while (!isSold(next)) next++;
+  const back = (next - COLUMNS) * COLUMN - Math.floor(now / 1000);
+  if (next - column >= COLUMNS) return `No squares in the first minute of an hour or half hour, when Bitcoin often jumps. Back in ${back} s`;
+}
 
 /** Nothing is sold while the average five-second move is above this many rows. */
 export const FASTEST = 8;
@@ -65,6 +72,8 @@ export interface Market {
   price: number;
   /** Average size of a five-second move. */
   level: number;
+  /** The same as its moves over minutes have it, by `LOOKS`: for rows the price is not in. */
+  far: number;
   /** The range of the last five seconds. */
   low: number;
   high: number;
@@ -77,6 +86,11 @@ export interface Price {
   /** Hundredths paid per unit staked, before the limits on what is sold. */
   pays: number;
 }
+
+/** A price that went far in minutes moves more, either way, than its averages say. For the seconds
+ * to look back: the part of that move that counts as an average five-second one. The table was
+ * fitted without this, so it only ever lowers what a square pays. */
+export const LOOKS = [[120, 12], [300, 19]] as const;
 
 /** More movement makes other rows likelier, but the one the price is in less so. */
 export const assumed = (inside: boolean, level: number) => max(BigInt(level), inside ? 1n : (ROW * 446n) / 1000n);
@@ -96,21 +110,27 @@ export function price(market: Market, column: number, wait: number, row: number)
   const more = (max(high - low - 2n * level, 0n) * 2000n) / BigInt(5000 + wait);
   const lean = max(-level / 10n, min(level / 10n, (now - (low + high) / 2n) / 5n));
   const [from, moves] = inside ? [now, level] : [now + lean, level + more];
-  const start = deviation(moves, wait);
-  const spread = max(deviation(moves, COLUMN * 1000), 1n);
-
-  let chance = 0n;
-  WEIGHTS.forEach((weight, i) => {
-    const at = from + (BigInt(i - 16) * start) / 4n;
-    chance += weight * touch(max(max(bottom - at, at - top), 0n), spread);
-  });
-  chance /= ONE;
+  let chance = formula(from, moves, wait, bottom);
+  const far = BigInt(market.far);
+  if (!inside && far > moves) chance = max(chance, formula(from, far, wait, bottom));
   const held = real(inside, chance, wait, level);
   return {
     formula: Number(chance) / Number(ONE),
     real: Number(held) / Number(ONE),
     pays: Number((100n * FAIR * ONE) / (held * likelier(column * COLUMN))),
   };
+}
+
+/** The random walk's chance that the price is in the box at some moment of its column. */
+function formula(from: bigint, moves: bigint, wait: number, bottom: bigint) {
+  const start = deviation(moves, wait);
+  const spread = max(deviation(moves, COLUMN * 1000), 1n);
+  let chance = 0n;
+  WEIGHTS.forEach((weight, i) => {
+    const at = from + (BigInt(i - 16) * start) / 4n;
+    chance += weight * touch(max(max(bottom - at, at - bottom - ROW), 0n), spread);
+  });
+  return chance / ONE;
 }
 
 /** What the board shows: hundredths, or 0 for a square that is not sold. */

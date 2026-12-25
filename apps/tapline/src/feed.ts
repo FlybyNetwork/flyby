@@ -3,7 +3,7 @@
 
 import { clockGap } from "../../clock.ts";
 import { COLUMN, outcome, remember } from "./market.ts";
-import type { Market } from "./odds.ts";
+import { LOOKS, type Market } from "./odds.ts";
 
 /** Prices are kept as the feed posts them, with 8 decimals. */
 export const UNIT = 100_000_000;
@@ -113,7 +113,12 @@ export class Prices {
     if (!price) return;
     // A page that just connected has not heard five seconds yet.
     const { low, high } = this.book.range(Math.floor(at / 1000) - 4, 5);
-    return { price, level: Math.round(Math.max(fast, slow)), low: Math.min(price, low), high: Math.max(price, high) };
+    const level = Math.round(Math.max(fast, slow));
+    const looks = LOOKS.map(([back, part]) => {
+      const then = this.book.range(Math.floor(at / 1000) - back, 1);
+      return then.complete ? Math.floor(Math.abs(price - (then.low + then.high) / 2) / part) : 0;
+    });
+    return { price, level, far: Math.max(...looks), low: Math.min(price, low), high: Math.max(price, high) };
   }
 
   /** How a tap ended. A miss is certain only once a price from after the column is here. */

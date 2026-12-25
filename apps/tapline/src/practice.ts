@@ -1,7 +1,7 @@
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
 import { COLUMN, COLUMNS, columnAt } from "./market.ts";
-import { multiplier } from "./odds.ts";
+import { multiplier, whyUnsold } from "./odds.ts";
 
 const START = 100;
 const STAKE = 5;
@@ -19,6 +19,7 @@ export function startPractice() {
   let board: Board | undefined;
   let points = START;
   let priced = 0;
+  let isClosed = false;
 
   const say = (text: string) => {
     $("said").textContent = text;
@@ -97,6 +98,9 @@ export function startPractice() {
       for (let r = row; r < row + ROWS; r++) pays.push(wait >= LEAD_MS ? multiplier(market, c, Math.floor(wait), r) : 0);
     }
     board = { column, row, pays };
+    const why = whyUnsold(column, now);
+    if (!!why !== isClosed) say(why ?? "Squares are back on sale.");
+    isClosed = !!why;
     $("quote").textContent = dollars(market.price / UNIT, 2);
   }
 
