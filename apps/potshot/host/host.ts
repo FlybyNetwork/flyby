@@ -28,7 +28,11 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
 
   const match = new Match();
   const unfollow = match.follow(flyby, engineAddress(app));
-  while (!match.blocks.length) await new Promise((done) => setTimeout(done, 100));
+  // Whoever started this waits for it, and can only start it again once it is over.
+  for (let i = 0; !match.blocks.length; i++) {
+    if (i > 600) throw new Error("The session does not show the arena");
+    await new Promise((done) => setTimeout(done, 100));
+  }
   const ways = new Ways(match.blocks);
   const bots = saved.bots.map((key) => new Bot(match, ways, new Shooter(flyby, app, Buffer.from(key, "hex"))));
   const leave = keepCompany(match, bots, report);
