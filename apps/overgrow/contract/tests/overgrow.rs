@@ -1,4 +1,5 @@
 use flyby_engine::*;
+use overgrow::garden::*;
 use overgrow::*;
 use thruput_sdk::*;
 
@@ -414,4 +415,52 @@ fn strangers_cannot_open_grow_or_tick() {
         FlybyAppClient::new(&who("game")).flyby_receive(ROOM, &HOME, key, state, data)
     };
     fails(s.run("operator", forged), OvergrowError::NotAllowed);
+}
+
+fn cells(garden: &Garden, seat: usize) -> Vec<(usize, usize)> {
+    let mine = (0..CELLS).filter(|cell| garden[*cell] == seat as u8 + 1);
+    mine.map(|cell| (cell % SIDE, cell / SIDE)).collect()
+}
+
+#[test]
+fn a_seed_takes_its_cell_and_the_eight_around_it() {
+    let square = |x: std::ops::Range<usize>, y: std::ops::Range<usize>| -> Vec<_> {
+        y.flat_map(|y| x.clone().map(move |x| (x, y))).collect()
+    };
+    let last = SIDE - 1;
+    for (x, y, taken) in [
+        (5, 9, square(4..7, 8..11)),
+        (0, 0, square(0..2, 0..2)),
+        (last, 3, square(last - 1..SIDE, 2..5)),
+        (4, last, square(3..6, last - 1..SIDE)),
+    ] {
+        let mut garden = [0; CELLS];
+        plant(&mut garden, y * SIDE + x, 2);
+        assert_eq!(cells(&garden, 2), taken, "{x} {y}");
+    }
+}
+
+#[test]
+fn a_plant_grows_only_next_to_itself_and_over_the_weaker() {
+    let near = |a: (usize, usize), b: (usize, usize)| a != b && a.0.abs_diff(b.0) < 2 && a.1.abs_diff(b.1) < 2;
+    let mut garden = [0; CELLS];
+    plant(&mut garden, 10 * SIDE + 10, 0);
+    plant(&mut garden, 10 * SIDE + 13, 1);
+    let (mut spread, mut fought) = (0, 0);
+    for step in 0..60u8 {
+        let next = grow(&garden, &[step.wrapping_mul(37) + 1; 32]);
+        for cell in (0..CELLS).filter(|cell| next[*cell] != garden[*cell]) {
+            let at = (cell % SIDE, cell / SIDE);
+            let count = |who: u8| cells(&garden, who as usize - 1).into_iter().filter(|c| near(*c, at)).count();
+            assert!(count(next[cell]) > 0, "{at:?} came from nowhere");
+            if garden[cell] == 0 {
+                spread += 1;
+            } else {
+                fought += 1;
+                assert!(count(next[cell]) > count(garden[cell]), "{at:?} fell to the weaker");
+            }
+        }
+        garden = next;
+    }
+    assert!(spread > 200 && fought > 5, "{spread} {fought}");
 }
