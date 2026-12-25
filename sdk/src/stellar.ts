@@ -146,6 +146,8 @@ export async function signFor<T>(tx: contract.AssembledTransaction<T>, from: Key
 export interface Kept {
   get(): string | null | undefined;
   set(xdr?: string): void;
+  /** False if what is kept was never sent, so that Stellar's refusal of it is final. */
+  sent?: boolean;
 }
 
 /** Ledgers close every five seconds or so. */
@@ -165,6 +167,7 @@ export async function sendOnce(
     const earlier = kept.get();
     const tx = earlier ? (TransactionBuilder.fromXdr(earlier, net.passphrase) as Transaction) : await sign();
     if (!earlier) kept.set(tx.toXdr());
+    const mayHaveLanded = earlier && kept.sent !== false;
     const hash = Array.from(tx.hash(), (byte) => byte.toString(16).padStart(2, "0")).join("");
     const last = Number(tx.timeBounds!.maxTime);
     let sent = false;
@@ -182,9 +185,10 @@ export async function sendOnce(
       // What is kept stays, as it may land once ledgers close again.
       if (Date.now() - since > STILL_MS) throw new NoAnswer("Stellar has closed no ledger for two minutes. Try again later");
       if (!sent && found.latestLedgerCloseTime <= last) {
+        kept.sent = true;
         const answer = await server.sendTransaction(tx);
         // One from before may have landed already, and a server that is behind has not seen it.
-        if (answer.status === "ERROR" && !earlier) {
+        if (answer.status === "ERROR" && !mayHaveLanded) {
           kept.set();
           throw new Declined(`Stellar did not take the transaction ${hash}`);
         }
@@ -208,9 +212,11 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
   // `kept` may be cleared from outside while this one is still out: that must not have another one signed.
   let ours = kept.get() ?? undefined;
   let isDone = false;
+  let signed = false;
   const held: Kept = {
     get: () => ours,
     set: (xdr) => {
+      held.sent = false;
       const isOurs = (kept.get() ?? undefined) === ours;
       if (!xdr) isDone = !isOurs;
       ours = xdr;
@@ -220,6 +226,9 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
   };
   const signOnce = async () => {
     if (isDone) throw new Error("The transaction did not land, and is not wanted any more");
+    // Nobody is asked twice for one answer.
+    if (signed) throw new Error("The transaction did not land in time");
+    signed = true;
     return sign();
   };
   for (;;) {

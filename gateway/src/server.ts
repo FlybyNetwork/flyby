@@ -344,7 +344,7 @@ export async function startServer(options: ServerOptions) {
         }
         // What it gives pays for more to be stored. Our own apps need it to start again.
         const isOurs = isKnown(who) || who === HERE;
-        if (options.isFull() && !isOurs) throw new Refusal(503, `${FULL} gives nothing away`);
+        if (options.isFull() && !isOurs) throw new Refusal(507, `${FULL} gives nothing away`);
         if (!gifts(who)) throw new Refusal(429, "Too many faucet requests; try again later");
         await options.faucet(to, stellar, isOurs);
         return json(who, response, {});

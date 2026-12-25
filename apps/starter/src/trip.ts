@@ -91,6 +91,7 @@ export class Trip {
   }
 
   async #delegate() {
+    await this.flyby.hasRoom();
     const tx = await this.#home.delegate({
       user: this.#user,
       player: this.#player.account.address,

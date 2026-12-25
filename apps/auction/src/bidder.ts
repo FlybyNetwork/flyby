@@ -57,6 +57,7 @@ export class Bidder extends Account {
   }
 
   async sell(title: string, phaseMs: number) {
+    await this.flyby.hasRoom();
     const tx = await this.#seller.open({ seller: this.stellar.publicKey(), title, phase_ms: phaseMs });
     const id = (await send(tx)).unwrap();
     this.#remember(id);

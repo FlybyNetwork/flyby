@@ -626,9 +626,22 @@ test("a session that is full still lets players cash out, and do nothing else", 
   const askFor = (headers: Record<string, string>) =>
     fetch("http://127.0.0.1:9625/faucet", { method: "POST", headers, body: JSON.stringify({ engine: toBase58(player.account.address) }) });
   const none = await askFor({ "x-forwarded-for": "9.9.8.7" });
-  assert.deepEqual([none.status, /gives nothing away/.test(await none.text())], [503, true]);
+  assert.deepEqual([none.status, /gives nothing away/.test(await none.text())], [507, true]);
   // Our own apps top up when they start again.
   assert.equal((await askFor({})).status, 200);
+  const there = await openFlyby("http://127.0.0.1:9625");
+  await assert.rejects(there.hasRoom(), NotTaken);
+  // One sent again and again until it is heard of is one.
+  let body = "";
+  const heard = await connect("http://127.0.0.1:9625/rpc", {
+    headers: { "x-forwarded-for": "9.9.8.4" },
+    fetch: (to, init) => (String(init?.body).includes("sendTransaction") && (body = String(init!.body)), fetch(to, init)),
+  });
+  await openWallet(heard, signer).executeCallsAndWait({ calls: [exit(1n)], gasLimit: gas() });
+  for (let i = 0; i < 20; i++) {
+    const answer = await fetch("http://127.0.0.1:9625/rpc", { method: "POST", headers: { "x-forwarded-for": "9.9.8.4", "content-type": "application/json" }, body });
+    assert.doesNotMatch(await answer.text(), /Too many cash-outs/);
+  }
   // What an app lists goes on: a feed's price stands in for it here.
   listed[toBase58(feed)] = [toBase58(push(feed, 1n).entrypoint)];
   await run(await at9("9.9.8.5"), push(feed, 7n));

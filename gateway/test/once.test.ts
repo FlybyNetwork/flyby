@@ -142,6 +142,18 @@ test("a caller that is there for one answer is not told of a failure while the t
   await assert.rejects(sendSurely(net, () => (signed++, dropped.sign()), dropped.kept, dropped.server), /not wanted any more/);
   assert.deepEqual([signed, dropped.state.landed], [1, 0]);
 
+  // What was lost was only a look before it was sent, so Stellar's refusal of it is final, and nobody signs twice.
+  const asked = ledger();
+  let looks = 0;
+  signed = 0;
+  const picky = {
+    ...asked.server,
+    getTransaction: async (hash: string) => (looks++ ? asked.server.getTransaction(hash) : Promise.reject(new Error("no answer"))),
+    sendTransaction: async () => ({ status: "ERROR" }),
+  } as unknown as typeof asked.server;
+  await assert.rejects(sendSurely(net, () => (signed++, asked.sign()), asked.kept, picky), /did not take/);
+  assert.deepEqual([signed, looks, asked.kept.get()], [1, 2, undefined]);
+
   // Refused for good, or turned away by the one who signs, it does not ask on.
   const bad = ledger();
   bad.state.refuse = true;

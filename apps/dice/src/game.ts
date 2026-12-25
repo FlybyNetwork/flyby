@@ -115,6 +115,7 @@ export class Game {
   }
 
   async #delegate() {
+    await this.#flyby.hasRoom();
     const tx = await this.#home.delegate({ user: this.user, player: this.#player.account.address });
     return (await send(tx)).unwrap();
   }
