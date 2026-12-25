@@ -85,6 +85,7 @@ const POLL_MS = 5;
 /** A call that has not run after a few blocks is asked about less often. */
 const SLOW_AFTER_MS = 100;
 const SLOW_POLL_MS = 25;
+const RECEIPT_MS = 2;
 const VIEW_TRIES = 20;
 /** How long a question about an unfinished transaction is held for an answer,
  * so callers need not ask over and over. */
@@ -465,7 +466,9 @@ export async function startServer(options: ServerOptions) {
       calls(who, 2, true);
       const ask = async (method: string, holdMs: number) => JSON.parse(await answer(id, method, { transactionHash }, holdMs, signal)).result;
       if ((await ask("getTransactionStatus", HOLD_MS))?.status !== "committed") return text;
-      const receipt = await ask("getTransactionReceipt", 0);
+      let receipt = await ask("getTransactionReceipt", 0);
+      // It is there some milliseconds later, sooner than its caller could ask again.
+      for (const end = Date.now() + SLOW_AFTER_MS; !receipt && Date.now() < end; receipt = await ask("getTransactionReceipt", 0)) await sleep(RECEIPT_MS);
       return receipt ? JSON.stringify({ ...said, result: { ...said.result, receipt } }) : text;
     } catch {
       return text;

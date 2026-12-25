@@ -928,6 +928,38 @@ test("a call and its answer take one trip to the gateway", async (t) => {
   assert.deepEqual(asked, ["sendTransaction"]);
 });
 
+test("a receipt that is a moment behind its call still comes in the same trip", async (t) => {
+  const late = new Set<string>();
+  // The engine says that a call is committed some milliseconds before it has the receipt.
+  const engine = createServer(async (request, response) => {
+    let text = "";
+    for await (const part of request) text += part;
+    const { id, method, params } = JSON.parse(text);
+    const hash = params?.transactionHash;
+    if (method === "getTransactionReceipt" && !late.has(hash)) {
+      late.add(hash);
+      return response.end(JSON.stringify({ jsonrpc: "2.0", id, result: null }));
+    }
+    const answer = await fetch(options.node, { method: "POST", headers: { "content-type": "application/json" }, body: text });
+    response.end(await answer.text());
+  }).listen(9627);
+  t.after(() => engine.close());
+  t.after(await startServer({ ...options, port: 9626, node: "http://127.0.0.1:9627" }));
+  const feed = await feedOf(operator);
+  const near = await openFlyby("http://127.0.0.1:9626");
+  const stranger = near.wallet(randomBytes(32));
+  await fund(operator, stranger.account.address, 10n * TOKEN);
+  const receipts: string[] = [];
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (at: string, init: RequestInit) => {
+    if (at.startsWith(near.url)) receipts.push(JSON.parse(String(init.body)).method);
+    return real(at, init);
+  });
+  for (let i = 0; i < 5; i++) await assert.rejects(run(stranger, push(feed, 1n), FlybyFeed.v0_1.push), { message: "NotKeeper" });
+  assert.equal(late.size, 5);
+  assert(!receipts.includes("getTransactionReceipt"), receipts.join());
+});
+
 test("the gateway waits out unfinished answers and never sends twice", async () => {
   let asked = 0;
   const node = createServer(async (request, response) => {
