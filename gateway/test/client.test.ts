@@ -169,13 +169,13 @@ test("a deposit is not signed if the Stellar server asks for more than it", asyn
 });
 
 test("a deposit is not signed if the Stellar server asks for a large fee", async (t) => {
-  const { done, sent, kept } = await deposit(t, { fee: "50000001" });
-  await assert.rejects(done, /a fee of over 5 XLM/);
+  const { done, sent, kept } = await deposit(t, { fee: "199900001" });
+  await assert.rejects(done, /a fee of over 20 XLM/);
   assert.deepEqual([kept(), sent], [undefined, []]);
 });
 
-test("a deposit at a common fee is signed and sent once", async (t) => {
-  const { done, sent } = await deposit(t, { fee: "2000000" });
+test("a deposit that pays for months of storage is signed and sent once", async (t) => {
+  const { done, sent } = await deposit(t, { fee: "65500000" });
   await done;
-  assert.deepEqual(sent.map((tx) => tx.fee), ["2100000"]);
+  assert.deepEqual(sent.map((tx) => tx.fee), ["65600000"]);
 });
