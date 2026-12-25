@@ -84,8 +84,8 @@ export class Journal {
       ) WITHOUT ROWID;
     `);
     this.#writer = new Worker(new URL("journal-writer.ts", import.meta.url), { workerData: file });
-    this.#writer.on("message", () => {
-      for (const { done } of this.#writing.splice(0)) done();
+    this.#writer.on("message", (why: string) => {
+      for (const { done, failed } of this.#writing.splice(0)) why ? failed(new Error(`A signature could not be kept: ${why}`)) : done();
       this.#write();
     });
     // A call whose signature is not kept must not be sent, now or later.

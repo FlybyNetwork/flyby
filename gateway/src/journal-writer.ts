@@ -8,8 +8,15 @@ db.exec("PRAGMA synchronous = FULL; PRAGMA busy_timeout = 10000");
 const insert = db.prepare("INSERT OR IGNORE INTO signature VALUES (?, ?)");
 
 parentPort!.on("message", (rows: { hash: Uint8Array; signature: Uint8Array }[]) => {
-  db.exec("BEGIN IMMEDIATE");
-  for (const { hash, signature } of rows) insert.run(hash, signature);
-  db.exec("COMMIT");
-  parentPort!.postMessage(rows.length);
+  let why = "";
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    for (const { hash, signature } of rows) insert.run(hash, signature);
+    db.exec("COMMIT");
+  } catch (e) {
+    // The disk may have room again for the next ones.
+    why = String(e);
+    if (db.isTransaction) db.exec("ROLLBACK");
+  }
+  parentPort!.postMessage(why);
 });
