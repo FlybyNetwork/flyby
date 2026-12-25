@@ -29,28 +29,28 @@ export const FASTEST = 8;
  * the average five-second move in thousandths of a fifth of a row. */
 export const PERCENTS = [0n, 3n, 10n, 25n, 50n, 75n, 100n];
 export const WAITS = [1000n, 6000n, 36_000n];
-export const LEVELS = [3000n, 8000n, 24_000n];
+export const LEVELS = [1000n, 3000n, 8000n, 24_000n];
 
 /** The real chance, in 20 binary places: first for rows the price is not in, then for
  * the one it is in. By percent down, by wait and then level across. */
 export const CHANCES = [
   [
-    [7141n, 5185n, 13821n, 6472n, 7405n, 18762n, 16618n, 12399n, 34793n],
-    [80039n, 33826n, 28957n, 88553n, 32362n, 20339n, 77270n, 27197n, 34793n],
-    [80039n, 65825n, 64839n, 112703n, 71050n, 59602n, 108448n, 69540n, 34793n],
-    [147297n, 134156n, 161767n, 199288n, 145910n, 158721n, 171738n, 171315n, 222661n],
-    [218361n, 280821n, 327086n, 290485n, 349588n, 434078n, 240577n, 402547n, 562755n],
-    [266590n, 498736n, 679665n, 354079n, 637912n, 803753n, 450001n, 625489n, 713305n],
-    [599347n, 792728n, 897611n, 743425n, 801830n, 839488n, 770879n, 797389n, 818758n],
+    [6992n, 8797n, 4624n, 10914n, 1049n, 8527n, 7113n, 20626n, 14778n, 20612n, 10687n, 41492n],
+    [32452n, 83538n, 37946n, 32933n, 1049n, 96709n, 35480n, 26029n, 97316n, 87216n, 26039n, 41492n],
+    [32452n, 107109n, 60527n, 56234n, 1049n, 108141n, 66235n, 61222n, 97316n, 105803n, 71051n, 41492n],
+    [32452n, 151401n, 124308n, 155314n, 1049n, 203038n, 138958n, 148151n, 159445n, 166284n, 171087n, 227973n],
+    [32452n, 227045n, 263226n, 339329n, 1049n, 292044n, 357869n, 437706n, 160448n, 234949n, 409072n, 571650n],
+    [32452n, 257117n, 504784n, 700526n, 122448n, 326509n, 657334n, 844936n, 273778n, 490958n, 635697n, 732364n],
+    [542458n, 573964n, 797208n, 971498n, 730811n, 842526n, 892178n, 917046n, 781857n, 832196n, 872837n, 894561n],
   ],
   [
-    [1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n],
-    [26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n],
-    [207290n, 248834n, 279620n, 171346n, 272945n, 339314n, 137286n, 209394n, 218673n],
-    [207290n, 248834n, 279620n, 171346n, 272945n, 339314n, 137286n, 209394n, 218673n],
-    [386587n, 395782n, 475142n, 378562n, 413741n, 471120n, 398984n, 336530n, 374216n],
-    [981804n, 766222n, 737125n, 743328n, 620794n, 672809n, 823545n, 652322n, 656715n],
-    [994467n, 1007954n, 944589n, 948400n, 871774n, 900198n, 920915n, 896309n, 897400n],
+    [1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n],
+    [26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n],
+    [348322n, 355161n, 408351n, 413096n, 343794n, 317794n, 451217n, 433149n, 360205n, 258204n, 222885n, 216451n],
+    [348322n, 355161n, 408351n, 413096n, 343794n, 317794n, 451217n, 433149n, 360205n, 258204n, 222885n, 216451n],
+    [1048576n, 902901n, 692172n, 676623n, 1047941n, 783087n, 451217n, 489785n, 637207n, 287122n, 261327n, 273389n],
+    [1048576n, 980985n, 913060n, 745084n, 1047941n, 804301n, 551360n, 529047n, 731025n, 439536n, 412743n, 459407n],
+    [1048576n, 980985n, 941350n, 845891n, 1047941n, 851173n, 833226n, 831282n, 919378n, 808181n, 820446n, 823774n],
   ],
 ];
 
@@ -72,13 +72,16 @@ export interface Price {
   pays: number;
 }
 
+/** More movement makes other rows likelier, but the one the price is in less so. */
+export const assumed = (inside: boolean, level: number) => max(BigInt(level), inside ? 1n : (ROW * 446n) / 1000n);
+
 /** Prices the row whose lowest price is `row` rows up, for a column starting in `wait` ms. */
 export function price(market: Market, wait: number, row: number): Price {
-  const level = max(max(BigInt(market.level), (ROW * 446n) / 1000n), 1n);
   const now = BigInt(market.price);
   const bottom = BigInt(row) * ROW;
   const top = bottom + ROW;
   const inside = bottom <= now && now < top;
+  const level = assumed(inside, market.level);
   // A price that just moved a lot moves more in the next seconds, and a little
   // further the same way. That would make the row it is in look less likely.
   const [low, high] = [BigInt(market.low), BigInt(market.high)];
@@ -130,7 +133,7 @@ export function real(inside: boolean, chance: bigint, wait: number, level: bigin
   const [i, along] = between(PERCENTS.map((percent) => percent * ONE), chance * 100n);
   const [j, later] = between(WAITS.map(steps), steps(BigInt(wait)));
   const [k, faster] = between(LEVELS.map(steps), steps((level * 5000n) / ROW));
-  const at = (i: number, j: number) => mix(table[i]![j * 3 + k]!, table[i]![j * 3 + k + 1]!, faster);
+  const at = (i: number, j: number) => mix(table[i]![j * LEVELS.length + k]!, table[i]![j * LEVELS.length + k + 1]!, faster);
   return mix(mix(at(i, j), at(i, j + 1), later), mix(at(i + 1, j), at(i + 1, j + 1), later), along);
 }
 

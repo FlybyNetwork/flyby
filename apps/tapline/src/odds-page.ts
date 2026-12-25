@@ -5,7 +5,7 @@ import "./reading.css";
 import { startChrome } from "./chrome.ts";
 import { loadTape, UNIT } from "./feed.ts";
 import { COLUMN, COLUMNS } from "./market.ts";
-import { LEAST, MOST, type Price, price, real } from "./odds.ts";
+import { LEAST, MOST, assumed, type Price, price, real } from "./odds.ts";
 
 startChrome();
 
@@ -98,7 +98,7 @@ function explain(at: Price) {
 /** The correction for squares like the chosen one, for every chance the formula can give. */
 function bend(inside: boolean, wait: number, level: number) {
   const d = Array.from({ length: 101 }, (_, x) => {
-    const held = real(inside, BigInt(Math.round((x / 100) * 2 ** 20)), wait, BigInt(level));
+    const held = real(inside, BigInt(Math.round((x / 100) * 2 ** 20)), wait, assumed(inside, level));
     return `${x ? "L" : "M"}${x} ${(100 - (Number(held) / 2 ** 20) * 100).toFixed(2)}`;
   });
   $("curve").setAttribute("d", d.join(""));

@@ -2,8 +2,8 @@
 //!
 //! A random-walk formula gives the chance that the price is inside the box at
 //! some moment of its column. Real prices rest and then jump, so the formula
-//! is wrong for most boxes; `CHANCES` corrects it with what a month of real
-//! prices did, on the careful side. See `backtest/backtest.py`, which prints the table.
+//! is wrong for most boxes; `CHANCES` corrects it with what 75 days of real
+//! prices did, calm and wild, on the careful side. See `backtest/backtest.py`, which prints the table.
 
 /// Fractions here have 20 binary places.
 const ONE: u64 = 1 << 20;
@@ -29,58 +29,71 @@ const WEIGHTS: [u64; 33] = [
 ];
 
 /// Nothing is sold while the average five-second move is above this many rows:
-/// the month had too few such moments to price them.
+/// those days had too few such moments to price them.
 pub const FASTEST: u64 = 8;
 
 /// The table's sides: the formula's chance in percent, milliseconds to wait, and
 /// the average five-second move in thousandths of a fifth of a row.
 const PERCENTS: [u64; 7] = [0, 3, 10, 25, 50, 75, 100];
 const WAITS: [u64; 3] = [1000, 6000, 36_000];
-const LEVELS: [u64; 3] = [3000, 8000, 24_000];
+const LEVELS: [u64; 4] = [1000, 3000, 8000, 24_000];
 
 /// The real chance: first for rows the price is not in, then for the one it is in.
 /// By percent down, by wait and then level across.
-const CHANCES: [[[u64; 9]; 7]; 2] = [
+const CHANCES: [[[u64; 12]; 7]; 2] = [
     [
-        [7141, 5185, 13821, 6472, 7405, 18762, 16618, 12399, 34793],
         [
-            80039, 33826, 28957, 88553, 32362, 20339, 77270, 27197, 34793,
+            6992, 8797, 4624, 10914, 1049, 8527, 7113, 20626, 14778, 20612, 10687, 41492,
         ],
         [
-            80039, 65825, 64839, 112703, 71050, 59602, 108448, 69540, 34793,
+            32452, 83538, 37946, 32933, 1049, 96709, 35480, 26029, 97316, 87216, 26039, 41492,
         ],
         [
-            147297, 134156, 161767, 199288, 145910, 158721, 171738, 171315, 222661,
+            32452, 107109, 60527, 56234, 1049, 108141, 66235, 61222, 97316, 105803, 71051, 41492,
         ],
         [
-            218361, 280821, 327086, 290485, 349588, 434078, 240577, 402547, 562755,
+            32452, 151401, 124308, 155314, 1049, 203038, 138958, 148151, 159445, 166284, 171087,
+            227973,
         ],
         [
-            266590, 498736, 679665, 354079, 637912, 803753, 450001, 625489, 713305,
+            32452, 227045, 263226, 339329, 1049, 292044, 357869, 437706, 160448, 234949, 409072,
+            571650,
         ],
         [
-            599347, 792728, 897611, 743425, 801830, 839488, 770879, 797389, 818758,
+            32452, 257117, 504784, 700526, 122448, 326509, 657334, 844936, 273778, 490958, 635697,
+            732364,
+        ],
+        [
+            542458, 573964, 797208, 971498, 730811, 842526, 892178, 917046, 781857, 832196, 872837,
+            894561,
         ],
     ],
     [
-        [1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049],
         [
-            26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739,
+            1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049, 1049,
         ],
         [
-            207290, 248834, 279620, 171346, 272945, 339314, 137286, 209394, 218673,
+            26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739, 26739,
         ],
         [
-            207290, 248834, 279620, 171346, 272945, 339314, 137286, 209394, 218673,
+            348322, 355161, 408351, 413096, 343794, 317794, 451217, 433149, 360205, 258204, 222885,
+            216451,
         ],
         [
-            386587, 395782, 475142, 378562, 413741, 471120, 398984, 336530, 374216,
+            348322, 355161, 408351, 413096, 343794, 317794, 451217, 433149, 360205, 258204, 222885,
+            216451,
         ],
         [
-            981804, 766222, 737125, 743328, 620794, 672809, 823545, 652322, 656715,
+            1048576, 902901, 692172, 676623, 1047941, 783087, 451217, 489785, 637207, 287122,
+            261327, 273389,
         ],
         [
-            994467, 1007954, 944589, 948400, 871774, 900198, 920915, 896309, 897400,
+            1048576, 980985, 913060, 745084, 1047941, 804301, 551360, 529047, 731025, 439536,
+            412743, 459407,
+        ],
+        [
+            1048576, 980985, 941350, 845891, 1047941, 851173, 833226, 831282, 919378, 808181,
+            820446, 823774,
         ],
     ],
 ];
@@ -101,8 +114,14 @@ pub fn multiplier(market: &Market, wait: u64, low: u64, row: u64) -> Option<u32>
     if (low / row).abs_diff(market.price / row) > REACH {
         return None;
     }
-    let level = market.level.max(row.saturating_mul(446) / 1000).max(1);
     let inside = low / row == market.price / row;
+    // More movement makes other rows likelier, but the one the price is in less so.
+    let least = if inside {
+        1
+    } else {
+        row.saturating_mul(446) / 1000
+    };
+    let level = market.level.max(least).max(1);
     // A price that just moved a lot moves more in the next seconds, and a little
     // further the same way. That would make the row it is in look less likely.
     let (price, moves) = if inside {
@@ -155,7 +174,10 @@ fn real(inside: bool, chance: u64, wait: u64, speed: u64) -> u64 {
     let (i, along) = between(PERCENTS.map(|percent| percent * ONE), chance * 100);
     let (j, later) = between(WAITS.map(steps), steps(wait));
     let (k, faster) = between(LEVELS.map(steps), steps(speed));
-    let at = |i: usize, j: usize| mix(table[i][j * 3 + k], table[i][j * 3 + k + 1], faster);
+    let at = |i: usize, j: usize| {
+        let at = j * LEVELS.len() + k;
+        mix(table[i][at], table[i][at + 1], faster)
+    };
     mix(
         mix(at(i, j), at(i, j + 1), later),
         mix(at(i + 1, j), at(i + 1, j + 1), later),
