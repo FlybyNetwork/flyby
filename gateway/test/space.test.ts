@@ -1,22 +1,33 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
-import { bytesOf, roomIn, shortOf } from "../src/space.ts";
+import { bytesOf, roomIn, shortOf, usedOf } from "../src/space.ts";
 
-test("the engine's memory counts as used by its last copy and all changes since", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(join(dir, "chain/ramdb"), { recursive: true });
-  for (const [name, mb] of [["0-126029.snap", 100], ["110931.log", 128], ["133103.log", 28]] as const) {
-    writeFileSync(join(dir, "chain/ramdb", name), "");
-    truncateSync(join(dir, "chain/ramdb", name), mb * 1024 ** 2);
-  }
-  const room = await roomIn(dir, "1G");
-  assert.equal(room.memory, 0.25);
-  assert(room.freeGb >= 0);
-  assert.equal((await roomIn(dir, "2G")).memory, 0.125);
+/** As Linux writes it, shortened. */
+const smaps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
+Size:            1245184 kB
+KernelPageSize:        4 kB
+Rss:                 276 kB
+Pss:                 276 kB
+73b219400000-73b419400000 rw-p 00000000 00:00 0
+Size:            8388608 kB
+KernelPageSize:        4 kB
+Rss:               30304 kB
+Pss:               30304 kB
+73b500000000-73b500001000 rw-p 00000000 00:00 0
+Size:                  4 kB
+Rss:                   4 kB
+`;
+
+test("the engine's memory is the mapping of the size it was given", () => {
+  assert.equal(usedOf(smaps, 8 * 1024 ** 3), 30304 * 1024);
+  assert.equal(usedOf(smaps, 4 * 1024 ** 3), undefined);
+  assert.equal(usedOf(smaps + smaps.replace("30304 kB", "44 kB"), 8 * 1024 ** 3), 30304 * 1024);
+});
+
+test("without an engine to look at, a session still tells what is left on its disk", async () => {
+  const { freeGb, memory } = await roomIn(import.meta.dirname);
+  assert(freeGb >= 0);
+  assert.equal(memory, undefined);
 });
 
 test("a session slows down before it takes no more calls, for its disk and for its memory", () => {

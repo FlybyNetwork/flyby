@@ -1,8 +1,8 @@
-// Fills an engine until it stops, and tells how large the files of its memory were.
+// Fills an engine until it stops, and tells how much of its memory was in use. On Linux.
 // Usage: ENGINE_MEMORY=1G node scripts/memory.ts [seconds] [code|entries]
 
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -10,6 +10,7 @@ import { connect, deploy, fund, gas, openWallet, run, TOKEN } from "@flyby/sdk";
 import { FlybyTasks } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startNode } from "../src/node.ts";
+import { roomIn } from "../src/space.ts";
 
 const seconds = Number(process.argv[2] ?? 60);
 const what = process.argv[3] ?? "code";
@@ -29,17 +30,13 @@ const another = () => {
 };
 const wallets = Array.from({ length: 40 }, () => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32))));
 for (const wallet of wallets) await fund(me, wallet.account.address, 100_000n * TOKEN);
-const files = () => readdirSync(join(dir, "chain/ramdb")).map((name) => {
-  const { size, mtimeMs } = statSync(join(dir, "chain/ramdb", name));
-  return `${name} ${(size / 1e6).toFixed(1)} MB ${((Date.now() - mtimeMs) / 1000).toFixed(0)} s old`;
-});
 const tasks = await deploy(me, engineCode("flyby_tasks"), 1_000_000n * TOKEN);
 let tag = 0n;
 let [stored, count, failed] = [0, 0, 0];
 const began = performance.now();
 const past = () => (performance.now() - began) / 1000;
-const show = () => console.log(`${past().toFixed(0)} s: ${count} stored, ${(stored / 1e6).toFixed(0)} MB of code, ${failed} failed; ${files().join(", ")}`);
-const showing = setInterval(show, 5000);
+const show = async () => console.log(`${past().toFixed(1)} s: ${count} stored, ${(stored / 1e6).toFixed(0)} MB of code, ${failed} failed, in use: ${await roomIn(dir).then((room) => room.memory, () => "gone")}`);
+const showing = setInterval(show, 2000);
 await Promise.all(wallets.map(async (wallet) => {
   while (past() < seconds && !gone) {
     try {
@@ -54,7 +51,7 @@ await Promise.all(wallets.map(async (wallet) => {
   }
 }));
 clearInterval(showing);
-show();
+await show();
 if (gone) console.log(`The engine stopped: ${gone.slice(-600)}`);
 await node.stop();
 rmSync(dir, { recursive: true, force: true });
