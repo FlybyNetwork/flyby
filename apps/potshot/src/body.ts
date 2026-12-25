@@ -1,5 +1,6 @@
 // Someone's own body: walks at once, and tells the session about it as fast as it answers.
 
+import { NotTaken } from "@flyby/sdk";
 import { COST, cost, floor, LEASH, passes, type Point } from "./arena.ts";
 import { look, MAGAZINE, type Match, PATH, RELOAD_MS, type Shooter, SHOT_MS } from "./game.ts";
 import { Path, whole } from "./path.ts";
@@ -22,6 +23,8 @@ export class Body {
   /** Until when the gun is busy, by this clock. */
   busy = 0;
   reloading = false;
+  /** Why the session takes no more steps, once it is full. */
+  turnedAway?: NotTaken;
   /** Milliseconds the last shot took to be confirmed. */
   took = 0;
   #path: Path;
@@ -97,6 +100,7 @@ export class Body {
       const why = e instanceof Error ? e.message : String(e);
       // Back to where the session has them.
       if (why === "BadStep" && this.#home) this.#put(this.#home);
+      else if (e instanceof NotTaken) this.turnedAway = e;
       // Silent for too long to still be there, if no shot says so in a moment: `spawn` brings them back.
       else if (why === "Down" && me) {
         this.#silent ??= setTimeout(() => {

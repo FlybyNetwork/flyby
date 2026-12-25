@@ -224,6 +224,7 @@ function frame() {
   const on = time >= round.starts && time < round.ends;
 
   if (!mine?.alive) body = undefined;
+  if (body?.turnedAway) turnedAway(body.turnedAway);
   asked &&= !!body;
   if (body && mine) {
     const from = { ...body.walker.at };
@@ -250,7 +251,8 @@ function frame() {
   if (me && seat !== undefined && mine && !mine.alive && on && !spawning && now >= backAt) {
     spawning = true;
     me.spawn(seat).catch((e) => {
-      if (!refusal(e)) console.warn("Could not come back:", e);
+      if (e instanceof NotTaken) turnedAway(e);
+      else if (!refusal(e)) console.warn("Could not come back:", e);
     }).finally(() => {
       spawning = false;
       backAt = performance.now() + 300;
@@ -416,6 +418,12 @@ function stop() {
   release = undefined;
   if (locked()) document.exitPointerLock();
   scores();
+}
+
+/** A full session takes no steps, so nobody is left walking where nothing counts. */
+function turnedAway(e: NotTaken) {
+  stop();
+  $("trouble").textContent = `${e.message}.`;
 }
 
 let standings: (win?: { name: string; block: number }) => Promise<void> = async () => {};

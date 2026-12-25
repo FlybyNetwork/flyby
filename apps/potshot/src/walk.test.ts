@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
+import { NotTaken } from "@flyby/sdk";
 import { blocks, starts } from "./arena.fixture.ts";
 import { type Block, COST, cost, distance, floor, JUMP, LEASH, passes, type Point, RADIUS, SPEED } from "./arena.ts";
 import { Body } from "./body.ts";
@@ -233,6 +234,20 @@ test("a step refused in one life does not end the next", async (t) => {
   assert.equal(await refused((me) => (me.shield = 0)), false, "a shot ends a shield, and no life");
   assert.equal(await refused((me) => (me.trail = [])), true);
   assert.equal(await refused((me) => match.fighters.set(0, { ...me })), true);
+});
+
+test("a page hears that a full session takes no more steps", async () => {
+  const match = new Match();
+  match.blocks = blocks;
+  const told = async (step: () => Promise<void>) => {
+    const body = new Body(match, { step } as unknown as Shooter, 0, starts[0]!, 30, 0);
+    body.move(0.02, {} as Keys);
+    await new Promise((done) => setImmediate(done));
+    return body.turnedAway?.message;
+  };
+  assert.equal(await told(() => Promise.reject(new NotTaken("The session is full"))), "The session is full");
+  assert.equal(await told(() => Promise.reject(new Error("RoundOver"))), undefined);
+  assert.equal(await told(() => Promise.resolve()), undefined);
 });
 
 test("a refused shot does not make a page forget the one after it", async (t) => {
