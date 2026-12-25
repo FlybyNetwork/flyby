@@ -29,7 +29,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const match = new Match();
   const unfollow = match.follow(flyby, engineAddress(app));
   // Whoever started this waits for it, and can only start it again once it is over.
-  for (let i = 0; !match.blocks.length; i++) {
+  for (let i = 0; !match.isRead; i++) {
     if (i > 600) throw new Error("The session does not show the arena");
     await new Promise((done) => setTimeout(done, 100));
   }

@@ -24,7 +24,7 @@ let winner: string | undefined;
 let shots = 0;
 const match = new Match({ round: (name) => (winner ??= name), shot: () => shots++ });
 const unfollow = match.follow(flyby, engineAddress(app));
-while (!match.blocks.length) await sleep(100);
+while (!match.isRead) await sleep(100);
 const me = new Shooter(flyby, app, randomBytes(32));
 await me.fund();
 const { empty, away } = match.free();

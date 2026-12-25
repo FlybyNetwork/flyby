@@ -469,7 +469,7 @@ async function open() {
   };
 
   match.follow(flyby, app);
-  for (let waits = 0; !match.blocks.length; waits++) {
+  for (let waits = 0; !match.isRead; waits++) {
     if (waits === 200) $("trouble").textContent = "The session does not send its news. It may be full, or this network has too many of its pages open. Still trying.";
     await new Promise((done) => setTimeout(done, 50));
   }
@@ -510,7 +510,7 @@ async function open() {
       if (seat !== undefined) {
         const f = match.fighters.get(seat)!;
         // If they were away for too long, their first step says so.
-        if (f.alive) enter(f);
+        if (f.alive && !body) enter(f);
         return scores();
       }
       const { empty, away } = match.free();

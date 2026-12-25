@@ -166,14 +166,16 @@ test("a long life does not keep every step", async (t) => {
 });
 
 test("a slow reading is dropped once a newer one was taken", async (t) => {
-  const { kills, read } = page(t);
+  const { match, kills, read } = page(t);
   let go = () => {};
   const real = Potshot.v0_1.fighters.view;
   mock.method(Potshot.v0_1.fighters, "view", async () => (await new Promise<void>((done) => (go = done)), { value: [fighter(0, 1n)], stateBlockHeight: 9n }));
   const slow = await read(last, last, fighter(0, 1n));
   await new Promise(setImmediate);
+  assert.deepEqual([match.blocks.length, match.isRead], [1, false], "the arena is known before who sits where");
   mock.method(Potshot.v0_1.fighters, "view", real);
   await (await read(last, last, fighter(0, 5n)))();
+  assert(match.isRead);
   assert.deepEqual(kills(), [5]);
   go();
   await slow();

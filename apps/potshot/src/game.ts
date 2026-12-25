@@ -71,6 +71,8 @@ export class Match {
   readonly fighters = new Map<number, Fighter>();
   round: Round = { number: 0, starts: 0, ends: 0 };
   blocks: Block[] = [];
+  /** Whether it knows who sits where, and not only the arena. */
+  isRead = false;
   /** How far the session's clock is ahead of this one, in milliseconds. */
   #ahead = Number.NEGATIVE_INFINITY;
   /** What happened while everything is read afresh. */
@@ -193,6 +195,7 @@ export class Match {
             trail: [{ time: 0, at: narrow(f.pose.at) }],
           });
         }
+        this.isRead = true;
         for (const { event, block } of held) if (block > all.stateBlockHeight) this.#take(event, block);
         this.#on.seats?.();
         this.#on.connected?.();
