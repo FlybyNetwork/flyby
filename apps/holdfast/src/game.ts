@@ -288,9 +288,10 @@ export class Match {
         if (!struck.health) {
           other.alive = false;
           other.deaths++;
-          if (shooter) shooter.kills++;
         }
       }
+      // Also of one who left in that block, and is gone here.
+      if (struck && !struck.health && shooter) shooter.kills++;
       this.#on.shot?.({ seat: Number(seat), time: Number(time), from: narrow(from), to: narrow(to), hit: struck ?? undefined });
       if (struck && !struck.health) this.#on.seats?.();
     } else if (event.name === "SpawnEvent") {

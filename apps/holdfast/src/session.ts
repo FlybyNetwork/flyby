@@ -29,6 +29,14 @@ const alone = () => new Promise<boolean>((may) => {
 export interface Game { hub: string; operator: number; app: string; home: string; bots: string[] }
 interface Seated { match: Match; player: Shooter; seat: number; bots: string[]; stop(): void }
 
+/** Lets another window play, and this one start afresh. */
+function letGo() {
+  opened = undefined;
+  release?.();
+  release = undefined;
+}
+
+let watched = false;
 let opened: Promise<{ match: Match; player: Shooter; bots: string[]; on: Watcher; stop(): void }> | undefined;
 
 /** The session and its news, once for as long as the page lives. */
@@ -38,6 +46,7 @@ const open = (gateway: string) => (opened ??= (async () => {
   const game: Game = await fetch("/game.json", { cache: "no-store" }).then((r) => r.json());
   const flyby = await openFlyby(gateway, { expect: game });
   const on: Watcher = {};
+  const player = new Shooter(flyby, game.app, key());
   const match = new Match({
     shot: (s) => on.shot?.(s), spawned: (n) => on.spawned?.(n), seats: () => on.seats?.(),
     round: (...now) => on.round?.(...now), connected: () => on.connected?.(),
@@ -45,9 +54,7 @@ const open = (gateway: string) => (opened ??= (async () => {
   const unfollow = match.follow(flyby, engineAddress(game.app));
   const stop = () => {
     unfollow();
-    opened = undefined;
-    release?.();
-    release = undefined;
+    letGo();
   };
   for (let i = 0; !match.isRead; i++) {
     if (i > 200) {
@@ -56,16 +63,27 @@ const open = (gateway: string) => (opened ??= (async () => {
     }
     await wait(50);
   }
-  whenMoved("/game.json", () => location.reload(), game.app);
-  return { match, player: new Shooter(flyby, game.app, key()), bots: game.bots, on, stop };
+  if (!watched) whenMoved("/game.json", () => location.reload(), game.app);
+  watched = true;
+  return { match, player, bots: game.bots, on, stop };
 })().catch((e) => {
-  opened = undefined;
+  letGo();
   throw e;
 }));
 
 /** Takes a seat and stands up in the arena. `on` hears of everything from then on. */
 export async function enter(gateway: string, on: Watcher): Promise<Seated> {
-  const { match, player, bots, on: told, stop } = await open(gateway);
+  const session = await open(gateway);
+  const seat = await stand(session).catch((e) => {
+    session.stop();
+    throw e;
+  });
+  Object.assign(session.on, on);
+  const { match, player, bots, stop } = session;
+  return { match, player, seat, bots, stop };
+}
+
+async function stand({ match, player }: { match: Match; player: Shooter }): Promise<number> {
   const mine = () => [...match.fighters.values()].find((f) => f.name === player.name);
   // One who was here before has funds, and `join` tells if not.
   await player.fund().catch((e) => console.warn("No new funds:", e));
@@ -94,6 +112,5 @@ export async function enter(gateway: string, on: Watcher): Promise<Seated> {
     } else if (now > match.round.ends + 200) await player.end().catch(() => {});
     await wait(100);
   }
-  Object.assign(told, on);
-  return { match, player, seat: mine()!.seat, bots, stop };
+  return mine()!.seat;
 }

@@ -125,6 +125,14 @@ test("what happens while a page reads everything counts once", async (t) => {
   assert.deepEqual(kills(), [4, 0]);
 });
 
+test("a kill counts also if the victim leaves in the same block", async (t) => {
+  const { read, hear, kills } = page(t);
+  await (await read(last, last, fighter(0, 3n, true), fighter(1, 0n, true)))();
+  hear("SeatEvent", { seat: 1n, player: null });
+  hear("ShotEvent", shot(0, 6, { x: 0, y: 0, z: EYE }, 1));
+  assert.deepEqual(kills(), [4]);
+});
+
 test("whoever fired is where they fired until their next step", async (t) => {
   const { match, read, hear } = page(t);
   await (await read(last, last, fighter(0, 0n, true)))();

@@ -127,6 +127,8 @@ test("a full arena says so within seconds", async () => {
   const start = performance.now();
   await assert.rejects(play(), /All the places are taken/);
   assert.ok(performance.now() - start < 7000);
+  await new Promise(setImmediate);
+  assert.equal(held, false, "another window may try");
 });
 
 test("a seated player who was away comes back to life", async () => {
