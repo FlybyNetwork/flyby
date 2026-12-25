@@ -210,6 +210,8 @@ let foot = 0;
 
 function frame() {
   const now = performance.now();
+  // Whoever only watches needs no more than 30 pictures a second.
+  if (!playing && now < last + 30) return void requestAnimationFrame(frame);
   const seconds = Math.min(0.25, (now - last) / 1000);
   // A hidden page draws nothing: whoever looks at it again plays on.
   if (now > last + 5000) active = now;
