@@ -827,6 +827,25 @@ fn two_quick_steps_hide_nobody() {
 }
 
 #[test]
+fn halfway_through_a_step_they_are_halfway() {
+    let s = duel();
+    let home = s.fighter(1).pose.at;
+    let off = |far: i32| at(home.x - far * home.x.signum(), home.y, 0);
+    s.pass(1000);
+    s.step("ben", 1, home).assert_success();
+    s.pass(GLIDE_MS);
+    s.step("ben", 1, off(390)).assert_success();
+    let then = s.now.get() / 1_000_000 - GLIDE_MS / 2;
+    s.pass(10);
+    for (far, health) in [(0, HEALTH), (390, HEALTH), (195, HEALTH - BODY)] {
+        let p = off(far);
+        s.fire("ann", 0, at(p.x, p.y, 100), s.now.get() / 1_000_000 - then).assert_success();
+        assert_eq!(s.fighter(1).health, health, "{far} from home");
+        s.pass(SHOT_MS);
+    }
+}
+
+#[test]
 fn nobody_waits_for_the_start_of_someone_who_left_the_page() {
     let s = Session::open();
     for (seat, name) in ["gone", "away", "ann"].into_iter().enumerate() {
