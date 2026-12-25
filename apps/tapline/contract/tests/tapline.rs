@@ -675,6 +675,34 @@ fn a_pool_that_loses_fast_stops_opening_columns_for_a_while() {
 }
 
 #[test]
+fn a_pool_that_wins_fast_goes_on() {
+    let g = Game::new();
+    let row = ROW_NOW + 2;
+    let mut ahead = 2;
+    while g.free() < FUND * 9 / 8 {
+        g.open(ahead);
+        for name in PLAYERS {
+            let pays = g.board(ahead)[8] as i128;
+            let limit = g.room(ahead).unwrap() / 8;
+            g.tap(name, ahead, row, limit * 100 / (pays - 100), 0)
+                .assert_success();
+            g.next_block();
+        }
+        // The price only ever gets to the row below.
+        for second in ahead * COLUMN - 9..=ahead * COLUMN + COLUMN {
+            let up = second % 2;
+            g.price(second as i64 * 1000 + 100, PRICE + up * ROW);
+        }
+        for name in PLAYERS {
+            g.settle(name, ahead, row).assert_success();
+        }
+        g.close(ahead).assert_success();
+        g.next_block();
+        ahead += 3;
+    }
+}
+
+#[test]
 fn the_owner_can_take_only_what_is_free() {
     let g = Game::new();
     g.open(2);
