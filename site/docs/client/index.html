@@ -20,13 +20,14 @@ flyby.status.operator;  // the operator your contract delegates to</code></pre><
 <div><dt>A passkey</dt><dd>A contract account that a fingerprint or face unlocks. <code>apps/passkey.ts</code> makes one with <code>smart-account-kit</code>.</dd></div>
 </dl><pre data-src="apps/wallet.ts"><code>/** Lets the player pick a wallet and an account in it. */
 export async function connect(theme: object): Promise&lt;StellarSigner> {
-  const { kit: wallet, close } = await loaded(theme);
   const from = document.activeElement;
+  const { kit: wallet, close } = await loaded(theme);
   const picked = wallet.authModal();
   const keys = withKeys(document.body.lastElementChild as HTMLElement, close);
   const { address } = await ask(picked).finally(() => {
     keys();
-    if (from instanceof HTMLElement) from.focus();
+    // Once whoever asked has enabled its button again.
+    setTimeout(() =&gt; from instanceof HTMLElement &amp;&amp; from.focus());
   });
   return { address, signTransaction: (xdr, options) => ask(wallet.signTransaction(xdr, options)) };
 }</code></pre>
@@ -53,13 +54,14 @@ if (!flyby) showHandOver();  // the record is home</code></pre><p>The <code>stat
 </section>
 <section id="call-and-read">
 <h2>Call and read</h2>
-<pre data-name="Your page"><code>import { gas, refusal, run } from "@flyby/sdk";
+<pre data-name="Your page"><code>import { gas, NotTaken, refusal, run } from "@flyby/sdk";
 
 const { count, increment } = Counter.v0_1;
 try {
   await run(player, increment.invocation(address, gas(), { delegation }), increment);
 } catch (e) {
   if (refusal(e)) show((e as Error).message);  // the contract said no, "NotAllowed" for one
+  else if (e instanceof NotTaken) show(e.message);  // the session did not take it, so it never ran
   else throw e;                     // the call may still have landed: read the state
 }
 const { value } = await count.view({ client: flyby.client, address, args: { delegation } });</code></pre><p><code>run</code> resolves once the call is in a block. A signed call is good for 300 blocks, about three seconds, and never runs twice. Views cost nothing and need no key.</p>

@@ -249,6 +249,7 @@ async function begin(flyby: Flyby, how: How) {
 
 function whyNot(e: unknown) {
   const text = String(e);
+  if (e instanceof NotTaken) return `${e.message}.`;
   if (e instanceof TooLittle) return "That account has too little test XLM for a deposit of 100. Add some, or play with test money.";
   if (e instanceof WalletError) return "You did not approve the deposit, so nothing was sent.";
   if (text.includes("did not sign this transaction")) {

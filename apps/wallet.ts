@@ -59,13 +59,14 @@ function withKeys(list: HTMLElement, close: () => void) {
 
 /** Lets the player pick a wallet and an account in it. */
 export async function connect(theme: object): Promise<StellarSigner> {
-  const { kit: wallet, close } = await loaded(theme);
   const from = document.activeElement;
+  const { kit: wallet, close } = await loaded(theme);
   const picked = wallet.authModal();
   const keys = withKeys(document.body.lastElementChild as HTMLElement, close);
   const { address } = await ask(picked).finally(() => {
     keys();
-    if (from instanceof HTMLElement) from.focus();
+    // Once whoever asked has enabled its button again.
+    setTimeout(() => from instanceof HTMLElement && from.focus());
   });
   return { address, signTransaction: (xdr, options) => ask(wallet.signTransaction(xdr, options)) };
 }

@@ -22,7 +22,7 @@
   "memory": 0.004,
   "cashOuts": { "waiting": 0, "seconds": 0, "failed": 0 },
   "link": { "waiting": 2, "seconds": 3, "refused": 0, "heard": 1 }
-}</code></pre><p>Addresses starting with C are on Stellar. The others are on the session, in base58. <code>cashOuts</code> also has <code>"held": true</code> while Stellar holds less than the session owes, as nobody is paid then. <a href="/docs/reference/typescript/#Status">Each field</a>.</p>
+}</code></pre><p>Addresses starting with C are on Stellar. The others are on the session, in base58. <code>cashOuts</code> also has <code>"held": true</code> while Stellar holds less than the session owes, as nobody is paid then. <code>"full": true</code> is there while the session has so little room that it takes only cash-outs. <a href="/docs/reference/typescript/#Status">Each field</a>.</p>
 </section>
 <section id="rpc">
 <h2><code>POST /rpc</code></h2>

@@ -78,9 +78,20 @@ const urls = values.council?.split(",").filter(Boolean) ?? [];
 const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
 const dir = values.dir ?? join("data", network);
 let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
+let room: Awaited<ReturnType<typeof roomIn>>;
+const checkRoom = async () => {
+  const was = short;
+  const now = await roomIn(dir);
+  // One failed look does not make room.
+  room = { ...now, memory: now.memory ?? room?.memory };
+  short = shortOf(room);
+  if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
+  if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
+};
 const session = await startSession({
   dir,
   isFull: () => short.full,
+  onEngine: checkRoom,
   stellar,
   hub: values.hub,
   port: Number(values.port) + 1,
@@ -107,21 +118,10 @@ const behind = signers && signers.threshold > 1
   : undefined;
 const pace = startPace(session.url, blockMs, onError, undefined, behind);
 parts.push(pace.stop);
-let room = await roomIn(dir);
-if (room.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
-const checkRoom = async () => {
-  const was = short;
-  const now = await roomIn(dir);
-  // One failed look does not make room.
-  room = { ...now, memory: now.memory ?? room.memory };
-  short = shortOf(room);
-  // Slow blocks take a fiftieth of the room.
-  pace.spare(!!short.low);
-  if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
-  if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
-};
-void checkRoom().catch(onError);
-const checking = setInterval(() => void checkRoom().catch(onError), 10_000);
+if (room!.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
+// Slow blocks take a fiftieth of the room.
+pace.spare(!!short.low);
+const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;

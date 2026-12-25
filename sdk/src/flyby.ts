@@ -3,7 +3,7 @@ import { blockHeight, type ContractAddress, Ed25519Signer, fromBase58, toBase58 
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
-import { type Client, connect, gas, openWallet, run, type Wallet } from "./engine.ts";
+import { type Client, connect, gas, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
   addressOf, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, needsMemo, openHub, sendSurely, signFor, type StellarNetwork,
@@ -176,6 +176,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         body: JSON.stringify({ engine: toBase58(engine), stellar }),
         signal: AbortSignal.timeout(60_000),
       });
+      if (answer.status === 503) throw new NotTaken(await answer.text());
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
     },
 
@@ -198,10 +199,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const sign = async () => {
         // A session that was replaced can neither credit it nor give it back.
         const now = await statusOf(url);
-        if (now.hub !== status.hub || now.operator !== operator) throw new Error("Another session runs here now. Open it before you deposit");
-        if (now.closing) throw new Error("This session is closing and takes no more deposits");
-        if (now.full) throw new Error("This session has nearly run out of room, so it takes only cash-outs, and no deposits");
-        if (now.cashOuts.held) throw new Error("This session pays nobody out for now, so it takes no deposits either");
+        if (now.hub !== status.hub || now.operator !== operator) throw new NotTaken("Another session runs here now. Open it before you deposit");
+        if (now.closing) throw new NotTaken("This session is closing and takes no more deposits");
+        if (now.full) throw new NotTaken("This session has nearly run out of room, so it takes only cash-outs, and no deposits");
+        if (now.cashOuts.held) throw new NotTaken("This session pays nobody out for now, so it takes no deposits either");
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
         checkHub(tx);
         return signFor(tx, from);

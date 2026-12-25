@@ -148,6 +148,24 @@ test("a caller that is there for one answer is not told of a failure while the t
   await assert.rejects(sendSurely(net, bad.sign, bad.kept, bad.server), /refused/);
   await assert.rejects(sendSurely(net, async () => { throw new Error("declined"); }, ledger().kept, bad.server), /declined/);
 
+  // One that Stellar turned away is over, so the next try signs afresh and hears at once too.
+  const away = ledger();
+  const turning = { ...away.server, sendTransaction: async () => ({ status: "ERROR" }) } as unknown as typeof away.server;
+  for (let i = 0; i < 2; i++) {
+    const from = Date.now();
+    await assert.rejects(sendSurely(net, away.sign, away.kept, turning), /did not take/);
+    assert(Date.now() - from < 900, "it waits for nothing");
+    assert.equal(away.kept.get(), undefined);
+  }
+
+  // What another deposit left in the place of this one is not this one's to clear.
+  const first = ledger();
+  first.state.forget = true;
+  setTimeout(() => first.kept.set("another"), 200);
+  setTimeout(() => (first.state.late = 1_000), 500);
+  await assert.rejects(sendSurely(net, first.sign, first.kept, first.server, 1));
+  assert.equal(first.kept.get(), "another");
+
   const gone = ledger();
   gone.state.deaf = true;
   await assert.rejects(sendSurely(net, gone.sign, gone.kept, gone.server, 2), NoAnswer);

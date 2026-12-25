@@ -290,7 +290,7 @@ async function open() {
       grownAt = Number.NEGATIVE_INFINITY;
     } catch (e) {
       console.warn(e);
-      notice("Could not take a seat. Try again.");
+      notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");
     } finally {
       play.disabled = false;
     }

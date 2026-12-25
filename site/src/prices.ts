@@ -3,6 +3,7 @@
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
+import { ownContracts } from "./entries.ts";
 import { GATEWAY } from "./pulse.ts";
 
 const SPAN_MS = 60_000;
@@ -20,7 +21,7 @@ const dollars = (price: number) =>
 const flyby = await (async () => {
   for (;;) {
     try {
-      return await openFlyby(GATEWAY, { background: true });
+      return await openFlyby(GATEWAY, { background: true, expect: await ownContracts() });
     } catch {
       $("fast-note").textContent = "The session does not answer. Trying again";
       $("slow-note").textContent = "Its address comes from the session";

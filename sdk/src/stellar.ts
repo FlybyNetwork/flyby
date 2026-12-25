@@ -161,7 +161,10 @@ export async function sendOnce(
       if (!sent && found.latestLedgerCloseTime <= last) {
         const answer = await server.sendTransaction(tx);
         // One from before may have landed already, and a server that is behind has not seen it.
-        if (answer.status === "ERROR" && !earlier) throw new Declined(`Stellar did not take the transaction ${hash}`);
+        if (answer.status === "ERROR" && !earlier) {
+          kept.set();
+          throw new Declined(`Stellar did not take the transaction ${hash}`);
+        }
         sent = answer.status !== "TRY_AGAIN_LATER";
       }
       await new Promise((done) => setTimeout(done, 1000));
@@ -180,14 +183,16 @@ class Declined extends Error {}
  * transaction that was sent may have landed, and whoever hears that it failed sends another one. */
 export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transaction>, kept: Kept, server?: Parameters<typeof sendOnce>[3], tries = 60) {
   // `kept` may be cleared from outside while this one is still out: that must not have another one signed.
-  let ours = kept.get();
+  let ours = kept.get() ?? undefined;
   let isDone = false;
   const held: Kept = {
     get: () => ours,
     set: (xdr) => {
-      if (!xdr) isDone = kept.get() !== ours;
+      const isOurs = (kept.get() ?? undefined) === ours;
+      if (!xdr) isDone = !isOurs;
       ours = xdr;
-      kept.set(xdr);
+      // Another deposit may be in its place by now.
+      if (xdr || isOurs) kept.set(xdr);
     },
   };
   const signOnce = async () => {

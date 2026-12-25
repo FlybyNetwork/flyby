@@ -121,6 +121,13 @@ export class Journal {
     return fetch(url, request);
   };
 
+  /** The cash-outs in a call, and whether the same call came before, as a client sends one again until it hears of it. */
+  exits(params: unknown, tokens: Set<string>) {
+    const signed = signedIn(JSON.stringify({ method: "sendTransaction", params }));
+    if (!signed) return { count: 0, again: false, isSigned: async () => false };
+    return { count: exitsIn(signed.tx.invocation, tokens), again: this.#has(signed), isSigned: () => this.#isValid(signed) };
+  }
+
   #keep({ hash, signature }: Signed) {
     return new Promise<void>((done, failed) => {
       if (this.#broken) return failed(this.#broken);
@@ -238,10 +245,9 @@ export const refused = (id: unknown, message: string) => ({
 });
 
 /** How many cash-outs this call to the engine makes, or none if it does anything else too. */
-export function exitsIn(params: unknown, tokens: Set<string>) {
-  const root = signedIn(JSON.stringify({ method: "sendTransaction", params }))?.tx.invocation;
+function exitsIn(root: Invocation, tokens: Set<string>) {
   try {
-    const { wrapper, requestedCalls: calls } = decodeDefaultWalletRequests(root!)!;
+    const { wrapper, requestedCalls: calls } = decodeDefaultWalletRequests(root)!;
     const isExit = (call: Invocation) => tokens.has(toBase58(call.invoked_address)) && toBase58(call.entrypoint) === toBase58(EXIT);
     return wrapper === "DefaultWallet.execute" && calls.every(isExit) ? calls.length : 0;
   } catch {
