@@ -62,7 +62,7 @@ const KEPT_BYTES_BURST = 10_000_000;
 /** When the disk runs low, a byte counts for this many. */
 const SCARCE = 20;
 const FULL = "This session has nearly run out of room, so until its operator makes room it";
-/** Cash-outs a second for each caller while nothing else is taken, how many at once, and how many times as much from all. */
+/** Cash-outs a second for each caller while nothing else is taken, how many at once (as many as fit one call), and how many times as much from all. */
 const EXITS = 0.5;
 const EXITS_BURST = 16;
 const EXITS_FROM_ALL = 20;

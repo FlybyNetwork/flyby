@@ -133,6 +133,14 @@ test("a caller that is there for one answer is not told of a failure while the t
   await sendSurely(net, early.sign, early.kept, early.server);
   assert.equal(early.state.landed, 1);
 
+  // One that cannot be kept is not sent: the next visit would sign another.
+  const full = ledger();
+  full.kept.set = () => {
+    throw new Error("no room");
+  };
+  await assert.rejects(sendSurely(net, full.sign, full.kept, full.server), /no room/);
+  assert.equal(full.state.landed, 0);
+
   // If that one never lands, no other is signed for what is not wanted any more.
   const dropped = ledger();
   let signed = 0;

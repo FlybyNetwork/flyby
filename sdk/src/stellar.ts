@@ -226,10 +226,14 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
     set: (xdr) => {
       held.sent = false;
       const isOurs = (kept.get() ?? undefined) === ours;
-      if (!xdr) isDone = !isOurs;
-      ours = xdr;
+      if (!xdr) {
+        isDone = !isOurs;
+        ours = xdr;
+      }
       // Another deposit may be in its place by now.
       if (xdr || isOurs) kept.set(xdr);
+      // Only now, as one that could not be kept must not be sent.
+      ours = xdr;
     },
   };
   const signOnce = async () => {
