@@ -23,6 +23,10 @@ ol { list-style: none; padding: 0; }
     radial-gradient(circle at 0 50%, #000 calc(var(--scallop) - 0.5px), #0000 var(--scallop)) 100% 0 / var(--scallop) calc(2 * var(--scallop)) repeat-y;
 }
 .in #door { display: none; }
+/* With the mouse let go, only the settings. */
+.in.paused #door { display: grid; inset: auto auto 0 0; padding-block: 1.5rem; }
+.in.paused #door > :not(label) { display: none; }
+.in.paused #health, .in.paused #rounds { visibility: hidden; }
 h1 { font: 400 clamp(3rem, 5.4vw, 4rem) / 0.9 "Bungee", sans-serif; color: var(--red); letter-spacing: -0.03em; }
 button {
   font: 400 1.3rem "Bungee", sans-serif; color: var(--cream); background: var(--red); border: 0; border-radius: 0.5rem;

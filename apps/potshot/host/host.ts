@@ -31,8 +31,17 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   while (!match.blocks.length) await new Promise((done) => setTimeout(done, 100));
   const ways = new Ways(match.blocks);
   const bots = saved.bots.map((key) => new Bot(match, ways, new Shooter(flyby, app, Buffer.from(key, "hex"))));
-  const names = bots.map((b) => b.player.name);
+  const leave = keepCompany(match, bots, report);
+  const stop = () => {
+    leave();
+    unfollow();
+  };
+  return { app, home, bots: bots.map((b) => b.player.name), stop };
+}
 
+/** Has them play while people do, in the seats those leave empty. */
+export function keepCompany(match: Match, bots: Bot[], report: (event: Record<string, unknown>) => void) {
+  const names = bots.map((b) => b.player.name);
   const busy = new Set<Bot>();
   const next = new Map<Bot, number>();
   const seatOf = (name: string) => [...match.fighters.values()].find((f) => f.name === name)?.seat;
@@ -95,9 +104,5 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       }
     });
   }, BEAT_MS);
-  const stop = () => {
-    clearInterval(beat);
-    unfollow();
-  };
-  return { app, home, bots: names, stop };
+  return () => clearInterval(beat);
 }

@@ -345,7 +345,9 @@ document.addEventListener("keydown", (e) => {
   if (e.code !== "Escape") e.preventDefault();
 });
 document.addEventListener("keyup", (e) => keys.delete(e.code));
+document.body.classList.add("paused");
 document.addEventListener("pointerlockchange", () => {
+  document.body.classList.toggle("paused", !locked());
   if (locked()) {
     active = performance.now();
     // The browser gave the mouse only after it turned out that this window cannot play.

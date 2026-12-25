@@ -167,9 +167,10 @@ export class Match {
         // A newer connection reads for itself.
         if (this.#held !== held) return;
         this.#held = undefined;
-        this.#told(Number(BigInt(blockTimepoint) / 1_000_000n));
+        const time = Number(BigInt(blockTimepoint) / 1_000_000n);
+        this.#told(time);
         // Between rounds the session has no kills any more, but those of the last one are still to be read.
-        const rests = this.#scored < this.round.number && Number(before.value.number) === this.round.number && !all.value.some((f) => f.alive || f.deaths);
+        const rests = this.#scored < this.round.number && Number(before.value.number) === this.round.number && time < Number(now.value.starts);
         const last = new Map(rests ? [...this.fighters.values()].map((f) => [f.name, f]) : []);
         this.#begin(now.value);
         if (!rests) this.#scored = Number(before.value.number);

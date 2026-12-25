@@ -14,6 +14,7 @@ const fighter = (seat: number, kills = 0n, alive = false) => ({
   pose: pose(),
 });
 const [last, next] = [1n, 2n].map((number) => ({ number, starts: 0n, ends: 0n }));
+const resting = { ...next!, starts: BigInt(Date.now() + 60_000) };
 
 /** A page on a session that says what the test wants, as of block 9. */
 function page(t: TestContext) {
@@ -53,13 +54,15 @@ const shot = (seat: number, time: number, from: Point, killed?: number) => ({
 
 test("a page that connects again between rounds still has the scores of the last", async (t) => {
   const { match, read, kills } = page(t);
-  await (await read(last, next, fighter(0, 3n), fighter(1, 5n)))();
+  await (await read(last, resting, fighter(0, 3n), fighter(1, 5n)))();
   assert.deepEqual(kills(), [5, 3]);
-  await (await read(next, next, fighter(0), fighter(1)))();
+  await (await read(resting, resting, fighter(0), fighter(1)))();
   assert.deepEqual(kills(), [5, 3]);
   assert(!match.contested(), "they count for nothing any more");
-  await (await read(next, next, fighter(0, 0n, true), fighter(1)))();
-  assert.deepEqual(kills(), [0, 0]);
+  // The next one is on. Whoever has kills in it may be away, and all others gone.
+  await (await read(next, next, fighter(0), fighter(1, 4n)))();
+  assert.deepEqual(kills(), [4, 0]);
+  assert(match.contested());
 });
 
 test("the first player of a round clears the scores of the last", async (t) => {

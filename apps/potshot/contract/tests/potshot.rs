@@ -823,6 +823,15 @@ fn a_round_whose_time_is_up_counts_before_the_room_closes() {
 }
 
 #[test]
+fn there_is_no_ninth_seat() {
+    let s = duel();
+    for seat in [SEATS, u32::MAX] {
+        s.run("carl", move || game().join(seat)).refused(PotshotError::SeatTaken);
+    }
+    s.run("carl", || game().join(SEATS - 1)).assert_success();
+}
+
+#[test]
 fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     let s = duel();
     s.fire("ann", 0, at(-1750, 1000, 100), 0).assert_success();
