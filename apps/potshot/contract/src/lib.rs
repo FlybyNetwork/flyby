@@ -439,10 +439,12 @@ impl Potshot {
         if let (Some(room), Some(player)) = (open, winner) {
             self.won(room, player);
         }
+        // Without a score there is nothing to read, and someone may just have come in.
+        let starts = if best.max(left) > 0 { now + REST_MS } else { now };
         let next = Round {
             number: round.number + 1,
-            starts: now + REST_MS,
-            ends: now + REST_MS + ROUND_MS,
+            starts,
+            ends: starts + ROUND_MS,
         };
         self.round.set_exclusive(&next);
         log_event(&RoundEvent {

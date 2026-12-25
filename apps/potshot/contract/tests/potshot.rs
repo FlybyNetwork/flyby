@@ -726,6 +726,46 @@ fn a_player_who_steps_in_every_block_can_be_hit() {
 }
 
 #[test]
+fn a_runner_who_steps_in_every_block_is_where_they_were() {
+    let s = duel();
+    let home = s.fighter(1).pose.at;
+    s.pass(1000);
+    let mut been = vec![];
+    for n in 1..=60 {
+        let on = Point { x: home.x - 5 * n * home.x.signum(), ..home };
+        s.step("ben", 1, on).assert_success();
+        been.push(on);
+        s.pass(10);
+    }
+    let then = been[been.len() - 30];
+    s.fire("ann", 0, at(then.x, then.y, 100), 300).assert_success();
+    assert_eq!(s.fighter(1).health, HEALTH - BODY);
+}
+
+#[test]
+fn only_a_round_with_a_score_is_followed_by_a_rest() {
+    for scores in [false, true] {
+        let s = duel();
+        while scores && s.fighter(1).alive {
+            let p = s.fighter(1).pose.at;
+            s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
+            s.pass(SHOT_MS);
+        }
+        s.pass(ROUND_MS);
+        s.run("cat", || game().join(2)).assert_success();
+        s.pass(10);
+        let came = s.run("cat", || game().spawn(2));
+        if scores {
+            came.refused(PotshotError::RoundOver);
+            s.pass(REST_MS);
+            s.run("cat", || game().spawn(2)).assert_success();
+        } else {
+            came.assert_success();
+        }
+    }
+}
+
+#[test]
 fn two_quick_steps_hide_nobody() {
     let s = duel();
     let home = s.fighter(1).pose.at;

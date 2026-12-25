@@ -57,7 +57,7 @@ export function keepCompany(match: Match, bots: Bot[], report: (event: Record<st
     } catch (e) {
       if (!refusal(e)) report({ kind: "retrying", bot: bot.player.name, why: e instanceof Error ? e.message : String(e) });
     } finally {
-      next.set(bot, Date.now() + 500);
+      next.set(bot, performance.now() + 500);
       busy.delete(bot);
     }
   }
@@ -72,15 +72,15 @@ export function keepCompany(match: Match, bots: Bot[], report: (event: Record<st
     const { round } = match;
     const now = match.now();
     // A win is kept even if its winner closed the page.
-    if ((people || match.contested()) && now > round.ends + 500 && Date.now() > ending) {
-      ending = Date.now() + 2000;
+    if ((people || match.contested()) && now > round.ends + 500 && performance.now() > ending) {
+      ending = performance.now() + 2000;
       void act(bots[0]!, bots[0]!.player.end());
     }
     const { empty, away } = match.free();
     const waiting = bots.slice(0, wanted).filter((bot) => seatOf(bot.player.name) === undefined);
     bots.forEach((bot, i) => {
       const seat = seatOf(bot.player.name);
-      const idle = !busy.has(bot) && (next.get(bot) ?? 0) < Date.now();
+      const idle = !busy.has(bot) && (next.get(bot) ?? 0) < performance.now();
       if (seat === undefined) {
         bot.body = undefined;
         // Each its own: of the empty ones from the last, as people sit down from the first.
@@ -102,7 +102,7 @@ export function keepCompany(match: Match, bots: Bot[], report: (event: Record<st
         }
         bot.play(seconds, round);
       } else {
-        if (bot.up !== false) next.set(bot, Date.now() + BACK_MS);
+        if (bot.up !== false) next.set(bot, performance.now() + BACK_MS);
         bot.up = false;
         if (idle && now >= round.starts && now < round.ends) void act(bot, bot.player.spawn(seat));
       }
