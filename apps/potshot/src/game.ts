@@ -88,6 +88,15 @@ export class Match {
     return [...this.fighters.values()].filter((f) => Date.now() < f.heard + AWAY_MS);
   }
 
+  /** Who is on the score list, best first. Someone who went away can still win with the kills they have. */
+  scores() {
+    const here = this.here();
+    return [...this.fighters.values()]
+      .filter((f) => f.kills > 0 || here.includes(f))
+      .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
+      .map((f) => ({ ...f, away: !here.includes(f) }));
+  }
+
   /** The seats to sit down in. Those of players who are away can be had once all are taken,
    * the longest away first. */
   free() {
@@ -159,8 +168,11 @@ export class Match {
         if (this.#held !== held) return;
         this.#held = undefined;
         this.#told(Number(BigInt(blockTimepoint) / 1_000_000n));
+        // Between rounds the session has no kills any more, but those of the last one are still to be read.
+        const rests = this.#scored < this.round.number && Number(before.value.number) === this.round.number && !all.value.some((f) => f.alive || f.deaths);
+        const last = new Map(rests ? [...this.fighters.values()].map((f) => [f.name, f]) : []);
         this.#begin(now.value);
-        this.#scored = Number(before.value.number);
+        if (!rests) this.#scored = Number(before.value.number);
         this.fighters.clear();
         for (const f of all.value) {
           const seat = Number(f.seat);
@@ -170,8 +182,8 @@ export class Match {
             alive: f.alive,
             health: Number(f.health),
             rounds: Number(f.rounds),
-            kills: Number(f.kills),
-            deaths: Number(f.deaths),
+            kills: last.get(toBase58(f.player))?.kills ?? Number(f.kills),
+            deaths: last.get(toBase58(f.player))?.deaths ?? Number(f.deaths),
             // Until when is not said.
             shield: f.safe ? this.now() + SHIELD_MS : 0,
             heard: Date.now() - Number(f.away),

@@ -9,7 +9,7 @@ import { whenMoved } from "../../moved.ts";
 import { type Point, wall } from "./arena.ts";
 import { Body } from "./body.ts";
 import {
-  BACK_MS, best as winners, DELAY_MS, type Fighter, HEALTH, look, Match, RELOAD_MS, Shooter, type Shot,
+  BACK_MS, best as winners, DELAY_MS, type Fighter, HEALTH, look, Match, RELOAD_MS, SEATS, Shooter, type Shot,
 } from "./game.ts";
 import { COLOURS } from "./paint.ts";
 import { Stage } from "./scene.ts";
@@ -171,14 +171,16 @@ function over(name: string | undefined, block: number, played: boolean) {
 }
 
 function scores() {
-  const all = match.here().sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
-  $("scores").replaceChildren(...all.map((f) => {
+  $("scores").replaceChildren(...match.scores().map((f) => {
     const row = document.createElement("li");
     row.style.setProperty("--seat", COLOURS[f.seat]!);
     row.classList.toggle("me", f.name === me?.name);
+    row.classList.toggle("away", f.away);
     const kills = document.createElement("b");
     kills.textContent = String(f.kills);
-    row.append(tag(f.name), kills);
+    const name = tag(f.name);
+    if (f.away) name.querySelector("small")!.textContent += " away";
+    row.append(name, kills);
     return row;
   }));
   const seated = playing && mySeat() !== undefined;
@@ -464,7 +466,11 @@ async function open() {
   };
 
   match.follow(flyby, app);
-  while (!match.blocks.length) await new Promise((done) => setTimeout(done, 50));
+  for (let waits = 0; !match.blocks.length; waits++) {
+    if (waits === 200) $("trouble").textContent = "The session does not send its news. It may be full, or this network has too many of its pages open. Still trying.";
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  $("trouble").textContent = canPlay ? "" : NO_HANDS;
   stage.build(match.blocks);
 
   const play = $<HTMLButtonElement>("play");
@@ -485,6 +491,17 @@ async function open() {
         return stop();
       }
       playing = true;
+      // One who was here before has funds, and `join` tells if not.
+      await player.fund().catch((e) => console.warn("No new funds:", e));
+      const mine = mySeat();
+      if (mine !== undefined) {
+        // Whoever has a seat gets no other, but hears if the arena is closed.
+        await player.join((mine + 1) % SEATS).catch((e) => {
+          if (!refusal(e) || e.message === "WrongRoom") throw e;
+        });
+      }
+      // That can take a while.
+      active = performance.now();
       const seat = mySeat();
       if (seat !== undefined) {
         const f = match.fighters.get(seat)!;
@@ -492,10 +509,6 @@ async function open() {
         if (f.alive) enter(f);
         return scores();
       }
-      // One who was here before has funds, and `join` tells if not.
-      await player.fund().catch((e) => console.warn("No new funds:", e));
-      // That can take a while.
-      active = performance.now();
       const { empty, away } = match.free();
       for (const seat of [...empty, ...away]) {
         const done = await player.join(seat).then(() => true, (e) => {
