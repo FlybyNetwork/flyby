@@ -16,12 +16,13 @@ function key() {
   return fresh;
 }
 
+let release: (() => void) | undefined;
 /** Held while this window plays, as another one with the same key would steer the same player. */
 const alone = () => new Promise<boolean>((may) => {
-  if (!navigator.locks) return may(true);
+  if (!navigator.locks || release) return may(true);
   void navigator.locks.request("holdfast", { ifAvailable: true }, (lock) => {
     may(Boolean(lock));
-    return lock && new Promise<void>(() => {});
+    return lock && new Promise<void>((done) => (release = done));
   });
 });
 
@@ -41,9 +42,21 @@ const open = (gateway: string) => (opened ??= (async () => {
     shot: (s) => on.shot?.(s), spawned: (n) => on.spawned?.(n), seats: () => on.seats?.(),
     round: (...now) => on.round?.(...now), connected: () => on.connected?.(),
   });
-  const stop = match.follow(flyby, engineAddress(game.app));
+  const unfollow = match.follow(flyby, engineAddress(game.app));
+  const stop = () => {
+    unfollow();
+    opened = undefined;
+    release?.();
+    release = undefined;
+  };
+  for (let i = 0; !match.isRead; i++) {
+    if (i > 200) {
+      stop();
+      throw new Error("No news comes from the session. Try again.");
+    }
+    await wait(50);
+  }
   whenMoved("/game.json", () => location.reload(), game.app);
-  while (!match.isRead) await wait(50);
   return { match, player: new Shooter(flyby, game.app, key()), bots: game.bots, on, stop };
 })().catch((e) => {
   opened = undefined;
@@ -56,25 +69,29 @@ export async function enter(gateway: string, on: Watcher): Promise<Seated> {
   const mine = () => [...match.fighters.values()].find((f) => f.name === player.name);
   // One who was here before has funds, and `join` tells if not.
   await player.fund().catch((e) => console.warn("No new funds:", e));
-  if (!mine()) {
-    const { empty, away } = match.free();
-    for (const seat of [...empty, ...away]) {
-      const done = await player.join(seat).then(() => true, (e) => {
-        if (!refusal(e) || e.message === "WrongRoom") throw e;
-        return e.message === "AlreadySeated";
-      });
-      if (done) break;
-    }
-  }
-  for (let i = 0; !mine()?.alive; i++) {
-    if (i > 300) throw new Error("All the places are taken.");
-    const seat = mine()?.seat;
-    const now = match.now();
-    if (seat !== undefined && now >= match.round.starts && now < match.round.ends) {
+  /** Whether they have a seat now. */
+  const sit = (seat: number) => player.join(seat).then(() => true, (e) => {
+    if (!refusal(e)) throw e;
+    if (e.message === "WrongRoom") throw new Error("The arena is closed. Its winners went home to Stellar.");
+    return e.message === "AlreadySeated";
+  });
+  // Nobody sits twice, so this only tells whether the arena still keeps wins.
+  const before = mine()?.seat;
+  if (before !== undefined) await sit((before + 1) % SEATS);
+  const start = performance.now();
+  while (!mine()?.alive) {
+    const waited = performance.now() - start, seat = mine()?.seat, now = match.now();
+    if (seat === undefined) {
+      if (waited > 5000) throw new Error("All the places are taken.");
+      // Others may be quicker, and a computer player makes way for whoever came in.
+      const { empty, away } = match.free();
+      for (const seat of [...empty, ...away]) if (await sit(seat)) break;
+    } else if (waited > 30_000) throw new Error("The session does not let you in. Try again.");
+    else if (now >= match.round.starts && now < match.round.ends) {
       await player.spawn(seat).catch((e) => {
         if (e instanceof NotTaken) throw e;
       });
-    } else if (seat !== undefined && now > match.round.ends + 200) await player.end().catch(() => {});
+    } else if (now > match.round.ends + 200) await player.end().catch(() => {});
     await wait(100);
   }
   Object.assign(told, on);

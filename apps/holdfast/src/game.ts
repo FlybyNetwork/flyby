@@ -98,12 +98,14 @@ export function placed({ trail }: Pick<Fighter, "trail">, then: number): Point {
 }
 
 const healed = (since: number) => Math.floor((Math.max(0, since - HEAL_MS) * HEAL) / 1000);
-/** Someone whose health is worked out whenever it is asked for. */
-const fighter = (now: () => number, known: Omit<Fighter, "health">): Fighter =>
-  Object.defineProperty(known as Fighter, "health", {
-    enumerable: true,
-    get: () => (known.left ? Math.min(HEALTH, known.left + healed(now() - known.hurt)) : 0),
+/** Someone whose health is worked out whenever it is asked for, and who is out once they are away, as the contract has it. */
+function fighter(now: () => number, known: Omit<Fighter, "health">): Fighter {
+  let up = known.alive;
+  return Object.defineProperties(known as Fighter, {
+    alive: { enumerable: true, get: () => up && now() < known.heard + AWAY_MS, set: (is: boolean) => void (up = is) },
+    health: { enumerable: true, get: () => (known.left ? Math.min(HEALTH, known.left + healed(now() - known.hurt)) : 0) },
   });
+}
 
 /** What everyone in the arena is doing, as the session last said. */
 export class Match {
@@ -201,7 +203,9 @@ export class Match {
         // Between rounds the session has no kills any more, but those of the last one are still to be read.
         const rests = this.#scored < this.round.number && Number(before.value.number) === this.round.number && time < Number(now.value.starts);
         const last = new Map(rests ? [...this.fighters.values()].map((f) => [f.name, f]) : []);
-        this.#begin(now.value);
+        // One that ended after everyone was read is still to be told.
+        const ends = held.some(({ event, block }) => event.name === "RoundEvent" && block > all.stateBlockHeight);
+        this.#begin(ends ? before.value : now.value);
         if (!rests) this.#scored = Number(before.value.number);
         this.fighters.clear();
         for (const f of all.value) {
@@ -262,12 +266,12 @@ export class Match {
       f.pitch = fromYaw(pose.pitch);
       f.stance = Number(pose.stance);
     } else if (event.name === "ShotEvent") {
-      const { seat, time, from, stance, to, hit } = event.fields;
+      const { seat, time, from, stance, to, hit, rounds } = event.fields;
       this.#told(Number(time));
       const shooter = this.fighters.get(Number(seat));
       if (shooter) {
         shooter.shield = 0;
-        shooter.rounds = Math.max(0, shooter.rounds - 1);
+        shooter.rounds = Number(rounds);
         shooter.stance = Number(stance);
         const feet = narrow(from);
         const last = shooter.trail.at(-1)!;

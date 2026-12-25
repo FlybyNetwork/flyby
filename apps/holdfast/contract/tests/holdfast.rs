@@ -285,7 +285,7 @@ fn a_jump_has_a_height_and_an_end() {
     s.pass(400);
     s.step("ann", 0, up(JUMP + 1)).refused(HoldfastError::BadStep);
     s.step("ann", 0, up(JUMP)).assert_success();
-    s.pass(AIR_MS - 411 - 20);
+    s.pass(AIR_MS - 20);
     s.step("ann", 0, up(JUMP - 1)).assert_success();
     s.pass(200);
     // Whoever stays up for longer than a jump takes is on the floor, also one who says nothing new,
@@ -296,6 +296,23 @@ fn a_jump_has_a_height_and_an_end() {
     assert_eq!(s.fighter(0).pose.at.z, 0);
     s.pass(100);
     s.step("ann", 0, up(40)).assert_success();
+}
+
+#[test]
+fn whoever_stood_for_long_can_still_jump() {
+    let s = duel();
+    for stood in [AIR_MS - 100, AIR_MS + 100, 5000] {
+        let here = s.fighter(0).pose.at;
+        let up = Point { z: 40, ..here };
+        s.pass(stood);
+        s.step("ann", 0, up).assert_success();
+        s.pass(100);
+        s.step("ann", 0, here).assert_success();
+        s.pass(stood);
+        shoot_from(&s, &[up]).assert_success();
+        s.pass(100);
+        s.step("ann", 0, here).assert_success();
+    }
 }
 
 #[test]
@@ -900,6 +917,7 @@ fn a_shot_that_meets_nothing_ends_where_its_ray_does() {
     let shot = &shot.filter_events::<ShotEvent>(&who("game"))[0];
     let end = at(feet.x + 200, feet.y - 100, feet.z + EYE + 60);
     assert_eq!((shot.payload().to, shot.payload().hit), (end, None));
+    assert_eq!(shot.payload().rounds, MAGAZINE - 1);
 }
 
 #[test]

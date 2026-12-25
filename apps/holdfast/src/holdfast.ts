@@ -80,7 +80,7 @@ export namespace holdfast {
     export interface ShotEvent extends __gh_client_contract.DecodedContractEvent<
       "ShotEvent",
       {  },
-      { "seat": bigint; "time": bigint; "from": __gh_codegen.holdfast$v0_1$arena$Point; "stance": bigint; "to": __gh_codegen.holdfast$v0_1$arena$Point; "hit": __gh_codegen.holdfast$v0_1$Hit | null }
+      { "seat": bigint; "time": bigint; "from": __gh_codegen.holdfast$v0_1$arena$Point; "stance": bigint; "to": __gh_codegen.holdfast$v0_1$arena$Point; "hit": __gh_codegen.holdfast$v0_1$Hit | null; "rounds": bigint }
     > {}
 
     export type ShotEventFilter = globalThis.Record<string, never>;
@@ -501,6 +501,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("stance"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
         { name: __gh_s("hit"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Hit") }, args: [] } } } },
+        { name: __gh_s("rounds"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
       ],
     },
     {
@@ -1004,6 +1005,7 @@ export const holdfast = {
         { name: "stance", type: spec.events[2]!.fields[3]!.ty },
         { name: "to", type: spec.events[2]!.fields[4]!.ty },
         { name: "hit", type: spec.events[2]!.fields[5]!.ty },
+        { name: "rounds", type: spec.events[2]!.fields[6]!.ty },
       ],
       codecs: __gh_codecs,
     }),

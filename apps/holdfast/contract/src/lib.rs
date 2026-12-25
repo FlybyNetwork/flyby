@@ -252,6 +252,8 @@ pub struct ShotEvent {
     /// Where it ended.
     pub to: Point,
     pub hit: Option<Hit>,
+    /// What is left in the gun.
+    pub rounds: u32,
 }
 
 #[contract_type]
@@ -410,7 +412,12 @@ impl Holdfast {
     /// Whoever cannot still be up has come down, also if their page stood still.
     fn fall(track: &mut Track, now: u64) {
         let under = arena::rest(track.pose.at);
-        if track.pose.at.z <= under + 1 || Self::holds(track, under, now) {
+        if track.pose.at.z <= under + 1 {
+            // They may jump from here now, however long they stood.
+            track.grounded = now;
+            return;
+        }
+        if Self::holds(track, under, now) {
             return;
         }
         let up = now.saturating_sub(track.grounded);
@@ -891,6 +898,7 @@ impl Holdfast {
                 z: from.z + arena::part(ray.z, end),
             },
             hit,
+            rounds: gun.rounds,
         });
         if gun.kills >= KILLS {
             self.finish(round, now);

@@ -44,8 +44,8 @@ Start at <http://localhost:5172>. It flies a counter from Stellar to the session
 and back, with a link to each transaction. Tapline is at <http://localhost:5173>:
 press "Play with test money". Squares go on sale after the first minute of
 prices. Overgrow is at <http://localhost:5174>; labelled computer
-players keep you company until enough people join, as they do in Holdfast at
-<http://localhost:5181>. Exchange is at
+players keep you company until enough people join. Holdfast's arena opens too, but its page and
+its computer players are [not in this repository](#credits). Exchange is at
 <http://localhost:5175>: press "Trade with test money", then tap a price.
 Five smaller apps are templates for your own: dice at <http://localhost:5176>, a sealed-bid
 auction at <http://localhost:5177>, up or down at <http://localhost:5178>, a budget for a
@@ -283,10 +283,10 @@ Not built: private sessions, sessions in several regions, disputes.
   `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
   the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.
 - **Two can play Holdfast at full speed behind one internet address.** Someone who runs
-  and shoots makes up to 39 calls a second, each counts as three with its answer, and the
+  and shoots makes up to 41 calls a second, each counts as three with its answer, and the
   gateway lets each address make 300.
-  With more, players are held back now and then. Eight of them fill the disk with about
-  7 GB an hour on top of what the blocks take.
+  With more, players are held back now and then. Someone among six computer players filled
+  the disk with 0.8 GB an hour on top of what the blocks took.
 - **A passkey account stays in one browser.** Tapline and the exchange can make a
   Stellar account that only your passkey spends from, with OpenZeppelin's account
   contract and Stellar's `smart-account-kit`, which has not been audited. Clear the

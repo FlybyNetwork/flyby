@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
+import { ORPHANED } from "../../orphaned.ts";
 import { topUp } from "../../saved.ts";
 import { startHost } from "./host.ts";
 
@@ -36,7 +37,7 @@ let stopping = false;
 function play() {
   // It finds the SDK and the app's code from here.
   process.env.FLYBY = fileURLToPath(new URL("../../../", import.meta.url));
-  players = spawn(process.execPath, [PLAYERS, "--room", resolve(room), "--gateway", values.gateway], { stdio: ["ignore", "inherit", "inherit"] });
+  players = spawn(process.execPath, ["--import", ORPHANED, PLAYERS, "--room", resolve(room), "--gateway", values.gateway], { stdio: ["pipe", "inherit", "inherit"] });
   players.once("exit", (code) => {
     if (stopping) return;
     log({ kind: "retrying", job: "computer players", why: `stopped (${code})` });

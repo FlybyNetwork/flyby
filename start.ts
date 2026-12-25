@@ -10,6 +10,7 @@ import { basename, delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 
 const root = import.meta.dirname;
@@ -58,11 +59,6 @@ const works = (command: string, ...args: string[]) => output(command, ...args) !
 const show = (command: string, ...args: string[]) =>
   execFileSync(command, args, { stdio: "inherit", cwd: root });
 
-/** Stops a part when its input ends, which it does even if we are killed. Its threads load this too. */
-const ORPHANED = `data:text/javascript,${encodeURIComponent(
-  'import { isMainThread } from "node:worker_threads";' +
-    'if (isMainThread) process.stdin.once("end", () => process.kill(process.pid, "SIGTERM")).resume().unref();',
-)}`;
 const children: ChildProcess[] = [];
 let stopping = false;
 async function stop(code: number) {

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mock, test, type TestContext } from "node:test";
 import type { Flyby } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
+import * as rules from "./game.ts";
 import { CROUCHED, eye, GLIDE_MS, Match, placed, type Point } from "./game.ts";
 import { Holdfast, holdfast } from "./holdfast.ts";
 
@@ -33,10 +35,12 @@ function page(t: TestContext) {
     client: { getBlockByHeight: async () => ({ blockTimepoint: BigInt(Date.now()) * 1_000_000n }) },
     follow: (given: typeof options) => void (options = given),
   };
-  const match = new Match();
+  const told: boolean[] = [];
+  const match = new Match({ round: (_winner, _block, played) => void told.push(played) });
   match.follow(flyby as unknown as Flyby, new Uint8Array(32) as ContractAddress);
   return {
     match,
+    rounds: told,
     hear: (name: string, fields: object, block = 10) => options.take([{ block, topics: [], data: { name, fields } }]),
     read: async (before: unknown, now: unknown, ...all: unknown[]) => {
       [rounds, there] = [[before, now], all];
@@ -47,8 +51,8 @@ function page(t: TestContext) {
   };
 }
 
-const shot = (seat: number, time: number, from: Point, killed?: number) => ({
-  seat: BigInt(seat), time: BigInt(time), from: wide(from), stance: 0n, to: middle,
+const shot = (seat: number, time: number, from: Point, killed?: number, rounds = 29) => ({
+  seat: BigInt(seat), time: BigInt(time), from: wide(from), stance: 0n, to: middle, rounds: BigInt(rounds),
   hit: killed === undefined ? null : { seat: BigInt(killed), zone: 1n, damage: 33n, health: 0n, armor: 0n },
 });
 
@@ -74,6 +78,41 @@ test("the first player of a round clears the scores of the last", async (t) => {
   hear("SpawnEvent", { seat: 1n, time: 7n, at: middle, yaw: 0n, round: 2n });
   assert.deepEqual(kills(), [1, 0]);
   assert(match.contested());
+});
+
+test("a round that ends while a page reads everything was still played", async (t) => {
+  const { match, read, hear, rounds } = page(t);
+  const done = await read(last, resting, fighter(0, 3n, true));
+  hear("RoundEvent", { winner: new Uint8Array(32).fill(1), round: resting });
+  await done();
+  assert.deepEqual(rounds, [true]);
+  assert.equal(match.round.number, 2);
+});
+
+test("one that ended before the players were read is over", async (t) => {
+  const { match, read, hear, rounds } = page(t);
+  const done = await read(last, resting, fighter(0));
+  hear("RoundEvent", { winner: new Uint8Array(32).fill(1), round: resting }, 8);
+  await done();
+  assert.deepEqual([rounds, match.round.number], [[], 2]);
+});
+
+test("whoever says nothing for long is out, until they come back", async (t) => {
+  const { match, read, hear } = page(t);
+  await (await read(last, last, fighter(0, 0n, true), { ...fighter(1, 0n, true), away: BigInt(rules.AWAY_MS) }))();
+  const up = () => [0, 1].map((seat) => match.fighters.get(seat)!.alive);
+  assert.deepEqual(up(), [true, false]);
+  hear("SpawnEvent", { seat: 1n, time: 5n, at: middle, yaw: 0n, round: 1n });
+  assert.deepEqual(up(), [true, true]);
+});
+
+test("a shot tells what is left in the gun, also after a reload", async (t) => {
+  const { match, read, hear } = page(t);
+  await (await read(last, last, fighter(0, 0n, true)))();
+  for (const left of [0, 29]) {
+    hear("ShotEvent", shot(0, 6, { x: 0, y: 0, z: EYE }, undefined, left));
+    assert.equal(match.fighters.get(0)!.rounds, left);
+  }
 });
 
 test("what happens while a page reads everything counts once", async (t) => {
@@ -214,4 +253,11 @@ test("whoever crouches to fire has their feet where they are", async (t) => {
   await (await read(last, last, fighter(0, 0n, true)))();
   hear("ShotEvent", { ...shot(0, 100, { x: 5, y: 0, z: 259 + eye(CROUCHED) }), stance: BigInt(CROUCHED) });
   assert.deepEqual(match.fighters.get(0)!.trail.at(-1)!.at, { x: 5, y: 0, z: 259 });
+});
+
+test("the page's rules are the contract's", () => {
+  const rust = ["lib.rs", "arena.rs"].map((file) => readFileSync(new URL(`../contract/src/${file}`, import.meta.url), "utf8")).join("\n");
+  const names = Object.entries(rules).filter(([name, value]) => typeof value === "number" && !["AIMING", "SPRINTING", "RELOADING", "TURN"].includes(name));
+  assert.ok(names.length > 15);
+  for (const [name, value] of names) assert.equal(value, Number(rust.match(new RegExp(`const ${name}: \\w+ = ([\\d_]+);`))?.[1]?.replaceAll("_", "")), name);
 });
