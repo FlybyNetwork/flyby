@@ -7,6 +7,7 @@
 <h2>25 December 2026</h2>
 <ul>
 <li>A session slows down, and then takes only cash-outs, before what apps store fills <a href="/docs/operator/">the engine's memory</a>. <a href="/docs/reference/http/#status"><code>/status</code></a> has <code>memory</code>, the share in use, on Linux, and <code>full</code> once only cash-outs are taken. The SDK then refuses deposits, and timers and random values wait.</li>
+<li><code>run</code> throws a <code>NotTaken</code> when the session turned a call away, with the reason. Such a call never ran.</li>
 <li><b>Changes your app:</b> an app made with <code>npm run new</code> without <code>--from</code> gets a <code>vite.config.ts</code> like the templates have. Without it the development server hands the keys in this repository's <code>data</code> folders to any page that asks. Copy <code>apps/starter/vite.config.ts</code> into yours.</li>
 <li>Templates: a <a href="/docs/templates/budget/">budget</a> and a <a href="/docs/templates/stream/">stream</a> run for 3 days at most, not 30.</li>
 <li>The SDK no longer signs a second deposit when Stellar cannot be read just as the first one arrives, nor for one that your page has cleared.</li>
