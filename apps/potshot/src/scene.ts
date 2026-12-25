@@ -23,6 +23,16 @@ function half(clip: AnimationClip, legs: boolean) {
   return part;
 }
 
+/** Takes something away that is not shown again, also from the graphics card. */
+function toss(thing: Object3D) {
+  thing.removeFromParent();
+  thing.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    o.geometry.dispose();
+    (o.material as MeshStandardMaterial).dispose();
+  });
+}
+
 interface Pose { at: Point; yaw: number; pitch: number; alive: boolean; safe: boolean }
 
 class Doll {
@@ -30,6 +40,7 @@ class Doll {
   readonly #mixer: AnimationMixer;
   readonly #acts: Record<"still" | "jog" | "air" | "hold" | "die" | "dance", AnimationAction>;
   readonly #spine?: Object3D;
+  readonly #own: (Object3D | MeshStandardMaterial)[];
   #last = new Vector3();
   #jogging = 0;
   #high = 0;
@@ -85,6 +96,8 @@ class Doll {
     put(gun, "hand_r", 0, 0.03, 0.1);
     const target = new Mesh(new CircleGeometry(0.13, 24), new MeshBasicMaterial({ map: bullseye() }));
     put(target, "spine_03", 0, 1.27, -0.215);
+    // The body's shape is that of all dolls.
+    this.#own = [gun, target, main, joints];
   }
 
   show(pose: Pose, seconds: number, dancing: boolean) {
@@ -124,6 +137,7 @@ class Doll {
   remove() {
     this.group.removeFromParent();
     this.#mixer.stopAllAction();
+    for (const thing of this.#own) thing instanceof Object3D ? toss(thing) : thing.dispose();
   }
 }
 
@@ -318,7 +332,7 @@ export class Stage {
 
   /** Gives the player on this page their gun. */
   arm(seat: number) {
-    this.#gun?.removeFromParent();
+    if (this.#gun) toss(this.#gun);
     const gun = popgun(COLOURS[seat]!);
     const sleeve = new MeshStandardMaterial({ color: COLOURS[seat]!, roughness: 0.7 });
     const glove = new MeshStandardMaterial({ color: CREAM, roughness: 0.6 });

@@ -105,6 +105,11 @@ export class Match {
     return this.contested() && this.now() < this.round.ends && kills > 0 && ![...this.fighters.values()].some((f) => f.kills > kills);
   }
 
+  /** Whether a computer player in this seat had better keep it than leave: it leads, and nobody needs the place. */
+  stays(seat: number) {
+    return this.leads(seat) && this.free().empty.length > 0;
+  }
+
   /** The session's clock, as of the news that came fastest. */
   now() {
     return Date.now() + (Number.isFinite(this.#ahead) ? this.#ahead : 0);

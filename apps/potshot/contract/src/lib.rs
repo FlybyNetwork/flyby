@@ -2,8 +2,9 @@
 //! to fifteen kills. The contract moves nobody by itself: each player's steps
 //! and shots are calls of their own, held to the same speed, walls and gun.
 //! What one player does and what is done to them are kept apart, so that all
-//! of them can act in the same block. The best players are committed to
-//! Stellar after every round.
+//! of them can act in the same block. Of two hits on one player in a block,
+//! the engine runs the second again in the next. The best players are
+//! committed to Stellar after every round.
 //!
 //! Its Stellar half is the one Overgrow has: a room that keeps the best players.
 #![cfg_attr(not(feature = "dev"), no_std)]
@@ -407,6 +408,8 @@ impl Potshot {
     /// Keeps the score of whoever leaves the seat, or the next best would win once they are gone.
     fn remember(&mut self, seat: u32) {
         let (gun, round) = (self.gun(seat), self.round.get());
+        // So that a shot in this block is not left out: one of the two runs again after the other.
+        self.guns.at_mut(&seat).set_exclusive(&gun);
         if gun.round == round.number && gun.kills > self.left(&round) {
             self.left.set_exclusive(&(round.number, gun.kills));
         }

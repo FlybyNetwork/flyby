@@ -647,6 +647,44 @@ fn the_gun_keeps_its_pace_and_empties() {
     s.fire("ann", 0, sky, 0).assert_success();
 }
 
+/// The engine runs the call that lost again in the next block, as it does here.
+#[test]
+fn two_hits_on_one_player_in_a_block_both_count() {
+    let s = duel();
+    s.enter("cat", 2);
+    s.put("cat", 2, at(-1750, 1400, 0));
+    s.pass(2000);
+    s.stay();
+    let ben = s.fighter(1).pose.at;
+    let shoot = |player: &str, seat: u32, ray: Point| {
+        let at = s.fighter(seat).pose.at;
+        let seen = s.now.get() / 1_000_000;
+        s.run(player, move || game().fire(seat, at, ray, seen))
+    };
+    let from_cat = at(0, (ben.y - 1400) * 2, -160);
+    shoot("ann", 0, at(0, 800, -160)).assert_success();
+    assert!(!shoot("cat", 2, from_cat).is_success());
+    s.pass(10);
+    let after_one = s.fighter(1).health;
+    assert!(after_one < HEALTH);
+    shoot("cat", 2, from_cat).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(1).health, 2 * after_one - HEALTH);
+}
+
+/// Or the kill would be missing from the score that is kept.
+#[test]
+fn nobody_leaves_in_the_block_of_their_own_shot() {
+    let s = duel();
+    let at = s.fighter(0).pose.at;
+    let ray = Point { x: 0, y: 800, z: 0 };
+    let seen = s.now.get() / 1_000_000;
+    s.run("ann", move || game().fire(0, at, ray, seen)).assert_success();
+    assert!(!s.run("ann", || game().leave(0)).is_success());
+    s.pass(10);
+    s.run("ann", || game().leave(0)).assert_success();
+}
+
 #[test]
 fn a_shot_hits_what_was_on_the_screen() {
     let s = duel();

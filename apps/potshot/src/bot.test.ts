@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import { blocks, starts } from "./arena.fixture.ts";
 import { Body } from "./body.ts";
 import { Bot, sees, Ways } from "./bot.ts";
-import { AWAY_MS, type Fighter, Match, type Shooter } from "./game.ts";
+import { AWAY_MS, type Fighter, Match, SEATS, type Shooter } from "./game.ts";
 import { TICK, Walker } from "./walk.ts";
 
 const ways = new Ways(blocks);
@@ -84,6 +84,9 @@ test("a computer player that leads keeps its seat until it is overtaken or the r
   assert.deepEqual([0, 1, 2].map((n) => match.leads(n)), [false, true, false]);
   score(0, 10);
   assert(match.leads(1), "leaving would take the win of whoever is level");
+  assert(match.stays(1));
+  for (let seat = 3; seat < SEATS; seat++) score(seat, 0);
+  assert(!match.stays(1), "a person needs the place more");
   score(0, 11);
   assert(!match.leads(1));
   match.round.ends = Date.now() - 1;

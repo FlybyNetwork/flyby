@@ -24,7 +24,14 @@ const LAST = ["Duck", "Barker", "Goose", "Juggler", "Popcorn", "Teapot", "Drumme
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("arena");
-const stage = new Stage(canvas);
+const stage = (() => {
+  try {
+    return new Stage(canvas);
+  } catch (e) {
+    $("trouble").textContent = "Your browser cannot draw the arena. Potshot needs WebGL, which may be turned off in its settings.";
+    throw e;
+  }
+})();
 const sound = new Sound();
 const settings = { speed: 1, volume: 0.6, ...remembered() };
 

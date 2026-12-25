@@ -77,9 +77,9 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
         return;
       }
       if (i >= wanted) {
-        const leads = people > 0 && match.leads(seat);
-        if (idle && !leads) void act(bot, bot.player.leave(seat));
-        if (!leads) return;
+        const stays = people > 0 && match.stays(seat);
+        if (idle && !stays) void act(bot, bot.player.leave(seat));
+        if (!stays) return;
       }
       const me = match.fighters.get(seat)!;
       if (me.alive) {

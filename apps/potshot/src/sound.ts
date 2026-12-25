@@ -11,12 +11,17 @@ export class Sound {
 
   /** Browsers let a page make noise only after a click. */
   async start() {
-    if (this.#ctx) return void this.#ctx.resume();
-    const ctx = (this.#ctx = new AudioContext());
-    this.#out = ctx.createGain();
-    this.#out.gain.value = this.volume;
-    this.#out.connect(ctx.destination);
-    await Promise.all(Object.entries(FILES).map(async ([name, takes]) => {
+    if (this.#ctx) void this.#ctx.resume();
+    else {
+      this.#ctx = new AudioContext();
+      this.#out = this.#ctx.createGain();
+      this.#out.gain.value = this.volume;
+      this.#out.connect(this.#ctx.destination);
+    }
+    const ctx = this.#ctx;
+    // What did not load is asked for again with the next click.
+    const missing = Object.entries(FILES).filter(([name]) => !this.#takes.has(name as Name));
+    await Promise.allSettled(missing.map(async ([name, takes]) => {
       const files = takes ? Array.from({ length: takes }, (_, i) => `${name}-${i}`) : [name];
       this.#takes.set(name as Name, await Promise.all(files.map(async (file) =>
         ctx.decodeAudioData(await (await fetch(`/sounds/${file}.m4a`)).arrayBuffer()))));
