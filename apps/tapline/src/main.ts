@@ -13,6 +13,7 @@ import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, remember, ROW, XLM } from "./market.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player, steps as setUp } from "./player.ts";
+import { startSounds } from "./sounds.ts";
 import { Tapline } from "./tapline.ts";
 import { decodeTap, undone } from "./taps.ts";
 
@@ -60,6 +61,7 @@ const say = (text: string) => {
   $("said").textContent = text;
 };
 
+const play = startSounds($<HTMLButtonElement>("mute"));
 const chart = new Chart($<HTMLCanvasElement>("chart"), tap);
 $("chart").addEventListener("keydown", (e) => {
   if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
@@ -92,10 +94,15 @@ async function tap(column: number, row: number) {
   if (!player || !money) return;
   const key = `${column}/${row}`;
   const pays = payAt(board, column, row);
-  if (!pays || marks.has(key)) return;
-  if (money < BigInt(stake) * XLM) return notice("Not enough left for that stake");
+  if (marks.has(key)) return;
+  if (!pays) return play("refused");
+  if (money < BigInt(stake) * XLM) {
+    play("refused");
+    return notice("Not enough left for that stake");
+  }
   const mark: Mark = { column, row, stake, payout: (stake * pays) / 100, state: "sending" };
   marks.set(key, mark);
+  play("tap", { row });
   const from = performance.now();
   try {
     await player.tap(column, row, BigInt(stake) * XLM, BigInt(Math.floor(pays * 0.9)));
@@ -104,6 +111,7 @@ async function tap(column: number, row: number) {
     console.warn(e);
     if (marks.get(key) === mark) marks.delete(key);
     notice(why(e));
+    if (refusal(e) || e instanceof NotTaken) play("refused");
     if (!refusal(e)) resync().catch(console.warn);
   }
 }
@@ -159,7 +167,8 @@ async function showBalance() {
   if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= BigInt(Math.max(...STAKES)) * XLM);
 }
 
-function take(event: ReturnType<typeof decodeTap>) {
+/** `live` is an event as it happens; one read back later makes no sound. */
+function take(event: ReturnType<typeof decodeTap>, live = false) {
   if (!event) return;
   const { column, row, stake } = event.fields;
   const key = `${column}/${row}`;
@@ -170,6 +179,7 @@ function take(event: ReturnType<typeof decodeTap>) {
     if (!mark || mark.ended) return;
     mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.ended = performance.now();
+    if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
     say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${xlm(paid || stake).toFixed(2)} XLM.`);
   } else if (!settled.has(key)) {
     const payout = xlm(event.fields.payout);
@@ -307,6 +317,7 @@ async function open() {
       const amount = await player!.cashOut(to, () => {
         if (line) line.textContent = `${xlm(amount).toFixed(2)} XLM back on Stellar`;
       });
+      play("cashed");
       line = log(`${xlm(amount).toFixed(2)} XLM on its way back to Stellar`, account);
       await showBalance();
     } catch (e) {
@@ -339,7 +350,7 @@ async function open() {
         }
         const event = decodeTap(e);
         if (event?.topics.player.join() !== me) continue;
-        take(event);
+        take(event, true);
         player!.changed(BigInt(e.block));
         mine = true;
       }

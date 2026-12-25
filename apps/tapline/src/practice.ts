@@ -2,6 +2,7 @@ import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
 import { COLUMN, COLUMNS, columnAt } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
+import { startSounds } from "./sounds.ts";
 
 const START = 100;
 const STAKE = 5;
@@ -21,9 +22,12 @@ export function startPractice() {
   let priced = 0;
   let isClosed = false;
   let hasTapped = false;
+  let drawn = 0;
+  let away = false;
   const hint = $("hint");
   const invitation = hint.textContent;
 
+  const play = startSounds($<HTMLButtonElement>("mute"));
   const say = (text: string) => {
     $("said").textContent = text;
   };
@@ -54,6 +58,7 @@ export function startPractice() {
           ? `Missed. ${mark.stake} points gone.`
           : "The price broke off, so your points came back.",
     );
+    if (!away) play(state, { row: mark.row, times: mark.payout / mark.stake });
     showPoints();
   }
 
@@ -61,11 +66,14 @@ export function startPractice() {
     const key = `${column}/${row}`;
     if (marks.has(key)) return;
     const pays = payAt(board, column, row);
-    if (!pays) return say("That square is not on sale. Tap one with a number in it.");
-    if (points < STAKE) return say("Not enough points left for a tap.");
+    if (!pays || points < STAKE) {
+      play("refused");
+      return say(pays ? "Not enough points left for a tap." : "That square is not on sale. Tap one with a number in it.");
+    }
     points -= STAKE;
     const mark: Mark = { column, row, stake: STAKE, payout: (STAKE * pays) / 100, state: "open" };
     marks.set(key, mark);
+    play("tap", { row });
     hint.hidden = hasTapped = true;
     say(`${STAKE} points on ${dollars(row * 5)} to ${dollars(row * 5 + 5)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
     showPoints();
@@ -118,6 +126,9 @@ export function startPractice() {
 
   requestAnimationFrame(function frame(at) {
     requestAnimationFrame(frame);
+    // No frames come while the tab is hidden. What ended meanwhile makes no sound.
+    away = at - drawn > 1000;
+    drawn = at;
     prices.step();
     const now = prices.now();
     settle();
