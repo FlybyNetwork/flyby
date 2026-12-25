@@ -4,7 +4,7 @@ import type { Flyby } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { EYE, type Point } from "./arena.ts";
 import { type Fighter, GLIDE_MS, Match } from "./game.ts";
-import { Potshot, potshot } from "./potshot.ts";
+import { Holdfast, holdfast } from "./holdfast.ts";
 
 const wide = ({ x, y, z }: Point) => ({ x: BigInt(x), y: BigInt(y), z: BigInt(z) });
 const middle = wide({ x: 0, y: 0, z: 0 });
@@ -19,7 +19,7 @@ const resting = { ...next!, starts: BigInt(Date.now() + 60_000) };
 /** A page on a session that says what the test wants, as of block 9. */
 function page(t: TestContext) {
   t.after(() => mock.restoreAll());
-  const { arena, round, fighters } = Potshot.v0_1;
+  const { arena, round, fighters } = Holdfast.v0_1;
   let rounds: unknown[] = [];
   let there: unknown[] = [];
   const view = (value: () => unknown) => (async () => ({ value: value(), stateBlockHeight: 9n })) as never;
@@ -27,7 +27,7 @@ function page(t: TestContext) {
   mock.method(round, "view", view(() => rounds.shift()));
   mock.method(fighters, "view", view(() => there));
   for (const name of ["RoundEvent", "SeatEvent", "ShotEvent", "SpawnEvent", "StepEvent"] as const) {
-    mock.method(potshot.v0_1[name], "decode", ((e: { data: { name: string } }) => (e.data.name === name ? e.data : null)) as never);
+    mock.method(holdfast.v0_1[name], "decode", ((e: { data: { name: string } }) => (e.data.name === name ? e.data : null)) as never);
   }
   let options!: { connected(): Promise<void>; take(events: unknown[]): void };
   const flyby = {
@@ -168,12 +168,12 @@ test("a long life does not keep every step", async (t) => {
 test("a slow reading is dropped once a newer one was taken", async (t) => {
   const { match, kills, read } = page(t);
   let go = () => {};
-  const real = Potshot.v0_1.fighters.view;
-  mock.method(Potshot.v0_1.fighters, "view", async () => (await new Promise<void>((done) => (go = done)), { value: [fighter(0, 1n)], stateBlockHeight: 9n }));
+  const real = Holdfast.v0_1.fighters.view;
+  mock.method(Holdfast.v0_1.fighters, "view", async () => (await new Promise<void>((done) => (go = done)), { value: [fighter(0, 1n)], stateBlockHeight: 9n }));
   const slow = await read(last, last, fighter(0, 1n));
   await new Promise(setImmediate);
   assert.deepEqual([match.blocks.length, match.isRead], [1, false], "the arena is known before who sits where");
-  mock.method(Potshot.v0_1.fighters, "view", real);
+  mock.method(Holdfast.v0_1.fighters, "view", real);
   await (await read(last, last, fighter(0, 5n)))();
   assert(match.isRead);
   assert.deepEqual(kills(), [5]);

@@ -1,5 +1,5 @@
 [package]
-name = "potshot"
+name = "holdfast"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ doctest = false
 test = false
 
 [[bin]]
-name = "potshot"
+name = "holdfast"
 path = "src/main.rs"
 required-features = ["entrypoints"]
 test = false
@@ -31,5 +31,5 @@ thruput-sdk = { workspace = true, features = ["alloc"] }
 thruput-sdk = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-potshot = { path = ".", features = ["dev"] }
+holdfast = { path = ".", features = ["dev"] }
 flyby-port = { workspace = true, features = ["dev"] }

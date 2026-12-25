@@ -17,7 +17,7 @@ services:
       - predict:/flyby/apps/predict/data
       - budget:/flyby/apps/budget/data
       - stream:/flyby/apps/stream/data
-      - potshot:/flyby/apps/potshot/data
+      - holdfast:/flyby/apps/holdfast/data
       - site:/flyby/site/data
 volumes:
   session:
@@ -29,5 +29,5 @@ volumes:
   predict:
   budget:
   stream:
-  potshot:
+  holdfast:
   site:

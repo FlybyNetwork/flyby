@@ -17,8 +17,8 @@ import { Sound } from "./sound.ts";
 import type { Keys } from "./walk.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
-const KEY = "potshot-test-key";
-const SETTINGS = "potshot-settings";
+const KEY = "holdfast-test-key";
+const SETTINGS = "holdfast-settings";
 const FIRST = ["Lucky", "Dizzy", "Tin", "Sticky", "Loud", "Wobbly", "Golden", "Rusty", "Giddy", "Stray", "Velvet", "Candy", "Crooked", "Brass", "Jolly", "Sleepy"];
 const LAST = ["Duck", "Barker", "Goose", "Juggler", "Popcorn", "Teapot", "Drummer", "Goldfish", "Waltzer", "Bunting", "Toffee", "Cannon", "Pigeon", "Coconut", "Ringer", "Balloon"];
 
@@ -28,7 +28,7 @@ const stage = (() => {
   try {
     return new Stage(canvas);
   } catch (e) {
-    $("trouble").textContent = "Your browser cannot draw the arena. Potshot needs WebGL, which may be turned off in its settings.";
+    $("trouble").textContent = "Your browser cannot draw the arena. Holdfast needs WebGL, which may be turned off in its settings.";
     throw e;
   }
 })();
@@ -403,7 +403,7 @@ let release: (() => void) | undefined;
 /** Whether this window may play. A browser that cannot tell lets it. */
 const alone = () => new Promise<boolean>((may) => {
   if (!navigator.locks || release) return may(true);
-  void navigator.locks.request("potshot", { ifAvailable: true }, (lock) => {
+  void navigator.locks.request("holdfast", { ifAvailable: true }, (lock) => {
     may(Boolean(lock));
     return lock && new Promise<void>((done) => (release = done));
   });
@@ -560,7 +560,7 @@ async function open() {
 
 setInterval(scores, 2000);
 // Phones have neither, and their browsers cannot hold a pointer.
-const NO_HANDS = "Potshot needs a mouse and a keyboard. You can watch, and tap the arena to come back here.";
+const NO_HANDS = "Holdfast needs a mouse and a keyboard. You can watch, and tap the arena to come back here.";
 const canPlay = matchMedia("(any-pointer: fine)").matches && "requestPointerLock" in canvas;
 if (!canPlay) {
   $("trouble").textContent = NO_HANDS;

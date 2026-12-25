@@ -3,7 +3,7 @@
 import { engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { type Block, EYE, type Point } from "./arena.ts";
-import { decodeEvent, Potshot } from "./potshot.ts";
+import { decodeEvent, Holdfast } from "./holdfast.ts";
 
 type News = { event: NonNullable<ReturnType<typeof decodeEvent>>; block: number };
 
@@ -27,7 +27,7 @@ export const DELAY_MS = 120;
 /** How far a shot flies. */
 export const REACH = 6000;
 
-const { join, leave, spawn, step, fire, reload, end, fighters, round, arena, standings } = Potshot.v0_1;
+const { join, leave, spawn, step, fire, reload, end, fighters, round, arena, standings } = Holdfast.v0_1;
 
 export const TURN = 2 * Math.PI;
 export const toYaw = (angle: number) => BigInt(Math.round((angle / TURN) * 65536) & 65535);

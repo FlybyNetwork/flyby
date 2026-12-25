@@ -1,4 +1,4 @@
-//! Potshot: up to eight players in one arena, everyone for themselves, first
+//! Holdfast: up to eight players in one arena, everyone for themselves, first
 //! to fifteen kills. The contract moves nobody by itself: each player's steps
 //! and shots are calls of their own, held to the same speed, walls and gun.
 //! What one player does and what is done to them are kept apart, so that all
@@ -62,7 +62,7 @@ pub const WINNERS: usize = 20;
 const WIN: usize = 36;
 
 #[contract_exception]
-pub enum PotshotError {
+pub enum HoldfastError {
     AlreadyInitialized = 1,
     NotAllowed = 2,
     /// The room came from a contract other than this game's on Stellar.
@@ -242,7 +242,7 @@ pub struct RoundEvent {
 
 #[thruput_sdk::storage]
 #[cfg_attr(feature = "dev", derive(Debug))]
-pub struct Potshot {
+pub struct Holdfast {
     config: Value<Config>,
     /// The delegation this game runs on.
     room: Value<u64>,
@@ -279,7 +279,7 @@ fn encode(standings: &[Winner]) -> State {
         bytes.extend_from_slice(&winner.wins.to_be_bytes());
     }
     let state = bytes.as_slice().try_into().ok();
-    state.or_throw(PotshotError::BadState)
+    state.or_throw(HoldfastError::BadState)
 }
 
 /// Where a player was at `then`, between the two places kept around it.
@@ -300,7 +300,7 @@ fn rewound(trail: &[Mark], then: u64) -> Option<Point> {
     })
 }
 
-impl Potshot {
+impl Holdfast {
     fn track(&self, seat: u32) -> Option<Track> {
         self.tracks.at(&seat).try_get().none_if_missing()
     }
@@ -321,11 +321,11 @@ impl Potshot {
 
     /// The player's own seat, in a round that is on.
     fn mine(&self, seat: u32, now: u64) -> (Track, Round) {
-        let track = self.track(seat).or_throw(PotshotError::NotAllowed);
-        ensure(track.player == get_caller(), PotshotError::NotAllowed);
+        let track = self.track(seat).or_throw(HoldfastError::NotAllowed);
+        ensure(track.player == get_caller(), HoldfastError::NotAllowed);
         let round = self.round.get();
         let on = now >= round.starts && now < round.ends;
-        ensure(on, PotshotError::RoundOver);
+        ensure(on, HoldfastError::RoundOver);
         (track, round)
     }
 
@@ -363,7 +363,7 @@ impl Potshot {
         for to in path {
             let from = track.pose.at;
             cost += arena::cost(from, *to);
-            ensure(arena::passes(from, *to), PotshotError::BadStep);
+            ensure(arena::passes(from, *to), HoldfastError::BadStep);
             let ground = arena::floor(*to);
             if to.z <= ground {
                 track.ground = ground;
@@ -371,7 +371,7 @@ impl Potshot {
             } else {
                 let low = to.z <= ground.max(track.ground) + JUMP;
                 let brief = now <= track.grounded + AIR_MS;
-                ensure(low && brief, PotshotError::BadStep);
+                ensure(low && brief, HoldfastError::BadStep);
             }
             track.pose.at = *to;
         }
@@ -387,7 +387,7 @@ impl Potshot {
             cost = cost.max(way);
         }
         track.leash -= (cost + COST - 1) / COST;
-        ensure(track.leash >= 0, PotshotError::BadStep);
+        ensure(track.leash >= 0, HoldfastError::BadStep);
         let mark = Mark { time: now, at: track.pose.at };
         match track.trail.as_mut_slice() {
             [last, before, ..] if now < before.time + GAP_MS => *last = mark,
@@ -480,12 +480,12 @@ impl Potshot {
     }
 }
 
-#[contract(throws = PotshotError, emits(SeatEvent, StepEvent, SpawnEvent, ShotEvent, RoundEvent))]
-impl Potshot {
+#[contract(throws = HoldfastError, emits(SeatEvent, StepEvent, SpawnEvent, ShotEvent, RoundEvent))]
+impl Holdfast {
     pub fn initialize(&mut self, config: &Config) {
         ensure(
             self.config.try_get().none_if_missing().is_none(),
-            PotshotError::AlreadyInitialized,
+            HoldfastError::AlreadyInitialized,
         );
         self.config.set_exclusive(config);
         let now = millis();
@@ -535,20 +535,20 @@ impl Potshot {
 
     /// Takes a seat that is empty or, once none is, one whose player went away.
     pub fn join(&mut self, seat: u32) {
-        ensure(seat < SEATS, PotshotError::SeatTaken);
+        ensure(seat < SEATS, HoldfastError::SeatTaken);
         // Without it nobody's win would be kept.
         let open = self.room.try_get().none_if_missing().is_some();
-        ensure(open, PotshotError::WrongRoom);
+        ensure(open, HoldfastError::WrongRoom);
         let now = millis();
         let old = self.track(seat);
         if let Some(old) = &old {
             let away = now >= old.trail[0].time + AWAY_MS;
             let full = self.seated().count() == SEATS as usize;
-            ensure(away && full, PotshotError::SeatTaken);
+            ensure(away && full, HoldfastError::SeatTaken);
         }
         let player = get_caller();
         let elsewhere = self.seated().any(|(n, t)| n != seat && t.player == player);
-        ensure(!elsewhere, PotshotError::AlreadySeated);
+        ensure(!elsewhere, HoldfastError::AlreadySeated);
         self.finish_late(now);
         self.remember(seat);
         let before = self.joined.at(&player).try_get().none_if_missing();
@@ -582,8 +582,8 @@ impl Potshot {
     }
 
     pub fn leave(&mut self, seat: u32) {
-        let track = self.track(seat).or_throw(PotshotError::NotAllowed);
-        ensure(track.player == get_caller(), PotshotError::NotAllowed);
+        let track = self.track(seat).or_throw(HoldfastError::NotAllowed);
+        ensure(track.player == get_caller(), HoldfastError::NotAllowed);
         self.finish_late(millis());
         self.remember(seat);
         self.tracks.at_mut(&seat).delete_exclusive();
@@ -597,9 +597,9 @@ impl Potshot {
         let harm = self.harm(seat);
         if track.round == round.number {
             let down = !Self::alive(&track, &harm, &round, now);
-            ensure(down, PotshotError::TooSoon);
+            ensure(down, HoldfastError::TooSoon);
         }
-        ensure(now >= harm.at + BACK_MS, PotshotError::TooSoon);
+        ensure(now >= harm.at + BACK_MS, HoldfastError::TooSoon);
         let (here, coming): (Vec<_>, Vec<_>) = self
             .seated()
             .partition(|(n, t)| Self::alive(t, &self.harm(*n), &round, now));
@@ -637,8 +637,8 @@ impl Potshot {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
-        ensure(here, PotshotError::Down);
-        ensure(path.len() <= PATH, PotshotError::BadStep);
+        ensure(here, HoldfastError::Down);
+        ensure(path.len() <= PATH, HoldfastError::BadStep);
         let fired = self.fired(seat, &track);
         track.walked = Self::go(&mut track, &path, fired, now);
         track.pose.yaw = yaw;
@@ -659,7 +659,7 @@ impl Potshot {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
-        ensure(here, PotshotError::Down);
+        ensure(here, HoldfastError::Down);
         let mut gun = self.gun(seat);
         if gun.life != track.life {
             gun.life = track.life;
@@ -671,9 +671,9 @@ impl Potshot {
             gun.kills = 0;
         }
         let ready = gun.rounds > 0 && now >= gun.ready;
-        ensure(ready, PotshotError::NotReady);
+        ensure(ready, HoldfastError::NotReady);
         let long = [ray.x, ray.y, ray.z].iter().all(|v| v.abs() <= 10_000);
-        ensure(long, PotshotError::NotAllowed);
+        ensure(long, HoldfastError::NotAllowed);
         gun.rounds -= 1;
         gun.ready = gun.ready.max(now.saturating_sub(BUNCH_MS)) + SHOT_MS;
         // The track is not kept, as only the player's own steps write it.
@@ -746,10 +746,10 @@ impl Potshot {
         let now = millis();
         let (track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
-        ensure(here, PotshotError::Down);
+        ensure(here, HoldfastError::Down);
         let mut gun = self.gun(seat);
         let part = gun.life == track.life && gun.rounds < MAGAZINE;
-        ensure(part && now + BUNCH_MS >= gun.ready, PotshotError::NotReady);
+        ensure(part && now + BUNCH_MS >= gun.ready, HoldfastError::NotReady);
         gun.rounds = MAGAZINE;
         // The next shot may come as much sooner than this call did.
         gun.ready = now + RELOAD_MS - BUNCH_MS;
@@ -760,13 +760,13 @@ impl Potshot {
     pub fn end(&mut self) {
         let now = millis();
         let round = self.round.get();
-        ensure(now >= round.ends, PotshotError::TooSoon);
+        ensure(now >= round.ends, HoldfastError::TooSoon);
         self.finish(round, now);
     }
 }
 
 #[contract]
-impl FlybyApp for Potshot {
+impl FlybyApp for Holdfast {
     fn flyby_receive(
         &mut self,
         delegation: u64,
@@ -776,12 +776,12 @@ impl FlybyApp for Potshot {
         _data: Data,
     ) {
         let config = self.config.get();
-        ensure(config.port == get_caller(), PotshotError::NotAllowed);
-        ensure(*app == config.home, PotshotError::Stranger);
+        ensure(config.port == get_caller(), HoldfastError::NotAllowed);
+        ensure(*app == config.home, HoldfastError::Stranger);
         let open = self.room.try_get().none_if_missing().is_some();
-        ensure(!open, PotshotError::WrongRoom);
+        ensure(!open, HoldfastError::WrongRoom);
         let whole = state.as_slice().len().is_multiple_of(WIN);
-        ensure(whole, PotshotError::BadState);
+        ensure(whole, HoldfastError::BadState);
         self.room.set_exclusive(&delegation);
         self.standings.set(&state);
     }
@@ -790,9 +790,9 @@ impl FlybyApp for Potshot {
     fn flyby_release(&mut self, delegation: u64) {
         let port = self.config.get().port;
         let operator = get_caller() == port.client().operator();
-        ensure(operator, PotshotError::NotAllowed);
+        ensure(operator, HoldfastError::NotAllowed);
         let room = self.room.try_get().none_if_missing();
-        ensure(room == Some(delegation), PotshotError::WrongRoom);
+        ensure(room == Some(delegation), HoldfastError::WrongRoom);
         self.finish_late(millis());
         self.room.delete_exclusive();
         port.client().release(delegation, self.standings.get());

@@ -243,8 +243,8 @@ await Promise.all([
     .then((old) => page("overgrow", "apps/overgrow", "5174", old)),
   start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/exchange/public/market.json"), page("exchange", "apps/exchange", "5175", old))),
-  start("potshot", "apps/potshot", ["host/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => page("potshot", "apps/potshot", "5181", old)),
+  start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
+    .then((old) => page("holdfast", "apps/holdfast", "5181", old)),
   ...Object.entries(templates).map(async ([name, port]) => {
     await setUp(name);
     letOut(`apps/${name}/public/app.json`);
@@ -261,7 +261,7 @@ Auction   http://localhost:5177
 Predict   http://localhost:5178
 Budget    http://localhost:5179
 Stream    http://localhost:5171
-Potshot   http://localhost:5181
+Holdfast   http://localhost:5181
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);
 up = true;

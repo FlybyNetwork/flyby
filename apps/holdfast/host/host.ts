@@ -1,4 +1,4 @@
-// Runs a Potshot arena through a public Flyby gateway: deploys the game once and opens its room. After that the
+// Runs a Holdfast arena through a public Flyby gateway: deploys the game once and opens its room. After that the
 // game needs no host; this only adds a few computer players while a person is playing.
 
 import { randomBytes } from "node:crypto";
@@ -8,9 +8,9 @@ import { load, save } from "../../saved.ts";
 import { Body } from "../src/body.ts";
 import { Bot, Ways } from "../src/bot.ts";
 import { BACK_MS, Match, Shooter } from "../src/game.ts";
-import { Potshot } from "../src/potshot.ts";
+import { Holdfast } from "../src/holdfast.ts";
 
-const CODE = new URL("../../../contracts/engine/potshot.rv32a", import.meta.url);
+const CODE = new URL("../../../contracts/engine/holdfast.rv32a", import.meta.url);
 /** Bots fill the arena up to this many players. */
 const COMPANY = 4;
 const BEAT_MS = 25;
@@ -23,7 +23,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const { home, app } = await openRoom(flyby, saved, () => save(file, saved), report, {
     code: CODE,
     start: (home) => (at) =>
-      Potshot.v0_1.initialize.invocation(at, gas(), { config: { port: engineAddress(flyby.status.port), home } }),
+      Holdfast.v0_1.initialize.invocation(at, gas(), { config: { port: engineAddress(flyby.status.port), home } }),
   });
 
   const match = new Match();

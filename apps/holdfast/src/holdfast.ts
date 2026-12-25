@@ -1,5 +1,5 @@
-// Generated from potshot.rv32a - FlybyApp interface v0.1.0
-// Generated from potshot.rv32a - Potshot interface v0.1.0
+// Generated from holdfast.rv32a - FlybyApp interface v0.1.0
+// Generated from holdfast.rv32a - Holdfast interface v0.1.0
 // DO NOT EDIT. Re-run codegen to update.
 
 import * as __gh_protocol from "@thruputchain/protocol";
@@ -16,20 +16,20 @@ const __gh_entrypoints = {
       flybyRelease: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("309a240177029fe7")),
     },
   },
-  Potshot: {
+  Holdfast: {
     v0_1: {
-      arena: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("896584e57cebeb89")),
-      end: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a524819b59580d88")),
-      fighters: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("795348a79b161918")),
-      fire: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("bbe9ee005d011ca3")),
-      initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("cd3c115a16c418fc")),
-      join: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("862f40a6f0a5635b")),
-      leave: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("ef09a16756c297d9")),
-      reload: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a216046e1830b6fc")),
-      round: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e63a1691ebd646a7")),
-      spawn: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("38e16f41b4341da1")),
-      standings: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("cfe866fede7cf1a4")),
-      step: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("376b1d1158d93ba9")),
+      arena: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a0bb9756b959e4cb")),
+      end: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("aaf5f3b497294960")),
+      fighters: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("23ca88a210eebb25")),
+      fire: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e9707b6cc664d0f1")),
+      initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e2e3650b1c93ea9d")),
+      join: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a503d8dbf7f198e3")),
+      leave: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("5f6a5e10c676945d")),
+      reload: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("54c01aad03fcf976")),
+      round: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("71631afa9de50051")),
+      spawn: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("89bee2914a2af392")),
+      standings: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("891c89b109c19696")),
+      step: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("9e270d3b18b603ef")),
     },
   },
 } as const;
@@ -44,19 +44,19 @@ export namespace flyby_engine {
   }
 }
 
-export namespace potshot {
+export namespace holdfast {
 
   export namespace v0_1 {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
 
-    export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.potshot$v0_1$Pose; "alive": boolean; "away": bigint; "safe": boolean; "health": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
+    export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.holdfast$v0_1$Pose; "alive": boolean; "away": bigint; "safe": boolean; "health": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
 
     export interface Hit { "seat": bigint; "head": boolean; "health": bigint; }
 
-    export interface Pose { "at": __gh_codegen.potshot$v0_1$arena$Point; "yaw": bigint; "pitch": bigint; }
+    export type HoldfastError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
 
-    export type PotshotError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
+    export interface Pose { "at": __gh_codegen.holdfast$v0_1$arena$Point; "yaw": bigint; "pitch": bigint; }
 
     export interface Round { "number": bigint; "starts": bigint; "ends": bigint; }
 
@@ -65,7 +65,7 @@ export namespace potshot {
     export interface RoundEvent extends __gh_client_contract.DecodedContractEvent<
       "RoundEvent",
       {  },
-      { "round": __gh_codegen.potshot$v0_1$Round; "winner": __gh_protocol.ContractAddress | null }
+      { "round": __gh_codegen.holdfast$v0_1$Round; "winner": __gh_protocol.ContractAddress | null }
     > {}
 
     export type RoundEventFilter = globalThis.Record<string, never>;
@@ -81,7 +81,7 @@ export namespace potshot {
     export interface ShotEvent extends __gh_client_contract.DecodedContractEvent<
       "ShotEvent",
       {  },
-      { "seat": bigint; "time": bigint; "from": __gh_codegen.potshot$v0_1$arena$Point; "to": __gh_codegen.potshot$v0_1$arena$Point; "hit": __gh_codegen.potshot$v0_1$Hit | null }
+      { "seat": bigint; "time": bigint; "from": __gh_codegen.holdfast$v0_1$arena$Point; "to": __gh_codegen.holdfast$v0_1$arena$Point; "hit": __gh_codegen.holdfast$v0_1$Hit | null }
     > {}
 
     export type ShotEventFilter = globalThis.Record<string, never>;
@@ -89,7 +89,7 @@ export namespace potshot {
     export interface SpawnEvent extends __gh_client_contract.DecodedContractEvent<
       "SpawnEvent",
       {  },
-      { "seat": bigint; "round": bigint; "life": bigint; "time": bigint; "at": __gh_codegen.potshot$v0_1$arena$Point }
+      { "seat": bigint; "round": bigint; "life": bigint; "time": bigint; "at": __gh_codegen.holdfast$v0_1$arena$Point }
     > {}
 
     export type SpawnEventFilter = globalThis.Record<string, never>;
@@ -97,14 +97,14 @@ export namespace potshot {
     export interface StepEvent extends __gh_client_contract.DecodedContractEvent<
       "StepEvent",
       {  },
-      { "seat": bigint; "time": bigint; "pose": __gh_codegen.potshot$v0_1$Pose }
+      { "seat": bigint; "time": bigint; "pose": __gh_codegen.holdfast$v0_1$Pose }
     > {}
 
     export type StepEventFilter = globalThis.Record<string, never>;
 
     export namespace arena {
 
-      export interface Block { "low": __gh_codegen.potshot$v0_1$arena$Point; "high": __gh_codegen.potshot$v0_1$arena$Point; }
+      export interface Block { "low": __gh_codegen.holdfast$v0_1$arena$Point; "high": __gh_codegen.holdfast$v0_1$arena$Point; }
 
       export interface Point { "x": bigint; "y": bigint; "z": bigint; }
     }
@@ -134,29 +134,29 @@ export namespace FlybyApp {
   }
 }
 
-export namespace Potshot {
+export namespace Holdfast {
 
   export namespace v0_1 {
 
     export type ArenaArgs = void;
-    export type ArenaResult = __gh_codegen.potshot$v0_1$arena$Block[];
+    export type ArenaResult = __gh_codegen.holdfast$v0_1$arena$Block[];
 
     export type EndArgs = void;
     export type EndResult = void;
 
     export type FightersArgs = void;
-    export type FightersResult = __gh_codegen.potshot$v0_1$Fighter[];
+    export type FightersResult = __gh_codegen.holdfast$v0_1$Fighter[];
 
     export interface FireArgs {
       seat: bigint;
-      at: __gh_codegen.potshot$v0_1$arena$Point;
-      ray: __gh_codegen.potshot$v0_1$arena$Point;
+      at: __gh_codegen.holdfast$v0_1$arena$Point;
+      ray: __gh_codegen.holdfast$v0_1$arena$Point;
       seen: bigint;
     }
     export type FireResult = void;
 
     export interface InitializeArgs {
-      config: __gh_codegen.potshot$v0_1$Config;
+      config: __gh_codegen.holdfast$v0_1$Config;
     }
     export type InitializeResult = void;
 
@@ -176,7 +176,7 @@ export namespace Potshot {
     export type ReloadResult = void;
 
     export type RoundArgs = void;
-    export type RoundResult = __gh_codegen.potshot$v0_1$Round;
+    export type RoundResult = __gh_codegen.holdfast$v0_1$Round;
 
     export interface SpawnArgs {
       seat: bigint;
@@ -184,11 +184,11 @@ export namespace Potshot {
     export type SpawnResult = void;
 
     export type StandingsArgs = void;
-    export type StandingsResult = __gh_codegen.potshot$v0_1$Winner[];
+    export type StandingsResult = __gh_codegen.holdfast$v0_1$Winner[];
 
     export interface StepArgs {
       seat: bigint;
-      path: __gh_codegen.potshot$v0_1$arena$Point[];
+      path: __gh_codegen.holdfast$v0_1$arena$Point[];
       yaw: bigint;
       pitch: bigint;
     }
@@ -197,9 +197,9 @@ export namespace Potshot {
     export type DeclaredException =
       {
         kind: "declared";
-        name: "PotshotError";
-        selector: 0xddf74f7bf8a65381n;
-        value: __gh_codegen.potshot$v0_1$PotshotError;
+        name: "HoldfastError";
+        selector: 0xf8a0f91d4dd1869fn;
+        value: __gh_codegen.holdfast$v0_1$HoldfastError;
       };
     export type Exception = __gh_client_contract.ContractException<DeclaredException>;
   }
@@ -236,17 +236,17 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
     },
     {
-      name: __gh_s("Potshot"),
+      name: __gh_s("Holdfast"),
       vers: __gh_s("0.1.0"),
       throws: [
-        { selector: 0xddf74f7bf8a65381n, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("PotshotError") }, args: [] } } },
+        { selector: 0xf8a0f91d4dd1869fn, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("HoldfastError") }, args: [] } } },
       ],
       methods: [
         {
           name: __gh_s("arena"),
           args: [
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Block") }, args: [] } }, max_len: 4294967295n } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Block") }, args: [] } }, max_len: 4294967295n } },
           effect: null,
         },
         {
@@ -260,15 +260,15 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("fighters"),
           args: [
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Fighter") }, args: [] } }, max_len: 4294967295n } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Fighter") }, args: [] } }, max_len: 4294967295n } },
           effect: null,
         },
         {
           name: __gh_s("fire"),
           args: [
             { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-            { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
-            { name: __gh_s("ray"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
+            { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
+            { name: __gh_s("ray"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
             { name: __gh_s("seen"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
@@ -277,7 +277,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         {
           name: __gh_s("initialize"),
           args: [
-            { name: __gh_s("config"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Config") }, args: [] } } },
+            { name: __gh_s("config"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Config") }, args: [] } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -310,7 +310,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("round"),
           args: [
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Round") }, args: [] } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Round") }, args: [] } },
           effect: null,
         },
         {
@@ -325,14 +325,14 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("standings"),
           args: [
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Winner") }, args: [] } }, max_len: 4294967295n } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Winner") }, args: [] } }, max_len: 4294967295n } },
           effect: null,
         },
         {
           name: __gh_s("step"),
           args: [
             { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-            { name: __gh_s("path"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } }, max_len: 4294967295n } } },
+            { name: __gh_s("path"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } }, max_len: 4294967295n } } },
             { name: __gh_s("yaw"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
             { name: __gh_s("pitch"), ty: { v: __gh_contract_spec.ContractTypeKind.I32 } },
           ],
@@ -365,7 +365,7 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Config") },
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Config") },
         type_params: [],
         fields: [
           { name: __gh_s("port"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
@@ -376,12 +376,12 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Fighter") },
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Fighter") },
         type_params: [],
         fields: [
           { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-          { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Pose") }, args: [] } } },
+          { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Pose") }, args: [] } } },
           { name: __gh_s("alive"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           { name: __gh_s("away"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("safe"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
@@ -395,7 +395,7 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Hit") },
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Hit") },
         type_params: [],
         fields: [
           { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
@@ -405,21 +405,9 @@ export const spec: __gh_client_contract.ContractSpec = {
       },
     },
     {
-      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
-      struct_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Pose") },
-        type_params: [],
-        fields: [
-          { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
-          { name: __gh_s("yaw"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-          { name: __gh_s("pitch"), ty: { v: __gh_contract_spec.ContractTypeKind.I32 } },
-        ],
-      },
-    },
-    {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefEnum,
       enum_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("PotshotError") },
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("HoldfastError") },
         variants: [
           { name: __gh_s("AlreadyInitialized"), value: 1n },
           { name: __gh_s("NotAllowed"), value: 2n },
@@ -439,7 +427,19 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Round") },
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Pose") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
+          { name: __gh_s("yaw"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("pitch"), ty: { v: __gh_contract_spec.ContractTypeKind.I32 } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Round") },
         type_params: [],
         fields: [
           { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
@@ -451,7 +451,7 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Winner") },
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Winner") },
         type_params: [],
         fields: [
           { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
@@ -462,18 +462,18 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Block") },
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Block") },
         type_params: [],
         fields: [
-          { name: __gh_s("low"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
-          { name: __gh_s("high"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
+          { name: __gh_s("low"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
+          { name: __gh_s("high"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
         ],
       },
     },
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") },
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") },
         type_params: [],
         fields: [
           { name: __gh_s("x"), ty: { v: __gh_contract_spec.ContractTypeKind.I32 } },
@@ -485,18 +485,18 @@ export const spec: __gh_client_contract.ContractSpec = {
   ],
   events: [
     {
-      name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("RoundEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("0f8089d5c5b313d0d5f5f5d49203a97b506afcf1b52a0b6c7fa4bd9940dc0d2d")),
+      name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("RoundEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("5cad15d594e0e844818b03ddcc6180a9250f3f7dcea7b5f330b70bc95769fa6d")),
       topics: [
       ],
       fields: [
-        { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Round") }, args: [] } } },
+        { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Round") }, args: [] } } },
         { name: __gh_s("winner"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Address } } },
       ],
     },
     {
-      name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("SeatEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("4c966a5a77bf671f4379ad528d1e1b2cfbf2b65dc643828d05264a5986aee260")),
+      name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("SeatEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("b314ac96640664da39de79b5ffb2aac1ac6db55f32049914eb41a4912cb94e49")),
       topics: [
       ],
       fields: [
@@ -505,21 +505,21 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
     },
     {
-      name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("ShotEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("31e383371afee6270dbfebab2e97c09d555c76e5931c45aba6a962776f8f67ff")),
+      name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("ShotEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("6e18b06db01781fc5dfceade908942bf5c1d72753a3d090b16f0fbc593384aff")),
       topics: [
       ],
       fields: [
         { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-        { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
-        { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
-        { name: __gh_s("hit"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Hit") }, args: [] } } } },
+        { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
+        { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
+        { name: __gh_s("hit"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Hit") }, args: [] } } } },
       ],
     },
     {
-      name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("SpawnEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("ade95571f2194d7a893167896c5ee9ee89ba5bd86176ac9aeec78100b452d105")),
+      name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("SpawnEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("4dbce06716a927ac771c68d6557e5b7aa69ca2c104922697594b5322e98b9452")),
       topics: [
       ],
       fields: [
@@ -527,18 +527,18 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("life"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-        { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot::arena"), declared: __gh_s("Point") }, args: [] } } },
+        { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
       ],
     },
     {
-      name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("StepEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("1bd0b696ccfdef1fb45dd73066df335b6f3bb297744651fb5f8364146d16a20e")),
+      name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("StepEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("0c87505bf285db48c152bc13a1482c4be0a0d0f46292f7edf1a6d12fbd647b31")),
       topics: [
       ],
       fields: [
         { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-        { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("potshot"), major: __gh_s("0.1"), module_path: __gh_s("potshot"), declared: __gh_s("Pose") }, args: [] } } },
+        { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Pose") }, args: [] } } },
       ],
     },
   ],
@@ -619,87 +619,87 @@ export const FlybyApp = {
   },
 } as const;
 
-export const Potshot = {
+export const Holdfast = {
   v0_1: {
     arena: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.ArenaArgs,
-      Potshot.v0_1.ArenaResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.ArenaArgs,
+      Holdfast.v0_1.ArenaResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "arena",
       publicName: "arena",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.arena,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.arena,
       effect: spec.interfaces[1]!.methods[0]!.effect,
       args: [
       ],
       returnType: spec.interfaces[1]!.methods[0]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     end: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.EndArgs,
-      Potshot.v0_1.EndResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.EndArgs,
+      Holdfast.v0_1.EndResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "end",
       publicName: "end",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.end,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.end,
       effect: spec.interfaces[1]!.methods[1]!.effect,
       args: [
       ],
       returnType: spec.interfaces[1]!.methods[1]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     fighters: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.FightersArgs,
-      Potshot.v0_1.FightersResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.FightersArgs,
+      Holdfast.v0_1.FightersResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "fighters",
       publicName: "fighters",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.fighters,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.fighters,
       effect: spec.interfaces[1]!.methods[2]!.effect,
       args: [
       ],
       returnType: spec.interfaces[1]!.methods[2]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     fire: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.FireArgs,
-      Potshot.v0_1.FireResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.FireArgs,
+      Holdfast.v0_1.FireResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "fire",
       publicName: "fire",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.fire,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.fire,
       effect: spec.interfaces[1]!.methods[3]!.effect,
       args: [
         {
@@ -726,23 +726,23 @@ export const Potshot = {
       returnType: spec.interfaces[1]!.methods[3]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     initialize: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.InitializeArgs,
-      Potshot.v0_1.InitializeResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.InitializeArgs,
+      Holdfast.v0_1.InitializeResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "initialize",
       publicName: "initialize",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.initialize,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.initialize,
       effect: spec.interfaces[1]!.methods[4]!.effect,
       args: [
         {
@@ -754,23 +754,23 @@ export const Potshot = {
       returnType: spec.interfaces[1]!.methods[4]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     join: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.JoinArgs,
-      Potshot.v0_1.JoinResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.JoinArgs,
+      Holdfast.v0_1.JoinResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "join",
       publicName: "join",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.join,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.join,
       effect: spec.interfaces[1]!.methods[5]!.effect,
       args: [
         {
@@ -782,23 +782,23 @@ export const Potshot = {
       returnType: spec.interfaces[1]!.methods[5]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     leave: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.LeaveArgs,
-      Potshot.v0_1.LeaveResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.LeaveArgs,
+      Holdfast.v0_1.LeaveResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "leave",
       publicName: "leave",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.leave,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.leave,
       effect: spec.interfaces[1]!.methods[6]!.effect,
       args: [
         {
@@ -810,23 +810,23 @@ export const Potshot = {
       returnType: spec.interfaces[1]!.methods[6]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     reload: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.ReloadArgs,
-      Potshot.v0_1.ReloadResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.ReloadArgs,
+      Holdfast.v0_1.ReloadResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "reload",
       publicName: "reload",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.reload,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.reload,
       effect: spec.interfaces[1]!.methods[7]!.effect,
       args: [
         {
@@ -838,46 +838,46 @@ export const Potshot = {
       returnType: spec.interfaces[1]!.methods[7]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     round: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.RoundArgs,
-      Potshot.v0_1.RoundResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.RoundArgs,
+      Holdfast.v0_1.RoundResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "round",
       publicName: "round",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.round,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.round,
       effect: spec.interfaces[1]!.methods[8]!.effect,
       args: [
       ],
       returnType: spec.interfaces[1]!.methods[8]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     spawn: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.SpawnArgs,
-      Potshot.v0_1.SpawnResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.SpawnArgs,
+      Holdfast.v0_1.SpawnResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "spawn",
       publicName: "spawn",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.spawn,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.spawn,
       effect: spec.interfaces[1]!.methods[9]!.effect,
       args: [
         {
@@ -889,46 +889,46 @@ export const Potshot = {
       returnType: spec.interfaces[1]!.methods[9]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     standings: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.StandingsArgs,
-      Potshot.v0_1.StandingsResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.StandingsArgs,
+      Holdfast.v0_1.StandingsResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "standings",
       publicName: "standings",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.standings,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.standings,
       effect: spec.interfaces[1]!.methods[10]!.effect,
       args: [
       ],
       returnType: spec.interfaces[1]!.methods[10]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     step: __gh_client_contract.defineContractMethod<
-      Potshot.v0_1.StepArgs,
-      Potshot.v0_1.StepResult,
-      Potshot.v0_1.DeclaredException
+      Holdfast.v0_1.StepArgs,
+      Holdfast.v0_1.StepResult,
+      Holdfast.v0_1.DeclaredException
     >({
-      interfaceName: "Potshot",
+      interfaceName: "Holdfast",
       interfaceVersion: "0.1.0",
       abiName: "step",
       publicName: "step",
-      entrypoint: __gh_entrypoints.Potshot.v0_1.step,
+      entrypoint: __gh_entrypoints.Holdfast.v0_1.step,
       effect: spec.interfaces[1]!.methods[11]!.effect,
       args: [
         {
@@ -955,8 +955,8 @@ export const Potshot = {
       returnType: spec.interfaces[1]!.methods[11]!.return_type,
       throws: [
         {
-          selector: 0xddf74f7bf8a65381n,
-          name: "PotshotError",
+          selector: 0xf8a0f91d4dd1869fn,
+          name: "HoldfastError",
           type: spec.interfaces[1]!.throws[0]!.ty,
         },
       ],
@@ -965,9 +965,9 @@ export const Potshot = {
   },
 } as const;
 
-export const potshot = {
+export const holdfast = {
   v0_1: {
-    PotshotError: {
+    HoldfastError: {
       "AlreadyInitialized": 1n,
       "NotAllowed": 2n,
       "Stranger": 3n,
@@ -983,9 +983,9 @@ export const potshot = {
     },
     RoundEvent: __gh_client_contract.defineContractEvent<
       "RoundEvent",
-      potshot.v0_1.RoundEvent["topics"],
-      potshot.v0_1.RoundEvent["fields"],
-      potshot.v0_1.RoundEventFilter
+      holdfast.v0_1.RoundEvent["topics"],
+      holdfast.v0_1.RoundEvent["fields"],
+      holdfast.v0_1.RoundEventFilter
     >({
       name: "RoundEvent",
       signature: spec.events[0]!.signature,
@@ -999,9 +999,9 @@ export const potshot = {
     }),
     SeatEvent: __gh_client_contract.defineContractEvent<
       "SeatEvent",
-      potshot.v0_1.SeatEvent["topics"],
-      potshot.v0_1.SeatEvent["fields"],
-      potshot.v0_1.SeatEventFilter
+      holdfast.v0_1.SeatEvent["topics"],
+      holdfast.v0_1.SeatEvent["fields"],
+      holdfast.v0_1.SeatEventFilter
     >({
       name: "SeatEvent",
       signature: spec.events[1]!.signature,
@@ -1015,9 +1015,9 @@ export const potshot = {
     }),
     ShotEvent: __gh_client_contract.defineContractEvent<
       "ShotEvent",
-      potshot.v0_1.ShotEvent["topics"],
-      potshot.v0_1.ShotEvent["fields"],
-      potshot.v0_1.ShotEventFilter
+      holdfast.v0_1.ShotEvent["topics"],
+      holdfast.v0_1.ShotEvent["fields"],
+      holdfast.v0_1.ShotEventFilter
     >({
       name: "ShotEvent",
       signature: spec.events[2]!.signature,
@@ -1034,9 +1034,9 @@ export const potshot = {
     }),
     SpawnEvent: __gh_client_contract.defineContractEvent<
       "SpawnEvent",
-      potshot.v0_1.SpawnEvent["topics"],
-      potshot.v0_1.SpawnEvent["fields"],
-      potshot.v0_1.SpawnEventFilter
+      holdfast.v0_1.SpawnEvent["topics"],
+      holdfast.v0_1.SpawnEvent["fields"],
+      holdfast.v0_1.SpawnEventFilter
     >({
       name: "SpawnEvent",
       signature: spec.events[3]!.signature,
@@ -1053,9 +1053,9 @@ export const potshot = {
     }),
     StepEvent: __gh_client_contract.defineContractEvent<
       "StepEvent",
-      potshot.v0_1.StepEvent["topics"],
-      potshot.v0_1.StepEvent["fields"],
-      potshot.v0_1.StepEventFilter
+      holdfast.v0_1.StepEvent["topics"],
+      holdfast.v0_1.StepEvent["fields"],
+      holdfast.v0_1.StepEventFilter
     >({
       name: "StepEvent",
       signature: spec.events[4]!.signature,
@@ -1071,22 +1071,22 @@ export const potshot = {
   },
 } as const;
 
-export type FlybyAppEvent = potshot.v0_1.RoundEvent | potshot.v0_1.SeatEvent | potshot.v0_1.ShotEvent | potshot.v0_1.SpawnEvent | potshot.v0_1.StepEvent;
+export type FlybyAppEvent = holdfast.v0_1.RoundEvent | holdfast.v0_1.SeatEvent | holdfast.v0_1.ShotEvent | holdfast.v0_1.SpawnEvent | holdfast.v0_1.StepEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyAppEvent | null {
-  return potshot.v0_1.RoundEvent.decode(__gh_event) ?? potshot.v0_1.SeatEvent.decode(__gh_event) ?? potshot.v0_1.ShotEvent.decode(__gh_event) ?? potshot.v0_1.SpawnEvent.decode(__gh_event) ?? potshot.v0_1.StepEvent.decode(__gh_event);
+  return holdfast.v0_1.RoundEvent.decode(__gh_event) ?? holdfast.v0_1.SeatEvent.decode(__gh_event) ?? holdfast.v0_1.ShotEvent.decode(__gh_event) ?? holdfast.v0_1.SpawnEvent.decode(__gh_event) ?? holdfast.v0_1.StepEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.
 export namespace __gh_codegen {
   export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
-  export type potshot$v0_1$Config = potshot.v0_1.Config;
-  export type potshot$v0_1$Fighter = potshot.v0_1.Fighter;
-  export type potshot$v0_1$Hit = potshot.v0_1.Hit;
-  export type potshot$v0_1$Pose = potshot.v0_1.Pose;
-  export type potshot$v0_1$PotshotError = potshot.v0_1.PotshotError;
-  export type potshot$v0_1$Round = potshot.v0_1.Round;
-  export type potshot$v0_1$Winner = potshot.v0_1.Winner;
-  export type potshot$v0_1$arena$Block = potshot.v0_1.arena.Block;
-  export type potshot$v0_1$arena$Point = potshot.v0_1.arena.Point;
+  export type holdfast$v0_1$Config = holdfast.v0_1.Config;
+  export type holdfast$v0_1$Fighter = holdfast.v0_1.Fighter;
+  export type holdfast$v0_1$Hit = holdfast.v0_1.Hit;
+  export type holdfast$v0_1$HoldfastError = holdfast.v0_1.HoldfastError;
+  export type holdfast$v0_1$Pose = holdfast.v0_1.Pose;
+  export type holdfast$v0_1$Round = holdfast.v0_1.Round;
+  export type holdfast$v0_1$Winner = holdfast.v0_1.Winner;
+  export type holdfast$v0_1$arena$Block = holdfast.v0_1.arena.Block;
+  export type holdfast$v0_1$arena$Point = holdfast.v0_1.arena.Point;
 }

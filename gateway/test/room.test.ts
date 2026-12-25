@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Flyby, openFlyby } from "@flyby/sdk";
 import { startHost as startOvergrow } from "../../apps/overgrow/host/host.ts";
-import { startHost as startPotshot } from "../../apps/potshot/host/host.ts";
+import { startHost as startHoldfast } from "../../apps/holdfast/host/host.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const gateway = spawn("node", [join(import.meta.dirname, "../src/main.ts"), "--dir", dir, "--port", "9642"], { stdio: "ignore" });
@@ -32,7 +32,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [name, start] of [["Overgrow", startOvergrow], ["Potshot", startPotshot]] as const) {
+for (const [name, start] of [["Overgrow", startOvergrow], ["Holdfast", startHoldfast]] as const) {
   test(`${name} opens its room once`, async () => {
     const file = join(dir, `${name}.json`);
     const once = async () => {

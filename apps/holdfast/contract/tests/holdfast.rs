@@ -1,6 +1,6 @@
 use flyby_engine::*;
-use potshot::arena::*;
-use potshot::*;
+use holdfast::arena::*;
+use holdfast::*;
 use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -13,17 +13,17 @@ fn port() -> FlybyPortClient {
     FlybyPortClient::new(&who("port"))
 }
 
-fn game() -> PotshotClient {
-    PotshotClient::new(&who("game"))
+fn game() -> HoldfastClient {
+    HoldfastClient::new(&who("game"))
 }
 
 trait Refused {
-    fn refused(&self, why: PotshotError);
+    fn refused(&self, why: HoldfastError);
 }
 
 impl Refused for TransactResult {
-    fn refused(&self, why: PotshotError) {
-        assert_eq!(self.assert_abort_as::<PotshotError>(), why);
+    fn refused(&self, why: HoldfastError) {
+        assert_eq!(self.assert_abort_as::<HoldfastError>(), why);
     }
 }
 
@@ -41,7 +41,7 @@ impl Session {
     fn open_with(state: &[u8]) -> Self {
         let chain = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
-        potshot::register_mock_contract(&chain).deploy_contract_to(&who("game"));
+        holdfast::register_mock_contract(&chain).deploy_contract_to(&who("game"));
         let now = chain
             .transact(|tx| tx.call(&who("anyone")).run(get_block_timepoint))
             .assert_return_as::<TimePoint>();
@@ -262,12 +262,12 @@ fn a_player_moves_no_faster_than_running() {
     let inward = |far: i32| at(from.x - from.x.signum() * far, from.y, 0);
     s.pass(90);
     // A tenth of a second at 640 cm a second.
-    s.step("ann", 0, inward(66)).refused(PotshotError::BadStep);
+    s.step("ann", 0, inward(66)).refused(HoldfastError::BadStep);
     s.step("ann", 0, inward(62)).assert_success();
-    s.step("ann", 0, inward(80)).refused(PotshotError::BadStep);
+    s.step("ann", 0, inward(80)).refused(HoldfastError::BadStep);
     // Time standing still is saved, but only so much of it.
     s.pass(5000);
-    s.step("ann", 0, inward(62 + LEASH + 2)).refused(PotshotError::BadStep);
+    s.step("ann", 0, inward(62 + LEASH + 2)).refused(HoldfastError::BadStep);
     s.step("ann", 0, inward(62 + LEASH)).assert_success();
 }
 
@@ -278,7 +278,7 @@ fn a_jump_has_a_height_and_an_end() {
     let from = s.fighter(0).pose.at;
     let up = |z: i32| at(from.x, from.y, z);
     s.pass(400);
-    s.step("ann", 0, up(JUMP + 1)).refused(PotshotError::BadStep);
+    s.step("ann", 0, up(JUMP + 1)).refused(HoldfastError::BadStep);
     s.step("ann", 0, up(JUMP)).assert_success();
     s.pass(AIR_MS);
     s.step("ann", 0, up(JUMP - 1)).assert_success();
@@ -307,7 +307,7 @@ fn a_jump_off_a_step_starts_from_its_height() {
     }
     s.pass(400);
     let off = |z: i32| at(-410, 400, z);
-    s.step("ann", 0, off(120 + JUMP + 1)).refused(PotshotError::BadStep);
+    s.step("ann", 0, off(120 + JUMP + 1)).refused(HoldfastError::BadStep);
     s.step("ann", 0, off(120 + JUMP)).assert_success();
 }
 
@@ -344,11 +344,11 @@ fn only_the_player_moves_their_seat() {
     let s = Session::open();
     s.enter("ann", 0);
     let here = s.fighter(0).pose.at;
-    s.step("ben", 0, here).refused(PotshotError::NotAllowed);
+    s.step("ben", 0, here).refused(HoldfastError::NotAllowed);
     s.pass(10);
     s.step("ann", 0, here).assert_success();
-    s.run("ben", || game().join(0)).refused(PotshotError::SeatTaken);
-    s.run("ann", || game().join(1)).refused(PotshotError::AlreadySeated);
+    s.run("ben", || game().join(0)).refused(HoldfastError::SeatTaken);
+    s.run("ann", || game().join(1)).refused(HoldfastError::AlreadySeated);
 }
 
 #[test]
@@ -358,15 +358,15 @@ fn nobody_shoots_from_where_they_are_not_or_through_their_shield() {
     let ben = s.fighter(1).pose.at;
     let far = at(me.x, me.y - LEASH - 1, 0);
     s.run("ann", move || game().fire(0, far, at(0, 1000, 0), 0))
-        .refused(PotshotError::BadStep);
+        .refused(HoldfastError::BadStep);
     // Nor from higher than they can jump, or farther than they can have come.
     let high = at(me.x, me.y, JUMP + 1);
     s.run("ann", move || game().fire(0, high, at(0, 1000, 0), 0))
-        .refused(PotshotError::BadStep);
+        .refused(HoldfastError::BadStep);
     s.step("ann", 0, at(me.x, me.y - LEASH, 0)).assert_success();
     s.pass(10);
     s.run("ann", move || game().fire(0, me, at(0, 1000, 0), 0))
-        .refused(PotshotError::BadStep);
+        .refused(HoldfastError::BadStep);
     s.pass(1000);
     s.step("ann", 0, me).assert_success();
     s.pass(10);
@@ -397,15 +397,15 @@ fn a_shot_costs_the_way_to_where_it_is_fired() {
     let aside = at(home.x, home.y - 390, 0);
     fire_from(&s, "ann", 0, aside).assert_success();
     // Not back at once, neither to fire nor to stand there.
-    fire_from(&s, "ann", 0, home).refused(PotshotError::BadStep);
-    s.run("ann", || game().step(0, vec![], 0, 0)).refused(PotshotError::BadStep);
+    fire_from(&s, "ann", 0, home).refused(HoldfastError::BadStep);
+    s.run("ann", || game().step(0, vec![], 0, 0)).refused(HoldfastError::BadStep);
     // There is where she is now.
     for _ in 0..5 {
         fire_from(&s, "ann", 0, aside).assert_success();
     }
     s.step("ann", 0, aside).assert_success();
     s.pass(10);
-    s.step("ann", 0, home).refused(PotshotError::BadStep);
+    s.step("ann", 0, home).refused(HoldfastError::BadStep);
     s.pass(700);
     s.step("ann", 0, home).assert_success();
 }
@@ -424,7 +424,7 @@ fn whoever_runs_and_fires_is_never_held_back() {
         let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
         s.pass(60);
         if s.fighter(0).rounds == rounds {
-            shot.refused(PotshotError::NotReady);
+            shot.refused(HoldfastError::NotReady);
         }
         if s.fighter(0).rounds == 0 {
             s.run("ann", || game().reload(0)).assert_success();
@@ -445,9 +445,9 @@ fn a_shot_costs_as_much_in_the_block_of_a_step() {
     // They are where they fired: that is where they are hit, and home is too far.
     s.fire("ann", 0, at(aside.x, aside.y, 100), 0).assert_success();
     assert_eq!(s.fighter(1).health, HEALTH - BODY);
-    s.step("ben", 1, home).refused(PotshotError::BadStep);
+    s.step("ben", 1, home).refused(HoldfastError::BadStep);
     s.pass(1000);
-    s.step("ben", 1, home).refused(PotshotError::BadStep);
+    s.step("ben", 1, home).refused(HoldfastError::BadStep);
     s.step("ben", 1, aside).assert_success();
 }
 
@@ -465,7 +465,7 @@ fn whoever_runs_and_fires_in_one_block_is_never_held_back() {
             let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0));
             s.pass(120);
             if s.fighter(0).rounds == rounds {
-                shot.refused(PotshotError::NotReady);
+                shot.refused(HoldfastError::NotReady);
             }
             if s.fighter(0).rounds == 0 {
                 s.run("ann", || game().reload(0)).assert_success();
@@ -620,7 +620,7 @@ fn nobody_comes_back_who_is_still_there() {
     let p = s.fighter(1).pose.at;
     s.fire("ann", 0, at(p.x, p.y, 100), 0).assert_success();
     s.pass(BACK_MS);
-    s.run("ben", || game().spawn(1)).refused(PotshotError::TooSoon);
+    s.run("ben", || game().spawn(1)).refused(HoldfastError::TooSoon);
     let ben = s.fighter(1);
     assert_eq!((ben.health, ben.pose.at), (HEALTH - BODY, p));
     s.stay();
@@ -674,8 +674,8 @@ fn shots_hurt_kill_and_count() {
     assert_eq!((ben.alive, ben.health, ben.deaths), (false, 0, 1));
     // The dead neither walk nor shoot, and come back after a while.
     let there = ben.pose.at;
-    s.step("ben", 1, there).refused(PotshotError::Down);
-    s.run("ben", || game().spawn(1)).refused(PotshotError::TooSoon);
+    s.step("ben", 1, there).refused(HoldfastError::Down);
+    s.run("ben", || game().spawn(1)).refused(HoldfastError::TooSoon);
     s.pass(BACK_MS);
     s.run("ben", || game().spawn(1)).assert_success();
     s.pass(10);
@@ -705,7 +705,7 @@ fn neither_a_step_nor_a_shot_goes_through_a_wall() {
     s.pass(1000);
     s.fire("ann", 0, at(-1000, 1100, 100), 0).assert_success();
     assert_eq!(s.fighter(1).health, HEALTH);
-    s.step("ann", 0, at(-1000, 1100, 0)).refused(PotshotError::BadStep);
+    s.step("ann", 0, at(-1000, 1100, 0)).refused(HoldfastError::BadStep);
     // It is not too far.
     s.step("ann", 0, at(-1200, 900, 0)).assert_success();
 }
@@ -714,11 +714,11 @@ fn neither_a_step_nor_a_shot_goes_through_a_wall() {
 fn a_step_has_few_corners_and_a_ray_an_end() {
     let s = duel();
     let home = s.fighter(0).pose.at;
-    s.run("ann", move || game().step(0, vec![home; PATH + 1], 0, 0)).refused(PotshotError::BadStep);
+    s.run("ann", move || game().step(0, vec![home; PATH + 1], 0, 0)).refused(HoldfastError::BadStep);
     s.run("ann", move || game().step(0, vec![home; PATH], 0, 0)).assert_success();
     s.pass(10);
     let fire = |far: i32| s.run("ann", move || game().fire(0, home, at(0, far, 0), 0));
-    fire(10_001).refused(PotshotError::NotAllowed);
+    fire(10_001).refused(HoldfastError::NotAllowed);
     fire(10_000).assert_success();
 }
 
@@ -743,19 +743,19 @@ fn the_gun_keeps_its_pace_and_empties() {
     s.fire("ann", 0, sky, 0).assert_success();
     // One shot may catch up with the one before, but no more than one.
     s.fire("ann", 0, sky, 0).assert_success();
-    s.fire("ann", 0, sky, 0).refused(PotshotError::NotReady);
+    s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
     for _ in 2..MAGAZINE {
         s.pass(SHOT_MS);
         s.fire("ann", 0, sky, 0).assert_success();
     }
     s.pass(SHOT_MS);
-    s.fire("ann", 0, sky, 0).refused(PotshotError::NotReady);
+    s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
     s.run("ann", || game().reload(0)).assert_success();
     s.pass(RELOAD_MS / 2);
-    s.fire("ann", 0, sky, 0).refused(PotshotError::NotReady);
+    s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
     s.pass(RELOAD_MS / 2);
     // A full gun has nothing to reload.
-    s.run("ann", || game().reload(0)).refused(PotshotError::NotReady);
+    s.run("ann", || game().reload(0)).refused(HoldfastError::NotReady);
     s.fire("ann", 0, sky, 0).assert_success();
 }
 
@@ -868,10 +868,10 @@ fn nothing_counts_once_the_time_is_up() {
     s.stay();
     let p = s.fighter(0).pose.at;
     s.pass(ends - s.now.get() / 1_000_000);
-    s.fire("cat", 2, at(p.x, p.y, 100), 0).refused(PotshotError::RoundOver);
-    s.run("cat", || game().step(2, vec![], 0, 0)).refused(PotshotError::RoundOver);
-    s.run("cat", || game().reload(2)).refused(PotshotError::RoundOver);
-    s.run("ben", || game().spawn(1)).refused(PotshotError::RoundOver);
+    s.fire("cat", 2, at(p.x, p.y, 100), 0).refused(HoldfastError::RoundOver);
+    s.run("cat", || game().step(2, vec![], 0, 0)).refused(HoldfastError::RoundOver);
+    s.run("cat", || game().reload(2)).refused(HoldfastError::RoundOver);
+    s.run("ben", || game().spawn(1)).refused(HoldfastError::RoundOver);
     s.run("anyone", || game().end()).assert_success();
     s.pass(10);
     assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 1 }]);
@@ -894,7 +894,7 @@ fn the_rest_counts_from_when_the_round_was_over() {
         let starts = s.round().starts;
         if late < REST_MS {
             assert_eq!(starts, over + REST_MS);
-            s.run("cat", || game().spawn(2)).refused(PotshotError::RoundOver);
+            s.run("cat", || game().spawn(2)).refused(HoldfastError::RoundOver);
             s.pass(starts - s.now.get() / 1_000_000);
         }
         s.run("cat", || game().spawn(2)).assert_success();
@@ -962,7 +962,7 @@ fn a_player_who_went_away_is_not_there() {
     s.pass(AWAY_MS);
     let me = s.fighter(0).pose.at;
     // Ann was silent as long, and comes back as from a death.
-    s.step("ann", 0, me).refused(PotshotError::Down);
+    s.step("ann", 0, me).refused(HoldfastError::Down);
     s.run("ann", || game().spawn(0)).assert_success();
     s.pass(10);
     s.seated.borrow_mut().retain(|(name, _)| name == "ann");
@@ -979,7 +979,7 @@ fn a_round_won_is_kept_on_stellar() {
     win(&s);
     assert_eq!(s.round().number, 2);
     // Nobody plays while the scores are read.
-    s.run("ann", || game().spawn(0)).refused(PotshotError::RoundOver);
+    s.run("ann", || game().spawn(0)).refused(HoldfastError::RoundOver);
     assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 1 }]);
     let sent = s.run("anyone", || port().delegation(1)).assert_return_as::<Option<Delegation>>();
     assert_eq!(sent.unwrap().commits, 1);
@@ -1000,11 +1000,11 @@ fn a_round_won_is_kept_on_stellar() {
     s.run("anyone", || game().end()).assert_success();
     s.pass(10);
     assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 2 }]);
-    s.run("anyone", || FlybyAppClient::new(&who("game")).flyby_release(1)).refused(PotshotError::NotAllowed);
+    s.run("anyone", || FlybyAppClient::new(&who("game")).flyby_release(1)).refused(HoldfastError::NotAllowed);
     s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(1)).assert_success();
     s.pass(10);
     // With no room on Stellar to keep a win in, nobody sits down.
-    s.run("cat", || game().join(2)).refused(PotshotError::WrongRoom);
+    s.run("cat", || game().join(2)).refused(HoldfastError::WrongRoom);
 }
 
 #[test]
@@ -1022,14 +1022,14 @@ fn only_the_port_brings_the_games_own_room_and_only_once() {
     let release = |caller: &str, delegation: u64| {
         s.run(caller, move || FlybyAppClient::new(&who("game")).flyby_release(delegation))
     };
-    bring(&s, "port", 2, HOME, &[]).refused(PotshotError::WrongRoom);
-    release("operator", 2).refused(PotshotError::WrongRoom);
+    bring(&s, "port", 2, HOME, &[]).refused(HoldfastError::WrongRoom);
+    release("operator", 2).refused(HoldfastError::WrongRoom);
     release("operator", 1).assert_success();
     s.pass(10);
-    release("operator", 1).refused(PotshotError::WrongRoom);
-    bring(&s, "operator", 2, HOME, &[]).refused(PotshotError::NotAllowed);
-    bring(&s, "port", 2, StellarAddress::Contract([9; 32]), &[]).refused(PotshotError::Stranger);
-    bring(&s, "port", 2, HOME, &known[1..]).refused(PotshotError::BadState);
+    release("operator", 1).refused(HoldfastError::WrongRoom);
+    bring(&s, "operator", 2, HOME, &[]).refused(HoldfastError::NotAllowed);
+    bring(&s, "port", 2, StellarAddress::Contract([9; 32]), &[]).refused(HoldfastError::Stranger);
+    bring(&s, "port", 2, HOME, &known[1..]).refused(HoldfastError::BadState);
     assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 3 }]);
     bring(&s, "port", 2, HOME, &[]).assert_success();
     s.pass(10);
@@ -1077,7 +1077,7 @@ fn a_round_whose_time_is_up_counts_before_the_room_closes() {
 fn there_is_no_ninth_seat() {
     let s = duel();
     for seat in [SEATS, u32::MAX] {
-        s.run("carl", move || game().join(seat)).refused(PotshotError::SeatTaken);
+        s.run("carl", move || game().join(seat)).refused(HoldfastError::SeatTaken);
     }
     s.run("carl", || game().join(SEATS - 1)).assert_success();
 }
@@ -1087,10 +1087,10 @@ fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     let s = duel();
     s.fire("ann", 0, at(-1750, 1000, 100), 0).assert_success();
     s.fire("ben", 1, at(1000, 1000, 100), 0).assert_success();
-    s.run("ann", || game().leave(1)).refused(PotshotError::NotAllowed);
+    s.run("ann", || game().leave(1)).refused(HoldfastError::NotAllowed);
     s.run("ben", || game().leave(1)).assert_success();
     s.pass(10);
-    s.run("ben", || game().step(1, vec![], 0, 0)).refused(PotshotError::NotAllowed);
+    s.run("ben", || game().step(1, vec![], 0, 0)).refused(HoldfastError::NotAllowed);
     s.seated.borrow_mut().retain(|(name, _)| name == "ann");
     // At once, and Ben may sit down elsewhere.
     s.enter("cat", 1);
@@ -1099,7 +1099,7 @@ fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     // Nobody heals by leaving and coming back faster than from a death.
     s.run("ben", || game().join(2)).assert_success();
     s.pass(10);
-    s.run("ben", || game().spawn(2)).refused(PotshotError::TooSoon);
+    s.run("ben", || game().spawn(2)).refused(HoldfastError::TooSoon);
     s.pass(BACK_MS);
     s.run("ben", || game().spawn(2)).assert_success();
 }
@@ -1129,8 +1129,8 @@ fn the_dead_neither_shoot_nor_reload() {
     kill(&s);
     s.pass(RELOAD_MS);
     let p = s.fighter(0).pose.at;
-    s.fire("ben", 1, at(p.x, p.y, 100), 0).refused(PotshotError::Down);
-    s.run("ben", || game().reload(1)).refused(PotshotError::Down);
+    s.fire("ben", 1, at(p.x, p.y, 100), 0).refused(HoldfastError::Down);
+    s.run("ben", || game().reload(1)).refused(HoldfastError::Down);
     assert_eq!(s.fighter(0).health, HEALTH);
 }
 
@@ -1235,17 +1235,17 @@ fn a_winner_known_from_stellar_counts_on() {
 fn an_idle_seat_can_be_taken_and_a_late_round_ended() {
     let s = Session::open();
     s.enter("ann", 0);
-    s.run("anyone", || game().end()).refused(PotshotError::TooSoon);
+    s.run("anyone", || game().end()).refused(HoldfastError::TooSoon);
     for seat in 1..SEATS - 1 {
         s.run(&format!("p{seat}"), move || game().join(seat)).assert_success();
         s.pass(10);
     }
     s.pass(AWAY_MS + 10);
     // Nobody loses a seat, and what they scored, while another one is empty.
-    s.run("ben", || game().join(0)).refused(PotshotError::SeatTaken);
+    s.run("ben", || game().join(0)).refused(HoldfastError::SeatTaken);
     s.run("cal", || game().join(SEATS - 1)).assert_success();
     s.pass(10);
-    s.run("ben", || game().join(SEATS - 1)).refused(PotshotError::SeatTaken);
+    s.run("ben", || game().join(SEATS - 1)).refused(HoldfastError::SeatTaken);
     s.enter("ben", 0);
     assert_eq!(s.fighter(0).player, who("ben"));
     s.pass(ROUND_MS);

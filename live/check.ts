@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
-const apps = ["OVERGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "POTSHOT"].map((name) => {
+const apps = ["OVERGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "HOLDFAST"].map((name) => {
   const at = process.env[`VITE_${name}`];
   assert(at, `VITE_${name} is not set`);
   return `${at}/`;
@@ -19,7 +19,7 @@ const pages = [
   ...["/", "/docs/", "/docs/first-app/", "/docs/council/", "/apps/", "/use/", "/status/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
   ...["/", "/play/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   ...apps,
-  ...["OVERGROW", "EXCHANGE", "POTSHOT"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
+  ...["OVERGROW", "EXCHANGE", "HOLDFAST"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
 ];
 for (const page of pages) {
   const answer = await get(page);

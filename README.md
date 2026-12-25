@@ -20,7 +20,7 @@ home when the app is done. Stellar stays the owner throughout.
 - **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
   Its contract always holds what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
-- **Potshot**, a first-person shooter for eight in `apps/potshot`. The contract decides every
+- **Holdfast**, a first-person shooter for eight in `apps/holdfast`. The contract decides every
   step and shot. Where its sounds and player moves come from is under
   [Credits](#credits).
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
@@ -44,7 +44,7 @@ Start at <http://localhost:5172>. It flies a counter from Stellar to the session
 and back, with a link to each transaction. Tapline is at <http://localhost:5173>:
 press "Play with test money". Squares go on sale after the first minute of
 prices. Overgrow is at <http://localhost:5174>; labelled computer
-players keep you company until enough people join, as they do in Potshot at
+players keep you company until enough people join, as they do in Holdfast at
 <http://localhost:5181>. Exchange is at
 <http://localhost:5175>: press "Trade with test money", then tap a price.
 Five smaller apps are templates for your own: dice at <http://localhost:5176>, a sealed-bid
@@ -282,7 +282,7 @@ Not built: private sessions, sessions in several regions, disputes.
   the same book. It makes its own keys and gets its own test money:
   `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
   the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.
-- **Two can play Potshot at full speed behind one internet address.** Someone who runs
+- **Two can play Holdfast at full speed behind one internet address.** Someone who runs
   and shoots makes up to 39 calls a second, each counts as three with its answer, and the
   gateway lets each address make 300.
   With more, players are held back now and then. Eight of them fill the disk with about
@@ -314,7 +314,7 @@ Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately.
 
 ## Credits
 
-These files in `apps/potshot/public` come from others:
+These files in `apps/holdfast/public` come from others:
 
 | File | From | Licence |
 | --- | --- | --- |

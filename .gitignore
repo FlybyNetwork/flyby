@@ -11,7 +11,7 @@ test_snapshots/
 apps/tapline/public/market.json
 apps/exchange/public/market.json
 apps/overgrow/public/game.json
-apps/potshot/public/game.json
+apps/holdfast/public/game.json
 apps/*/public/app.json
 site/public/counter.json
 site/public/oracle.json

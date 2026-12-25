@@ -82,9 +82,9 @@
 	import page
 }
 
-{$VITE_POTSHOT} {
+{$VITE_HOLDFAST} {
 	import door
-	root {$DIST:/dist}/potshot
+	root {$DIST:/dist}/holdfast
 	import page
 }
 
