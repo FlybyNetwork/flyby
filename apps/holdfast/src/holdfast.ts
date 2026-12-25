@@ -143,7 +143,7 @@ export namespace Holdfast {
 
     export interface FireArgs {
       seat: bigint;
-      at: __gh_codegen.holdfast$v0_1$arena$Point;
+      path: __gh_codegen.holdfast$v0_1$arena$Point[];
       ray: __gh_codegen.holdfast$v0_1$arena$Point;
       seen: bigint;
       stance: bigint;
@@ -256,7 +256,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("fire"),
           args: [
             { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-            { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
+            { name: __gh_s("path"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } }, max_len: 4294967295n } } },
             { name: __gh_s("ray"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
             { name: __gh_s("seen"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("stance"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
@@ -672,8 +672,8 @@ export const Holdfast = {
           type: spec.interfaces[1]!.methods[2]!.args[0]!.ty,
         },
         {
-          abiName: "at",
-          publicName: "at",
+          abiName: "path",
+          publicName: "path",
           type: spec.interfaces[1]!.methods[2]!.args[1]!.ty,
         },
         {

@@ -140,6 +140,8 @@ pub struct Track {
     pub trail: Vec<Mark>,
     /// What the last step cost, as `arena::cost` counts.
     pub walked: i32,
+    /// Counts the steps, so that a shot can say which one it knew of.
+    pub steps: u32,
     /// The round and life they last came into.
     pub round: u32,
     pub life: u32,
@@ -161,8 +163,10 @@ pub struct Gun {
     pub round: u32,
     /// When and where the last shot was fired.
     pub last: Mark,
-    /// What it cost the shooter to come there since their last step, as `arena::cost` counts.
+    /// What it cost the shooter to come there since their last step, as `arena::cost` counts,
+    /// and which step it knew of.
     pub gone: i32,
+    pub step: u32,
 }
 
 /// What the others' shots write.
@@ -419,53 +423,91 @@ impl Holdfast {
         }
     }
 
-    /// Moves the player, if they can have come this far, and tells what it cost. The way leads
-    /// past where they `fired` last.
-    fn go(track: &mut Track, path: &[Point], fired: Option<Gun>, now: u64) -> i32 {
+    /// Gives the player the way they saved up since their last step, and brings them down.
+    fn settle(track: &mut Track, now: u64) {
         let since = now.saturating_sub(track.trail[0].time).min(1000) as i32;
         track.leash = LEASH.min(track.leash + SPEED * since / 1000);
         Self::fall(track, now);
-        let stood = track.pose.at;
-        let mut cost = 0;
-        for to in path {
-            ensure(arena::inside(*to), HoldfastError::BadStep);
-            cost += arena::cost(track.pose.at, *to);
-            let short = cost <= track.leash * COST;
-            ensure(short && arena::passes(track.pose.at, *to), HoldfastError::BadStep);
+    }
+
+    /// Moves the player along the shortest end of `path` they can have come since their last step, or
+    /// along `all` of it, and tells what it cost. It counts the way to where they `fired` since that step.
+    fn go(track: &mut Track, path: &[Point], all: bool, fired: Option<Gun>, now: u64) -> Option<i32> {
+        // Before anything is worked out with them.
+        if !path.iter().all(|to| arena::inside(*to)) {
+            return None;
+        }
+        let (stood, ground, grounded) = (track.pose.at, track.ground, track.grounded);
+        let still = [stood];
+        let path = if path.is_empty() { &still[..] } else { path };
+        let most = track.leash * COST;
+        // The way to the shot. A step and a shot in one block know nothing of each other.
+        let shot = fired.map(|gun| {
+            let there = arena::cost(stood, gun.last.at);
+            if gun.step == track.steps {
+                (gun, gun.gone)
+            } else if gun.last.at == stood || arena::passes(stood, gun.last.at) {
+                (gun, there)
+            } else {
+                (gun, there.max(gun.gone + track.walked))
+            }
+        });
+        let mut rest = [0; PATH];
+        let (mut tail, mut back) = (0, None);
+        for n in (0..path.len()).rev() {
+            let to = path[n];
+            rest[n] = arena::rest(to);
+            if let Some(next) = path.get(n + 1) {
+                tail += arena::cost(to, *next);
+                if tail > most || !arena::passes(to, *next) {
+                    return None;
+                }
+            }
+            // Back from the shot to the last corner that they saw from there.
+            if let Some((gun, there)) = shot.filter(|_| back.is_none()) {
+                let on = arena::cost(gun.last.at, to) + tail;
+                if there + on <= most && (to == gun.last.at || arena::passes(gun.last.at, to)) {
+                    back = Some(on);
+                }
+            }
+            if all && n > 0 {
+                continue;
+            }
+            let mut cost = arena::cost(stood, to) + tail;
+            if let Some((gun, there)) = shot {
+                // With no corner in sight, back the way they came.
+                let round = || (there + cost).max(arena::cost(gun.last.at, path[path.len() - 1]));
+                let mut way = there + back.unwrap_or_else(round);
+                if gun.step != track.steps {
+                    // The shot may have been first, and the step has paid for some of its way.
+                    way = way.min(cost + (gun.gone + there - track.walked).max(0));
+                }
+                cost = cost.max(way);
+            }
+            if cost > most || (to != stood && !arena::passes(stood, to)) {
+                continue;
+            }
+            if Self::stands(track, &path[n..], &rest[n..], now) {
+                track.leash -= (cost + COST - 1) / COST;
+                return Some(cost);
+            }
+            (track.pose.at, track.ground, track.grounded) = (stood, ground, grounded);
+        }
+        None
+    }
+
+    /// Takes the player to every corner, as far as each is on the ground or no higher than they can be.
+    fn stands(track: &mut Track, path: &[Point], rest: &[i32], now: u64) -> bool {
+        path.iter().zip(rest).all(|(to, under)| {
             track.pose.at = *to;
-            let under = arena::rest(*to);
             // A top that is not at a whole centimetre is kept as the one below, and a page rounds.
             if to.z <= under + 1 {
-                track.ground = under;
+                track.ground = *under;
                 track.grounded = now;
-            } else {
-                ensure(Self::holds(track, under, now), HoldfastError::BadStep);
+                return true;
             }
-        }
-        if let Some(gun) = fired {
-            let (there, on) = (arena::cost(stood, gun.last.at), arena::cost(gun.last.at, track.pose.at));
-            let way = if gun.last.time > track.trail[0].time {
-                gun.gone + on
-            } else {
-                // Shot and step were in one block, and either may have been first.
-                let before = cost + (gun.gone + there - track.walked).max(0);
-                before.min(there + on)
-            };
-            cost = cost.max(way);
-        }
-        track.leash -= (cost + COST - 1) / COST;
-        ensure(track.leash >= 0, HoldfastError::BadStep);
-        let mark = Mark {
-            time: now,
-            at: track.pose.at,
-            crouched: track.pose.stance & CROUCHED > 0,
-        };
-        match track.trail.as_mut_slice() {
-            [last, before, ..] if now < before.time + GAP_MS => *last = mark,
-            _ => track.trail.insert(0, mark),
-        }
-        track.trail.truncate(TRAIL);
-        cost
+            Self::holds(track, *under, now)
+        })
     }
 
     /// Counts a round that is over before a seat changes hands, as its winner may sit there.
@@ -494,16 +536,18 @@ impl Holdfast {
 
     /// Ends the round and opens the next.
     fn finish(&mut self, round: Round, now: u64) {
-        let kills = |n: u32| {
-            let gun = Some(self.gun(n)).filter(|g| g.round == round.number);
-            gun.map_or(0, |g| g.kills)
-        };
-        let scores: Vec<_> = self.seated().map(|(n, t)| (kills(n), t.player)).collect();
-        let best = scores.iter().map(|(k, _)| *k).max().unwrap_or(0);
+        // Whoever left has no more than `left`, so any other gun is of someone who sits there.
         let left = self.left(&round);
-        let mut first = scores.iter().filter(|(k, _)| *k == best && best > left);
-        let winner = first.next().filter(|_| first.next().is_none());
-        let winner = winner.map(|(_, player)| *player);
+        let guns = (0..SEATS).map(|n| (n, self.gun(n)));
+        let scores = guns.filter(|(_, gun)| gun.round == round.number && gun.kills > left);
+        let (mut best, mut first) = (0, None);
+        for (n, gun) in scores {
+            if gun.kills >= best {
+                first = (gun.kills > best).then_some(n);
+                best = gun.kills;
+            }
+        }
+        let winner = first.and_then(|n| self.track(n)).map(|track| track.player);
         // With the room gone home there is nowhere to keep a win.
         let open = self.room.try_get().none_if_missing();
         let winner = winner.filter(|_| open.is_some());
@@ -632,6 +676,7 @@ impl Holdfast {
             pose: Pose::default(),
             trail,
             walked: 0,
+            steps: 0,
             round: 0,
             life: old.map_or(1, |t| t.life + 1),
             shield: 0,
@@ -720,7 +765,20 @@ impl Holdfast {
         ensure(path.len() <= PATH, HoldfastError::BadStep);
         let fired = self.fired(seat, &track);
         track.pose.stance = stance & STANCES;
-        track.walked = Self::go(&mut track, &path, fired, now);
+        Self::settle(&mut track, now);
+        let cost = Self::go(&mut track, &path, true, fired, now);
+        track.walked = cost.or_throw(HoldfastError::BadStep);
+        track.steps = track.steps.wrapping_add(1);
+        let mark = Mark {
+            time: now,
+            at: track.pose.at,
+            crouched: stance & CROUCHED > 0,
+        };
+        match track.trail.as_mut_slice() {
+            [last, before, ..] if now < before.time + GAP_MS => *last = mark,
+            _ => track.trail.insert(0, mark),
+        }
+        track.trail.truncate(TRAIL);
         track.pose.yaw = yaw;
         track.pose.pitch = pitch;
         self.tracks.at_mut(&seat).set_exclusive(&track);
@@ -732,10 +790,10 @@ impl Holdfast {
         });
     }
 
-    /// Fires along `ray`, which ends where the shot would, from `at`, where the player
-    /// can have come since their last step. `seen` is the block time in milliseconds
-    /// of what was on the player's screen.
-    pub fn fire(&mut self, seat: u32, at: Point, ray: Point, seen: u64, stance: u32) {
+    /// Fires along `ray`, which ends where the shot would, from the end of `path`. That has the
+    /// player's last corners, and may begin with some they told in a step. `seen` is the block time
+    /// in milliseconds of what was on the player's screen.
+    pub fn fire(&mut self, seat: u32, path: Vec<Point>, ray: Point, seen: u64, stance: u32) {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
@@ -758,7 +816,12 @@ impl Holdfast {
         gun.ready = gun.ready.max(now.saturating_sub(BUNCH_MS)) + SHOT_MS;
         // The track is not kept, as only the player's own steps write it.
         let fired = self.fired(seat, &track);
-        gun.gone = Self::go(&mut track, &[at], fired, now);
+        ensure((1..=PATH).contains(&path.len()), HoldfastError::BadStep);
+        Self::settle(&mut track, now);
+        let gone = Self::go(&mut track, &path, false, fired, now);
+        gun.gone = gone.or_throw(HoldfastError::BadStep);
+        gun.step = track.steps;
+        let at = track.pose.at;
         let crouched = stance & CROUCHED > 0;
         gun.last = Mark { time: now, at, crouched };
 
@@ -862,6 +925,8 @@ impl Holdfast {
         track.pose.at = at;
         track.ground = arena::rest(at);
         track.grounded = now;
+        track.walked = 0;
+        track.steps += 1;
         track.trail = [Mark { time: now, at, crouched: false }].into();
         game.tracks.at_mut(&seat).set_exclusive(&track);
     }

@@ -370,9 +370,12 @@ export class Shooter {
     return run(this.#wallet, step.invocation(this.#app, gas(), args), step, 3000);
   }
 
-  /** `seen` is the session's time of what was on the screen. */
-  fire(seat: number, at: Point, ray: Point, seen: number, stance: number) {
-    const args = { seat: BigInt(seat), at: wide(at), ray: wide(ray), seen: BigInt(Math.max(0, Math.round(seen))), stance: BigInt(stance) };
+  /**
+   * Fires from the end of `path`, whose corners may begin before a step that is still on its way.
+   * `seen` is the session's time of what was on the screen.
+   */
+  fire(seat: number, path: Point[], ray: Point, seen: number, stance: number) {
+    const args = { seat: BigInt(seat), path: path.map(wide), ray: wide(ray), seen: BigInt(Math.max(0, Math.round(seen))), stance: BigInt(stance) };
     return run(this.#wallet, fire.invocation(this.#app, gas(), args), fire, 3000);
   }
 

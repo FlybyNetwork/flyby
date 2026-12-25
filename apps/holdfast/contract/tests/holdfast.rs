@@ -2,6 +2,7 @@ use flyby_engine::*;
 use holdfast::arena::*;
 use holdfast::dock::{BOXES, STARTS};
 use holdfast::*;
+use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -159,7 +160,7 @@ impl Session {
             z: (target.z - at.z - EYE) * 2,
         };
         let seen = self.now.get() / 1_000_000 - ago;
-        let shot = self.run(player, move || game().fire(seat, at, ray, seen, 0));
+        let shot = self.run(player, move || game().fire(seat, vec![at], ray, seen, 0));
         // Reads see what a block did only after it.
         self.pass(10);
         shot
@@ -449,10 +450,10 @@ fn nobody_leaves_the_world() {
     let far = [at(i32::MAX, i32::MIN, i32::MAX), at(i32::MIN, 0, 0), at(0, i32::MAX, 0), at(350, -2100, i32::MAX), at(350, -2100, i32::MIN)];
     for to in far {
         s.step("ann", 0, to).refused(HoldfastError::BadStep);
-        s.run("ann", move || game().fire(0, to, at(0, 1, 0), 0, 0)).refused(HoldfastError::BadStep);
-        s.run("ann", move || game().fire(0, ANN, to, u64::MAX, u32::MAX)).refused(HoldfastError::NotAllowed);
+        s.run("ann", move || game().fire(0, vec![to], at(0, 1, 0), 0, 0)).refused(HoldfastError::BadStep);
+        s.run("ann", move || game().fire(0, vec![ANN], to, u64::MAX, u32::MAX)).refused(HoldfastError::NotAllowed);
     }
-    s.run("ann", move || game().fire(0, ANN, at(0, 0, 0), u64::MAX, u32::MAX)).assert_success();
+    s.run("ann", move || game().fire(0, vec![ANN], at(0, 0, 0), u64::MAX, u32::MAX)).assert_success();
     s.run("ann", move || game().step(0, vec![ANN; PATH], u32::MAX, i32::MIN, u32::MAX)).assert_success();
     s.pass(10);
     assert_eq!(s.fighter(0).pose.stance, 15);
@@ -494,15 +495,15 @@ fn nobody_shoots_from_where_they_are_not_or_through_their_shield() {
     let me = s.fighter(0).pose.at;
     let ben = s.fighter(1).pose.at;
     let far = at(me.x, me.y - LEASH - 1, 0);
-    s.run("ann", move || game().fire(0, far, at(0, 1000, 0), 0, 0))
+    s.run("ann", move || game().fire(0, vec![far], at(0, 1000, 0), 0, 0))
         .refused(HoldfastError::BadStep);
     // Nor from higher than they can jump, or farther than they can have come.
     let high = at(me.x, me.y, JUMP + 1);
-    s.run("ann", move || game().fire(0, high, at(0, 1000, 0), 0, 0))
+    s.run("ann", move || game().fire(0, vec![high], at(0, 1000, 0), 0, 0))
         .refused(HoldfastError::BadStep);
     s.step("ann", 0, at(me.x, me.y - LEASH, 0)).assert_success();
     s.pass(10);
-    s.run("ann", move || game().fire(0, me, at(0, 1000, 0), 0, 0))
+    s.run("ann", move || game().fire(0, vec![me], at(0, 1000, 0), 0, 0))
         .refused(HoldfastError::BadStep);
     s.pass(1000);
     s.step("ann", 0, me).assert_success();
@@ -520,7 +521,7 @@ fn nobody_shoots_from_where_they_are_not_or_through_their_shield() {
 
 /// Fires from a place that is not the last one the player stepped to.
 fn fire_from(s: &Session, player: &str, seat: u32, from: Point) -> TransactResult {
-    let shot = s.run(player, move || game().fire(seat, from, at(0, 1000, 0), 0, 0));
+    let shot = s.run(player, move || game().fire(seat, vec![from], at(0, 1000, 0), 0, 0));
     s.pass(SHOT_MS);
     shot
 }
@@ -556,7 +557,7 @@ fn whoever_runs_and_fires_is_never_held_back() {
         s.pass(50);
         let from = place(ms + 50);
         let rounds = s.fighter(0).rounds;
-        let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0, 0));
+        let shot = s.run("ann", move || game().fire(0, vec![from], at(0, 1000, 0), 0, 0));
         s.pass(60);
         if s.fighter(0).rounds == rounds {
             shot.refused(HoldfastError::NotReady);
@@ -575,7 +576,7 @@ fn a_shot_costs_as_much_in_the_block_of_a_step() {
     s.pass(1000);
     // Calls are in one block until time passes.
     s.step("ben", 1, home).assert_success();
-    s.run("ben", move || game().fire(1, aside, at(0, 1000, 0), 0, 0)).assert_success();
+    s.run("ben", move || game().fire(1, vec![aside], at(0, 1000, 0), 0, 0)).assert_success();
     s.pass(10);
     // They are where they fired: that is where they are hit, and home is too far.
     s.fire("ann", 0, at(aside.x, aside.y, AIM), 0).assert_success();
@@ -584,6 +585,176 @@ fn a_shot_costs_as_much_in_the_block_of_a_step() {
     s.pass(1000);
     s.step("ben", 1, home).refused(HoldfastError::BadStep);
     s.step("ben", 1, aside).assert_success();
+}
+
+/// Either side of the end of a wall 140 high, and round it: from `HERE` over `TURN` to `THERE`.
+const HERE: Point = at(4015, -2835, 0);
+const BEND: Point = at(4015, -2871, 0);
+const TURN: Point = at(4185, -2871, 0);
+const THERE: Point = at(4185, -2835, 0);
+
+fn shoot_from(s: &Session, path: &[Point]) -> TransactResult {
+    let path = path.to_vec();
+    s.run("ann", move || game().fire(0, path, at(0, 0, 9000), 0, 0))
+}
+
+#[test]
+fn a_shot_leaves_from_the_end_of_its_path() {
+    let s = duel();
+    s.put(0, BEND);
+    for path in [vec![], vec![BEND; PATH + 1], vec![BEND, at(i32::MAX, i32::MIN, 0), BEND], vec![THERE]] {
+        shoot_from(&s, &path).refused(HoldfastError::BadStep);
+    }
+    // Round the corner, with the step there still to come.
+    let shot = shoot_from(&s, &[TURN, THERE]);
+    shot.assert_success();
+    assert_eq!(shot.filter_events::<ShotEvent>(&who("game"))[0].payload().from, Point { z: EYE, ..THERE });
+    // The step comes, and then a shot that still tells the corners from before it.
+    s.walk("ann", 0, vec![TURN, THERE]).assert_success();
+    s.pass(SHOT_MS);
+    shoot_from(&s, &[HERE, BEND, TURN, THERE]).assert_success();
+    // Only half of the way has come.
+    s.put(0, BEND);
+    s.walk("ann", 0, vec![TURN]).assert_success();
+    s.pass(SHOT_MS);
+    shoot_from(&s, &[HERE, BEND, TURN, THERE]).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(0).rounds, MAGAZINE - 3);
+}
+
+#[test]
+fn a_shot_can_be_made_in_a_jump_off_a_box() {
+    let s = duel();
+    // Beside something 247 high, up its side, over its edge, and off again.
+    let (foot, up, edge) = (at(362, -3786, 0), at(362, -3786, 247), at(345, -3786, 247));
+    let off = at(430, -3786, 330);
+    assert_eq!((rest(edge), rest(off)), (247, 0));
+    s.put(0, foot);
+    s.pass(1000);
+    for path in [vec![off], vec![up, off], vec![edge, off]] {
+        shoot_from(&s, &path).refused(HoldfastError::BadStep);
+    }
+    shoot_from(&s, &[foot, up, edge, off]).assert_success();
+    s.walk("ann", 0, vec![up, edge]).assert_success();
+    s.pass(SHOT_MS);
+    shoot_from(&s, &[foot, up, edge, off]).assert_success();
+    // They may be no higher than a jump from there.
+    s.pass(1000);
+    shoot_from(&s, &[edge, Point { z: 247 + JUMP + 1, ..off }]).refused(HoldfastError::BadStep);
+    shoot_from(&s, &[edge, Point { z: 247 + JUMP, ..off }]).assert_success();
+}
+
+#[test]
+fn a_shot_round_a_corner_is_no_way_through_the_wall() {
+    // From behind the wall round its end is 206, and as much back. Through it, back is 170.
+    assert!(!passes(THERE, HERE));
+    for wait in [10, 100] {
+        let peek = |lands: bool| {
+            let s = duel();
+            s.put(0, BEND);
+            s.pass(1000);
+            if lands {
+                // In one block with a step.
+                s.step("ann", 0, BEND).assert_success();
+            }
+            shoot_from(&s, &[TURN, THERE]).assert_success();
+            s.pass(wait);
+            s
+        };
+        for lands in [false, true] {
+            let s = peek(lands);
+            for path in [vec![HERE], vec![BEND, HERE], vec![TURN, THERE, TURN, BEND, HERE]] {
+                s.walk("ann", 0, path).refused(HoldfastError::BadStep);
+            }
+            s.pass(SHOT_MS);
+            shoot_from(&s, &[HERE]).refused(HoldfastError::BadStep);
+            shoot_from(&s, &[TURN, BEND, HERE]).refused(HoldfastError::BadStep);
+
+            // On from there costs what it is, once.
+            let s = peek(lands);
+            s.walk("ann", 0, vec![TURN, THERE]).assert_success();
+            s.pass(10);
+            shoot_from(&s, &[TURN, BEND, HERE]).refused(HoldfastError::BadStep);
+            s.walk("ann", 0, vec![Point { y: THERE.y + 215, ..THERE }]).refused(HoldfastError::BadStep);
+            s.walk("ann", 0, vec![Point { y: THERE.y + 180, ..THERE }]).assert_success();
+        }
+    }
+}
+
+#[test]
+fn a_step_that_knew_nothing_of_the_shot_is_paid_for_later() {
+    // In one block, so the step back behind the wall is taken for all that they did.
+    for shot_first in [true, false] {
+        let s = duel();
+        s.put(0, BEND);
+        s.pass(1000);
+        for shoots in [shot_first, !shot_first] {
+            if shoots {
+                shoot_from(&s, &[TURN, THERE]).assert_success();
+            } else {
+                s.step("ann", 0, HERE).assert_success();
+            }
+        }
+        // They are held there until they are where the shot was.
+        for ms in [10, 1000] {
+            s.pass(ms);
+            s.walk("ann", 0, vec![]).refused(HoldfastError::BadStep);
+            s.walk("ann", 0, vec![BEND, HERE]).refused(HoldfastError::BadStep);
+            shoot_from(&s, &[HERE]).refused(HoldfastError::BadStep);
+        }
+        s.walk("ann", 0, vec![BEND, TURN, THERE]).assert_success();
+    }
+}
+
+#[test]
+fn whoever_runs_round_a_wall_and_fires_is_never_held_back() {
+    let round = [at(4005, -2880, 0), at(4195, -2880, 0), at(4195, -2320, 0), at(4005, -2320, 0)];
+    let sides = [190, 560, 190, 560];
+    // The corners since `from`, and where they are after `to` centimetres.
+    let way = |from: i32, to: i32| {
+        let (mut path, mut n, mut far) = (vec![], 0, 0);
+        while far + sides[n % 4] < to {
+            far += sides[n % 4];
+            n += 1;
+            if far > from {
+                path.push(round[n % 4]);
+            }
+        }
+        let (a, b, part) = (round[n % 4], round[(n + 1) % 4], to - far);
+        path.push(at(a.x + (b.x - a.x).signum() * part, a.y + (b.y - a.y).signum() * part, 0));
+        path
+    };
+    for shot_first in [true, false] {
+        let s = duel();
+        s.put(0, round[0]);
+        s.pass(100);
+        for n in 0..60 {
+            let (from, to) = (n * 580 * 12 / 100, (n + 1) * 580 * 12 / 100);
+            // As a page tells it: with what the step before had, as that may not be there yet.
+            let path = way((from - 70).max(0), to);
+            let rounds = s.fighter(0).rounds;
+            let mut fire = || shoot_from(&s, &path).assert_success();
+            if shot_first {
+                fire();
+            }
+            s.walk("ann", 0, way(from, to)).assert_success();
+            if !shot_first {
+                fire();
+            }
+            s.pass(120);
+            assert_eq!(s.fighter(0).rounds, rounds - 1);
+            if rounds == 1 {
+                s.put(0, *way(from, to).last().unwrap());
+                s.run("ann", || game().reload(0)).assert_success();
+                let mut left = EMPTY_MS;
+                while left > 0 {
+                    s.walk("ann", 0, vec![]).assert_success();
+                    s.pass(left.min(1000));
+                    left -= left.min(1000);
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -597,7 +768,7 @@ fn whoever_runs_and_fires_in_one_block_is_never_held_back() {
             let from = place(ms - early);
             s.step("ann", 0, place(ms)).assert_success();
             let rounds = s.fighter(0).rounds;
-            let shot = s.run("ann", move || game().fire(0, from, at(0, 1000, 0), 0, 0));
+            let shot = s.run("ann", move || game().fire(0, vec![from], at(0, 1000, 0), 0, 0));
             s.pass(120);
             if s.fighter(0).rounds == rounds {
                 shot.refused(HoldfastError::NotReady);
@@ -687,7 +858,7 @@ fn nobody_wins_with_as_many_kills_as_someone_who_left() {
 fn a_shot_that_meets_nothing_ends_where_its_ray_does() {
     let s = duel();
     let feet = s.fighter(0).pose.at;
-    let shot = s.run("ann", move || game().fire(0, feet, at(200, -100, 60), 0, 0));
+    let shot = s.run("ann", move || game().fire(0, vec![feet], at(200, -100, 60), 0, 0));
     shot.assert_success();
     let shot = &shot.filter_events::<ShotEvent>(&who("game"))[0];
     let end = at(feet.x + 200, feet.y - 100, feet.z + EYE + 60);
@@ -722,7 +893,7 @@ fn a_shooter_can_be_hit_where_they_fired() {
     let s = duel();
     let home = s.fighter(1).pose.at;
     let aside = at(home.x + 300, home.y, 0);
-    s.run("ben", move || game().fire(1, aside, at(0, 1000, 0), 0, 0)).assert_success();
+    s.run("ben", move || game().fire(1, vec![aside], at(0, 1000, 0), 0, 0)).assert_success();
     s.pass(50);
     s.fire("ann", 0, at(aside.x, aside.y, AIM), 0).assert_success();
     assert_eq!(s.hurt(1), BODY);
@@ -868,7 +1039,7 @@ fn a_hit_says_where_and_how_much() {
 fn the_eyes_and_the_body_are_lower_in_a_crouch() {
     let s = duel();
     let shoot = |stance: u32| {
-        let shot = s.run("ann", move || game().fire(0, ANN, at(0, 800, 0), 0, stance));
+        let shot = s.run("ann", move || game().fire(0, vec![ANN], at(0, 800, 0), 0, stance));
         shot.assert_success();
         s.pass(SHOT_MS);
         let shot = &shot.filter_events::<ShotEvent>(&who("game"))[0];
@@ -891,7 +1062,7 @@ fn the_eyes_and_the_body_are_lower_in_a_crouch() {
     let now = || s.now.get() / 1_000_000;
     let level = |stance: u32| {
         let seen = now();
-        let shot = s.run("ann", move || game().fire(0, ANN, at(0, 800, 0), seen, stance));
+        let shot = s.run("ann", move || game().fire(0, vec![ANN], at(0, 800, 0), seen, stance));
         s.pass(SHOT_MS);
         shot.filter_events::<ShotEvent>(&who("game"))[0].payload().hit.map(|h| h.zone)
     };
@@ -908,7 +1079,7 @@ fn a_shot_meets_whoever_stood_when_it_was_seen() {
     s.pass(50);
     let level = |ago: u64| {
         let seen = s.now.get() / 1_000_000 - ago;
-        s.run("ann", move || game().fire(0, ANN, at(0, 800, 0), seen, 0)).assert_success();
+        s.run("ann", move || game().fire(0, vec![ANN], at(0, 800, 0), seen, 0)).assert_success();
         s.pass(10);
         s.hurt(1)
     };
@@ -965,7 +1136,7 @@ fn a_step_has_few_corners_and_a_ray_an_end() {
     s.run("ann", move || game().step(0, vec![home; PATH + 1], 0, 0, 0)).refused(HoldfastError::BadStep);
     s.run("ann", move || game().step(0, vec![home; PATH], 0, 0, 0)).assert_success();
     s.pass(10);
-    let fire = |far: i32| s.run("ann", move || game().fire(0, home, at(0, far, 0), 0, 0));
+    let fire = |far: i32| s.run("ann", move || game().fire(0, vec![home], at(0, far, 0), 0, 0));
     fire(REACH as i32 + 1).refused(HoldfastError::NotAllowed);
     fire(REACH as i32).assert_success();
 }
@@ -1037,7 +1208,7 @@ fn two_hits_on_one_player_in_a_block_both_count() {
     let shoot = |player: &str, seat: u32, ray: Point| {
         let at = s.fighter(seat).pose.at;
         let seen = s.now.get() / 1_000_000;
-        s.run(player, move || game().fire(seat, at, ray, seen, 0))
+        s.run(player, move || game().fire(seat, vec![at], ray, seen, 0))
     };
     let from_cat = at(0, (ben.y - CAT.y) * 2, -160);
     shoot("ann", 0, at(0, 800, -160)).assert_success();
@@ -1057,7 +1228,7 @@ fn nobody_leaves_in_the_block_of_their_own_shot() {
     let at = s.fighter(0).pose.at;
     let ray = Point { x: 0, y: 800, z: 0 };
     let seen = s.now.get() / 1_000_000;
-    s.run("ann", move || game().fire(0, at, ray, seen, 0)).assert_success();
+    s.run("ann", move || game().fire(0, vec![at], ray, seen, 0)).assert_success();
     assert!(!s.run("ann", || game().leave(0)).is_success());
     s.pass(10);
     s.run("ann", || game().leave(0)).assert_success();
@@ -1508,4 +1679,180 @@ fn an_idle_seat_can_be_taken_and_a_late_round_ended() {
     // Nobody scored, so nobody won.
     let best: Vec<Winner> = s.run("anyone", || game().standings()).assert_return_as();
     assert!(best.is_empty());
+}
+
+/// The most that one call has to hold: everyone's places, and standings to write with a last kill.
+#[test]
+fn a_full_room_fits_in_the_memory_of_a_call() {
+    let state: Vec<u8> = (0..WINNERS as u32)
+        .flat_map(|i| [who(&format!("winner {i}")).as_ref(), &(100 - i).to_be_bytes()].concat())
+        .collect();
+    let s = duel_in(&state);
+    for seat in 2..SEATS {
+        s.enter(&format!("p{seat}"), seat);
+    }
+    for _ in 1..KILLS {
+        kill(&s);
+    }
+    s.pass(BACK_MS);
+    s.run("ben", || game().spawn(1)).assert_success();
+    s.pass(10);
+    s.put(1, BEN);
+    for _ in 0..80 {
+        s.stay();
+        s.pass(40);
+    }
+    if s.fighter(0).rounds < 6 {
+        s.run("ann", || game().reload(0)).assert_success();
+        s.pass(RELOAD_MS);
+    }
+    for seat in 2..SEATS {
+        let from = s.fighter(seat).pose.at;
+        s.run(&format!("p{seat}"), move || game().fire(seat, vec![from], at(0, 0, 9000), 0, 0)).assert_success();
+    }
+    pop(&s, "ann", 0, 1);
+    assert_eq!((s.round().number, s.standings().len()), (2, WINNERS));
+}
+
+/// Pseudo-random numbers from `low` to `high`, the same ones each time.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, low: i32, high: i32) -> i32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        low + (self.0 % (high - low + 1) as u64) as i32
+    }
+
+    /// Near a side of one of the boxes, as on open ground every sum gives the same.
+    fn place(&mut self) -> Point {
+        let b = block(self.roll(0, BOXES.len() as i32 - 1) as usize);
+        let mut near = |low: i32, high: i32, by: i32| {
+            let edge = if self.roll(0, 1) == 0 { low } else { high };
+            edge + self.roll(-by, by)
+        };
+        at(near(b.low.x, b.high.x, 200), near(b.low.y, b.high.y, 200), near(b.low.z, b.high.z, 200))
+    }
+}
+
+#[test]
+fn the_grid_finds_what_a_look_at_every_box_does() {
+    let all: Vec<Block> = (0..BOXES.len()).map(block).collect();
+    let covers = |b: &Block, p: Point, half: i32| {
+        b.low.x < p.x + half && b.high.x > p.x - half && b.low.y < p.y + half && b.high.y > p.y - half
+    };
+    let mut dice = Dice(42);
+    let (mut blocked, mut stopped, mut stood, mut held) = (0, 0, 0, 0);
+    for _ in 0..20_000 {
+        let from = dice.place();
+        let step = |dice: &mut Dice| dice.roll(-400, 400) / dice.roll(1, 20);
+        let to = at(from.x + step(&mut dice), from.y + step(&mut dice), from.z + step(&mut dice));
+
+        let ground = if to.x <= QUAY { 0 } else { BED };
+        let under = all.iter().filter(|b| covers(b, to, RADIUS) && b.high.z <= to.z + STEP_UP);
+        let under = under.map(|b| b.high.z).fold(ground, i32::max);
+        assert_eq!(floor(to), under, "{to:?}");
+        stood += (under != ground) as u32;
+
+        let reach = all.iter().filter(|b| covers(b, to, RADIUS + GRASP) && b.high.z <= from.z + CLIMB);
+        let reach = reach.map(|b| b.high.z).max();
+        assert_eq!(ledge(to, from.z), reach, "{to:?}");
+        held += reach.is_some() as u32;
+
+        let half = RADIUS - 2;
+        let way = at(to.x - from.x, to.y - from.y, to.z - from.z);
+        let free = all.iter().all(|b| {
+            let low = at(b.low.x - half, b.low.y - half, b.low.z - LOW);
+            let high = at(b.high.x + half, b.high.y + half, b.high.z - STEP_UP);
+            let within = |v: i32, low: i32, high: i32| low <= v && v < high;
+            let stands = within(to.x, low.x, high.x) && within(to.y, low.y, high.y) && within(to.z, low.z, high.z);
+            !stands && enters(from, way, low, high).is_none()
+        });
+        assert_eq!(passes(from, to), free, "{from:?} {to:?}");
+        blocked += !free as u32;
+
+        // Along an axis too, where a shot can lie in the face of a box or the edge of a cell.
+        let far = [300, 5000, REACH as i32][dice.roll(0, 2) as usize];
+        let way = |dice: &mut Dice| if dice.roll(0, 3) == 0 { 0 } else { dice.roll(-far, far) };
+        let ray = at(way(&mut dice), way(&mut dice), way(&mut dice) / 4);
+        let wall_at = all.iter().filter(|b| !b.bare).filter_map(|b| enters(from, ray, b.low, b.high));
+        let wall_at = wall_at.fold(1 << 20, i32::min);
+        assert_eq!(wall(from, ray), wall_at, "{from:?} {ray:?}");
+        stopped += (wall_at < 1 << 20) as u32;
+    }
+    // Enough of either answer for that to say something.
+    for count in [blocked, stopped, stood, held] {
+        assert!((1000..19_000).contains(&count), "{:?}", [blocked, stopped, stood, held]);
+    }
+}
+
+/// `BUILT=1 cargo test -p holdfast -- --ignored --nocapture` prints them.
+#[test]
+#[ignore = "a measurement"]
+fn costs() {
+    let s = Session::open();
+    for seat in 0..SEATS {
+        s.enter(&format!("p{seat}"), seat);
+    }
+    let measure = |what: &str, seat: u32, call: Box<dyn FnOnce() + std::panic::UnwindSafe>| {
+        let ran = s.run(&format!("p{seat}"), move || {
+            let before = gas_remaining();
+            call();
+            before - gas_remaining()
+        });
+        let stack = ran.rv32_stack_usage().and_then(|stack| stack.bytes_used());
+        println!("{what}: {} gas, {stack:?} bytes of stack", ran.assert_return_as::<u64>());
+        s.pass(200);
+    };
+    // Everyone's trail is full, and they fired since their last step.
+    for _ in 0..30 {
+        s.stay();
+        s.pass(40);
+    }
+    // Where the most boxes are: at the ship's bow, on its deck.
+    let crowd = |p: &Point| (0..BOXES.len()).map(block).filter(|b| b.low.x < p.x + 300 && b.high.x > p.x - 300 && b.low.y < p.y + 300 && b.high.y > p.y - 300).count();
+    let decks = (0..BOXES.len()).map(block).map(|b| at((b.low.x + b.high.x) / 2, (b.low.y + b.high.y) / 2, b.high.z));
+    let deck = decks.filter(|p| inside(*p) && passes(*p, *p) && floor(*p) == p.z && passes(*p, at(p.x, p.y + 24, p.z)));
+    let deck = deck.max_by_key(crowd).unwrap();
+    for (name, place) in [("in the yard", ANN), ("on the ship", deck)] {
+        s.put(0, place);
+        s.pass(1000);
+        for corners in [0, 1, 4, 16] {
+            let path = (0..corners).map(|n| at(place.x, place.y + 24 * ((n + 1) % 2), place.z)).collect();
+            measure(&format!("step of {corners} {name}"), 0, Box::new(move || game().step(0, path, 0, 0, 0)));
+            s.pass(1000);
+        }
+    }
+    // Every end of the path is tried, and each is too high only at its last corner.
+    s.put(0, deck);
+    s.pass(1000);
+    let mut path: Vec<Point> = (0..PATH as i32).map(|n| at(deck.x, deck.y + 24 * (n % 2), deck.z)).collect();
+    path[PATH - 1].z += JUMP + 1;
+    measure("shot refused at the end of 16", 0, Box::new(move || {
+        assert!(game().try_fire(0, path, at(0, 1000, 0), 0, 0).is_err());
+    }));
+    for (name, place, ray) in [
+        ("near", ANN, at(0, 1500, -100)),
+        ("long, over everything", ANN, at(-20_000, 13_000, 9000)),
+        ("long, along the yard", at(-6100, -4100, 0), at(20_000, 13_000, 0)),
+        ("from the ship", deck, at(-300, 20_000, 3000)),
+    ] {
+        s.put(0, place);
+        for seat in 1..SEATS {
+            s.run(&format!("p{seat}"), move || game().reload(seat));
+            let from = s.fighter(seat).pose.at;
+            s.run(&format!("p{seat}"), move || game().fire(seat, vec![from], at(0, 0, 20_000), 0, 0));
+        }
+        s.pass(200);
+        let seen = s.now.get() / 1_000_000 - REWIND_MS;
+        measure(&format!("shot {name}"), 0, Box::new(move || game().fire(0, vec![place], ray, seen, 0)));
+    }
+    s.stay();
+    measure("reload", 0, Box::new(|| game().reload(0)));
+    s.pass(AWAY_MS);
+    measure("coming back", 0, Box::new(|| game().spawn(0)));
+    let round = s.round();
+    s.pass(round.ends - s.now.get() / 1_000_000);
+    measure("end of a round", 0, Box::new(|| game().end()));
 }
