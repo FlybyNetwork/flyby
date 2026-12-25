@@ -1,4 +1,4 @@
-import { readdir, stat, statfs } from "node:fs/promises";
+import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { ENGINE_MEMORY } from "./node.ts";
 
@@ -6,21 +6,29 @@ import { ENGINE_MEMORY } from "./node.ts";
 const LOW_GB = 10;
 /** With less than this no more calls are taken. */
 const FULL_GB = 2;
-/** Shares of the engine's memory, which stops at some 70% of what it is given. */
-const LOW_MEMORY = 0.3;
-const FULL_MEMORY = 0.5;
+/** Shares of the engine's memory. It stops with some 70% in use: see `scripts/memory.ts`. */
+const LOW_MEMORY = 0.35;
+const FULL_MEMORY = 0.55;
 
-const UNITS = { "": 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
+const UNITS = { "": 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
 export function bytesOf(size: string) {
-  const [, count, unit] = /^(\d+)([KMGT]?)(?:I?B)?$/.exec(size.toUpperCase()) ?? [];
+  const [, count, unit] = /^(\d+)([KMG]?)$/.exec(size.toUpperCase()) ?? [];
   if (!count) throw new Error(`Write ENGINE_MEMORY as 4G, not ${size}`);
   return Number(count) * UNITS[unit as keyof typeof UNITS];
 }
 
+/** How much is in use of the mapping of this size, by Linux's list of what a process has mapped.
+ * Should others have the same size, the fullest counts. */
+export function usedOf(smaps: string, bytes: number) {
+  const mappings = smaps.matchAll(new RegExp(`^Size: +${bytes / 1024} kB\\n(?:(?!Size:).*\\n)*?Rss: +(\\d+) kB$`, "gm"));
+  const used = [...mappings].map(([, kb]) => Number(kb) * 1024);
+  return used.length ? Math.max(...used) : undefined;
+}
+
 export interface Room {
   freeGb: number;
-  /** The share of its memory that the engine uses, at most. */
-  memory: number;
+  /** The share of the engine's memory that is in use. Only Linux tells. */
+  memory?: number;
 }
 
 /** What is left for a session in `dir`. */
@@ -28,14 +36,15 @@ export async function roomIn(dir: string, given = ENGINE_MEMORY): Promise<Room> 
   const { bavail, bsize, files, ffree } = await statfs(dir);
   // Some disks can hold only so many files. A block is two, and about 12 KB.
   const freeGb = Math.floor(Math.min(bavail * bsize, files ? ffree * 6000 : Infinity) / 1e9);
-  // A copy of what is stored, and every change since that copy.
-  const kept = join(dir, "chain", "ramdb");
-  const sizes = await Promise.all((await readdir(kept)).map((name) => stat(join(kept, name)).then((s) => s.size, () => 0)));
-  return { freeGb, memory: sizes.reduce((sum, size) => sum + size, 0) / bytesOf(given) };
+  if (process.platform !== "linux") return { freeGb };
+  const engine = await readFile(join(dir, "chain", "hog-devnode.pid"), "utf8").catch(() => "");
+  const smaps = await readFile(`/proc/${engine.trim()}/smaps`, "utf8").catch(() => "");
+  const used = usedOf(smaps, bytesOf(given));
+  return { freeGb, memory: used === undefined ? used : Math.round((used / bytesOf(given)) * 1000) / 1000 };
 }
 
 /** Whether it is time to slow down, and whether to take no more calls: a full disk or memory stops the engine for good. */
-export const shortOf = ({ freeGb, memory }: Room) => ({
-  low: freeGb < LOW_GB ? `Only ${freeGb} GB of disk left` : memory > LOW_MEMORY ? `Up to ${Math.round(memory * 100)}% of the engine's memory is used` : undefined,
+export const shortOf = ({ freeGb, memory = 0 }: Room) => ({
+  low: freeGb < LOW_GB ? `Only ${freeGb} GB of disk left` : memory > LOW_MEMORY ? `${Math.round(memory * 100)}% of the engine's memory is in use` : undefined,
   full: freeGb < FULL_GB || memory > FULL_MEMORY,
 });

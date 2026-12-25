@@ -11,7 +11,7 @@ const EVERY_MS = 5000;
 /** The operator is warned below this too. */
 const LOW_GB = 10;
 /** From here on the session runs slowly. */
-const LOW_MEMORY = 0.3;
+const LOW_MEMORY = 0.35;
 /** They go one a ledger, so a minute or two is only a queue. */
 const SLOW_S = 300;
 
@@ -70,7 +70,7 @@ onSession((s) => {
   }
   show("disk", freeGb >= LOW_GB, freeGb >= LOW_GB ? `${freeGb.toLocaleString("en")} GB free` : `Only ${freeGb} GB free`);
   if (memory === undefined) show("memory", true, "It does not say");
-  else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "At" : "Little left: at"} most ${Math.ceil(memory * 100)}% of the engine's memory is used`);
+  else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "" : "Little left. "}${memory < 0.01 ? "Under 1" : Math.round(memory * 100)}% of the engine's memory is in use`);
 });
 onLedger((l) =>
   show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node does not answer from here, or has no new ledgers"),

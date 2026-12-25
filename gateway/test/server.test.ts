@@ -77,7 +77,7 @@ before(async () => {
       keys: "",
       blockMs: 10,
     },
-    room: async () => ({ freeGb: 42, memory: 0.1 }),
+    room: () => ({ freeGb: 42, memory: 0.1 }),
     cashOuts: () => ({ waiting: 1, seconds: 5, failed: 2 }),
     link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,

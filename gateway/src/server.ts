@@ -104,7 +104,7 @@ export interface ServerOptions {
   client: Client;
   pace: Pace;
   status: Omit<Status, "block" | "freeGb" | "memory" | "cashOuts" | "link">;
-  room: () => Promise<Room>;
+  room: () => Room;
   cashOuts: () => Status["cashOuts"];
   link: () => Status["link"];
   /** Whether little of the disk or of the engine's memory is left. */
@@ -300,8 +300,8 @@ export async function startServer(options: ServerOptions) {
     const background = url.searchParams.has("background");
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
-        const [{ blockHeight }, room] = await Promise.all([client.getChainTip(), options.room()]);
-        return json(who, response, { ...options.status, block: Number(blockHeight), ...room, cashOuts: cashOuts(), link: options.link() });
+        const { blockHeight } = await client.getChainTip();
+        return json(who, response, { ...options.status, block: Number(blockHeight), ...options.room(), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc":
         if (!background) await pace.called();

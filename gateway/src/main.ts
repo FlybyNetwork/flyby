@@ -106,9 +106,12 @@ const behind = signers && signers.threshold > 1
 const pace = startPace(session.url, blockMs, onError, undefined, behind);
 parts.push(pace.stop);
 let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
+let room = await roomIn(dir);
+if (room.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
 const checkRoom = async () => {
   const was = short;
-  short = shortOf(await roomIn(dir));
+  room = await roomIn(dir);
+  short = shortOf(room);
   // Slow blocks take a fiftieth of the room.
   pace.spare(!!short.low);
   if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes no more calls" : "runs slowly"}` });
@@ -196,7 +199,7 @@ const stopServer = await startServer({
   client: session.client,
   pace,
   behindProxy: values["behind-proxy"],
-  room: () => roomIn(dir),
+  room: () => room,
   cashOuts: session.cashOuts,
   link: session.link,
   isLow: () => !!short.low,
