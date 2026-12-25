@@ -77,7 +77,7 @@ test("a computer player leaves those alone who closed the page", (t) => {
 test("a computer player that leads keeps its seat until it is overtaken or the round is over", () => {
   const match = new Match();
   match.round = { number: 0, starts: 0, ends: Date.now() + 60_000 };
-  const score = (seat: number, kills: number) => match.fighters.set(seat, { seat, kills } as Fighter);
+  const score = (seat: number, kills: number) => match.fighters.set(seat, { seat, kills, heard: Date.now() } as Fighter);
   score(0, 9);
   score(1, 10);
   score(2, 0);
@@ -87,6 +87,8 @@ test("a computer player that leads keeps its seat until it is overtaken or the r
   assert(match.stays(1));
   for (let seat = 3; seat < SEATS; seat++) score(seat, 0);
   assert(!match.stays(1), "a person needs the place more");
+  match.fighters.get(7)!.heard = 0;
+  assert(match.stays(1), "a person can have the place of someone who is gone");
   score(0, 11);
   assert(!match.leads(1));
   match.round.ends = Date.now() - 1;

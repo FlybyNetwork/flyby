@@ -804,6 +804,20 @@ fn a_round_won_is_kept_on_stellar() {
     s.run("cat", || game().join(2)).refused(PotshotError::WrongRoom);
 }
 
+/// Nobody may have ended it yet when the standings go home.
+#[test]
+fn a_round_whose_time_is_up_counts_before_the_room_closes() {
+    let s = duel();
+    while s.fighter(1).alive {
+        s.fire("ann", 0, at(-1750, 1000, 100), 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+    s.pass(ROUND_MS);
+    s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(1)).assert_success();
+    s.pass(10);
+    assert_eq!(s.standings(), [Winner { player: who("ann"), wins: 1 }]);
+}
+
 #[test]
 fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     let s = duel();

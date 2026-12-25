@@ -161,8 +161,7 @@ function spawned(seat: number) {
   enter(match.fighters.get(seat)!);
 }
 
-function over(name: string | undefined, block: number) {
-  const played = [...match.fighters.values()].some((f) => f.kills > 0);
+function over(name: string | undefined, block: number, played: boolean) {
   winner = { name, played, until: match.round.starts };
   body = undefined;
   if (name) stage.burst({ x: 0, y: 0, z: 420 }, 500, 7);

@@ -47,7 +47,7 @@ const fn block(x: i32, y: i32, wide: i32, deep: i32, z: i32, tall: i32) -> Block
 /// Nobody leaves the floor, which reaches this far from the middle.
 pub const EDGE: i32 = 1900;
 
-/// No jump gets anyone on a block this high, so it stops them at any height.
+/// No jump gets anyone across a block this high, so it stops them at any height.
 const WALL: i32 = 300;
 
 /// Every half has its twin on the other side, so no start is better than another.

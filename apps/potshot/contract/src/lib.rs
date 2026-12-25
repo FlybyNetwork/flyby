@@ -794,6 +794,7 @@ impl FlybyApp for Potshot {
         ensure(operator, PotshotError::NotAllowed);
         let room = self.room.try_get().none_if_missing();
         ensure(room == Some(delegation), PotshotError::WrongRoom);
+        self.finish_late(millis());
         self.room.delete_exclusive();
         port.client().release(delegation, self.standings.get());
     }

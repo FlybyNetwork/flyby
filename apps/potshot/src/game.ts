@@ -107,7 +107,8 @@ export class Match {
 
   /** Whether a computer player in this seat had better keep it than leave: it leads, and nobody needs the place. */
   stays(seat: number) {
-    return this.leads(seat) && this.free().empty.length > 0;
+    const { empty, away } = this.free();
+    return this.leads(seat) && empty.length + away.length > 0;
   }
 
   /** The session's clock, as of the news that came fastest. */
@@ -261,11 +262,12 @@ export class Match {
       }
       this.#on.seats?.();
     } else if (event.name === "RoundEvent") {
+      const played = this.contested();
       this.#begin(event.fields.round);
       this.#told(this.round.starts - REST_MS);
       // The scores stay to be read until the next round has its first player.
       for (const f of this.fighters.values()) f.alive = false;
-      this.#on.round?.(event.fields.winner ? toBase58(event.fields.winner) : undefined, block);
+      this.#on.round?.(event.fields.winner ? toBase58(event.fields.winner) : undefined, block, played);
       this.#on.seats?.();
     }
   }
