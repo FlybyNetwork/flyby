@@ -49,8 +49,8 @@ export function readOptions(net: StellarNetwork) {
   };
 }
 
-/** 5 XLM. Calls cost a small part of one. */
-const MOST_FEE = 50_000_000;
+/** 20 XLM. Most calls cost a small part of one, but some pay for months of storage: 6 for the hub and its code. */
+const MOST_FEE = 200_000_000;
 
 /** Options for any generated contract client, with `key` paying and signing. */
 export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
@@ -65,7 +65,7 @@ export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
     signTransaction: (async (xdr, options) => {
       // Stellar's server says what a call costs, and the page's own key signs unseen.
       const { fee } = TransactionBuilder.fromXdr(xdr, net.passphrase);
-      if (!(Number(fee) <= MOST_FEE)) throw new Error("Stellar's server asks for a fee of over 5 XLM, so nothing was signed");
+      if (!(Number(fee) <= MOST_FEE)) throw new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed");
       return signTransaction(xdr, { ...options, address });
     }) as contract.SignTransaction,
   };
