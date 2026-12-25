@@ -1,7 +1,7 @@
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
 import { COLUMN, COLUMNS, columnAt } from "./market.ts";
-import { multiplier, whyUnsold } from "./odds.ts";
+import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
 
 const START = 100;
 const STAKE = 5;
@@ -20,6 +20,9 @@ export function startPractice() {
   let points = START;
   let priced = 0;
   let isClosed = false;
+  let hasTapped = false;
+  const hint = $("hint");
+  const invitation = hint.textContent;
 
   const say = (text: string) => {
     $("said").textContent = text;
@@ -63,7 +66,7 @@ export function startPractice() {
     points -= STAKE;
     const mark: Mark = { column, row, stake: STAKE, payout: (STAKE * pays) / 100, state: "open" };
     marks.set(key, mark);
-    $("hint").hidden = true;
+    hint.hidden = hasTapped = true;
     say(`${STAKE} points on ${dollars(row * 5)} to ${dollars(row * 5 + 5)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
     showPoints();
   }
@@ -92,13 +95,17 @@ export function startPractice() {
     if (!market) return;
     const column = columnAt(now) + 1;
     const row = Math.max(0, chart.bottom);
+    // A recording is of another time of the day than this one.
+    const isLive = prices.source === "live";
     const pays: number[] = [];
     for (let c = column; c < column + COLUMNS; c++) {
       const wait = c * COLUMN * 1000 - now;
-      for (let r = row; r < row + ROWS; r++) pays.push(wait >= LEAD_MS ? multiplier(market, c, Math.floor(wait), r) : 0);
+      for (let r = row; r < row + ROWS; r++) pays.push(wait >= LEAD_MS ? multiplier(market, isLive ? c : ORDINARY, Math.floor(wait), r) : 0);
     }
     board = { column, row, pays };
-    const why = whyUnsold(column, now);
+    const why = isLive ? whyUnsold(column, now) : undefined;
+    hint.textContent = why ?? invitation;
+    hint.hidden = !why && hasTapped;
     if (!!why !== isClosed) say(why ?? "Squares are back on sale.");
     isClosed = !!why;
     $("quote").textContent = dollars(market.price / UNIT, 2);
