@@ -89,13 +89,16 @@
 }
 
 {$VITE_GATEWAY} {
-	import door
-	import member 1 8790
-	import member 2 8792
-	import member 3 8794
-	import member 4 8796
-	import member 5 8798
-	handle {
-		reverse_proxy {$BEHIND:flyby}:8787
+	# As written: Caddy would put `handle` before the door.
+	route {
+		import door
+		import member 1 8790
+		import member 2 8792
+		import member 3 8794
+		import member 4 8796
+		import member 5 8798
+		handle {
+			reverse_proxy {$BEHIND:flyby}:8787
+		}
 	}
 }
