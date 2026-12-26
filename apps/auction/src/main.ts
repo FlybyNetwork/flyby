@@ -85,7 +85,8 @@ function picture() {
     const { best, over } = sale;
     const mine = String(best.bidder) === String(me.address);
     slip(mine ? (over ? "You won with" : "Yours is the highest") : over ? "Sold for" : "Highest shown", `${xlm(best.amount)} XLM`);
-  } else if (state === "shown") slip(...(sale?.over ? ["Nobody bought it", "Called off"] as const : ["Your bid", "On its way"] as const));
+  } else if (state === "shown" && sale?.over) slip("Nobody bought it", "Called off");
+  else if (state === "shown") slip("Your bid", "On its way");
   const drawn = document.querySelector<HTMLElement>(".envelope")!;
   const was = drawn.dataset.state;
   drawn.dataset.state = state;
