@@ -207,15 +207,16 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     },
 
     /** Asks for free engine tokens, which pay for storage, and optionally a
-     * funded test account on Stellar. */
-    async faucet(engine: ContractAddress, stellar?: string) {
+     * funded test account on Stellar. Asking for fewer `tokens` than the usual 20 counts
+     * for less of what a network address may ask for in an hour. */
+    async faucet(engine: ContractAddress, stellar?: string, tokens?: number) {
       const answer = await fetch(`${url}/faucet`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ engine: toBase58(engine), stellar }),
+        body: JSON.stringify({ engine: toBase58(engine), stellar, tokens }),
         signal: AbortSignal.timeout(60_000),
       });
-      if (answer.status === 507) throw new NotTaken(await answer.text());
+      if (answer.status === 507 || answer.status === 429) throw new NotTaken(await answer.text());
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
     },
 

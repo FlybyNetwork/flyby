@@ -120,8 +120,8 @@ export interface ServerOptions {
   /** What may still be called then. */
   waysOut: () => WaysOut;
   /** Funds an engine account, and a Stellar one if given. */
-  /** `own` is a program on this machine, or a member of the council. */
-  faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean) => Promise<void>;
+  /** `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
+  faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number) => Promise<void>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
   limits?: { callsPerSecond: number; faucetPerHour: number; streams?: number };
@@ -338,15 +338,19 @@ export async function startServer(options: ServerOptions) {
       case "GET /events":
         return open(who, url.searchParams.getAll("contract"), response, background);
       case "POST /faucet": {
-        const { engine, stellar } = await read(who, request);
+        const { engine, stellar, tokens } = await read(who, request);
         const to = parseAddress(engine);
         if (stellar !== undefined && !StrKey.isValidEd25519PublicKey(stellar)) {
           throw new Refusal(400, "Not a Stellar account");
         }
+        if (tokens !== undefined && !(Number.isInteger(tokens) && tokens >= 1 && tokens <= GIFT)) {
+          throw new Refusal(400, `Ask for 1 to ${GIFT} tokens`);
+        }
         // What it gives pays for more to be stored. Our own apps need it to start again.
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
-        if (!gifts(who)) throw new Refusal(429, "Too many faucet requests; try again later");
-        await options.faucet(to, stellar, isOurs(who));
+        // The limit is there for what can be stored, and for Stellar's own faucet.
+        if (!gifts(who, stellar ? 1 : (tokens ?? GIFT) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
+        await options.faucet(to, stellar, isOurs(who), tokens);
         return json(who, response, {});
       }
       default:
@@ -576,6 +580,8 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
   };
 }
 
+/** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
+export const GIFT = 20;
 /** The operator's own programs, which run beside the gateway and do not come through its proxy. */
 const OWN = "own";
 /** Before the number of a member of the council. No address begins like this. */

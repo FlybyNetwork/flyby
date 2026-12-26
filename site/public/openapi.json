@@ -352,6 +352,12 @@
                   "stellar": {
                     "type": "string",
                     "description": "An account on Stellar to make and fund"
+                  },
+                  "tokens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "description": "How many tokens for storage, 20 if left out. Without `stellar`, fewer count for less of the hourly limit"
                   }
                 }
               }
