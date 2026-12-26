@@ -75,7 +75,7 @@ export function buttons(works: () => string[], drawn: () => void) {
         if (held && !button.checkVisibility()) {
           $("notice").tabIndex = -1;
           $("notice").focus();
-        } else if (held && document.activeElement === document.body) button.focus();
+        } else if (held && document.activeElement === document.body) button.focus({ preventScroll: true });
       }
     });
   }

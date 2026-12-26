@@ -5,7 +5,7 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { ended, unsure } from "../../send.ts";
-import { Bidder } from "./bidder.ts";
+import { Bidder, LEAST } from "./bidder.ts";
 
 const { flyby, contracts } = await join();
 const me = new Bidder(flyby, contracts);
@@ -223,7 +223,7 @@ on("bid", "Sealing your bid", async () => {
   const [amount, deposit] = [typed(value("amount")), typed(value("deposit"))];
   const call = () => me.bid(lot()!, amount, deposit);
   // One that cannot go through keeps its form in view.
-  if (deposit < amount || deposit > balance) await call().then(again);
+  if (deposit < amount || deposit > balance || deposit < LEAST) await call().then(again);
   else await hoping({ deposit, shown: false } as NonNullable<typeof seen.bid>, call, deposit);
   return "Sealed. Come back to show it when bidding is over, or it does not count and can cost a tenth of the deposit.";
 });

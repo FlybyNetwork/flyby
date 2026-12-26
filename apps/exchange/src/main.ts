@@ -96,7 +96,7 @@ requestAnimationFrame(function frame() {
   const now = engineNow();
   forget(prices, now - PAST);
   const shown = trades.filter((t) => t.at > now - PAST);
-  chart.draw({ now, prices, trades: shown, bids, asks, mine: mine.filter((o) => !o.leaves), offer: ready ? offer : undefined, label, amount: xlmOf });
+  chart.draw({ now, prices, trades: shown, bids, asks, mine: staying(), offer: ready ? offer : undefined, label, amount: xlmOf });
   requestAnimationFrame(frame);
 });
 
@@ -133,6 +133,8 @@ const play = startSounds($<HTMLButtonElement>("mute"));
 let placedAt = -Infinity;
 let placing = false;
 let cancelledAt = -Infinity;
+/** The own offers that are not being cancelled. Calls go one after the other, so those are gone before an order sent now. */
+const staying = () => mine.filter((o) => !o.leaves);
 const guess = guesses();
 
 /** Changes the balance by lots of XLM and by dollars, and returns what takes that back. No read comes between, as a guess is open. */
@@ -154,11 +156,12 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
   if (short) return notice(`You have too little ${order.buy ? "TESTUSD" : "XLM"} for that`);
   // One without a number is known to the session, but not read back yet.
-  const mineBefore = inTheWay(mine, order).filter((o) => o.id >= 0n);
+  const inWay = inTheWay(staying(), order);
+  const mineBefore = inWay.filter((o) => o.id >= 0n);
   play("placed");
   // Shown at once, and the session's own word on it replaces it. Which own offers give way is for the contract to say.
   let undo = () => {};
-  if (!inTheWay(mine, order).length) {
+  if (!inWay.length) {
     const { xlm, dollars, open } = foresee(order, order.buy ? asks : bids);
     const offer: Offer | undefined = open ? { id: -1n, buy: order.buy, price: order.price, lots: open } : undefined;
     if (offer) mine = [...mine, offer];
