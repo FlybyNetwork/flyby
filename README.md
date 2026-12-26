@@ -258,12 +258,14 @@ Not built: private sessions, sessions in several regions, disputes.
 
 ### The apps
 
-- **Tapline is for test money.** Its odds aim to keep at least 8% for the house. On
-  116 days of real prices, a fifth of them held back at a time, they kept 25% of blind taps,
-  and none of over 3,200 kinds of square clearly paid the player. Bitcoin jumps by the
-  clock, so nothing is sold in the first minute of an hour or half hour. A market unlike those days
-  can beat them: odds fitted on the calmer first half kept 8% of the wild second half, and
-  the best kind of square there paid the player 31%. See `apps/tapline/backtest`.
+- **Tapline is for test money.** Its odds leave the pool little: fitted on two years of real
+  prices and judged on the quarter after, six times over, they kept 4.3% of blind taps, from
+  2.1% to 6.6% by quarter. In the week Bitcoin fell from $59,000 to $43,000 the pool lost 4.9%.
+  A player who went by any two things on the board came out even at best, but a program that
+  learnt from months of prices gained 4.6% on an eighth of the squares. Bitcoin's habits within a
+  minute change over the years, so fit the odds again every few months. Nothing is sold in the
+  first minute of an hour or half hour, nor as US shares start or stop trading, when Bitcoin
+  jumps by the clock. See `apps/tapline/backtest`.
 - **A player who sees prices before Tapline's board does can beat it.** Its odds come from the
   feed, which is always a little behind Binance. A brake bounds the loss: no new column
   opens while the pool is down more than a tenth of what it has free, over this clock hour

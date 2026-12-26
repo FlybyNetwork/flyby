@@ -54,7 +54,6 @@ td.n { font-family: "Martian Mono Variable", ui-monospace, monospace; font-weigh
 .curve { display: grid; grid-template-columns: auto 1fr; gap: 0.4rem 0.8rem; max-width: 34rem; font-size: 0.95rem; }
 .curve svg { width: 100%; aspect-ratio: 1; overflow: visible; border-left: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
 .curve svg path { fill: none; stroke: var(--ink); vector-effect: non-scaling-stroke; stroke-width: 4; }
-.curve svg .even { stroke-width: 1.5; stroke-dasharray: 4 5; }
 .curve svg circle { fill: var(--paper); stroke: var(--ink); stroke-width: 3; vector-effect: non-scaling-stroke; }
 .curve .up { writing-mode: vertical-rl; rotate: 180deg; text-align: center; }
 .curve .across { grid-column: 2; display: flex; justify-content: space-between; gap: 1rem; }
