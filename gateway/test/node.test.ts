@@ -167,6 +167,7 @@ test("an engine that hangs is over too, and another version is not started", asy
   mkdirSync(old);
   writeFileSync(join(old, "thruput"), "#!/bin/sh\necho 'thruput 0.48.0 (x)'\n", { mode: 0o755 });
   assert.throws(() => checkEngine(old), /0\.48\.0/);
+  assert.throws(() => checkEngine(join(dir, "nowhere"), true), /no thruput in it/);
 
   let over = () => {};
   const ended = new Promise<string>((done) => (over = () => done("over")));

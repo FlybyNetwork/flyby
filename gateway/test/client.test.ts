@@ -5,9 +5,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, deserializeSignedTransaction, fromHex0x, toBase58 } from "@thruputchain/client";
 import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { NETWORKS, NoAnswer, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { deploy, gas, NETWORKS, NoAnswer, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { engineCode } from "../src/artifacts.ts";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
 
@@ -178,4 +180,31 @@ test("a deposit that pays for months of storage is signed and sent once", async 
   const { done, sent } = await deposit(t, { fee: "65500000" });
   await done;
   assert.deepEqual(sent.map((tx) => tx.fee), ["65600000"]);
+});
+
+test("calls and deployments have as long to arrive however fast a session makes its blocks", async (t) => {
+  const until: Record<string, number[]> = {};
+  const real = globalThis.fetch;
+  for (const blockMs of [10, 2]) {
+    t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+      if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs });
+      if (!String(at).includes("/rpc")) return real(at, request);
+      const { id, method, params } = JSON.parse(String(request!.body));
+      const says: Record<string, object> = {
+        getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
+        getNetworkInfo: { networkHash: "1".repeat(32) },
+        getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
+      };
+      if (method === "sendTransaction") {
+        const { tx } = deserializeSignedTransaction(fromHex0x(params.signedTransaction));
+        (until[blockMs] ??= []).push(Number(tx.uniquifier.block_expiry_height) - 1000);
+      }
+      return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+    });
+    const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
+    await run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n })).catch(() => {});
+    await deploy(wallet, engineCode("flyby_feed"), 0n).catch(() => {});
+  }
+  // Three seconds and one, as blocks of 10 ms and of 2.
+  assert.deepEqual(until, { 10: [301, 100], 2: [1501, 500] });
 });

@@ -64,8 +64,12 @@ export class Player extends Account {
 
   private async prepare() {
     let { held, may } = this.known ?? (await this.funds());
-    const again = held < LEAST && may > 0n;
-    if (held < LEAST) this.known = { held: (held = await this.gift()), may };
+    let again = false;
+    if (held < LEAST) {
+      const { held: now, isNew } = await this.gift();
+      again = isNew && may > 0n;
+      this.known = { held: (held = now), may };
+    }
     if (may < MOST) {
       await this.inTurn(() => this.flyby.approve(this.wallet, this.dollar, this.app, LEAVE));
       this.known = { held, may: (may = LEAVE) };
@@ -89,7 +93,7 @@ export class Player extends Account {
     };
     // Looks first even if nothing was asked for: another tab may have been, or an answer came to nobody.
     const before = await come(() => age() >= ASKED_MS);
-    if (before) return before;
+    if (before) return { held: before, isNew: false };
     // The faucet may answer without dollars when it has too few itself.
     for (let tries = 0; tries < 3; tries++) {
       localStorage.setItem(this.askedFor, String(Date.now()));
@@ -101,7 +105,7 @@ export class Player extends Account {
       }
       const end = Date.now() + 1000;
       const held = await come(() => Date.now() > end);
-      if (held) return held;
+      if (held) return { held, isNew: true };
     }
     localStorage.removeItem(this.askedFor);
     throw new NotTaken("The faucet has no test dollars right now");

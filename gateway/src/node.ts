@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
@@ -11,7 +11,7 @@ import { THRUPUT } from "./version.ts";
 
 /** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
  * with our own build of it. */
-const TOOLS = process.env.FLYBY_ENGINE || join(import.meta.dirname, "../../.tools/bin");
+const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : join(import.meta.dirname, "../../.tools/bin");
 /** How our own build names itself. It makes blocks on demand. */
 const OURS = /\bflyby\.\d/;
 
@@ -181,7 +181,9 @@ async function copyIndex(index: string, to: string) {
 
 /** Another version would only fail at the first contract, once the hub is made and paid for.
  * Tells whether it is our own build. */
-export function checkEngine(tools = TOOLS) {
+export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
+  // Without this another one on the PATH would run, and nobody would know.
+  if (named && !existsSync(join(tools, "thruput"))) throw new Error(`FLYBY_ENGINE names ${tools}, which has no thruput in it`);
   const env = { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` };
   const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
   if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);

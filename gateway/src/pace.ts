@@ -33,10 +33,10 @@ export function startPace(
   let until = Date.now() + lingerMs;
   let sparing = false;
   let blockMs = fastMs;
-  /** What the engine was last told. It starts at full speed. */
-  let told = JSON.stringify(driver(fastMs));
   /** The most that the council can keep up with, as far as we know. */
   let quickMs = fastMs;
+  /** What the engine was last told. It starts at full speed. */
+  let told = JSON.stringify({ ...driver(fastMs), ...(onDemand && { heartbeatMilliseconds: HEARTBEAT_MS }) });
   /** A change without an answer may have been made. */
   let unsure = false;
   let change = Promise.resolve();
@@ -44,8 +44,9 @@ export function startPace(
 
   function driver(ms: number) {
     if (!onDemand) return { mode: "interval", intervalMilliseconds: String(ms) };
-    const slowly = sparing || (ms !== fastMs && ms !== idleMs);
-    return { mode: "instant", minGapMilliseconds: slowly ? ms : GAP_MS, heartbeatMilliseconds: Math.max(ms, HEARTBEAT_MS) };
+    // Calls of background programs come while it rests too, and a council that is behind has to be waited for then as well.
+    const gap = sparing ? ms : quickMs > fastMs ? quickMs : GAP_MS;
+    return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: Math.max(ms, HEARTBEAT_MS) };
   }
 
   function set(ms: number) {

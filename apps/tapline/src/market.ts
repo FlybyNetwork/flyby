@@ -8,7 +8,7 @@ export const COLUMNS = 8;
 export const ROW = 5n * 100_000_000n;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
-/** Session tokens to ask the faucet for. A call needs five at hand and uses hardly any, and one who asks for few
+/** Session tokens to ask the faucet for. A call needs more than five at hand and uses hardly any, and one who asks for few
  * leaves more for others behind the same address. */
 export const STORAGE = 6;
 /** What a tap can cost, in dollars. */

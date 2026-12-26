@@ -196,7 +196,7 @@ async function showBalance() {
 /** The way out: the button in the header, and what it opens. */
 function showCash() {
   const some = !!money;
-  $("cash").hidden = !oldMoney && !(some && (isBack || hasWon || settled.size >= 3));
+  $("cash").hidden = !oldMoney && !(some && (isBack || settled.size));
   if ($("cash").hidden && !cashingOut) $("out").hidden = true;
   $("sum").textContent = some ? `Cash out ${dollars(money!)}` : "Cash out";
   cashTo = player!.payee;
