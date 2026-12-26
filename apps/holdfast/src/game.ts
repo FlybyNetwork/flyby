@@ -118,6 +118,8 @@ export class Match {
   isRead = false;
   /** How far the session's clock is ahead of this one, in milliseconds. */
   #ahead = Number.NEGATIVE_INFINITY;
+  /** When the session last told of anything. */
+  #news = performance.now();
   /** What happened while everything is read afresh. */
   #held?: News[];
   /** The round that the kills shown are from. */
@@ -174,7 +176,13 @@ export class Match {
     return performance.now() + (Number.isFinite(this.#ahead) ? this.#ahead : 0);
   }
 
+  /** How long nothing has come from the session, in milliseconds. In a round, whoever is alive steps twice a second or more. */
+  quiet() {
+    return performance.now() - this.#news;
+  }
+
   #told(time: number) {
+    this.#news = performance.now();
     // News is never early. What is lost of an old lead comes back slowly, as clocks drift.
     // Not by the time of day, which somebody can set.
     this.#ahead = Math.max(time - performance.now(), this.#ahead - 0.05);

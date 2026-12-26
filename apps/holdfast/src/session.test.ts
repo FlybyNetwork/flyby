@@ -228,6 +228,19 @@ test("a region that cannot be opened is given up for the next try", async (t) =>
   assert.deepEqual([seated.region, location.search], ["us", "?region=us"]);
 });
 
+test("a session gone silent is given up for another region, and one that tells of something is kept", async (t) => {
+  const { asked } = browse(t, "?region=eu", ["eu", "us"]);
+  ({ stop } = await enter(ARENAS, {}));
+  asked.length = 0;
+  match.quiet = () => 2000;
+  assert.equal((await enter(ARENAS, {})).region, "eu");
+  assert.deepEqual(asked, [], "the same session goes on");
+  match.quiet = () => 4000;
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.deepEqual([seated.region, asked], ["us", ["https://us/game.json"]]);
+});
+
 test("a full arena sends the next try to another region, and then may be tried again", async (t) => {
   const { kept, asked } = browse(t, "?region=eu", ["eu", "us"]);
   join = () => {

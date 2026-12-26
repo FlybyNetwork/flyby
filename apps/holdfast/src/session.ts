@@ -77,6 +77,8 @@ function letGo() {
   release = undefined;
 }
 
+/** A page that asks to get in again after this long without news has lost its session. */
+const SILENT_MS = 3000;
 /** Where the game now played is named. */
 let watched: string | undefined;
 let opened: Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; on: Watcher; stop(): void }> | undefined;
@@ -118,6 +120,8 @@ const open = (where: string | Arena[]) => (opened ??= (async () => {
 
 /** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on. */
 export async function enter(where: string | Arena[], on: Watcher): Promise<Seated> {
+  // One that has gone silent is given up, for another region if there is one.
+  await opened?.then((o) => o.match.quiet() > SILENT_MS && (o.stop(), o.region && failed.add(o.region)), () => {});
   const session = await open(where);
   const { match, player, bots, region, stop } = session;
   const seat = await stand(session).catch((e) => {
