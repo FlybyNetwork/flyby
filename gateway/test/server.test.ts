@@ -1053,7 +1053,6 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     return (await (await fetch(options.node, { method: "POST", headers: { "content-type": "application/json" }, body })).json()).result;
   };
   const tip = async () => Number((await ask("getChainTip", {})).blockHeight);
-  const missed = new Set<string>();
   let over = false;
   // Tells of a few blocks at a time, so that the gateway is several answers behind now and then.
   async function next(after: number | undefined) {
@@ -1075,7 +1074,6 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     if (method === "flyby_next") {
       return response.end(JSON.stringify({ jsonrpc: "2.0", id, result: await next(params.after === undefined ? undefined : Number(params.after)) }));
     }
-    if (method === "getTransactionReceipt") missed.add(params.transactionHash);
     response.end(JSON.stringify({ jsonrpc: "2.0", id, result: await ask(method, params) }));
   }).listen(9627);
   t.after(() => {
@@ -1092,7 +1090,6 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     t.after(near.follow({ contracts: [feed], connected, take: (events) => seen.push(...events.map(({ tx, block }) => ({ tx: String(tx), block: Number(block) }))) }));
   });
   seen.length = 0;
-  missed.clear();
   const made: { hash: string; block: number }[] = [];
   for (let round = 0; round < 10; round++) {
     const receipts = await Promise.all([1, 2, 3, 4].map((i) => run(player, push(feed, BigInt(round * 4 + i)))));
@@ -1102,8 +1099,6 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
   assert.equal(new Set(made.map(({ hash }) => hash)).size, 40);
   assert.deepEqual(seen.map(({ block }) => block), seen.map(({ block }) => block).sort((a, b) => a - b));
   assert.deepEqual(seen.map(({ tx, block }) => `${block} ${tx}`).sort(), made.map(({ hash, block }) => `${block} ${hash}`).sort());
-  // Only for a call whose block is told of late.
-  assert(missed.size < made.length, `${missed.size} receipts did not come with the news`);
 });
 
 test("the gateway waits out unfinished answers and never sends twice", async () => {

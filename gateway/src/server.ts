@@ -103,7 +103,7 @@ const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
  * such a call, so the gateway sends it again; one signed call never runs twice. */
 const CLASHED = /"status":"(retry|unknown)"/;
 const RESEND_MS = 20;
-/** Longer than a call stays valid at full speed, and more bytes than calls that clash have. */
+/** How long a call that clashes is tried again, and more bytes than such calls have. */
 const KEEP_MS = 10_000;
 const KEEP_BYTES = 16_384;
 

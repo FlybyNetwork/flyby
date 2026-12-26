@@ -74,7 +74,7 @@ try {
   else if (e instanceof NotTaken) show(e.message);  // the session did not take it, so it never ran
   else throw e;                     // the call may still have landed: read the state
 }
-const { value } = await count.view({ client: flyby.client, address, args: { delegation } });</code></pre><p><code>run</code> resolves once the call is in a block. A signed call is good for 300 blocks, about three seconds, and never runs twice. Views cost nothing and need no key.</p>
+const { value } = await count.view({ client: flyby.client, address, args: { delegation } });</code></pre><p><code>run</code> resolves once the call is in a block. A signed call never runs twice, and is good for 300 blocks of 10&nbsp;ms, or as many more as the session makes in that time at its fastest. That is about three seconds on a busy session, and minutes on a quiet one that makes its blocks <a href="/docs/reference/http/">on demand</a>. So look whether a call you gave up on has run before you send another in its place. Views cost nothing and need no key.</p>
 </section>
 <section id="keep-up">
 <h2>Keep the page up to date</h2>
