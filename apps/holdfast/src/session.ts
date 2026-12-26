@@ -17,14 +17,17 @@ function key() {
 }
 
 let release: (() => void) | undefined;
+let freed: Promise<unknown> | undefined;
 /** Held while this window plays, as another one with the same key would steer the same player. */
-const alone = () => new Promise<boolean>((may) => {
-  if (!navigator.locks || release) return may(true);
-  void navigator.locks.request("holdfast", { ifAvailable: true }, (lock) => {
+const alone = async () => {
+  if (!navigator.locks || release) return true;
+  // The browser takes a moment to free what this page let go of.
+  await freed;
+  return new Promise<boolean>((may) => (freed = navigator.locks.request("holdfast", { ifAvailable: true }, (lock) => {
     may(Boolean(lock));
     return lock && new Promise<void>((done) => (release = done));
-  });
-});
+  })));
+};
 
 export interface Game { hub: string; operator: number; app: string; home: string; bots: string[] }
 /** An arena of its own. `site` has that region's copy of this page, which says what runs there. */
@@ -46,7 +49,7 @@ function keep(region: string) {
   history.replaceState(history.state, "", here);
 }
 
-const answers = ({ site }: Arena) => fetch(`${site}/game.json`, { cache: "no-store", signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
+const answers = ({ site }: Arena) => fetch(`${site}/game.json`, { cache: "no-store", signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
 /** Leaves `region` out of the next try, unless none of the others answers either: then it is the player's own line that is down. */
 async function giveUp(where: string | Arena[], region?: string) {
   if (typeof where === "string" || !region) return;
@@ -113,7 +116,7 @@ const open = (where: string | Arena[]) => (opened ??= (async () => {
   for (let i = 0; !match.isRead; i++) {
     if (i > 200) {
       stop();
-      if (region) failed.add(region);
+      await giveUp(where, region);
       throw new Error("No news comes from the session. Try again.");
     }
     await wait(50);
@@ -131,15 +134,16 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
   // One that has gone silent is opened again, and given up for another region if it does not answer, or never went on since it was opened.
   const old = await opened?.catch(() => undefined);
   if (old && old.match.quiet() > SILENT_MS) {
-    old.stop();
     const region = typeof where === "string" ? undefined : where.find((r) => r.name === old.region), stood = performance.now() - old.since - old.match.quiet() < 1000;
     if (region && (stood || !(await answers(region)))) await giveUp(where, region.name);
+    // Not before that: another window may take its place, or a second try open the same one.
+    old.stop();
   }
   const session = await open(where);
   const { match, player, bots, region, stop } = session;
-  const seat = await stand(session).catch((e) => {
+  const seat = await stand(session).catch(async (e) => {
     stop();
-    if (region) failed.add(region);
+    await giveUp(where, region);
     throw e;
   });
   if (region) keep(region);

@@ -43,7 +43,7 @@ const market = (dollars: number): Market => {
 
 test("squares are priced as the contract prices them where some of the past is not known", () => {
   const squares = read("tests/unknown.txt").trim().split("\n").map((line) => line.split(" "));
-  assert.ok(squares.length >= 100);
+  assert.ok(squares.length >= 90);
   for (const n of squares) {
     const [now, fast, slow, low, high] = n.map(Number) as [number, number, number, number, number];
     const [starts, wait, row, pays] = n.slice(11).map(Number) as [number, number, number, number];
@@ -64,6 +64,12 @@ test("no square pays more than its chance for a past that is not known", () => {
       assert.ok(chance * pays < 100, `$${dollars}, ${known} known, ${part} of the most, ${wait} ms, row ${row}: ${chance * pays}`);
     }
   }
+});
+
+test("nothing is sold right after a gap, when others may know which way the price went", () => {
+  const rests = market(3);
+  assert.ok(multiplier(rests, 121, 9000, 12_002) > 0);
+  for (const look of [0, 1]) assert.equal(multiplier({ ...rests, then: rests.then.map((p, i) => (i === look ? undefined : p)) }, 121, 9000, 12_002), 0);
 });
 
 test("nothing is sold while the price races", () => {

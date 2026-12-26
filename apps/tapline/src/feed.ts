@@ -178,17 +178,18 @@ export class Prices {
         if (!value) return;
         const { since, fast, slow, price, at } = value;
         this.restore({ since: Number(since), fast: Number(fast), slow: Number(slow) }, Number(price), Number(at / 1_000_000n));
-        // The last seconds are for the page to hear, one by one.
-        let from = Number(at / 1_000_000_000n) - 2 * NEAR;
+        // The last seconds are for the page to hear, one by one, but for the newest: nothing is sold without it.
+        const now = Number(at / 1_000_000_000n);
+        let from = now - 2 * NEAR;
         const pieces = PIECES.values();
+        const ask = async (start: number, seconds: number) => {
+          const { value } = await FlybyFeed.v0_1.range.view({ client: flyby.client, address: feed, args: { from: BigInt(start), seconds: BigInt(seconds) } });
+          if (value) this.live.fill(start, seconds, Number(value.low), Number(value.high));
+        };
         // A few at a time, as a session allows one address only so many questions at once.
-        await Promise.all(Array.from({ length: 6 }, async () => {
-          for (const seconds of pieces) {
-            const start = (from -= seconds);
-            const { value } = await FlybyFeed.v0_1.range.view({ client: flyby.client, address: feed, args: { from: BigInt(start), seconds: BigInt(seconds) } });
-            if (value) this.live.fill(start, seconds, Number(value.low), Number(value.high));
-          }
-        }));
+        await Promise.all([ask(now - 1, 1), ask(now, 1), ...Array.from({ length: 6 }, async () => {
+          for (const seconds of pieces) await ask((from -= seconds), seconds);
+        })]);
       },
       take: (events) => {
         for (const event of events) {
@@ -228,7 +229,7 @@ export class Prices {
     this.replay = new Book();
     this.recording = { tape, next: 0, start: from, from };
     // As if it had rested in the hour before.
-    const first = tape.points[0]![1];
+    const first = tape.points[0]![1] * (UNIT / 100);
     this.replay.fill(Math.floor(from / 1000) - 3600, 3600, first, first);
   }
 

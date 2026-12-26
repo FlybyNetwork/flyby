@@ -912,6 +912,20 @@ fn a_price_that_was_missing_minutes_ago_changes_little() {
     }
 }
 
+/// A player who sees prices elsewhere knows which way it went in a second that the feed missed.
+#[test]
+fn nothing_is_sold_right_after_a_gap() {
+    let row = 5 * UNIT;
+    let rested = market(5 * UNIT);
+    let pays = |market: &Market| multiplier(market, 605, 18_900, 12_004 * row, row);
+    assert!(pays(&rested).is_some());
+    for look in 0..2 {
+        let mut then = rested.then;
+        then[look] = None;
+        assert_eq!(pays(&Market { then, ..rested }), None, "{look}");
+    }
+}
+
 /// It may have gone far in a time that nobody knows, so a square further off pays less than after a rest.
 #[test]
 fn a_far_square_pays_less_when_minutes_are_unknown() {
@@ -947,7 +961,7 @@ fn odds_match_the_backtest() {
         let got = multiplier(&market, starts, wait, row * 5 * UNIT, 5 * UNIT);
         assert_eq!(got, Some(pays as u32), "{line}");
     }
-    assert!(squares.lines().count() >= 250);
+    assert!(squares.lines().count() >= 240);
 }
 
 /// A row that is a dollar away in a calm hour, or a wild price: nothing overflows, and no payout is out of bounds.

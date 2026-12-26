@@ -159,3 +159,14 @@ test("the board knows where the price was, also before the page was opened", (t)
   close(rose("asked").slice(2), [120, 300, 600, 3600], 15);
   assert.deepEqual(rose("unknown").slice(2), [undefined, undefined, undefined, undefined]);
 });
+
+test("the recording is priced as prices are, the hour before it too", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-20") });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ from: 0, points: Array.from({ length: 60_000 }, (_, i) => [i * 10, 6_000_000 + (i % 7)]) }));
+  const page = new Session(3_600_000);
+  t.mock.timers.tick(3000);
+  for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done));
+  page.step();
+  assert.equal(page.source, "recorded");
+  for (const then of page.market()!.then) assert.ok(Math.abs(then! - PRICE) < UNIT, `${then}`);
+});

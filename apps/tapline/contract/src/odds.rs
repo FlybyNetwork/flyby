@@ -101,7 +101,9 @@ fn is_weekend(at: u64) -> bool {
 pub fn multiplier(market: &Market, starts: u64, wait: u64, low: u64, row: u64) -> Option<u32> {
     let far = (low / row).abs_diff(market.price / row) > ROWS;
     let fast = market.fast.max(market.slow) > FASTEST * row;
-    if !is_sold(starts) || far || fast {
+    // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
+    let gap = market.then[..2].contains(&None);
+    if !is_sold(starts) || far || fast || gap {
         return None;
     }
     let ask = |unknown: &[u64; 4]| {

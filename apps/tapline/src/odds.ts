@@ -104,6 +104,8 @@ export function price(market: Market, column: number, wait: number, row: number)
 export function multiplier(market: Market, column: number, wait: number, row: number) {
   if (!isSold(column)) return 0;
   if (Math.max(market.fast, market.slow) > FASTEST * Number(ROW)) return 0;
+  // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
+  if (market.then[0] === undefined || market.then[1] === undefined) return 0;
   if (Math.abs(row - Math.floor(market.price / Number(ROW))) > ROWS) return 0;
   const { pays } = price(market, column, wait, row);
   return pays >= LEAST && pays <= MOST ? pays : 0;

@@ -194,7 +194,7 @@ function browse(t: TestContext, search: string, up: string[]) {
       asked.push(url);
       const { hostname, pathname } = new URL(url);
       if (down.has(hostname)) throw new Error("The line is down.");
-      if (pathname === "/game.json") return { json: async () => ({ app: "app", bots: [], hub: hostname }) };
+      if (pathname === "/game.json") return { ok: true, json: async () => ({ app: "app", bots: [], hub: hostname }) };
       if (!up.some((name) => hostname.endsWith(name))) throw new Error("Nobody answers.");
       return { ok: true, json: async () => ({}) };
     },
@@ -273,6 +273,21 @@ test("a session gone silent is opened again if its region answers, and given up 
   assert.equal(await silent(3500), "eu");
 });
 
+test("a line lost while taking a seat, or before any news, is no reason to go elsewhere", async (t) => {
+  const { down } = browse(t, "?region=eu", ["eu", "us"]);
+  const cut = (what: string) => {
+    down.add("eu").add("us");
+    throw new Error(what);
+  };
+  join = () => cut("lost while taking a seat");
+  await assert.rejects(enter(ARENAS, {}), /lost while taking a seat/);
+  down.clear();
+  join = (seat) => someone(seat, "me", { alive: false });
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.equal(seated.region, "eu");
+});
+
 test("a full arena sends the next try to another region, and then may be tried again", async (t) => {
   const { kept, asked } = browse(t, "?region=eu", ["eu", "us"]);
   join = () => {
@@ -283,7 +298,7 @@ test("a full arena sends the next try to another region, and then may be tried a
     asked.length = 0;
     await assert.rejects(enter(ARENAS, {}), /All the places are taken/);
     await new Promise(setImmediate);
-    assert.deepEqual([asked, kept.size], [[`https://${name}/game.json`], 0]);
+    assert.deepEqual([asked[0], kept.size], [`https://${name}/game.json`, 0]);
   }
   join = (seat) => someone(seat, "me", { alive: false });
   ({ stop } = await enter(ARENAS, {}));
