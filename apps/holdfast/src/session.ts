@@ -46,6 +46,14 @@ function keep(region: string) {
   history.replaceState(history.state, "", here);
 }
 
+const answers = ({ site }: Arena) => fetch(`${site}/game.json`, { cache: "no-store", signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
+/** Leaves `region` out of the next try, unless none of the others answers either: then it is the player's own line that is down. */
+async function giveUp(where: string | Arena[], region?: string) {
+  if (typeof where === "string" || !region) return;
+  const others = await Promise.all(where.filter((r) => r.name !== region).map(answers));
+  if (others.includes(true)) failed.add(region);
+}
+
 /** Opens the session at the one address, or that of the region asked for, kept or nearest. */
 async function reach(where: string | Arena[]) {
   const { gateway, site, name } = await pick(where);
@@ -56,7 +64,7 @@ async function reach(where: string | Arena[]) {
     const flyby = await openFlyby(gateway, { expect: game });
     return { flyby, game, file, region: name };
   } catch (e) {
-    if (name) failed.add(name);
+    await giveUp(where, name);
     throw e;
   }
 }
@@ -81,7 +89,7 @@ function letGo() {
 const SILENT_MS = 3000;
 /** Where the game now played is named. */
 let watched: string | undefined;
-let opened: Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; hear: Set<Watcher>; stop(): void }> | undefined;
+let opened: Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; hear: Set<Watcher>; since: number; stop(): void }> | undefined;
 
 /** The session and its news, once for as long as the page lives. */
 const open = (where: string | Arena[]) => (opened ??= (async () => {
@@ -112,7 +120,7 @@ const open = (where: string | Arena[]) => (opened ??= (async () => {
   }
   if (watched !== file) whenMoved(file, () => watched === file && location.reload(), game.app);
   watched = file;
-  return { match, player, bots: game.bots, region, hear, stop };
+  return { match, player, bots: game.bots, region, hear, since: performance.now(), stop };
 })().catch((e) => {
   letGo();
   throw e;
@@ -120,8 +128,13 @@ const open = (where: string | Arena[]) => (opened ??= (async () => {
 
 /** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on, as do those of earlier calls. */
 export async function enter(where: string | Arena[], on: Watcher): Promise<Seated> {
-  // One that has gone silent is given up, for another region if there is one.
-  await opened?.then((o) => o.match.quiet() > SILENT_MS && (o.stop(), o.region && failed.add(o.region)), () => {});
+  // One that has gone silent is opened again, and given up for another region if it does not answer, or never went on since it was opened.
+  const old = await opened?.catch(() => undefined);
+  if (old && old.match.quiet() > SILENT_MS) {
+    old.stop();
+    const region = typeof where === "string" ? undefined : where.find((r) => r.name === old.region), stood = performance.now() - old.since - old.match.quiet() < 1000;
+    if (region && (stood || !(await answers(region)))) await giveUp(where, region.name);
+  }
   const session = await open(where);
   const { match, player, bots, region, stop } = session;
   const seat = await stand(session).catch((e) => {

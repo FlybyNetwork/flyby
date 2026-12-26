@@ -183,7 +183,7 @@ const ARENAS = ["eu", "us"].map((name) => ({ name, gateway: `https://session.${n
 
 /** A browser at an address, where the gateways of these regions answer. */
 function browse(t: TestContext, search: string, up: string[]) {
-  const asked: string[] = [];
+  const asked: string[] = [], down = new Set<string>();
   const kept = new Map<string, string>();
   const location = { href: `https://eu/${search}`, get search() { return new URL(this.href).search; } };
   Object.assign(globalThis, {
@@ -193,6 +193,7 @@ function browse(t: TestContext, search: string, up: string[]) {
     fetch: async (url: string) => {
       asked.push(url);
       const { hostname, pathname } = new URL(url);
+      if (down.has(hostname)) throw new Error("The line is down.");
       if (pathname === "/game.json") return { json: async () => ({ app: "app", bots: [], hub: hostname }) };
       if (!up.some((name) => hostname.endsWith(name))) throw new Error("Nobody answers.");
       return { ok: true, json: async () => ({}) };
@@ -202,7 +203,7 @@ function browse(t: TestContext, search: string, up: string[]) {
     globalThis.fetch = plain;
     for (const name of ["location", "history", "sessionStorage"]) Reflect.deleteProperty(globalThis, name);
   });
-  return { asked, kept, location };
+  return { asked, kept, location, down };
 }
 
 test("a link to a region opens the arena there, by what that region's own page says of it", async (t) => {
@@ -244,17 +245,32 @@ test("a region that cannot be opened is given up for the next try", async (t) =>
   assert.deepEqual([seated.region, location.search], ["us", "?region=us"]);
 });
 
-test("a session gone silent is given up for another region, and one that tells of something is kept", async (t) => {
-  const { asked } = browse(t, "?region=eu", ["eu", "us"]);
+test("a session gone silent is opened again if its region answers, and given up for another if not", async (t) => {
+  const { asked, down } = browse(t, "?region=eu", ["eu", "us"]);
   ({ stop } = await enter(ARENAS, {}));
   asked.length = 0;
   match.quiet = () => 2000;
   assert.equal((await enter(ARENAS, {})).region, "eu");
   assert.deepEqual(asked, [], "the same session goes on");
-  match.quiet = () => 4000;
-  const seated = await enter(ARENAS, {});
-  ({ stop } = seated);
-  assert.deepEqual([seated.region, asked], ["us", ["https://us/game.json"]]);
+  const silent = async (quiet: number) => {
+    match.quiet = () => quiet;
+    const seated = await enter(ARENAS, {}).finally(() => (match.quiet = () => 0));
+    ({ stop } = seated);
+    return seated.region;
+  };
+  // Open for ten seconds, and silent for the last four.
+  t.mock.method(performance, "now", ((now) => () => now() + 10_000)(performance.now.bind(performance)));
+  assert.equal(await silent(4000), "eu", "a line that was down for a moment");
+  // Their own line is down: no region answers.
+  down.add("eu").add("us");
+  await assert.rejects(silent(4000), /The line is down/);
+  await assert.rejects(enter(ARENAS, {}), /The line is down/);
+  down.clear();
+  assert.equal((await enter(ARENAS, {})).region, "eu", "back where they were");
+  // It answers, but has told nothing since it was opened.
+  assert.equal(await silent(4000), "us");
+  down.add("us");
+  assert.equal(await silent(3500), "eu");
 });
 
 test("a full arena sends the next try to another region, and then may be tried again", async (t) => {
