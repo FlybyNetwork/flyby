@@ -720,7 +720,10 @@ test("a stream tells twice a second that the session goes on, and no more once i
   let [height, stands] = [5n, false];
   const client = {
     getChainTip: async () => ({ blockHeight: height }),
-    getEvents: async () => ({ latestIndexedBlockHeight: stands ? height : ++height, events: [], nextCursor: null }),
+    getEvents: async () => {
+      await sleep(2);
+      return { latestIndexedBlockHeight: stands ? height : ++height, events: [], nextCursor: null };
+    },
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   t.after(await startServer({ ...options, port: 9635, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
