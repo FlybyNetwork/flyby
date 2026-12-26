@@ -99,6 +99,20 @@ test("a page hears that the session goes on, and a line that went dead is opened
   assert.deepEqual([asked, ready], [2, 2]);
 });
 
+test("a gateway that went back to a version that seldom says anything keeps its streams", async (t) => {
+  let asked = 0;
+  const { url } = await gateway(t, (response) => {
+    response.write(": ready 6\n\n");
+    if (asked++) return;
+    response.write(": at 7\n\n");
+    setTimeout(() => response.end(), 100);
+  });
+  const flyby = await openFlyby(url);
+  t.after(flyby.follow({ contracts: [contract], take: () => {} }));
+  await sleep(11_000);
+  assert.equal(asked, 2);
+});
+
 test("a call that is never answered ends, and another session than the one expected is not used", async (t) => {
   const { url } = await gateway(t, () => {});
   await assert.rejects(openFlyby(url, { expect: { hub: "ANOTHER" } }), /not the session that was expected/);

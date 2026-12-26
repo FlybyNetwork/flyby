@@ -527,6 +527,9 @@ function follow(
             if (line.startsWith(": at ")) most = BEATLESS_MS;
             if (/^(data|: at|: ready)/.test(line)) heard?.();
             if (line.startsWith(": ready")) {
+              // The gateway may be another version than before, which has to show anew that it tells this often.
+              most = SILENT_MS;
+              wait();
               // No event of that block or before will come, so what is read now has to show it.
               saw(BigInt(line.slice(7).trim() || 0));
               void ready();
