@@ -19,12 +19,22 @@ wide.addEventListener("change", fold);
 fold();
 
 const find = document.querySelector<HTMLButtonElement>(".find")!;
-const openSearch = () => import("./search.ts").then((search) => search.open()).catch(console.warn);
+const openSearch = () => {
+  // What is typed while it loads goes into it.
+  let early = "";
+  const type = (e: KeyboardEvent) => {
+    if (e.key.length !== 1 || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    early += e.key;
+  };
+  addEventListener("keydown", type);
+  return import("./search.ts").then((search) => search.open(early)).catch(console.warn).finally(() => removeEventListener("keydown", type));
+};
 find.addEventListener("click", openSearch);
 addEventListener("keydown", (e) => {
   const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]");
   const asked = (e.key === "/" && !typing) || (e.key === "k" && (e.metaKey || e.ctrlKey));
-  if (!asked || e.altKey) return;
+  if (!asked || e.altKey || e.defaultPrevented) return;
   e.preventDefault();
   void openSearch();
 });

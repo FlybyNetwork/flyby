@@ -1,8 +1,8 @@
 <title>Random values</title>
-<meta name="description" content="Random values for a session contract that nobody can pick, each with a proof that anyone can check." />
+<meta name="description" content="Random values for a session contract, one possible for each request, each with a proof that anyone can check." />
 <article>
   <h1>Random values</h1>
-  <p class="lede">Your contract asks for a value and gets one a block or two later. Nobody can pick it, not even the operator, and it comes with a proof.</p>
+  <p class="lede">Your contract asks for a value and gets one a block or two later. Nobody can choose it, not even the operator, and it comes with a proof. The operator does see it first, and could refuse to answer.</p>
           <p>
             The operator has one secret key for the whole session, and everyone knows the public half. That key, your address, your tag,
             how often you have used it and the player's seed leave one possible value. The random contract takes it only with a proof.

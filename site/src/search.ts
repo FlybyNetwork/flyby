@@ -11,10 +11,13 @@ const input = box.querySelector("input")!;
 const list = box.querySelector("ul")!;
 const status = box.querySelector("p")!;
 
-export function open() {
+export function open(typed: string) {
   if (box.open) return;
   box.showModal();
   input.select();
+  if (!typed) return;
+  input.value = typed;
+  input.dispatchEvent(new Event("input"));
 }
 
 box.addEventListener("click", (e) => {

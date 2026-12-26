@@ -223,7 +223,7 @@ main.projects > section { margin-top: clamp(2.8rem, 5vw, 4.5rem); scroll-margin-
 .could li { padding: 0.65rem 0; border-top: 1px solid var(--line); }
 #start { text-align: center; }
 #start h2 { font-size: clamp(1.9rem, 4vw, 3.2rem); letter-spacing: -0.035em; }
-#start .doors { justify-content: center; }
+#start .doors { justify-content: center; margin-inline: auto; }
 
 /* Docs */
 .manual { display: grid; grid-template-columns: 14rem minmax(0, 46rem) minmax(0, 13rem); gap: clamp(1.5rem, 4vw, 4rem); padding: 0 var(--edge); }
@@ -386,7 +386,7 @@ footer .inner { padding: 2.4rem var(--edge) 2rem; display: grid; grid-template-c
 footer .about p { margin-top: 0.8rem; max-width: 34ch; color: var(--soft); font-size: 0.92rem; }
 footer nav { display: grid; align-content: start; }
 footer h2 { margin-bottom: 0.5rem; }
-footer h2 a { color: inherit; }
+footer h2 a, footer nav h2 a { display: inline; padding: 0; font: inherit; color: inherit; }
 footer nav a { padding: 0.25rem 0; font-size: 0.92rem; color: var(--text); text-decoration: none; }
 footer nav a:hover { color: var(--ink); text-decoration: underline; }
 .legal { grid-column: 1 / -1; max-width: none; color: var(--soft); font-size: 0.88rem; border-top: 1px solid var(--line); padding-top: 1.2rem; }

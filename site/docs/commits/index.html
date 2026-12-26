@@ -37,6 +37,6 @@ pub trait Action {
             <li>An action runs once, in order, even if the operator crashes. It is dropped if Stellar cannot run it by itself, if your contract refuses it, if a later one ran while it waited for its record, or if its record was taken back while a commit of it waited or the app's last one has left before it is sent. Do not keep the only copy of anything in one.</li>
             <li>What an action says is the operator's word, like the state itself. Without <a href="/docs/council/">a council</a> it could send one your app never asked for, so do not let the data alone decide over money that was not handed over.</li>
             <li>Do not call the hub from an action or from <code>flyby_undelegate</code>. It is the hub that calls you, and Stellar does not let a contract be entered twice. That also rules out what calls the hub itself, such as our <a href="/docs/prices/">price oracle</a>, and any read of your own that asks for a <code>record</code>. If an action needs a price, send it along in its data, or let a later call read it.</li>
-            <li>An operator sends one transaction a ledger, for all its apps together.</li>
+            <li>An operator sends its commits in one transaction a ledger, for all its apps together.</li>
           </ul>
 </article>

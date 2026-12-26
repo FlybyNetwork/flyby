@@ -18,17 +18,19 @@ const SLOW_S = 300;
 const results = new Map<string, boolean>();
 const rows = [...document.querySelectorAll<HTMLElement>("[data-check]")];
 
-function show(name: string, good: boolean | undefined, text: string) {
+/** `undefined` is not known yet, and `null` never will be, which is no fault. */
+function show(name: string, good: boolean | undefined | null, text: string) {
   const row = rows.find((r) => r.dataset.check === name)!;
   if (good === undefined) results.delete(name);
-  else results.set(name, good);
-  row.className = good === undefined ? "" : good ? "good" : "bad";
+  else results.set(name, good !== false);
+  row.className = good === true ? "good" : good === false ? "bad" : "";
   row.querySelector("dd")!.textContent = text;
   const down = rows.filter((r) => results.get(r.dataset.check!) === false);
+  const names = down.map((r) => r.querySelector("dt")!.textContent);
   const verdict = down.length
     ? down.length === 1
-      ? `${down[0]!.querySelector("dt")!.textContent} has a problem`
-      : `${down.length} parts have a problem`
+      ? `${names[0]} has a problem`
+      : `${names[0]}${down.length === 2 ? "" : `, ${names[1]}`} and ${down.length === 2 ? names[1] : down.length === 3 ? names[2] : `${down.length - 2} others`} have a problem`
     : results.size === rows.length
       ? "Everything answers"
       : "Checking";
@@ -53,18 +55,18 @@ onSession((s, crowded) => {
   show("session", !closing && !full, closing ? "It answers, and is about to end. Cash out what you have in it" : full ? "It answers, but has nearly run out of room, so it takes only cash-outs" : "It answers");
   if (s.perSecond !== undefined) {
     const pace = `${paceText(s)} a second`;
-    show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : !isResting(s) ? `${pace}${s.status.onDemand ? ". They come with calls, so fewer while it is quiet" : ""}` : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `${pace}, as nobody calls. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
+    show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `${pace}, as nobody calls. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
   }
   const { freeGb, memory, cashOuts, link } = s.status;
   // An older gateway does not say.
-  if (!cashOuts) show("cashouts", true, "It does not say how many wait");
+  if (!cashOuts) show("cashouts", null, "It does not say how many wait");
   else {
     const { waiting, seconds, failed, held } = cashOuts;
     const again = failed ? `, ${failed.toLocaleString("en")} tried again after a refusal` : "";
     if (held) show("cashouts", false, `None is paid for now, as Stellar holds less than it should. ${waiting.toLocaleString("en")} are waiting`);
     else show("cashouts", seconds < SLOW_S, waiting ? `${waiting.toLocaleString("en")} waiting, the first for ${seconds} s${again}` : `None waiting${again}`);
   }
-  if (!link) show("link", true, "It does not say");
+  if (!link) show("link", null, "It does not say");
   else {
     const { waiting, seconds, refused, heard } = link;
     // One app's fault, which holds up nobody else.
@@ -75,7 +77,7 @@ onSession((s, crowded) => {
       : waiting ? `On its way: ${waiting.toLocaleString("en")}${own}` : `All saved${own}`);
   }
   show("disk", freeGb >= LOW_GB, freeGb >= LOW_GB ? `${freeGb.toLocaleString("en")} GB free` : `Only ${freeGb} GB free`);
-  if (memory === undefined) show("memory", true, "It does not say");
+  if (memory === undefined) show("memory", null, "It does not say");
   else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "" : "Little left. "}${memory < 0.01 ? "Under 1" : Math.round(memory * 100)}% of the engine's memory is in use`);
 });
 onLedger((l) =>

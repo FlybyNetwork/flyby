@@ -15,8 +15,8 @@
 <dl class="terms">
 <div><dt><a href="/docs/keys/">Session keys</a></dt><dd>One approval on Stellar, then no pop-ups.</dd></div>
 <div><dt><a href="/docs/commits/">Actions</a></dt><dd>Call a contract on Stellar as soon as a commit lands.</dd></div>
-<div><dt><a href="/docs/timers/">Timers</a></dt><dd>Your contract is called back as often as every 50&nbsp;ms, with no server of yours running.</dd></div>
-<div><dt><a href="/docs/random/">Random values</a></dt><dd>Values nobody can pick, with a proof.</dd></div>
+<div><dt><a href="/docs/timers/">Timers</a></dt><dd>Your contract is called back as often as every 50&nbsp;ms, with no program of yours calling it.</dd></div>
+<div><dt><a href="/docs/random/">Random values</a></dt><dd>One possible value for each request, with a proof.</dd></div>
 <div><dt><a href="/docs/prices/">Prices</a></dt><dd>BTC/USD and XLM/USD on the session, and a slower copy for contracts on Stellar.</dd></div>
 <div><dt><a href="/docs/tokens/">Tokens</a></dt><dd>Deposit on Stellar, spend on the session, cash out to any Stellar address.</dd></div>
 </dl>
@@ -33,6 +33,6 @@
 </section>
 <section id="what-to-trust">
 <h2>What to trust</h2>
-<p>Flyby is an unaudited prototype on Stellar testnet. You trust whoever runs the session: Stellar checks that they signed a commit, not that it is right. If they go quiet, your contract takes its record back about an hour after asking. That covers records, not deposited tokens. <a href="/security/">All of it, plainly</a>.</p>
+<p>Flyby is an unaudited prototype on Stellar testnet. You trust whoever runs the session: Stellar checks that they signed a commit, not that it is right. If they go quiet, your contract can take its record back about an hour after asking. That covers records, not deposited tokens. <a href="/security/">All of it, plainly</a>.</p>
 </section>
 </article>

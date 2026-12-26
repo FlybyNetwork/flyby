@@ -7,7 +7,7 @@ too slow for a game, a live market or anything you touch. With Flyby, a contract
 hands a piece of its state to a *session*: a fast chain running
 [Thruput](https://github.com/thruputchain) contracts. The state changes there with
 every tap, is committed to Stellar whenever the app likes, and goes
-home when the app is done. Stellar stays the owner throughout. A tap was signed, run and
+home when the app is done. Stellar stays the record's owner throughout. A tap was signed, run and
 confirmed in 13 ms on our server ([how we measured](#on-stellar-testnet)).
 
 Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
@@ -101,7 +101,7 @@ For `live/compose.yaml` build it first too, and set `FLYBY_ENGINE=/flyby/.engine
 | A council | Others run every block again, and Stellar wants their signatures too |
 | Several regions | An app can run in a session in each, and `pickRegion` finds a player the one that answers fastest |
 | Faucet, calls and live events | Over HTTP, from a browser or a server |
-| Way out | If the operator goes quiet, the app takes its record back itself, about an hour after asking |
+| Way out | If the operator goes quiet, the app's contract can take its record back, about an hour after asking |
 
 A Stellar contract hands a record over with one call and takes it back in one
 function:
