@@ -539,7 +539,11 @@ function follow(
         }
       } catch (e) {
         if (stop.signal.aborted) return;
-        if (turn.signal.aborted) continue;
+        if (turn.signal.aborted) {
+          // The line may be that slow, so the next one gets longer.
+          most = Math.min(SILENT_MS, 2 * most);
+          continue;
+        }
         console.warn("Flyby stream lost, reconnecting:", e);
       } finally {
         clearTimeout(silence);

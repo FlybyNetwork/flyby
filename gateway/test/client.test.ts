@@ -113,6 +113,20 @@ test("a gateway that went back to a version that seldom says anything keeps its 
   assert.equal(asked, 2);
 });
 
+test("a line that takes long to bring the first word is given more time", async (t) => {
+  let asked = 0;
+  const { url } = await gateway(t, (response) => {
+    if (asked++) return void setTimeout(() => response.write(": ready 6\n\n"), 9000);
+    response.write(": ready 6\n\n: at 7\n\n");
+    setTimeout(() => response.end(), 100);
+  });
+  const flyby = await openFlyby(url);
+  let ready = 0;
+  t.after(flyby.follow({ contracts: [contract], take: () => {}, connected: () => ready++ }));
+  for (const end = Date.now() + 25_000; ready < 2 && Date.now() < end; ) await sleep(50);
+  assert.deepEqual([ready, asked], [2, 3]);
+});
+
 test("a call that is never answered ends, and another session than the one expected is not used", async (t) => {
   const { url } = await gateway(t, () => {});
   await assert.rejects(openFlyby(url, { expect: { hub: "ANOTHER" } }), /not the session that was expected/);
