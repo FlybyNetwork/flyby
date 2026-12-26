@@ -58,7 +58,7 @@
 data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8affd99a9d420672445faff013e04842b8eb4d989c0d3e38de6858c527f59d"],"data":"ff603d70674a040000ff35563d80b5fbf318","block":4191,"tx":"9uszpdbXHkMimMKZUtNeMYvEM83hfyTr3p57vKCEfZMk"}]</code></pre><ul>
 <li><code>: ready 4190</code> means that every event after block 4190 will reach you. Read the state then, as of that block or later.</li>
 <li>Each <code>data</code> line is a list of one block's or several blocks' events. Topics and data are hexadecimal.</li>
-<li>A lone <code>:</code> comes every 25 seconds. After a minute of silence, connect again.</li>
+<li><code>: at 4192</code> comes about twice a second and says that the session goes on, up to block 4192. After 8 seconds of silence, connect again.</li>
 <li>A reader more than a megabyte behind is cut off. Nothing is sent again, so read the state when you reconnect.</li>
 </ul>
 </section>
