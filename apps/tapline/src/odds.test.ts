@@ -1,63 +1,49 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CHANCES, CLOSED, FAIR, FASTEST, LEAST, LEVELS, LOOKS, MARKED, MOST, multiplier, PERCENTS, REACH, TOUCH, WAITS, WEIGHTS, whyUnsold } from "./odds.ts";
+import * as fitted from "./fitted.ts";
+import * as odds from "./odds.ts";
+import { isSold, LOOKS, type Market, multiplier, price, whyUnsold } from "./odds.ts";
 
-const rust = readFileSync(new URL("../contract/src/odds.rs", import.meta.url), "utf8");
-const numbers = (name: string) => {
-  const body = rust.match(new RegExp(`const ${name}: [^=]*= ([^;]*);`))![1]!;
-  return body.replaceAll("_", "").match(/\d+/g)!.map(BigInt);
-};
+const read = (path: string) => readFileSync(new URL(`../contract/${path}`, import.meta.url), "utf8");
+/** The numbers in each constant of a file of the contract. */
+const constants = (path: string) =>
+  Object.fromEntries([...read(path).matchAll(/const (\w+): [^=]*= ([^;]*);/g)].map(([, name, body]) => [name, body!.replaceAll("_", "").match(/-?\d+/g)?.map(BigInt)]));
 
-test("the tables are the contract's", () => {
-  assert.deepEqual(TOUCH, numbers("TOUCH"));
-  assert.deepEqual(WEIGHTS, numbers("WEIGHTS"));
-  assert.deepEqual(CHANCES.flat(2), numbers("CHANCES"));
-  assert.deepEqual([PERCENTS, WAITS, LEVELS], ["PERCENTS", "WAITS", "LEVELS"].map(numbers));
-  assert.deepEqual([FAIR, LEAST, MOST, REACH, FASTEST, CLOSED].map(BigInt), ["FAIR", "LEAST", "MOST", "REACH", "FASTEST", "CLOSED"].flatMap(numbers));
-  assert.deepEqual([...MARKED], numbers("MARKED"));
-  assert.deepEqual(LOOKS.flat().map(BigInt), numbers("LOOKS"));
+test("the numbers are the contract's", () => {
+  const theirs = constants("src/fitted.rs");
+  assert.equal(Object.keys(theirs).length, Object.keys(fitted).length);
+  for (const [name, value] of Object.entries(fitted)) assert.deepEqual([value].flat(4).map(BigInt), theirs[name], name);
+  const rules = constants("src/odds.rs");
+  const ours = Object.entries(odds).filter(([name]) => name in rules);
+  assert.equal(ours.length, 19);
+  for (const [name, value] of ours) assert.deepEqual([value].flat(2).map((n) => BigInt(n as number)), rules[name], name);
 });
-
-/** Price, level, the range of five seconds, column, wait in ms, row, and what `odds::multiplier` returned. */
-const PRICED = [
-  [5194112110882, 128750838, 5193988913663, 5194855085671, 121, 27215, 10389, 530],
-  [5580371856689, 137578663, 5579819899419, 5580515341735, 121, 8821, 11159, 528],
-  [5532658100128, 245778106, 5532585112263, 5532852887393, 121, 10902, 11059, 0],
-  [5215749561786, 1253564806, 5214239397819, 5215750580663, 121, 35924, 10430, 471],
-  [5061172485351, 504903333, 5058901067940, 5063623960284, 132, 37363, 10124, 446],
-  [4494775772094, 827889048, 4490019447567, 4499239037795, 180, 26273, 8994, 387],
-  [4562723696231, 1196764174, 4557441435342, 4564219351605, 121, 26230, 9133, 670],
-  [5580371856689, 81578663, 5580219899419, 5580515341735, 121, 31821, 11160, 129],
-  [5580371856689, 31578663, 5580319899419, 5580415341735, 121, 31821, 11161, 482],
-  [5580371856689, 0, 5580371856689, 5580371856689, 121, 8821, 11160, 0],
-  [5194112110882, 128750838, 5193988913663, 5194855085671, 360, 27215, 10389, 0],
-] as const;
 
 test("squares are priced as the contract prices them", () => {
-  for (const [price, level, low, high, column, wait, row, pays] of PRICED) {
-    assert.equal(multiplier({ price, level, far: 0, low, high }, column, wait, row), pays);
+  const squares = read("tests/squares.txt").trim().split("\n");
+  assert.ok(squares.length >= 100);
+  for (const line of squares) {
+    const n = line.split(" ").map(Number);
+    const [now, fast, slow, low, high] = n as [number, number, number, number, number];
+    const [starts, wait, row, pays] = n.slice(11) as [number, number, number, number];
+    const market = { price: now, fast, slow, low, high, then: n.slice(5, 11) };
+    const got = price(market, starts / 5, wait, row);
+    assert.equal(got.pays, pays, line);
+    assert.ok(got.chance * got.pays < 100 / 1.015, `${line} pays more than its chance`);
+    assert.equal(multiplier(market, starts / 5, wait, row), pays);
   }
 });
 
-test("squares pay what the backtest says, after a long move too", () => {
-  const tests = readFileSync(new URL("../contract/tests/tapline.rs", import.meta.url), "utf8");
-  const vectors = tests.match(/const VECTORS: [^=]*= \[([^;]*)\];/)![1]!.match(/\([^)]*\)/g)!.map((one) => one.replaceAll("_", "").match(/-?\d+/g)!.map(Number));
-  assert.equal(vectors.length, 67);
-  for (const [level, far, wait, away, below, above, pays] of vectors as [number, number, number, number, number, number, number][]) {
-    // Those are not sold, whatever they would pay.
-    if (level > FASTEST * 500) continue;
-    const price = 6_000_250_000_000;
-    const market = { price, level: level * 1e6, far: far * 1e6, low: price - below * 1e8, high: price + above * 1e8 };
-    assert.ok(Math.abs(multiplier(market, 121, wait, 12_000 + away) - pays) <= 2, `${level} ${far} ${wait} ${away}`);
-  }
-});
+/** A price in the middle of a row, that moves so many dollars on average and went nowhere. */
+const market = (dollars: number): Market => {
+  const now = 6_000_250_000_000;
+  return { price: now, fast: dollars * 1e8, slow: dollars * 1e8, low: now, high: now, then: LOOKS.map(() => now) };
+};
 
 test("nothing is sold while the price races", () => {
-  const price = 5e12;
-  const at = (level: number) => multiplier({ price, level, far: 0, low: price, high: price }, 121, 9000, 10_002);
-  assert.ok(at(40e8) > 0);
-  assert.equal(at(41e8), 0);
+  assert.ok(multiplier(market(40), 121, 9000, 12_002) > 0);
+  assert.equal(multiplier(market(41), 121, 9000, 12_002), 0);
 });
 
 test("it says why nothing is sold just after an hour, and only then", () => {
@@ -66,4 +52,11 @@ test("it says why nothing is sold just after an hour, and only then", () => {
   assert.match(at(3600 - 5)!, /Back in 25 s/);
   assert.match(at(3600 + 19)!, /Back in 1 s/);
   assert.equal(at(3600 + 20), undefined);
+});
+
+test("nothing is sold as US shares start and stop trading, on weekdays", () => {
+  // Days 4 and 2 were a Monday and a Saturday.
+  const sold = (day: number, minute: number) => isSold((day * 86_400 + minute * 60) / 5);
+  for (const minute of [811, 812, 871, 872, 1199, 1259]) assert.deepEqual([sold(4, minute), sold(2, minute)], [false, true], `${minute}`);
+  assert.ok(sold(4, 813) && sold(4, 1198));
 });

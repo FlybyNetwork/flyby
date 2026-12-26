@@ -1,295 +1,143 @@
-"""Test Tapline's odds on real one-second BTC/USDT bars.
+"""Fit Tapline's odds on real one-second BTC/USDT prices, and test them on days they have not seen.
 
-Data: https://data.binance.vision/?prefix=data/spot/daily/klines/BTCUSDT/1s/
-Run:  python3 backtest.py path/to/BTCUSDT-1s-*.csv
+Run:   python3 backtest.py FOLDER            tests the odds, an hour on four cores
+       python3 backtest.py FOLDER --write    fits them on the last two years and writes them for the contract and the page
+Needs: numpy, and 6 GB of memory. Prices come from Binance, 2.5 MB a day, and are kept in FOLDER.
 
-Every 31 seconds, taps every box on the board and settles it the way the
-contract does. The random-walk formula overstates most chances because the
-price rests and then jumps, so a table of real chances corrects it: by the
-formula's chance, the wait, the market's speed, and whether the price is in the
-row now. Chances differ between one week and the next, so each entry is the
-whole time's figure plus one and a half times the spread between five parts of
-it. The table printed for the contract is fitted on every day.
+The odds are fitted on up to two years of prices and judged on the quarter after it, for
+one quarter after another. So each result is for days the odds had not seen,
+as it is for whoever plays: `model.py` says how a square is priced.
 
-Bitcoin also jumps by the clock, on the hour, the half hour and, less, on every
-minute, before any average can know. So nothing is sold in the first minute of
-each half hour, and other columns that start with a minute pay less. The table
-is fitted on the columns in between.
+Every 31 seconds it taps each square on sale, one unit on each, and settles it
+the way the contract does. It reports what is left to someone who taps
+blindly, and then to those who choose:
+- by one or two things that the page shows. Of every two there are, taps are
+  sorted into cells, over 20,000 in all. A cell is worth nothing to a player who
+  cannot tell it beforehand, so the player keeps to those that paid in the
+  first half, and is judged on the second.
+- by all of them at once, in ways learnt from the quarters before (`sharp.py`).
 
-The results are for days the table had not seen, for a player who taps blindly
-and for one who chooses: the taps are cut into slices by what the page shows,
-and the player keeps to the slices that paid on the days the table was fitted
-on. The worst slice is the one that paid most on the days held back.
-
-Use months with calm weekends and wild weeks both: a table knows only what it
-was fitted on. Fails if, with a fifth of the days held back at a time, any
-slice clearly paid the player.
+Then it plays the pool's money through those days. Last it does the first two
+things the other way round, with odds fitted on those days and judged on the
+year and a half before: the margins in `model.py` were chosen with an eye on the
+former, never on the latter.
 """
+import datetime
+import itertools
+import os
 import sys
-from concurrent.futures import ThreadPoolExecutor
-from math import erf, sqrt
+from multiprocessing import Pool
 
 import numpy as np
 
-COLUMN, LEAD, COLUMNS, ROWS = 5, 1, 8, 12
-EDGE, LEAST, MOST = 0.08, 1.05, 25.0
-ROW = 5.0
-# No box is sold while the average five-second move is above this.
-FASTEST = 8 * ROW
-# The least movement assumed for a row the price is not in. For the one it is in,
-# assuming more would pay more.
-CALMEST = 0.446 * ROW
-# A price that went far in minutes moves more, either way, than its averages say.
-# For the seconds to look back: the part of that move that counts as an average
-# five-second one, for rows the price is not in. The table is fitted without
-# this, so that it only ever lowers what a box pays.
-LOOKS = (120, 12), (300, 19)
-# Spreads added to each chance, to be on the careful side.
-CARE = 1.5
-# Seconds of each half hour in which no column that starts is sold.
-CLOSED = 60
-# How much likelier a touch is taken to be in a column that starts with a minute,
-# and in one that starts with a fifth minute.
-MARKED = 1.25, 1.5
-DAY = 86_400
-EVERY = 31
-ACROSS = np.arange(-ROWS, ROWS + 1)
+import prices
+import sharp
+from model import ACROSS, COLUMN, COLUMNS, DAY, ROW, better, begin_with, chances, first_tables, pays, slopes, solve, spreads, sums, whole
+from prices import boards, join, moments, pick
 
-STEP = 1 / 8
-TOUCH = np.array([1 - erf(i * STEP / sqrt(2)) for i in range(41)])
-NODES = (np.arange(33) - 16) / 4
-WEIGHTS = np.exp(-(NODES**2) / 2)
-WEIGHTS /= WEIGHTS.sum()
-
-# The table's four sides: whether the price is in the row, the formula's chance,
-# seconds to wait, and the average five-second move in dollars.
-KNOTS = np.array([0, 3, 10, 25, 50, 75, 100]) / 100
-WAITS = np.array([1, 6, 36])
-LEVELS = np.array([1, 3, 8, 24])
-SHAPE = 2, len(KNOTS), len(WAITS), len(LEVELS)
-PARTS = 5
+CORES = 4
+LAST_DAY = datetime.date(2026, 12, 23)
+QUARTERS = 6
+QUARTER, YEAR = 91, 365
+STAKES = 1, 2, 5
 
 
-def average(x, n):
-    out, value = np.empty(len(x)), 0.0
-    for i, v in enumerate(x):
-        value += (v - value) / min(i + 1, n)
-        out[i] = value
-    return out
+def fit(pool, days, rounds=2, start=None):
+    """The numbers and the tables for these days, in turns until they agree."""
+    weeks = [join(days[i : i + 7]) for i in range(0, len(days), 7)]
+    # A fourth of the taps holds nearly all there is to learn, as those near each other share their fate.
+    some = [pick(week, slice(i % 4, None, 4)) for i, week in enumerate(weeks)]
+    few = [pick(week, slice(None, None, 2)) for week in some]
+    p, tables = start or (whole(begin_with()), first_tables())
+
+    def measure(tables):
+        return solve(pool.imap(part, [(sums, week, p, tables) for week in some]))
+
+    tables = measure(tables)
+    for _ in range(rounds):
+        p = whole(better(p, pool.map(part, [(slopes, week, p, tables) for week in few], 1)))
+        tables = measure(tables)
+    return p, measure(tables)
 
 
-class Bars:
-    """What the feed contract knows at the end of each second."""
-
-    def __init__(self, paths):
-        rows = [np.loadtxt(p, delimiter=",", usecols=(2, 3, 4)) for p in paths]
-        self.high, self.low, self.close = np.concatenate(rows).T
-        assert len(self.close) == DAY * len(paths)
-        # The price in force when a second starts belongs to it too.
-        before = np.concatenate([self.close[:1], self.close[:-1]])
-        self.top, self.bottom = np.maximum(self.high, before), np.minimum(self.low, before)
-        moves = np.zeros(len(self.close))
-        moves[5:] = np.abs(self.close[5:] - self.close[:-5])
-        self.level = np.maximum(np.maximum(average(moves, 32), average(moves, 256)), 0.01)
-        # The range of the last five seconds, the one now included.
-        self.high5, self.low5 = self.top.copy(), self.bottom.copy()
-        for back in range(1, 5):
-            self.high5[back:] = np.maximum(self.high5[back:], self.top[:-back])
-            self.low5[back:] = np.minimum(self.low5[back:], self.bottom[:-back])
+def part(job):
+    of, taps, p, tables = job
+    return of(boards(taps), p, tables)
 
 
-def chance(price, level, wait, low):
-    """Chance the price is in [low, low + ROW) at some moment of the column, by the formula."""
-    var = level**2 * np.pi / 10
-    start, spread = np.sqrt(var * wait), np.sqrt(var * COLUMN)
-    p = 0
-    for node, weight in zip(NODES, WEIGHTS):
-        x = price + node * start
-        gap = np.maximum(np.maximum(low - x, x - (low + ROW)), 0)
-        p = p + weight * np.interp(gap / spread / STEP, np.arange(41), TOUCH)
-    return p
+NAMES = (
+    "row, ahead or behind", "wait", "payout", "speed", "speed changing", "size of the last move", "last second",
+    "move over two minutes", "move over five minutes", "move over an hour", "place in the row", "seconds of the minute",
+    "minute of the hour", "hour of the week",
+)
 
 
-def expected(price, level, high5, low5, wait, low, far=0):
-    """The formula's chance after a look at the last five seconds.
+def shown(taps, level, found, lean):
+    """What a player can go by: for each, its bin for every square, and how many bins there are."""
+    price, at, begin = taps["price"], taps["at"], taps["begin"]
+    move = level[:, 0]
+    sign = np.sign(ACROSS)
 
-    A price that just moved a lot moves more in the next seconds, and a little
-    further the same way. The row it is in is priced without that, as resting is
-    what makes that row win."""
-    inside = (low <= price) & (price < low + ROW)
-    level = np.where(inside, level, np.maximum(level, CALMEST))
-    lean = np.clip((price - (high5 + low5) / 2) / 5, -level / 10, level / 10)
-    more = 0.4 * np.maximum(high5 - low5 - 2 * level, 0) / (1 + wait / 5)
-    start, moves = np.where(inside, price, price + lean), np.where(inside, level, level + more)
-    p = chance(start, moves, wait, low)
-    return inside, level, p, np.where(inside, p, np.maximum(p, chance(start, np.maximum(moves, far), wait, low)))
+    def each(x):
+        return np.broadcast_to(x[:, None, None] if x.ndim == 1 else x[:, :, None] if x.shape[1] == COLUMNS else x[:, None], found.shape)
 
+    def along(then, cuts):
+        """How far the price went since then, and whether the square lies ahead or behind."""
+        size = np.digitize(abs(price - then) / move, cuts)
+        return each((np.sign(price - then)[:, None] * sign * size[:, None] + len(cuts)).astype(int)), 2 * len(cuts) + 1
 
-class Boards:
-    """Every box on the board at each tap time of a day: time, column, row."""
+    def far(back):
+        return along(taps[f"was{back}"], np.array([0.3, 1, 2, 3, 4.5]) * np.sqrt(back / 5))
 
-    def __init__(self, bars, day):
-        at = np.arange(day * DAY, (day + 1) * DAY, EVERY)
-        at = at[(at >= 900) & (at < len(bars.close) - COLUMN * (COLUMNS + 2)) & (bars.level[at] <= FASTEST)]
-        price, self.level = bars.close[at], bars.level[at]
-        first = (at + 1 + LEAD + COLUMN - 1) // COLUMN * COLUMN
-        begin = first[:, None] + np.arange(COLUMNS) * COLUMN
-        self.wait = begin - at[:, None] - 1
-        self.open = (begin % 1800 >= CLOSED)[:, :, None]
-        self.likelier = np.where(begin % 300 == 0, MARKED[1], np.where(begin % 60 == 0, MARKED[0], 1))[:, :, None]
-        low = ((np.floor(price / ROW)[:, None] + ACROSS) * ROW)[:, None, :]
-        gone = [price - (bars.top[at - back] + bars.bottom[at - back]) / 2 for back, _ in LOOKS]
-        far = np.maximum(*(abs(move) / part for move, (_, part) in zip(gone, LOOKS)))
-        here, level, high5, low5, far = (x[:, None, None] for x in (price, self.level, bars.high5[at], bars.low5[at], far))
-        # The formula's chance that the table is fitted on, and the one that boxes are priced by.
-        self.inside, self.moves, self.plain, self.p = expected(here, level, high5, low5, self.wait[:, :, None], low, far)
-        seconds = begin[:, :, None] + np.arange(COLUMN)
-        top, bottom = bars.top[seconds], bars.bottom[seconds]
-        self.won = touched(top.max(2), bottom.min(2), low)
-        # The same with no price in the wildest second, and none carried over it.
-        gap = (top - bottom).argmax(2)[:, :, None]
-        k = np.arange(COLUMN)
-        top = np.where(k == gap + 1, bars.high[seconds], np.where(k == gap, -np.inf, top))
-        bottom = np.where(k == gap + 1, bars.low[seconds], np.where(k == gap, np.inf, bottom))
-        self.won_with_gap = touched(top.max(2), bottom.min(2), low)
-
-        speed = np.digitize(self.level / ROW, [0.1, 0.2, 0.3, 0.446, 0.7, 1.3, 2.6, 5])
-        last = price - bars.close[at - 1]
-        jump = np.digitize(np.abs(last) / self.level, [0.05, 0.5, 1.5, 2.5])
-        wait = np.digitize(self.wait, [2, 3, 5, 8, 16, 26])[:, :, None]
-        row = np.broadcast_to(ACROSS + ROWS, self.p.shape)
-        ahead = np.where(last[:, None, None] < 0, 2 * ROWS - row, row)
-        long = np.digitize(self.wait, [4, 13])[:, :, None]
-
-        def along(move, back):
-            """By where a row is on the way the price went, and how far that was for so long a time."""
-            ahead = np.where(move[:, None, None] < 0, -1, 1) * ACROSS
-            size = np.digitize(abs(move) / self.level / sqrt(back / 120), [4, 7, 10, 13, 16, 20])
-            return (np.digitize(ahead, WAY) * 3 + long) * 7 + size[:, None, None]
-
-        self.slices = [
-            (row * 7 + wait) * 9 + speed[:, None, None],
-            (ahead * 7 + wait) * 5 + jump[:, None, None],
-            np.broadcast_to((begin % 3600 // COLUMN)[:, :, None], self.p.shape),
-            np.broadcast_to((begin % DAY // 60)[:, :, None], self.p.shape),
-            np.broadcast_to((mark(begin)[:, :, None] * 7 + wait) * 9 + speed[:, None, None], self.p.shape),
-            *(along(move, back) for move, (back, _) in zip(gone, LOOKS)),
-        ]
+    ahead = np.where(lean >= 0, 1, -1)[:, None] * ACROSS + ACROSS[-1]
+    weekend = (at // DAY + 3) % 7 >= 5
+    return {
+        "row, ahead or behind": (each(ahead), len(ACROSS)),
+        "wait": (each(np.digitize(taps["wait"], [2, 3, 4, 5, 6, 8, 11, 16, 21, 26, 31, 36])), 13),
+        "payout": (np.digitize(found, [0.045, 0.055, 0.07, 0.09, 0.12, 0.16, 0.22, 0.3, 0.42, 0.6, 0.8]), 12),
+        "speed": (each(np.digitize(level / price[:, None] * 1e4, [0.15, 0.25, 0.4, 0.6, 0.9, 1.3, 2, 3.5])), 9),
+        "speed changing": (each(np.digitize(taps["fast"] / np.maximum(taps["slow"], 1e-9), [0.25, 0.45, 0.65, 0.85, 1.1, 1.4, 2, 3])), 9),
+        "size of the last move": (each(np.digitize((taps["high5"] - taps["low5"]) / move, [0.05, 0.3, 1, 2, 3.5, 5])), 7),
+        "last second": along(taps["was1"], [0.02, 0.3, 1.2]),
+        "move over two minutes": far(120),
+        "move over five minutes": far(300),
+        "move over an hour": far(3600),
+        "place in the row": (each((price % ROW / ROW * 10).astype(int)), 10),
+        "seconds of the minute": (each(begin % 60 // COLUMN), 12),
+        "minute of the hour": (each(begin % 3600 // 60), 60),
+        "hour of the week": (each(at % DAY // 3600 + 24 * weekend), 48),
+    }
 
 
-WAY = -6, -1, 0, 1, 2, 4, 7, 10
-# What the slices go by, how many there are, and the least share of all taps for one to count.
-NAMES = [
-    ("row, wait and speed", (25, 7, 9), 5e-4),
-    ("row the way the price just moved, wait and size of that move", (25, 7, 5), 5e-4),
-    ("time in the hour", (1, 60, 60 // COLUMN), 5e-4),
-    ("time of the day", (1, 24, 60), 5e-4),
-    ("whole minutes, wait and speed", (5, 7, 9), 5e-4),
-    ("row the way the price went in two minutes, wait and size of that move", (len(WAY) + 1, 3, 7), 5e-5),
-    ("row the way the price went in five minutes, wait and size of that move", (len(WAY) + 1, 3, 7), 5e-5),
-]
-WAYS = "under -6", "-6 to -2", "-1", "0", "+1", "+2 to +3", "+4 to +6", "+7 to +9", "+10 to +12"
-MARKS = "other", "a minute", "5 minutes", "15 minutes", "a half hour"
-WAITED = "1 s", "2 s", "3-4 s", "5-7 s", "8-15 s", "16-25 s", "26-40 s"
-SPEEDS = "under $0.50", "$0.50-1", "$1-1.50", "$1.50-2.23", "$2.23-3.50", "$3.50-6.50", "$6.50-13", "$13-25", "over $25"
-JUMPS = "none", "under 0.5x", "0.5-1.5x", "1.5-2.5x", "over 2.5x"
+def test(taps, p, tables):
+    """One day's results: by every two things shown, and some squares of it for the sharp player."""
+    taps = boards(taps)
+    spread, level, lean = spreads(taps, p)
+    found = chances(taps, spread, level, lean, tables)
+    offer = pays(taps, level, found)
+    sold = offer > 0
+    gain = (offer * taps["won"] - 1)[sold]
+    bins = {name: (np.asarray(at)[sold], n) for name, (at, n) in shown(taps, level, found, lean).items()}
+    cells = []
+    for (a, n), (b, m) in itertools.combinations(bins.values(), 2):
+        cells.append(np.stack([np.bincount(a * m + b, gain, n * m), np.bincount(a * m + b, None, n * m)]).astype(np.float32))
+    return gain.sum(), len(gain), len(taps["at"]), cells, squares(taps, level, lean, found, offer), drawn(taps, offer)
 
 
-def mark(begin):
-    """The roundest time a column starts with, by its place in MARKS."""
-    return sum((begin % seconds == 0) * 1 for seconds in (60, 300, 900, 1800))
-
-
-def touched(top, bottom, low):
-    return (bottom[:, :, None] < low + ROW) & (top[:, :, None] >= low)
-
-
-def between(knots, x):
-    """The knot below each x, and how far x is towards the next."""
-    x = np.clip(x, knots[0], knots[-1])
-    i = np.clip(np.searchsorted(knots, x, side="right") - 1, 0, len(knots) - 2)
-    return i, (x - knots[i]) / (knots[i + 1] - knots[i])
-
-
-def steps(x):
-    """Nearly the base two logarithm of thousandths: exact at powers of two, straight between."""
-    x = 1000 * x
-    whole = np.floor(np.log2(x))
-    return whole + x / 2**whole
-
-
-def corners(boards, p):
-    """The table entries around each box, by the formula's chance, with their weights."""
-    i, t = between(KNOTS, p)
-    j, u = (x[:, :, None] for x in between(steps(WAITS), steps(boards.wait)))
-    k, v = between(steps(LEVELS), steps(boards.moves))
-    for a, x in (0, 1 - t), (1, t):
-        for b, y in (0, 1 - u), (1, u):
-            for c, z in (0, 1 - v), (1, v):
-                yield np.ravel_multi_index((boards.inside * 1, i + a, j + b, k + c), SHAPE), x * y * z
-
-
-def sums(boards):
-    """One day's part of the least squares below. A miss of a hundredth matters
-    more on a small chance."""
-    n = np.prod(SHAPE)
-    rough = np.clip(0.85 * boards.plain, 0.02, 0.9)
-    matters = (boards.open & (boards.likelier == 1)) / (rough * (1 - rough))
-    matters = matters.ravel()
-    near = [(at.ravel(), weight.ravel()) for at, weight in corners(boards, boards.plain)]
-    a, b = np.zeros((n, n)), np.zeros(n)
-    for at, weight in near:
-        b += np.bincount(at, matters * weight * boards.won.ravel(), n)
-        for to, other in near:
-            a += np.bincount(at * n + to, matters * weight * other, n * n).reshape(n, n)
-    return a, b
-
-
-def pull():
-    """Entries with few boxes follow their neighbours in wait and speed, and
-    where all have few, the formula."""
-    n = np.prod(SHAPE)
-    at = np.arange(n).reshape(SHAPE)
-    a = np.eye(n)
-    for x, y in (at[:, :, 1:], at[:, :, :-1]), (at[..., 1:], at[..., :-1]):
-        x, y = x.ravel(), y.ravel()
-        a[x, x] += 100
-        a[y, y] += 100
-        a[x, y] -= 100
-        a[y, x] -= 100
-    return a, np.broadcast_to(0.85 * KNOTS[:, None, None], SHAPE).ravel()
-
-
-def solve(days):
-    a, b = (sum(x) for x in zip(pull(), *days))
-    return np.linalg.solve(a, b).reshape(SHAPE)
-
-
-def fit(days):
-    """The real chance at each entry, on the careful side."""
-    parts = np.array_split(np.arange(len(days)), PARTS)
-    spread = np.std([solve([days[d] for d in part]) for part in parts], axis=0, ddof=1)
-    table = np.clip(solve(days) + CARE * spread, 0.001, 1)
-    # A likelier box never pays more. An entry above the next one is one with few boxes.
-    return np.minimum.accumulate(table[:, ::-1], axis=1)[:, ::-1]
-
-
-def tally(tables, boards):
-    """For each table, what a player gains and the taps, in each slice of one day.
-    Then the same for all taps with a second missing from each column, by the
-    contract's rule and if misses got their stake back."""
-    near = list(corners(boards, boards.p))
-    found = []
-    for table in tables:
-        real = sum(table.ravel()[at] * weight for at, weight in near) * boards.likelier
-        pays = np.floor(100 * (1 - EDGE) / real) / 100
-        sold = (pays >= LEAST) & (pays <= MOST) & boards.open
-        gain = np.where(sold, pays * boards.won - 1, 0)
-        hit = sold & boards.won_with_gap
-        gap = (pays * hit).sum() - sold.sum(), ((pays - 1) * hit).sum()
-        found.append([[np.bincount(s.ravel(), x.ravel(), np.prod(shape)) for x in (gain, sold)]
-                      for s, (_, shape, _) in zip(boards.slices, NAMES)] + [gap])
-    return found
+def squares(taps, level, lean, found, offer, part=0.06):
+    """Some of the squares on sale, with all that a player could look at."""
+    pick = np.random.default_rng(int(taps["at"][0]))
+    i, j, k = np.nonzero((offer > 0) & (pick.random(offer.shape) < part))
+    price, move, begin, at = taps["price"][i], level[i, j], taps["begin"][i, j], taps["at"][i]
+    row = ACROSS[k]
+    way = np.where(row == 0, np.where(lean[i] < 0, -1, 1), np.sign(row))
+    five = (taps["high5"] + taps["low5"])[i] / 2
+    seen = [abs(row), taps["wait"][i, j], found[i, j, k], move, move / price * 1e4, taps["fast"][i] / move, taps["slow"][i] / move]
+    seen += [price % ROW, (taps["low"][i, k] + ROW / 2 - price) * way / move, (taps["high5"] - taps["low5"])[i] / move, lean[i] * way]
+    seen += [(price - then) * way / move for then in [five] + [taps[f"was{back}"][i] for back in (1, 10, 120, 300, 600, 3600)]]
+    seen += [begin % 60, begin % 300, begin % 900, begin % 3600 // 60, begin % DAY // 60, at % DAY // 3600, (at // DAY + 3) % 7, price]
+    chance, won, offer = found[i, j, k], taps["won"][i, j, k], offer[i, j, k]
+    return np.stack(seen, 1).astype(np.float32), chance.astype(np.float32), won, offer.astype(np.float32), at // DAY
 
 
 def share(gains, taps):
@@ -299,86 +147,167 @@ def share(gains, taps):
     return mean, np.sqrt(((gains - mean * taps) ** 2).sum(0)) / n
 
 
-def judge(name, tables, tallies):
-    """Results on the days each table was not fitted on: `tables` has a table's number and the days held
-    back from it. Returns the pool's by day, and how many slices clearly paid the player."""
-    rest = [tallies[day][n] for n, held in tables for day in held]
-    gains, taps = (np.stack([t[0][k] for t in rest]) for k in (0, 1))
-    daily = -gains.sum(1) / taps.sum(1)
-    total = taps.sum()
-    print(f"\n{name}: pool keeps {-gains.sum() / total:+.3f} of blind taps, worst day {daily.min():+.3f}")
-    ours, refund = -np.sum([t[-1] for t in rest], axis=0) / total
-    print(f"  with the wildest second of every column missing: {ours:+.3f}, or {refund:+.3f} if misses got their stake back")
-    paid = 0
-    for k, (what, shape, least) in enumerate(NAMES):
-        kept = won = 0
-        for n, held in tables:
-            before, after = ([t[n][k] for day, t in enumerate(tallies) if (day in held) == later] for later in (False, True))
-            chosen = (sum(g for g, _ in before) > 0) & (sum(s for _, s in before) >= 100)
-            won += sum(g[chosen].sum() for g, _ in after)
-            kept += sum(s[chosen].sum() for _, s in after)
-        print(f"  by {what}:\n    slices that paid before: player {won / max(kept, 1):+.3f}, {kept / total:.1%} of taps")
-        gains, taps = (np.stack([t[k][i] for t in rest]) for i in (0, 1))
+def by_day(gain, day):
+    _, day = np.unique(day, return_inverse=True)
+    return share(np.bincount(day, gain)[:, None], np.bincount(day)[:, None])
+
+
+CROWD = 24
+
+
+def drawn(taps, offer):
+    """Taps of a crowd at each moment: anywhere on the board, and all on the side the last minutes went to.
+    For each its column, and what it pays: below zero if it lost, zero if nothing was on sale."""
+    pick = np.random.default_rng(int(taps["at"][0]))
+    side = np.sign(taps["price"] - taps["was300"])[:, None, None] * ACROSS >= 0
+    out = []
+    for among in offer > 0, (offer > 0) & side:
+        # The highest random numbers are as good as a draw.
+        order = pick.random(offer.shape, dtype=np.float32) * among
+        at = np.argpartition(-order.reshape(len(offer), -1), CROWD, axis=1)[:, :CROWD]
+        pay = np.take_along_axis((offer * np.where(taps["won"], 1, -1)).reshape(len(offer), -1), at, 1)
+        out.append(((at // len(ACROSS)).astype(np.uint8), pay.astype(np.float32)))
+    return out
+
+
+# The contract's limits: a column may lose this part of what is free, one tap this part of what is left of that,
+# and no column opens while the pool is down this part of what is free in this hour and the last.
+ROOM, SHARE, BRAKE = 20, 8, 10
+POOL = 40_000.0
+
+
+def play(columns, pays, crowd, scale, days=91):
+    """The pool's money when these taps are played from each day on: the least it ever had, and the last,
+    as parts of what it began with. Stakes are 1, 2 or 5 times `scale`, or less where the contract takes less."""
+    per_day = DAY // 31
+    first = np.arange(0, len(pays) - days * per_day, 3 * per_day)
+    money, least = np.full(len(first), POOL), np.full(len(first), POOL)
+    pick = np.random.default_rng(1)
+    hours = np.zeros((2, len(first)))
+    everyone = np.arange(len(first))
+    for step in range(days * per_day):
+        if step % (3600 // 31) == 0:
+            hours = np.stack([hours[1], np.zeros(len(first))])
+        # Eight columns are set aside already when the next one opens.
+        free = money * ROOM / (ROOM + COLUMNS)
+        going = hours.sum(0) <= free / BRAKE
+        room = np.repeat((free / ROOM * going)[:, None], COLUMNS, 1)
+        before = money.copy()
+        for tap in range(crowd):
+            column, pay = columns[first + step, tap], pays[first + step, tap]
+            win = np.maximum(abs(pay) - 1, 0.05)
+            stake = np.minimum(pick.choice(STAKES, len(first)) * scale, room[everyone, column] / SHARE / win) * (pay != 0)
+            room[everyone, column] -= stake * win
+            money += np.where(pay > 0, -stake * win, stake)
+        hours[1] += before - money
+        least = np.minimum(least, money)
+    return least / POOL, money / POOL
+
+
+def blindly(results):
+    gain, unsure = share(np.array([[r[0]] for r in results]), np.array([[r[1]] for r in results]))
+    return f"{gain[0]:+.1%} ± {unsure[0]:.1%}"
+
+
+def choosers(results):
+    """Whether keeping to what paid before goes on paying."""
+    half, total = len(results) // 2, sum(r[1] for r in results)
+    clear = cells = 0
+    kept = []
+    for c, name in enumerate(itertools.combinations(NAMES, 2)):
+        gains, taps = (np.stack([r[3][c][n] for r in results]).astype(float) for n in (0, 1))
         mean, unsure = share(gains, taps)
-        many = taps.sum(0) >= total * least
-        clear = many & (mean > 2 * unsure)
-        paid += clear.sum()
-        i = np.where(many, mean, -1).argmax()
-        r, w, z = np.unravel_index(i, shape)
-        print(f"    of {many.sum()} slices with {least:.3%} of taps or more, {clear.sum()} clearly paid the player")
-        worst = [
-            lambda: f"row {r - ROWS:+d}, {WAITED[w]}, {SPEEDS[z]}",
-            lambda: f"row {r - ROWS:+d}, {WAITED[w]}, {JUMPS[z]}",
-            lambda: f"{w:02d}:{z * COLUMN:02d} of the hour",
-            lambda: f"{w:02d}:{z:02d} UTC",
-            lambda: f"{MARKS[r]}, {WAITED[w]}, {SPEEDS[z]}",
-        ][k]() if k < 5 else f"row {WAYS[r]}, {('under 4', '4-12', 'over 12')[w]} s, size {z} of 6"
-        print(f"    worst: {worst}: player {mean[i]:+.3f} ± {unsure[i]:.3f}")
-        cut = [g.reshape(-1, *shape) for g in (gains, taps)]
-        if k == 0:
-            for title, part in ("all rows", slice(None)), ("the price's own row", [ROWS]):
-                mean, _ = share(*(g[:, part].sum((1, 2)) for g in cut))
-                print(f"    {title}, by speed: player", " ".join(f"{m:+.3f}" for m in mean))
-        elif k == 1:
-            far = abs(ACROSS) >= 2
-            mean, _ = share(*(g[:, far][:, :, :5].sum((1, 2)) for g in cut))
-            print("    rows 2-12 away, up to 15 s, by size of the last move: player", " ".join(f"{m:+.3f}" for m in mean))
-        elif k == 4:
-            mean, _ = share(*(g.sum(3) for g in cut))
-            for name, by in zip(MARKS, mean):
-                print(f"    starts with {name}, by wait: player", " ".join(f"{m:+.3f}" for m in by))
-    return daily, paid
+        many = taps.sum(0) > total * 2e-4
+        cells += many.sum()
+        clear += (many & (mean > 2 * unsure)).sum()
+        mean, unsure = share(gains[:half], taps[:half])
+        chosen = many & (mean > unsure)
+        kept.append((name, gains[half:][:, chosen].sum(1), taps[half:][:, chosen].sum(1)))
+    print(f"{cells} cells, {clear / cells:.1%} of them paid by more than two errors; chance alone gives 2.3%")
+    all_kept, error = share(sum(k[1] for k in kept)[:, None], sum(k[2] for k in kept)[:, None])
+    print(f"kept to what paid in the first half: {all_kept[0]:+.1%} ± {error[0]:.1%} in the second")
+    found = []
+    for name, gains, taps in kept:
+        if taps.sum() > total * 5e-4:
+            gain, unsure = share(gains[:, None], taps[:, None])
+            found.append((gain[0] - unsure[0], gain[0], unsure[0], taps.sum() / total * 2, name))
+    print("the best of the pairs, chosen after the fact from", len(found))
+    for _, gain, unsure, part, name in sorted(found, reverse=True)[:6]:
+        print(f"  {gain:+.1%} ± {unsure:.1%} on {part:.1%} of squares: {name[0]} and {name[1]}")
+    return all_kept[0] - 2 * error[0]
 
 
-def main():
-    paths = sorted(sys.argv[1:])
-    bars = Bars(paths)
-    every = range(len(paths))
-    half = len(paths) // 2
-    fifths = [set(part.tolist()) for part in np.array_split(np.arange(len(paths)), 5)]
-    held = [*fifths, set(every[half:]), set(every[:half])]
-    with ThreadPoolExecutor() as pool:
-        days = list(pool.map(lambda day: Boards(bars, day), every))
-        parts = list(pool.map(sums, days))
-        tables = list(pool.map(lambda out: fit([parts[day] for day in every if day not in out]), held))
-        tallies = list(pool.map(lambda boards: tally(tables, boards), days))
+def study(job):
+    x, chance, won, wanted = job
+    root = np.sqrt(np.clip(chance * (1 - chance), 0.001, 1))
+    return sharp.learn(x, (won - chance) / root)(wanted)
 
-    print(f"paused {np.mean(bars.level > FASTEST):.1%} of the time")
-    for inside in np.round(fit(parts) * 2**20).astype(int).reshape(2, len(KNOTS), -1).tolist():
-        print("    [")
-        for row in inside:
-            print(f"        {row},")
-        print("    ],")
 
-    daily, paid = judge("a fifth of the days held back at a time", list(enumerate(fifths)), tallies)
-    judge("fitted on the first half, second half", [(5, held[5])], tallies)
-    judge("fitted on the second half, first half", [(6, held[6])], tallies)
-    print()
-    for path, kept in zip(paths, daily):
-        print(path[-14:-4], f"{kept:+.3f}")
-    if paid:
-        sys.exit(f"{paid} slices clearly paid the player")
+def sharps(pool, quarters):
+    """Learnt from the quarters before, for each quarter with two or more before it."""
+    pick, jobs = np.random.default_rng(0), []
+    for i in range(2, len(quarters)):
+        x, chance, won = (np.concatenate([q[n] for q in quarters[:i]]) for n in range(3))
+        some = pick.choice(len(won), min(len(won), 2_500_000), replace=False)
+        jobs.append((x[some], chance[some], won[some], quarters[i][0]))
+    told = np.concatenate(pool.map(study, jobs, 1))
+    chance, won, offer, day = (np.concatenate([q[n] for q in quarters[2:]]) for n in (1, 2, 3, 4))
+    hopes = offer * np.clip(chance + told * np.sqrt(np.clip(chance * (1 - chance), 0.001, 1)), 0, 1) - 1
+    gain = offer * won - 1
+    for least in (0, 0.03, 0.06, 0.1):
+        on = hopes > least
+        mean, unsure = by_day(gain[on], day[on])
+        print(f"  taps where it hopes for over {least:.0%}: {mean[0]:+.1%} ± {unsure[0]:.1%} on {on.mean():.1%} of squares")
+
+
+def main(folder, write):
+    # The first day has none before it to look back to, the last none after it.
+    first = LAST_DAY - datetime.timedelta(QUARTERS * QUARTER + 2 * YEAR - 200)
+    dates = [first + datetime.timedelta(i) for i in range((LAST_DAY - first).days + 1)]
+    os.makedirs(folder, exist_ok=True)
+    with Pool(CORES) as pool:
+        pool.starmap(day_of, [(folder, first + datetime.timedelta(i - 1)) for i in range(len(dates) + 2)], 8)
+        days = pool.starmap(moments, [(folder, date) for date in dates], 4)
+        if write:
+            import tables
+            return tables.write(*fit(pool, days[-2 * YEAR :]), days[-120:])
+        results, quarters, start = [], [], None
+        for left in range(QUARTERS, 0, -1):
+            end = len(days) - left * QUARTER
+            start = fit(pool, days[max(0, end - 2 * YEAR) : end], 1 if start else 2, start)
+            now = pool.starmap(test, [(d, *start) for d in days[end : end + QUARTER]], 2)
+            print(f"quarter from {dates[end]}: {blindly(now)} blindly", flush=True)
+            results += [r[:4] + r[5:] for r in now]
+            quarters.append([np.concatenate(part) for part in zip(*(r[4] for r in now))])
+        on = sum(r[1] for r in results) / sum(r[2] for r in results)
+        print(f"\nblindly, all over the board: {blindly(results)} of each stake, {on:.0f} squares on sale")
+        weeks = [results[i : i + 7] for i in range(0, len(results), 7)]
+        weeks = [sum(r[0] for r in week) / sum(r[1] for r in week) for week in weeks]
+        print("kept by the pool each week, in hundredths:", *(f"{-100 * w:.1f}" for w in weeks))
+        gain = choosers(results)
+        print("the player who studies all of it at once, in the last four quarters:")
+        sharps(pool, quarters)
+        jobs, said = [], []
+        for n, who in enumerate(("anywhere", "all on one side")):
+            columns, pays = (np.concatenate([r[4][n][part] for r in results]) for part in (0, 1))
+            for crowd, scale, words in (6, 1, "6 taps each half minute"), (CROWD, 1, "24 taps"), (CROWD, 1000, "24 taps, as much as the contract takes"):
+                jobs.append((columns, pays, crowd, scale))
+                said.append(f"{words}, {who}")
+        print(f"\na pool of {POOL:,.0f} over 91 days, begun on each third day:")
+        for words, (least, last) in zip(said, pool.starmap(play, jobs, 1)):
+            print(f"  {words}: down a fifth {np.mean(least < 0.8):.0%} of times, least {least.min():.0%}, ends at {np.median(last):.0%}")
+        middle = len(days) - QUARTERS * QUARTER
+        after = fit(pool, days[middle:], 1, start)
+        results = [r[:4] for r in pool.starmap(test, [(d, *after) for d in days[:middle]], 2)]
+        print(f"\nthe other way round, fitted on the days from {dates[middle]} and judged on those before: {blindly(results)} blindly")
+        choosers(results)
+    if gain > 0:
+        sys.exit("Slices that paid go on paying.")
+
+
+def day_of(folder, date):
+    prices.day(folder, date)
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1], "--write" in sys.argv)

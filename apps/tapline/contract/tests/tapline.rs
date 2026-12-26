@@ -315,7 +315,7 @@ fn a_price_counts_for_half_a_second_and_warms_up_for_a_minute() {
     let g = Game::new();
     let sells = |g: &Game, ahead| {
         g.open(ahead);
-        g.board(ahead)[8] > 0
+        g.board(ahead).iter().any(|pays| *pays > 0)
     };
     g.price(1000, PRICE);
     g.at(g.now.get() + SECOND / 2);
@@ -324,7 +324,7 @@ fn a_price_counts_for_half_a_second_and_warms_up_for_a_minute() {
     assert!(!sells(&g, 4));
     // Away for a while, and back.
     for second in 0..=60 {
-        g.price(12_000 + second * 1000, PRICE);
+        g.price(12_000 + second * 1000, PRICE + second as u64 % 2 * ROW);
         if second > 58 {
             assert_eq!(
                 sells(&g, 17 + second as u64 % 58),
@@ -349,43 +349,58 @@ fn a_column_sells_until_a_second_before_it_starts() {
         .fails(TaplineError::ColumnClosed);
 }
 
-/// A climb raises the fast measure first, and the calm after it lowers it first.
+/// What the feed knows is what the odds go by: both averages, the last five
+/// seconds, and the middle of the second at each time that is looked back to.
 #[test]
-fn payouts_go_by_the_faster_of_the_two_measures_of_speed() {
-    // Two minutes before the calm ends, the price went between two rows.
-    for (climb, step, calm, then) in [
-        (12, 2 * ROW, 0, None),
-        (20, 4 * ROW, 45, Some(PRICE + ROW / 2)),
-    ] {
+fn payouts_go_by_what_the_feed_knows() {
+    for (climb, step, calm) in [(310, ROW / 5, 0), (20, 4 * ROW, 45)] {
         let g = Game::new();
-        let (second, price) = (climb + calm, PRICE + climb * step);
+        let second = climb + calm;
         for s in 1..=second {
             g.price(s as i64 * 1000, PRICE + s.min(climb) * step);
         }
         let quote = g.run("anyone", || feed().quote());
         let Quote { fast, slow, .. } = quote.assert_return_as::<Option<Quote>>().unwrap();
-        assert_eq!(fast > slow, calm == 0, "{fast} {slow}");
+        assert_eq!(fast < slow, calm > 0, "{fast} {slow}");
+        let price = PRICE + climb * step;
+        // Halfway through the rise of that second, or between the two rows it went to and fro before.
+        let middle = |back: u64| match second.checked_sub(back) {
+            Some(s) if s > climb => Some(price),
+            Some(s) if s > 0 => Some(PRICE + s * step - step / 2),
+            _ => (back < second + 70).then_some(PRICE + ROW / 2),
+        };
+        let market = Market {
+            price,
+            fast,
+            slow,
+            low: if calm == 0 { price - 5 * step } else { price },
+            high: price,
+            then: [1, 10, 120, 300, 600, 3600].map(middle),
+        };
         let ahead = second / COLUMN + 3;
         g.open(ahead);
         let (column, row) = (g.column + ahead, price / ROW);
         let wait = (column * COLUMN * SECOND - g.now.get()) / 1_000_000;
-        let pays = |level| {
-            let far = tapline::odds::far(price, level, ROW, [then, None]);
-            let low = if calm == 0 { price - 5 * step } else { price };
-            let market = Market {
-                price,
-                level,
-                far,
-                low,
-                high: price,
-            };
+        let pays = |market: &Market| {
             [0, 1, 2, 3].map(|up| {
-                multiplier(&market, column * COLUMN, wait, (row + up) * ROW, ROW).unwrap_or(0)
+                multiplier(market, column * COLUMN, wait, (row + up) * ROW, ROW).unwrap_or(0)
             })
         };
         let board = g.run("anyone", move || app().board(column, 1, row, 4));
-        assert_eq!(board.assert_return_as::<Vec<u32>>(), pays(fast.max(slow)));
-        assert_ne!(pays(fast), pays(slow), "{fast} {slow}");
+        let expected = pays(&market);
+        assert_eq!(board.assert_return_as::<Vec<u32>>(), expected);
+        assert!(expected[1] > 0);
+        // Each of them counts.
+        let mut other = [market; 6];
+        other[0].fast = slow + fast;
+        other[1].slow = fast / 2;
+        other[2].low -= 20 * step;
+        other[3].then[0] = Some(price + 2 * ROW);
+        other[4].then[2] = Some(price + 400 * ROW);
+        other[5].then[3] = Some(price + 400 * ROW);
+        for (i, other) in other.iter().enumerate() {
+            assert_ne!(pays(other), expected, "{i}");
+        }
     }
 }
 
@@ -405,24 +420,31 @@ fn far_boxes_go_by_the_middle_of_the_nearest_second_known() {
     let Quote {
         price, fast, slow, ..
     } = quote.assert_return_as::<Option<Quote>>().unwrap();
-    let from = g.column * COLUMN + second - 4;
-    let last = g.run("anyone", move || feed().range(from, 5));
-    let Range { low, high, .. } = last.assert_return_as::<Option<Range>>().unwrap();
-    let then = PRICE + 5 + (60 * ROW - 5) / 2;
-    let row = price / ROW + 4;
+    let from = g.column * COLUMN + second;
+    let range = |back: u64, seconds| {
+        let range = g.run("anyone", move || feed().range(from - back, seconds));
+        range.assert_return_as::<Option<Range>>().unwrap()
+    };
+    let Range { low, high, .. } = range(4, 5);
+    let middle = |back| {
+        let Range { low, high, .. } = range(back, 1);
+        Some(low + (high - low) / 2)
+    };
+    let row = price / ROW + 1;
     let pays = |then| {
-        let far = tapline::odds::far(price, fast.max(slow), ROW, [then, None]);
         let market = Market {
             price,
-            level: fast.max(slow),
-            far,
+            fast,
+            slow,
             low,
             high,
+            then: [middle(1), middle(10), then, None, None, None],
         };
         let wait = (column * COLUMN * SECOND - g.now.get()) / 1_000_000;
         multiplier(&market, column * COLUMN, wait, row * ROW, ROW).unwrap_or(0)
     };
     let board = g.run("anyone", move || app().board(column, 1, row, 1));
+    let then = PRICE + 5 + (60 * ROW - 5) / 2;
     assert_eq!(board.assert_return_as::<Vec<u32>>(), [pays(Some(then))]);
     assert_ne!(pays(Some(then)), pays(None));
 }
@@ -791,25 +813,38 @@ fn the_books_always_balance_3() {
     play(3);
 }
 
+const UNIT: u64 = 100_000_000;
+
+/// A price in the middle of a five-dollar row that moves so much on average, and went nowhere.
+fn market(level: u64) -> Market {
+    let price = 60_002 * UNIT + UNIT / 2;
+    Market {
+        price,
+        fast: level,
+        slow: level,
+        low: price,
+        high: price,
+        then: [Some(price); 6],
+    }
+}
+
 /// The backtest never priced a square further away, even when the price races.
 #[test]
 fn squares_beyond_the_tested_rows_are_not_sold() {
-    let row = 500_000_000;
-    let market = Market {
-        price: 6_000_250_000_000,
-        level: 40 * 100_000_000,
-        far: 0,
-        low: 6_000_250_000_000,
-        high: 6_000_250_000_000,
-    };
+    let row = 5 * UNIT;
     for (away, sold) in [(-13, false), (-12, true), (12, true), (13, false)] {
         let low = (12_000 + away) as u64 * row;
         assert_eq!(
-            multiplier(&market, 605, 18_900, low, row).is_some(),
+            multiplier(&market(40 * UNIT), 605, 18_900, low, row).is_some(),
             sold,
             "{away}"
         );
     }
+    let fast = Market {
+        slow: UNIT,
+        ..market(40 * UNIT + 1)
+    };
+    assert_eq!(multiplier(&fast, 605, 18_900, 12_000 * row, row), None);
 }
 
 /// Bitcoin jumps by the clock, which no average can know.
@@ -831,58 +866,22 @@ fn nothing_is_sold_just_after_an_hour_or_a_half_hour() {
             opened.fails(TaplineError::ColumnClosed);
         }
     }
-    let row = 500_000_000;
-    let price = 12_000 * row;
-    let market = Market {
-        price,
-        level: 700_000_000,
-        far: 0,
-        low: price,
-        high: price,
-    };
-    let pays = |starts| multiplier(&market, starts, 7000, price + 2 * row, row);
-    assert_eq!(pays(1800), None);
-    // One that starts with a minute pays less, and with a fifth minute less again.
-    assert!(pays(660) < pays(665) && pays(600) < pays(660));
 }
 
-/// Someone who follows a price that has gone one way for minutes must not gain by it.
+/// Unix days 4 and 2 are a Monday and a Saturday.
 #[test]
-fn far_boxes_pay_less_after_the_price_went_far_in_minutes() {
-    let g = Game::new();
-    let dollar = ROW / 5;
-    for second in 1..=130 {
-        g.price(second * 1000, PRICE + second as u64 * dollar);
+fn nothing_is_sold_as_us_shares_start_and_stop_trading() {
+    let row = 5 * UNIT;
+    let pays = |day: u64, minute: u64, second: u64| {
+        let starts = day * 86_400 + minute * 60 + second;
+        multiplier(&market(7 * UNIT), starts, 7000, 12_002 * row, row)
+    };
+    for minute in [811, 812, 871, 872, 1199, 1259] {
+        assert_eq!(pays(4, minute, 0), None, "{minute}");
+        assert_eq!(pays(4, minute, 55), None, "{minute}");
+        assert!(pays(2, minute, 55).is_some(), "{minute}");
     }
-    g.open(29);
-    let price = PRICE + 130 * dollar;
-    let start = g.column * COLUMN;
-    let quote = g
-        .run("anyone", || feed().quote())
-        .assert_return_as::<Option<Quote>>()
-        .unwrap();
-    let market = |far| Market {
-        price,
-        level: quote.fast.max(quote.slow),
-        far,
-        low: price - 5 * dollar,
-        high: price,
-    };
-    let wait = (g.column + 29) * COLUMN * 1000 - g.now.get() / 1_000_000;
-    let at = |far, away| {
-        let low = (price / ROW + away) * ROW;
-        multiplier(&market(far), start + 145, wait, low, ROW).unwrap_or(0)
-    };
-    let (column, row) = (g.column + 29, price / ROW);
-    let board: Vec<u32> = g
-        .run("anyone", move || app().board(column, 1, row, 8))
-        .assert_return_as();
-    // Two minutes back, halfway through that second's rise of a dollar. Five minutes back is unknown.
-    let far = ((120 * dollar + dollar / 2) / 12).max(quote.fast.max(quote.slow) * 5 / 2);
-    assert_eq!(board, (0..8).map(|away| at(far, away)).collect::<Vec<_>>());
-    assert!(board[4] > 0 && board[4] < at(0, 4) * 3 / 4);
-    // The row the price is in pays what it did.
-    assert_eq!(board[0], at(0, 0));
+    assert!(pays(4, 813, 5).is_some() && pays(4, 1198, 55).is_some());
 }
 
 /// The payouts of the five rows from the price up, after a climb of a dollar a second.
@@ -900,7 +899,7 @@ fn climbed(prices: impl Iterator<Item = i64>) -> Vec<u32> {
 }
 
 #[test]
-fn a_price_that_was_missing_minutes_ago_does_not_raise_what_far_boxes_pay() {
+fn a_price_that_was_missing_minutes_ago_changes_little() {
     let whole = climbed(1..=370);
     // Around each second that is looked back at: 250 and 70.
     let gaps = |second: &i64| !(249..=251).contains(second) && !(69..=71).contains(second);
@@ -908,130 +907,71 @@ fn a_price_that_was_missing_minutes_ago_does_not_raise_what_far_boxes_pay() {
     for (gapped, whole) in gapped.iter().zip(&whole) {
         assert!(gapped.abs_diff(*whole) <= whole / 20, "{gapped} {whole}");
     }
-    // Nothing is known from before the price was away: it may have gone far.
-    let back = climbed((1..=20).chain(300..=370));
-    assert!(
-        back[4] > 0 && back[4] <= whole[4] * 6 / 5,
-        "{back:?} {whole:?}"
-    );
 }
 
-/// Expected values come from `expected` and `corners` in `backtest/backtest.py`.
+/// It may have gone far in a time that nobody knows, so a square further off pays less than after a rest.
 #[test]
-fn odds_match_the_backtest() {
-    let row = 500_000_000;
-    for (level, far, wait, away, below, above, expected) in VECTORS {
-        let price = 6_000_250_000_000;
-        let market = Market {
-            price,
-            level: level * 1_000_000,
-            far: far * 1_000_000,
-            low: price - below * 100_000_000,
-            high: price + above * 100_000_000,
-        };
-        let low = (12_000 + away) as u64 * row;
-        let pays = multiplier(&market, 605, wait, low, row).unwrap_or(0) as i64;
-        assert!(
-            (pays - expected).abs() <= 2,
-            "{level} {far} {wait} {away} {below} {above}: {pays} {expected}"
-        );
+fn a_far_square_pays_less_when_minutes_are_unknown() {
+    let row = 5 * UNIT;
+    let pays = |market: &Market| multiplier(market, 605, 18_900, 12_004 * row, row).unwrap();
+    let rested = market(5 * UNIT);
+    for look in 2..6 {
+        let mut then = rested.then;
+        then[look] = None;
+        assert!(pays(&Market { then, ..rested }) < pays(&rested), "{look}");
     }
 }
 
-/// Cents in an average five-second move, milliseconds to wait, rows away,
-/// dollars the last five seconds reached below and above the price, hundredths paid.
-const VECTORS: [(u64, u64, u64, i64, u64, u64, i64); 67] = [
-    (700, 0, 1000, 0, 0, 0, 0),
-    (700, 0, 1000, 1, 0, 0, 226),
-    (700, 0, 1000, -2, 0, 0, 459),
-    (700, 0, 1000, 4, 0, 0, 1826),
-    (700, 0, 1000, -7, 0, 0, 0),
-    (700, 0, 7300, 0, 0, 0, 188),
-    (700, 0, 7300, 1, 0, 0, 261),
-    (700, 0, 7300, -2, 0, 0, 343),
-    (700, 0, 7300, 4, 0, 0, 860),
-    (700, 0, 7300, -7, 0, 0, 0),
-    (700, 0, 33000, 0, 0, 0, 422),
-    (700, 0, 33000, 1, 0, 0, 467),
-    (700, 0, 33000, -2, 0, 0, 501),
-    (700, 0, 33000, 4, 0, 0, 652),
-    (700, 0, 33000, -7, 0, 0, 1257),
-    (200, 0, 1000, 1, 0, 0, 672),
-    (200, 0, 7300, -3, 0, 0, 0),
-    (200, 0, 18900, 5, 0, 0, 0),
-    (400, 0, 1000, 1, 0, 0, 363),
-    (400, 0, 7300, -3, 0, 0, 1036),
-    (400, 0, 18900, 5, 0, 0, 1391),
-    (1700, 0, 1000, 1, 0, 0, 146),
-    (1700, 0, 7300, -3, 0, 0, 268),
-    (1700, 0, 18900, 5, 0, 0, 410),
-    (3400, 0, 1000, 1, 0, 0, 137),
-    (3400, 0, 7300, -3, 0, 0, 242),
-    (3400, 0, 18900, 5, 0, 0, 352),
-    (9000, 0, 1000, 1, 0, 0, 141),
-    (9000, 0, 7300, -3, 0, 0, 249),
-    (9000, 0, 18900, 5, 0, 0, 363),
-    (1, 0, 4000, 0, 0, 0, 0),
-    (1, 0, 20000, 0, 0, 0, 0),
-    (1, 0, 33000, 0, 0, 0, 0),
-    (30, 0, 4000, 0, 0, 0, 0),
-    (30, 0, 20000, 0, 0, 0, 0),
-    (30, 0, 33000, 0, 0, 0, 0),
-    (75, 0, 4000, 0, 0, 0, 0),
-    (75, 0, 20000, 0, 0, 0, 106),
-    (75, 0, 33000, 0, 0, 0, 122),
-    (150, 0, 4000, 0, 0, 0, 0),
-    (150, 0, 20000, 0, 0, 0, 134),
-    (150, 0, 33000, 0, 0, 0, 168),
-    (220, 0, 4000, 0, 0, 0, 105),
-    (220, 0, 20000, 0, 0, 0, 170),
-    (220, 0, 33000, 0, 0, 0, 248),
-    (30, 0, 20000, 1, 0, 0, 485),
-    (75, 0, 33000, -1, 0, 0, 504),
-    (700, 0, 1000, 0, 40, 2, 0),
-    (700, 0, 1000, 4, 40, 2, 441),
-    (700, 0, 1000, -4, 40, 2, 480),
-    (700, 0, 7300, 8, 40, 2, 1374),
-    (700, 0, 7300, -8, 40, 2, 1469),
-    (700, 0, 33000, 4, 40, 2, 617),
-    (400, 0, 3000, 2, 3, 1, 634),
-    (400, 0, 3000, -2, 1, 3, 634),
-    (1700, 0, 3000, 6, 20, 90, 264),
-    (1700, 0, 3000, -6, 20, 90, 244),
-    (300, 700, 1000, 3, 0, 0, 816),
-    (300, 700, 7300, 5, 0, 0, 947),
-    (300, 700, 7300, -8, 0, 0, 0),
-    (300, 700, 18900, 1, 0, 0, 428),
-    (300, 700, 33000, 9, 0, 0, 1096),
-    (1100, 2600, 1000, 3, 0, 0, 215),
-    (1100, 2600, 7300, 5, 0, 0, 327),
-    (1100, 2600, 7300, -8, 0, 0, 438),
-    (1100, 2600, 18900, 1, 0, 0, 353),
-    (1100, 2600, 33000, 9, 0, 0, 599),
-];
-
-/// In 43 days of real prices, how often the row the price was in was touched, in
-/// thousandths, by cents in an average five-second move and milliseconds to wait.
+/// Written with the tables, by `backtest/backtest.py`: the page gives the same for each.
 #[test]
-fn a_calm_market_does_not_overpay_the_row_the_price_is_in() {
-    for (level, wait, won) in [
-        (50, 20_000, 815),
-        (50, 33_000, 722),
-        (100, 20_000, 722),
-        (100, 33_000, 609),
-    ] {
-        for level in [0, level / 2, level] {
-            let price = 6_000_250_000_000;
-            let market = Market {
-                price,
-                level: level * 1_000_000,
-                far: 0,
-                low: price,
-                high: price,
-            };
-            let row = 500_000_000;
-            let pays = multiplier(&market, 605, wait, 12_000 * row, row).unwrap_or(0);
-            assert!(pays * won < 100_000, "{level} {wait}: {pays}");
+fn odds_match_the_backtest() {
+    let squares = include_str!("squares.txt");
+    for line in squares.lines() {
+        let n: Vec<u64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
+        let [price, fast, slow, low, high, .., starts, wait, row, pays] = n[..] else {
+            panic!("{line}");
+        };
+        let then = std::array::from_fn(|i| Some(n[5 + i]));
+        let market = Market {
+            price,
+            fast,
+            slow,
+            low,
+            high,
+            then,
+        };
+        let got = multiplier(&market, starts, wait, row * 5 * UNIT, 5 * UNIT);
+        assert_eq!(got, Some(pays as u32), "{line}");
+    }
+    assert!(squares.lines().count() >= 100);
+}
+
+/// A row that is a dollar away in a calm hour, or a wild price: nothing overflows, and no payout is out of bounds.
+#[test]
+fn odds_hold_at_the_edges() {
+    let row = 5 * UNIT;
+    for level in [0, 1, UNIT / 100, UNIT, 40 * UNIT] {
+        for then in [
+            [None; 6],
+            [Some(0); 6],
+            [Some(12_000 * row); 6],
+            [Some(1_000_000 * UNIT); 6],
+        ] {
+            for wait in [0, 1, 1000, 40_000] {
+                for reach in [0, UNIT, 60_000 * UNIT] {
+                    let calm = market(level);
+                    let market = Market {
+                        low: calm.price - reach,
+                        high: calm.price + reach,
+                        then,
+                        ..calm
+                    };
+                    for away in 0..25 {
+                        let pays = multiplier(&market, 605, wait, (11_988 + away) * row, row);
+                        assert!(pays.is_none_or(|pays| (105..=2500).contains(&pays)));
+                    }
+                }
+            }
         }
     }
 }

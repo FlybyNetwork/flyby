@@ -1,188 +1,231 @@
 // The contract's pricing rules, for the practice board and the odds page.
 // `odds.test.ts` holds this to `contract/src/odds.rs`.
 
+import * as fitted from "./fitted.ts";
 import { COLUMN, COLUMNS, ROW } from "./market.ts";
 
 const ONE = 1n << 20n;
-export const FAIR = 92n;
+const FINE = 1n << 10n;
+const SURE = 10_000n * FINE;
 export const LEAST = 105;
 export const MOST = 2500;
 /** Rows sold above and below the price. */
-export const REACH = 12;
-
-export const TOUCH = [
-  1048576n, 944267n, 841574n, 742036n, 647050n, 557812n, 475272n, 400109n, 332724n, 273247n, 221564n,
-  177347n, 140105n, 109222n, 84010n, 63746n, 47710n, 35218n, 25637n, 18401n, 13023n, 9086n, 6249n, 4237n,
-  2831n, 1864n, 1210n, 774n, 488n, 303n, 185n, 112n, 66n, 39n, 22n, 13n, 7n, 4n, 2n, 1n, 1n,
-];
-
-export const WEIGHTS = [
-  35n, 92n, 229n, 532n, 1162n, 2384n, 4595n, 8321n, 14154n, 22618n, 33953n, 47882n, 63433n, 78944n, 92295n,
-  101366n, 104586n, 101366n, 92295n, 78944n, 63433n, 47882n, 33953n, 22618n, 14154n, 8321n, 4595n, 2384n,
-  1162n, 532n, 229n, 92n, 35n,
-];
+export const ROWS = 12;
 
 /** No column that starts within this many seconds after an hour or a half hour is sold, as Bitcoin jumps there. */
 export const CLOSED = 60;
-/** One that starts with a minute, or a fifth minute, pays for a touch as if it were this many hundredths as likely. */
-export const MARKED = [125n, 150n] as const;
-export const isSold = (column: number) => (column * COLUMN) % 1800 >= CLOSED;
-/** A column that starts at no special time. */
-export const ORDINARY = 200;
+/** Weekday minutes of the day (UTC), first and how many: just after US shares start to trade, and the last
+ * before they stop, in summer and in winter. Nothing is sold. */
+export const WILD = [[811, 2], [871, 2], [1199, 1], [1259, 1]] as const;
+/** Those in which more is asked: just after, as the closing orders are shown, and as futures start again. */
+export const WARY = [[813, 5], [873, 5], [1190, 1], [1250, 1], [1322, 2], [1379, 1], [1382, 2]] as const;
+export const isSold = (column: number) => (column * COLUMN) % 1800 >= CLOSED && !isAmong(WILD, column * COLUMN);
+
+function isAmong(minutes: typeof WILD | typeof WARY, starts: number) {
+  const minute = Math.floor((starts % 86_400) / 60);
+  return !isWeekend(starts) && minutes.some(([first, n]) => minute >= first && minute < first + n);
+}
+/** The first Unix day was a Thursday. */
+const isWeekend = (at: number) => (Math.floor(at / 86_400) + 3) % 7 >= 5;
+
+/** What the pool keeps, in thousandths of a chance, and in ten thousandths on top of it. */
+export const EDGE = 15n;
+export const THIN = 15n;
+/** What `asked` adds, in thousandths: in calm, when the pace just rose, at a whole minute, in the minutes above, and
+ * behind a sudden move. */
+export const CALM = 400n;
+export const RISE = 30n;
+export const MARK = 30n;
+export const WARIER = 100n;
+export const BEHIND = 100n;
+/** And in ten thousandths, when the price moves wildly. */
+export const WILDER = 100n;
+/** A column that starts at no special time: 20 minutes and 25 seconds past noon, on a Thursday. */
+export const ORDINARY = (12 * 3600 + 20 * 60 + 25) / COLUMN;
 /** What to say when none is sold from this one on, or nothing. */
 export function whyUnsold(column: number, now: number) {
   let next = column;
   while (!isSold(next)) next++;
   const back = (next - COLUMNS) * COLUMN - Math.floor(now / 1000);
-  if (next - column >= COLUMNS) return `No squares in the first minute of an hour or half hour, when Bitcoin often jumps. Back in ${back} s`;
+  if (next - column >= COLUMNS) return `No squares now, as Bitcoin often jumps at this time. Back in ${back} s`;
 }
 
-/** Nothing is sold while the average five-second move is above this many rows. */
+/** Nothing is sold while an average five-second move is above this many rows. */
 export const FASTEST = 8;
 
-/** The table's sides: the formula's chance in percent, milliseconds to wait, and
- * the average five-second move in thousandths of a fifth of a row. */
-export const PERCENTS = [0n, 3n, 10n, 25n, 50n, 75n, 100n];
-export const WAITS = [1000n, 6000n, 36_000n];
-export const LEVELS = [1000n, 3000n, 8000n, 24_000n];
+/** Seconds to look back to for a price. The first two tell which way it goes, the others how far. */
+export const LOOKS = [1, 10, 120, 300, 600, 3600] as const;
+/** How far a price is taken to have gone since a time that nobody knows the price at, in the least average moves. */
+export const UNKNOWN = [10n, 15n, 22n, 54n] as const;
 
-/** The real chance, in 20 binary places: first for rows the price is not in, then for
- * the one it is in. By percent down, by wait and then level across. */
-export const CHANCES = [
-  [
-    [1049n, 8948n, 4011n, 15937n, 11837n, 10099n, 6901n, 21415n, 3419n, 21320n, 11426n, 47218n],
-    [27917n, 82785n, 33772n, 30018n, 28226n, 98037n, 32288n, 23688n, 103198n, 82179n, 23881n, 47218n],
-    [27917n, 89881n, 56070n, 56975n, 28226n, 102776n, 65065n, 60623n, 103198n, 98413n, 66912n, 47218n],
-    [27917n, 134985n, 115691n, 151636n, 28226n, 190876n, 135841n, 141557n, 160642n, 158293n, 162474n, 222302n],
-    [27917n, 207115n, 251271n, 330152n, 28226n, 270597n, 340730n, 432179n, 188230n, 226386n, 385222n, 562252n],
-    [27917n, 226594n, 477664n, 687135n, 178714n, 310033n, 623326n, 815542n, 375978n, 540046n, 607571n, 715641n],
-    [600828n, 594051n, 746414n, 968697n, 875944n, 1032183n, 953388n, 943745n, 921389n, 967494n, 953663n, 945635n],
-  ],
-  [
-    [1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n, 1049n],
-    [26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n, 26739n],
-    [396510n, 380075n, 413400n, 449871n, 415625n, 339214n, 431539n, 467485n, 491314n, 245375n, 207935n, 184132n],
-    [396510n, 380075n, 413400n, 449871n, 415625n, 339214n, 431539n, 467485n, 491314n, 245375n, 207935n, 184132n],
-    [1048576n, 994922n, 745690n, 714574n, 1028450n, 823909n, 450013n, 467485n, 662143n, 278844n, 232563n, 184132n],
-    [1048576n, 1004296n, 934608n, 741635n, 1028450n, 823909n, 565915n, 467485n, 728927n, 380870n, 396467n, 432316n],
-    [1048576n, 1004296n, 945751n, 816401n, 1028450n, 846583n, 848720n, 801499n, 924073n, 773140n, 803774n, 798103n],
-  ],
-];
+/** The part of a least average move at which its way counts for half, and how many of them count at most. */
+export const HALFWAY = 25n;
+export const FURTHEST = 6n;
 
 /** Prices here are whole numbers with 8 decimals, as the feed posts them. */
 export interface Market {
   price: number;
-  /** Average size of a five-second move. */
-  level: number;
-  /** The same as its moves over minutes have it, by `LOOKS`: for rows the price is not in. */
-  far: number;
+  /** Average size of a five-second move, over half a minute and over four. */
+  fast: number;
+  slow: number;
   /** The range of the last five seconds. */
   low: number;
   high: number;
+  /** The price at each of `LOOKS`, where it is known. */
+  then: (number | undefined)[];
 }
 
 export interface Price {
-  /** The random-walk formula's chance, and the one real prices showed, on the careful side. */
-  formula: number;
-  real: number;
+  /** How often real prices touched a square like this one. */
+  chance: number;
   /** Hundredths paid per unit staked, before the limits on what is sold. */
   pays: number;
 }
 
-/** A price that went far in minutes moves more, either way, than its averages say. For the seconds
- * to look back: the part of that move that counts as an average five-second one. The table was
- * fitted without this, so it only ever lowers what a square pays: also to less than the most, from where it is sold. */
-export const LOOKS = [[120, 12], [300, 19]] as const;
-/** How far a price went that nobody knows: in halves of the average move that is assumed. */
-const UNKNOWN = 5n;
-
-/** More movement makes other rows likelier, but the one the price is in less so. */
-export const assumed = (inside: boolean, level: number) => max(BigInt(level), inside ? 1n : (ROW * 446n) / 1000n);
-
-/** What `Market.far` is, given the price at each of `LOOKS`, if there was one. */
-export const farOf = (price: number, level: number, then: (number | undefined)[]) =>
-  Math.max(...LOOKS.map(([, part], i) =>
-    then[i] === undefined ? Number((assumed(false, level) * UNKNOWN) / 2n) : Math.floor(Math.abs(price - then[i]) / part)));
-
-const likelier = (starts: number) => (starts % 60 ? 100n : MARKED[starts % 300 ? 0 : 1]);
-
 /** Prices the row whose lowest price is `row` rows up, for this column, starting in `wait` ms. */
 export function price(market: Market, column: number, wait: number, row: number): Price {
-  const now = BigInt(market.price);
-  const bottom = BigInt(row) * ROW;
-  const top = bottom + ROW;
-  const inside = bottom <= now && now < top;
-  const level = assumed(inside, market.level);
-  // A price that just moved a lot moves more in the next seconds, and a little
-  // further the same way. That would make the row it is in look less likely.
-  const [low, high] = [BigInt(market.low), BigInt(market.high)];
-  const more = (max(high - low - 2n * level, 0n) * 2000n) / BigInt(5000 + wait);
-  const lean = max(-level / 10n, min(level / 10n, (now - (low + high) / 2n) / 5n));
-  const [from, moves] = inside ? [now, level] : [now + lean, level + more];
-  let chance = formula(from, moves, wait, bottom);
-  const far = BigInt(market.far);
-  if (!inside && far > moves) chance = max(chance, formula(from, far, wait, bottom));
-  const held = real(inside, chance, wait, level);
-  return {
-    formula: Number(chance) / Number(ONE),
-    real: Number(held) / Number(ONE),
-    pays: Number((100n * FAIR * ONE) / (held * likelier(column * COLUMN))),
-  };
-}
-
-/** The random walk's chance that the price is in the box at some moment of its column. */
-function formula(from: bigint, moves: bigint, wait: number, bottom: bigint) {
-  const start = deviation(moves, wait);
-  const spread = max(deviation(moves, COLUMN * 1000), 1n);
-  let chance = 0n;
-  WEIGHTS.forEach((weight, i) => {
-    const at = from + (BigInt(i - 16) * start) / 4n;
-    chance += weight * touch(max(max(bottom - at, at - bottom - ROW), 0n), spread);
-  });
-  return chance / ONE;
+  const starts = column * COLUMN;
+  const low = BigInt(row) * ROW;
+  const move = level(market, starts, wait);
+  const found = chance(market, move, starts, wait, low);
+  return { chance: Number(found) / Number(SURE), pays: Number((100n * SURE) / asked(market, move, starts, found, low)) };
 }
 
 /** What the board shows: hundredths, or 0 for a square that is not sold. */
 export function multiplier(market: Market, column: number, wait: number, row: number) {
   if (!isSold(column)) return 0;
-  if (market.level > FASTEST * Number(ROW)) return 0;
-  if (Math.abs(row - Math.floor(market.price / Number(ROW))) > REACH) return 0;
+  if (Math.max(market.fast, market.slow) > FASTEST * Number(ROW)) return 0;
+  if (Math.abs(row - Math.floor(market.price / Number(ROW))) > ROWS) return 0;
   const { pays } = price(market, column, wait, row);
   return pays >= LEAST && pays <= MOST ? pays : 0;
+}
+
+/** What a square is priced at: its chance and a little more. More still where few such moments were seen, or
+ * where they differed most from one time to another. */
+function asked(market: Market, level: bigint, starts: number, chance: bigint, low: bigint) {
+  const now = BigInt(market.price);
+  const moved = moves(market, level);
+  const rise = (BigInt(market.fast) * 1000n) / max(BigInt(market.slow), 1n);
+  const then = BigInt(market.then[0] ?? market.price);
+  const behind = (now < low && now < then) || (now >= low + ROW && now > then);
+  const jump = behind ? ((now > then ? now - then : then - now) * 1000n) / level : 0n;
+  let more = EDGE + (max(350n - moved, 0n) * CALM) / 350n;
+  more += (min(max(rise - 1250n, 0n), 2000n) * RISE) / 1000n;
+  if (starts % 60 === 0) more += MARK;
+  if (isAmong(WARY, starts)) more += WARIER;
+  more += (min(max(jump - 300n, 0n), 2000n) * BEHIND) / 1000n;
+  const wild = (min(max(moved - 3000n, 0n), 1500n) * WILDER) / 1500n;
+  return (chance * (1000n + more)) / 1000n + (THIN + wild) * FINE;
+}
+
+/** The average move in thousandths of a hundredth of a percent of the price. */
+const moves = (market: Market, level: bigint) => (level * 10_000_000n) / max(BigInt(market.price), 1n);
+
+/** The chance that the price touches `low` to a row above it, in parts of `SURE`. */
+function chance(market: Market, move: bigint, starts: number, wait: number, low: bigint) {
+  const at = kind(starts);
+  const spread = deviation(move, path(starts, wait) + (busy(starts) * 6n) / 10n);
+  const leaning = lean(market);
+  const look = (table: typeof fitted.REACH, part: bigint, up: boolean, gap: bigint) =>
+    measured(table, up ? leaning : -leaning, moves(market, move), wait, (gap * 10_000_000n) / max(spread * part, 1n));
+  const reached = (up: boolean, gap: bigint) => look(fitted.REACH, fitted.REACHED[at]!, up, gap);
+  const held = (up: boolean, gap: bigint) => look(fitted.HOLD, fitted.HELD[at]!, up, gap);
+  const now = BigInt(market.price);
+  const top = low + ROW;
+  if (now < low) return max(reached(true, low - now) - held(true, top - now), 0n);
+  if (now >= top) return max(reached(false, now - top) - held(false, now - low), 0n);
+  return max(SURE - held(true, top - now) - held(false, now - low), 0n);
+}
+
+/** The five-second move to expect: the two averages, the last seconds' range, how far
+ * the price went in minutes, and the time of the week. */
+function level(market: Market, starts: number, wait: number) {
+  const [fast, slow, ms] = [BigInt(market.fast), BigInt(market.slow), BigInt(wait)];
+  const base = least(market);
+  let move = base;
+  fitted.AWAY.forEach((away, i) => {
+    const then = market.then[i + 2];
+    move += (then === undefined ? base * UNKNOWN[i]! : BigInt(Math.abs(market.price - then))) / away;
+  });
+  move += ((fast - slow) * (fitted.FAST * 1000n - fitted.FADE * ms)) / 1_000_000n;
+  move += (max(fast - (slow * 3n) / 2n, 0n) * fitted.BURST) / 1000n;
+  move += (BigInt(market.high - market.low) * fitted.RANGE * 10n) / (10_000n + ms);
+  const now = starts - Math.ceil(wait / 1000);
+  return max((move * fitted.HOURS[Math.floor((now % 86_400) / 3600) + (isWeekend(now) ? 24 : 0)]!) / 100n, 1n);
+}
+
+/** The slow average, and a little more: no market rests for long. */
+const least = (market: Market) => max(BigInt(market.slow) + BigInt(market.price) / fitted.FLOOR, 1n);
+
+/** Which way the last moves lean, in thousandths: a price that just moved tends to go on, the more so if it
+ * had been still, and less so after a jump. */
+function lean(market: Market) {
+  const base = least(market);
+  const far = base * FURTHEST;
+  const since = (then: bigint) => max(-far, min(far, BigInt(market.price) - then));
+  const way = (went: bigint) => (went * 1000n) / max((went < 0n ? -went : went) + base / HALFWAY, 1n);
+  const last = (then?: number) => (then === undefined ? 0n : way(since(BigInt(then))));
+  const five = since((BigInt(market.low) + BigInt(market.high)) / 2n);
+  const size = (BigInt(market.high - market.low) * 1000n) / base;
+  const after = max(0n, min(8000n, size - 2000n));
+  const lean1 = fitted.LEAN1 + (fitted.LONE * 1000n) / (1000n + 4n * size) - (fitted.SNAP * after) / 8000n;
+  const lean = fitted.LEAN5 * way(five) + lean1 * last(market.then[0]) + fitted.LEAN10 * last(market.then[1]);
+  return ((fitted.FAR5 * five * 1000n) / base + lean) / 1000n;
+}
+
+/** Where a column that starts then is in its minute, in one of three kinds of minute: any, a fifth or a fifteenth. */
+function kind(starts: number) {
+  const minute = Math.floor(starts / 60);
+  return (Number(minute % 5 === 0) + Number(minute % 15 === 0)) * 12 + Math.floor((starts % 60) / COLUMN);
+}
+
+/** The milliseconds that these five seconds count for: the price moves more at some times. */
+function busy(starts: number) {
+  const part = fitted.PATH[kind(starts)]! * fitted.MINUTES[Math.floor(starts / 60) % 60]!;
+  return (BigInt(COLUMN) * part * part) / 100_000n;
+}
+
+/** The same for the time until a column starts. */
+function path(starts: number, wait: number) {
+  const column = COLUMN * 1000;
+  let sum = 0n;
+  for (let at = starts, left = wait; left > 0; left -= column) {
+    at -= COLUMN;
+    sum += (busy(at) * BigInt(Math.min(left, column))) / BigInt(column);
+  }
+  return sum;
 }
 
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
-function deviation(level: bigint, ms: number) {
-  return (level * BigInt(Math.floor(Math.sqrt(ms * 314_159_265)))) / 1_000_000n;
+function deviation(level: bigint, ms: bigint) {
+  return (level * BigInt(Math.floor(Math.sqrt(Number(ms) * 314_159_265)))) / 1_000_000n;
 }
 
-function touch(gap: bigint, spread: bigint) {
-  const z = (gap * 8n * ONE) / spread;
-  const i = Number(z >> 20n);
-  if (i >= TOUCH.length - 1) return 0n;
-  return TOUCH[i]! - ((TOUCH[i]! - TOUCH[i + 1]!) * (z % ONE)) / ONE;
-}
-
-/** The real chance, given the formula's. `level` is the average five-second move. */
-export function real(inside: boolean, chance: bigint, wait: number, level: bigint) {
-  const table = CHANCES[Number(inside)]!;
-  const [i, along] = between(PERCENTS.map((percent) => percent * ONE), chance * 100n);
-  const [j, later] = between(WAITS.map(steps), steps(BigInt(wait)));
-  const [k, faster] = between(LEVELS.map(steps), steps((level * 5000n) / ROW));
-  const at = (i: number, j: number) => mix(table[i]![j * LEVELS.length + k]!, table[i]![j * LEVELS.length + k + 1]!, faster);
-  return mix(mix(at(i, j), at(i, j + 1), later), mix(at(i + 1, j), at(i + 1, j + 1), later), along);
+/** A table's chance at a distance of `gap` hundred thousandths of a spread. */
+function measured(table: typeof fitted.REACH, lean: bigint, moves: bigint, wait: number, gap: bigint) {
+  const [i, x] = between(fitted.LEANS, max(1000n + lean, 0n));
+  const [j, y] = between(fitted.MOVES.map(steps), steps(moves));
+  const [k, z] = between(fitted.WAITS.map(steps), steps(BigInt(wait)));
+  const [g, w] = between(fitted.GAPS, gap);
+  const point = (i: number, j: number, k: number) => {
+    const line = table[i]![j]![k]!;
+    return mix(BigInt(line[g]!) * FINE, BigInt(line[g + 1]!) * FINE, w);
+  };
+  const edge = (i: number, j: number) => mix(point(i, j, k), point(i, j, k + 1), z);
+  const face = (i: number) => mix(edge(i, j), edge(i, j + 1), y);
+  return mix(face(i), face(i + 1), x);
 }
 
 /** Nearly the base two logarithm: straight between powers of two. */
 function steps(x: bigint) {
-  const whole = BigInt(x.toString(2).length - 1);
+  const whole = BigInt(max(x, 1n).toString(2).length - 1);
   return whole * ONE + ((x * ONE) >> whole);
 }
 
 /** The knot below `x`, and how far `x` is towards the next. */
-function between(knots: bigint[], x: bigint): [number, bigint] {
+function between(knots: readonly bigint[], x: bigint): [number, bigint] {
   x = max(knots[0]!, min(knots.at(-1)!, x));
   const i = Math.max(1, knots.findIndex((knot) => x <= knot)) - 1;
   return [i, ((x - knots[i]!) * ONE) / (knots[i + 1]! - knots[i]!)];

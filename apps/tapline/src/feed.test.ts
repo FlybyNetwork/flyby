@@ -15,8 +15,8 @@ class Session extends Prices {
   say(price: number, late = 0) {
     this.hear(price, Date.now() - late);
   }
-  asked(from: number, low: number, high: number) {
-    this.live.fill(from, low, high);
+  asked(from: number, seconds: number, low: number, high: number) {
+    this.live.fill(from, seconds, low, high);
   }
   heard(price: number, at: number) {
     this.live.push(price, at);
@@ -84,7 +84,7 @@ test("a page that lost its connection goes back to the live price at once", (t) 
     if (!quoteFirst) page.reconnect();
     page.step();
     assert.equal(page.source, "live");
-    assert.equal(page.market()?.level, UNIT);
+    assert.equal(page.market()?.slow, UNIT);
   }
 });
 
@@ -139,22 +139,23 @@ test("a touch just before the end counts, however late its price arrives", (t) =
   assert.equal(page.tapped(200_000_000, 5), "lost");
 });
 
-test("the board counts how far the price went, also before the page was opened", (t) => {
+test("the board knows where the price was, also before the page was opened", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-20") });
-  const far = (before: "heard" | "asked" | "unknown", ...missing: number[]) => {
+  // How many dollars the price rose since each time that is looked back to, at a dollar a second.
+  const rose = (before: "heard" | "asked" | "unknown", ...missing: number[]) => {
     const page = new Session(0);
-    const seconds = before === "heard" ? 400 : 5;
+    const seconds = before === "heard" ? 4000 : 5;
     const now = Math.floor(Date.now() / 1000);
     const at = (second: number) => PRICE + (second - now) * UNIT;
-    if (before === "asked") for (let from = now - 330; from < now - 10; from += 30) page.asked(from, at(from), at(from + 29));
+    if (before === "asked") for (let from = now - 3750; from < now - 10; from += 30) page.asked(from, 30, at(from), at(from + 29));
     for (let second = now - seconds; second <= now; second++) if (!missing.includes(now - second)) page.heard(at(second), second * 1000);
     page.source = "live";
-    return page.market()!.far / UNIT;
+    return page.market()!.then.map((then) => then && Math.round((PRICE - then) / UNIT));
   };
-  // 300 dollars in five minutes, a nineteenth of that.
-  assert.ok(Math.abs(far("heard") - 300 / 19) < 0.1);
-  assert.ok(Math.abs(far("heard", 119, 120, 121, 299, 300, 301) - 300 / 19) < 0.3);
-  assert.ok(Math.abs(far("asked") - 300 / 19) < 1);
-  // Twice and a half the average move of a dollar, or the least that is assumed.
-  assert.ok(Math.abs(far("unknown") - 2.5 * 2.23) < 0.1);
+  const close = (got: (number | undefined)[], wanted: number[], by: number) =>
+    got.forEach((dollars, i) => assert.ok(Math.abs(dollars! - wanted[i]!) <= by, `${got}`));
+  close(rose("heard"), [1, 10, 120, 300, 600, 3600], 1);
+  close(rose("heard", 119, 120, 121, 299, 300, 301), [1, 10, 120, 300, 600, 3600], 2);
+  close(rose("asked").slice(2), [120, 300, 600, 3600], 15);
+  assert.deepEqual(rose("unknown").slice(2), [undefined, undefined, undefined, undefined]);
 });
