@@ -4,30 +4,27 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
-import { Chart } from "./chart.ts";
-import { aboutLink, detail, direction, learnNames, link, nameOf, ownContracts, row, showRows, txLink } from "./entries.ts";
+import { hero } from "./hero.ts";
+import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
-import { GATEWAY, isResting, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
-import { showReadings } from "./readings.ts";
-import { showStep } from "./steps.ts";
+import { GATEWAY, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
 const SHOWN = 8;
 const WALLET_LOOK = {
-  background: "#e6ebe4",
-  "background-secondary": "#d5ddd2",
-  "foreground-strong": "#14231f",
-  foreground: "#14231f",
-  "foreground-secondary": "#4c5c56",
-  primary: "#14231f",
-  "primary-foreground": "#e6ebe4",
-  border: "#14231f",
-  "border-radius": "0.4rem",
-  "font-family": '"Archivo Variable", sans-serif',
+  background: "#0f1011",
+  "background-secondary": "#1a1b1e",
+  "foreground-strong": "#f7f8f8",
+  foreground: "#b4b8c0",
+  "foreground-secondary": "#8a8f98",
+  primary: "#e9eaeb",
+  "primary-foreground": "#08090a",
+  border: "#34363c",
+  "border-radius": "10px",
+  "font-family": '"Geist Variable", sans-serif',
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const chart = new Chart();
 let trip: Trip | undefined;
 /** For watching: a page left open must not keep the session at full speed. */
 let quiet: Flyby;
@@ -97,7 +94,7 @@ async function watchCount(flying: Trip) {
       const now = document.hidden || $("aboard").inert ? onSessionNow : await flying.here(quiet.client);
       if (trip === flying && !$("aboard").inert && now !== onSessionNow) {
         onSessionNow = now;
-        chart.beat();
+        hero.change(String(now));
         show();
       }
     } catch (e) {
@@ -124,8 +121,6 @@ function added(ms: number) {
   const middle = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
   log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(middle)} each`, "adds");
   $("tap").textContent = spent(middle);
-  $("tap-note").textContent = "Signed to confirmed, your median, with the way to our server and back";
-  showStep("play");
 }
 
 async function choose() {
@@ -153,22 +148,20 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       await trip.prepare();
       onStellar = onSessionNow = await trip.there();
       $("notice").textContent = "Handing the counter over. This one is a Stellar transaction, so it takes a ledger or two";
-      chart.leave();
+      hero.leave(String(onStellar));
       await trip.handOver();
       lastFlight = trip.delegation;
       // Stellar's events may have told of it before the call returned.
       recent.forEach(logFlight);
-      chart.arrive();
       leftAt = ledger;
       log(wallet ? "Counter handed over" : "Account made, counter handed over", spent(performance.now() - start));
       $("go").hidden = true;
       $("aboard").hidden = false;
-      $("flight").classList.add("aloft");
       $("add").focus({ preventScroll: true });
       void watchCount(trip);
     },
     (e) => {
-      chart.stay("home");
+      hero.stay(false);
       // Nothing was sent, so the next try may be from another account.
       if (e instanceof WalletError) trip = undefined;
     },
@@ -180,13 +173,10 @@ function commit(flying: Trip) {
   return step(
     "Writing the count to Stellar. Keep adding, nothing waits",
     async () => {
-      chart.sending(true);
       onStellar = await flying.commit();
-      chart.sending(false);
       log(`Stellar now holds ${onStellar}`, spent(performance.now() - start));
-      showStep("commit");
     },
-    () => chart.sending(false),
+    () => {},
   );
 }
 
@@ -196,12 +186,12 @@ function bringHome(flying: Trip) {
     "Bringing it home",
     async () => {
       $("aboard").inert = true;
-      chart.comeBack();
+      hero.settle();
       landed(await flying.bringHome(), start);
     },
     () => {
       $("aboard").inert = false;
-      chart.stay("orbit");
+      hero.stay(true);
       void landLate(flying, start);
     },
   );
@@ -209,7 +199,7 @@ function bringHome(flying: Trip) {
 
 function landed(count: bigint, start: number) {
   onStellar = count;
-  chart.land();
+  hero.land(String(count));
   log(`Home with ${onStellar}`, spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
   // Stellar closes a ledger about every five seconds.
@@ -217,11 +207,9 @@ function landed(count: bigint, start: number) {
   trip = undefined;
   $("aboard").inert = false;
   $("aboard").hidden = true;
-  $("flight").classList.remove("aloft");
   $("go").hidden = false;
   $("go").textContent = "Send another up";
   $("go").focus({ preventScroll: true });
-  showStep("home");
 }
 
 /** A counter that was given up on may still come home. */
@@ -238,32 +226,22 @@ async function landLate(flying: Trip, start: number) {
 }
 
 let lastFlight: bigint | undefined;
-let caughtUp = false;
 
 /** Writes the event in the visitor's log if it is about their flight. */
 function logFlight(e: Entry) {
   // A hand-over's place in line is the record's number from then on.
   const flight = e.fields.delegation ?? (e.name === "delegated" ? e.fields.arrival : undefined);
-  if (flight === undefined || flight !== lastFlight) return false;
+  if (flight === undefined || flight !== lastFlight) return;
   log(`${nameOf(e)}, in ledger ${e.ledger}`, txLink(e.tx), e.id);
-  return true;
 }
 
-function takeEntries(entries: Entry[], latest: number, done: boolean) {
+function takeEntries(entries: Entry[], latest: number) {
   ledger = latest;
   for (const e of entries) {
-    chart.mark(e.ledger);
-    const way = direction(e);
-    if (!logFlight(e) && caughtUp && way) chart.passBy(way);
+    logFlight(e);
   }
-  caughtUp ||= done;
-  if (entries.length === 0) return;
   recent.push(...entries);
   recent.splice(0, recent.length - SHOWN);
-  showRows($("entries"), recent.toReversed().map((e) => ({
-    id: e.id,
-    make: () => row([nameOf(e), aboutLink(e), detail(e), e.at.toLocaleTimeString(), txLink(e.tx)]),
-  })));
 }
 
 /** The price from the session's feed, while it is on the screen. */
@@ -271,6 +249,8 @@ async function watchPrice() {
   const feed = quiet.status.feeds[0];
   if (!feed) return;
   const ask = { client: quiet.client, address: engineAddress(feed.engine) };
+  const said = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const prices: number[] = [];
   let visible = false;
   let last = { at: 0n, heard: 0 };
   new IntersectionObserver(([e]) => (visible = e!.isIntersecting)).observe($("price"));
@@ -280,12 +260,20 @@ async function watchPrice() {
       if (value && value.at !== last.at) last = { at: value.at, heard: performance.now() };
       // Some clocks are off by seconds, and a price that stopped long ago is new to this page.
       const stopped = performance.now() - last.heard > 5000 || Date.now() - Number(last.at / 1_000_000n) > 60_000;
-      $("price").textContent = value
-        ? `${feed.name} ${stopped ? "has stopped. It was " : ""}${(Number(value.price) / 1e8).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${stopped ? "." : ""}`
-        : `${feed.name}: waiting for a price`;
+      const price = value && Number(value.price) / 1e8;
+      $("price").textContent = price ? `${feed.name} ${stopped ? "has stopped. It was " : ""}${said.format(price)}${stopped ? "." : ""}` : `${feed.name}: waiting for a price`;
+      if (price) drawLine(prices, price);
     }
-    await new Promise((done) => setTimeout(done, 1000));
+    await new Promise((done) => setTimeout(done, 400));
   }
+}
+
+function drawLine(prices: number[], price: number) {
+  prices.push(price);
+  if (prices.length > 61) prices.shift();
+  const [low, high] = [Math.min(...prices), Math.max(...prices)];
+  const points = prices.map((p, i) => `${240 - (prices.length - 1 - i) * 4},${high > low ? 100 - ((p - low) / (high - low)) * 80 : 60}`);
+  document.getElementById("line")!.setAttribute("points", points.join(" "));
 }
 
 const NO_COUNTER = "The counter on this page is not set up. Trying again.";
@@ -302,10 +290,8 @@ async function start() {
     console.warn("No price:", e);
     $("price").textContent = "";
   });
-  const { hub } = flyby.status;
   void readHub(flyby.status, takeEntries);
   $("alone").hidden = !!flyby.status.council;
-  $("hub").append("The hub contract: ", link(`contract/${hub}`, hub));
 
   $("go").onclick = () => void sendUp(flyby, contracts);
   $("own").onclick = async () => {
@@ -324,30 +310,34 @@ async function start() {
   $("roll").onclick = () => trip && void play(trip.roll, (ms) => (changes++, log("Asked for a dice roll", spent(ms))));
   $("commit").onclick = () => trip && onSessionNow !== onStellar && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
-  document.getElementById("session")!.onclick = () => $("aboard").hidden || $("aboard").inert || $("add").click();
   show();
   $("notice").textContent = "";
 }
 
 $("still").onclick = () => {
-  chart.paused = !chart.paused;
-  $("still").textContent = chart.paused ? "Play" : "Pause";
+  hero.paused = !hero.paused;
+  $("still").textContent = hero.paused ? "Play" : "Pause";
 };
-showReadings();
 whenMoved("/counter.json", () => location.reload());
+onBlock((block) => ($("block").textContent = block), () => hero.paused || matchMedia("(prefers-reduced-motion: reduce)").matches);
 onSession((s, crowded) => {
   $("pace").textContent = !s
     ? crowded ? "Too many calls from your network" : "Not answering"
     : isResting(s)
-      ? `Resting at ${paceText(s)} blocks a second`
+      ? `Resting at ${paceText(s)} blocks a second. Any call wakes it`
       : `${paceText(s)} blocks a second now`;
-  if (s) $("target").textContent = s.status.onDemand ? "More while calls keep coming" : `Target: one every ${s.status.blockMs} ms`;
-});
+}, 1000);
 onLedger((l) => {
-  if (!l) return;
-  chart.close(l.sequence);
-  $("layer").textContent = `Ledger ${l.sequence.toLocaleString("en")}`;
+  closed = l;
+  if (!l) return ($("layer").textContent = "Stellar is not answering");
+  $("ledger").textContent = l.sequence.toLocaleString("en");
 });
+let closed: Ledger | undefined;
+setInterval(() => {
+  if (!closed || hero.paused) return;
+  const every = closed.everyMs ? `One every ${(closed.everyMs / 1000).toFixed(1)} s, the` : "The";
+  $("layer").textContent = `${every} last ${Math.max(0, (performance.now() - closed.at) / 1000).toFixed(1)} s ago`;
+}, 100);
 const connect = () =>
   start().catch((e) => {
     console.error(e);

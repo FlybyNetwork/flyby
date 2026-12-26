@@ -119,7 +119,7 @@ export function dress(path: string, html: string) {
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>${title}: Flyby docs</title>
     <meta name="description" content="${about}" />
-    <meta name="theme-color" content="#e6ebe4" />
+    <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="${title}: Flyby docs" />
     <meta property="og:description" content="${about}" />
     <meta property="og:image" content="/og.png" />

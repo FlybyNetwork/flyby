@@ -60,6 +60,24 @@ export function blockNow(now = performance.now()) {
   return last.block + ((latest?.perSecond ?? 0) * since) / 1000;
 }
 
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** The height for reading, at every frame. It never steps back when the measured pace was a little too high. */
+export function onBlock(take: (block: string) => void, paused = () => still.matches) {
+  let shown = 0;
+  let told = 0;
+  const frame = (now: number) => {
+    requestAnimationFrame(frame);
+    // Who wants no motion sees a new number now and then.
+    if (paused() && now - told < 2000) return;
+    const block = Math.floor(blockNow(now) ?? 0);
+    if (!block || (block <= shown && block > shown - 1000)) return;
+    [shown, told] = [block, now];
+    take(block.toLocaleString("en"));
+  };
+  requestAnimationFrame(frame);
+}
+
 /** What to say of a session that cannot be shown. */
 export const outOfReach = (crowded?: boolean) => (crowded ? "Too many calls from your network. Trying again" : "The session is not answering");
 

@@ -9,7 +9,7 @@ export const HEADER = `<header class="top">
   <nav aria-label="Main">
     <a href="/docs/">Docs</a>
     <a href="/apps/">Apps</a>
-    <a href="/use/">What to build</a>
+    <a href="/use/">Use cases</a>
     <a href="/explorer/">Explorer</a>
     <a href="/security/">Security</a>
   </nav>
@@ -17,7 +17,6 @@ export const HEADER = `<header class="top">
 </header>`;
 
 export const FOOTER = `<footer class="ground">
-  <svg class="horizon" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 90C400 -28 1040 -28 1440 90Z" /></svg>
   <div class="inner">
     <div class="about">
       <a class="brand" href="/">${MARK}Flyby</a>
@@ -68,6 +67,6 @@ export const FOOTER = `<footer class="ground">
 /** What goes with the picture in a link preview, the same on every page. */
 export const PREVIEW = `<meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="An orange sun in a ring of ticks, seen from orbit over a dark planet" />
+    <meta property="og:image:alt" content="Small squares, each a session block, in groups the size of a Stellar ledger" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Flyby" />`;

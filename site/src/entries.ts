@@ -35,10 +35,6 @@ export async function learnNames(status: Status) {
 
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 export const nameOf = (e: Entry) => (e.fields.released ? "Returned" : (NAMES[e.name] ?? e.name));
-/** Up for what goes to the session, back for what comes down to Stellar. */
-export const direction = (e: Entry) =>
-  ["delegated", "deposited"].includes(e.name) ? "out" : ["committed", "cashed_out"].includes(e.name) ? "back" : undefined;
-
 /** A link to a block explorer, or plain text on a network that has none. */
 export function link(path: string, text: string) {
   if (!explorer) return document.createTextNode(text);

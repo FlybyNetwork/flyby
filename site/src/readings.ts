@@ -1,6 +1,6 @@
-// The line of live figures on the home page and the explorer.
+// The line of live figures on the explorer.
 
-import { isResting, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
+import { isResting, onBlock, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
 
 const set = (name: string, value: string, note?: string) => {
   const box = document.querySelector(`[data-reading="${name}"]`);
@@ -10,7 +10,10 @@ const set = (name: string, value: string, note?: string) => {
 };
 
 export function showReadings(everyMs?: number) {
+  let answers = false;
+  onBlock((block) => answers && set("block", block));
   onSession((s, crowded) => {
+    answers = Boolean(s);
     if (!s) {
       set("block", "–", outOfReach(crowded));
       set("pace", "–", "");

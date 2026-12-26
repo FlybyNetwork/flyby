@@ -3,11 +3,21 @@
 <article>
   <h1>Quickstart</h1>
   <p class="lede">A session on Stellar testnet, a record that leaves and comes back, and a client of your own. No wallet and no test money to find first.</p>
+          <section id="with-an-agent">
+          <h2>With a coding agent</h2>
+          <div class="prompt" data-prompt><p>Build me a multiplayer snake game using flyby.network on Stellar</p></div>
+          <p>Paste it into any coding agent that can run commands. It reads <a href="/skill.md">skill.md</a>, starts from a working app and opens it on a session of your own.</p>
+          </section>
+
+          <section id="what-you-need">
+          <h2>By hand</h2>
           <p>Flyby is not on npm or crates.io, so you work inside a copy of its repository. You need:</p>
           <ul>
             <li>To run a session: Node 22.18 or newer, and Rust. Or only Docker.</li>
             <li>To build contracts of your own: also the <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> command-line tool</a>, version 30, and <code>rustup target add wasm32v1-none</code>.</li>
           </ul>
+          </section>
+
           <section id="start-a-session">
           <h2>Start a session</h2>
           <pre data-name="In the repository"><code>npm install

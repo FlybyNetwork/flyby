@@ -1,9 +1,12 @@
 // What every page has: header, footer, styles, the live clock, code blocks.
 
-import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./style.css";
+import "./motion.ts";
+import "./prompt.ts";
 import { FOOTER, HEADER } from "./frame.ts";
-import { isResting, isTestnet, onSession } from "./pulse.ts";
+import { isTestnet, onBlock, onSession } from "./pulse.ts";
 
 export const APPS: Record<string, string> = {
   tapline: import.meta.env.VITE_TAPLINE ?? "http://localhost:5173",
@@ -78,9 +81,10 @@ for (const pre of document.querySelectorAll("pre")) {
 if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 
 const clock = document.getElementById("clock")!;
+const height = document.createElement("b");
 onSession((s, crowded) => {
   clock.classList.toggle("on", Boolean(s));
-  clock.textContent = s
-    ? `${isTestnet(s.status) ? "Testnet" : "Local network"}, block ${s.block.toLocaleString("en")}${isResting(s) ? ", resting" : ""}`
-    : crowded ? "Too many calls from your network" : "Session out of reach";
+  if (s) clock.replaceChildren(isTestnet(s.status) ? "Testnet " : "Local ", height);
+  else clock.textContent = crowded ? "Too many calls from your network" : "Session out of reach";
 });
+onBlock((block) => (height.textContent = block));

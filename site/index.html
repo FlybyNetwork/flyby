@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Flyby: Stellar contracts at the speed of a tap</title>
     <meta name="description" content="Hand a Stellar contract's state to a fast session, change it as often as every block, and settle it back on Stellar. Fly a counter and check every step yourself." />
-    <meta name="theme-color" content="#e6ebe4" />
+    <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Flyby: Stellar contracts at the speed of a tap" />
     <meta property="og:description" content="A real-time execution platform for Stellar contracts. An unaudited testnet prototype." />
     <meta property="og:image" content="/og.png" />
@@ -14,45 +14,30 @@
   </head>
   <body>
     <main id="main">
-      <section id="flight">
-        <svg id="chart" preserveAspectRatio="none" aria-hidden="true">
-          <path id="ground" />
-          <g id="layers"></g>
-          <path id="ripple" />
-          <path id="out" />
-          <path id="back" />
-          <circle id="orbit" />
-          <g id="ticks"></g>
-          <circle id="session" />
-          <g id="traffic"></g>
-          <path id="trail" />
-          <circle id="pulse" r="8" />
-          <circle id="craft" r="12" />
-        </svg>
-        <div class="pitch">
-          <h1>Stellar contracts at the speed of a&nbsp;tap</h1>
-          <p class="lede">
-            Stellar closes a ledger about every five seconds. Games and live markets need faster.
-            Your contract lends a record to a session: a fast chain beside Stellar, where a second contract
-            of yours changes it many times a second. Then the record goes home. Try it now: test money, no wallet needed.
-          </p>
-          <p class="plainly">A prototype on testnet. One operator runs the session, and Stellar does not check its work. <a href="/security/">What that means</a></p>
+      <section class="pitch">
+        <h1>Build for the real&#8209;time economy</h1>
+        <p class="lede">High-frequency applications on Stellar. Contracts run in 10&nbsp;millisecond blocks beside it, and settle on it.</p>
+        <p class="doors"><a class="button main" href="#agents">Start building</a> <a class="button" href="/docs/">Read the docs</a></p>
+      </section>
+
+      <section id="flight" aria-label="Both layers, live">
+        <canvas id="strips" role="img" aria-label="Two layers in fine lines. Above, the session's blocks run past, many each second. Below, Stellar draws one ledger. A record rises from Stellar to the session, changes there, and settles back."></canvas>
+        <div class="rung session">
+          <h2 class="label">Flyby session</h2>
+          <p class="height" id="block">–</p>
+          <small id="pace">Measuring its pace</small>
         </div>
-        <div id="sky">
-          <p class="unseen">The counter on the session:</p>
-          <p id="here">–</p>
-          <p class="tag"><b>The session</b><span id="pace">Measuring its pace</span><span id="target"></span></p>
-          <button id="still" type="button">Pause</button>
+        <div class="rung stellar">
+          <h2 class="label">Stellar</h2>
+          <p class="height" id="ledger">–</p>
+          <small id="layer">Waiting for a ledger</small>
         </div>
+        <button id="still" type="button">Pause</button>
         <div id="surface">
-          <div class="count">
-            <p class="where"><b>Stellar</b><span id="layer">Waiting for a ledger</span></p>
-            <p class="unseen">The counter on Stellar:</p>
-            <p id="there">0</p>
-          </div>
           <div id="controls">
-            <button id="go" class="main" type="button" disabled>Send the counter up</button>
-            <button id="own" type="button" disabled>Send it from your own wallet</button>
+            <h2>Try it. <span>Hand a counter to the session, change it, bring it home.</span></h2>
+            <button id="go" class="main" type="button" disabled>Send a counter up</button>
+            <button id="own" type="button" disabled>Use my own wallet</button>
             <div id="aboard" hidden>
               <button id="add" class="main" type="button">Add 1</button>
               <button id="timer" type="button">Add 20 on a timer</button>
@@ -62,216 +47,105 @@
             </div>
             <p id="notice" role="status"></p>
           </div>
+          <div class="count">
+            <p><span class="label stellar">On Stellar</span><b id="there">0</b></p>
+            <p><span class="label session">On the session</span><b id="here">–</b></p>
+            <p><span class="label">Your tap</span><b id="tap">–</b></p>
+          </div>
           <div class="record" role="log" aria-label="Your counter's flight so far">
             <ol id="log"></ol>
-            <p class="empty">Your flight is written down here, with the Stellar transaction behind each step.</p>
-          </div>
-          <p class="key">
-            Every tick round the session is a block. Every layer in the ground is a Stellar ledger, orange
-            where this session wrote to it. Small dots are other apps coming and going.
-          </p>
-        </div>
-      </section>
-
-      <dl class="readings" aria-label="Live figures">
-        <div data-reading="block"><dt>Session block</dt><dd><b>–</b><small>Asking the session</small></dd></div>
-        <div data-reading="pace"><dt>Blocks a second</dt><dd><b>–</b><small>Asking the session</small></dd></div>
-        <div data-reading="ledger"><dt>Stellar ledger</dt><dd><b>–</b><small>Asking Stellar</small></dd></div>
-        <div data-reading="gap"><dt>Between ledgers</dt><dd><b>–</b><small>Watching a few close</small></dd></div>
-        <div><dt>Your tap</dt><dd><b id="tap">–</b><small id="tap-note">Send a counter up and add to it</small></dd></div>
-      </dl>
-
-      <section id="life">
-        <div class="intro">
-          <h2>One record, there and back</h2>
-          <p>Stellar owns the record the whole time. Pick a moment to see who holds what. The numbers are an example.</p>
-        </div>
-        <div class="moments" role="group" aria-label="Moments in a record's life">
-          <button type="button" data-step="over">Hand it over</button>
-          <button type="button" data-step="play">Change it fast</button>
-          <button type="button" data-step="commit">Commit</button>
-          <button type="button" data-step="home">Bring it home</button>
-          <button type="button" data-step="quiet">If the operator goes quiet</button>
-        </div>
-        <div id="stage" aria-live="polite">
-          <div class="bodies">
-            <p class="body stellar"><span>Stellar holds</span><b data-part="stellar"></b></p>
-            <span class="mote" aria-hidden="true"></span>
-            <p class="body session"><span>The session holds</span><b data-part="session"></b></p>
-          </div>
-          <div class="telling">
-            <p data-part="says"></p>
-            <p class="call"><code data-part="call"></code></p>
-            <p class="seen">Stellar shows: <b data-part="event"></b></p>
+            <p class="empty">Test money, no wallet needed. Each step shows here, with its Stellar transaction.</p>
           </div>
         </div>
       </section>
 
-      <section id="build">
-        <div class="intro">
-          <h2>Two small contracts and a client</h2>
-          <p>A record is up to 4&nbsp;KB of any bytes. One call hands it over, and one function takes it back. These lines are from the counter you just saw. The one on the session is Rust too, but not Soroban: it runs on Thruput, the engine under a session. <a href="/docs/session/">What is different</a></p>
-        </div>
-        <div class="pair">
-          <pre data-src="stellar/counter/src/lib.rs · on Stellar, in Soroban"><code>/// Hands the counter to a session, where `player` may add to it.
-pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64, Error> {
-    user.require_auth();
-    let (operator, engine_app): (u32, BytesN&lt;32>) = env
-        .storage()
-        .instance()
-        .get(&amp;Key::Session)
-        .ok_or(Error::NoSession)?;
-    let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
-    Ok(hub(&amp;env).delegate(
-        &amp;env.current_contract_address(),
-        &amp;user.to_xdr(&amp;env),
-        &amp;state,
-        &amp;operator,
-        &amp;engine_app,
-        &amp;player.into(),
-    ))
-}
-
-pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Error> {
-    hub(&amp;env).address.require_auth();
-    let user = Address::from_xdr(&amp;env, &amp;key).map_err(|_| Error::BadState)?;
-    env.storage()
-        .persistent()
-        .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
-    Ok(())
-}</code></pre>
-          <pre data-src="engine/counter/src/lib.rs · on the session, in Thruput's Rust"><code>fn flyby_receive(
-    &amp;mut self,
-    delegation: u64,
-    app: &amp;StellarAddress,
-    _key: Key,
-    state: State,
-    data: Data,
-) {
-    let config = self.config.get();
-    ensure(config.port == get_caller(), CounterError::NotAllowed);
-    ensure(*app == config.home, CounterError::Stranger);
-    let count: [u8; 8] = state
-        .as_slice()
-        .try_into()
-        .ok()
-        .or_throw(CounterError::BadState);
-    let player: [u8; 32] = data
-        .as_slice()
-        .try_into()
-        .ok()
-        .or_throw(CounterError::BadState);
-    self.players
-        .at_mut(&amp;delegation)
-        .set(&amp;ContractAddress::new(player));
-    self.counts
-        .at_mut(&amp;delegation)
-        .increase(u64::from_be_bytes(count) as i128);
-}
-
-/// Any number of these fit in one block: a `Balance` adds them up.
-pub fn increment(&amp;mut self, delegation: u64) {
-    self.only_player(delegation);
-    self.counts.at_mut(&amp;delegation).increase(1);
-}
-
-/// Saves the count to Stellar and offers it as a high score there.
-pub fn commit(&amp;mut self, delegation: u64) {
-    self.only_player(delegation);
-    let Config { port, home, .. } = self.config.get();
-    let state = self.state(delegation);
-    let score = state.as_slice().try_into().ok();
-    port.client().commit(delegation, state);
-    port.client()
-        .act(delegation, &amp;home, score.or_throw(CounterError::BadState));
-}</code></pre>
-        </div>
-        <p class="onward"><a href="/docs/">Read the docs</a> or <a href="/skill.md">give them to your coding agent</a></p>
+      <section id="agents">
+        <h2>Start with one sentence. <span>Give it to your coding agent.</span></h2>
+        <div class="prompt" data-prompt><p>Build me a multiplayer snake game using flyby.network on Stellar</p></div>
+        <ol class="steps">
+          <li><b>Paste</b><span>Your agent reads <a href="/skill.md">skill.md</a>, which has all it needs.</span></li>
+          <li><b>Build</b><span>It starts from a working app: two contracts, tests and a page.</span></li>
+          <li><b>Open</b><span>Your app runs on a session of your own, on Stellar testnet.</span></li>
+        </ol>
+        <p class="onward">Rather do it by hand? <a href="/docs/quickstart/">Follow the quickstart</a></p>
       </section>
 
       <section id="included">
-        <h2>What a session gives your contract</h2>
-        <dl class="kit">
-          <div><dt>Tokens</dt><dd>Deposit on Stellar, move at session speed, cash out to any address. <a href="/docs/tokens/">How tokens work</a></dd></div>
-          <div><dt>Actions</dt><dd>Call a Stellar contract in the same transaction as a commit. The counter's contract has one to copy. <a href="/docs/commits/">How actions work</a></dd></div>
-          <div><dt>Timers</dt><dd>Your contract is called every 50&nbsp;ms or slower, with no server of yours running. <a href="/docs/timers/">How timers work</a></dd></div>
-          <div><dt>Random values</dt><dd>One possible value for each request, with a proof. Nobody can pick it. <a href="/docs/random/">How they are made</a></dd></div>
-          <div><dt>Prices</dt><dd><output id="price" class="live" aria-live="off">Reading the feed</output> Posted as often as every block. <a href="/docs/prices/">Where it comes from</a></dd></div>
-          <div><dt>A way out</dt><dd>If the operator goes quiet, your contract takes its record back, about an hour after asking. <a href="/security/#way-out">What it covers</a></dd></div>
-        </dl>
-      </section>
-
-      <section id="proof">
-        <div class="intro">
-          <h2>Read from Stellar, not from us</h2>
-          <p>Your browser asks a Stellar node for these. They are the latest hand-overs, commits and payments from every app on this session.</p>
+        <h2>What a session gives you. <span>No servers of your own.</span></h2>
+        <div class="kit">
+          <a href="/docs/tokens/">
+            <svg class="art tokens" viewBox="0 0 240 120" aria-hidden="true"><path d="M50 60H190" /><rect x="30" y="40" width="40" height="40" rx="2" /><rect x="170" y="40" width="40" height="40" rx="2" /><g><rect class="go" x="45" y="55" width="10" height="10" rx="1" /><rect class="go" x="45" y="55" width="10" height="10" rx="1" /><rect class="go" x="45" y="55" width="10" height="10" rx="1" /></g></svg>
+            <h3>Tokens</h3><p>Deposit on Stellar, move them in every block, cash out to any address.</p>
+          </a>
+          <a href="/docs/timers/">
+            <svg class="art timers" viewBox="0 0 240 120" aria-hidden="true"><g></g></svg>
+            <h3>Timers</h3><p>Your contract is called every 50&nbsp;ms, with no server running.</p>
+          </a>
+          <a href="/docs/random/">
+            <svg class="art random" viewBox="0 0 240 120" aria-hidden="true"><g></g></svg>
+            <h3>Random values</h3><p>One possible value for each request, with a proof. Nobody can pick it.</p>
+          </a>
+          <a href="/docs/prices/">
+            <svg class="art prices" viewBox="0 0 240 120" preserveAspectRatio="none" aria-hidden="true"><polyline id="line" /></svg>
+            <h3>Prices</h3><p><output id="price" class="live" aria-live="off">Reading the feed</output></p>
+          </a>
+          <a href="/docs/commits/">
+            <svg class="art actions" viewBox="0 0 240 120" aria-hidden="true"><path d="M44 60H102" /><path d="M138 60C160 60 160 28 190 28M138 60H190M138 60C160 60 160 92 190 92" /><path class="run" pathLength="100" d="M44 60H102" /><path class="run late" pathLength="100" d="M138 60C160 60 160 28 190 28" /><path class="run late" pathLength="100" d="M138 60H190" /><path class="run late" pathLength="100" d="M138 60C160 60 160 92 190 92" /><rect x="102" y="42" width="36" height="36" rx="2" /><circle cx="38" cy="60" r="6" /><circle cx="196" cy="28" r="6" /><circle cx="196" cy="60" r="6" /><circle cx="196" cy="92" r="6" /></svg>
+            <h3>Actions</h3><p>Call any Stellar contract that agrees, in the same transaction as a commit.</p>
+          </a>
+          <a href="/security/#way-out">
+            <svg class="art out" viewBox="0 0 240 120" aria-hidden="true"><rect x="30" y="34" width="52" height="52" rx="2" /><g class="fades"><rect x="158" y="34" width="52" height="52" rx="2" /></g><path d="M82 60H158" /><rect class="back" x="49" y="53" width="14" height="14" rx="1" /></svg>
+            <h3>A way out</h3><p>If the operator goes quiet, your contract takes its record back.</p>
+          </a>
         </div>
-        <div class="wide" tabindex="0" role="region" aria-label="Latest events">
-          <table>
-            <thead><tr><th>What</th><th>For</th><th>Details</th><th>When</th><th>Transaction</th></tr></thead>
-            <tbody id="entries"><tr><td colspan="5">Nothing in the last hour yet</td></tr></tbody>
-          </table>
-        </div>
-        <p id="hub"></p>
-        <p class="onward"><a href="/explorer/">Open the explorer</a></p>
       </section>
 
       <section id="apps">
-        <h2>Nine apps already fly</h2>
+        <h2>Nine apps run on it now. <span>Play one, or copy one.</span></h2>
         <a class="app tapline" data-app="tapline">
           <img src="/src/shots/tapline.jpg" width="1800" height="1140" loading="lazy" alt="Tapline: a live Bitcoin price line running towards a grid of squares, each with what it pays." />
           <strong>Tapline</strong>
-          <span>The quickest to try: tap the square the Bitcoin price will touch in the next few seconds. It uses tokens and prices. Test money only.</span>
+          <span>Tap the square the Bitcoin price will touch next. Test money.</span>
         </a>
         <a class="app holdfast" data-app="holdfast">
           <img src="/src/shots/holdfast.jpg" width="1800" height="1140" loading="lazy" alt="Holdfast: the view over a rifle with a red dot sight, between rusty containers at a dock." />
           <strong>Holdfast</strong>
-          <span>A shooter for eight with no match server. A contract decides every step and every shot. Needs a computer with a mouse.</span>
+          <span>A shooter for eight. A contract decides every step and shot. Needs a mouse.</span>
         </a>
         <a class="app overgrow" data-app="overgrow">
           <img src="/src/shots/overgrow.jpg" width="1800" height="1140" loading="lazy" alt="Overgrow: coloured gardens spreading over a dark bed, with the players' shares beside it." />
           <strong>Overgrow</strong>
-          <span>A garden game for eight. It holds no money at all, and the best players are written to Stellar after every round won.</span>
+          <span>A garden game for eight. The best players are written to Stellar.</span>
         </a>
         <a class="app exchange" data-app="exchange">
           <img src="/src/shots/exchange.jpg" width="1800" height="1140" loading="lazy" alt="Exchange: the XLM price as a line, with the offers to buy and sell as bars beside it on the same scale." />
           <strong>Exchange</strong>
-          <span>An order book where you tap a price to leave an offer. Every offer and trade is a contract call, and a market maker we run keeps prices on both sides. Test money only.</span>
+          <span>An order book where every offer and trade is a contract call. Test money.</span>
         </a>
         <p class="onward">Smaller, and ready to copy: <a data-app="dice">Dice</a>, a sealed-bid <a data-app="auction">auction</a>, <a data-app="predict">Up or down</a>, a <a data-app="budget">budget</a> for a program and <a data-app="stream">pay by the second</a>. <a href="/apps/">See all nine</a></p>
       </section>
 
       <section id="trust">
-        <div class="intro">
-          <h2>What you are trusting</h2>
-          <p>This is an unaudited prototype on a test network. Each session has one operator. It orders the calls and signs the commits, and Stellar does not check its work. <a href="/docs/council/">A council</a> of others can. <span id="alone" hidden>The session behind this page has none, so its operator is trusted alone.</span></p>
-        </div>
+        <h2>What you are trusting. <span>In plain words.</span></h2>
         <div class="could">
           <div>
-            <h3>A bad operator could</h3>
-            <ul>
-              <li>Commit a wrong state for a record you handed to it, or make up an action of your app</li>
-              <li>Pay out wrongly what was deposited with it</li>
-              <li>Go silent, which strands deposits and costs you what happened since the last commit</li>
-            </ul>
+            <h3>Rules are public</h3>
+            <p>Both contracts are yours, and anyone can read them. Every hand-over and commit is a Stellar transaction. <a href="/explorer/">See them arrive</a></p>
           </div>
           <div>
-            <h3>It could not</h3>
-            <ul>
-              <li>Touch records or tokens that were not handed to it</li>
-              <li>Replay an old commit, or skip your contract's own checks on Stellar</li>
-              <li>Keep a record for good. Your contract can take it back</li>
-            </ul>
+            <h3>One operator runs a session</h3>
+            <p>It orders the calls and signs the commits, and Stellar does not check its work. <a href="/docs/council/">A council</a> of others can. <span id="alone" hidden>This session has none.</span></p>
+          </div>
+          <div>
+            <h3>A prototype, on testnet</h3>
+            <p>Nobody has audited it yet. Use test money only. <a href="/security/">What could go wrong</a></p>
           </div>
         </div>
-        <p class="onward"><a href="/security/">Read the whole list</a></p>
       </section>
 
       <section id="start">
-        <h2>Run your own session</h2>
-        <p>You need Node 22.18 or newer and Rust. From the repository, one command starts a session of your own on Stellar testnet, with a copy of this site and the apps. The first run takes a few minutes.</p>
-        <pre data-name="In the repository"><code>npm start</code></pre>
-        <p class="onward"><a href="/docs/quickstart/">Follow the quickstart</a></p>
+        <h2>Build something fast on Stellar.</h2>
+        <p class="doors"><a class="button main" href="/docs/quickstart/">Start building</a></p>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
