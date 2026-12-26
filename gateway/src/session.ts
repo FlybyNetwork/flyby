@@ -43,7 +43,7 @@ import { type Owed, startServices } from "./services.ts";
 import { startStock } from "./stock.ts";
 import { assetContract, hubCalls, payRent, uploadCode } from "./stellar.ts";
 import { startProver } from "./prover.ts";
-import { load, replace, save, toText } from "./text.ts";
+import { load, replaceAside, save, toText } from "./text.ts";
 
 /** Most of a token the hub will hold for this operator. */
 const CAP = 1_000_000n * TOKEN;
@@ -190,7 +190,7 @@ export async function startSession(options: SessionOptions) {
     const passes = engineAddress(saved.keys);
     const saver = startSaver({
       height: async () => (await client.getChainTip()).blockHeight,
-      write: (text) => replace(file, text),
+      write: (text) => replaceAside(file, text),
       onError: options.onError,
     });
     const prover = keys.draws(port);

@@ -49,3 +49,33 @@ test("a full disk is reported, and the save is made once there is room", async (
   await sleep(1300);
   assert.deepEqual(s.written, ["a"]);
 });
+
+test("one that takes long is waited for, and the next is written after it", async (t) => {
+  const done: string[] = [];
+  let height = 5n, end = () => {};
+  const saver = startSaver({
+    height: async () => height,
+    write: (text) => new Promise((written) => (end = () => (done.push(text), written()))),
+    onError: (e) => assert.fail(String(e)),
+  });
+  t.after(() => {
+    end();
+    return saver.stop();
+  });
+  saver.save("a");
+  await sleep(400);
+  height = 9n;
+  await sleep(400);
+  const first = end;
+  saver.save("b");
+  await sleep(400);
+  height = 12n;
+  await sleep(600);
+  assert.equal(end, first, "both would write the same file");
+  end();
+  await sleep(400);
+  height = 15n;
+  await sleep(600);
+  end();
+  assert.deepEqual(done, ["a", "b"]);
+});

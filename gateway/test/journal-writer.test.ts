@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { opened } from "../src/journal-writer.ts";
 
-test("a signature counts as kept only once it is flushed, and a flush that fails costs only its own calls", (t) => {
+function journal(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
   const file = join(dir, "journal.db");
   const reader = new DatabaseSync(file);
@@ -17,6 +18,11 @@ test("a signature counts as kept only once it is flushed, and a flush that fails
   reader.exec("PRAGMA journal_mode = WAL; CREATE TABLE signature (call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)) WITHOUT ROWID");
   const count = () => reader.prepare("SELECT COUNT(*) AS n FROM signature").get()!.n;
   const logged = () => statSync(`${file}-wal`).size;
+  return { file, count, logged };
+}
+
+test("a signature counts as kept only once it is flushed, and a flush that fails costs only its own calls", (t) => {
+  const { file, count, logged } = journal(t);
   const row = (n: number) => ({ hash: new Uint8Array(32).fill(n), signature: new Uint8Array(64).fill(n) });
   const flushed: unknown[] = [];
   let broken = false;
@@ -34,4 +40,12 @@ test("a signature counts as kept only once it is flushed, and a flush that fails
   assert.equal(keep([row(5)]), "");
   assert(logged() < inDoubt, "the log in doubt is not written on");
   assert.equal(count(), 5);
+});
+
+test("the log is moved into the database a little at a time, as every call waits for that", (t) => {
+  const { file, count, logged } = journal(t);
+  const keep = opened(file, () => {});
+  for (let n = 0; n < 1000; n++) assert.equal(keep([{ hash: randomBytes(32), signature: randomBytes(65) }]), "");
+  assert.equal(count(), 1000);
+  assert(logged() < 1_000_000, `${logged()} bytes`);
 });

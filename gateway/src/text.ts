@@ -1,4 +1,5 @@
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { open, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /** JSON that keeps big numbers and bytes. */
@@ -19,11 +20,19 @@ export const load = (file: string) => fromText(readFileSync(file, "utf8"));
 export const save = (file: string, value: unknown) => replace(file, toText(value));
 
 /** Replaces the file in one step, so a crash leaves the old one or the new one. */
-export function replace(file: string, text: string) {
+function replace(file: string, text: string) {
   writeFileSync(`${file}.new`, text, { mode: 0o600, flush: true });
   renameSync(`${file}.new`, file);
   // Or a power cut could still bring the old one back.
   const folder = openSync(dirname(file), "r");
   fsyncSync(folder);
   closeSync(folder);
+}
+
+/** The same, while other work goes on. Not to be called again for a file before it is done. */
+export async function replaceAside(file: string, text: string) {
+  await writeFile(`${file}.new`, text, { mode: 0o600, flush: true });
+  await rename(`${file}.new`, file);
+  const folder = await open(dirname(file), "r");
+  await folder.sync().finally(() => folder.close());
 }

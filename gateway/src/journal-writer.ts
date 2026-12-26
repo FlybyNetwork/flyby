@@ -19,7 +19,8 @@ function ownFlush(file: string) {
 /** Gives what keeps rows and says why if it could not. All it kept is on the disk by then. */
 export function opened(file: string, flush = ownFlush(file)) {
   const db = new DatabaseSync(file);
-  db.exec(`PRAGMA synchronous = ${flush ? "NORMAL" : "FULL"}; PRAGMA busy_timeout = 10000`);
+  // Every call waits while the log is moved into the database, and each signature is on a page of its own there: a few at a time.
+  db.exec(`PRAGMA synchronous = ${flush ? "NORMAL" : "FULL"}; PRAGMA busy_timeout = 10000; PRAGMA wal_autocheckpoint = 100`);
   const insert = db.prepare("INSERT OR IGNORE INTO signature VALUES (?, ?)");
   /** After a flush that failed nobody knows how much of the log is on the disk, and what follows a gap in it is lost.
    * Nor does anyone know how the last program with this file ended. */

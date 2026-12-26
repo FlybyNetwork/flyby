@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 export interface SaverOptions {
   /** The engine's newest block, which may be one behind what callers have seen. */
   height: () => Promise<bigint>;
-  write: (text: string) => void;
+  write: (text: string) => Promise<void> | void;
   onError: (error: unknown) => void;
 }
 
@@ -31,7 +31,7 @@ export function startSaver({ height, write, onError }: SaverOptions) {
       }
     }
     if ((await height()) <= held.seen || signal.aborted) return;
-    write(held.text);
+    await write(held.text);
     held = undefined;
   }
 
