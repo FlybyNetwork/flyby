@@ -110,6 +110,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     ...wallet,
     execute: ((request) => wallet.execute(inTime(request))) as typeof wallet.execute,
     executeAndWait: ((request, wait) => executeAndWait(inTime(request), wait)) as typeof wallet.executeAndWait,
+    executeCallsAndWait: ((request, wait) => wallet.executeCallsAndWait(inTime(request), wait)) as typeof wallet.executeCallsAndWait,
   };
 }
 

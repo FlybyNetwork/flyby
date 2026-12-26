@@ -14,12 +14,12 @@ const CODE = new URL("../../../contracts/engine/holdfast.rv32a", import.meta.url
 export async function startHost(flyby: Flyby, file: string, report: (event: Record<string, unknown>) => void) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Room>(file, () => ({ stellar: seed(), engine: seed(), bots: Array.from({ length: SEATS - 1 }, seed) }));
-  const { home, app } = await openRoom(flyby, saved, () => save(file, saved), report, {
+  const { home, app, code } = await openRoom(flyby, saved, () => save(file, saved), report, {
     code: CODE,
     start: (home) => (at) =>
       Holdfast.v0_1.initialize.invocation(at, gas(), { config: { port: engineAddress(flyby.status.port), home } }),
   });
 
   const bots = saved.bots.map((key) => toBase58(flyby.wallet(Buffer.from(key, "hex")).account.address));
-  return { app, home, bots, stop: () => {} };
+  return { app, home, code, bots, stop: () => {} };
 }

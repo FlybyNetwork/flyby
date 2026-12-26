@@ -73,5 +73,5 @@ export async function openRoom(
     await sleep(100);
   }
   if (!record.result) report({ kind: "opened", delegation: Number(delegation) });
-  return { home: saved.home, app: saved.app };
+  return { home: saved.home, app: saved.app, code: saved.hash };
 }
