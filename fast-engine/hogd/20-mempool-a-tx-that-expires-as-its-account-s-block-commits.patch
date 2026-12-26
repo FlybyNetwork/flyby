@@ -1,0 +1,74 @@
+mempool: a tx that expires as its account's block commits leaves the count
+
+A tx can come while a block with another tx of its account is made, and
+expire with that block. The commit then left the account out of the ready
+ones, and only those are looked through for expired txs, so this one
+stayed for good: size() counted it, and a node that makes blocks on
+demand went on making them for it.
+
+diff --git a/hogd/hog_mempool/scheduler.cc b/hogd/hog_mempool/scheduler.cc
+index 261bf4c0..e2449381 100644
+--- a/hogd/hog_mempool/scheduler.cc
++++ b/hogd/hog_mempool/scheduler.cc
+@@ -1302,7 +1302,9 @@ Scheduler::refresh_accounts_excluded_from_block()
+   for (const ContractAddress &account :
+        pending_nomination_.accounts_excluded_from_block) {
+     erase_ready_account(account);
+-    if (co_await account_is_ready(account, /*remove_expired_txs=*/false)) {
++    // [schedule()] visits only ready accounts, so an account left out here
++    // would keep its expired txs, and [size()] would count them.
++    if (co_await account_is_ready(account, /*remove_expired_txs=*/true)) {
+       ready_accounts_.insert(get_account_key(account));
+     }
+   }
+@@ -1321,7 +1323,7 @@ Scheduler::refresh_ready_accounts(
+     if (account_excluded_from_block(account)) {
+       continue;
+     }
+-    if (co_await account_is_ready(account, /*remove_expired_txs=*/false)) {
++    if (co_await account_is_ready(account, /*remove_expired_txs=*/true)) {
+       ready_accounts_.insert(get_account_key(account));
+     }
+   }
+diff --git a/hogd/hog_mempool/test/scheduler_test.cc b/hogd/hog_mempool/test/scheduler_test.cc
+index b344a95a..bbfd7170 100644
+--- a/hogd/hog_mempool/test/scheduler_test.cc
++++ b/hogd/hog_mempool/test/scheduler_test.cc
+@@ -1131,6 +1131,37 @@ TEST(Scheduler, PendingNominationKeepsLiveNativeTokenAgesUnchangedUntilCommit)
+   after_lock.unlock();
+ }
+ 
++// A tx that comes while a block with another tx of its account is made, and
++// expires with that block, must not stay in the count.
++TEST(Scheduler, TxThatExpiresAsItsAccountsBlockCommitsIsRemoved)
++{
++  fib_client_t fib_client(MempoolTestInfra::kAccountAddresses[0]);
++  SignedTransactionBatch txs = generate_unsigned_txs(fib_client, 2);
++
++  MempoolTestInfra server;
++  std::shared_ptr<Scheduler> scheduler = server.mempool_coord_rpc().scheduler();
++  const BlockHeight height = scheduler->current_block();
++  txs[0].tx.uniquifier.block_expiry_height = height + 10;
++  txs[1].tx.uniquifier.block_expiry_height = height;
++
++  scheduler->add_txs({txs[0]}, hash_txs({txs[0]}))();
++  scheduler->start_pending_nomination(/*block_id=*/1);
++  x23::XdrVec<TransactionHash> scheduled_hashes;
++  SignedTransactionHashBatch scheduled_signed_hashes;
++  x23::XdrVec<SignedTransaction> scheduled;
++  scheduler->schedule(/*num_txs=*/2, scheduled_hashes, scheduled_signed_hashes,
++                      scheduled)();
++  ASSERT_EQ(scheduled.size(), 1UL);
++
++  scheduler->add_txs({txs[1]}, hash_txs({txs[1]}))();
++  EXPECT_EQ(scheduler->size(), 1UL);
++
++  scheduler->increment_current_block()();
++  scheduler->commit_pending_nomination(/*block_id=*/1)();
++  EXPECT_EQ(scheduler->size(), 0UL);
++  EXPECT_EQ(scheduler->find_tx(sha256(txs[1].tx)), nullptr);
++}
++
+ TEST(Scheduler, PendingNominationExcludesUnschedulableAccountAcrossSchedules)
+ {
+   const ContractAddress &account = MempoolTestInfra::kAccountAddresses[0];
