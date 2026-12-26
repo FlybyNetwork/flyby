@@ -29,6 +29,8 @@ services:
       <<: *names
       # What contracts store has to fit in it. Up to half of the machine's memory is fine.
       ENGINE_MEMORY: ${ENGINE_MEMORY:-4G}
+      # The folder of an engine of our own build, instead of the one that thruput gets.
+      FLYBY_ENGINE: ${FLYBY_ENGINE:-}
     volumes:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data

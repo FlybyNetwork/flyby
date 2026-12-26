@@ -17,3 +17,4 @@ apps/*/public/app.json
 site/public/counter.json
 site/public/oracle.json
 __pycache__/
+engine-bin/
