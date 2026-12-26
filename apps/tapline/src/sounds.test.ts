@@ -5,6 +5,7 @@ import { notes, type Sound, startSounds } from "./sounds.ts";
 
 let contexts: Context[] = [];
 let tones: Tone[] = [];
+let windows: (() => void)[] = [];
 let gestures: Record<string, () => void> = {};
 const page = {
   hidden: false,
@@ -20,20 +21,20 @@ class Context {
   async resume() {
     this.state = "running";
   }
-  async suspend() {
-    this.state = "suspended";
-  }
 }
 class Tone {
   onended = () => {};
   pitch: number;
+  stops = 0;
   constructor(_: Context, { frequency }: { frequency: number }) {
     this.pitch = frequency;
     tones.push(this);
   }
   connect = (to: unknown) => to;
   start() {}
-  stop() {}
+  stop() {
+    this.stops++;
+  }
 }
 class Volume {
   gain = { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };
@@ -41,10 +42,10 @@ class Volume {
 }
 
 beforeEach(() => {
-  [contexts, tones, gestures] = [[], [], {}];
+  [contexts, tones, gestures, windows] = [[], [], {}, []];
   page.hidden = false;
   localStorage.removeItem("tapline-sound");
-  Object.assign(globalThis, { document: page, localStorage, AudioContext: Context, OscillatorNode: Tone, GainNode: Volume });
+  Object.assign(globalThis, { document: page, localStorage, addEventListener: (_: string, heard: () => void) => windows.push(heard), AudioContext: Context, OscillatorNode: Tone, GainNode: Volume });
 });
 
 const open = () => {
@@ -135,6 +136,37 @@ test("sound is on until muted, and the mute is remembered", () => {
   second.press();
   assert.equal(open().button.ariaPressed, "false");
   assert.equal(tones.length, 1, "switching it on lets you hear it");
+});
+
+test("muting ends what rings, and none of it comes back", () => {
+  const { play, press } = open();
+  gestures.click!();
+  play("won", { times: 16 });
+  assert.deepEqual(tones.map((t) => t.stops), Array(6).fill(1));
+  press();
+  assert.deepEqual(tones.map((t) => t.stops), Array(6).fill(2));
+  for (const tone of tones) tone.onended();
+  press();
+  assert.equal(tones.length, 7);
+  assert.equal(contexts[0]!.state, "running");
+});
+
+test("a mute set in another tab, or before coming back, holds here", () => {
+  const { button, play } = open();
+  gestures.click!();
+  localStorage.setItem("tapline-sound", "off");
+  for (const heard of windows) heard();
+  assert.equal(button.ariaPressed, "true");
+  play("tap");
+  assert.equal(tones.length, 0);
+});
+
+test("a win among many misses is still heard", () => {
+  const { play } = open();
+  gestures.click!();
+  for (let i = 0; i < 7; i++) play("lost", { row: i });
+  play("won", { times: 16 });
+  assert.equal(tones.length, 10);
 });
 
 test("a browser without Web Audio or site data stays silent and throws nothing", (t) => {
