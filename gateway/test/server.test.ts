@@ -368,9 +368,9 @@ test("a session waits for a council that cannot keep up, and hurries again once 
     const { params } = JSON.parse(Buffer.concat(await req.toArray()).toString());
     ms = Number(params.intervalMilliseconds);
     res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: null }));
-  }).listen(9624, "127.0.0.1");
+  }).listen(9740, "127.0.0.1");
   let behind: number | undefined = 5000;
-  const pace = startPace("http://127.0.0.1:9624", 10, () => {}, 60_000, async () => behind);
+  const pace = startPace("http://127.0.0.1:9740", 10, () => {}, 60_000, async () => behind);
   t.after(async () => {
     await pace.stop();
     engine.close();
@@ -403,8 +403,8 @@ test("an engine that fails or hangs gives callers an error, and soon", async (t)
   let hangs = false;
   const engine = createServer(async (_, res) => {
     if (!hangs) res.writeHead(503).end("busy");
-  }).listen(9624, "127.0.0.1");
-  const node = "http://127.0.0.1:9624";
+  }).listen(9741, "127.0.0.1");
+  const node = "http://127.0.0.1:9741";
   const calm = { called: async () => {} } as unknown as ServerOptions["pace"];
   const limits = { callsPerSecond: 2000, faucetPerHour: 1 };
   const own = { port: 9623, node, pace: calm, limits, onError: () => {} };
@@ -441,8 +441,8 @@ test("streams are bounded in contracts, in number, and in what a slow reader lea
     getEvents: async () => ({ latestIndexedBlockHeight: ++height, events: events(), nextCursor: null }),
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  const at = "http://127.0.0.1:9623/events?";
-  const close = await startServer({ ...options, port: 9623, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } });
+  const at = "http://127.0.0.1:9742/events?";
+  const close = await startServer({ ...options, port: 9742, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } });
   t.after(close);
   const stop = new AbortController();
   const open = (from: number, contracts: string[]) =>
@@ -471,7 +471,7 @@ test("streams are bounded in contracts, in number, and in what a slow reader lea
   assert.equal((await open(21, [names[2]!])).status, 429);
   stop.abort();
 
-  const slow = connectSocket(9623, "127.0.0.1");
+  const slow = connectSocket(9742, "127.0.0.1");
   slow.on("error", () => {});
   slow.write(`GET /events?contract=${names[0]} HTTP/1.1\r\nhost: x\r\n\r\n`);
   slow.pause();
@@ -494,11 +494,11 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
     const result = method === "getStorage" ? "x".repeat(8_000_000) : { status: "unknown" };
     if (method === "getChainConfig") waiting++;
     else res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
-  }).listen(9624, "127.0.0.1");
+  }).listen(9744, "127.0.0.1");
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const errors: unknown[] = [];
   const close = await startServer({
-    ...options, port: 9623, node: "http://127.0.0.1:9624", pace, isLow: () => low, isFull: () => full,
+    ...options, port: 9743, node: "http://127.0.0.1:9744", pace, isLow: () => low, isFull: () => full,
     limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => errors.push(e),
   });
   const stop = new AbortController();
@@ -509,7 +509,7 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
     await close();
   });
   const ask = (from: number, method: string, params: object = {}, signal = stop.signal) =>
-    fetch("http://127.0.0.1:9623/rpc", {
+    fetch("http://127.0.0.1:9743/rpc", {
       method: "POST", signal, headers: { "x-forwarded-for": `9.9.9.${from}` }, body: JSON.stringify({ id: 1, method, params }),
     });
 
@@ -538,7 +538,7 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
   // Large answers that nobody reads.
   const body = JSON.stringify({ id: 1, method: "getStorage", params: {} });
   const lazy = Array.from({ length: 9 }, () => {
-    const socket = connectSocket(9623, "127.0.0.1");
+    const socket = connectSocket(9743, "127.0.0.1");
     socket.on("error", () => {});
     socket.write(`POST /rpc HTTP/1.1\r\nhost: x\r\nx-forwarded-for: 9.9.9.4\r\ncontent-length: ${body.length}\r\n\r\n${body}`);
     return socket.pause();
@@ -872,15 +872,15 @@ test("the faucet and the calls are limited per caller", async () => {
   for (const tokens of [0, 0.5, 21, -1, "1", null]) assert.equal((await call("/faucet", { engine, tokens }, "7.7.7.7")).status, 400);
   const stopStrict = await startServer({
     ...options,
-    port: 9623,
+    port: 9745,
     limits: { callsPerSecond: 0.01, faucetPerHour: 1 },
   });
   // Allowed twice the rate at once, which is less than one whole call here.
   const visitor = { headers: { "x-forwarded-for": "4.4.4.4" } };
-  assert.equal((await fetch("http://127.0.0.1:9623/status", visitor)).status, 429);
+  assert.equal((await fetch("http://127.0.0.1:9745/status", visitor)).status, 429);
   // The operator's own programs do not come through the proxy, and share one address.
   for (let i = 0; i < 3; i++) {
-    const asked = await fetch("http://127.0.0.1:9623/faucet", { method: "POST", body: JSON.stringify({ engine }) });
+    const asked = await fetch("http://127.0.0.1:9745/faucet", { method: "POST", body: JSON.stringify({ engine }) });
     assert.equal(asked.status, 200);
   }
   // Strangers get less, as what they store fills the engine's memory.
@@ -896,11 +896,11 @@ test("the faucet and the calls are limited per caller", async () => {
 });
 
 test("requests that never end hold only so much memory, and none once their caller is gone", async (t) => {
-  const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 1000, faucetPerHour: 1 } });
+  const stopNext = await startServer({ ...options, port: 9746, limits: { callsPerSecond: 1000, faucetPerHour: 1 } });
   t.after(stopNext);
   const answers: string[] = [];
   const open = Array.from({ length: 20 }, () => {
-    const socket = connectSocket(9627, "127.0.0.1");
+    const socket = connectSocket(9746, "127.0.0.1");
     socket.on("error", () => {});
     socket.on("data", (data) => answers.push(data.toString().split("\r\n")[0]!));
     socket.write(`POST /rpc HTTP/1.1\r\nhost: x\r\ncontent-length: 900000\r\n\r\n${"x".repeat(850_000)}`);
@@ -911,7 +911,7 @@ test("requests that never end hold only so much memory, and none once their call
   assert(answers.length > 0 && answers.every((a) => a === "HTTP/1.1 429 Too Many Requests"), String(answers));
   open.forEach((socket) => socket.destroy());
   for (const end = Date.now() + 10_000; Date.now() < end; await sleep(20)) {
-    if ((await fetch("http://127.0.0.1:9627/rpc", { method: "POST", body: "{}" })).status === 200) return;
+    if ((await fetch("http://127.0.0.1:9746/rpc", { method: "POST", body: "{}" })).status === 200) return;
   }
   assert.fail("Callers who left still count");
 });
@@ -1029,9 +1029,9 @@ test("a receipt that is a moment behind its call still comes in the same trip", 
     }
     const answer = await fetch(options.node, { method: "POST", headers: { "content-type": "application/json" }, body: text });
     response.end(await answer.text());
-  }).listen(9627);
+  }).listen(9747);
   t.after(() => engine.close());
-  t.after(await startServer({ ...options, port: 9626, node: "http://127.0.0.1:9627" }));
+  t.after(await startServer({ ...options, port: 9626, node: "http://127.0.0.1:9747" }));
   const feed = await feedOf(operator);
   const near = await openFlyby("http://127.0.0.1:9626");
   const stranger = near.wallet(randomBytes(32));
@@ -1075,13 +1075,13 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
       return response.end(JSON.stringify({ jsonrpc: "2.0", id, result: await next(params.after === undefined ? undefined : Number(params.after)) }));
     }
     response.end(JSON.stringify({ jsonrpc: "2.0", id, result: await ask(method, params) }));
-  }).listen(9627);
+  }).listen(9749);
   t.after(() => {
     over = true;
     engine.close();
   });
-  t.after(await startServer({ ...options, port: 9626, node: "http://127.0.0.1:9627" }));
-  const near = await openFlyby("http://127.0.0.1:9626");
+  t.after(await startServer({ ...options, port: 9748, node: "http://127.0.0.1:9749" }));
+  const near = await openFlyby("http://127.0.0.1:9748");
   const player = near.wallet(randomBytes(32));
   await fund(operator, player.account.address, 300n * TOKEN);
   const feed = await feedOf(player);
@@ -1113,8 +1113,8 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
       ? { result: { status: "pending" } }
       : { error: { code: -32050, message: "blocks committed; retry the view" } };
     response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...(asked % 3 ? torn : result) }));
-  }).listen(9625);
-  const stopIt = await startServer({ ...options, port: 9624, node: "http://127.0.0.1:9625" });
+  }).listen(9751);
+  const stopIt = await startServer({ ...options, port: 9750, node: "http://127.0.0.1:9751" });
   const from = Number((await options.client.getChainTip()).blockHeight);
   await run(operator, push(await feedOf(operator), 7n));
   await sleep(100);
@@ -1122,7 +1122,7 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
   assert(signedTransaction);
   const ask = async (method: string, params = {}) => {
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
-    return (await fetch("http://127.0.0.1:9624/rpc", { method: "POST", body })).json();
+    return (await fetch("http://127.0.0.1:9750/rpc", { method: "POST", body })).json();
   };
   assert.equal((await ask("simulateInvocation")).result, "read");
   assert.equal(asked, 3);

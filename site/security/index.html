@@ -39,7 +39,7 @@
             <tr><td>Send a record home before anyone asked</td><td><b class="yes">Yes</b></td><td>That ends an auction, a round or a budget there and then. Council members do not check who asked</td></tr>
             <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps each operator's apart</td></tr>
             <tr><td>Send an old commit again</td><td><b>No</b></td><td>The hub takes commits in order, once each</td></tr>
-            <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract takes it back itself, if you wrote it to. It gets the last state that was committed, so have it cope with one it cannot read, as the counter and the dice do: they keep what they had before. The <a href="/docs/templates/auction/">auction</a>, the <a href="/docs/templates/budget/">budget</a> and the <a href="/docs/templates/stream/">stream</a> refuse it, as they pay by what was committed, so a bad operator could strand their record with one</td></tr>
+            <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract takes it back itself, if you wrote it to. It gets the last state that was committed, so have it cope with one it cannot read, as the counter and the dice do: they keep what they had before. The <a href="/docs/templates/auction/">auction</a>, the <a href="/docs/templates/budget/">budget</a> and the <a href="/docs/templates/stream/">stream</a> refuse it, as they pay by what was committed, so a bad operator could strand their record with one. Up or down, Overgrow and the oracle store it unread when they take it back themselves, so a broken one would replace what they show</td></tr>
           </tbody>
         </table>
         </div>

@@ -292,7 +292,10 @@ async function open() {
       // One who was here before has funds, and `join` tells if not.
       await player.fund().catch((e) => {
         console.warn("No new funds:", e);
-        if (e instanceof NotTaken) unfunded = e;
+        if (!(e instanceof NotTaken)) return;
+        unfunded = e;
+        // Without tokens, it takes the next call many seconds to fail.
+        notice("No new tokens for your network right now. Trying anyway.", 8000);
       });
       await player.join(free[Math.floor((Math.random() * free.length) / 2)]!);
       grownAt = Number.NEGATIVE_INFINITY;

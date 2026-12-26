@@ -64,7 +64,7 @@ async function shutDown(code: number) {
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutDown(0));
 
 // Opening the session would end the engine of a gateway that runs already.
-if (await fetch(`http://127.0.0.1:${values.port}/status`).then(() => true, () => false)) {
+if (await fetch(`http://127.0.0.1:${values.port}/status`, { signal: AbortSignal.timeout(3000) }).then(() => true, (e) => e.name === "TimeoutError")) {
   throw new Error(`Something already answers on port ${values.port}`);
 }
 /** More prices: what each is called, and its pair on Binance. */

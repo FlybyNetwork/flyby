@@ -7,6 +7,7 @@
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -147,6 +148,19 @@ function finish(name: string, cwd: string, args: string[]) {
   });
 }
 
+const isFree = (port: number) => new Promise<boolean>((done) => {
+  const probe = createServer().once("error", () => done(false)).listen(port, host, () => probe.close(() => done(true)));
+});
+// Before anything starts, as one page without its port would end all of it.
+if (!live) {
+  const needs: [string, number][] = [["the session", 8787], ...wanted.map((name): [string, number] => [name, Number(ports[name as keyof typeof ports])])];
+  for (const [name, port] of needs) {
+    if (await isFree(port)) continue;
+    console.error(`Port ${port} is in use, and ${name} needs it. Stop what uses it${name in ports ? `, or start without ${name}: npm start -- --apps ${wanted.filter((w) => w !== name).join()}` : ""}.`);
+    process.exit(1);
+  }
+}
+
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
 if (!output("thruput", "--version")?.includes(` ${THRUPUT} `)) {
@@ -162,6 +176,10 @@ if (!output("thruput", "--version")?.includes(` ${THRUPUT} `)) {
   show("cargo", "install", "thruput", "--version", THRUPUT, "--locked", "--root", tools);
 }
 if (network === "local" && !works("docker", "start", "flyby-stellar")) {
+  if (!works("docker", "info")) {
+    console.error("Start Docker first, or leave out `--network local` to use Stellar's testnet.");
+    process.exit(1);
+  }
   say("Starting a local Stellar network");
   const image = ["stellar/quickstart:latest", "--local", "--enable", "rpc"];
   show("docker", "run", "-d", "--name", "flyby-stellar", "-p", "127.0.0.1:8400:8000", ...image);

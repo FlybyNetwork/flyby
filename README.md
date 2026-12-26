@@ -46,7 +46,9 @@ npm start
 
 The first run installs the session engine, which takes a few minutes. A built-in
 faucet pays for everything; no wallet is needed, though the page, Tapline and the
-exchange take one, and the last two a passkey.
+exchange take one, and the last two a passkey. It needs ports 5171 to 5179, 5181, 8787
+and 8788 free. `npm start -- --apps site,dice` starts only those two pages. What `npm audit`
+reports all comes with the wallet kit that these pages use.
 
 Start at <http://localhost:5172>. It flies a counter from Stellar to the session
 and back, with a link to each transaction. Tapline is at <http://localhost:5173>:
