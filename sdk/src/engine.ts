@@ -1,4 +1,5 @@
 import {
+  blockHeight,
   type ContractAddress,
   createPubkeyAccount,
   createThruputClient,
@@ -106,8 +107,15 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
   /** The client library gives a call 100 blocks if nobody says. */
   const inTime = <R extends { expiryBlocks?: bigint; blockExpiryHeight?: unknown }>(request: R) =>
     request.blockExpiryHeight === undefined ? { ...request, expiryBlocks: blocksIn(request.expiryBlocks ?? 100n, blockMs) } : request;
+  /** It gives a deployment 100 blocks from the newest one, and takes no other number. */
+  const getChainTip: Client["getChainTip"] = async () => {
+    const tip = await client.getChainTip();
+    return { ...tip, blockHeight: blockHeight(tip.blockHeight + blocksIn(100n, blockMs) - 100n) };
+  };
+  const { deployContractAndWait } = createWalletClient({ client: { ...client, getChainTip }, account });
   return {
     ...wallet,
+    deployContractAndWait,
     execute: ((request) => wallet.execute(inTime(request))) as typeof wallet.execute,
     executeAndWait: ((request, wait) => executeAndWait(inTime(request), wait)) as typeof wallet.executeAndWait,
     executeCallsAndWait: ((request, wait) => wallet.executeCallsAndWait(inTime(request), wait)) as typeof wallet.executeCallsAndWait,

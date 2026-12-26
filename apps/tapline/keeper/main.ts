@@ -23,20 +23,23 @@ const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator } = flyby.status;
 // The game was played in XLM before. Bets that are open there still have to be settled,
 // whether or not the new market gets its pool.
+let last: Awaited<ReturnType<typeof startKeeper>> | undefined;
 const old = join(values.dir, `keeper-${flyby.status.port}.json`);
 if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
-  const last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, ending: true, report: log });
+  const ended = (last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, ending: true, report: log }));
   const end = async () => {
     // The last settlement may still be undone, and nobody looks again after this.
     await lasting(flyby);
-    await last.stop();
+    await ended.stop();
     // Its keys stay, as the old pool is theirs.
-    renameSync(old, `${old}.${toBase58(last.app)}.ended`);
-    log({ kind: "ended", app: toBase58(last.app) });
+    renameSync(old, `${old}.${toBase58(ended.app)}.ended`);
+    // Stopping it once more would write the file anew.
+    last = undefined;
+    log({ kind: "ended", app: toBase58(ended.app) });
   };
   const look = async () => {
     try {
-      if (last.isDone()) return await end();
+      if (ended.isDone()) return await end();
     } catch (e) {
       log({ kind: "retrying", job: "end", why: String(e) });
     }
@@ -62,7 +65,7 @@ setInterval(fill, 600_000);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
-    await keeper.stop();
+    await Promise.all([keeper.stop(), last?.stop()]);
     process.exit(0);
   });
 }

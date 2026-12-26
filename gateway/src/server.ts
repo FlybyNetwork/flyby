@@ -479,8 +479,9 @@ export async function startServer(options: ServerOptions) {
         ? UNFINISHED.test(text) && waited < holdMs
         : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
       if (!again) return text;
-      if (isStatus && news.isOn()) await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS);
-      else await sleep(waited >= SLOW_AFTER_MS ? SLOW_POLL_MS : isStatus && held.all() <= QUICK_HELD ? QUICK_MS : POLL_MS);
+      // One whose block was told of already is about to show it.
+      const waits = isStatus && news.isOn() && !(await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS));
+      if (!waits) await sleep(waited >= SLOW_AFTER_MS ? SLOW_POLL_MS : isStatus && held.all() <= QUICK_HELD ? QUICK_MS : POLL_MS);
     }
   }
 

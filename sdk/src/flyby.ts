@@ -207,18 +207,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     wallet(seed: Uint8Array): Wallet {
       const signer = Ed25519Signer.fromSeed(seed);
       const wallet = openWallet(client, signer, status.blockMs);
-      // The client library gives a deployment 100 blocks from the newest one, and takes no other number.
-      const getChainTip: Client["getChainTip"] = async () => {
-        const tip = await client.getChainTip();
-        return { ...tip, blockHeight: blockHeight(tip.blockHeight + blocksIn(100n, status.blockMs) - 100n) };
-      };
-      const { deployContractAndWait } = openWallet({ ...client, getChainTip }, signer);
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
         const done = await wallet.executeAndWait(expiring(request), wait);
         saw(done.receipt.blockHeight);
         return done;
       };
-      return { ...wallet, executeAndWait, deployContractAndWait };
+      return { ...wallet, executeAndWait };
     },
 
     /** Asks for free engine tokens, which pay for storage, and optionally a
