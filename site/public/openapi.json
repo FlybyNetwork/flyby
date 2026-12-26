@@ -20,6 +20,9 @@
       "get": {
         "operationId": "getStatus",
         "summary": "What the session is",
+        "parameters": [
+          { "name": "shown", "in": "query", "allowEmptyValue": true, "description": "Someone is looking at a page that shows the block height, so blocks keep coming for five more seconds", "schema": { "type": "string" } }
+        ],
         "responses": {
           "200": {
             "description": "The session",

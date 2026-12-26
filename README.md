@@ -8,7 +8,8 @@ hands a piece of its state to a *session*: a fast chain running
 [Thruput](https://github.com/thruputchain) contracts. The state changes there with
 every tap, is committed to Stellar whenever the app likes, and goes
 home when the app is done. Stellar stays the record's owner throughout. A tap was signed, run and
-confirmed in 13 ms on our server ([how we measured](#on-stellar-testnet)).
+confirmed in 13 ms on our server ([how we measured](#on-stellar-testnet)), and in
+76 ms from a home 47 ms away.
 
 Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
 record. The one on the session is written with Thruput's SDK and holds the fast rules. Soroban
@@ -151,9 +152,9 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
                   commits
 ```
 
-A session is one engine, run by one operator. With our engine it makes a block when a call comes, at
-least 2 ms after the last one, and a few a second while nobody calls. With Thruput's release it aims for
-one every 10 ms.
+A session is one engine, run by one operator. It aims for a block every
+10 ms while anyone is there. With our engine a call does not wait for the next one: it gets a block at
+once, at least 2 ms after the last.
 
 Why not a server of your own that signs its results? Here the rules are public contracts, and players
 sign their calls. Anyone can fetch the blocks, [run them again](site/docs/reference/http/index.html) on an
@@ -166,8 +167,8 @@ silent, your contract takes its record back.
 - **The gateway** (`gateway`) runs the engine, carries both directions, and serves
   apps. It can stop and restart at any point without losing or repeating a record, a
   deposit or an action.
-  Five minutes after the last call it slows to 2 blocks a second, since every block is
-  kept on disk.
+  Five minutes after the last call it slows to 2 blocks a second, or 5 seconds after the
+  last look at a page that shows its height, since every block is kept on disk.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
   contracts, `sdk` for TypeScript.
 - **The page** (`site`) reads the hub's events from a Stellar node, not from the gateway.
