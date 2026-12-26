@@ -152,8 +152,9 @@ const isFree = (port: number) => new Promise<boolean>((done) => {
   const probe = createServer().once("error", (e: NodeJS.ErrnoException) => done(e.code !== "EADDRINUSE")).listen(port, host, () => probe.close(() => done(true)));
 });
 // Before anything starts, as one page without its port would end all of it.
+// Not the engine's 8788: one that a killed gateway left behind holds it, and the next gateway stops that.
 if (!live) {
-  const needs: [string, number][] = [["the session", 8787], ["its engine", 8788], ...wanted.map((name): [string, number] => [name, Number(ports[name as keyof typeof ports])])];
+  const needs: [string, number][] = [["the session", 8787], ...wanted.map((name): [string, number] => [name, Number(ports[name as keyof typeof ports])])];
   for (const [name, port] of needs) {
     if (await isFree(port)) continue;
     console.error(`Port ${port} is in use, and ${name} needs it. Stop what uses it${name in ports && wanted.length > 1 ? `, or start without ${name}: npm start -- --apps ${wanted.filter((w) => w !== name).join()}` : ""}.`);
