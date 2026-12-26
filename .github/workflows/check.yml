@@ -57,7 +57,7 @@ jobs:
         env: { URL: "${{ vars.FLYBY_ENGINE_URL }}", SHA256: "${{ vars.FLYBY_ENGINE_SHA256 }}" }
         run: |
           mkdir ~/ours && curl -sfL "$URL" -o ~/ours.tgz && echo "$SHA256  $HOME/ours.tgz" | sha256sum -c && tar -xzf ~/ours.tgz -C ~/ours
-          FLYBY_ENGINE=~/ours node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/crash.test.ts test/council.test.ts
+          FLYBY_ENGINE=~/ours node --test --test-force-exit --test-concurrency=1 test/server.test.ts test/node.test.ts test/journal.test.ts test/crash.test.ts test/council.test.ts test/engines.test.ts
         working-directory: gateway
       # All of it at once, the way the README says.
       - run: |

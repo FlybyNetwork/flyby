@@ -168,7 +168,7 @@ gateway and back longer. With players who tap again as soon as they can:
 | 50 | 48 ms, 710 taps a second | 100 ms |
 | 200 | 130 ms, 1,270 taps a second | 300 ms, 600 taps a second |
 
-To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals:
+To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals. For our engine, name its whole path: `FLYBY_ENGINE=$PWD/.engine` before the first.
 
 ```sh
 npm start --workspace gateway -- --network testnet --behind-proxy

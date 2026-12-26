@@ -41,6 +41,9 @@
 <h2>The SDK</h2>
 <div class="wide" tabindex="0" role="region" aria-label="SDK errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>No Flyby gateway at …</td><td>The address is wrong, or nothing runs there. Start one with <code>npm start</code></td></tr>
 <tr><td>Too many faucet requests; try again later</td><td>The <a href="/docs/reference/limits/">limit</a> of requests an hour. It comes as <code>NotTaken</code></td></tr>
+<tr><td>The gateway turned the call away every time …</td><td>Your address asks for more than its <a href="/docs/reference/limits/">share</a>. The call never ran: wait a little and send it again. It comes as <code>NotTaken</code></td></tr>
+<tr><td>This account has no session tokens …</td><td>Ask <code>flyby.faucet</code> for some. It comes as <code>NoAnswer</code></td></tr>
+<tr><td>This account has too few session tokens …</td><td>The same. The engine asks for all that a call may cost before it runs it. It comes as <code>NotTaken</code></td></tr>
 <tr><td>The faucet refused: …</td><td>What was asked for is wrong, or the session could not give it. The gateway's own words follow</td></tr>
 <tr><td>`kept` holds a different deposit …</td><td>Clear it after each deposit that is done</td></tr>
 <tr><td>The hub cannot give back what is cashed out to it</td><td>Cash out to an account, not to the hub</td></tr>

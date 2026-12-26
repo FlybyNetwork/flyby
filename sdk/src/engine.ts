@@ -24,6 +24,9 @@ import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
 
 const CALL_GAS = 25_000_000n;
 const RESEND_MS = 20;
+/** A contract's code takes long to send, so it is not sent again as soon. */
+const LARGE = 10_000;
+const LARGE_RESEND_MS = 2000;
 /** How long the engine is taken to be the same one before each wait for a call. */
 const NETWORK_MS = 10_000;
 const OVERTAKEN = -32050;
@@ -35,6 +38,17 @@ const REST_MS = 100;
 const UNKNOWN_MS = 1000;
 
 const isCrowded = (e: unknown) => isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
+
+/** Ends sooner once it is called off. */
+const rest = (ms: number, signal?: AbortSignal) => new Promise<void>((done) => {
+  const end = () => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", end);
+    done();
+  };
+  const timer = setTimeout(end, ms);
+  signal?.addEventListener("abort", end);
+});
 
 /** One native token, which pays for storage on the engine. */
 export const TOKEN = 10_000_000n;
@@ -58,7 +72,9 @@ class Transport extends HttpTransport {
         const overtaken = isThruputError(e, "rpcError") && e.context.code === OVERTAKEN && !/^(send|faucet)/.test(method);
         const crowded = isCrowded(e);
         if (i === TRIES || options?.signal?.aborted || !(overtaken || crowded)) throw e;
-        if (crowded) await new Promise((done) => setTimeout(done, REST_MS * 2 ** (i - 1) * (0.5 + Math.random())));
+        if (crowded) await rest(REST_MS * 2 ** (i - 1) * (0.5 + Math.random()), options?.signal);
+        // Nobody waits for it any more, and it never got through.
+        if (options?.signal?.aborted) throw e;
       }
     }
   }
@@ -91,16 +107,22 @@ export const blocksIn = (blocks: bigint, blockMs: number) => (blocks * 10n) / Bi
 
 export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) {
   const account = createPubkeyAccount({ signer, nonce: 0n });
-  const wallet = createWalletClient({ client, account });
+  /** The client library gives a deployment 100 blocks from the newest one, and takes no other number. */
+  const getDeployTip: Client["getChainTip"] = async () => {
+    const tip = await client.getChainTip();
+    return { ...tip, blockHeight: blockHeight(tip.blockHeight + blocksIn(100n, blockMs) - 100n) };
+  };
+  const plain = createWalletClient({ client, account });
   /** A call that lost to another in its block is tried by the engine a few times and
    * then forgotten, so this puts it in again: one signed call never runs twice. */
-  const executeAndWait: typeof wallet.executeAndWait = async (request, wait) => {
+  const kept = async <T>(send: (wallet: typeof plain, wait: WaitForTransactionReceiptOptions) => Promise<T>, wait?: WaitForTransactionReceiptOptions, more?: Partial<Client>): Promise<T> => {
     let signedTransaction: Uint8Array | undefined;
     let next = 0;
     let sending = false;
     let looks = performance.now() + UNKNOWN_MS;
-    // Whether any try got past the gateway, and what it said to the one that did not.
+    // Whether any try got past the gateway or still may, and what it said to the one that did not.
     let reached = false;
+    let open = 0;
     let turnedAway: unknown;
     let empty: NoAnswer | undefined;
     const stop = new AbortController();
@@ -109,6 +131,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     if (given?.aborted) end();
     given?.addEventListener("abort", end, { once: true });
     const sendTransaction: Client["sendTransaction"] = async (...call) => {
+      open++;
       try {
         const answer = await client.sendTransaction(...call);
         reached = true;
@@ -117,6 +140,8 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
         if (isCrowded(e)) turnedAway = e;
         else reached = true;
         throw e;
+      } finally {
+        open--;
       }
     };
     /** The engine knows nothing of an account that never had tokens, and goes on waiting for it. */
@@ -126,7 +151,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     };
     const onSigned = (call: { signedTransaction: Uint8Array }) => void (signedTransaction = call.signedTransaction);
     try {
-      return await createWalletClient({ client: { ...client, sendTransaction }, account, onSigned }).executeAndWait(request, {
+      return await send(createWalletClient({ client: { ...client, ...more, sendTransaction }, account, onSigned }), {
         ...wait,
         signal: stop.signal,
         onStatus: (s) => {
@@ -139,15 +164,18 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
             look().catch(() => {}).finally(() => (looks = performance.now() + UNKNOWN_MS));
           }
           if (!signedTransaction || sending || Date.now() < next) return;
-          next = Date.now() + RESEND_MS * (0.5 + Math.random());
+          next = Date.now() + (signedTransaction.length > LARGE ? LARGE_RESEND_MS : RESEND_MS) * (0.5 + Math.random());
           sending = true;
           // What became of it shows in the next status.
-          sendTransaction({ signedTransaction }).catch(() => {}).finally(() => (sending = false));
+          sendTransaction({ signedTransaction }, { signal: stop.signal }).catch(() => {}).finally(() => (sending = false));
         },
       });
     } catch (e) {
       if (empty && stop.signal.reason === empty) throw empty;
-      if (turnedAway && !reached) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
+      // No try goes out after this, and one on its way now may yet run.
+      stop.abort();
+      if (open) await new Promise((done) => setTimeout(done, 20));
+      if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
       throw e;
     } finally {
       given?.removeEventListener("abort", end);
@@ -156,18 +184,12 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
   /** The client library gives a call 100 blocks if nobody says. */
   const inTime = <R extends { expiryBlocks?: bigint; blockExpiryHeight?: unknown }>(request: R) =>
     request.blockExpiryHeight === undefined ? { ...request, expiryBlocks: blocksIn(request.expiryBlocks ?? 100n, blockMs) } : request;
-  /** It gives a deployment 100 blocks from the newest one, and takes no other number. */
-  const getChainTip: Client["getChainTip"] = async () => {
-    const tip = await client.getChainTip();
-    return { ...tip, blockHeight: blockHeight(tip.blockHeight + blocksIn(100n, blockMs) - 100n) };
-  };
-  const { deployContractAndWait } = createWalletClient({ client: { ...client, getChainTip }, account });
   return {
-    ...wallet,
-    deployContractAndWait,
-    execute: ((request) => wallet.execute(inTime(request))) as typeof wallet.execute,
-    executeAndWait: ((request, wait) => executeAndWait(inTime(request), wait)) as typeof wallet.executeAndWait,
-    executeCallsAndWait: ((request, wait) => wallet.executeCallsAndWait(inTime(request), wait)) as typeof wallet.executeCallsAndWait,
+    ...plain,
+    deployContractAndWait: ((code, options, wait) => kept((w, wait) => w.deployContractAndWait(code, options, wait), wait, { getChainTip: getDeployTip })) as typeof plain.deployContractAndWait,
+    execute: ((request) => plain.execute(inTime(request))) as typeof plain.execute,
+    executeAndWait: ((request, wait) => kept((w, wait) => w.executeAndWait(inTime(request), wait), wait)) as typeof plain.executeAndWait,
+    executeCallsAndWait: ((request, wait) => kept((w, wait) => w.executeCallsAndWait(inTime(request), wait), wait)) as typeof plain.executeCallsAndWait,
   };
 }
 
@@ -196,7 +218,7 @@ async function settled<T>(
         else if ("recentFailure" in s) cause = s.recentFailure?.cause ?? cause;
         if (s.status !== "dropped") return;
         const name = "name" in s.error ? String(s.error.name) : "unknown";
-        if (name === "insufficientNativeTokens") poor = new NotTaken("This account has too few session tokens: a call needs 5 at hand. Ask flyby.faucet for more");
+        if (name === "insufficientNativeTokens") poor = new NotTaken("This account has too few session tokens for this: most calls need 5 at hand");
         stop.abort(poor ?? new Error(`The engine dropped the transaction: ${name}${cause ? `, as ${told(cause)}` : ""}`));
       },
     });

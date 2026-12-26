@@ -187,7 +187,8 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     } else if (waited > 30_000) throw new Error("The session does not let you in. Try again.");
     else if (now >= match.round.starts && now < match.round.ends) {
       await player.spawn(seat).catch((e) => {
-        if (e instanceof NotTaken) throw e;
+        // A crowded gateway has room again soon.
+        if (e instanceof NotTaken && waited > 10_000) throw e;
       });
     } else if (now > match.round.ends + 200) await player.end().catch(() => {});
     await wait(100);

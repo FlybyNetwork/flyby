@@ -490,6 +490,22 @@ function follow(
   const stop = new AbortController();
   let turn = new AbortController();
   page?.addEventListener("visibilitychange", () => turn.abort(), { signal: stop.signal });
+  let failed = false;
+  /** Runs what the app gave. Its mistake is no lost line: to open another would lose events and hide it.
+   * It may have missed the rest of the events, though, so it reads its state again. */
+  function own(run: () => void) {
+    try {
+      return run();
+    } catch (e) {
+      console.error("The app failed at an event of Flyby's stream:", e);
+    }
+    if (failed) return;
+    failed = true;
+    setTimeout(() => {
+      failed = false;
+      void ready();
+    }, 500);
+  }
   async function ready() {
     const mine = turn;
     while (mine === turn && !stop.signal.aborted) {
@@ -530,7 +546,7 @@ function follow(
               most = BEATLESS_MS;
               wait();
             }
-            if (/^(data|: at|: ready)/.test(line)) heard?.();
+            if (/^(data|: at|: ready)/.test(line)) own(() => heard?.());
             if (line.startsWith(": ready")) {
               // The gateway may be another version than before, which has to show anew that it tells this often.
               most = SILENT_MS;
@@ -541,12 +557,7 @@ function follow(
             }
             if (line.startsWith("data: ")) {
               const events = JSON.parse(line.slice(6)).map(fromWire);
-              // An app's mistake is no lost line. To open another would lose events and hide it.
-              try {
-                take(events);
-              } catch (e) {
-                console.error("The app failed at an event of Flyby's stream:", e);
-              }
+              own(() => take(events));
             }
           }
         }

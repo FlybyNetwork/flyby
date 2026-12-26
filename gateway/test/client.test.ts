@@ -274,7 +274,10 @@ test("calls and deployments have as long to arrive however fast a session makes 
 });
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
-async function unheard(t: TestContext, { status, balance = "900000000", crowded = false }: { status: () => object; balance?: string; crowded?: boolean }) {
+const push = FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n });
+async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; send?: (wallet: Wallet) => Promise<unknown> }) {
+  const taken: number[] = [];
+  let shut = false;
   const asked: Record<string, number> = {};
   const real = globalThis.fetch;
   t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
@@ -282,8 +285,12 @@ async function unheard(t: TestContext, { status, balance = "900000000", crowded 
     if (!String(at).includes("/rpc")) return real(at, request);
     const { id, method, params } = JSON.parse(String(request!.body));
     asked[method] = (asked[method] ?? 0) + 1;
-    if (method === "sendTransaction" && crowded) return new Response("Too many calls", { status: 429 });
-    if (method === "sendTransaction" && asked[method] > 1) await sleep(300);
+    if (shut) return new Response("Too many calls", { status: 429 });
+    if (method === "sendTransaction") {
+      if (await crowded()) return new Response("Too many calls", { status: 429 });
+      taken.push(performance.now());
+      if (asked[method] > 1) await sleep(300);
+    }
     const says: Record<string, () => object> = {
       getVersionInfo: () => ({ implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "getBalance", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] }),
       getNetworkInfo: () => ({ networkHash: "1".repeat(32) }),
@@ -296,15 +303,34 @@ async function unheard(t: TestContext, { status, balance = "900000000", crowded 
     return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
   });
   const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
+  // Until the newest block that the page knows of is too old to sign for.
+  if (all) await sleep(2100);
+  shut = all;
   const began = performance.now();
-  const failed = await run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n }), undefined, 2500).then(() => assert.fail("it ran"), (e: Error) => e);
-  return { failed, asked, took: performance.now() - began };
+  const failed = await send(wallet).then(() => assert.fail("it ran"), (e: Error) => e);
+  return { failed, asked, taken, took: performance.now() - began };
 }
 
 test("a call from an account that never had tokens says so, and soon", async (t) => {
   const { failed, took } = await unheard(t, { status: () => ({ status: "retry", error: { source: "scheduler", code: 1, name: "nativeTokenAgeUnavailable" } }), balance: "0" });
   assert.match(failed.message, /no session tokens.*flyby\.faucet/);
   assert(took < 2000, `${took} ms`);
+});
+
+test("so do a deployment and calls sent together", async (t) => {
+  const status = () => ({ status: "retry", error: { source: "scheduler", code: 1, name: "nativeTokenAgeUnavailable" } });
+  for (const send of [(w: Wallet) => deploy(w, new Uint8Array(8), 1n), (w: Wallet) => w.executeCallsAndWait({ calls: [{ invocation: push }] as never, gasLimit: gas() })]) {
+    const { failed, took } = await unheard(t, { status, balance: "0", send });
+    assert.match(failed.message, /no session tokens/);
+    assert(took < 2000, `${took} ms`);
+    t.mock.restoreAll();
+  }
+});
+
+test("a call refused before it was signed did not run", async (t) => {
+  const { failed, asked } = await unheard(t, { status: () => ({ status: "unknown" }), all: true });
+  assert(failed instanceof NotTaken, String(failed));
+  assert.equal(asked.sendTransaction, undefined);
 });
 
 test("a call that the engine forgets is sent again, one try at a time, and may have run", async (t) => {
@@ -315,9 +341,23 @@ test("a call that the engine forgets is sent again, one try at a time, and may h
 });
 
 test("a call that never got past a crowded gateway did not run", async (t) => {
-  const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), crowded: true });
+  const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), crowded: () => true });
   assert(failed instanceof NotTaken);
   assert.match(failed.message, /turned the call away every time/);
+});
+
+test("a call said not to have run is not sent any more, and one on its way may have run", async (t) => {
+  // The crowd ends just after the wait does.
+  let began = performance.now();
+  const late = await unheard(t, { status: () => ({ status: "unknown" }), crowded: () => performance.now() - began < 2560 });
+  assert(late.failed instanceof NotTaken);
+  await sleep(1500);
+  assert.equal(late.taken.length, 0);
+  t.mock.restoreAll();
+  // The gateway has it, and answers too late.
+  began = performance.now();
+  const held = await unheard(t, { status: () => ({ status: "unknown" }), crowded: async () => performance.now() - began < 1200 || (await sleep(3000), false) });
+  assert(held.failed instanceof NoAnswer);
 });
 
 test("a call that is dropped says why in words", async (t) => {
@@ -334,16 +374,21 @@ test("a call that is dropped says why in words", async (t) => {
 test("an app that fails at an event keeps its stream", async (t) => {
   const { url, open } = await gateway(t, (response) => void response.write(`: ready 6\n\n${event}`));
   const said = t.mock.method(console, "error", () => {});
-  let took = 0;
-  const stop = (await openFlyby(url)).follow({ contracts: [contract], take: () => { if (++took === 1) throw new Error("a mistake"); } });
+  let took = 0, read = 0;
+  const heard = () => { if (took === 0) throw new Error("another"); };
+  const stop = (await openFlyby(url)).follow({ contracts: [contract], heard, connected: () => read++, take: () => { if (++took === 1) throw new Error("a mistake"); } });
   for (let i = 0; took < 1 && i < 100; i++) await sleep(20);
   assert.equal(took, 1);
   const [line] = open;
   line!.write(event);
   for (let i = 0; took < 2 && i < 100; i++) await sleep(20);
   assert.equal(took, 2);
+  // What else came with the event it failed at is lost on it.
+  for (let i = 0; read < 2 && i < 100; i++) await sleep(20);
+  assert.equal(read, 2);
   stop();
-  assert.equal(said.mock.callCount(), 1);
+  // `heard` at the first line and at the first event, and `take` at that.
+  assert.equal(said.mock.callCount(), 3);
 });
 
 test("a browser needs no leave of the gateway for what a page sends", async (t) => {

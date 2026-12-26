@@ -81,6 +81,7 @@ async function readSession() {
       const answer = await fetch(`${GATEWAY}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
       // It answers, only not to so many calls from one place. The last figures stand meanwhile.
       if (answer.status === 429) {
+        if (!latest) for (const take of sessions) take(latest);
         await wait(every);
         continue;
       }

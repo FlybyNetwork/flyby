@@ -27,7 +27,8 @@ export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name
   group.append(...row);
   group.addEventListener("keydown", (e) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!step) return;
+    // With a key held it is the browser's: Alt and an arrow go back a page.
+    if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     const next = row[(row.indexOf(e.target as HTMLButtonElement) + step + row.length) % row.length]!;
     next.focus();
