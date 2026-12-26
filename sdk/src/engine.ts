@@ -197,7 +197,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
       if (open) await new Promise((done) => setTimeout(done, 20));
       if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
       const why = unheard(e);
-      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken(`Nothing was sent: ${messages(e)}`, { cause: e });
+      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken(`Nothing was sent: ${isLost(e) ? "the session did not answer" : messages(e)}`, { cause: e });
     } finally {
       given?.removeEventListener("abort", end);
     }
@@ -276,6 +276,9 @@ function unheard(e: unknown) {
   if (e instanceof NotTaken || e instanceof NoAnswer || refusal(e)) return e;
   return notTaken(e) ?? new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
 }
+
+/** Whether a request got no answer at all. */
+const isLost = (e: unknown): boolean => isThruputError(e, "httpRequestFailed") || (e instanceof Error && isLost(e.cause));
 
 /** An error's message with those of what caused it, as a page or a log shows no more than that. */
 function messages(e: unknown): string {

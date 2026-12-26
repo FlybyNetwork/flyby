@@ -275,7 +275,7 @@ test("calls and deployments have as long to arrive however fast a session makes 
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
 const push = FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n });
-async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, full = false, large = false, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; full?: boolean; large?: boolean; send?: (wallet: Wallet) => Promise<unknown> }) {
+async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, full = false, large = false, down = false, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; full?: boolean; large?: boolean; down?: boolean; send?: (wallet: Wallet) => Promise<unknown> }) {
   const taken: number[] = [];
   let shut = false;
   const asked: Record<string, number> = {};
@@ -285,6 +285,7 @@ async function unheard(t: TestContext, { status, balance = "900000000", crowded 
     if (!String(at).includes("/rpc")) return real(at, request);
     const { id, method, params } = JSON.parse(String(request!.body));
     asked[method] = (asked[method] ?? 0) + 1;
+    if (shut && down) throw new TypeError("fetch failed");
     if (shut) return new Response("Too many calls", { status: 429 });
     if (method === "sendTransaction") {
       if (await crowded()) return new Response("Too many calls", { status: 429 });
@@ -306,8 +307,8 @@ async function unheard(t: TestContext, { status, balance = "900000000", crowded 
   });
   const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
   // Until the newest block that the page knows of is too old to sign for.
-  if (all) await sleep(2100);
-  shut = all;
+  if (all || down) await sleep(2100);
+  shut = all || down;
   const began = performance.now();
   const failed = await send(wallet).then(() => assert.fail("it ran"), (e: Error) => e);
   return { failed, asked, taken, took: performance.now() - began };
@@ -390,6 +391,12 @@ test("a call given up while another try of it is on its way waits for what becom
   const { failed } = await unheard(t, { status, crowded: () => (++tries > 1 && (second ||= performance.now()), false) });
   assert(failed instanceof NotTaken);
   assert(performance.now() - second >= 290, "the second try was still out");
+});
+
+test("a line that is down before a call is signed is told in words for people", async (t) => {
+  const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), down: true });
+  assert(failed instanceof NotTaken, String(failed));
+  assert.equal(failed.message, "Nothing was sent: the session did not answer");
 });
 
 test("a call refused before it was signed did not run", async (t) => {

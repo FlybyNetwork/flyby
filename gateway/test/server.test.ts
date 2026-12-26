@@ -924,6 +924,12 @@ test("bad requests are refused without upsetting the server", async () => {
   assert.equal((await call("/faucet", { engine: "nope" })).status, 400);
   assert.equal((await call("/faucet", "not json")).status, 400);
   assert.equal((await call("/rpc", "x".repeat(1_100_000))).status, 413);
+  // They hear it while they are still sending, too.
+  for (const size of [760_000, 1_500_000, 3_000_000]) {
+    const start = performance.now();
+    await assert.rejects(deploy(flyby.wallet(randomBytes(32)), new Uint8Array(size), 1n), (e: Error) => e instanceof NotTaken && /too large/.test(e.message));
+    assert(performance.now() - start < 5000, `${size} bytes took ${performance.now() - start} ms`);
+  }
   assert.equal((await fetch(`${url}//`)).status, 400);
   assert.equal((await fetch(`${url}/events`)).status, 400);
   assert.equal((await fetch(`${url}/events?contract=nope`)).status, 400);

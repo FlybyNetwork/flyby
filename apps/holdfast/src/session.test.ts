@@ -12,6 +12,7 @@ let opens: (...how: unknown[]) => Promise<unknown>;
 let join: (seat: number) => void;
 let joined: number[];
 let spawned: number;
+let spawn: () => void;
 
 const someone = (seat: number, name: string, { alive = true, heard = match.now() } = {}) => {
   match.fighters.set(seat, { seat, name, alive, heard, trail: [], kills: 0, deaths: 0 } as unknown as game.Fighter);
@@ -47,6 +48,7 @@ class Player {
   }
   async spawn(seat: number) {
     spawned++;
+    spawn();
     someone(seat, "me");
   }
 }
@@ -83,6 +85,7 @@ beforeEach(() => {
   [stop, joined, spawned] = [undefined, [], 0];
   opens = async () => ({});
   join = (seat) => someone(seat, "me", { alive: false });
+  spawn = () => {};
 });
 
 test("a player sits down in the free seat and stands up", async () => {
@@ -169,6 +172,14 @@ test("a seated player who was away comes back to life", async () => {
   someone(7, "me", { alive: false });
   await play();
   assert.deepEqual([me()?.alive, spawned], [true, 2]);
+});
+
+test("a line that is down while a player comes back to life costs them no seat", async () => {
+  spawn = () => {
+    if (spawned < 4) throw new sdk.NotTaken("Nothing was sent: fetch failed");
+  };
+  await play();
+  assert.deepEqual([joined, spawned, me()?.alive], [[7], 4, true]);
 });
 
 test("a seated player hears that the arena is closed", async () => {

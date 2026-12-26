@@ -40,6 +40,8 @@ const ALLOWED = new Set([
 ]);
 
 const MAX_BODY = 1_000_000;
+/** One who is still sending does not hear an answer, so this much is read of a request that is too large. */
+const MOST_READ = 10 * MAX_BODY;
 /** Bytes of requests not yet whole, from one place and from all, and how long one may take. */
 const MAX_UNREADY_EACH = 16_000_000;
 const MAX_UNREADY = 200_000_000;
@@ -389,20 +391,28 @@ export async function startServer(options: ServerOptions) {
 
   async function body(who: string, request: IncomingMessage): Promise<{ value: Record<string, any>; size: number }> {
     const parts: Buffer[] = [];
-    let size = 0;
+    let size = 0, held = 0;
     try {
       for await (const part of request) {
         size += part.length;
+        if (size > MAX_BODY) {
+          parts.length = 0;
+          unready.add(who, -held);
+          held = 0;
+          if (size > MOST_READ) break;
+          continue;
+        }
+        held += part.length;
         unready.add(who, part.length);
-        if (size > MAX_BODY) throw new Refusal(413, "Too large");
         if (unready.of(who) > MAX_UNREADY_EACH || unready.all() > MAX_UNREADY) {
           throw new Refusal(429, "Too many requests are still arriving");
         }
         parts.push(part);
       }
     } finally {
-      unready.add(who, -size);
+      unready.add(who, -held);
     }
+    if (size > MAX_BODY) throw new Refusal(413, "Too large");
     try {
       const value = JSON.parse(Buffer.concat(parts).toString());
       if (value && typeof value === "object" && !Array.isArray(value)) return { value, size };
