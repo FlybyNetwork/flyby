@@ -54,6 +54,7 @@ services:
       ONLY_FROM: ${ONLY_FROM:-0.0.0.0/0 ::/0}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./region.Caddyfile:/etc/caddy/region.Caddyfile:ro
       - dist:/dist:ro
       - certificates:/data
 # Or everyone who comes over IPv6 shares one address, and with it one visitor's limits.

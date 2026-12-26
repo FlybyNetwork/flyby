@@ -3,14 +3,14 @@
 # Needs Docker.
 set -eu
 cd "$(dirname "$0")"
-hosts=$(grep -o '^{$VITE_[A-Z]*' Caddyfile | cut -c3-)
+hosts=$(grep -ho '^{$VITE_[A-Z]*' Caddyfile region.Caddyfile | cut -c3-)
 names=$(for h in $hosts; do echo "-e $h=http://$(echo "$h" | tr 'A-Z_' 'a-z-').test"; done)
 trap 'docker rm -f flyby-door >/dev/null 2>&1' EXIT
 # Checks whether each host answers (yes) or hangs up (no).
 ask() {
   docker rm -f flyby-door >/dev/null 2>&1 || true
   # The session is this same server, so that a call that gets past the door has an answer.
-  docker run -d --name flyby-door $names -e ONLY_FROM="$1" -e BEHIND=127.0.0.1 -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 >/dev/null
+  docker run -d --name flyby-door $names -e ONLY_FROM="$1" -e BEHIND=127.0.0.1 -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$PWD/region.Caddyfile:/etc/caddy/region.Caddyfile:ro" caddy:2 >/dev/null
   until docker exec flyby-door nc -z 127.0.0.1 80 2>/dev/null; do sleep 0.2; done
   for h in $hosts; do
     for path in / /status /council/1/status; do
