@@ -14,6 +14,7 @@ let joined: number[];
 let spawned: number;
 let spawn: () => void;
 let fund: () => void;
+let end: () => void;
 
 const someone = (seat: number, name: string, { alive = true, heard = match.now() } = {}) => {
   match.fighters.set(seat, { seat, name, alive, heard, trail: [], kills: 0, deaths: 0 } as unknown as game.Fighter);
@@ -44,7 +45,9 @@ class Player {
   async fund() {
     fund();
   }
-  async end() {}
+  async end() {
+    end();
+  }
   async join(seat: number) {
     joined.push(seat);
     join(seat);
@@ -90,6 +93,7 @@ beforeEach(() => {
   join = (seat) => someone(seat, "me", { alive: false });
   spawn = () => {};
   fund = () => {};
+  end = () => {};
 });
 
 test("a player sits down in the free seat and stands up", async () => {
@@ -223,6 +227,24 @@ test("a seated player whom a full session does not bring back hears why within s
   assert(spawned < 15, `${spawned} times`);
 });
 
+test("so does one who comes back to a round that is over and that nobody can end", async (t) => {
+  await play();
+  let ends = 0;
+  const began = performance.now();
+  t.mock.method(performance, "now", () => began + ends * 1000);
+  end = () => {
+    ends++;
+    throw new sdk.NotTaken("This session has nearly run out of room");
+  };
+  spawn = () => {
+    match.round.ends = 1;
+    throw new sdk.NotTaken("Nothing was sent: the session did not answer");
+  };
+  someone(7, "me", { alive: false });
+  await assert.rejects(play(), /run out of room/);
+  assert(ends < 15, `${ends} times`);
+});
+
 test("a wait for the next round takes nothing from the patience with a line that is down", async (t) => {
   await play();
   const began = performance.now();
@@ -232,12 +254,13 @@ test("a wait for the next round takes nothing from the patience with a line that
   spawn = () => {
     if (spawned < before + 3) throw new sdk.NotTaken("Nothing was sent: the session did not answer");
   };
-  match.round.starts = Number.MAX_SAFE_INTEGER;
+  // The first try is in the last moment of a round, and the others in the next one.
   someone(7, "me", { alive: false });
+  setTimeout(() => (match.round.starts = Number.MAX_SAFE_INTEGER), 50);
   setTimeout(() => {
     rested = 11_000;
     match.round.starts = 0;
-  }, 250);
+  }, 350);
   await play();
   assert.deepEqual([me()?.alive, spawned], [true, before + 3]);
 });

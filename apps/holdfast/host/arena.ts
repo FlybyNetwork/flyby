@@ -21,7 +21,7 @@ export async function openArena<T>(room: string, start: (report: Report) => Prom
   let old: string | undefined;
   const game = await start((event) => {
     // `start.ts` leaves the page as it is if it reads of an old contract.
-    if (event.kind !== "old contract" || !event.refuses || !packed) return log(event);
+    if (event.kind !== "old contract" || !packed) return log(event);
     old = String(event.app);
     throw new Error("It is not opened any more");
   }).catch((e) => {

@@ -2,6 +2,7 @@
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +46,10 @@ for (const [name, start] of [["Overgrow", startOvergrow], ["Holdfast", startHold
     assert.deepEqual(first.told, ["deployed", "deployed", "opened"]);
     // A host that runs somewhere has a file with these names in it.
     const saved = JSON.parse(readFileSync(file, "utf8"));
-    assert.deepEqual(Object.keys(saved).sort(), ["app", "bots", "contract", "engine", "funded", "hash", "home", "stellar"]);
+    assert.deepEqual(Object.keys(saved).sort(), ["app", "bots", "engine", "funded", "hash", "home", "stellar"]);
     assert.deepEqual(await once(), { ...first, told: [] });
+    // Holdfast goes to a new arena if this differs, so what only Overgrow's page needs must not be in it.
+    const own = readFileSync(new URL("../../contracts/engine/holdfast.rv32a", import.meta.url));
+    if (name === "Holdfast") assert.equal(saved.hash, createHash("sha256").update(own).digest("hex"));
   });
 }
