@@ -68,7 +68,7 @@ export function startPractice() {
     const pays = payAt(board, column, row);
     if (!pays || points < STAKE) {
       play("refused");
-      return say(pays ? "Not enough points left for a tap." : "That square is not on sale. Tap one with a number in it.");
+      return say(pays ? "Not enough points left for a tap." : "Tap a square with a number in it.");
     }
     points -= STAKE;
     const mark: Mark = { column, row, stake: STAKE, payout: (STAKE * pays) / 100, state: "open" };

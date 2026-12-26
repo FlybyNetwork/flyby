@@ -135,7 +135,7 @@ function showClock() {
   if (!$("hint").hidden) {
     const hint = step >= ROUND
       ? `A new, empty garden opens in ${left} s. Tap it to plant.`
-      : step > ROUND / 2 ? `Tap the garden to plant. This round is nearly over: an empty garden opens in ${left + (REST * BEAT_MS) / 1000} s.` : `Tap the garden to plant. You get a seed every ${SEED_MS / 1000} seconds.`;
+      : step > ROUND * 0.8 ? `Tap the garden to plant. This round is nearly over: an empty garden opens in ${left + (REST * BEAT_MS) / 1000} s.` : `Tap the garden to plant. You get a seed every ${SEED_MS / 1000} seconds.`;
     if ($("hint").textContent !== hint) $("hint").textContent = hint;
   }
   requestAnimationFrame(showClock);

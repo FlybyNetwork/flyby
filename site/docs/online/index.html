@@ -11,14 +11,15 @@ VITE_GATEWAY=https://session.flyby.network npm run build</code></pre>
 <p>The page is now in <code>dist</code>. It is plain files, so any web host will do. Give it an address with HTTPS, as browsers make keys only there.</p>
 <ul>
 <li>It is a prototype on testnet, and is cleared now and then. Run both lines again after that, and put the page up again.</li>
-<li>Your contract pays for what it stores. Run the first line without <code>--replace</code> now and then: it adds to that when it runs low.</li>
+<li>Your contract pays for what it stores. Run the first line without <code>--replace</code> every 20 minutes while people use it, as the apps here do: it adds to that when it runs low.</li>
+<li>The page on your machine now looks for that session too. <code>npm run dev</code> brings it back to your own.</li>
 <li><code>data/online</code> holds the keys of both contracts. Keep it, and do not publish it.</li>
 <li>Each visitor has the same <a href="/docs/reference/limits/">limits</a> as on our own apps.</li>
 </ul>
 </section>
 <section id="yours">
 <h2>On a server of your own</h2>
-<p>For a session that you decide about, run one. It makes you the operator, whom <a href="/security/">your users trust</a>. Take a Linux server near your players, and point a name at it. On it, start the gateway:</p>
+<p>For a session that you decide about, run one. It makes you the operator, whom <a href="/security/">your users trust</a>. Take a Linux server near your players, and point a name at it. Get the repository there, with <a href="/docs/quickstart/">what it needs</a>, and run <code>npm install</code> and <code>npm start</code> once, which installs the engine. When it says that it is up, stop it. From then on the gateway is enough:</p>
 <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet --behind-proxy --url https://session.example.com</code></pre>
 <p>Put a web server with HTTPS in front, for the session and for your page. With <a href="https://caddyserver.com">Caddy</a> this is all of it:</p>
 <pre data-name="Caddyfile"><code>session.example.com {

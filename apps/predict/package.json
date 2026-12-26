@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node deploy.ts --replace && vite --host 127.0.0.1 --port 5180",
     "build": "vite build",
-    "test": "node --test \"src/*.test.ts\""
+    "test": "node --test \"src/*.test.ts\" \"house/*.test.ts\""
   },
   "dependencies": {
     "@flyby/sdk": "*",

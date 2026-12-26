@@ -18,6 +18,9 @@ const play = startSounds($<HTMLButtonElement>("mute"));
 const { flyby, contracts } = await join();
 const me = new Player(flyby, contracts);
 const clock = sessionClock();
+/** The computer that takes an empty side, where one runs: `house/main.ts`. */
+const house = await fetch("/house.json").then((r) => r.json() as Promise<{ app: string; most: number }>)
+  .then((found) => (found.app === contracts.app ? found : undefined), () => undefined);
 const { PriceEvent } = flyby_engine.v0_1;
 
 const guess = guesses();
@@ -100,9 +103,11 @@ const { on, say, draw } = buttons(() => [
   const [mineUp, mineDown] = own;
   const mine = [mineUp && `${xlm(mineUp)} on up`, mineDown && `${xlm(mineDown)} on down`].filter(Boolean);
   const empty = mine.length && (!up || !down);
-  $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet. If it stays so, you get your stake back.` : ""}` : "";
+  $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet. ${house ? "Our computer takes that side in a moment." : "If it stays so, you get your stake back."}` : ""}`
+    : house ? `If nobody takes the other side, our computer does, for up to ${house.most} XLM.` : "";
   const due = owed.reduce((sum, one) => sum + one.amount, 0n);
-  $("claim").hidden = !due;
+  // It keeps its place, or a second press would land on another button.
+  $("claim").style.visibility = due ? "" : "hidden";
   $("claim").textContent = due ? `Collect ${xlm(due)} XLM` : "Collect";
 });
 

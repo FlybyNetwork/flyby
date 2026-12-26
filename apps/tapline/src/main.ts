@@ -8,6 +8,7 @@ import { clockGap } from "../../clock.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { xlm } from "../../money.ts";
+import { Breaks } from "./breaks.ts";
 import { passkey } from "../../passkey.ts";
 import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
@@ -88,6 +89,7 @@ requestAnimationFrame(function frame() {
 
 choices($("stakes"), STAKES, stake, (dollars) => `$${dollars}`, (dollars) => void (stake = dollars));
 
+const breaks = new Breaks();
 /** Someone who has tapped needs no telling how. */
 const TAPPED = "tapline-tapped";
 /** They may have money from before that nothing on this page tells of. */
@@ -104,8 +106,9 @@ async function tap(column: number, row: number) {
   if (!player || marks.has(key)) return;
   if (!pays) {
     play("refused");
-    // With none on sale the page says why.
     if (board?.pays.some(Boolean)) notice("Tap a square with a number in it.");
+    // Of a short break the page does not say so by itself.
+    else if (breaks.why && !$("closed").textContent) notice(breaks.why);
     return;
   }
   const cost = BigInt(stake) * DOLLAR;
@@ -282,7 +285,7 @@ type How = "passkey" | "wallet" | "test";
 /** An account of the player's own that can be paid the game's dollars. */
 async function accountOf({ status: { network } }: Flyby, how: How) {
   if (how === "passkey") {
-    step("Making an account that only your passkey can spend from");
+    step("Making an account that only you can spend from, with a passkey");
     return (await passkey(network, "Tapline", 100n * TOKEN)).address;
   }
   if (how === "wallet") step("Pick your wallet");
@@ -350,7 +353,7 @@ function whyNotSent(e: unknown, how?: string) {
 
 function whyNoAccount(e: unknown, how?: string) {
   if (e instanceof NotTaken) return `${e.message}.`;
-  if (e instanceof WalletError) return how === "passkey" ? "No passkey was used, so nothing was sent." : "You did not approve it in a wallet, so nothing was sent.";
+  if (e instanceof WalletError) return how === "passkey" ? "You did not confirm it on your device, so nothing was sent." : "You did not approve it in a wallet, so nothing was sent.";
   if (String(e).includes("did not sign this transaction")) {
     return "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you chose.";
   }
@@ -368,15 +371,12 @@ const DOWN = "The game is not running right now";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
-const LATE = "Short break: the price is late. Squares you have still count.";
-const RACING = "Short break: the price moves too fast. Squares you have still count.";
-let brokeAt: number | undefined;
+const LATE = "Short break: the price is late. Your squares stay.";
+const RACING = "Short break: the price moves too fast. Your squares stay.";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
-  // Most breaks are over before anyone could read of them.
-  brokeAt = why === LATE || why === RACING ? brokeAt ?? performance.now() : undefined;
-  if (brokeAt && !$("closed").textContent && performance.now() - brokeAt < 1500) return;
-  if ($("closed").textContent !== why) $("closed").textContent = why;
+  const text = breaks.show(why, performance.now(), why === LATE || why === RACING);
+  if ($("closed").textContent !== text) $("closed").textContent = text;
   $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && !why.startsWith("Too many calls");
 }
 
@@ -477,6 +477,7 @@ async function open() {
   let answered = 0;
   let failed: unknown;
   const ask = async () => {
+    $("of").textContent = `${pair.name} ${prices.length && performance.now() - heard > 3000 ? "was" : "now"}`;
     // The first price takes a moment. After that, no price is something to say.
     if (document.hidden || (!prices.length && performance.now() - heard < 3000)) {
       answered = performance.now();

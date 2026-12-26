@@ -375,7 +375,7 @@ async function begin(flyby: Flyby, how: How) {
     notice(
       how === "wallet"
         ? e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again."
-        : e instanceof WalletError ? "No passkey was used, so nothing was sent." : "Your account is not ready yet. Press the button to try again.",
+        : e instanceof WalletError ? "You did not confirm it on your device, so nothing was sent." : "Your account is not ready yet. Press the button to try again.",
     );
     settingUp = false;
     steps.hidden = true;

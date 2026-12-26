@@ -34,6 +34,8 @@ let quiet: Flyby;
 let onStellar = 0n;
 let onSessionNow = 0n;
 let adds: number[] = [];
+/** Changes on this flight, also those of a timer and a die. */
+let changes = 0;
 let ledger = 0;
 let leftAt = 0;
 let busy = false;
@@ -116,6 +118,7 @@ async function play(work: () => Promise<unknown>, done: (ms: number) => void) {
 
 function added(ms: number) {
   adds.push(ms);
+  changes++;
   const middle = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
   log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(middle)} each`, "adds");
   $("tap").textContent = spent(middle);
@@ -141,7 +144,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
     async () => {
       if (!trip) {
         $("log").replaceChildren();
-        [onStellar, onSessionNow, adds] = [0n, 0n, []];
+        [onStellar, onSessionNow, adds, changes] = [0n, 0n, [], 0];
         trip = new Trip(flyby, contracts, wallet);
         show();
       }
@@ -207,11 +210,8 @@ function landed(count: bigint, start: number) {
   chart.land();
   log(`Home with ${onStellar}`, spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
-  if (adds.length > 1) {
-    const each = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
-    // Stellar closes a ledger about every five seconds.
-    log(`${adds.length} changes, ${spent(each)} each. One in each Stellar ledger, they take about`, spent(adds.length * 5000));
-  }
+  // Stellar closes a ledger about every five seconds.
+  if (changes > 1) log(`${changes} changes. With one in each Stellar ledger, they take about`, spent(changes * 5000));
   trip = undefined;
   $("aboard").inert = false;
   $("aboard").hidden = true;
@@ -302,6 +302,7 @@ async function start() {
   });
   const { hub } = flyby.status;
   void readHub(flyby.status, takeEntries);
+  $("alone").hidden = !!flyby.status.council;
   $("hub").append("The hub contract: ", link(`contract/${hub}`, hub));
 
   $("go").onclick = () => void sendUp(flyby, contracts);
@@ -312,8 +313,11 @@ async function start() {
   };
   $("add").onclick = () => trip && void play(trip.add, added);
   $("timer").onclick = () =>
-    trip && void play(trip.count, (ms) => log(`Timer set: ${TIMER.times} adds, ${TIMER.ms} ms apart`, spent(ms)));
-  $("roll").onclick = () => trip && void play(trip.roll, (ms) => log("Asked for a dice roll", spent(ms)));
+    trip && void play(trip.count, (ms) => {
+      changes += Number(TIMER.times);
+      log(`Timer set: ${TIMER.times} adds, ${TIMER.ms} ms apart`, spent(ms));
+    });
+  $("roll").onclick = () => trip && void play(trip.roll, (ms) => (changes++, log("Asked for a dice roll", spent(ms))));
   $("commit").onclick = () => trip && onSessionNow !== onStellar && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
   document.getElementById("session")!.onclick = () => $("aboard").hidden || $("aboard").inert || $("add").click();
@@ -333,7 +337,7 @@ onSession((s, crowded) => {
     : isResting(s)
       ? `Resting at ${paceText(s)} blocks a second`
       : `${paceText(s)} blocks a second now`;
-  if (s) $("target").textContent = s.status.onDemand ? `Up to ${1000 / s.status.blockMs} while calls keep coming` : `Target: one every ${s.status.blockMs} ms`;
+  if (s) $("target").textContent = s.status.onDemand ? "More while calls keep coming" : `Target: one every ${s.status.blockMs} ms`;
 });
 onLedger((l) => {
   if (!l) return;
