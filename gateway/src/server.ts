@@ -448,14 +448,8 @@ export async function startServer(options: ServerOptions) {
     const began = Date.now();
     const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
-      const answer = await options.journal.fetchChecked(options.node, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-        signal,
-      });
-      const text = await answer.text();
-      if (!answer.ok) throw new Error(`The engine answered ${answer.status}`);
+      const { status, text } = await options.journal.askChecked(JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal);
+      if (status !== 200) throw new Error(`The engine answered ${status}`);
       return text;
     };
     for (let tries = 1; ; tries++) {

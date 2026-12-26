@@ -807,9 +807,9 @@ test("calls that come together are kept together, and none goes on before that",
 
 test("answers behind another on their connection are counted out when the caller leaves", async (t) => {
   const journal = {
-    fetchChecked: async (_: string, { body }: { body: string }) => {
+    askChecked: async (body: string) => {
       if (body.includes("getTransactionStatus")) await sleep(1500);
-      return Response.json({ jsonrpc: "2.0", id: 1, result: "x".repeat(body.includes("getStorage") ? 9_000_000 : 1) });
+      return { status: 200, text: JSON.stringify({ jsonrpc: "2.0", id: 1, result: "x".repeat(body.includes("getStorage") ? 9_000_000 : 1) }) };
     },
   } as unknown as Journal;
   t.after(await startServer({ ...options, journal, port: 9631 }));

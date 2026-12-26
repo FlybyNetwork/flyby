@@ -1,13 +1,14 @@
 // Keeps the signature of every call, which the engine forgets, so that anyone can run
 // the session's blocks again and see for themselves that each call was really made.
 
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import {
   decodeDefaultWalletRequests, derivePubkeyAccountAddress, deserializeSignedTransaction, fromBase58, fromHex0x, hashTransaction, networkHash, pubkeyAccountPreimage,
   serializeTransaction, toBase58, transactionSignaturePreimage,
 } from "@thruputchain/client";
+import { type Answer, post } from "./post.ts";
 import { isSigned } from "./signature.ts";
 import { AuthClaimType, CryptographicScheme, type Invocation, sha256Hash } from "@thruputchain/protocol";
 
@@ -31,7 +32,7 @@ const MOST_CHARACTERS = 4_000_000;
 const FEW = 10;
 
 type Ask = [method: string, params: object];
-type Answer = { id: number; result?: any; error?: { message: string; data?: { kind?: string } } };
+type Found = { id: number; result?: any; error?: { message: string; data?: { kind?: string } } };
 
 /** The engine takes 1000 requests at once, and some 10 MB. */
 const MOST_ASKED = 500;
@@ -42,7 +43,7 @@ class TooMuch extends Error {}
 
 /** Asks the engine all of it, in this order, and gives the answers in the same one. */
 export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
-  const answers: Answer[] = [];
+  const answers: Found[] = [];
   const bodies = calls.map(([method, params], id) => JSON.stringify({ jsonrpc: "2.0", id, method, params }));
   for (let from = 0, to; from < bodies.length; from = to) {
     let size = 0;
@@ -56,7 +57,7 @@ export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
       body: `[${bodies.slice(from, to).join()}]`,
       signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     });
-    const found = await answer.json() as Answer[] | Answer;
+    const found = await answer.json() as Found[] | Found;
     if (!Array.isArray(found)) throw new TooMuch(`The engine takes none of it: ${found.error?.message}`);
     for (const one of found) answers[one.id] = one;
   }
@@ -67,6 +68,7 @@ export class Journal {
   readonly #db: DatabaseSync;
   readonly #node: string;
   readonly #writer: Worker;
+  readonly #there: StatementSync;
   /** What comes while the disk is busy is written together, in the next go. */
   #waiting: Write[] = [];
   #writing: Write[] = [];
@@ -83,6 +85,7 @@ export class Journal {
         call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)
       ) WITHOUT ROWID;
     `);
+    this.#there = this.#db.prepare("SELECT 1 FROM signature WHERE call = ? AND signature = ?");
     this.#writer = new Worker(new URL("journal-writer.ts", import.meta.url), { workerData: file });
     this.#writer.on("message", (why: string) => {
       for (const { done, failed } of this.#writing.splice(0)) why ? failed(new Error(`A signature could not be kept: ${why}`)) : done();
@@ -109,17 +112,17 @@ export class Journal {
     return fetch(url, request);
   };
 
-  /** `fetch` for calls of strangers. The council runs what is kept here, so a signature
+  /** Asks the engine for strangers. The council runs what is kept here, so a signature
    * the engine would not take must be neither kept nor passed on. */
-  fetchChecked: typeof fetch = async (url, request) => {
-    if (!sends(request?.body)) return fetch(url, request);
-    const signed = signedIn(request?.body);
+  async askChecked(body: string, signal?: AbortSignal): Promise<Answer> {
+    if (!sends(body)) return post(this.#node, body, signal);
+    const signed = signedIn(body);
     if (!signed || !(this.#has(signed) || await this.#isValid(signed))) {
-      return Response.json(refused(JSON.parse(request!.body as string).id, "The call is not signed by the key of the account it is for"));
+      return { status: 200, text: JSON.stringify(refused(JSON.parse(body).id, "The call is not signed by the key of the account it is for")) };
     }
     await this.#keep(signed);
-    return fetch(url, request);
-  };
+    return post(this.#node, body, signal);
+  }
 
   /** The cash-outs in a call, and whether the same call came before, as a client sends one again until it hears of it. */
   exits(params: unknown, ways: WaysOut) {
@@ -144,7 +147,7 @@ export class Journal {
   }
 
   #has({ hash, signature }: Signed) {
-    return !!this.#db.prepare("SELECT 1 FROM signature WHERE call = ? AND signature = ?").get(hash, signature);
+    return !!this.#there.get(hash, signature);
   }
 
   async #isValid({ tx, account, by, key }: Signed) {
