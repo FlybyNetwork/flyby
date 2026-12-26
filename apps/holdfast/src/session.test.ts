@@ -269,6 +269,13 @@ test("a session gone silent is opened again if its region answers, and given up 
   globalThis.fetch = async (...of) => { queueMicrotask(() => down.clear()); return answer(...of); };
   assert.equal(await silent(4000), "eu");
   globalThis.fetch = answer;
+  // Their line is back while the regions are asked: the session they have goes on.
+  const had = match;
+  match.quiet = () => 4000;
+  globalThis.fetch = async (...of) => { had.quiet = () => 0; return answer(...of); };
+  assert.equal((await enter(ARENAS, {})).region, "eu");
+  assert.equal(match, had);
+  globalThis.fetch = answer;
   // Their own line is down: no region answers.
   down.add("eu").add("us");
   await assert.rejects(silent(4000), /The line is down/);

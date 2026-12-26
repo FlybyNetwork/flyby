@@ -139,7 +139,9 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
     const [answered] = region ? await Promise.all([answers(region), giveUp(where, region.name)]) : [];
     if (region && answered && !stood) failed.delete(region.name);
     // Not before that: another window may take its place, or a second try open the same one.
-    old.stop();
+    // The line may have come back while they were asked.
+    if (old.match.quiet() > SILENT_MS) old.stop();
+    else if (region) failed.delete(region.name);
   }
   const session = await open(where);
   const { match, player, bots, region, stop } = session;
