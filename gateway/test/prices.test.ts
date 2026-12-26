@@ -31,7 +31,7 @@ test("a price is not passed on once its source has been quiet for half a second"
   assert.equal(source.latest(), undefined);
 });
 
-test("a pair whose offers stand still has a price for as long as a busy one is heard", (t) => {
+test("a pair whose offers stand still has a price for as long as the busiest one is heard", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const sockets: Partial<WebSocket>[] = [];
   const urls: string[] = [];
@@ -40,7 +40,7 @@ test("a pair whose offers stand still has a price for as long as a busy one is h
   t.after(() => source.stop());
   const say = (s: string, b: string, a: string) =>
     sockets.at(-1)!.onmessage!.call(null as never, { data: JSON.stringify({ s, b, a }) } as MessageEvent);
-  assert.match(urls[0]!, /\/ethusdt@bookTicker\/btcusdt@bookTicker\/solusdt@bookTicker\/xrpusdt@bookTicker$/);
+  assert.match(urls[0]!, /\/ethusdt@bookTicker\/btcusdt@bookTicker$/);
   say("BTCUSDT", "100", "102");
   assert.equal(source.latest(), undefined);
   say("ETHUSDT", "3", "5");
@@ -55,25 +55,6 @@ test("a pair whose offers stand still has a price for as long as a busy one is h
   assert.equal(sockets.length, 2);
   say("BTCUSDT", "100", "102");
   assert.equal(source.latest(), undefined);
-});
-
-test("Bitcoin's price stands for two seconds at most while only others are heard", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  let socket!: Partial<WebSocket>;
-  t.mock.property(globalThis, "WebSocket", class { constructor() { socket = this; } close() {} } as never);
-  const source = binance("btcusdt");
-  t.after(() => source.stop());
-  const say = (s: string) => socket.onmessage!.call(null as never, { data: JSON.stringify({ s, b: "3", a: "5" }) } as MessageEvent);
-  say("BTCUSDT");
-  const heard = (times: number) => {
-    for (let i = 0; i < times; i++) t.mock.timers.tick(400), say("ETHUSDT");
-    return source.latest();
-  };
-  assert.deepEqual(heard(4), { price: 4, at: Date.now() });
-  // The last word that renewed it was at 1.6 s.
-  assert.equal(heard(2), undefined);
-  say("BTCUSDT");
-  assert.equal(source.latest()?.price, 4);
 });
 
 test("a price says until when it is worth taking", (t) => {

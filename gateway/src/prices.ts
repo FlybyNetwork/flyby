@@ -32,23 +32,19 @@ function offers(data: unknown) {
   }
 }
 
-/** Binance speaks only when an offer changes. All of these together are hardly ever quiet for half a second, which each alone
- * is on a calm evening, so while any is heard, a pair's last offers stand. */
-const BUSY = ["btcusdt", "ethusdt", "solusdt", "xrpusdt"];
+/** Binance speaks only when an offer changes. This pair is never quiet, so while it is heard, a quieter one's last offers stand. */
+const BUSIEST = "btcusdt";
 /** But not for longer than this: trade in it may have been halted. */
 const STANDS_MS = 60_000;
-/** Bitcoin's own offers rest for a second or so at most, and players stake on its price. */
-const BITCOIN_STANDS_MS = 2000;
 
 /** Follows the middle of the best bid and offer on Binance's public market data. */
 export function binance(symbol: string): PriceSource {
-  const standsMs = symbol === "btcusdt" ? BITCOIN_STANDS_MS : STANDS_MS;
   let last: { price: number; at: number } | undefined;
   let socket: WebSocket | undefined;
   let retry: NodeJS.Timeout;
   const open = () => {
     socket?.close();
-    const pairs = [...new Set([symbol, ...BUSY])].map((pair) => `${pair}@bookTicker`);
+    const pairs = [...new Set([symbol, BUSIEST])].map((pair) => `${pair}@bookTicker`);
     const mine = new WebSocket(`wss://data-stream.binance.vision/ws/${pairs.join("/")}`);
     // What it said before may have changed since.
     let said: number | undefined;
@@ -65,7 +61,7 @@ export function binance(symbol: string): PriceSource {
         said = now.bid > 0 && now.ask >= now.bid ? (now.bid + now.ask) / 2 : undefined;
         saidAt = Date.now();
       }
-      if (said !== undefined && Date.now() - saidAt < standsMs) last = { price: said, at: Date.now() };
+      if (said !== undefined && Date.now() - saidAt < STANDS_MS) last = { price: said, at: Date.now() };
     };
     mine.onclose = () => {
       if (mine !== socket) return;
