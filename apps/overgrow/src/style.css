@@ -23,6 +23,9 @@ canvas {
 canvas:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 #side { display: grid; gap: 1.3rem; }
 h1 { font: 400 clamp(2.8rem, 5vw, 4.2rem) / 0.95 "Caprasimo", serif; letter-spacing: -0.02em; }
+header { position: relative; }
+#mute { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; background: none; color: inherit; }
+#mute:hover { background: rgb(42 28 23 / 0.12); }
 #clock { margin-top: 0.5rem; font-weight: 600; }
 #left { font-weight: 800; font-variant-numeric: tabular-nums; }
 #intro { display: grid; gap: 1rem; line-height: 1.45; font-size: 1.05rem; }
@@ -68,6 +71,7 @@ a { color: inherit; }
   #side { display: contents; }
   header { order: -1; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
   h1 { font-size: 2.1rem; }
-  #clock { margin: 0; text-align: right; }
+  #clock { margin: 0 0 0 auto; text-align: right; }
+  #mute { position: static; order: 1; align-self: center; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

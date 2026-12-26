@@ -27,6 +27,10 @@ export class Painter {
   private was = new Uint8Array(SIDE * SIDE);
   private since = new Float64Array(SIDE * SIDE);
   private seeds: { seat: number; cell: number; at: number }[] = [];
+  /** Own seeds that the garden does not show yet. */
+  private hopes = new Set<{ seat: number; cell: number; gain: number; at: number; taken?: boolean }>();
+  private gains: { cell: number; gain: number; at: number }[] = [];
+  private petals: { x: number; y: number; at: number; turn: number; seat: number }[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -49,9 +53,34 @@ export class Painter {
       this.now[cell] = plant;
       this.since[cell] = at;
     });
+    for (const hope of this.hopes) if (hope.taken) this.hopes.delete(hope);
+  }
+
+  /** Shows an own seed before the session has it, with the `gain` cells it takes. Returns what to call once
+   * the session has answered: the garden shows it from the next beat on if it was taken, else it goes. */
+  sow(seat: number, cell: number, gain: number) {
+    const hope = { seat, cell, gain, at: performance.now(), taken: false };
+    this.hopes.add(hope);
+    this.seeds.push(hope);
+    if (gain) this.gains.push(hope);
+    return (taken: boolean) => {
+      hope.taken = taken;
+      if (taken) return;
+      this.hopes.delete(hope);
+      this.gains = this.gains.filter((gain) => gain !== hope);
+    };
+  }
+
+  /** Petals in a winner's color. */
+  cheer(seat: number) {
+    if (calm.matches) return;
+    const at = performance.now();
+    this.petals = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), at: at + Math.random() * 700, turn: Math.random() * 6, seat }));
   }
 
   seed(seat: number, cell: number) {
+    // An own one is shown since it was planted.
+    if (seat === this.mine && this.seeds.some((seed) => seed.seat === seat && seed.cell === cell)) return;
     this.seeds.push({ seat, cell, at: performance.now() });
     // They go as they are drawn, which a hidden page never does.
     if (this.seeds.length > this.now.length) this.seeds.shift();
@@ -96,6 +125,20 @@ export class Painter {
         g.fill();
       }
     });
+    for (const { seat, cell, at: planted } of this.hopes) {
+      const [fill, shade] = PLANTS[seat]!;
+      const grown = calm.matches ? 1 : Math.min(1, (time - planted) / GROWS_MS);
+      const r = s * 0.74 * (1 - (1 - grown) ** 3);
+      for (const [color, drop, more] of [[shade, s * 0.16, s * 0.05], [fill, 0, 0]] as const) {
+        g.fillStyle = color;
+        g.beginPath();
+        for (const near of around(cell, 1)) {
+          const [x, y] = at(near);
+          if (this.now[near] !== seat + 1) dot(x, y + drop, r + more);
+        }
+        g.fill();
+      }
+    }
     this.flowers(g, s, at, dot, time);
 
     this.seeds = this.seeds.filter((seed) => time - seed.at < 700);
@@ -107,6 +150,38 @@ export class Painter {
       g.beginPath();
       dot(...at(cell), s * (0.4 + 2.2 * part));
       g.stroke();
+      g.globalAlpha = 1;
+    }
+    this.gains = this.gains.filter((gain) => time - gain.at < 900);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+    for (const { cell, gain, at: planted } of this.gains) {
+      const part = (time - planted) / 900;
+      const [x, y] = at(cell);
+      g.font = `800 ${s * 1.5}px "Figtree Variable", sans-serif`;
+      g.globalAlpha = Math.min(1, 3 - 3 * part);
+      g.lineWidth = s * 0.3;
+      g.strokeStyle = "#2a1c17";
+      g.fillStyle = "#fff6dc";
+      // Inside the garden also at its edge.
+      const from = Math.max(y - s * (calm.matches ? 0 : 1.6 * part), s);
+      const across = Math.min(this.canvas.width - 1.4 * s, Math.max(1.4 * s, x));
+      g.strokeText(`+${gain}`, across, from);
+      g.fillText(`+${gain}`, across, from);
+      g.globalAlpha = 1;
+    }
+    this.petals = this.petals.filter((petal) => time - petal.at < 2600);
+    for (const { x, y, at: thrown, turn, seat } of this.petals) {
+      const part = Math.max(0, (time - thrown) / 2600);
+      g.fillStyle = PLANTS[seat]![part * 10 % 2 < 1 ? 0 : 2];
+      g.globalAlpha = Math.min(1, 4 - 4 * part);
+      g.beginPath();
+      g.ellipse(
+        (x + Math.sin(turn + part * 7) * 0.04) * this.canvas.width, (y * 0.5 - 0.1 + part * 0.9) * this.canvas.width,
+        s * 0.42, s * 0.2, turn + part * 9, 0, Math.PI * 2,
+      );
+      g.fill();
       g.globalAlpha = 1;
     }
     if (this.aim !== undefined && this.mine !== undefined) {

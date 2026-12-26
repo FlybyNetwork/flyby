@@ -25,6 +25,7 @@ header p { max-width: 32rem; }
 h1 { font-size: 2.5rem; line-height: 1.1; }
 header #price { margin-top: 0.75rem; font-size: 4rem; line-height: 1; }
 #running { min-height: 1.55em; }
+#mute { position: absolute; top: 1rem; right: var(--edge); z-index: 1; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; background: none; border: 0; }
 
 /* The start price is the middle, where the sky ends. */
 .chart { position: absolute; inset: 31% calc(var(--edge) + 27.5rem) 31% 0; }

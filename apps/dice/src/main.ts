@@ -2,6 +2,7 @@ import { $, buttons } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { join } from "../../join.ts";
 import { Game } from "./game.ts";
+import { startSounds } from "./sounds.ts";
 
 /** Which of nine places have a spot, for each side of a die. */
 const SPOTS = [[4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
@@ -23,6 +24,16 @@ function turn(face: number) {
 }
 turn(6);
 
+const play = startSounds($<HTMLButtonElement>("mute"));
+
+/** Plays an animation of the style sheet once more. */
+function replay(id: string, name: string) {
+  const { classList } = $(id);
+  classList.remove(name);
+  void $(id).offsetWidth;
+  classList.add(name);
+}
+
 /** The rolls since the pot was last empty. */
 let rolls: number[] = [];
 
@@ -30,6 +41,8 @@ const { flyby, contracts } = await join();
 const game = new Game(flyby, contracts, keys("dice-test-keys"));
 
 let now: Awaited<ReturnType<Game["now"]>>;
+/** A roll was pressed, and its side is not known yet. */
+let rolling = false;
 /** What Stellar says of the loan, also when the session says nothing. */
 let loan = { away: false, late: false };
 
@@ -46,7 +59,7 @@ const { on, say, draw } = buttons(
     $("roll").hidden = $("bank").hidden = !now;
     $("home").hidden = !now && !loan.away;
     $("back").hidden = !loan.late;
-    $("die").classList.toggle("rolling", !!now?.rolling);
+    $("die").classList.toggle("rolling", rolling || !!now?.rolling);
     $("pot").textContent = String(now?.pot ?? 0);
     $("score").textContent = String(now?.score ?? "–");
     document.querySelector(".run")!.innerHTML = rolls.slice(-10).map(side).join("");
@@ -77,15 +90,35 @@ on("start", "Opening a game. Stellar takes about 5 seconds.", async () => {
   return "Roll as often as you dare. A one loses the pot.";
 });
 on("roll", "", async () => {
-  await game.roll();
-  await again();
+  // The die tumbles from the press on.
+  rolling = true;
+  if (rolls.at(-1) === 1) rolls = [];
+  play("roll");
+  draw();
+  try {
+    await game.roll();
+    await again();
+  } finally {
+    rolling = false;
+  }
   return "";
 });
 on("bank", "", async () => {
-  await game.bank();
+  // Shown at once, and put back if the session refuses.
+  const [was, had] = [now!, rolls];
+  const banked = now = { ...was, score: was.score + was.pot, pot: 0n };
   rolls = [];
+  play("banked");
+  replay("score", "up");
+  draw();
+  try {
+    await game.bank();
+  } catch (e) {
+    if (now === banked) [now, rolls] = [was, had];
+    throw e;
+  }
   await again();
-  return "Banked. Stellar has it in a few seconds.";
+  return `${was.pot} banked. Stellar has it in a few seconds.`;
 });
 on("home", "Taking your score home", async () => {
   if (!(await game.bringHome())) {
@@ -103,9 +136,12 @@ on("back", "Taking back the last score that reached Stellar", async () => {
 });
 
 const { again } = game.watch((face, pot) => {
+  rolling = false;
   if (rolls.at(-1) === 1) rolls = [];
   rolls.push(face);
   turn(face);
+  play(face === 1 ? "gone" : "landed", { face });
+  replay("pot", face === 1 ? "down" : "up");
   say(face === 1 ? "A one. The pot is gone." : `${face}. The pot is ${pot}.`);
 }, (found) => {
   now = found;

@@ -9,6 +9,7 @@ import { whenMoved } from "../../moved.ts";
 import {
   BEAT_MS,
   type Board,
+  around,
   Gardener,
   type Players,
   REST,
@@ -20,15 +21,19 @@ import {
 } from "./garden.ts";
 import { Overgrow } from "./overgrow.ts";
 import { Painter, PLANTS } from "./painter.ts";
+import { startSounds } from "./sounds.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const KEY = "overgrow-test-key";
 const FIRST = ["Bold", "Shy", "Wild", "Late", "Mossy", "Sunny", "Tall", "Stray", "Quiet", "Greedy", "Lucky", "Dusty", "Sweet", "Tangled", "Brave", "Sleepy"];
+/** A press this long before the next seed is ready counts, and waits for it. */
+const EARLY_MS = 400;
 const LAST = ["Bramble", "Clover", "Fern", "Poppy", "Thistle", "Nettle", "Marrow", "Ivy", "Sorrel", "Gourd", "Dahlia", "Radish", "Teasel", "Bindweed", "Yarrow", "Turnip"];
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("garden");
 const painter = new Painter(canvas);
+const play = startSounds($<HTMLButtonElement>("mute"));
 let board: Board | undefined;
 let grownAt = 0;
 let players: Players = [];
@@ -52,6 +57,8 @@ function notice(text: string, ms = 2500) {
   clearTimeout(noticeTimer);
   noticeTimer = window.setTimeout(() => $("notice").classList.remove("on"), ms);
 }
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** For a screen reader, which cannot see the garden. */
 const say = (text: string) => {
@@ -128,20 +135,46 @@ async function plant(cell: number) {
   const seat = seatOf(me?.name);
   if (!me || seat < 0 || !board) return say("Take a seat before you plant.");
   if (Number(board.step) >= ROUND) return say("This round is over. The next one starts in a moment.");
-  if (planting || performance.now() < readyAt) return say("Your next seed is not ready yet.");
+  const early = readyAt - performance.now();
+  if (planting || early > EARLY_MS) {
+    play("refused");
+    return say("Your next seed is not ready yet.");
+  }
   planting = true;
+  const { cells } = board;
+  const gain = around(cell, 1).filter((near) => cells[near] !== seat + 1).length;
+  // All of it shows before the session answers.
+  play("plant", { gain });
+  const answered = painter.sow(seat, cell, gain);
+  let taken = false;
+  if (early > 0) await sleep(early);
   const from = performance.now();
+  const before = readyAt;
+  readyAt = from + SEED_MS;
   try {
-    await me.plant(seat, cell);
-    readyAt = performance.now() + SEED_MS;
+    for (let tries = 0; ; tries++) {
+      try {
+        await me.plant(seat, cell);
+        break;
+      } catch (e) {
+        // This call may have been quicker on its way than the last.
+        if (!(e instanceof Error && e.message === "TooSoon") || tries === 3) throw e;
+        await sleep(50);
+      }
+    }
+    taken = true;
     say("Planted.");
     $("speed").textContent = `Last seed confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
+    play("refused");
+    // Nothing was planted, so the next one can go at once.
+    if (refusal(e) || e instanceof NotTaken) readyAt = before;
     if (e instanceof Error && e.message === "TooSoon") notice("Your next seed is not ready yet.");
     else if (e instanceof NotTaken) notice(`${e.message}.`);
     else if (!refusal(e)) notice("No answer. If your seed took, it will show in the garden.");
   } finally {
+    answered(taken);
     planting = false;
   }
 }
@@ -251,12 +284,14 @@ async function open() {
     }
   }
 
+  /** The seats are known. */
+  const here = Promise.withResolvers<void>();
   watch(flyby, engineAddress(game.app), {
     connected: () => void standings(),
     grow: (next) => {
       // The first reading may be old: a sleeping garden is not growing.
       if (board && next.step !== board.step) grownAt = performance.now();
-      if (board && next.round !== board.round && seatOf(player.name) >= 0) notice("Grow!", 1200);
+      if (board && next.round !== board.round && seatOf(player.name) >= 0) (notice("Grow!", 1200), play("grow"));
       board = next;
       painter.show(next.cells);
       showSizes();
@@ -264,11 +299,15 @@ async function open() {
     seats: (next) => {
       players = next;
       showPlayers();
+      here.resolve();
     },
     seed: (seat, cell) => painter.seed(seat, cell),
     round: (winner, block) => {
+      const isMine = winner === player.name;
+      if (seatOf(player.name) >= 0) play(isMine ? "won" : "over");
       if (!winner) return notice("Nobody wins this round.", 4000);
-      notice(winner === player.name ? "You win the round" : `${called(winner)} wins the round`, 4000);
+      if (isMine && painter.mine !== undefined) painter.cheer(painter.mine);
+      notice(isMine ? "You win the round" : `${called(winner)} wins the round`, 4000);
       void standings({ winner, block });
     },
   });
@@ -281,13 +320,14 @@ async function open() {
     }
   }, 500);
 
-  const play = $<HTMLButtonElement>("play");
-  play.onclick = async () => {
-    play.disabled = true;
+  const start = $<HTMLButtonElement>("play");
+  start.onclick = async () => {
+    start.disabled = true;
     let unfunded: NotTaken | undefined;
     try {
+      // A press can be quicker than the garden.
+      await here.promise;
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
-      if (!players.length) return notice("The garden is not here yet. Try again in a moment.");
       if (!free.length) return notice("All eight seats are taken. Try again next round.");
       // One who was here before has funds, and `join` tells if not.
       await player.fund().catch((e) => {
@@ -301,13 +341,13 @@ async function open() {
       grownAt = Number.NEGATIVE_INFINITY;
       say("You have a seat.");
       // Not from someone who went elsewhere meanwhile.
-      if (document.activeElement === document.body || document.activeElement === play) canvas.focus({ preventScroll: true });
+      if (document.activeElement === document.body || document.activeElement === start) canvas.focus({ preventScroll: true });
     } catch (e) {
       console.warn(e);
       if (unfunded && !refusal(e) && /session tokens/.test(String(e))) notice(unfunded.message.startsWith("Too many faucet") ? "Too many new players from your network. Try again in a few minutes." : `${unfunded.message}.`, 8000);
       else notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");
     } finally {
-      play.disabled = false;
+      start.disabled = false;
     }
   };
 }

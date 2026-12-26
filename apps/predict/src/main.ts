@@ -4,7 +4,8 @@ import { $, buttons } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
-import { Player } from "./player.ts";
+import { due as pays, LEAST, Player } from "./player.ts";
+import { startSounds } from "./sounds.ts";
 
 /** As in contract/src/lib.rs: a round's length, and how long before it runs staking stops. */
 const ROUND_MS = 30_000;
@@ -22,6 +23,10 @@ let market: Awaited<ReturnType<Player["market"]>>;
 const NOTHING: Awaited<ReturnType<Player["stakes"]>> = { pots: [0n, 0n], mine: [0n, 0n] };
 /** On the round that `market` has open. */
 let stakes = NOTHING;
+/** This player's, on the round that runs. */
+let riding = NOTHING.mine;
+/** The oldest round with a stake of this player's whose end they were not told of. */
+let awaited: { round: bigint; mine: typeof riding } | undefined;
 let owed: Awaited<ReturnType<Player["owed"]>> = [];
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
@@ -29,6 +34,8 @@ let ready = false;
 let price: bigint | undefined;
 /** Recent prices and their time on the session in milliseconds, to draw. */
 let trace: [at: number, price: number][] = [];
+
+const play = startSounds($<HTMLButtonElement>("mute"));
 
 const dollars = (p: bigint) =>
   (Number(p) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
@@ -61,7 +68,16 @@ function chart() {
   head.classList.toggle("late", last[0] > 60);
 }
 
-const { on, draw } = buttons(() => [
+/** How this player's stake on the running round would end now. */
+function standing() {
+  const [up, down] = riding;
+  if (!market?.start || price === undefined || open() !== Number(market.open) || (!up && !down)) return "";
+  if (up && down) return ` You have ${xlm(up)} XLM on up and ${xlm(down)} on down.`;
+  const ahead = price === market.start ? "level" : price > market.start === !!up ? "winning" : "losing";
+  return ` Your ${xlm(up || down)} XLM on ${up ? "up" : "down"} is ${ahead}.`;
+}
+
+const { on, say, draw } = buttons(() => [
   ...(ready ? [] : ["start"]),
   ...(balance >= TOKEN ? ["out"] : []),
   ...(ready && left() > CLOSED_MS ? ["stakeup", "stakedown"] : []),
@@ -72,7 +88,7 @@ const { on, draw } = buttons(() => [
   $("price").textContent = price === undefined ? "–" : dollars(price);
   $("running").textContent = !market
     ? "The market is not on the session."
-    : market.start === null ? "" : `The ${named(market.open - 1n)} round started at ${dollars(market.start)}.`;
+    : market.start === null ? "" : `The ${named(market.open - 1n)} round started at ${dollars(market.start)}.${standing()}`;
   const closes = Math.ceil((left() - CLOSED_MS) / 1000);
   $("next").textContent = !market ? "" : closes > 0 ? `Stake on ${named(open())}: ${closes}\u00a0s left` : `${named(open())}: staking is closed`;
   const { pots, mine: own } = market && open() === Number(market.open) ? stakes : NOTHING;
@@ -87,15 +103,31 @@ const { on, draw } = buttons(() => [
   $("claim").textContent = due ? `Collect ${xlm(due)} XLM` : "Collect";
 });
 
-async function read() {
-  const [now, held, approved, due] = await Promise.all([me.market(), me.balance(), me.approved(), me.owed()]);
-  const [found, before] = now ? await Promise.all([me.stakes(now.open), past(now.open)]) : [];
-  return { now, held, approved, due, found, before };
+/** How a round ended for this player, who `gained` that much or lost it. */
+function tell(round: bigint, gained: bigint) {
+  play(gained > 0n ? "won" : gained < 0n ? "lost" : "back");
+  say(gained > 0n
+    ? `You won ${xlm(gained)} XLM on ${named(round)}.`
+    : gained < 0n ? `You lost ${xlm(-gained)} XLM on ${named(round)}.` : `${named(round)} gave your stake back.`);
 }
 
-function show({ now, held, approved, due, found, before }: Awaited<ReturnType<typeof read>>) {
+async function read() {
+  const [now, held, approved, due] = await Promise.all([me.market(), me.balance(), me.approved(), me.owed()]);
+  const [found, runs, before] = now ? await Promise.all([me.stakes(now.open), me.stakes(now.open - 1n), past(now.open)]) : [];
+  const waits = awaited;
+  const ended = waits && (await me.result(waits.round));
+  return { now, held, approved, due, found, runs, before, waits, ended };
+}
+
+function show({ now, held, approved, due, found, runs, before, waits, ended }: Awaited<ReturnType<typeof read>>) {
   [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
   if (found) stakes = found;
+  if (runs) riding = runs.mine;
+  if (ended && waits === awaited) {
+    awaited = undefined;
+    tell(waits!.round, pays(ended, waits!.mine) - waits!.mine[0] - waits!.mine[1]);
+  }
+  if (now && riding[0] + riding[1] > 0n) awaited ??= { round: now.open - 1n, mine: riding };
   if (before) $("past").replaceChildren(...before);
   draw();
 }
@@ -125,17 +157,43 @@ on("out", "Cashing out", async () => {
   await again();
   return `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
 });
+const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigint) =>
+  isUp ? [up + amount, down] as const : [up, down + amount] as const;
 for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
     const amount = typed($<HTMLInputElement>("amount").value), round = BigInt(open());
-    await me.stake(round, up, amount);
+    // Shown at once if it can go through, and put back if the session refuses.
+    const was = { balance, stakes };
+    const hope = { pots: add(stakes.pots, up, amount), mine: add(stakes.mine, up, amount) };
+    if (amount >= LEAST && amount <= balance && round === market?.open) {
+      [balance, stakes] = [balance - amount, hope];
+      play(up ? "up" : "down");
+      draw();
+    }
+    try {
+      await me.stake(round, up, amount);
+    } catch (e) {
+      if (stakes === hope) ({ balance, stakes } = was);
+      throw e;
+    }
     await again();
     return `${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.`;
   });
 }
 on("claim", "Collecting", async () => {
-  const due = owed;
-  for (const one of due) await me.claim(one);
+  const due = owed, had = balance;
+  const hope = balance += due.reduce((sum, one) => sum + one.amount, 0n);
+  owed = [];
+  play("collected");
+  draw();
+  try {
+    for (const one of due) await me.claim(one);
+  } catch (e) {
+    // Some may have been paid.
+    if (balance === hope) [balance, owed] = [had, due];
+    again().catch(console.warn);
+    throw e;
+  }
   await again();
   return `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.`;
 });

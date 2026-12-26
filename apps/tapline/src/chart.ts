@@ -244,6 +244,8 @@ export class Chart {
     pen.fill();
   }
 
+  private calm = matchMedia("(prefers-reduced-motion: reduce)");
+
   private mark(
     { column, row, stake, payout, state, ended }: Mark,
     width: number,
@@ -260,6 +262,19 @@ export class Chart {
     pen.fillStyle =
       state === "won" ? colours.win : state === "lost" || state === "back" ? colours.rule : colours.mark;
     pen.fillRect(x + 1 - swell, y + 1 - swell, width - 1 + 2 * swell, height - 1 + 2 * swell);
+    // Sparks fly from a square that was hit, more of them the more it paid.
+    if (state === "won" && age < 0.7 && !this.calm.matches) {
+      const count = Math.min(24, 8 + Math.round(4 * (payout / stake)));
+      const part = age / 0.7;
+      pen.globalAlpha = 1 - part;
+      for (let i = 0; i < count; i++) {
+        const turn = (i / count) * Math.PI * 2 + column;
+        const far = (0.6 + 0.4 * ((i * 7) % 5) / 4) * (1 - (1 - part) ** 2);
+        const side = 7 * (1 - part) + 1;
+        pen.fillRect(x + width / 2 + Math.cos(turn) * far * (width / 2 + 70) - side / 2, y + height / 2 + Math.sin(turn) * far * (height / 2 + 70) - side / 2, side, side);
+      }
+      pen.globalAlpha = 1;
+    }
     if (state !== "won") {
       pen.lineWidth = 2;
       pen.strokeStyle = state === "lost" ? colours.loss : colours.ink;

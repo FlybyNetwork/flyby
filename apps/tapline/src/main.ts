@@ -117,6 +117,11 @@ async function tap(column: number, row: number) {
   const mark: Mark = { column, row, stake, payout: (stake * pays) / 100, state: "sending" };
   marks.set(key, mark);
   play("tap", { row });
+  // The stake is gone at once, and comes back if the tap is not taken.
+  if (money !== undefined && money >= cost) {
+    money -= cost;
+    showMoney();
+  }
   tapped();
   let ready = false;
   try {
@@ -185,10 +190,26 @@ async function showBalance() {
     }
     if (read !== balanceReads) return;
   }
-  money = answer.held;
-  // Before a first tap there is nothing to tell yet.
-  $("balance").querySelector("b")!.textContent = money || answer.may ? dollars(money) : "–";
+  // Taps on their way are not in it yet.
+  const sending = [...marks.values()].filter(({ state }) => state === "sending").reduce((sum, { stake }) => sum + BigInt(stake) * DOLLAR, 0n);
+  money = answer.held > sending ? answer.held - sending : 0n;
+  showMoney(!answer.held && !answer.may);
+}
+
+/** `none`: before a first tap there is nothing to tell yet. */
+function showMoney(none = false) {
+  $("balance").querySelector("b")!.textContent = none ? "–" : dollars(money!);
   showCash();
+}
+
+/** What a square paid, on its way into the balance. */
+function showPaid(paid: bigint) {
+  if (money === undefined) return;
+  money += paid;
+  showMoney();
+  const up = Object.assign(document.createElement("i"), { textContent: `+${dollars(paid)}`, ariaHidden: "true" });
+  up.onanimationend = () => up.remove();
+  $("balance").append(up);
 }
 
 /** The way out: the button in the header, and what it opens. */
@@ -227,6 +248,7 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
       hasWon = true;
       if (live && !player!.payee) notice(`You were paid ${dollars(paid)}. "Cash out" sends it to an account of your own.`);
     }
+    if (live && paid) showPaid(paid);
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
     say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${dollars(paid || stake)}.`);
   } else if (!settled.has(key)) {
