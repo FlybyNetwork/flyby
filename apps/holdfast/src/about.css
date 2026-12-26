@@ -13,8 +13,8 @@ header { display: flex; justify-content: space-between; align-items: center; pad
 .name { font-size: 1.15rem; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; }
 .go { padding: 0.8rem 1.7rem; border-radius: 3px; background: var(--signal); color: #14171b; font-weight: 750; text-decoration: none; }
 .go:hover { background: #f7d57e; }
-/* The game needs a mouse, and its first page says so on a phone. */
-@media not all and (any-pointer: fine) { header .go { display: none; } }
+.wants { display: none; font-size: 0.85rem; text-align: right; color: #d4dae0; }
+@media not all and (any-pointer: fine) { header .go { display: none; } .wants { display: block; } }
 .hello { padding: clamp(3.5rem, 11vw, 8rem) 0 clamp(4rem, 12vw, 9rem); }
 h1 { font-size: clamp(2.5rem, 6.6vw, 5rem); max-width: 13ch; letter-spacing: -0.015em; }
 .lede { margin-top: 1.4rem; max-width: 35rem; font-size: 1.28rem; line-height: 1.45; color: #d4dae0; }

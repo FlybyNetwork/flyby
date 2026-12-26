@@ -4,7 +4,7 @@
   <h1>Up or down</h1>
   <p class="lede">A new round every 30 seconds. Players stake on bitcoin going up or down, and the side that was right wins as much from the other as it put up itself.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/predict</code></pre>
-  <p>Players bet against each other, and the contract never owes more than it was given. So that nobody has to play alone, <code>house/main.ts</code> is one more player: a program that takes the side nobody is on, with up to 25 test XLM. <code>npm run dev</code> does not start it, so run it beside that:</p>
+  <p>Players bet against each other, and the contract never owes more than it was given. So that nobody has to play alone, <code>house/main.ts</code> is one more player: a program that takes the side nobody is on, with up to 25 test XLM. <code>npm run dev</code> does not start it. Once that has the page up, run it beside it, and again when you have changed the contract:</p>
   <pre data-name="In a second terminal"><code>npm run house -w @flyby/predict</code></pre>
   <p>Leave it out where stakes are worth something, as whoever runs it may also run the session.</p>
   <section id="rounds">

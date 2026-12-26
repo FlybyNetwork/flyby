@@ -15,7 +15,6 @@ apps/overgrow/public/game.json
 apps/holdfast/public/game.json
 apps/holdfast/game/
 apps/*/public/app.json
-apps/*/public/house.json
 site/public/counter.json
 site/public/oracle.json
 __pycache__/

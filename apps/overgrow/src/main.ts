@@ -359,7 +359,16 @@ async function open() {
         // Without tokens, it takes the next call many seconds to fail.
         notice("No new tokens for your network right now. Trying anyway.", 8000);
       });
-      await player.join(free[Math.floor((Math.random() * free.length) / 2)]!);
+      for (;;) {
+        const [seat] = free.splice(Math.floor((Math.random() * free.length) / 2), 1);
+        try {
+          await player.join(seat!);
+          break;
+        } catch (e) {
+          // Someone else sat down there in the same moment.
+          if (!free.length || !(e instanceof Error) || e.message !== "SeatTaken") throw e;
+        }
+      }
       grownAt = Number.NEGATIVE_INFINITY;
       say("You have a seat.");
       // Not from someone who went elsewhere meanwhile.

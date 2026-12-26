@@ -404,7 +404,7 @@ async function open() {
   };
   addEventListener("pointermove", early);
   addEventListener("keydown", early);
-  $("closed").textContent = "";
+  closed("");
   $("none").hidden = $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
   $("connect").hidden = !onTestnet(flyby);
   $("test").hidden = onTestnet(flyby);

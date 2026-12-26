@@ -3,7 +3,6 @@
 import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
-import { toBase58 } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
 import { LEAST } from "../src/player.ts";
 import { Predict } from "../src/predict.ts";
@@ -91,9 +90,11 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const mine = (await stakeOf.view({ ...from, args: { ...args, player: me } })).value as Pair;
     // A round that nobody has a stake in never gets a result, and its own may have been refused.
     if (!mine[0] && !mine[1]) return over || args.round < open;
+    if (!over) return false;
     // Also a lost one, for the contract to forget it.
-    if (over) await run(wallet, claim.invocation(from.address, gas(), args), claim);
-    return over;
+    await run(wallet, claim.invocation(from.address, gas(), args), claim);
+    await lasting(flyby);
+    return true;
   }
 
   async function collect() {
@@ -168,5 +169,5 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     unfollow();
     clearInterval(tick);
   };
-  return Object.assign(stop, { act, player: toBase58(me) });
+  return Object.assign(stop, { act });
 }

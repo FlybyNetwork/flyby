@@ -66,8 +66,9 @@ body > footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-heigh
 #speed { min-height: 1lh; }
 [hidden] { display: none !important; }
 @media (max-width: 640px) {
-#price { display: block; font-size: 1rem; font-weight: 600; min-width: 11ch; }
-#of { display: block; font-size: 0.7rem; line-height: 1.1; color: var(--faint); }
+  body > header { gap: 0.5rem 0.7rem; }
+  p:has(> #price) { margin-left: auto; }
+  #price { min-width: 0; min-height: 1lh; }
   #mute { width: 2.5rem; height: 2.25rem; margin-block: -0.25rem; }
   /* All on one row, so that the board does not move under a finger when the button comes. */
   #stakes { margin-left: 0; order: 1; }
@@ -85,4 +86,10 @@ body > footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-heigh
   #start .wide { display: none; }
   #log { margin-left: 0; width: 100%; white-space: normal; }
   #log li + li { display: none; }
+}
+@media (max-width: 374px) {
+  body > header { gap: 0.5rem; }
+  #stakes button { padding: 0 0.4rem; }
+  #balance, #cash { font-size: 0.8rem; }
+  #cash { padding: 0 0.4rem; }
 }
