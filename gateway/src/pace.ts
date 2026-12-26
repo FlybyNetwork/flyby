@@ -31,21 +31,27 @@ export function startPace(
   const idleMs = Math.max(IDLE_MS, fastMs);
   const stop = new AbortController();
   let until = Date.now() + lingerMs;
+  let sparing = false;
   let blockMs = fastMs;
+  /** What the engine was last told. It starts at full speed. */
+  let told = JSON.stringify(driver(fastMs));
   /** The most that the council can keep up with, as far as we know. */
   let quickMs = fastMs;
   /** A change without an answer may have been made. */
   let unsure = false;
   let change = Promise.resolve();
   let speedUp: Promise<void> | undefined;
-  let sparing = false;
+
+  function driver(ms: number) {
+    if (!onDemand) return { mode: "interval", intervalMilliseconds: String(ms) };
+    const slowly = sparing || (ms !== fastMs && ms !== idleMs);
+    return { mode: "instant", minGapMilliseconds: slowly ? ms : GAP_MS, heartbeatMilliseconds: Math.max(ms, HEARTBEAT_MS) };
+  }
 
   function set(ms: number) {
     change = change.then(async () => {
-      if (blockMs === ms && !unsure) return;
-      const params = !onDemand
-        ? { mode: "interval", intervalMilliseconds: String(ms) }
-        : { mode: "instant", minGapMilliseconds: ms === fastMs || (ms === idleMs && !sparing) ? GAP_MS : ms, heartbeatMilliseconds: Math.max(ms, HEARTBEAT_MS) };
+      const params = driver(ms);
+      if (told === JSON.stringify(params) && !unsure) return;
       unsure = true;
       const answer = await fetch(node, {
         method: "POST",
@@ -56,6 +62,7 @@ export function startPace(
       const { error } = await answer.json();
       if (error) throw new Error(`The engine kept its speed: ${error.message}`);
       blockMs = ms;
+      told = JSON.stringify(params);
       unsure = false;
     }).catch(onError);
     return change;
