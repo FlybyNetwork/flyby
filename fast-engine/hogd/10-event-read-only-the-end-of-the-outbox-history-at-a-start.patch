@@ -1,0 +1,235 @@
+event: read only the end of the outbox history at a start
+
+A start read the header and the payload of every record since genesis and
+looked for each one's events file, so it took minutes on a long chain. It now
+reads the last 1,024 records and both sides of each epoch origin, and checks
+from the names that no height is missing. Older records were always checked
+when one is loaded, and still are.
+
+The history also said which events files must not be removed. Now a block that
+finds a file of its name when it publishes keeps that file for good.
+
+diff --git a/hogd/hog_event/event_block_context.cc b/hogd/hog_event/event_block_context.cc
+index 91c6668b..ccf5ee56 100644
+--- a/hogd/hog_event/event_block_context.cc
++++ b/hogd/hog_event/event_block_context.cc
+@@ -213,7 +213,7 @@ EventBlockContext::sync_file(x23::CoroGuard const & /*unused*/)
+   }
+ }
+ 
+-void
++bool
+ EventBlockContext::publish_file(x23::CoroGuard const &g,
+                                 SHA256Hash const &hash)
+ {
+@@ -228,7 +228,7 @@ EventBlockContext::publish_file(x23::CoroGuard const &g,
+     if (!synced_early_) {
+       sync_file(g);
+     }
+-    return;
++    return true;
+   }
+   if (errno != EEXIST) {
+     panic("failed to link events file '{}' to '{}': {}", old_name, new_name,
+@@ -243,6 +243,7 @@ EventBlockContext::publish_file(x23::CoroGuard const &g,
+     panic("failed to rename events file '{}' to '{}': {}", old_name, new_name,
+           strerror(errno));
+   }
++  return false;
+ }
+ 
+ x23::Detached
+@@ -480,7 +481,7 @@ EventBlockContext::finish_file_write()
+   debug("time to sync {} ns,", (ts4 - ts3).count());
+ }
+ 
+-x23::Async<void>
++x23::Async<bool>
+ EventBlockContext::finish_file(SHA256Hash const &hash,
+                                bool empty_file_published)
+ {
+@@ -496,11 +497,11 @@ EventBlockContext::finish_file(SHA256Hash const &hash,
+     log_stats.publish_ns = 0;
+     file_done_.store(true);
+     file_done_.broadcast(pool);
+-    co_return;
++    co_return false;
+   }
+   ensure_file(g);
+   auto ts4 = x23::fastclock::now();
+-  publish_file(g, hash);
++  const bool found_file = !publish_file(g, hash);
+   auto ts5 = x23::fastclock::now();
+   log_stats.publish_ns = (ts5 - ts4).count();
+   warn_slow_phase("publish", block_id_, *log_stats.publish_ns);
+@@ -515,6 +516,7 @@ EventBlockContext::finish_file(SHA256Hash const &hash,
+   }
+   file_done_.store(true);
+   file_done_.broadcast(pool);
++  co_return found_file;
+ }
+ 
+ x23::Async<void>
+diff --git a/hogd/hog_event/event_block_context.h b/hogd/hog_event/event_block_context.h
+index 50857d9e..8eb7e44d 100644
+--- a/hogd/hog_event/event_block_context.h
++++ b/hogd/hog_event/event_block_context.h
+@@ -216,7 +216,8 @@ public:
+   x23::Async<void> finish_file_write();
+   // [empty_file_published]: the events file every empty block shares is
+   // durable and will not be removed, so an empty block need not publish it.
+-  x23::Async<void> finish_file(SHA256Hash const &hash,
++  // Returns whether there was a file of this name already.
++  x23::Async<bool> finish_file(SHA256Hash const &hash,
+                                bool empty_file_published = false);
+ 
+   x23::Async<void> wait_file_done();
+@@ -290,7 +291,8 @@ private:
+   // Because the name outlives its creator, no block may unlink it on its own
+   // authority.  EventRPCContext refcounts the name across live block contexts
+   // and reclaims it when the last holder is torn down.
+-  void publish_file(x23::CoroGuard const &g, SHA256Hash const &hash);
++  // Returns false if it replaced a file.
++  bool publish_file(x23::CoroGuard const &g, SHA256Hash const &hash);
+ 
+   static x23::ThreadPool &get_threadpool()
+   {
+diff --git a/hogd/hog_event/indexer_outbox.cc b/hogd/hog_event/indexer_outbox.cc
+index 1ff0852c..d1e25e57 100644
+--- a/hogd/hog_event/indexer_outbox.cc
++++ b/hogd/hog_event/indexer_outbox.cc
+@@ -1306,14 +1306,14 @@ IndexerOutboxStore::validate_committed_history_unlocked(
+     std::optional<BlockHeight> max_height) const
+ {
+   ++committed_history_scan_count_;
+-  auto records = enumerate_committed_records_raw();
+-  if (!records) {
+-    co_return std::unexpected(records.error());
+-  }
+   auto origins = enumerate_epoch_origins_raw();
+   if (!origins) {
+     co_return std::unexpected(origins.error());
+   }
++  auto records = enumerate_committed_edges_raw(*origins);
++  if (!records) {
++    co_return std::unexpected(records.error());
++  }
+   auto current_origin = load_current_epoch_origin();
+   if (!current_origin) {
+     co_return std::unexpected(current_origin.error());
+@@ -1385,9 +1385,14 @@ IndexerOutboxStore::validate_committed_history_unlocked(
+             "height {}",
+             record.block_height, *max_height));
+       }
++      // Records between the edges are not loaded; that they are all there is
++      // known from their names.
++      const bool follows_gap = !first_record &&
++                               previous->block_height != INT64_MAX &&
++                               record.block_height > previous->block_height + 1;
+       if ((first_record && (record.block_height != origin.first_height ||
+                             record.prev_hash != origin.first_prev_hash)) ||
+-          (!first_record &&
++          (!first_record && !follows_gap &&
+            (previous->block_height == INT64_MAX ||
+             record.block_height != previous->block_height + 1 ||
+             record.prev_hash != previous->consensus_hash))) {
+@@ -1615,6 +1620,46 @@ IndexerOutboxStore::enumerate_committed_records_raw() const
+   return records;
+ }
+ 
++IndexerOutboxStatus<std::vector<IndexerOutboxCommittedRecordInfo>>
++IndexerOutboxStore::enumerate_committed_edges_raw(
++    const std::vector<IndexerOutboxEpochOriginInfo> &origins) const
++{
++  auto names = list_names();
++  if (!names) {
++    return std::unexpected(names.error());
++  }
++  std::vector<BlockHeight> heights;
++  for (const std::string &name : *names) {
++    if (auto height =
++            parse_filename_identity<BlockHeight>(name, kCommittedPrefix)) {
++      heights.push_back(*height);
++    }
++  }
++  std::ranges::sort(heights);
++
++  std::set<BlockHeight> edges;
++  for (const auto &origin : origins) {
++    edges.insert(origin.first_height);
++    edges.insert(origin.first_height - 1);
++  }
++  std::vector<IndexerOutboxCommittedRecordInfo> records;
++  for (size_t i = 0; i < heights.size(); ++i) {
++    if (i > 0 && heights[i] != heights[i - 1] + 1) {
++      return std::unexpected("committed outbox chain is discontinuous");
++    }
++    if (i > 0 && i + kValidatedTail < heights.size() &&
++        !edges.contains(heights[i])) {
++      continue;
++    }
++    auto record = load_committed_record_info_header(heights[i]);
++    if (!record) {
++      return std::unexpected(record.error());
++    }
++    records.push_back(std::move(*record));
++  }
++  return records;
++}
++
+ IndexerOutboxStatus<std::vector<IndexerOutboxEpochOriginInfo>>
+ IndexerOutboxStore::enumerate_epoch_origins_raw() const
+ {
+diff --git a/hogd/hog_event/indexer_outbox.h b/hogd/hog_event/indexer_outbox.h
+index 9ef68657..3d562f2f 100644
+--- a/hogd/hog_event/indexer_outbox.h
++++ b/hogd/hog_event/indexer_outbox.h
+@@ -272,6 +272,14 @@ private:
+   x23::Async<IndexerOutboxStatus<IndexerOutboxValidatedHistory>>
+   validate_committed_history_unlocked(
+       std::optional<BlockHeight> max_height = std::nullopt) const;
++  // How many records before the end of the history a start reads and checks.
++  // Older ones are checked whenever one is loaded.
++  static constexpr size_t kValidatedTail = 1024;
++  // The records a start checks: the tail, and both sides of every epoch origin.
++  // Fails if a height between the first and the last has no record.
++  IndexerOutboxStatus<std::vector<IndexerOutboxCommittedRecordInfo>>
++  enumerate_committed_edges_raw(
++      const std::vector<IndexerOutboxEpochOriginInfo> &origins) const;
+   IndexerOutboxStatus<std::vector<std::string>> list_names() const;
+   // kSynced is the crash-safe sequence: the bytes are fsynced before the final
+   // name is linked, and the directory is fsynced after. kDeferred links the
+diff --git a/hogd/hog_event/rpc_context.cc b/hogd/hog_event/rpc_context.cc
+index 18c37a4f..2a81c372 100644
+--- a/hogd/hog_event/rpc_context.cc
++++ b/hogd/hog_event/rpc_context.cc
+@@ -407,7 +407,14 @@ EventRPCContext::close_block(BlockID block_id, BlockHeight block_height)
+       retain_events_file(out_hash);
+       empty_file_published = empty_file_published_;
+     }
+-    co_await context->get().finish_file(out_hash, empty_file_published);
++    const bool found_file =
++        co_await context->get().finish_file(out_hash, empty_file_published);
++    if (found_file) {
++      // It may belong to a record of an earlier run, so it is kept for good.
++      x23::CoroGuard g;
++      co_await g(lock_);
++      retain_events_file(out_hash);
++    }
+   } catch (const std::exception &e) {
+     panic("failed to durably close event block {}: {}", block_id, e.what());
+   } catch (...) {
+@@ -873,10 +880,11 @@ EventRPCContext::reconcile_outbox_tip(BlockID block_id,
+   }
+ 
+   // Committed records reference their <event_root>.events files, so every
+-  // validated record takes a permanent claim on its file's name. This is what
++  // record read here takes a permanent claim on its file's name. This is what
+   // stops a later live block that happens to share a root (every empty block
+   // does) from unlinking a record's payload when it is abandoned. Records
+-  // committed after this point take their claim in commit_block.
++  // committed after this point take their claim in commit_block, and older
++  // ones get theirs in close_block, when a block finds their file.
+   {
+     x23::CoroGuard g;
+     co_await g(lock_);

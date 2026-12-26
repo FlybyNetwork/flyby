@@ -1,0 +1,45 @@
+cli: end the version with the name of this build
+
+A program that starts the node must know before that whether it takes the
+new options: the version now ends in "flyby.1".
+
+diff --git a/crates/cli/src/app.rs b/crates/cli/src/app.rs
+index 6d00514..ac47b14 100644
+--- a/crates/cli/src/app.rs
++++ b/crates/cli/src/app.rs
+@@ -7,6 +7,10 @@ use clap_complete::Shell;
+ use serde_json::json;
+ use std::path::{Path, PathBuf};
+ 
++/// Ends the version, so that who starts this program knows what it can do:
++/// blocks on demand and `flyby_next`.
++const BUILD_NAME: &str = "flyby.1";
++
+ #[derive(Parser)]
+ #[command(name = "thruput", about = "Thruput smart contract development tools")]
+ struct Cli {
+@@ -2107,7 +2111,7 @@ impl TokenCommand {
+ fn cli_command(bundle_identity: &thruput_bundle_identity::BundleIdentity) -> clap::Command {
+     Cli::command()
+         .styles(Print::command_styles())
+-        .version(bundle_identity.to_string())
++        .version(format!("{bundle_identity} {BUILD_NAME}"))
+ }
+ 
+ fn parse_cli(bundle_identity: &thruput_bundle_identity::BundleIdentity) -> Cli {
+diff --git a/crates/cli/tests/cli_integration_test.rs b/crates/cli/tests/cli_integration_test.rs
+index 08e0bce..7afe1c2 100644
+--- a/crates/cli/tests/cli_integration_test.rs
++++ b/crates/cli/tests/cli_integration_test.rs
+@@ -1054,7 +1054,10 @@ fn version_flag_works() {
+         .map_or("unavailable", |commit| &commit[..8]);
+     assert_eq!(
+         stdout,
+-        format!("thruput {} (commit {commit})\n", expected.crate_version())
++        format!(
++            "thruput {} (commit {commit}) flyby.1\n",
++            expected.crate_version()
++        )
+     );
+ }
+ 

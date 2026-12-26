@@ -1,0 +1,135 @@
+node-supervisor: remember the tip instead of asking for it each block
+
+The driver is the only one that makes blocks, so after a commit it knows
+the scheduler's tip. This saves one round trip in front of every block.
+The remembered tip is used up when a block begins and put back only by a
+commit that succeeded, so after any error or cancelled block the driver
+asks the scheduler as before.
+
+diff --git a/crates/node-supervisor/src/block_driver.rs b/crates/node-supervisor/src/block_driver.rs
+index 670a602..06c1e37 100644
+--- a/crates/node-supervisor/src/block_driver.rs
++++ b/crates/node-supervisor/src/block_driver.rs
+@@ -729,6 +729,7 @@ impl BlockDriverTask {
+             ticker: None,
+             begun: None,
+             due: None,
++            tip: None,
+             fruitless: 0,
+         };
+         driver.shared_clock.set_clock(&driver.clock);
+@@ -785,6 +786,9 @@ enum Wake {
+     Command(Command),
+ }
+ 
++/// A block and its value.
++type Tip = (BlockID, ConsensusValue);
++
+ struct Driver {
+     committed: watch::Sender<i64>,
+     scheduler: SchedulerCoord_SchedulerCoord1_Client,
+@@ -799,6 +803,8 @@ struct Driver {
+     begun: Option<Instant>,
+     /// When a block that something waits for may begin.
+     due: Option<Instant>,
++    /// The scheduler's tip, when this driver made it: nobody else makes blocks.
++    tip: Option<Tip>,
+     /// Blocks in a row that ran nothing though transactions were pending.
+     fruitless: u32,
+ }
+@@ -924,7 +930,7 @@ impl Driver {
+         let result = tokio::select! {
+             biased;
+             _ = &mut *shutdown => return Step::Stop,
+-            result = drive_one_block(&self.scheduler, |parent| {
++            result = drive_one_block(&self.scheduler, &mut self.tip, |parent| {
+                 Ok(self.clock.timepoint_after(parent, SystemTime::now()))
+             }) => result,
+         };
+@@ -1139,7 +1145,7 @@ impl Driver {
+                 _ = &mut *shutdown => {
+                     return (Err(BlockProductionError::OutcomeUnknown), Step::Stop);
+                 }
+-                result = tokio::time::timeout(timeout, drive_one_block(&self.scheduler, |parent| {
++                result = tokio::time::timeout(timeout, drive_one_block(&self.scheduler, &mut self.tip, |parent| {
+                     match requested {
+                         Some(requested) if requested < parent.timepoint => {
+                             Err(BlockProductionError::TimepointBeforeTip {
+@@ -1283,33 +1289,38 @@ enum DriveOutcome {
+ /// block's timepoint from its parent's.
+ async fn drive_one_block(
+     scheduler: &SchedulerCoord_SchedulerCoord1_Client,
++    tip: &mut Option<Tip>,
+     timepoint: impl FnOnce(Parent) -> Result<u64, BlockProductionError>,
+ ) -> Result<DriveOutcome, BlockProductionError> {
+-    let tip = scheduler.schedcoord_get_tip().await.map_err(|source| {
+-        BlockProductionError::SchedulerRpc {
+-            op: "schedcoord_get_tip",
+-            source,
+-        }
+-    })?;
+-
+-    let db_tip = match tip {
+-        SchedulerGetTipResult::SchedulerGetTipOK { db_tip } => db_tip,
+-        SchedulerGetTipResult::SchedulerGetTipNoGenesisBlock => return Ok(DriveOutcome::NoGenesis),
+-        other => {
+-            return Err(BlockProductionError::UnexpectedTipResult {
+-                result: format!("{other:?}"),
+-            });
+-        }
++    // Only a block that is committed below puts it back.
++    let parent = match tip.take() {
++        Some(parent) => parent,
++        None => match scheduler.schedcoord_get_tip().await.map_err(|source| {
++            BlockProductionError::SchedulerRpc {
++                op: "schedcoord_get_tip",
++                source,
++            }
++        })? {
++            SchedulerGetTipResult::SchedulerGetTipOK { db_tip } => (db_tip.id, db_tip.value),
++            SchedulerGetTipResult::SchedulerGetTipNoGenesisBlock => {
++                return Ok(DriveOutcome::NoGenesis);
++            }
++            other => {
++                return Err(BlockProductionError::UnexpectedTipResult {
++                    result: format!("{other:?}"),
++                });
++            }
++        },
+     };
+ 
+-    let timepoint = timepoint(Parent::of(&db_tip.value.proposal_header))?;
++    let timepoint = timepoint(Parent::of(&parent.1.proposal_header))?;
+     let proposal_context = ProposalContext {
+         protocol: Protocol::new(0),
+         proposer: ValidatorID::default(),
+         block_timepoint: TimePoint::new(timepoint),
+     };
+     let proposed = scheduler
+-        .schedulercoord_propose_block(&db_tip.id, &proposal_context)
++        .schedulercoord_propose_block(&parent.0, &proposal_context)
+         .await
+         .map_err(|source| BlockProductionError::ProposalOutcomeUnknown { source })?;
+ 
+@@ -1329,11 +1340,12 @@ async fn drive_one_block(
+         }
+     };
+ 
+-    commit_proposed_block(scheduler, db_tip.value, proposed_block).await
++    commit_proposed_block(scheduler, tip, parent.1, proposed_block).await
+ }
+ 
+ async fn commit_proposed_block(
+     scheduler: &SchedulerCoord_SchedulerCoord1_Client,
++    tip: &mut Option<Tip>,
+     parent_value: ConsensusValue,
+     proposed_block: SchedulerProposedBlock,
+ ) -> Result<DriveOutcome, BlockProductionError> {
+@@ -1358,6 +1370,7 @@ async fn commit_proposed_block(
+         }
+     };
+     if outcome == SchedulerCommitOutcome::SchedulerCommitOK {
++        *tip = Some((block_id, value));
+         return Ok(DriveOutcome::Committed {
+             block_id,
+             height: *height,

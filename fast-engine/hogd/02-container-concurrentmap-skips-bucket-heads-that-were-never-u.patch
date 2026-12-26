@@ -1,0 +1,708 @@
+container: ConcurrentMap skips bucket heads that were never used
+
+Every block walks two lock maps of 1M heads each, twice, to find a few
+entries. One bit per 64 heads now says which may be in use, so a walk or a
+clear costs what the entries cost. An empty map of 1M heads took 2.9 ms
+per insert-and-clear cycle with 8 workers, and now takes no measurable time.
+
+diff --git a/hogd/container/concurrent_map.h b/hogd/container/concurrent_map.h
+index bebf3abb..ce67f45b 100644
+--- a/hogd/container/concurrent_map.h
++++ b/hogd/container/concurrent_map.h
+@@ -11,6 +11,7 @@
+ #include <future>
+ #include <memory>
+ #include <mutex>
++#include <ranges>
+ #include <type_traits>
+ #include <utility>
+ #include <vector>
+@@ -127,11 +128,17 @@ public:
+     }
+   }
+ 
+-  template<typename Allocator, typename... Args>
++  // [before_head_fill] runs before each attempt to turn an empty bucket head
++  // into a non-empty one, so whatever it records is in place before the
++  // entry is reachable. It may run for an attempt that loses the race.
++  template<typename Allocator, typename BeforeHeadFill, typename... Args>
+   requires std::constructible_from<Value, Args...>
+-  static Value *insert(std::atomic<value_bucket_t *> *scan_ptr,
+-                       Allocator &allocator, const KeyType &key, Args &&...args)
++  static Value *insert_notify(std::atomic<value_bucket_t *> *scan_ptr,
++                              Allocator &allocator,
++                              BeforeHeadFill &&before_head_fill,
++                              const KeyType &key, Args &&...args)
+   {
++    std::atomic<value_bucket_t *> *const head = scan_ptr;
+     // The value bucket that we might create in this iteration of insert.
+     // Starts as nullptr, instantiated if we try to insert.
+     value_bucket_t *new_value_bucket = nullptr;
+@@ -154,6 +161,9 @@ public:
+         }
+         assert(KeyEqual{}(new_value_bucket->key_, key));
+ 
++        if (scan_ptr == head) {
++          before_head_fill();
++        }
+         if (scan_ptr->compare_exchange_strong(next_value_bucket,
+                                               new_value_bucket,
+                                               std::memory_order_release,
+@@ -182,6 +192,15 @@ public:
+       next_value_bucket = scan_ptr->load(std::memory_order_acquire);
+     }
+   }
++
++  template<typename Allocator, typename... Args>
++  requires std::constructible_from<Value, Args...>
++  static Value *insert(std::atomic<value_bucket_t *> *scan_ptr,
++                       Allocator &allocator, const KeyType &key, Args &&...args)
++  {
++    return insert_notify(
++        scan_ptr, allocator, [] {}, key, std::forward<Args>(args)...);
++  }
+ };
+ 
+ } // namespace detail
+@@ -209,6 +228,12 @@ public:
+   using bucket_array_t =
+       std::vector<std::atomic<value_bucket_t *>, BucketAllocator>;
+   using value_allocator_t = BumpAllocator<value_bucket_t, 8192>;
++  // One bit per group of bucket heads, set when a head in the group may be
++  // non-null. Iteration and clearing visit only marked groups, so their cost
++  // follows the number of entries rather than the size of the head array.
++  using occupancy_t = std::vector<std::atomic<uint64_t>>;
++  static constexpr size_t kGroupShift = 6;
++  static constexpr size_t kGroupSize = size_t{1} << kGroupShift;
+ 
+   static constexpr bool kSkipsDestructors =
+       Disposal == ValueDisposal::kSkipDestructors;
+@@ -227,21 +252,22 @@ public:
+ 
+   ~ConcurrentMap()
+   {
+-    Storage storage{std::move(buckets_), std::move(value_allocator_)};
++    Storage storage{std::move(buckets_), std::move(value_allocator_),
++                    std::move(used_)};
+     if (cleared_) {
+       recycle(std::move(storage));
+       return;
+     }
+-    // Clearing walks every bucket head (1M by default), so a pool worker hands
+-    // it to another worker via spawn() rather than stalling; any other thread
++    // Clearing can walk many bucket heads, so a pool worker hands it to
++    // another worker via spawn() rather than stalling; any other thread
+     // clears inline, which keeps static teardown synchronous.
+     if (x23::ThreadPool::get_thread_pool() == nullptr) {
+-      dispose_heads(storage.buckets);
++      clear_heads(storage);
+       recycle(std::move(storage));
+       return;
+     }
+     default_threadpool().spawn([storage = std::move(storage)]() mutable {
+-      dispose_heads(storage.buckets);
++      clear_heads(storage);
+       recycle(std::move(storage));
+     });
+   }
+@@ -251,6 +277,17 @@ public:
+   // from a pool worker.
+   static void wait_for_background_recycling() { default_threadpool().drain(); }
+ 
++  // Number of groups of bucket heads that iteration would visit.
++  size_t marked_groups() const
++  {
++    size_t marked = 0;
++    for (const auto &word : used_) {
++      marked += static_cast<size_t>(
++          std::popcount(word.load(std::memory_order_acquire)));
++    }
++    return marked;
++  }
++
+   static_assert(
+       std::unsigned_integral<decltype(Hasher()(std::declval<KeyType>()))>);
+   static_assert(sizeof(decltype(Hasher()(std::declval<KeyType>()))) >=
+@@ -279,8 +316,10 @@ public:
+     assert(buckets_.size() > bucket_index);
+ 
+     auto *bucket = &buckets_[bucket_index];
+-    return value_bucket_t::insert(bucket, *value_allocator_, key,
+-                                  std::forward<Args>(args)...);
++    return value_bucket_t::insert_notify(
++        bucket, *value_allocator_,
++        [this, bucket_index] { mark_used(bucket_index); }, key,
++        std::forward<Args>(args)...);
+   }
+ 
+   template<typename Func>
+@@ -289,12 +328,11 @@ public:
+                          WorkerPool &pool = WorkerPool::get_default_pool())
+   {
+     assert(!cleared_);
+-    pool.for_each_parallel(
+-        buckets_,
++    for_each_marked_chunk(
+         [&f](std::atomic<value_bucket_t *> &bucket) {
+           value_bucket_t::for_each(&bucket, f);
+         },
+-        width);
++        width, pool, false);
+   }
+ 
+   // This variant clears the associated value buckets in the map as
+@@ -307,6 +345,10 @@ public:
+       WorkerPool &pool = WorkerPool::get_default_pool())
+   {
+     assert(!cleared_);
++    if (marked_groups() == 0) {
++      cleared_ = true;
++      return;
++    }
+     std::atomic<size_t> cleared_count = 0;
+     std::vector<std::future<void>> futures;
+     futures.reserve(pool.worker_count());
+@@ -320,21 +362,18 @@ public:
+           size_t start =
+               cleared_count.fetch_add(width, std::memory_order_relaxed);
+           size_t end = std::min<size_t>(start + width, buckets_.size());
+-          for (size_t i = start; i < end; i++) {
+-            if constexpr (kSkipsDestructors) {
+-              // No concurrent inserts, so a load and store replace exchange().
+-              auto &head = buckets_[i];
+-              if (head.load(std::memory_order_relaxed) != nullptr) {
+-                value_bucket_t::for_each(&head, f);
+-                head.store(nullptr, std::memory_order_relaxed);
+-              }
+-            }
+-            else {
+-              value_bucket_t *bucket =
+-                  buckets_[i].exchange(nullptr, std::memory_order_acquire);
+-              value_bucket_t::for_each_destructive(bucket, f);
+-            }
+-          }
++          visit_marked(buckets_, used_, start, end,
++                       [&f](std::atomic<value_bucket_t *> &head) {
++                         if constexpr (kSkipsDestructors) {
++                           value_bucket_t::for_each(&head, f);
++                           head.store(nullptr, std::memory_order_relaxed);
++                         }
++                         else {
++                           value_bucket_t *bucket = head.exchange(
++                               nullptr, std::memory_order_acquire);
++                           value_bucket_t::for_each_destructive(bucket, f);
++                         }
++                       });
+           if (start + width >= buckets_.size()) {
+             return;
+           }
+@@ -346,6 +385,7 @@ public:
+       // Rethrows the exception, if it exists.
+       future.get();
+     }
++    drop_marks(used_);
+     cleared_ = true;
+   }
+ 
+@@ -374,17 +414,20 @@ public:
+   {
+     assert(!cleared_);
+     if constexpr (kSkipsDestructors) {
+-      zero_heads(buckets_);
++      visit_marked(buckets_, used_, 0, buckets_.size(), dispose_head);
++      drop_marks(used_);
+       cleared_ = true;
+       return;
+     }
+-    pool.for_each_parallel(
+-        buckets_,
++    for_each_marked_chunk(
+         [](std::atomic<value_bucket_t *> &bucket) {
+           value_bucket_t::clear(
+               bucket.exchange(nullptr, std::memory_order_acquire));
+         },
+-        width);
++        width, pool,
++        std::is_nothrow_destructible_v<KeyType> &&
++            std::is_nothrow_destructible_v<Value>);
++    drop_marks(used_);
+     cleared_ = true;
+   }
+ 
+@@ -394,13 +437,116 @@ private:
+   struct Storage {
+     bucket_array_t buckets;
+     std::unique_ptr<value_allocator_t> value_allocator;
++    occupancy_t used;
+   };
+ 
+   ConcurrentMap(Storage storage, Hasher hasher)
+     : buckets_(std::move(storage.buckets)),
+-      value_allocator_(std::move(storage.value_allocator)), hasher_(hasher)
++      value_allocator_(std::move(storage.value_allocator)),
++      used_(std::move(storage.used)), hasher_(hasher)
+   {}
+ 
++  static size_t occupancy_words(size_t n_buckets)
++  {
++    const size_t groups = (n_buckets + kGroupSize - 1) >> kGroupShift;
++    return (groups + 63) / 64;
++  }
++
++  // Called before an insert fills an empty bucket head, so a non-empty head
++  // always lies in a marked group. The store happens only the first time a
++  // group is used.
++  void mark_used(size_t bucket_index)
++  {
++    const size_t group = bucket_index >> kGroupShift;
++    auto &word = used_[group / 64];
++    const uint64_t bit = uint64_t{1} << (group % 64);
++    if ((word.load(std::memory_order_relaxed) & bit) == 0) {
++      word.fetch_or(bit, std::memory_order_release);
++    }
++  }
++
++  // Visits the heads in [start, end) that lie in marked groups, in order.
++  template<typename Visit>
++  static void visit_marked(bucket_array_t &buckets, const occupancy_t &used,
++                           size_t start, size_t end, Visit &&visit)
++  {
++    size_t i = start;
++    while (i < end) {
++      const size_t group = i >> kGroupShift;
++      const uint64_t word =
++          used[group / 64].load(std::memory_order_acquire) >> (group % 64);
++      if (word == 0) {
++        // Nothing marked in the rest of this word of marks.
++        i = ((group / 64 + 1) * 64) << kGroupShift;
++        continue;
++      }
++      const size_t marked_group =
++          group + static_cast<size_t>(std::countr_zero(word));
++      const size_t group_end = std::min(end, (marked_group + 1) << kGroupShift);
++      for (i = std::max(i, marked_group << kGroupShift); i < group_end; i++) {
++        visit(buckets[i]);
++      }
++    }
++  }
++
++  static bool any_marked(const occupancy_t &used, size_t start, size_t end)
++  {
++    for (size_t group = start >> kGroupShift; (group << kGroupShift) < end;
++         group++) {
++      if (((used[group / 64].load(std::memory_order_acquire) >> (group % 64)) &
++           1) != 0) {
++        return true;
++      }
++    }
++    return false;
++  }
++
++  // Only once every head is nullptr again.
++  static void drop_marks(occupancy_t &used)
++  {
++    for (auto &word : used) {
++      if (word.load(std::memory_order_relaxed) != 0) {
++        word.store(0, std::memory_order_release);
++      }
++    }
++  }
++
++  // Runs [visit] over the marked heads in chunks of [width] heads. A chunk
++  // with no marked group gets no job. Otherwise each chunk is its own job, as
++  // in WorkerPool::for_each_parallel, so a visitor that throws ends only its
++  // chunk. [batch] is for a visitor that cannot throw: about worker_count()
++  // jobs then take the chunks in turn, as in for_each_parallel_destructive.
++  template<typename Visit>
++  void for_each_marked_chunk(Visit visit, size_t width, WorkerPool &pool,
++                             bool batch)
++  {
++    std::vector<size_t> starts;
++    for (size_t start = 0; start < buckets_.size(); start += width) {
++      if (any_marked(used_, start, std::min(start + width, buckets_.size()))) {
++        starts.push_back(start);
++      }
++    }
++    auto visit_chunk = [&](size_t start) {
++      visit_marked(buckets_, used_, start,
++                   std::min(start + width, buckets_.size()), visit);
++    };
++    if (!batch) {
++      pool.for_each_parallel(starts, visit_chunk, 1);
++      return;
++    }
++    std::atomic<size_t> next = 0;
++    pool.for_each_parallel(
++        std::ranges::iota_view{size_t{0},
++                               std::min(starts.size(), pool.worker_count())},
++        [&](size_t) {
++          for (size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) <
++                         starts.size();) {
++            visit_chunk(starts[i]);
++          }
++        },
++        1);
++  }
++
+   // Cleared storages are recycled through a small bounded per-map-type pool,
+   // so a block-scoped map (e.g. BlockTX's lock maps) does not allocate and
+   // zero a fresh 8MB head array, nor mmap, page-fault and munmap the value
+@@ -439,7 +585,8 @@ private:
+     }
+     // The vector value-initializes every head to nullptr.
+     return Storage{bucket_array_t(n_buckets),
+-                   std::make_unique<value_allocator_t>()};
++                   std::make_unique<value_allocator_t>(),
++                   occupancy_t(occupancy_words(n_buckets))};
+   }
+ 
+   // Requires all heads to be nullptr and the allocator to have been reset.
+@@ -464,48 +611,39 @@ private:
+     return std::max<size_t>(1, buckets_.size() / pool.worker_count());
+   }
+ 
+-  // Recycles storage whose heads are all nullptr and whose values have all
+-  // been destroyed (or, with kSkipDestructors, abandoned): the bucket array
+-  // can be reused as-is and the allocator's regions can be handed out again
+-  // from the start.
++  // Recycles storage whose heads are all nullptr, whose marks are all dropped
++  // and whose values have all been destroyed (or, with kSkipDestructors,
++  // abandoned): the bucket array can be reused as-is and the allocator's
++  // regions can be handed out again from the start.
+   static void recycle(Storage storage) noexcept
+   {
+     storage.value_allocator->reset_all_regions();
+     release_storage(std::move(storage));
+   }
+ 
+-  // Leaves every head nullptr, destroying values unless kSkipDestructors.
+-  static void dispose_heads(bucket_array_t &buckets) noexcept
++  // Leaves a head nullptr, destroying its values unless kSkipDestructors.
++  static void dispose_head(std::atomic<value_bucket_t *> &head) noexcept
+   {
+     if constexpr (kSkipsDestructors) {
+-      zero_heads(buckets);
++      head.store(nullptr, std::memory_order_relaxed);
+     }
+     else {
+-      clear_heads(buckets);
++      value_bucket_t::clear(head.exchange(nullptr, std::memory_order_acquire));
+     }
+   }
+ 
+-  static void clear_heads(bucket_array_t &buckets) noexcept
++  static void clear_heads(Storage &storage) noexcept
+   {
+-    for (auto &bucket : buckets) {
+-      // exchange() rather than load(): the destructor recycles the array, so
+-      // every head must be nullptr afterwards.
+-      value_bucket_t::clear(
+-          bucket.exchange(nullptr, std::memory_order_acquire));
+-    }
+-  }
+-
+-  // Nulls every head without following it; the storage pool's mutex publishes
+-  // the stores.
+-  static void zero_heads(bucket_array_t &buckets) noexcept
+-  {
+-    for (auto &bucket : buckets) {
+-      bucket.store(nullptr, std::memory_order_relaxed);
+-    }
++    // exchange() rather than load(): the destructor recycles the array, so
++    // every head must be nullptr afterwards.
++    visit_marked(storage.buckets, storage.used, 0, storage.buckets.size(),
++                 dispose_head);
++    drop_marks(storage.used);
+   }
+ 
+   bucket_array_t buckets_;
+   std::unique_ptr<value_allocator_t> value_allocator_;
++  occupancy_t used_;
+   Hasher hasher_;
+   bool cleared_ = false;
+ };
+diff --git a/hogd/container/concurrent_map_test.cc b/hogd/container/concurrent_map_test.cc
+index 3d1f5e51..86934251 100644
+--- a/hogd/container/concurrent_map_test.cc
++++ b/hogd/container/concurrent_map_test.cc
+@@ -409,6 +409,265 @@ struct BucketArrayCounts {
+ 
+ } // namespace
+ 
++// Iteration visits only groups of heads marked used. Every entry must be
++// seen exactly once whatever the bucket count and wherever its bucket falls,
++// including bucket counts smaller than one group and keys in the last group.
++TEST(ConcurrentMap, SparseIterationSeesEveryEntryOnce)
++{
++  for (size_t n_buckets : {size_t{1}, size_t{2}, size_t{64}, size_t{128},
++                           size_t{4096}, size_t{8192}, size_t{1} << 20}) {
++    for (uint64_t n_keys :
++         {uint64_t{0}, uint64_t{1}, uint64_t{7}, uint64_t{1000}}) {
++      ConcurrentMap<uint64_t, uint64_t, IntHasher> map(n_buckets);
++      for (uint64_t i = 0; i < n_keys; i++) {
++        // Spread across the head array and always touch its last bucket.
++        uint64_t key = (i * 0x9e37'79b9'7f4a'7c15ULL) | (i == 0 ? ~0ULL : 0);
++        map.insert_or_get(key, i);
++      }
++
++      std::mutex mtx;
++      std::multiset<uint64_t> seen;
++      map.for_each_parallel([&](std::pair<const uint64_t &, uint64_t &> v) {
++        std::scoped_lock lock(mtx);
++        seen.insert(v.second);
++      });
++      ASSERT_EQ(seen.size(), n_keys) << n_buckets;
++      ASSERT_EQ(std::set<uint64_t>(seen.begin(), seen.end()).size(), n_keys);
++
++      seen.clear();
++      map.for_each_parallel_destructive(
++          [&](std::pair<const uint64_t &, uint64_t &> v) {
++            std::scoped_lock lock(mtx);
++            seen.insert(v.second);
++          });
++      ASSERT_EQ(seen.size(), n_keys) << n_buckets;
++      ASSERT_EQ(std::set<uint64_t>(seen.begin(), seen.end()).size(), n_keys);
++    }
++  }
++}
++
++// A recycled head array must carry no marks from its previous map: a map
++// built on it sees only its own entries, in groups the previous map never
++// used as well as in ones it did.
++TEST(ConcurrentMap, RecycledStorageCarriesNoMarks)
++{
++  constexpr size_t kBuckets = 1 << 12;
++  for (int round = 0; round < 8; round++) {
++    ConcurrentMap<uint64_t, uint64_t, IntHasher> map(kBuckets);
++    const uint64_t base = static_cast<uint64_t>(round) * 577;
++    for (uint64_t i = 0; i < 5; i++) {
++      map.insert_or_get(base + i * 131, base + i);
++    }
++    std::mutex mtx;
++    std::set<uint64_t> seen;
++    auto collect = [&](std::pair<const uint64_t &, uint64_t &> v) {
++      std::scoped_lock lock(mtx);
++      seen.insert(v.second);
++    };
++    if (round % 2 == 0) {
++      map.for_each_parallel_destructive(collect);
++    }
++    else {
++      map.for_each_parallel(collect);
++      // Dropped uncleared: the destructor clears through the marks.
++    }
++    ASSERT_EQ(seen.size(), 5u) << round;
++    for (uint64_t i = 0; i < 5; i++) {
++      ASSERT_TRUE(seen.contains(base + i)) << round;
++    }
++    (ConcurrentMap<uint64_t, uint64_t,
++                   IntHasher>::wait_for_background_recycling)();
++  }
++}
++
++// Inserts racing into the same buckets must all be visible to an iteration
++// that starts after every inserter has returned. This catches a missing
++// mark, not a late one; BeforeHeadFillRunsBeforeTheHeadIsFilled covers the
++// order.
++TEST(ConcurrentMap, ConcurrentInsertsAreAllVisited)
++{
++  constexpr size_t kThreads = 8;
++  constexpr uint64_t kPerThread = 1000;
++  constexpr size_t kBuckets = 1 << 12;
++  for (int round = 0; round < 16; round++) {
++    ConcurrentMap<uint64_t, uint64_t, IntHasher> map(kBuckets);
++    std::atomic<bool> start = false;
++    std::vector<std::thread> threads;
++    threads.reserve(kThreads);
++    for (size_t t = 0; t < kThreads; t++) {
++      threads.emplace_back([&, t] {
++        while (!start.load(std::memory_order_acquire)) {
++          std::this_thread::yield();
++        }
++        for (uint64_t i = 0; i < kPerThread; i++) {
++          // Every thread walks the same buckets in the same order.
++          const uint64_t key = i * kThreads + t;
++          map.insert_or_get(key * (kBuckets / 16) + (key % 16), key);
++        }
++      });
++    }
++    start.store(true, std::memory_order_release);
++    for (auto &thread : threads) {
++      thread.join();
++    }
++    std::mutex mtx;
++    std::vector<uint64_t> seen;
++    map.for_each_parallel([&](std::pair<const uint64_t &, uint64_t &> v) {
++      std::scoped_lock lock(mtx);
++      seen.push_back(v.second);
++    });
++    std::ranges::sort(seen);
++    ASSERT_EQ(seen.size(), kThreads * kPerThread) << round;
++    for (uint64_t i = 0; i < seen.size(); i++) {
++      ASSERT_EQ(seen[i], i) << round;
++    }
++  }
++}
++
++// Chunks are [width] heads, as before: a visitor that throws ends its own
++// chunk and no other. Buckets 0 and 2000 share a word of marks but not a
++// 1024-head chunk; with width 1, neighbouring heads are separate chunks.
++TEST(ConcurrentMap, ThrowingVisitorEndsOnlyItsChunk)
++{
++  using map_t = ConcurrentMap<uint64_t, uint64_t, IntHasher>;
++  std::atomic<int> visits = 0;
++  auto visit = [&](std::pair<const uint64_t &, uint64_t &>) {
++    visits.fetch_add(1, std::memory_order_relaxed);
++    throw std::runtime_error("visitor failed");
++  };
++  {
++    map_t map(1 << 20);
++    map.insert_or_get(0, 0);
++    map.insert_or_get(2000, 1);
++    map.insert_or_get(900'000, 2);
++    EXPECT_THROW(map.for_each_parallel(visit), std::runtime_error);
++    EXPECT_EQ(visits.exchange(0), 3);
++  }
++  {
++    map_t map(16);
++    map.insert_or_get(0, 0);
++    map.insert_or_get(1, 1);
++    EXPECT_THROW(map.for_each_parallel(visit, 1), std::runtime_error);
++    EXPECT_EQ(visits.exchange(0), 2);
++    // Same chunk: the throw on the first head ends it.
++    EXPECT_THROW(map.for_each_parallel(visit, 16), std::runtime_error);
++    EXPECT_EQ(visits.exchange(0), 1);
++  }
++  {
++    // A destructive visitor that throws leaves marks behind for the
++    // destructor, which must still empty every head.
++    map_t map(1 << 20);
++    map.insert_or_get(0, 0);
++    map.insert_or_get(2000, 1);
++    map.insert_or_get(900'000, 2);
++    EXPECT_THROW(map.for_each_parallel_destructive(visit), std::runtime_error);
++    EXPECT_GE(visits.load(), 1);
++    EXPECT_GT(map.marked_groups(), 0u);
++  }
++  map_t::wait_for_background_recycling();
++  map_t recycled(1 << 20);
++  EXPECT_EQ(recycled.marked_groups(), 0u);
++  int entries = 0;
++  recycled.for_each_parallel(
++      [&](std::pair<const uint64_t &, uint64_t &>) { entries++; });
++  EXPECT_EQ(entries, 0);
++}
++
++// The callback of insert_notify must run before the entry is reachable from
++// the head, and only for inserts that fill an empty head.
++TEST(ConcurrentMap, BeforeHeadFillRunsBeforeTheHeadIsFilled)
++{
++  using bucket_t = detail::ValueBucket<uint64_t, int>;
++  std::atomic<bucket_t *> head = nullptr;
++  BumpAllocator<bucket_t> allocator;
++  int calls = 0;
++  auto before_fill = [&] {
++    EXPECT_EQ(head.load(), nullptr);
++    calls++;
++  };
++  bucket_t::insert_notify(&head, allocator, before_fill, uint64_t{1}, 10);
++  EXPECT_EQ(calls, 1);
++  ASSERT_NE(head.load(), nullptr);
++  bucket_t::insert_notify(&head, allocator, before_fill, uint64_t{2}, 20);
++  bucket_t::insert_notify(&head, allocator, before_fill, uint64_t{1}, 30);
++  EXPECT_EQ(calls, 1);
++  bucket_t::clear(head.exchange(nullptr));
++}
++
++// Marks follow the heads: set by inserts, dropped by every path that empties
++// the heads, and absent from recycled storage.
++TEST(ConcurrentMap, MarksAreDroppedWithTheHeads)
++{
++  using map_t = ConcurrentMap<uint64_t, uint64_t, IntHasher>;
++  constexpr size_t kBuckets = 1 << 14;
++  auto fill = [](map_t &map) {
++    map.insert_or_get(0, 0);
++    map.insert_or_get(1, 1);
++    map.insert_or_get(5000, 2);
++    map.insert_or_get(kBuckets - 1, 3);
++  };
++  {
++    map_t map(kBuckets);
++    EXPECT_EQ(map.marked_groups(), 0u);
++    fill(map);
++    EXPECT_EQ(map.marked_groups(), 3u);
++    map.for_each_parallel([](std::pair<const uint64_t &, uint64_t &>) {});
++    EXPECT_EQ(map.marked_groups(), 3u);
++    map.clear();
++    EXPECT_EQ(map.marked_groups(), 0u);
++  }
++  {
++    map_t map(kBuckets);
++    fill(map);
++    map.for_each_parallel_destructive(
++        [](std::pair<const uint64_t &, uint64_t &>) {});
++    EXPECT_EQ(map.marked_groups(), 0u);
++  }
++  for (int round = 0; round < 8; round++) {
++    {
++      // Dropped uncleared: the destructor empties the heads.
++      map_t map(kBuckets);
++      fill(map);
++    }
++    map_t::wait_for_background_recycling();
++    map_t map(kBuckets);
++    EXPECT_EQ(map.marked_groups(), 0u) << round;
++  }
++}
++
++// Its own map type, so its own storage pool: each map below reuses the storage
++// of the one before it.
++struct RecycledHeadsHasher : IntHasher {};
++
++// A head left filled in a group whose mark was dropped would be skipped by
++// iteration, so look the old keys up instead.
++TEST(ConcurrentMap, RecycledHeadsAreAllEmpty)
++{
++  using map_t = ConcurrentMap<uint64_t, uint64_t, RecycledHeadsHasher>;
++  constexpr size_t kBuckets = 1 << 14;
++  constexpr uint64_t kKeys = 50'000;
++  for (int how = 0; how < 3; how++) {
++    {
++      map_t map(kBuckets);
++      for (uint64_t k = 0; k < kKeys; k++) {
++        map.insert_or_get(k, k);
++      }
++      if (how == 0) {
++        map.clear();
++      }
++      else if (how == 1) {
++        map.for_each_parallel_destructive(
++            [](std::pair<const uint64_t &, uint64_t &>) {});
++      }
++    }
++    map_t::wait_for_background_recycling();
++    map_t map(kBuckets);
++    for (uint64_t k = 0; k < kKeys; k++) {
++      ASSERT_EQ(map.get(k), nullptr) << how << " " << k;
++    }
++  }
++}
++
+ TEST(ConcurrentMap, RecycledBucketArrayIsEmptyAfterDestructiveIteration)
+ {
+   using map_t = counting_map_t<RecycleAfterDestructive>;
+diff --git a/hogd/container/container_bench.cc b/hogd/container/container_bench.cc
+index 41945d88..843d4ddc 100644
+--- a/hogd/container/container_bench.cc
++++ b/hogd/container/container_bench.cc
+@@ -209,6 +209,10 @@ BENCHMARK_TEMPLATE(bench_concurrent_map_drop_uncommitted,
+     ->Unit(benchmark::kMillisecond);
+ 
+ BENCHMARK(bench_concurrent_map_insert_lowcontention)
++    ->Args({8, 0})
++    ->Args({8, 100})
++    ->Args({8, 10'000})
++    ->Args({8, 4'000'000})
+     ->Args({1, 1'000'000})
+     ->Args({4, 1000000})
+     ->Args({8, 1'000'000})

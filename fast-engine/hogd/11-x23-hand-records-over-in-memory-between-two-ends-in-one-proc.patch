@@ -1,0 +1,558 @@
+x23: hand records over in memory between two ends in one process
+
+The devnode runs every service in one process, and a lone call makes
+about 25 round trips between them over loopback TCP, 0.1 to 0.2 ms each.
+When both ends of a connection belong to the same process, calls and
+replies now go through memory. The bytes are the same, calls are still
+dispatched one at a time and in order, and the socket stays open so that
+a closed end is noticed as before. A connection changes over only when
+no call is outstanding on its socket.
+
+diff --git a/x23/tests/CMakeLists.txt b/x23/tests/CMakeLists.txt
+index 227c619b..3f62a8fd 100644
+--- a/x23/tests/CMakeLists.txt
++++ b/x23/tests/CMakeLists.txt
+@@ -154,6 +154,7 @@ add_x23_gtest(signal)
+ add_x23_gtest(rpc_dispatch)
+ add_x23_gtest(rpc_client)
+ add_x23_gtest(rpc_reader)
++add_x23_gtest(rpc_direct)
+ if(GOOGLETEST_PATH AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+   add_x23_gtest(srpc)
+   target_link_options(test_srpc PRIVATE
+diff --git a/x23/tests/rpc_direct.cc b/x23/tests/rpc_direct.cc
+new file mode 100644
+index 00000000..444eb66b
+--- /dev/null
++++ b/x23/tests/rpc_direct.cc
+@@ -0,0 +1,186 @@
++// Calls between two ends of a TCP connection that are in one process.
++
++#include <gtest/gtest.h>
++
++#include <atomic>
++#include <chrono>
++#include <functional>
++#include <mutex>
++#include <optional>
++#include <thread>
++#include <vector>
++
++#include "tests/xdrtest.hh"
++#include "x23/async.h"
++#include "x23/rpc.h"
++#include "x23/sockio.h"
++#include "x23/threadpool.h"
++
++namespace x23 {
++namespace {
++
++struct EchoServer {
++  using rpc_service = blank_rpc_v1;
++  std::function<Async<Data>(Data)> on_echo = [](Data d) -> Async<Data> {
++    co_return d;
++  };
++  Async<void> null() { co_return; }
++  Async<Data> echo(Data arg) { return on_echo(std::move(arg)); }
++};
++
++void
++wait_until(auto cond)
++{
++  for (int i = 0; i < 5000 && !cond(); ++i)
++    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++  ASSERT_TRUE(cond());
++}
++
++class RpcDirect : public testing::Test {
++protected:
++  EchoServer server_;
++  ThreadPool pool_{4};
++  CoroPoll cp_{pool_};
++  std::atomic<int> server_fd_{-1};
++  std::optional<RpcStream<>::Configurator> stream_;
++  std::optional<RpcClient<blank_rpc_v1>> client_;
++
++  // Connects, and waits until calls go straight to the server.
++  void connect(size_t client_max = default_max_message_size)
++  {
++    auto [port, lfd] = tcp_rpc_server(cp_, 0, [this](auto c) {
++      server_fd_ = c->get_fd();
++      c->server(&server_);
++    });
++    stream_.emplace(
++        rpc_stream(cp_, tcpconnect("127.0.0.1", port).value().release()));
++    (*stream_)->max_message_size = client_max;
++    client_.emplace((*stream_)->client<blank_rpc_v1>());
++    wait_until([this] {
++      client_->null()();
++      return (*stream_)->calls_direct();
++    });
++    cp_.poison(lfd);
++  }
++};
++
++Data
++number(std::uint32_t n)
++{
++  Data d(4);
++  putbe(d.data(), n);
++  return d;
++}
++
++TEST_F(RpcDirect, AnswersAsTheSocketDoes)
++{
++  connect();
++  for (std::uint32_t i = 0; i < 100; ++i)
++    EXPECT_EQ(client_->echo(number(i))(), number(i));
++  const Data big(300'000, 0xaa);
++  EXPECT_EQ(client_->echo(big)(), big);
++}
++
++TEST_F(RpcDirect, DispatchesInTheOrderOfTheCalls)
++{
++  std::vector<std::uint32_t> seen; // Dispatch is one at a time
++  server_.on_echo = [&](Data d) -> Async<Data> {
++    seen.push_back(getbe<std::uint32_t>(d.data()));
++    if (seen.back() % 3 == 0)
++      co_await pool_.bg();
++    co_return d;
++  };
++  connect();
++  std::vector<Async<Data>> replies;
++  for (std::uint32_t i = 0; i < 2000; ++i)
++    replies.push_back(client_->echo(number(i)));
++  for (std::uint32_t i = 0; i < replies.size(); ++i)
++    EXPECT_EQ(replies[i](), number(i));
++  ASSERT_EQ(seen.size(), replies.size());
++  for (std::uint32_t i = 0; i < seen.size(); ++i)
++    ASSERT_EQ(seen[i], i);
++}
++
++TEST_F(RpcDirect, NestedCallsDoNotWaitForEachOther)
++{
++  server_.on_echo = [&](Data d) -> Async<Data> {
++    const auto n = getbe<std::uint32_t>(d.data());
++    if (n > 0)
++      co_await client_->echo(number(n - 1));
++    co_return d;
++  };
++  connect();
++  EXPECT_EQ(client_->echo(number(200))(), number(200));
++}
++
++TEST_F(RpcDirect, PendingCallsFailWhenTheServerGoes)
++{
++  Awaitable<void> never;
++  CoroCB<void> resume(never);
++  server_.on_echo = [&](Data d) -> Async<Data> {
++    co_await never;
++    co_return d;
++  };
++  connect();
++  auto reply = client_->echo(number(1));
++  cp_.poison(server_fd_.load());
++  EXPECT_THROW(reply(), XdrException);
++  EXPECT_THROW(client_->echo(number(2))(), XdrException);
++  resume(); // The late reply has nowhere to go
++}
++
++TEST_F(RpcDirect, ReplyAfterTheClientHasGoneIsDropped)
++{
++  Awaitable<void> later;
++  CoroCB<void> resume(later);
++  std::atomic<bool> called = false;
++  server_.on_echo = [&](Data d) -> Async<Data> {
++    called = true;
++    co_await later;
++    co_return d;
++  };
++  connect();
++  auto reply = client_->echo(number(1));
++  wait_until([&] { return called.load(); });
++  (*stream_)->fail();
++  EXPECT_THROW(reply(), XdrException);
++  resume();
++}
++
++TEST_F(RpcDirect, KeepsTheLimitOnReplies)
++{
++  server_.on_echo = [](Data) -> Async<Data> { co_return Data(2000, 1); };
++  connect(1000);
++  EXPECT_THROW(client_->echo(number(1))(), XdrException);
++}
++
++TEST(RpcDirectStress, ManyThreadsAndConnections)
++{
++  EchoServer server;
++  ThreadPool pool(4);
++  CoroPoll cp(pool);
++  auto [port, lfd] =
++      tcp_rpc_server(cp, 0, [&](auto c) { c->server(&server); });
++  std::vector<std::jthread> threads;
++  for (int t = 0; t < 8; ++t)
++    threads.emplace_back([&cp, port] {
++      for (int round = 0; round < 30; ++round) {
++        auto client =
++            rpc_stream(cp, tcpconnect("127.0.0.1", port).value().release())
++                ->client<blank_rpc_v1>();
++        std::vector<Async<Data>> replies;
++        for (std::uint32_t i = 0; i < 50; ++i) {
++          replies.push_back(client.echo(number(i)));
++          if (i % 10 == 0)
++            client.null()();
++        }
++        for (std::uint32_t i = 0; i < replies.size(); ++i)
++          EXPECT_EQ(replies[i](), number(i));
++      }
++    });
++  threads.clear();
++  cp.poison(lfd);
++}
++
++} // namespace
++} // namespace x23
+diff --git a/x23/x23/rpc.cc b/x23/x23/rpc.cc
+index 91993672..9b2df6e5 100644
+--- a/x23/x23/rpc.cc
++++ b/x23/x23/rpc.cc
+@@ -7,6 +7,9 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <expected>
++#include <map>
++#include <mutex>
++#include <string>
+ #include <sys/socket.h>
+ #include <utility>
+ 
+@@ -36,6 +39,67 @@ RpcStreamImpl::~RpcStreamImpl()
+   cp_->reset(fd_);
+ }
+ 
++// Ends of connections that wait for the other end to show up, by the
++// addresses of their socket.
++struct RpcStreamImpl::Meeting {
++  using Key = std::pair<std::string, std::string>;
++  std::mutex lock_;
++  std::map<Key, RpcStreamImpl *> waiting_;
++
++  static Meeting &get()
++  {
++    static auto *meeting = new Meeting; // Streams may outlive statics
++    return *meeting;
++  }
++};
++
++void
++RpcStreamImpl::find_other_end()
++{
++  sockaddr_storage local{};
++  sockaddr_storage remote{};
++  socklen_t llen = sizeof(local);
++  socklen_t rlen = sizeof(remote);
++  if (getsockname(fd_.get(), reinterpret_cast<sockaddr *>(&local), &llen) ||
++      getpeername(fd_.get(), reinterpret_cast<sockaddr *>(&remote), &rlen) ||
++      (local.ss_family != AF_INET && local.ss_family != AF_INET6))
++    return;
++
++  Meeting::Key key{uformat("{}", HostPort(local)),
++                   uformat("{}", HostPort(remote))};
++  Meeting &m = Meeting::get();
++  std::lock_guard lk(m.lock_);
++  auto it = m.waiting_.find({key.second, key.first});
++  if (it == m.waiting_.end()) {
++    m.waiting_.insert_or_assign(std::move(key), this);
++    return;
++  }
++  RpcStreamImpl *other = it->second;
++  m.waiting_.erase(it);
++  RefPtr<DirectLink> link = *new DirectLink(this, other);
++  for (RpcStreamImpl *end : {this, other}) {
++    end->link_ref_ = link;
++    end->link_.store(link.get(), std::memory_order_release);
++  }
++}
++
++RefPtr<RpcStreamImpl>
++RpcStreamImpl::DirectLink::other_end(const RpcStreamImpl *self)
++{
++  std::lock_guard lk(lock_);
++  RpcStreamImpl *other = ends_[ends_[0] == self];
++  if (!other)
++    return nullptr;
++  return *other;
++}
++
++void
++RpcStreamImpl::DirectLink::cut()
++{
++  std::lock_guard lk(lock_);
++  ends_[0] = ends_[1] = nullptr;
++}
++
+ void
+ RpcStreamImpl::fail()
+ {
+@@ -44,6 +108,14 @@ RpcStreamImpl::fail()
+   if (!ss_.request_stop())
+     return;
+ 
++  {
++    Meeting &m = Meeting::get();
++    std::lock_guard lk(m.lock_);
++    std::erase_if(m.waiting_, [this](auto &w) { return w.second == this; });
++  }
++  if (DirectLink *link = link_.load(std::memory_order_acquire))
++    link->cut();
++
+   auto oldmap = std::exchange(cstate_->xidmap_, {});
+   for (auto [_xid, cb] : oldmap)
+     cb(RecordRef{});
+@@ -88,11 +160,17 @@ RecvBuf::make_room(size_t more)
+ }
+ 
+ std::uint32_t
+-RpcStreamImpl::gen_call_xid(Awaitable<RecordRef> &a)
++RpcStreamImpl::gen_call_xid(Awaitable<RecordRef> &a, bool &direct)
+ {
+   auto cs = cstate_.take();
+   if (ss_.stop_requested())
+     throw XdrException("RPC call on failed file descriptor");
++  // Not while a call is on its way through the socket: this one could
++  // overtake it.
++  if (!cs->direct_ && cs->xidmap_.empty() &&
++      link_.load(std::memory_order_acquire))
++    cs->direct_ = true;
++  direct = cs->direct_;
+   for (;;) {
+     std::uint32_t xid = ++cs->lastxid_;
+     if (auto r = cs->xidmap_.emplace(xid, a); r.second) [[likely]]
+@@ -100,6 +178,128 @@ RpcStreamImpl::gen_call_xid(Awaitable<RecordRef> &a)
+   }
+ }
+ 
++void
++RpcStreamImpl::post_call(Buf record, bool direct)
++{
++  if (direct)
++    if (auto other = link_.load(std::memory_order_acquire)->other_end(this)) {
++      other->deliver_call(std::move(record));
++      return;
++    }
++  // If the other end is gone the socket will tell.
++  cp_->awrite(fd_, std::move(record));
++}
++
++void
++RpcStreamImpl::deliver_call(Buf record)
++{
++  {
++    auto in = inbox_.take();
++    in->calls_.push_back(std::move(record));
++    if (std::exchange(in->draining_, true))
++      return;
++  }
++  [](RefPtr<RpcStreamImpl> self) -> Detached {
++    co_await self->cp_->pool_.bg();
++    self->drain_inbox();
++  }(*this);
++}
++
++void
++RpcStreamImpl::drain_inbox()
++{
++  for (;;) {
++    Buf record = [this] {
++      auto in = inbox_.take();
++      Buf front = std::move(in->calls_.front());
++      in->calls_.pop_front();
++      return front;
++    }();
++
++    rpc_msg msg;
++    size_t hdrbytes = 0;
++    const BufView b = BufView{record}.subspan(4);
++    bool ok = !ss_.stop_requested() && !cp_->poisoned(fd_) &&
++              b.size() <= max_message_size;
++    try {
++      if (ok)
++        hdrbytes = deserialize_from(&msg, b);
++    } catch (const XdrException &e) {
++      debug("RpcStreamImpl deserialization: {}", e.what());
++      ok = false;
++    }
++    if (!ok) {
++      // Leaves draining_ set: nothing more is to be dispatched.
++      fail();
++      return;
++    }
++
++    Buf reply;
++    rpc_msg res;
++    if (RpcService *s = srvmap_.lookup(msg, &res)) {
++      auto awaitable = s->serve(msg, {b.subspan(hdrbytes), b.data() + b.size()});
++      decltype(auto) awaiter = get_awaiter(awaitable);
++      if (awaiter.await_ready())
++        reply = awaiter.await_resume();
++      else
++        [](RefPtr<RpcStreamImpl> self, auto awaitable) -> Detached {
++          self->post_reply(co_await awaitable, true);
++        }(*this, std::move(awaitable));
++    }
++    else
++      reply = make_record(res);
++
++    // Whoever gets the reply may run on for long, so do not let that hold up
++    // the next call.
++    bool last;
++    {
++      auto in = inbox_.take();
++      last = in->calls_.empty();
++      if (last)
++        in->draining_ = false;
++    }
++    if (!reply.empty())
++      post_reply(std::move(reply), last);
++    if (last)
++      return;
++  }
++}
++
++void
++RpcStreamImpl::post_reply(Buf record, bool resume_here)
++{
++  if (auto other = link_.load(std::memory_order_acquire)->other_end(this))
++    other->deliver_reply(record, resume_here);
++}
++
++void
++RpcStreamImpl::deliver_reply(const Buf &record, bool resume_here)
++{
++  const size_t len = record.size() - 4;
++  if (len > max_message_size) {
++    // NOLINTNEXTLINE(readability-static-accessed-through-instance)
++    debug.err("RpcStreamImpl: fd {} received record size {} exceeds maximum {}",
++              get_fd(), len, max_message_size);
++    fail();
++    return;
++  }
++  auto cs = cstate_.take();
++  auto it = cs->xidmap_.find(getbe<std::uint32_t>(record.data() + 4));
++  if (it == cs->xidmap_.end())
++    return;
++  auto cb = std::move(it->second);
++  cs->xidmap_.erase(it);
++  cs.reset();
++
++  auto chunk = RecvChunk::make(len);
++  std::memcpy(chunk->data(), record.data() + 4, len);
++  RecordRef ref{chunk, BufView{chunk->data(), len}};
++  if (resume_here)
++    cb(std::move(ref));
++  else
++    cp_->pool_.make_callback(cb, std::move(ref));
++}
++
+ Detached
+ RpcStreamImpl::reader(SLOC_ARG0)
+ {
+diff --git a/x23/x23/rpc.h b/x23/x23/rpc.h
+index 6fe00a62..472e3579 100644
+--- a/x23/x23/rpc.h
++++ b/x23/x23/rpc.h
+@@ -85,9 +85,11 @@
+ #include <concepts>
+ #include <cstdint>
+ #include <cstdio>
++#include <deque>
+ #include <exception>
+ #include <expected>
+ #include <map>
++#include <mutex>
+ #include <new>
+ #include <print>
+ #include <stop_token>
+@@ -420,6 +422,8 @@ public:
+ 
+   void fail();
+   int get_fd() const { return fd_.get(); }
++  // True once calls go straight to the other end, see DirectLink.
++  bool calls_direct() { return cstate_->direct_; }
+ 
+ protected:
+   UniqueFd fd_;
+@@ -429,12 +433,50 @@ protected:
+ 
+   RpcStreamImpl(CoroPoll &cp, UniqueFd fd);
+   virtual ~RpcStreamImpl();
+-  [[nodiscard]] std::uint32_t gen_call_xid(Awaitable<RecordRef> &);
++  // Also says whether this call is to go straight to the other end.
++  [[nodiscard]] std::uint32_t gen_call_xid(Awaitable<RecordRef> &,
++                                           bool &direct);
++  void post_call(Buf record, bool direct);
++  void find_other_end();
+   Detached reader(SLOC_DECL0);
+   virtual void log_message(std::string msg) = 0;
+ 
+ private:
++  // When both ends of a TCP connection are in this process, their records are
++  // handed over in memory: the same bytes, and calls dispatched one after the
++  // other in the order they were made, but with no system call and no wait for
++  // the thread that polls.  The socket stays open, so that each end still
++  // learns from it when the other goes away.
++  struct DirectLink : RefCount {
++    static constexpr bool kAllowRefPtrConversion = true;
++
++    // An end takes itself out in fail(), which every end that was linked goes
++    // through before it is destroyed.
++    std::mutex lock_;
++    RpcStreamImpl *ends_[2];
++
++    DirectLink(RpcStreamImpl *a, RpcStreamImpl *b) : ends_{a, b} {}
++    RefPtr<RpcStreamImpl> other_end(const RpcStreamImpl *self);
++    void cut();
++  };
++  struct Inbox {
++    std::deque<Buf> calls_;
++    bool draining_{false};
++  };
++  struct Meeting;
++
++  // The first is null until there is a link, which the second then keeps.
++  std::atomic<DirectLink *> link_{nullptr};
++  RefPtr<DirectLink> link_ref_{nullptr};
++  MVar<Inbox> inbox_;
++
++  void deliver_call(Buf record);
++  void drain_inbox();
++  void post_reply(Buf record, bool resume_here);
++  void deliver_reply(const Buf &record, bool resume_here);
++
+   struct ClientState {
++    bool direct_{false};
+     std::uint32_t lastxid_{};
+     std::map<std::uint32_t, CpuHinted<CoroCB<RecordRef>>> xidmap_;
+   };
+@@ -515,6 +557,7 @@ struct RpcStream : public detail::RpcStreamImpl {
+   {
+     if (!reader_running_) {
+       reader_running_ = true;
++      find_other_end();
+       reader();
+     }
+   }
+@@ -550,10 +593,11 @@ struct RpcStream : public detail::RpcStreamImpl {
+     // make_record throws because of illegal XDR values (such as an
+     // invalid union discriminant).
+     Awaitable<detail::RecordRef> a;
+-    putbe(record.data() + 4, msg.xid = gen_call_xid(a));
++    bool direct = false;
++    putbe(record.data() + 4, msg.xid = gen_call_xid(a, direct));
+ 
+     logger_.template log_client<ProcMeta>(msg, std::forward_as_tuple(args...));
+-    cp_->awrite(fd_, std::move(record));
++    post_call(std::move(record), direct);
+ 
+     // The reply stays in the reader's chunk, which rbuf keeps alive.
+     detail::RecordRef rbuf;

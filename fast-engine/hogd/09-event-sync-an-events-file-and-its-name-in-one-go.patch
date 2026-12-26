@@ -1,0 +1,131 @@
+event: sync an events file and its name in one go
+
+The file was synced, linked, unlinked from its temp name, and then the
+directory was synced: two journal commits one after the other (2.1 ms on the
+test server). Linked first, the sync of the file takes the names along (1.4
+ms), and the sync of the directory has little left to do. A block still counts
+as closed only after both. A file already at the name is now replaced by the
+new complete one, since a power cut can have left it without its bytes.
+
+diff --git a/hogd/hog_event/event_block_context.cc b/hogd/hog_event/event_block_context.cc
+index 0a98f058..91c6668b 100644
+--- a/hogd/hog_event/event_block_context.cc
++++ b/hogd/hog_event/event_block_context.cc
+@@ -214,21 +214,33 @@ EventBlockContext::sync_file(x23::CoroGuard const & /*unused*/)
+ }
+ 
+ void
+-EventBlockContext::publish_file(x23::CoroGuard const & /*unused*/,
++EventBlockContext::publish_file(x23::CoroGuard const &g,
+                                 SHA256Hash const &hash)
+ {
+   auto old_name = temp_events_filename(work_directory_, block_id_);
+   auto new_name = final_events_filename(work_directory_, hash);
+-  // link() rather than rename(): rename would clobber, and the destination
+-  // name is shared between blocks (see publish_file's declaration).  EEXIST
+-  // means another block already published an equally valid file under this
+-  // root, so keep theirs and drop ours.
+-  if (link(old_name.c_str(), new_name.c_str()) != 0 && errno != EEXIST) {
++  if (link(old_name.c_str(), new_name.c_str()) == 0) {
++    if (std::remove(old_name.c_str()) != 0) {
++      panic("failed to remove temp events file '{}': {}", old_name,
++            strerror(errno));
++    }
++    // Synced after the link, the file and its name take one journal commit.
++    if (!synced_early_) {
++      sync_file(g);
++    }
++    return;
++  }
++  if (errno != EEXIST) {
+     panic("failed to link events file '{}' to '{}': {}", old_name, new_name,
+           strerror(errno));
+   }
+-  if (std::remove(old_name.c_str()) != 0) {
+-    panic("failed to remove temp events file '{}': {}", old_name,
++  // A power cut may have left the name there without all of its bytes, so
++  // put this complete and synced file in its place.
++  if (!synced_early_) {
++    sync_file(g);
++  }
++  if (std::rename(old_name.c_str(), new_name.c_str()) != 0) {
++    panic("failed to rename events file '{}' to '{}': {}", old_name, new_name,
+           strerror(errno));
+   }
+ }
+@@ -455,9 +467,12 @@ EventBlockContext::finish_file_write()
+         (ts3 - ts).count(), (ts2 - ts).count(), (ts3 - ts2).count(), buffers,
+         total_bytes);
+ 
+-  // Without a file the block is empty, and finish_file() decides.
+-  if (events_file_) {
++  // A large file is worth syncing while the root is still being computed.
++  // finish_file() syncs a small one together with its name.
++  constexpr uint64_t kSyncEarly = 1024 * 1024;
++  if (log_stats.payload_bytes > kSyncEarly) {
+     sync_file(g);
++    synced_early_ = true;
+   }
+   auto ts4 = x23::fastclock::now();
+   log_stats.sync_ns = (ts4 - ts3).count();
+@@ -483,10 +498,7 @@ EventBlockContext::finish_file(SHA256Hash const &hash,
+     file_done_.broadcast(pool);
+     co_return;
+   }
+-  if (!events_file_) {
+-    ensure_file(g);
+-    sync_file(g);
+-  }
++  ensure_file(g);
+   auto ts4 = x23::fastclock::now();
+   publish_file(g, hash);
+   auto ts5 = x23::fastclock::now();
+diff --git a/hogd/hog_event/event_block_context.h b/hogd/hog_event/event_block_context.h
+index 69657f5e..50857d9e 100644
+--- a/hogd/hog_event/event_block_context.h
++++ b/hogd/hog_event/event_block_context.h
+@@ -276,26 +276,21 @@ private:
+   x23::Detached flush_buffer_async(std::vector<uint8_t> buf);
+   void ensure_file(x23::CoroGuard const &g);
+   void sync_file(x23::CoroGuard const &g);
+-  // Publishes the temp file under its content-addressed name, first writer
+-  // wins.
++  // Publishes the temp file under its content-addressed name and syncs its
++  // bytes. The caller syncs the directory.
+   //
+-  // The name is many-to-one over blocks, not one-to-one: every empty block
+-  // shares one name (the empty-trie root is a constant), and two identical
+-  // nominations share one.  So the file is not owned by the block that created
+-  // it, and a link() that treats EEXIST as success is what keeps it immutable
+-  // once published -- a rename would let a later block silently replace an
+-  // earlier block's durable record.
+-  //
+-  // An already-present file is equally valid, not necessarily byte-identical:
+-  // a shared event root pins the event logs and the nondeterministic proposal
+-  // data, but pair order follows per-thread flush order, and the signature
+-  // wrappers are outside both consensus roots.  Which copy survives is
+-  // therefore not observable to anything that validates against the header.
++  // The name is many-to-one over blocks: every empty block shares one name (the
++  // empty-trie root is a constant), and two identical nominations share one. A
++  // file already there is replaced in one step by an equally valid one: a
++  // shared event root pins the event logs and the nondeterministic proposal
++  // data, while pair order and the signature wrappers are outside both
++  // consensus roots, so which copy survives is not observable to anything that
++  // validates against the header.
+   //
+   // Because the name outlives its creator, no block may unlink it on its own
+   // authority.  EventRPCContext refcounts the name across live block contexts
+   // and reclaims it when the last holder is torn down.
+-  void publish_file(x23::CoroGuard const & /*unused*/, SHA256Hash const &hash);
++  void publish_file(x23::CoroGuard const &g, SHA256Hash const &hash);
+ 
+   static x23::ThreadPool &get_threadpool()
+   {
+@@ -352,6 +347,7 @@ private:
+   BlockHeight block_height_ = -1;
+   SHA256Hash root_hash_{};
+   bool has_root_hash_ = false;
++  bool synced_early_ = false;
+   x23::CoroFutex<bool> file_done_ = false;
+ };
+ 

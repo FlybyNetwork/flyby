@@ -64,6 +64,20 @@ No Rust? `docker compose up` does the same in a container.
 `npm start -- --hub C…` joins a hub that is already on the network.
 `live/compose.yaml` serves it all to the public over HTTPS, under names of your own.
 
+### The quicker engine
+
+`npm start` installs Thruput's own release, and everything works on it. Much of its
+work for a block is the same for one call as for thousands, though, and a session makes a block
+for a few calls. [`fast-engine`](fast-engine) has patches that make those cheaper, for Linux on x86-64.
+What each one does, and what it means for a power cut, stands at its top. Docker builds it:
+
+```sh
+docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
+FLYBY_ENGINE=.engine npm start
+```
+
+For `live/compose.yaml` build it first too, and set `FLYBY_ENGINE=/flyby/.engine`.
+
 ## What you can build with
 
 | | |
@@ -144,11 +158,17 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 Hub: [`CDD427BK…HGXI`](https://stellar.expert/explorer/testnet/contract/CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI).
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
-Signing a tap to seeing it confirmed took 22 ms at the median on a rented server with
+Signing a tap to seeing it confirmed took 13 ms at the median on a rented server with
 8 cores, with the session and the player both on it. Far away it takes one trip to the
-gateway and back longer. With 50 players who tap again as soon as they can it took 0.1
-seconds, and with 200 of them 0.3 seconds, at some 600 taps a second. To time a session of
-your own, start its gateway with `--behind-proxy` and run
+gateway and back longer. With players who tap again as soon as they can:
+
+| Players | [Our engine](#the-quicker-engine) | Thruput's release |
+| --- | --- | --- |
+| 1 | 13 ms | 22 ms |
+| 50 | 48 ms, 710 taps a second | 100 ms |
+| 200 | 130 ms, 1,270 taps a second | 300 ms, 600 taps a second |
+
+To time a session of your own, start its gateway with `--behind-proxy` and run
 `node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 20 4`.
 
 ## What to trust, and what is unfinished
@@ -317,7 +337,8 @@ contracts of a session come out the same too, but some of the apps' do not.
 
 ## Licence
 
-Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately.
+Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately. The patches in
+`fast-engine` are to its code.
 
 ## Credits
 

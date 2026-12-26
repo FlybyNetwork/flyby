@@ -1,0 +1,157 @@
+x23: wake one worker for a job, not all of them
+
+Every job put into an empty run queue notified every worker. A block is
+some hundred short jobs that follow each other, so with 8 workers most
+wakes found nothing to do. Now one idle worker is woken at a time, and a
+worker that takes a job wakes the next if jobs are left.
+
+diff --git a/x23/x23/threadpool.cc b/x23/x23/threadpool.cc
+index b56ba0dc..68b8d3c6 100644
+--- a/x23/x23/threadpool.cc
++++ b/x23/x23/threadpool.cc
+@@ -128,20 +128,13 @@ ThreadPool::go(std::vector<Job> &&jobs)
+ 
+   uint64_t now = fastclock::get_ns();
+   QPtr lq;
+-  std::condition_variable *nonempty = nullptr;
+   for (auto &j : jobs) {
+-    int affinity_queue = llc_map->bucket(j.cpuhint);
+-    if (nonempty && qno(lq) != affinity_queue) {
+-      lq.reset();
+-      nonempty->notify_all();
+-      nonempty = nullptr;
+-    }
+-    if (enqueue_selected(lq, j, now))
+-      nonempty = &lq->nonempty;
++    if (lq && qno(lq) != int(llc_map->bucket(j.cpuhint)))
++      unlock_and_wake(lq);
++    enqueue_selected(lq, j, now);
+   }
+-  lq.reset();
+-  if (nonempty)
+-    nonempty->notify_all();
++  if (lq)
++    unlock_and_wake(lq);
+ }
+ 
+ void
+@@ -154,11 +147,8 @@ ThreadPool::go(Job job)
+ 
+   uint64_t now = fastclock::get_ns();
+   QPtr lq;
+-  bool wasempty = enqueue_selected(lq, job, now);
+-  auto *nonempty = &lq->nonempty;
+-  lq.reset();
+-  if (wasempty)
+-    nonempty->notify_all();
++  enqueue_selected(lq, job, now);
++  unlock_and_wake(lq);
+ }
+ 
+ void
+@@ -315,6 +305,16 @@ ThreadPool::Worker::getq() noexcept
+   };
+   const auto nqueues = pool_->nqueues_;
+ 
++  // After either wait, a job in this queue may have woken only this thread, so
++  // take it before moving to the queue of another CPU.
++  auto idle = [](QPtr &p, auto &&wait) {
++    ++p->idle;
++    auto ret = wait();
++    --p->idle;
++    p->waking = false;
++    return ret;
++  };
++
+   QPtr ptr;
+   for (unsigned count = 0;;) {
+     lock_affinity_queue(ptr);
+@@ -323,15 +323,25 @@ ThreadPool::Worker::getq() noexcept
+     if (pool_->ss_.stop_requested())
+       return {};
+     if (count >= kTimeouts.size() || nqueues == 1) {
+-      ptr.wait(ptr->nonempty);
++      idle(ptr, [&ptr] {
++        ptr.wait(ptr->nonempty);
++        return true;
++      });
++      if (!ptr->q.empty())
++        return ptr;
+       continue;
+     }
+ 
+     // Wait a little bit, and if we timeout try work stealing
+     auto delay = kTimeouts[count++];
+-    if (delay.count() != 0 && ptr.with_lock([&ptr, delay](auto &ul) {
+-          return ptr->nonempty.wait_for(ul, delay);
+-        }) == std::cv_status::no_timeout)
++    const auto status = idle(ptr, [&ptr, delay] {
++      return ptr.with_lock([&ptr, delay](auto &ul) {
++        return ptr->nonempty.wait_for(ul, delay);
++      });
++    });
++    if (!ptr->q.empty())
++      return ptr;
++    if (status == std::cv_status::no_timeout)
+       continue;
+ 
+     // Pick two random other runqueues
+@@ -412,7 +422,7 @@ ThreadPool::Worker::work()
+       return;
+     auto task = qpop(ptr);
+     ts.count_.store(count++, std::memory_order_release);
+-    ptr.reset();
++    unlock_and_wake(ptr);
+     task();
+   }
+ }
+diff --git a/x23/x23/threadpool.h b/x23/x23/threadpool.h
+index b5e7a627..cc3f06fb 100644
+--- a/x23/x23/threadpool.h
++++ b/x23/x23/threadpool.h
+@@ -396,6 +396,19 @@ private:
+     bool need_consumed_signal{false};
+     std::condition_variable nonempty;
+     std::condition_variable consumed;
++    unsigned idle{0};   // Threads waiting on nonempty
++    bool waking{false}; // One of them was notified and has not got here yet
++
++    // Returns the condition variable to notify one thread on, if there is a
++    // job and nobody who would come for it.  Threads wake each other in turn:
++    // each calls this after taking a job, so waking one at a time is enough.
++    std::condition_variable *need_wake()
++    {
++      if (q.empty() || idle == 0 || waking)
++        return nullptr;
++      waking = true;
++      return &nonempty;
++    }
+   };
+   using QPtr = MVar<QueueState>::Ptr;
+   struct alignas(hardware_destructive_interference_size) RunQueue
+@@ -436,15 +449,22 @@ private:
+     }
+   }
+ 
+-  // Returns true if the queue was previously empty
+-  bool enqueue_selected(QPtr &lq, const Job &job, uint64_t now)
++  void enqueue_selected(QPtr &lq, const Job &job, uint64_t now)
+   {
+     qselect(&lq, job.cpuhint);
+     bool wasempty = lq->q.empty();
+     lq->q.emplace_back(job, now);
+     if (wasempty)
+       RunQueue::set_qtime(lq, now);
+-    return wasempty;
++  }
++
++  // Unlock a queue, then notify a thread if the queue needs one.
++  static void unlock_and_wake(QPtr &ptr)
++  {
++    std::condition_variable *cv = ptr->need_wake();
++    ptr.reset();
++    if (cv)
++      cv->notify_one();
+   }
+ 
+   class Worker {

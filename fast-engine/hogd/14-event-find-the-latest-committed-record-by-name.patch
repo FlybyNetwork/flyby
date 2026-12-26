@@ -1,0 +1,61 @@
+event: find the latest committed record by name
+
+A start read the head of every record twice to return the last one. The
+names are enough to find it, and that record is still checked. With the
+98,900 blocks measured this was about 2 of the 3 seconds of a start.
+
+diff --git a/hogd/hog_event/indexer_outbox.cc b/hogd/hog_event/indexer_outbox.cc
+index d1e25e57..69ae5588 100644
+--- a/hogd/hog_event/indexer_outbox.cc
++++ b/hogd/hog_event/indexer_outbox.cc
+@@ -1558,15 +1558,23 @@ IndexerOutboxStore::enumerate_committed_heights_raw() const
+ IndexerOutboxStatus<std::optional<IndexerOutboxCommittedRecordInfo>>
+ IndexerOutboxStore::latest_committed_record_raw() const
+ {
+-  auto records = enumerate_committed_records_raw();
+-  if (!records) {
+-    return std::unexpected(records.error());
++  auto names = list_names();
++  if (!names) {
++    return std::unexpected(names.error());
++  }
++  std::optional<BlockHeight> latest;
++  for (const std::string &name : *names) {
++    latest = std::max(
++        latest, parse_filename_identity<BlockHeight>(name, kCommittedPrefix));
+   }
+-  if (records->empty()) {
++  if (!latest) {
+     return std::optional<IndexerOutboxCommittedRecordInfo>{};
+   }
+-  return std::optional<IndexerOutboxCommittedRecordInfo>(
+-      std::move(records->back()));
++  auto record = load_committed_record_info_raw(*latest);
++  if (!record) {
++    return std::unexpected(record.error());
++  }
++  return std::optional<IndexerOutboxCommittedRecordInfo>(std::move(*record));
+ }
+ 
+ IndexerOutboxStatus<IndexerOutboxCommittedRecordInfo>
+diff --git a/hogd/hog_event/indexer_outbox_test.cc b/hogd/hog_event/indexer_outbox_test.cc
+index 964751b1..a1282c8d 100644
+--- a/hogd/hog_event/indexer_outbox_test.cc
++++ b/hogd/hog_event/indexer_outbox_test.cc
+@@ -1818,6 +1818,16 @@ TEST_F(IndexerOutboxTest, RawEnumerationReturnsSortedRecognizedHeights)
+ 
+   ASSERT_TRUE(heights.has_value()) << heights.error();
+   EXPECT_EQ(*heights, (std::vector<BlockHeight>{1, 2, 3}));
++
++  // The latest record is found by name, so an older one is not read for it.
++  write_bytes(dir_, IndexerOutboxStore::committed_filename(1), ignored);
++  auto latest = store.latest_committed_record_raw();
++  ASSERT_TRUE(latest.has_value()) << latest.error();
++  ASSERT_TRUE(latest->has_value());
++  EXPECT_EQ((*latest)->block_height, 3);
++
++  write_bytes(dir_, IndexerOutboxStore::committed_filename(3), ignored);
++  EXPECT_FALSE(store.latest_committed_record_raw().has_value());
+ }
+ 
+ TEST_F(IndexerOutboxTest, EventRootMatchesEventBlockContext)

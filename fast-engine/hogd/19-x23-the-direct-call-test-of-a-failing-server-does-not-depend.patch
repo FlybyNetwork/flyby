@@ -1,0 +1,80 @@
+x23: the direct call test of a failing server does not depend on a race
+
+A server's handler that is still running holds its end of the socket open, with
+direct calls as without, so the client learns of the failure when the handler
+returns. The test waited for that before it let the handler go. It passed only
+when the server failed before it took the call; otherwise it waited forever,
+and in a debug build it could also stop on an Awaitable that nobody had
+awaited. It now fails the server while the handler waits, and then resumes it.
+The test of a failing client waits until the handler has resumed.
+
+diff --git a/x23/tests/rpc_direct.cc b/x23/tests/rpc_direct.cc
+index 444eb66b..a8da0a22 100644
+--- a/x23/tests/rpc_direct.cc
++++ b/x23/tests/rpc_direct.cc
+@@ -41,7 +41,7 @@ protected:
+   EchoServer server_;
+   ThreadPool pool_{4};
+   CoroPoll cp_{pool_};
+-  std::atomic<int> server_fd_{-1};
++  std::atomic<detail::RpcStreamImpl *> server_end_{nullptr};
+   std::optional<RpcStream<>::Configurator> stream_;
+   std::optional<RpcClient<blank_rpc_v1>> client_;
+ 
+@@ -49,7 +49,7 @@ protected:
+   void connect(size_t client_max = default_max_message_size)
+   {
+     auto [port, lfd] = tcp_rpc_server(cp_, 0, [this](auto c) {
+-      server_fd_ = c->get_fd();
++      server_end_ = c.get();
+       c->server(&server_);
+     });
+     stream_.emplace(
+@@ -115,18 +115,22 @@ TEST_F(RpcDirect, NestedCallsDoNotWaitForEachOther)
+ 
+ TEST_F(RpcDirect, PendingCallsFailWhenTheServerGoes)
+ {
+-  Awaitable<void> never;
+-  CoroCB<void> resume(never);
++  Awaitable<void> later;
++  CoroCB<void> resume(later);
++  std::atomic<bool> called = false;
+   server_.on_echo = [&](Data d) -> Async<Data> {
+-    co_await never;
++    called = true;
++    co_await later;
+     co_return d;
+   };
+   connect();
+   auto reply = client_->echo(number(1));
+-  cp_.poison(server_fd_.load());
++  wait_until([&] { return called.load(); });
++  // The handler that waits holds the server's end, and its socket, open.
++  server_end_.load()->fail();
++  resume();
+   EXPECT_THROW(reply(), XdrException);
+   EXPECT_THROW(client_->echo(number(2))(), XdrException);
+-  resume(); // The late reply has nowhere to go
+ }
+ 
+ TEST_F(RpcDirect, ReplyAfterTheClientHasGoneIsDropped)
+@@ -134,9 +138,11 @@ TEST_F(RpcDirect, ReplyAfterTheClientHasGoneIsDropped)
+   Awaitable<void> later;
+   CoroCB<void> resume(later);
+   std::atomic<bool> called = false;
++  std::atomic<bool> resumed = false;
+   server_.on_echo = [&](Data d) -> Async<Data> {
+     called = true;
+     co_await later;
++    resumed = true;
+     co_return d;
+   };
+   connect();
+@@ -145,6 +151,7 @@ TEST_F(RpcDirect, ReplyAfterTheClientHasGoneIsDropped)
+   (*stream_)->fail();
+   EXPECT_THROW(reply(), XdrException);
+   resume();
++  wait_until([&] { return resumed.load(); });
+ }
+ 
+ TEST_F(RpcDirect, KeepsTheLimitOnReplies)

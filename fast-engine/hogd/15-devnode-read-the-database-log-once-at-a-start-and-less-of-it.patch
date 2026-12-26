@@ -1,0 +1,60 @@
+devnode: read the database log once at a start, and less of it
+
+A start checked the whole log, then read it all again to load it, and
+logged a line per block each time. Loading makes the same checks on the
+way and stops at the first bad record, so one pass is enough, and the
+line per block is a debug line now. Log files are 16 MiB instead of 128,
+which brings a snapshot after 64 MiB of log instead of 512 and so bounds
+what a start has to read.
+
+diff --git a/hogd/devnode/hog_devnode_node.cc b/hogd/devnode/hog_devnode_node.cc
+index be2623eb..948f082d 100644
+--- a/hogd/devnode/hog_devnode_node.cc
++++ b/hogd/devnode/hog_devnode_node.cc
+@@ -485,6 +485,10 @@ ramdb_reserve_failure_message(std::size_t ramdb_bytes, std::string_view detail)
+   return message;
+ }
+ 
++// A start reads the log from the last snapshot on, and there is a new snapshot
++// after kDiskLogCleanupRatio files of this size, or some 25,000 empty blocks.
++constexpr std::size_t kLogFileBytes = 16_MiB;
++
+ // run_ramdb_open translates the std::system_error that the Database
+ // constructor throws when the ramdb arena mmap is refused (ENOMEM under the
+ // kernel's overcommit accounting) into an actionable startup error. Other
+@@ -1071,18 +1075,11 @@ HogDevnodeNode::refresh_bootstrap_account_balances()
+ HogDbDAO
+ HogDevnodeNode::open_db_backend() const
+ {
+-  DBStatus<std::uint64_t> lsn = run_ramdb_open(ramdb_bytes_, [&] {
+-    return Database::check(dirs_.db.directory(), ramdb_bytes_);
+-  });
+-  if (!lsn.has_value()) {
+-    lsn.error().raise("ramdb integrity check failed for '{}'",
+-                      dirs_.db.directory());
+-  }
+-  info("database '{}' passed integrity check; current LSN is {}",
+-       dirs_.db.directory(), *lsn);
+-
++  // Opening checks every record on the way, and changes nothing on disk before
++  // it has read them all.
+   DBStatus<std::unique_ptr<Database>> ramdb = run_ramdb_open(ramdb_bytes_, [&] {
+-    return Database::open_lsn(dirs_.db.directory(), *lsn, ramdb_bytes_);
++    return Database::open(dirs_.db.directory(), ramdb_bytes_,
++                          /*bucket_order=*/0, kLogFileBytes);
+   });
+   if (!ramdb.has_value()) {
+     ramdb.error().raise("ramdb open failed for '{}'", dirs_.db.directory());
+diff --git a/hogd/ramdb/disk_reader.cc b/hogd/ramdb/disk_reader.cc
+index dcae2e80..f5e578ba 100644
+--- a/hogd/ramdb/disk_reader.cc
++++ b/hogd/ramdb/disk_reader.cc
+@@ -493,7 +493,7 @@ load_log_file(
+       }
+ 
+       cur_lsn = hdr.lsn + 1;
+-      info("replayed lsn {}, cur_lsn now {}", hdr.lsn, cur_lsn);
++      debug("replayed lsn {}, cur_lsn now {}", hdr.lsn, cur_lsn);
+       break;
+     }
+ 

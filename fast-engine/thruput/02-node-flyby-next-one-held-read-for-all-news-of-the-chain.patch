@@ -1,0 +1,481 @@
+node: flyby_next, one held read for all news of the chain
+
+A client that wants each new block polled the tip, then read the block and
+a receipt for each transaction. flyby_next waits for a block above `after`
+and answers with the height, the hashes and the receipts of all blocks
+since, as soon as the index holds them.
+
+diff --git a/crates/node-supervisor/src/lib.rs b/crates/node-supervisor/src/lib.rs
+index 0809bad..f3e7dbb 100644
+--- a/crates/node-supervisor/src/lib.rs
++++ b/crates/node-supervisor/src/lib.rs
+@@ -13,6 +13,7 @@ mod funding_journal;
+ mod genesis;
+ pub mod hogd_dev;
+ mod local_state;
++mod next_block;
+ mod pid_file;
+ pub mod process;
+ mod read_backend;
+diff --git a/crates/node-supervisor/src/next_block.rs b/crates/node-supervisor/src/next_block.rs
+new file mode 100644
+index 0000000..3588583
+--- /dev/null
++++ b/crates/node-supervisor/src/next_block.rs
+@@ -0,0 +1,210 @@
++//! `flyby_next`: one held request in place of polling for status, receipts and
++//! events.
++
++use std::time::Duration;
++
++use jsonrpsee::{RpcModule, core::RpcResult, types::ErrorObjectOwned};
++use serde::{Deserialize, Serialize};
++use thruput_json_rpc_server::{
++    RpcRequestContext, RpcServerError,
++    native::transaction::{NativeReadError, NativeTransactionReadPlane},
++    native::{block_control::rpc_error, read::NativeHistoryPlane},
++};
++use thruput_json_rpc_types::{
++    BlockHeight, error::native::BackendDataInvalidReason, requests as input, responses as out,
++    transaction::TxHash,
++};
++use tokio::{sync::watch, task::JoinSet, time::Instant};
++
++pub(crate) const METHOD: &str = "flyby_next";
++
++const MAX_WAIT: Duration = Duration::from_secs(30);
++const MAX_BLOCKS: i64 = 256;
++/// An answer ends with the block that reaches this many transactions.
++const MAX_TRANSACTIONS: usize = 1000;
++/// Reads without a rest for a block that is committed and being indexed.
++const EAGER_READS: u32 = 16;
++
++#[derive(Debug, Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct NextRequest {
++    /// Without it, the answer is the newest height, at once.
++    #[serde(default, with = "optional_height")]
++    after: Option<i64>,
++    #[serde(default)]
++    wait_ms: u64,
++}
++
++/// The transactions of the blocks after the one asked for, up to `block_height`.
++#[derive(Debug, Clone, Serialize)]
++#[serde(rename_all = "camelCase")]
++struct NextBlocks {
++    #[serde(with = "thruput_json_rpc_types::decimal")]
++    block_height: BlockHeight,
++    transactions: Vec<TxHash>,
++    /// One for each of `transactions`, as `getTransactionReceipt` gives it.
++    receipts: Vec<out::TransactionReceipt>,
++}
++
++mod optional_height {
++    use serde::{Deserialize, Deserializer, de::Error};
++
++    #[derive(Deserialize)]
++    #[serde(untagged)]
++    enum Height {
++        Number(i64),
++        Decimal(String),
++    }
++
++    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
++        match Option::<Height>::deserialize(d)? {
++            None => Ok(None),
++            Some(Height::Number(height)) => Ok(Some(height)),
++            Some(Height::Decimal(text)) => text.parse().map(Some).map_err(D::Error::custom),
++        }
++    }
++}
++
++/// A module with `flyby_next`, over `read` and the heights the block driver
++/// commits.
++pub(crate) fn module<R>(read: R, committed: watch::Receiver<i64>) -> RpcModule<()>
++where
++    R: NativeHistoryPlane + NativeTransactionReadPlane + Clone,
++{
++    let mut module = RpcModule::new((read, committed));
++    module
++        .register_async_method(METHOD, |params, context, _| async move {
++            let request: NextRequest = params.parse()?;
++            let (read, committed) = &*context;
++            next(read, committed.clone(), request).await
++        })
++        .expect("bug: a new module has no methods");
++    module.remove_context()
++}
++
++async fn next<R>(
++    read: &R,
++    mut committed: watch::Receiver<i64>,
++    request: NextRequest,
++) -> RpcResult<NextBlocks>
++where
++    R: NativeHistoryPlane + NativeTransactionReadPlane + Clone,
++{
++    let deadline = Instant::now() + Duration::from_millis(request.wait_ms).min(MAX_WAIT);
++    let after = request.after.unwrap_or(i64::MAX);
++    let mut reads = 0;
++    loop {
++        // Before the read, so a block committed after it ends the wait below.
++        let newest = *committed.borrow_and_update();
++        let page = page(read, after.saturating_add(1), None).await?;
++        let indexed = *page.latest_indexed_block_height;
++        if indexed > after {
++            return blocks(
++                read,
++                after.max(*page.oldest_indexed_block_height - 1),
++                indexed,
++            )
++            .await;
++        }
++        let nothing = NextBlocks {
++            block_height: BlockHeight::new(indexed),
++            transactions: Vec::new(),
++            receipts: Vec::new(),
++        };
++        if request.after.is_none() || Instant::now() >= deadline {
++            return Ok(nothing);
++        }
++        if newest > after {
++            reads += 1;
++            if reads < EAGER_READS {
++                tokio::task::yield_now().await;
++            } else {
++                tokio::time::sleep(Duration::from_millis(1)).await;
++            }
++            continue;
++        }
++        // It fails when the driver stops: no block comes after that.
++        if let Ok(Err(_)) = tokio::time::timeout_at(deadline, committed.changed()).await {
++            return Ok(nothing);
++        }
++    }
++}
++
++async fn blocks<R>(read: &R, after: i64, indexed: i64) -> RpcResult<NextBlocks>
++where
++    R: NativeHistoryPlane + NativeTransactionReadPlane + Clone,
++{
++    let mut height = after;
++    let mut transactions = Vec::new();
++    while height < indexed.min(after.saturating_add(MAX_BLOCKS))
++        && transactions.len() < MAX_TRANSACTIONS
++    {
++        height += 1;
++        let mut cursor = None;
++        loop {
++            let page = page(read, height, cursor).await?;
++            transactions.extend(page.transactions.into_iter().map(|tx| tx.transaction_hash));
++            cursor = page.next_cursor;
++            if cursor.is_none() {
++                break;
++            }
++        }
++    }
++
++    let mut reads = JoinSet::new();
++    for (index, hash) in transactions.iter().copied().enumerate() {
++        let read = read.clone();
++        reads.spawn(async move {
++            let receipt = read
++                .native_receipt(RpcRequestContext::unbounded(), hash)
++                .await;
++            (index, receipt)
++        });
++    }
++    let mut receipts = Vec::with_capacity(transactions.len());
++    while let Some(read) = reads.join_next().await {
++        let (index, receipt) = read.map_err(|error| {
++            rpc_error(&RpcServerError::BackendUnavailable(format!(
++                "receipt read: {error}"
++            )))
++        })?;
++        let receipt = receipt
++            .map_err(|error| read_error(&error))?
++            .ok_or_else(|| {
++                rpc_error(&RpcServerError::invalid_data(
++                    BackendDataInvalidReason::InconsistentResult,
++                    "an indexed transaction has no receipt",
++                ))
++            })?;
++        receipts.push((index, receipt));
++    }
++    receipts.sort_unstable_by_key(|(index, _)| *index);
++    Ok(NextBlocks {
++        block_height: BlockHeight::new(height),
++        transactions,
++        receipts: receipts.into_iter().map(|(_, receipt)| receipt).collect(),
++    })
++}
++
++async fn page<R: NativeHistoryPlane>(
++    read: &R,
++    height: i64,
++    cursor: Option<thruput_json_rpc_types::hex::HexBytes>,
++) -> RpcResult<out::BlockTransactionPage> {
++    let request = input::BlockPageRequest {
++        block_height: BlockHeight::new(height),
++        start: None,
++        cursor,
++        limit: None,
++    };
++    read.native_block_transactions(RpcRequestContext::unbounded(), request)
++        .await
++        .map_err(|error| rpc_error(&error))
++}
++
++fn read_error(error: &NativeReadError) -> ErrorObjectOwned {
++    rpc_error(&error.error)
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/node-supervisor/src/next_block/tests.rs b/crates/node-supervisor/src/next_block/tests.rs
+new file mode 100644
+index 0000000..1ddaa31
+--- /dev/null
++++ b/crates/node-supervisor/src/next_block/tests.rs
+@@ -0,0 +1,194 @@
++use std::sync::{Arc, Mutex};
++
++use async_trait::async_trait;
++use serde_json::{Value, json};
++use thruput_json_rpc_types::base58::Base58;
++
++use super::*;
++
++/// An indexer with blocks 1 and up, each a list of transactions.
++#[derive(Clone, Default)]
++struct Indexed(Arc<Mutex<Vec<Vec<TxHash>>>>);
++
++impl Indexed {
++    fn add(&self, transactions: &[u8]) {
++        let block = transactions.iter().map(|byte| hash(*byte)).collect();
++        self.0.lock().expect("bug: not poisoned").push(block);
++    }
++}
++
++fn hash(byte: u8) -> TxHash {
++    TxHash(Base58([byte; 32].into()))
++}
++
++#[async_trait]
++impl NativeHistoryPlane for Indexed {
++    async fn native_events(
++        &self,
++        _: RpcRequestContext,
++        _: input::EventQuery,
++    ) -> Result<out::EventPage, RpcServerError> {
++        unreachable!("bug: flyby_next reads receipts")
++    }
++    async fn native_root_transactions(
++        &self,
++        _: RpcRequestContext,
++        _: input::RootAddressQuery,
++    ) -> Result<out::TransactionRefPage, RpcServerError> {
++        unreachable!("bug: flyby_next reads by block")
++    }
++    async fn native_block_transactions(
++        &self,
++        _: RpcRequestContext,
++        request: input::BlockPageRequest,
++    ) -> Result<out::BlockTransactionPage, RpcServerError> {
++        let blocks = self.0.lock().expect("bug: not poisoned");
++        let height = *request.block_height;
++        let block = usize::try_from(height - 1)
++            .ok()
++            .and_then(|index| blocks.get(index));
++        // Pages of one, to have cursors followed.
++        let at = request.cursor.map_or(0, |cursor| usize::from(cursor.0[0]));
++        let block = block.map(Vec::as_slice).unwrap_or_default();
++        Ok(out::TransactionRefPage {
++            transactions: block
++                .get(at)
++                .map(|hash| out::TransactionRef {
++                    transaction_hash: *hash,
++                    block_height: BlockHeight::new(height),
++                })
++                .into_iter()
++                .collect(),
++            next_cursor: (at + 1 < block.len()).then(|| {
++                thruput_json_rpc_types::hex::HexBytes(vec![
++                    u8::try_from(at + 1).expect("bug: small"),
++                ])
++            }),
++            oldest_indexed_block_height: BlockHeight::new(1),
++            latest_indexed_block_height: BlockHeight::new(
++                i64::try_from(blocks.len()).expect("bug: small"),
++            ),
++        })
++    }
++}
++
++#[async_trait]
++impl NativeTransactionReadPlane for Indexed {
++    async fn native_input(
++        &self,
++        _: RpcRequestContext,
++        _: TxHash,
++    ) -> Result<out::TransactionInputResult, NativeReadError> {
++        unreachable!("bug: flyby_next reads no inputs")
++    }
++    async fn native_receipt(
++        &self,
++        _: RpcRequestContext,
++        hash: TxHash,
++    ) -> Result<Option<out::TransactionReceipt>, NativeReadError> {
++        Ok(Some(receipt(hash)))
++    }
++    async fn native_status(
++        &self,
++        _: RpcRequestContext,
++        _: TxHash,
++    ) -> Result<out::TransactionStatus, NativeReadError> {
++        unreachable!("bug: flyby_next reads no status")
++    }
++}
++
++fn receipt(hash: TxHash) -> out::TransactionReceipt {
++    serde_json::from_value(json!({
++        "transactionHash": hash,
++        "blockHeight": "1",
++        "execution": {"result": "fault"},
++        "events": [],
++        "gasUsed": "1",
++    }))
++    .expect("bug: a receipt")
++}
++
++async fn ask(module: &RpcModule<()>, params: Value) -> Value {
++    let params = params.as_object().expect("bug: named parameters").clone();
++    tokio::time::timeout(
++        Duration::from_secs(5),
++        module.call::<_, Value>(METHOD, params),
++    )
++    .await
++    .expect("bug: an answer")
++    .expect("bug: no error")
++}
++
++fn hashes(answer: &Value) -> (Value, Value, Vec<Value>) {
++    let receipts = answer["receipts"].as_array().expect("bug: receipts");
++    (
++        answer["blockHeight"].clone(),
++        answer["transactions"].clone(),
++        receipts
++            .iter()
++            .map(|receipt| receipt["transactionHash"].clone())
++            .collect(),
++    )
++}
++
++#[tokio::test]
++async fn answers_at_once_with_all_newer_blocks() {
++    let read = Indexed::default();
++    read.add(&[1]);
++    read.add(&[2, 3]);
++    read.add(&[]);
++    let (_driver, committed) = watch::channel(3);
++    let module = module(read, committed);
++
++    let answer = ask(&module, json!({"after": "1", "waitMs": 60_000})).await;
++    let expected = json!([hash(2), hash(3)]);
++    assert_eq!(
++        hashes(&answer),
++        (
++            json!("3"),
++            expected.clone(),
++            expected.as_array().expect("bug: array").clone()
++        )
++    );
++
++    let newest = ask(&module, json!({"waitMs": 60_000})).await;
++    assert_eq!(hashes(&newest), (json!("3"), json!([]), vec![]));
++}
++
++#[tokio::test]
++async fn holds_until_a_committed_block_is_indexed() {
++    let read = Indexed::default();
++    read.add(&[1]);
++    let (driver, committed) = watch::channel(-1);
++    let module = module(read.clone(), committed);
++
++    let writer = async {
++        tokio::time::sleep(Duration::from_millis(50)).await;
++        driver.send_replace(2);
++        tokio::time::sleep(Duration::from_millis(50)).await;
++        read.add(&[7]);
++    };
++    let (answer, ()) = tokio::join!(ask(&module, json!({"after": 1, "waitMs": 4_000})), writer);
++    assert_eq!(
++        hashes(&answer),
++        (json!("2"), json!([hash(7)]), vec![json!(hash(7))])
++    );
++}
++
++#[tokio::test]
++async fn tells_the_newest_height_when_the_wait_is_over_or_the_driver_stops() {
++    let read = Indexed::default();
++    read.add(&[1]);
++    let (driver, committed) = watch::channel(1);
++    let module = module(read, committed);
++
++    let answer = ask(&module, json!({"after": "1", "waitMs": 20})).await;
++    assert_eq!(hashes(&answer), (json!("1"), json!([]), vec![]));
++    // As after a chain was started anew.
++    let answer = ask(&module, json!({"after": "9", "waitMs": 0})).await;
++    assert_eq!(answer["blockHeight"], json!("1"));
++
++    drop(driver);
++    let answer = ask(&module, json!({"after": "1", "waitMs": 60_000})).await;
++    assert_eq!(answer["blockHeight"], json!("1"));
++}
+diff --git a/crates/node-supervisor/src/server.rs b/crates/node-supervisor/src/server.rs
+index 414dcef..ec864dc 100644
+--- a/crates/node-supervisor/src/server.rs
++++ b/crates/node-supervisor/src/server.rs
+@@ -35,7 +35,7 @@ use crate::{
+     block_control::LocalBlockControl,
+     block_driver::{BlockDriverTask, BlockProducer, Parent, SharedBlockClock},
+     hogd_dev::{DEFAULT_HOGD_DEV_BINARY, validate_runtime_identity},
+-    normalize_cors_origin,
++    next_block, normalize_cors_origin,
+     read_backend::{HogdDevReadBackend, HogdDevStorageReadBackend},
+     rpc_backend::HogdDevSchedulerBackend,
+     stub_backend::StubBackend,
+@@ -705,6 +705,10 @@ where
+     );
+     let block_driver_trigger = block_driver.trigger();
+     let scheduler_backend = scheduler_backend.with_block_driver(block_driver_trigger.clone());
++    let next_block = backend_planes
++        .read
++        .is_indexer_backed()
++        .then(|| next_block::module(read.clone(), block_driver.committed()));
+     let local_airdrop = local_airdrop.map(|context| {
+         LocalAirdropRpc::new(
+             context,
+@@ -736,7 +740,7 @@ where
+     if let Some(identity) = &bundle_identity {
+         core_rpc = core_rpc.with_bundle_identity(identity);
+     }
+-    let module = match local_airdrop {
++    let mut module = match local_airdrop {
+         Some(funding) => core_rpc
+             .with_funding(funding)
+             .into_module()
+@@ -750,6 +754,12 @@ where
+             .remove_context(),
+     };
+ 
++    if let Some(next_block) = next_block {
++        module
++            .merge(next_block)
++            .expect("bug: no native method has this name");
++    }
++
+     let rpc_handle = server.start(module);
+     Ok(StartedRpcServer {
+         handle: rpc_handle,

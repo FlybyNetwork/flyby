@@ -1,0 +1,178 @@
+mempool: as many scheduler rounds as the queue can fill
+
+A nomination always built 25 rounds of 7 graph nodes, though one round takes
+everything that is ready, up to 40,000 transactions. A small set of hashes is
+inserted into the trie in place, and the transaction vector is kept when it
+is small.
+
+diff --git a/hogd/hog_mempool/rpc_from_coord.cc b/hogd/hog_mempool/rpc_from_coord.cc
+index 2f2a67e9..95b56cc5 100644
+--- a/hogd/hog_mempool/rpc_from_coord.cc
++++ b/hogd/hog_mempool/rpc_from_coord.cc
+@@ -1225,11 +1225,18 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+                                           x23::DagDeps scheduling_deps,
+                                           const x23::DagDeps &proposal_deps)
+ {
++  // One round takes everything that is ready, up to a chunk, so rounds beyond
++  // those the queue can fill would find nothing.
++  const size_t pending =
++      static_cast<size_t>(std::max<ssize_t>(scheduler_->size(), 0));
++  const size_t num_rounds =
++      std::min(kNumSchedulerIterations, 1 + pending / kNumTxsPerNominationChunk);
++
+   ScheduleNodes nodes;
+   nodes.txset_trie =
+       std::make_shared<MerkleTriePrefix>(Allocator<Node>::Type::kBump);
+   cache.transaction_nomination_chunks.clear();
+-  cache.transaction_nomination_chunks.resize(kNumSchedulerIterations, {});
++  cache.transaction_nomination_chunks.resize(num_rounds, {});
+ 
+   struct ScheduledChunk {
+     size_t start{0};
+@@ -1254,14 +1261,14 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+     bool stopped{false};
+   };
+   auto state = std::make_shared<ScheduleState>();
+-  state->handle_end_indices.reserve(kNumSchedulerIterations);
+-  state->scheduled_chunks.resize(kNumSchedulerIterations, {});
+-  state->summarized_chunks.resize(kNumSchedulerIterations, {});
+-  state->txset_hash_chunks.resize(kNumSchedulerIterations, {});
+-  nodes.schedule_chunks.reserve(kNumSchedulerIterations);
+-  nodes.propose_chunks.reserve(kNumSchedulerIterations);
+-  nodes.txset_insert_chunks.reserve(kNumSchedulerIterations);
+-  nodes.serialize_chunks.reserve(kNumSchedulerIterations * 3);
++  state->handle_end_indices.reserve(num_rounds);
++  state->scheduled_chunks.resize(num_rounds, {});
++  state->summarized_chunks.resize(num_rounds, {});
++  state->txset_hash_chunks.resize(num_rounds, {});
++  nodes.schedule_chunks.reserve(num_rounds);
++  nodes.propose_chunks.reserve(num_rounds);
++  nodes.txset_insert_chunks.reserve(num_rounds);
++  nodes.serialize_chunks.reserve(num_rounds * 3);
+ 
+   nodes.nomination_cleanup = dag.cleanup(
+       "rollback scheduler nomination", [&, state]() -> x23::Async<void> {
+@@ -1292,7 +1299,7 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+       });
+ 
+   x23::DagNode<void> previous_schedule_node;
+-  for (size_t i = 0; i < kNumSchedulerIterations; i++) {
++  for (size_t i = 0; i < num_rounds; i++) {
+     x23::DagDeps deps = i == 0 ? dag.after(nodes.start_nomination)
+                                : dag.after(previous_schedule_node);
+     auto schedule_node = dag.async<void>(
+@@ -1306,8 +1313,7 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+                 MempoolMetrics::instance().scheduler_global_lock_wait_seconds,
+                 MempoolMetrics::instance().scheduler_global_lock_hold_seconds);
+             co_await scheduler_guard(scheduler_->global_lock_);
+-            co_await scheduler_->schedule(kMaxBlockSize /
+-                                              kNumSchedulerIterations,
++            co_await scheduler_->schedule(kNumTxsPerNominationChunk,
+                                           cache.tx_hashes,
+                                           cache.signed_tx_hashes, cache.txs);
+           }
+@@ -1351,15 +1357,15 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+   }
+ 
+   x23::Vec<x23::DagNode<void>> summary_nodes;
+-  summary_nodes.reserve(kNumSchedulerIterations);
++  summary_nodes.reserve(num_rounds);
+   x23::DagNode<void> previous_summary_node;
+-  for (size_t i = 0; i < kNumSchedulerIterations; i++) {
++  for (size_t i = 0; i < num_rounds; i++) {
+     x23::DagDeps summary_deps =
+         i == 0 ? dag.after(nodes.propose_chunks[i])
+                : dag.after(nodes.propose_chunks[i], previous_summary_node);
+     auto summary_node = dag.async<void>(
+         "summarize nomination schedule", std::move(summary_deps),
+-        [&, state, i]() -> x23::Async<void> {
++        [&, state, i, num_rounds]() -> x23::Async<void> {
+           if (i == 0) {
+             cache.failed_tx_hashes.clear();
+             cache.failed_tx_results.clear();
+@@ -1403,7 +1409,7 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+             };
+           }
+ 
+-          if (i + 1 == kNumSchedulerIterations) {
++          if (i + 1 == num_rounds) {
+             CHECK_EQ(state->num_tx_outcomes_processed, cache.tx_hashes.size());
+             CHECK_EQ(cache.result_tx_hashes.size(),
+                      cache.result_tx_nominations.size());
+@@ -1417,7 +1423,7 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+   }
+   nodes.summarize = previous_summary_node;
+ 
+-  for (size_t i = 0; i < kNumSchedulerIterations; i++) {
++  for (size_t i = 0; i < num_rounds; i++) {
+     auto txset_insert_node = dag.cpu<void>(
+         "insert txset hash batch", dag.after(summary_nodes[i]),
+         [&, state, i, txset_trie = nodes.txset_trie]() {
+@@ -1426,6 +1432,17 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+           }
+           const x23::XdrVec<TransactionHash> &tx_hashes =
+               state->txset_hash_chunks[i];
++          auto insert = [&tx_hashes, &txset_trie](size_t start, size_t end) {
++            for (size_t j = start; j < end; j++) {
++              CHECK(txset_trie->insert(HexArray(tx_hashes[j]),
++                                       std::span<const std::byte>()));
++            }
++          };
++          constexpr size_t kInsertInline = 256;
++          if (tx_hashes.size() <= kInsertInline) {
++            insert(0, tx_hashes.size());
++            return;
++          }
+           WorkerPool &worker_pool = WorkerPool::get_default_pool();
+           const size_t num_threads = std::max(available_parallelism() / 2, 1UL);
+           const std::vector<ChunkRange> chunks =
+@@ -1435,12 +1452,7 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+           WorkerPool::JobScope scope(worker_pool);
+           scope.reserve(chunks.size());
+           for (const ChunkRange &chunk : chunks) {
+-            scope.submit([chunk, &tx_hashes, txset_trie] {
+-              for (size_t j = chunk.start; j < chunk.end; j++) {
+-                CHECK(txset_trie->insert(HexArray(tx_hashes[j]),
+-                                         std::span<const std::byte>()));
+-              }
+-            });
++            scope.submit([chunk, &insert] { insert(chunk.start, chunk.end); });
+           }
+           scope.wait();
+           return;
+@@ -1451,7 +1463,7 @@ MempoolCoordinatorRpc::add_schedule_nodes(x23::Dag &dag, PendingBlock &cache,
+   x23::DagNode<void> previous_hash_serialize_node;
+   x23::DagNode<void> previous_nomination_serialize_node;
+   x23::DagNode<void> previous_txs_serialize_node;
+-  for (size_t i = 0; i < kNumSchedulerIterations; i++) {
++  for (size_t i = 0; i < num_rounds; i++) {
+     x23::DagDeps hash_serialize_deps =
+         i == 0 ? dag.after(summary_nodes[i])
+                : dag.after(summary_nodes[i], previous_hash_serialize_node);
+@@ -1773,15 +1785,17 @@ MempoolCoordinatorRpc::schedulercoord_propose_block(BlockID parent_id,
+         // We place the block txs and tx hashes into these vectors. We mark
+         // these vectors static and clear them on each call to [nominate()] so
+         // to avoid memory allocation/free overhead.
+-        x23::XdrVec<SignedTransaction> tmp =
+-            std::move(nominated_block_cache_.txs);
+-        [](x23::XdrVec<SignedTransaction> to_clear) -> x23::Detached {
+-          co_await default_coropoll().pool_.bg();
+-          to_clear.clear();
+-        }(std::move(tmp));
+-
+-        nominated_block_cache_.txs = {};
+-        nominated_block_cache_.txs.reserve(kMaxBlockSize);
++        constexpr size_t kClearInline = 1000;
++        if (nominated_block_cache_.txs.size() > kClearInline) {
++          x23::XdrVec<SignedTransaction> tmp =
++              std::move(nominated_block_cache_.txs);
++          [](x23::XdrVec<SignedTransaction> to_clear) -> x23::Detached {
++            co_await default_coropoll().pool_.bg();
++            to_clear.clear();
++          }(std::move(tmp));
++          nominated_block_cache_.txs = {};
++        }
++        nominated_block_cache_.txs.clear();
+         nominated_block_cache_.tx_hashes.clear();
+         nominated_block_cache_.signed_tx_hashes.clear();
+         nominated_block_cache_.result_tx_hashes.clear();

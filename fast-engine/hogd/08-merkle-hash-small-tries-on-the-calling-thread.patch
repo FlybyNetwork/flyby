@@ -1,0 +1,82 @@
+merkle: hash small tries on the calling thread
+
+The trie split by first digit handed one job to the pool for each of its 16
+parts, twice a block, also when all parts were empty. Up to 64 entries are
+now hashed in place. for_each_parallel likewise runs a single job itself.
+
+diff --git a/hogd/base/worker_pool.h b/hogd/base/worker_pool.h
+index 3873a7c0..87cc306f 100644
+--- a/hogd/base/worker_pool.h
++++ b/hogd/base/worker_pool.h
+@@ -159,6 +159,13 @@ public:
+                          size_t width = kDefaultParallelRangeWidth,
+                          Proj proj = {})
+   {
++    // This thread only waits meanwhile, so it can as well do a single job.
++    if (r.size() <= width) {
++      for (auto &&v : r) {
++        f(std::invoke(proj, v));
++      }
++      return;
++    }
+     std::vector<std::future<void>> completions;
+     completions.reserve(divide_up<size_t>(r.size(), width));
+     // Drain all in-flight futures on scope exit so workers never outlive
+diff --git a/hogd/container/merkle/merkle_trie.h b/hogd/container/merkle/merkle_trie.h
+index c2da1ea9..30b2bfca 100644
+--- a/hogd/container/merkle/merkle_trie.h
++++ b/hogd/container/merkle/merkle_trie.h
+@@ -698,6 +698,15 @@ public:
+     }
+   }
+ 
++  // With this many entries or fewer, hashing on the calling thread is faster
++  // than handing out jobs.
++  static constexpr size_t kHashInline = 64;
++
++  static size_t hash_threads(size_t entries)
++  {
++    return entries <= kHashInline ? 1 : available_parallelism();
++  }
++
+   void generate_all_hashes(size_t num_threads = available_parallelism())
+   {
+     num_threads = std::max<size_t>(1, num_threads);
+diff --git a/hogd/hog_event/event_block_context.cc b/hogd/hog_event/event_block_context.cc
+index 96bad282..0a98f058 100644
+--- a/hogd/hog_event/event_block_context.cc
++++ b/hogd/hog_event/event_block_context.cc
+@@ -185,7 +185,14 @@ EventBlockContext::add_event(TxEventLog event, ProposedTransaction body)
+ SHA256Hash
+ EventBlockContext::get_root_hash()
+ {
+-  trie_->generate_all_hashes(available_parallelism());
++  size_t events = 0;
++  {
++    auto ul = buffers_.lock_threads();
++    buffers_.for_each(ul, [&events](const detail::EventContext &context) {
++      events += context.event_count;
++    });
++  }
++  trie_->generate_all_hashes(MerkleTriePrefix::hash_threads(events));
+   return trie_->get_root_hash();
+ }
+ 
+diff --git a/hogd/hog_mempool/rpc_from_coord.cc b/hogd/hog_mempool/rpc_from_coord.cc
+index 95b56cc5..f4e52416 100644
+--- a/hogd/hog_mempool/rpc_from_coord.cc
++++ b/hogd/hog_mempool/rpc_from_coord.cc
+@@ -1581,9 +1581,10 @@ MempoolCoordinatorRpc::add_finish_nominating_block_nodes(
+             cache.block_id, db_tip.value.proposal_header.block_height + 1);
+       });
+   nodes.txset_hash =
+-      dag.cpu<SHA256Hash>("compute txset hash", txset_hash_deps, [txset_trie] {
+-        const size_t num_threads = available_parallelism();
+-        txset_trie->generate_all_hashes(num_threads);
++      dag.cpu<SHA256Hash>("compute txset hash", txset_hash_deps, [&cache,
++                                                                  txset_trie] {
++        txset_trie->generate_all_hashes(
++            MerkleTriePrefix::hash_threads(cache.result_tx_hashes.size()));
+         return txset_trie->get_root_hash();
+       });
+   nodes.build_header = dag.async<void>(

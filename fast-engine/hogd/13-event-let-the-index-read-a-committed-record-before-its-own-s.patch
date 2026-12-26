@@ -1,0 +1,190 @@
+event: let the index read a committed record before its own sync ends
+
+The scheduler commits the block to the database first, synced, and then
+writes the event record. The block is on disk at that point, so the
+index may read the record at once, 2 to 3 ms sooner. The record's own
+sync runs behind it, and the next block cannot close before it is done.
+After a power cut only the newest record can be missing or torn, and a
+start rebuilds that one from the database and the events file, as it did
+before.
+
+diff --git a/hogd/hog_event/event_rpc_test.cc b/hogd/hog_event/event_rpc_test.cc
+index 450cdcf4..e4d81561 100644
+--- a/hogd/hog_event/event_rpc_test.cc
++++ b/hogd/hog_event/event_rpc_test.cc
+@@ -755,7 +755,7 @@ TEST_F(EventRpcTest, RetryOfTheNewestCommitWaitsForItsOwnSync)
+ 
+ // Holds height 1's background sync open and checks the three things the
+ // deferred sync promises while it is outstanding.
+-TEST_F(EventRpcTest, OutstandingSyncBlocksPullsAndTheNextCommit)
++TEST_F(EventRpcTest, OutstandingSyncBlocksTheNextCommitNotPulls)
+ {
+   EventRPCContext ctx(temp_dir());
+   ConsensusValue genesis{};
+@@ -790,10 +790,18 @@ TEST_F(EventRpcTest, OutstandingSyncBlocksPullsAndTheNextCommit)
+   ASSERT_EQ(rpc.eventsched_commit_block(940, block_one)(), RPCError::kRPCNone);
+   sync_entered.get_future().wait();
+ 
+-  // Its record is written but not pullable.
++  // The caller has the block on disk, so its record is pullable already.
+   EXPECT_TRUE(ctx.indexer_outbox_store().has_committed(1).value_or(false));
+-  EXPECT_EQ(ctx.pull_indexer_next(pull_request())().outcome(),
+-            EventIndexerPullOutcome::EventIndexerPullCaughtUp);
++  EventIndexerPullResult first = ctx.pull_indexer_next(pull_request())();
++  ASSERT_EQ(first.outcome(), EventIndexerPullOutcome::EventIndexerPullBlock);
++  EXPECT_EQ(first.pulled_block().block.payload.consensus_value, block_one);
++
++  // No later block can close until that sync completes.
++  ASSERT_EQ(rpc.eventsched_open_block(942)(), RPCError::kRPCNone);
++  std::future<EventBlockResult> close_three = std::async(
++      std::launch::async, [&] { return rpc.eventsched_close_block(942, 3)(); });
++  EXPECT_EQ(close_three.wait_for(std::chrono::milliseconds(200)),
++            std::future_status::timeout);
+ 
+   // Commit 2 cannot publish until that sync completes.
+   std::future<RPCError> commit_two = std::async(std::launch::async, [&] {
+@@ -802,16 +810,10 @@ TEST_F(EventRpcTest, OutstandingSyncBlocksPullsAndTheNextCommit)
+   EXPECT_EQ(commit_two.wait_for(std::chrono::milliseconds(200)),
+             std::future_status::timeout);
+   EXPECT_FALSE(ctx.indexer_outbox_store().has_committed(2).value_or(true));
+-  EXPECT_EQ(ctx.pull_indexer_next(pull_request())().outcome(),
+-            EventIndexerPullOutcome::EventIndexerPullCaughtUp);
+ 
+   release_sync.set_value();
+   ASSERT_EQ(commit_two.get(), RPCError::kRPCNone);
+-  // Commit 2 collected sync 1 before publishing, so height 1 is pullable now.
+-  EventIndexerPullResult first = ctx.pull_indexer_next(pull_request())();
+-  ASSERT_EQ(first.outcome(), EventIndexerPullOutcome::EventIndexerPullBlock);
+-  EXPECT_EQ(first.pulled_block().block.payload.consensus_value, block_one);
+-  ctx.flush_outbox_sync()();
++  EXPECT_EQ(close_three.get().error(), RPCError::kRPCNone);
+   EventIndexerPullResult second =
+       ctx.pull_indexer_next(pull_request(progress_at(first.pulled_block())))();
+   ASSERT_EQ(second.outcome(), EventIndexerPullOutcome::EventIndexerPullBlock);
+diff --git a/hogd/hog_event/rpc_context.cc b/hogd/hog_event/rpc_context.cc
+index 2a81c372..5e783472 100644
+--- a/hogd/hog_event/rpc_context.cc
++++ b/hogd/hog_event/rpc_context.cc
+@@ -183,18 +183,6 @@ EventRPCContext::sync_committed_record(BlockHeight block_height)
+     panic("failed to sync committed indexer outbox record at height {}: {}",
+           static_cast<std::int64_t>(block_height), synced.error());
+   }
+-  // Only now is the record pullable. commit_block() checked that it extends
+-  // the tail by exactly one; anything else (a retry of the tail itself, a
+-  // commit before reconciliation installed a tail) leaves the tail alone.
+-  x23::CoroGuard guard;
+-  co_await guard(outbox_commit_lock_);
+-  if (finalized_indexer_tail_ && *finalized_indexer_tail_ != INT64_MAX &&
+-      *finalized_indexer_tail_ + 1 == block_height) {
+-    finalized_indexer_tail_ = block_height;
+-    // Bumped under the publication lock: a pull that sampled the counter under
+-    // this same lock either already saw the new tail or wakes on this bump.
+-    publish_indexer_wake();
+-  }
+ }
+ 
+ void
+@@ -421,6 +409,9 @@ EventRPCContext::close_block(BlockID block_id, BlockHeight block_height)
+     panic("failed to durably close event block {} with unknown exception",
+           block_id);
+   }
++  // A restart rebuilds one missing record. So the last one has to be durable
++  // before this block can become the database's tip.
++  co_await flush_outbox_sync();
+   record_stage(stage_prepare_context_and_async);
+   // Complete diagnostics before releasing the reservation/reference: commit
+   // may start and destroy the context as soon as it is released.
+@@ -486,7 +477,6 @@ EventRPCContext::commit_block(BlockID block_id, ConsensusValue consensus_value)
+   x23::CoroGuard sync_guard;
+   co_await sync_guard(outbox_sync_lock_);
+   co_await drain_outbox_sync(sync_guard);
+-  bool sync_deferred = false;
+   x23::CoroGuard outbox_guard;
+   co_await outbox_guard(outbox_commit_lock_);
+   auto committed_exists = indexer_outbox_store_.has_committed(block_height);
+@@ -550,9 +540,7 @@ EventRPCContext::commit_block(BlockID block_id, ConsensusValue consensus_value)
+       co_return EventError{EventErrorCode::kInternal};
+     }
+     // The record is linked but not durable, so its sync is owed from here on
+-    // whatever the checks below decide. It cannot move the tail before they
+-    // run: it needs outbox_commit_lock_, which this coroutine still holds.
+-    sync_deferred = true;
++    // whatever the checks below decide.
+     pending_outbox_sync_.emplace(sync_committed_record(block_height));
+   }
+   else {
+@@ -610,9 +598,9 @@ EventRPCContext::commit_block(BlockID block_id, ConsensusValue consensus_value)
+   const bool log_commit =
+       !*committed_exists || context_ptr != nullptr ||
+       (finalized_indexer_tail_ && block_height > *finalized_indexer_tail_);
+-  // A deferred record becomes pullable when its sync completes; see
+-  // sync_committed_record(). Every other path published durably above.
+-  if (finalized_indexer_tail_ && !sync_deferred) {
++  // The caller made the block durable in HogDB, and close its events file, so
++  // a restart rebuilds a record that a crash took before its sync.
++  if (finalized_indexer_tail_) {
+     finalized_indexer_tail_ = block_height;
+     // Bumped under the publication lock: a pull that sampled the counter under
+     // this same lock either already saw the new tail or wakes on this bump.
+diff --git a/hogd/hog_event/rpc_context.h b/hogd/hog_event/rpc_context.h
+index ea6792c3..65b5be9f 100644
+--- a/hogd/hog_event/rpc_context.h
++++ b/hogd/hog_event/rpc_context.h
+@@ -164,8 +164,7 @@ private:
+   // on outbox_sync_lock_, checked on entry.
+   x23::Async<void> drain_outbox_sync(const x23::CoroGuard &sync_guard);
+   // The background half of a deferred commit: fsyncs the committed record at
+-  // [block_height] off the pool, then advances the pullable tail to it under
+-  // outbox_commit_lock_. Panics if the record cannot be made durable.
++  // [block_height] off the pool. Panics if that fails.
+   x23::Async<void> sync_committed_record(BlockHeight block_height);
+ 
+   x23::Async<bool> reserve_block_operation(BlockID block_id,
+diff --git a/hogd/hog_mempool/rpc_from_coord.cc b/hogd/hog_mempool/rpc_from_coord.cc
+index f4e52416..2b1f7c27 100644
+--- a/hogd/hog_mempool/rpc_from_coord.cc
++++ b/hogd/hog_mempool/rpc_from_coord.cc
+@@ -1635,38 +1635,12 @@ MempoolCoordinatorRpc::abandon_block(const PendingBlock &cache)
+ x23::Async<MempoolCoordinatorRpc::JointCommitResult>
+ MempoolCoordinatorRpc::commit_block(const PendingBlock &cache)
+ {
+-  x23::Async<DbBlockResult> commit_snapshot_handle =
+-      commit_snapshot(cache.block_id, cache.db_tip.value);
+-  std::optional<x23::Async<RPCError>> event_commit_handle;
+-  std::exception_ptr first_exception;
+-  try {
+-    event_commit_handle.emplace(
+-        eventsched_commit_block(cache.block_id, cache.db_tip.value));
+-  } catch (...) {
+-    first_exception = std::current_exception();
+-  }
++  // The indexer may read the event record as soon as it is committed, so the
++  // block has to be durable in the database before that.
+   JointCommitResult result;
+-  // Keep launch and awaits separate so a failure cannot skip draining a
+-  // sibling operation that has already started.
+-  try {
+-    result.db = co_await commit_snapshot_handle;
+-  } catch (...) {
+-    if (!first_exception) {
+-      first_exception = std::current_exception();
+-    }
+-  }
+-  if (event_commit_handle) {
+-    try {
+-      result.event_commit = co_await *event_commit_handle;
+-    } catch (...) {
+-      if (!first_exception) {
+-        first_exception = std::current_exception();
+-      }
+-    }
+-  }
+-  if (first_exception) {
+-    std::rethrow_exception(first_exception);
+-  }
++  result.db = co_await commit_snapshot(cache.block_id, cache.db_tip.value);
++  result.event_commit =
++      co_await eventsched_commit_block(cache.block_id, cache.db_tip.value);
+   co_return result;
+ }
+ 

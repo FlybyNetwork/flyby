@@ -1,0 +1,24 @@
+indexer: do not sync the index for each block
+
+The outbox record of a block is durable before the block can be pulled, and
+records are never pruned. The index keeps its progress in the same atomic
+batch as the rows, so an index that lost its tail in a power cut goes on from
+where it is and pulls the rest again. A receipt now waits for no fsync of the
+index (0.8 to 1.4 ms on the test server).
+
+diff --git a/hogd/hog_indexer/db.cc b/hogd/hog_indexer/db.cc
+index 6eec7c95..c1aefdf4 100644
+--- a/hogd/hog_indexer/db.cc
++++ b/hogd/hog_indexer/db.cc
+@@ -1548,8 +1548,10 @@ IndexDB::apply_validated_committed_block(const IndexerOutboxOrigin &origin,
+               rocksdb::Slice(reinterpret_cast<const char *>(&encoded_watermark),
+                              sizeof(encoded_watermark)));
+ 
++    // Not synced: a block is pullable only once its outbox record is durable,
++    // and progress is in this batch, so what a power cut takes is pulled again.
+     rocksdb::WriteOptions options;
+-    options.sync = true;
++    options.sync = false;
+     const rocksdb::Status status = db_->Write(options, &batch);
+     if (!status.ok()) {
+       error("failed to atomically apply committed indexer block {}: {}", height,

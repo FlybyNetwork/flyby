@@ -1,0 +1,77 @@
+event: fill a buffer in the tests that look at the temp events file
+
+The file is made by the first write now, and one event is at most 1024
+bytes, so the tests emit events until a buffer is full.
+
+diff --git a/hogd/hog_event/event_rpc_test.cc b/hogd/hog_event/event_rpc_test.cc
+index 6bde6422..450cdcf4 100644
+--- a/hogd/hog_event/event_rpc_test.cc
++++ b/hogd/hog_event/event_rpc_test.cc
+@@ -1658,20 +1658,25 @@ TEST_F(EventRpcTest, RecycleContextAcrossBlocks)
+   }
+ }
+ 
+-// The first write makes the temp events file, so stream one buffer.
+-void
+-stream_one_buffer(EventExecRpc &exec_rpc, BlockID block_id,
+-                  const std::string &temp_file)
+-{
+-  ProposedTransaction body = make_body(42);
+-  TxEventLog event = make_event(body, 42);
+-  event.events[0].serialized_event.resize(600'000); // over kBufferThreshold
+-  ASSERT_EQ(exec_rpc.eventexecutor_emit_event(block_id, 0, event, body)(),
+-            RPCError::kRPCNone);
+-  for (int i = 0; i < 5000 && !std::filesystem::exists(temp_file); ++i) {
+-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++// The first write makes the temp events file, so emit until a buffer is full.
++// Returns the number of transactions emitted.
++size_t
++fill_one_buffer(EventExecRpc &exec_rpc, BlockID block_id,
++                const std::string &temp_file)
++{
++  for (uint64_t n = 1; n <= 5000; ++n) {
++    ProposedTransaction body = make_body(1000 + n);
++    TxEventLog event = make_event(body, 42);
++    event.events[0].serialized_event.resize(1024);
++    EXPECT_EQ(exec_rpc.eventexecutor_emit_event(block_id, 100 + n, event,
++                                                body)(),
++              RPCError::kRPCNone);
++    if (std::filesystem::exists(temp_file)) {
++      return n;
++    }
+   }
+-  ASSERT_TRUE(std::filesystem::exists(temp_file));
++  ADD_FAILURE() << "no temp events file";
++  return 0;
+ }
+ 
+ TEST_F(EventRpcTest, AbandonActiveBlockDeletesTempFile)
+@@ -1684,7 +1689,7 @@ TEST_F(EventRpcTest, AbandonActiveBlockDeletesTempFile)
+ 
+   auto temp_file = EventBlockContext::temp_events_filename(temp_dir(), 1);
+   ASSERT_EQ(exec_rpc.eventexecutor_open_block(1)(), RPCError::kRPCNone);
+-  ASSERT_NO_FATAL_FAILURE(stream_one_buffer(exec_rpc, 1, temp_file));
++  ASSERT_GT(fill_one_buffer(exec_rpc, 1, temp_file), 0U);
+ 
+   EXPECT_EQ(mempool_rpc.eventsched_abandon_block(1)(), RPCError::kRPCNone);
+   EXPECT_FALSE(std::filesystem::exists(temp_file));
+@@ -1705,8 +1710,8 @@ TEST_F(EventRpcTest, OpenBlockTwiceLeavesTheFirstBlockIntact)
+   ASSERT_EQ(exec_rpc.eventexecutor_emit_event(1, 1, make_event(body, 41),
+                                               body)(),
+             RPCError::kRPCNone);
+-  ASSERT_NO_FATAL_FAILURE(stream_one_buffer(
+-      exec_rpc, 1, EventBlockContext::temp_events_filename(temp_dir(), 1)));
++  const size_t more = fill_one_buffer(
++      exec_rpc, 1, EventBlockContext::temp_events_filename(temp_dir(), 1));
+ 
+   EXPECT_EQ(mempool_rpc.eventsched_open_block(1)(), RPCError::kRPCBadBlockID);
+   EXPECT_TRUE(std::filesystem::exists(
+@@ -1718,7 +1723,7 @@ TEST_F(EventRpcTest, OpenBlockTwiceLeavesTheFirstBlockIntact)
+   ASSERT_EQ(closed.error(), RPCError::kRPCNone);
+   auto pairs = read_final_events_file(temp_dir(), closed.root_hash());
+   ASSERT_TRUE(pairs.has_value()) << pairs.error();
+-  EXPECT_EQ(pairs->tx_bodies.size(), 2U);
++  EXPECT_EQ(pairs->tx_bodies.size(), 1U + more);
+ }
+ 
+ TEST_F(EventRpcTest, OpenIsRejectedWhileOpenBlockIsReserved)

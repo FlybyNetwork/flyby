@@ -1,0 +1,703 @@
+node: make blocks on demand with a least gap and a heartbeat
+
+Instant mode made one block for each submission, so calls that came
+together were not joined, and time stood still without calls. With
+--block-min-gap-ms a call that comes within that time of the last block
+start goes into the next block together with the others, and with
+--block-heartbeat-ms a block is made after that long without one.
+A call alone is still taken at once.
+
+dev_setBlockDriver takes minGapMilliseconds and heartbeatMilliseconds, as
+text or a number, and answers with them in this mode. Without either,
+instant mode and its answers are as they were.
+
+diff --git a/crates/cli/src/app.rs b/crates/cli/src/app.rs
+index 8da22df..6d00514 100644
+--- a/crates/cli/src/app.rs
++++ b/crates/cli/src/app.rs
+@@ -1186,6 +1186,13 @@ struct NodeArgs {
+     /// Timer interval for --block-driver interval
+     #[arg(long)]
+     block_interval_ms: Option<u64>,
++    /// Least time from the start of one block to the next, for --block-driver instant
++    #[arg(long, value_name = "MS")]
++    block_min_gap_ms: Option<u64>,
++    /// Most time without a block, for --block-driver instant. Also keeps blocks
++    /// coming while transactions are pending
++    #[arg(long, value_name = "MS")]
++    block_heartbeat_ms: Option<u64>,
+     /// Give blocks without a pinned time their parent's time plus this many
+     /// milliseconds, instead of the wall clock; 0 freezes the block clock
+     #[arg(long, value_name = "MS")]
+@@ -1247,6 +1254,10 @@ impl NodeArgs {
+         }
+         options.block_driver = self.block_driver.map(Into::into);
+         options.block_interval = self.block_interval_ms.map(std::time::Duration::from_millis);
++        options.block_min_gap = self.block_min_gap_ms.map(std::time::Duration::from_millis);
++        options.block_heartbeat = self
++            .block_heartbeat_ms
++            .map(std::time::Duration::from_millis);
+         options.block_time_step = self
+             .block_time_step_ms
+             .map(std::time::Duration::from_millis);
+diff --git a/crates/cli/src/node.rs b/crates/cli/src/node.rs
+index a506743..b949ec3 100644
+--- a/crates/cli/src/node.rs
++++ b/crates/cli/src/node.rs
+@@ -231,6 +231,10 @@ pub struct LocalNodeOptions {
+     /// Fixed step between blocks without a pinned timepoint; zero freezes the
+     /// block clock. `None` follows the wall clock.
+     pub block_time_step: Option<Duration>,
++    /// Least time between blocks that submissions wake.
++    pub block_min_gap: Option<Duration>,
++    /// Most time without a block in instant mode.
++    pub block_heartbeat: Option<Duration>,
+     /// Override the public JSON-RPC simultaneous connection cap.
+     pub rpc_max_connections: Option<u32>,
+     /// Browser (CORS) access to the public JSON-RPC listener. Defaults to no
+@@ -1172,6 +1176,24 @@ fn local_node_config(
+             "block interval requires block driver interval mode".into(),
+         ));
+     }
++    if (options.block_min_gap.is_some() || options.block_heartbeat.is_some())
++        && !matches!(
++            options.block_driver,
++            None | Some(LocalNodeBlockDriverMode::Instant)
++        )
++    {
++        return Err(CliError::Other(
++            "block gap and heartbeat require block driver instant mode".into(),
++        ));
++    }
++    if options
++        .block_heartbeat
++        .is_some_and(|heartbeat| heartbeat.is_zero())
++    {
++        return Err(CliError::Other(
++            "block heartbeat must be at least 1 ms".into(),
++        ));
++    }
+     if options
+         .rpc_max_connections
+         .is_some_and(|max_connections| max_connections == 0)
+@@ -1252,6 +1274,11 @@ fn local_node_config(
+         None => config,
+     };
+     let config = config.with_rpc_cors(options.rpc_cors);
++    let on_demand = config
++        .block_driver
++        .with_min_gap(options.block_min_gap.unwrap_or_default())
++        .with_heartbeat(options.block_heartbeat);
++    let config = config.with_block_driver(on_demand);
+     let config = match (
+         options.block_driver,
+         options.block_interval,
+@@ -1590,6 +1617,8 @@ mod tests {
+                 .with_source_commit(Some("373bec4b9dd9b99abae4f23b82f4e35df61273d1")),
+         );
+         let config = local_node_config(LocalNodeOptions {
++            block_min_gap: None,
++            block_heartbeat: None,
+             selected_key: None,
+             host: None,
+             port: 0,
+diff --git a/crates/json-rpc/json-rpc-types/src/requests/block_control.rs b/crates/json-rpc/json-rpc-types/src/requests/block_control.rs
+index 3d0f6b1..59a5f03 100644
+--- a/crates/json-rpc/json-rpc-types/src/requests/block_control.rs
++++ b/crates/json-rpc/json-rpc-types/src/requests/block_control.rs
+@@ -112,6 +112,24 @@ SetBlockDriverRequest {
+     )]
+     #[schemars(schema_with = "interval_ms_schema")]
+     interval_milliseconds: Option<u64>,
++    /// Replaces the least time between block starts in instant mode.
++    #[serde(
++        default,
++        skip_serializing_if = "Option::is_none",
++        serialize_with = "crate::decimal::option::serialize",
++        deserialize_with = "read_optional_number"
++    )]
++    #[schemars(schema_with = "u64_schema")]
++    min_gap_milliseconds: Option<u64>,
++    /// Replaces the longest time without a block in instant mode; 0 is no limit.
++    #[serde(
++        default,
++        skip_serializing_if = "Option::is_none",
++        serialize_with = "crate::decimal::option::serialize",
++        deserialize_with = "read_optional_number"
++    )]
++    #[schemars(schema_with = "u64_schema")]
++    heartbeat_milliseconds: Option<u64>,
+ }
+ }
+ 
+@@ -123,6 +141,19 @@ fn read_optional_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::
+     Decimal::<u64>::deserialize(d).map(|value| Some(value.0))
+ }
+ 
++/// Decimal text or a number.
++fn read_optional_number<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
++    #[derive(Deserialize)]
++    #[serde(untagged)]
++    enum Number {
++        Plain(u64),
++        Decimal(Decimal<u64>),
++    }
++    Number::deserialize(d).map(|value| match value {
++        Number::Plain(value) | Number::Decimal(Decimal(value)) => Some(value),
++    })
++}
++
+ fn read_optional_interval_ms<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+     let value = Decimal::<u64>::deserialize(d)?.0;
+     if value == 0 {
+diff --git a/crates/json-rpc/json-rpc-types/src/responses/block_control.rs b/crates/json-rpc/json-rpc-types/src/responses/block_control.rs
+index 603db42..5404b03 100644
+--- a/crates/json-rpc/json-rpc-types/src/responses/block_control.rs
++++ b/crates/json-rpc/json-rpc-types/src/responses/block_control.rs
+@@ -79,5 +79,23 @@ BlockDriverStatus {
+     #[serde(with = "crate::decimal")]
+     #[schemars(with = "crate::decimal::Decimal<u64>")]
+     interval_milliseconds: u64,
++    /// The least time between block starts in instant mode.
++    #[serde(
++        default,
++        skip_serializing_if = "Option::is_none",
++        serialize_with = "crate::decimal::option::serialize",
++        deserialize_with = "read_optional_step"
++    )]
++    #[schemars(with = "crate::decimal::Decimal<u64>")]
++    min_gap_milliseconds: Option<u64>,
++    /// The longest time without a block in instant mode; absent for no limit.
++    #[serde(
++        default,
++        skip_serializing_if = "Option::is_none",
++        serialize_with = "crate::decimal::option::serialize",
++        deserialize_with = "read_optional_step"
++    )]
++    #[schemars(with = "crate::decimal::Decimal<u64>")]
++    heartbeat_milliseconds: Option<u64>,
+ }
+ }
+diff --git a/crates/json-rpc/json-rpc-types/tests/wire_format/block_control.rs b/crates/json-rpc/json-rpc-types/tests/wire_format/block_control.rs
+index dfc9b35..0d3203a 100644
+--- a/crates/json-rpc/json-rpc-types/tests/wire_format/block_control.rs
++++ b/crates/json-rpc/json-rpc-types/tests/wire_format/block_control.rs
+@@ -94,6 +94,12 @@ fn set_block_driver_names_the_mode() {
+         serde_json::from_value(json!({"mode": "interval", "intervalMilliseconds": "250"})).unwrap();
+     assert_eq!(request.mode, BlockDriverMode::Interval);
+     assert_eq!(request.interval_milliseconds, Some(250));
++    let request: SetBlockDriverRequest = serde_json::from_value(
++        json!({"mode": "instant", "minGapMilliseconds": 2, "heartbeatMilliseconds": "100"}),
++    )
++    .unwrap();
++    assert_eq!(request.min_gap_milliseconds, Some(2));
++    assert_eq!(request.heartbeat_milliseconds, Some(100));
+ 
+     for invalid in [
+         json!({"mode": "automine"}),
+diff --git a/crates/node-supervisor/src/block_control.rs b/crates/node-supervisor/src/block_control.rs
+index 407a1fa..2f7ad94 100644
+--- a/crates/node-supervisor/src/block_control.rs
++++ b/crates/node-supervisor/src/block_control.rs
+@@ -109,9 +109,13 @@ impl NativeBlockControlPlane for LocalBlockControl {
+             input::BlockDriverMode::Interval => BlockDriverMode::Interval,
+             input::BlockDriverMode::Manual => BlockDriverMode::Manual,
+         };
+-        let interval = request.interval_milliseconds.map(Duration::from_millis);
+         self.producer
+-            .set_block_driver(mode, interval)
++            .change_block_driver(
++                mode,
++                request.interval_milliseconds.map(Duration::from_millis),
++                request.min_gap_milliseconds.map(Duration::from_millis),
++                request.heartbeat_milliseconds.map(Duration::from_millis),
++            )
+             .await
+             .map(block_driver_status)
+             .map_err(|error| rpc_failure(&error))
+@@ -139,13 +143,21 @@ fn block_driver_status(config: BlockDriverConfig) -> out::BlockDriverStatus {
+         BlockDriverMode::Interval => out::ActiveBlockDriverMode::Interval,
+         BlockDriverMode::Manual => out::ActiveBlockDriverMode::Manual,
+     };
++    // Only what the node goes by, so other modes answer as they always did.
++    let on_demand = config.mode == BlockDriverMode::Instant
++        && (config.heartbeat.is_some() || !config.min_gap.is_zero());
+     out::BlockDriverStatus {
+         mode,
+-        interval_milliseconds: u64::try_from(config.effective_interval().as_millis())
+-            .unwrap_or(u64::MAX),
++        interval_milliseconds: millis(config.effective_interval()),
++        min_gap_milliseconds: on_demand.then(|| millis(config.min_gap)),
++        heartbeat_milliseconds: config.heartbeat.filter(|_| on_demand).map(millis),
+     }
+ }
+ 
++fn millis(duration: Duration) -> u64 {
++    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
++}
++
+ fn rpc_failure(error: &BlockProductionError) -> jsonrpsee::types::ErrorObjectOwned {
+     rpc_error(&server_error(error))
+ }
+diff --git a/crates/node-supervisor/src/block_driver.rs b/crates/node-supervisor/src/block_driver.rs
+index 9d09745..670a602 100644
+--- a/crates/node-supervisor/src/block_driver.rs
++++ b/crates/node-supervisor/src/block_driver.rs
+@@ -31,15 +31,19 @@ use thruput_xdr::{
+     validator::ValidatorID,
+ };
+ use tokio::{
+-    sync::{Notify, mpsc, oneshot},
++    sync::{Notify, mpsc, oneshot, watch},
+     task::JoinHandle,
+-    time::{Interval, MissedTickBehavior},
++    time::{Instant, Interval, MissedTickBehavior},
+ };
+ 
+ use crate::config::{BlockDriverConfig, BlockDriverMode};
+ 
+ const BLOCK_REQUEST_CAPACITY: usize = 1;
+ 
++/// Keeps blocks from following each other without rest for transactions that
++/// stay pending.
++const LEAST_RETRY_GAP: Duration = Duration::from_millis(1);
++
+ /// Maximum number of blocks that one [`BlockProducer::produce_blocks`] call
+ /// can produce. The `dev_produceBlocks` RPC method shares this limit.
+ pub const MAX_BLOCKS_PER_REQUEST: u32 = thruput_json_rpc_types::requests::MAX_PRODUCE_BLOCKS;
+@@ -295,10 +299,24 @@ impl BlockProducer {
+         &self,
+         mode: BlockDriverMode,
+         interval: Option<Duration>,
++    ) -> Result<BlockDriverConfig, BlockProductionError> {
++        self.change_block_driver(mode, interval, None, None).await
++    }
++
++    /// [`Self::set_block_driver`], where `min_gap` and `heartbeat` replace
++    /// those of instant mode. A zero heartbeat is none.
++    pub(crate) async fn change_block_driver(
++        &self,
++        mode: BlockDriverMode,
++        interval: Option<Duration>,
++        min_gap: Option<Duration>,
++        heartbeat: Option<Duration>,
+     ) -> Result<BlockDriverConfig, BlockProductionError> {
+         self.request(1, |reply| Command::SetMode {
+             mode,
+             interval,
++            min_gap,
++            heartbeat,
+             reply,
+         })
+         .await
+@@ -384,6 +402,8 @@ enum Command {
+     SetMode {
+         mode: BlockDriverMode,
+         interval: Option<Duration>,
++        min_gap: Option<Duration>,
++        heartbeat: Option<Duration>,
+         reply: Reply<BlockDriverConfig>,
+     },
+ }
+@@ -668,6 +688,7 @@ impl BlockDriverTrigger {
+ pub(crate) struct BlockDriverTask {
+     trigger: BlockDriverTrigger,
+     producer: BlockProducer,
++    committed: watch::Receiver<i64>,
+     shutdown: Option<oneshot::Sender<()>>,
+     join: JoinHandle<()>,
+ }
+@@ -687,7 +708,9 @@ impl BlockDriverTask {
+         let trigger = BlockDriverTrigger {
+             wake: Some((Arc::clone(&notify), Arc::clone(&instant))),
+         };
++        let (committed, committed_receiver) = watch::channel(-1);
+         let mut driver = Driver {
++            committed,
+             scheduler,
+             gateway,
+             config,
+@@ -704,6 +727,9 @@ impl BlockDriverTask {
+             notify,
+             instant,
+             ticker: None,
++            begun: None,
++            due: None,
++            fruitless: 0,
+         };
+         driver.shared_clock.set_clock(&driver.clock);
+         driver.apply_mode();
+@@ -714,6 +740,7 @@ impl BlockDriverTask {
+                 commands,
+                 timeout: config.effective_manual_request_timeout(),
+             },
++            committed: committed_receiver,
+             shutdown: Some(shutdown_tx),
+             join,
+         }
+@@ -724,6 +751,12 @@ impl BlockDriverTask {
+         self.trigger.clone()
+     }
+ 
++    /// The height of the last block this driver committed, or -1. Closed once
++    /// the driver has stopped.
++    pub(crate) fn committed(&self) -> watch::Receiver<i64> {
++        self.committed.clone()
++    }
++
+     /// In-process block production and block clock control.
+     pub(crate) fn producer(&self) -> BlockProducer {
+         self.producer.clone()
+@@ -748,10 +781,12 @@ enum Step {
+ 
+ enum Wake {
+     Automatic,
++    Submitted,
+     Command(Command),
+ }
+ 
+ struct Driver {
++    committed: watch::Sender<i64>,
+     scheduler: SchedulerCoord_SchedulerCoord1_Client,
+     gateway: SchedGateway_SchedGateway1_Client,
+     config: BlockDriverConfig,
+@@ -760,6 +795,12 @@ struct Driver {
+     notify: Arc<Notify>,
+     instant: Arc<AtomicBool>,
+     ticker: Option<Interval>,
++    /// When the last automatic block began.
++    begun: Option<Instant>,
++    /// When a block that something waits for may begin.
++    due: Option<Instant>,
++    /// Blocks in a row that ran nothing though transactions were pending.
++    fruitless: u32,
+ }
+ 
+ impl Driver {
+@@ -769,6 +810,7 @@ impl Driver {
+         mut shutdown: oneshot::Receiver<()>,
+     ) {
+         loop {
++            let deadline = self.deadline();
+             let wake = tokio::select! {
+                 biased;
+                 _ = &mut shutdown => break,
+@@ -777,12 +819,19 @@ impl Driver {
+                     None => break,
+                 },
+                 () = self.notify.notified(), if self.config.mode == BlockDriverMode::Instant => {
++                    Wake::Submitted
++                }
++                () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+                     Wake::Automatic
+                 }
+                 () = tick(&mut self.ticker) => Wake::Automatic,
+             };
+             let step = match wake {
+-                Wake::Automatic => self.produce_automatic(&mut shutdown).await,
++                Wake::Submitted if self.earliest() > Instant::now() => {
++                    self.due = Some(self.earliest());
++                    Step::Continue
++                }
++                Wake::Automatic | Wake::Submitted => self.produce_automatic(&mut shutdown).await,
+                 Wake::Command(command) => self.handle(command, &mut shutdown).await,
+             };
+             if step == Step::Stop {
+@@ -792,7 +841,68 @@ impl Driver {
+         tracing::debug!("hogd-dev block driver stopping");
+     }
+ 
++    /// When the next automatic block may begin.
++    fn earliest(&self) -> Instant {
++        self.begun
++            .map_or_else(Instant::now, |begun| begun + self.config.min_gap)
++    }
++
++    /// When the next automatic block begins without a submission.
++    fn deadline(&self) -> Option<Instant> {
++        if self.config.mode != BlockDriverMode::Instant {
++            return None;
++        }
++        let beat = self
++            .config
++            .heartbeat
++            .map(|beat| self.begun.map_or_else(Instant::now, |begun| begun + beat));
++        self.due.into_iter().chain(beat).min()
++    }
++
++    /// Plan another block if transactions are still pending after one.
++    async fn plan_for_pending(&mut self, ran_some: bool, shutdown: &mut oneshot::Receiver<()>) {
++        let (BlockDriverMode::Instant, Some(heartbeat)) = (self.config.mode, self.config.heartbeat)
++        else {
++            return;
++        };
++        // Whatever was accepted by now is in the count, if it did not run yet.
++        tokio::select! {
++            biased;
++            () = self.notify.notified() => {}
++            () = std::future::ready(()) => {}
++        }
++        let pending = tokio::select! {
++            biased;
++            _ = &mut *shutdown => return,
++            pending = tokio::time::timeout(
++                self.config.effective_manual_request_timeout(),
++                self.gateway.schedgateway_pending_tx_count(),
++            ) => pending,
++        };
++        // Without an answer the heartbeat finds them.
++        if !matches!(pending, Ok(Ok(count)) if count > 0) {
++            self.fruitless = 0;
++            return;
++        }
++        self.fruitless = if ran_some {
++            0
++        } else {
++            self.fruitless.saturating_add(1)
++        };
++        // Some wait for longer than a block, such as for funds.
++        let gap = self
++            .config
++            .min_gap
++            .max(LEAST_RETRY_GAP)
++            .saturating_mul(1 << self.fruitless.min(10));
++        self.due = self.begun.map(|begun| begun + gap.min(heartbeat));
++    }
++
+     fn apply_mode(&mut self) {
++        self.due = self
++            .due
++            .filter(|_| self.config.mode == BlockDriverMode::Instant)
++            .map(|due| due.min(self.earliest()));
+         self.instant.store(
+             self.config.mode == BlockDriverMode::Instant,
+             Ordering::Release,
+@@ -809,6 +919,8 @@ impl Driver {
+     }
+ 
+     async fn produce_automatic(&mut self, shutdown: &mut oneshot::Receiver<()>) -> Step {
++        self.begun = Some(Instant::now());
++        self.due = None;
+         let result = tokio::select! {
+             biased;
+             _ = &mut *shutdown => return Step::Stop,
+@@ -828,8 +940,11 @@ impl Driver {
+                     timepoint: *timepoint,
+                 },
+             );
++            self.committed.send_replace(*height);
+         }
++        let ran_some = matches!(&result, Ok(DriveOutcome::Committed { batch_xdr_bytes, .. }) if *batch_xdr_bytes > 0);
+         log_drive_result(result);
++        self.plan_for_pending(ran_some, shutdown).await;
+         Step::Continue
+     }
+ 
+@@ -903,6 +1018,8 @@ impl Driver {
+             Command::SetMode {
+                 mode,
+                 interval,
++                min_gap,
++                heartbeat,
+                 reply,
+             } => {
+                 // Nothing awaits between the abandoned-request check in
+@@ -914,6 +1031,12 @@ impl Driver {
+                 if let Some(interval) = interval {
+                     self.config.interval = interval;
+                 }
++                if let Some(min_gap) = min_gap {
++                    self.config.min_gap = min_gap;
++                }
++                if let Some(heartbeat) = heartbeat {
++                    self.config.heartbeat = (!heartbeat.is_zero()).then_some(heartbeat);
++                }
+                 self.apply_mode();
+                 tracing::info!(?mode, interval = ?self.config.effective_interval(), "hogd-dev block driver mode changed");
+                 let step = if entering_instant {
+@@ -1051,6 +1174,7 @@ impl Driver {
+                     timepoint: *block.timepoint,
+                 },
+             );
++            self.committed.send_replace(block.height);
+             let another_follows = index + 1 < count;
+             requested = match interval {
+                 Some(interval) if another_follows => {
+diff --git a/crates/node-supervisor/src/config.rs b/crates/node-supervisor/src/config.rs
+index 449450c..97f5c6e 100644
+--- a/crates/node-supervisor/src/config.rs
++++ b/crates/node-supervisor/src/config.rs
+@@ -408,6 +408,16 @@ pub struct BlockDriverConfig {
+     /// ceremony, both at timepoint 0), the next block still takes the wall
+     /// clock.
+     pub time_step: Option<Duration>,
++    /// Least time from the start of one block to the next that a submission
++    /// wakes in [`BlockDriverMode::Instant`]. Submissions in between share
++    /// that next block.
++    pub min_gap: Duration,
++    /// Most time without a block in [`BlockDriverMode::Instant`].
++    ///
++    /// `Some` also keeps blocks coming while transactions are pending, such as
++    /// one that lost to another in its block. `None` leaves both to the next
++    /// submission.
++    pub heartbeat: Option<Duration>,
+ }
+ 
+ impl BlockDriverConfig {
+@@ -419,6 +429,8 @@ impl BlockDriverConfig {
+             interval: DEFAULT_BLOCK_DRIVER_INTERVAL,
+             manual_request_timeout: DEFAULT_MANUAL_BLOCK_REQUEST_TIMEOUT,
+             time_step: None,
++            min_gap: Duration::ZERO,
++            heartbeat: None,
+         }
+     }
+ 
+@@ -430,6 +442,8 @@ impl BlockDriverConfig {
+             interval,
+             manual_request_timeout: DEFAULT_MANUAL_BLOCK_REQUEST_TIMEOUT,
+             time_step: None,
++            min_gap: Duration::ZERO,
++            heartbeat: None,
+         }
+     }
+ 
+@@ -441,6 +455,8 @@ impl BlockDriverConfig {
+             interval: DEFAULT_BLOCK_DRIVER_INTERVAL,
+             manual_request_timeout: DEFAULT_MANUAL_BLOCK_REQUEST_TIMEOUT,
+             time_step: None,
++            min_gap: Duration::ZERO,
++            heartbeat: None,
+         }
+     }
+ 
+@@ -466,6 +482,20 @@ impl BlockDriverConfig {
+         self
+     }
+ 
++    /// Return a copy with a different [`Self::min_gap`].
++    #[must_use]
++    pub const fn with_min_gap(mut self, min_gap: Duration) -> Self {
++        self.min_gap = min_gap;
++        self
++    }
++
++    /// Return a copy with a different [`Self::heartbeat`].
++    #[must_use]
++    pub const fn with_heartbeat(mut self, heartbeat: Option<Duration>) -> Self {
++        self.heartbeat = heartbeat;
++        self
++    }
++
+     /// Return a copy with a different requested-block deadline.
+     #[must_use]
+     pub const fn with_manual_request_timeout(mut self, timeout: Duration) -> Self {
+diff --git a/crates/node-supervisor/src/server/tests.rs b/crates/node-supervisor/src/server/tests.rs
+index dacb08b..678252d 100644
+--- a/crates/node-supervisor/src/server/tests.rs
++++ b/crates/node-supervisor/src/server/tests.rs
+@@ -810,6 +810,68 @@ async fn interval_block_driver_paces_submit_commit() {
+     handle.stop().await.expect("bug: clean shutdown");
+ }
+ 
++async fn tip_height(client: &jsonrpsee::http_client::HttpClient) -> i64 {
++    *client
++        .request::<out::ChainTip, _>("getChainTip", NamedParams(serde_json::json!({})))
++        .await
++        .expect("bug: chainTip should dispatch to fake scheduler")
++        .block_height
++}
++
++async fn submit_canonical(client: &jsonrpsee::http_client::HttpClient) {
++    client
++        .request::<out::SendTransactionResult, _>("sendTransaction", NamedParams(serde_json::json!({"signedTransaction": format!("0x{CANONICAL_HASH_VECTOR_SIGNED_TX_XDR}")})))
++        .await
++        .expect("bug: submit should reach fake scheduler");
++}
++
++#[tokio::test]
++async fn heartbeat_produces_blocks_without_submissions() {
++    let (handle, client) = start_fake_with_block_driver(
++        "automine",
++        BlockDriverConfig::instant().with_heartbeat(Some(Duration::from_millis(50))),
++    )
++    .await;
++
++    tokio::time::sleep(Duration::from_millis(600)).await;
++    let height = tip_height(&client).await;
++    assert!(
++        (3..=13).contains(&height),
++        "a 50 ms heartbeat gave {height} blocks in 600 ms"
++    );
++
++    handle.stop().await.expect("bug: clean shutdown");
++}
++
++#[tokio::test]
++async fn min_gap_joins_submissions_into_the_next_block() {
++    let (handle, client) = start_fake_with_block_driver(
++        "automine",
++        BlockDriverConfig::instant()
++            .with_min_gap(Duration::from_secs(1))
++            .with_heartbeat(Some(Duration::from_secs(30))),
++    )
++    .await;
++
++    // The heartbeat's first block is immediate, so these all fall in its gap.
++    let deadline = Instant::now() + Duration::from_secs(5);
++    while tip_height(&client).await < 1 {
++        assert!(Instant::now() < deadline, "no first block");
++        tokio::time::sleep(Duration::from_millis(5)).await;
++    }
++    for _ in 0..3 {
++        submit_canonical(&client).await;
++    }
++    assert_eq!(tip_height(&client).await, 1, "a block began inside the gap");
++
++    while tip_height(&client).await < 2 {
++        assert!(Instant::now() < deadline, "the submissions got no block");
++        tokio::time::sleep(Duration::from_millis(20)).await;
++    }
++
++    handle.stop().await.expect("bug: clean shutdown");
++}
++
+ #[tokio::test]
+ async fn manual_block_driver_only_commits_on_explicit_request() {
+     let (handle, client) = start_fake_with_block_driver(
+@@ -1500,6 +1562,22 @@ async fn block_control_rpc_methods_drive_the_local_block_clock() {
+         serde_json::json!({"mode": "interval", "intervalMilliseconds": "250"})
+     );
+ 
++    let status = call(
++        "dev_setBlockDriver",
++        serde_json::json!({"mode": "instant", "minGapMilliseconds": 2, "heartbeatMilliseconds": "100"}),
++    )
++    .await
++    .expect("bug: switching mode should succeed");
++    assert_eq!(
++        status,
++        serde_json::json!({
++            "mode": "instant",
++            "intervalMilliseconds": "250",
++            "minGapMilliseconds": "2",
++            "heartbeatMilliseconds": "100",
++        })
++    );
++
+     handle.stop().await.expect("bug: clean shutdown");
+ }
+ 
+diff --git a/crates/testkit/src/network.rs b/crates/testkit/src/network.rs
+index be01efb..bf2d66f 100644
+--- a/crates/testkit/src/network.rs
++++ b/crates/testkit/src/network.rs
+@@ -532,6 +532,8 @@ impl Network {
+                 .set_block_driver(requests::SetBlockDriverRequest {
+                     mode,
+                     interval_milliseconds,
++                    min_gap_milliseconds: None,
++                    heartbeat_milliseconds: None,
+                 })
+                 .await,
+             METHOD,

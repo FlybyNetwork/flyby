@@ -7,7 +7,7 @@
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, delimiter, join } from "node:path";
+import { basename, delimiter, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -16,7 +16,9 @@ import { THRUPUT } from "./gateway/src/version.ts";
 
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
-process.env.PATH = `${join(tools, "bin")}${delimiter}${process.env.PATH}`;
+// What this starts runs in other folders.
+if (process.env.FLYBY_ENGINE) process.env.FLYBY_ENGINE = resolve(process.env.FLYBY_ENGINE);
+process.env.PATH = [process.env.FLYBY_ENGINE, join(tools, "bin"), process.env.PATH].filter(Boolean).join(delimiter);
 
 const { values } = parseArgs({
   options: {

@@ -1,0 +1,101 @@
+container: walk a nearly empty ConcurrentMap on the calling thread
+
+With at most 64 marked groups the walk is over before a pool worker would
+have woken up.
+
+diff --git a/hogd/container/concurrent_map.h b/hogd/container/concurrent_map.h
+index ce67f45b..9681f25a 100644
+--- a/hogd/container/concurrent_map.h
++++ b/hogd/container/concurrent_map.h
+@@ -8,6 +8,7 @@
+ #include <cstddef>
+ #include <cstring>
+ #include <functional>
++#include <exception>
+ #include <future>
+ #include <memory>
+ #include <mutex>
+@@ -234,6 +235,9 @@ public:
+   using occupancy_t = std::vector<std::atomic<uint64_t>>;
+   static constexpr size_t kGroupShift = 6;
+   static constexpr size_t kGroupSize = size_t{1} << kGroupShift;
++  // A walk over at most this many marked groups runs on the calling thread:
++  // it is over before a pool worker would have woken up.
++  static constexpr size_t kInlineGroups = 64;
+ 
+   static constexpr bool kSkipsDestructors =
+       Disposal == ValueDisposal::kSkipDestructors;
+@@ -345,7 +349,20 @@ public:
+       WorkerPool &pool = WorkerPool::get_default_pool())
+   {
+     assert(!cleared_);
+-    if (marked_groups() == 0) {
++    auto visit = [&f](std::atomic<value_bucket_t *> &head) {
++      if constexpr (kSkipsDestructors) {
++        value_bucket_t::for_each(&head, f);
++        head.store(nullptr, std::memory_order_relaxed);
++      }
++      else {
++        value_bucket_t *bucket =
++            head.exchange(nullptr, std::memory_order_acquire);
++        value_bucket_t::for_each_destructive(bucket, f);
++      }
++    };
++    if (marked_groups() <= kInlineGroups) {
++      visit_marked(buckets_, used_, 0, buckets_.size(), visit);
++      drop_marks(used_);
+       cleared_ = true;
+       return;
+     }
+@@ -362,18 +379,7 @@ public:
+           size_t start =
+               cleared_count.fetch_add(width, std::memory_order_relaxed);
+           size_t end = std::min<size_t>(start + width, buckets_.size());
+-          visit_marked(buckets_, used_, start, end,
+-                       [&f](std::atomic<value_bucket_t *> &head) {
+-                         if constexpr (kSkipsDestructors) {
+-                           value_bucket_t::for_each(&head, f);
+-                           head.store(nullptr, std::memory_order_relaxed);
+-                         }
+-                         else {
+-                           value_bucket_t *bucket = head.exchange(
+-                               nullptr, std::memory_order_acquire);
+-                           value_bucket_t::for_each_destructive(bucket, f);
+-                         }
+-                       });
++          visit_marked(buckets_, used_, start, end, visit);
+           if (start + width >= buckets_.size()) {
+             return;
+           }
+@@ -512,7 +518,7 @@ private:
+   }
+ 
+   // Runs [visit] over the marked heads in chunks of [width] heads. A chunk
+-  // with no marked group gets no job. Otherwise each chunk is its own job, as
++  // with no marked group gets no job. Unless the calling thread does them all, each chunk is its own job, as
+   // in WorkerPool::for_each_parallel, so a visitor that throws ends only its
+   // chunk. [batch] is for a visitor that cannot throw: about worker_count()
+   // jobs then take the chunks in turn, as in for_each_parallel_destructive.
+@@ -530,6 +536,22 @@ private:
+       visit_marked(buckets_, used_, start,
+                    std::min(start + width, buckets_.size()), visit);
+     };
++    if (marked_groups() <= kInlineGroups) {
++      std::exception_ptr first;
++      for (const size_t start : starts) {
++        try {
++          visit_chunk(start);
++        } catch (...) {
++          if (!first) {
++            first = std::current_exception();
++          }
++        }
++      }
++      if (first) {
++        std::rethrow_exception(first);
++      }
++      return;
++    }
+     if (!batch) {
+       pool.for_each_parallel(starts, visit_chunk, 1);
+       return;

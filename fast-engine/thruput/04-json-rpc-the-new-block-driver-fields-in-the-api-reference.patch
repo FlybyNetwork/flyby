@@ -1,0 +1,115 @@
+json-rpc: the new block driver fields in the API reference
+
+diff --git a/crates/json-rpc/open-rpc-spec/snapshots/thruput-spec.json b/crates/json-rpc/open-rpc-spec/snapshots/thruput-spec.json
+index 09bdcf2..56c48e0 100644
+--- a/crates/json-rpc/open-rpc-spec/snapshots/thruput-spec.json
++++ b/crates/json-rpc/open-rpc-spec/snapshots/thruput-spec.json
+@@ -424,10 +424,18 @@
+       "BlockDriverStatus": {
+         "description": "The local node's block production settings.",
+         "properties": {
++          "heartbeatMilliseconds": {
++            "$ref": "#/components/schemas/DecimalU64",
++            "description": "The longest time without a block in instant mode; absent for no limit."
++          },
+           "intervalMilliseconds": {
+             "$ref": "#/components/schemas/DecimalU64",
+             "description": "The interval used in interval mode."
+           },
++          "minGapMilliseconds": {
++            "$ref": "#/components/schemas/DecimalU64",
++            "description": "The least time between block starts in instant mode."
++          },
+           "mode": {
+             "$ref": "#/components/schemas/ActiveBlockDriverMode",
+             "description": "How the node produces blocks now."
+@@ -112557,6 +112565,17 @@
+             "description": "How to produce blocks from now on."
+           }
+         },
++        {
++          "name": "heartbeatMilliseconds",
++          "schema": {
++            "description": "Replaces the longest time without a block in instant mode; 0 is no limit.",
++            "maxLength": 20,
++            "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
++            "type": "string",
++            "x-integer-maximum": "18446744073709551615",
++            "x-integer-minimum": "0"
++          }
++        },
+         {
+           "name": "intervalMilliseconds",
+           "schema": {
+@@ -112567,6 +112586,17 @@
+             "x-integer-maximum": "18446744073709551615",
+             "x-integer-minimum": "0"
+           }
++        },
++        {
++          "name": "minGapMilliseconds",
++          "schema": {
++            "description": "Replaces the least time between block starts in instant mode.",
++            "maxLength": 20,
++            "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
++            "type": "string",
++            "x-integer-maximum": "18446744073709551615",
++            "x-integer-minimum": "0"
++          }
+         }
+       ],
+       "result": {
+@@ -114818,6 +114848,14 @@
+         "additionalProperties": false,
+         "description": "Change how the local node produces blocks while it runs.",
+         "properties": {
++          "heartbeatMilliseconds": {
++            "description": "Replaces the longest time without a block in instant mode; 0 is no limit.",
++            "maxLength": 20,
++            "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
++            "type": "string",
++            "x-integer-maximum": "18446744073709551615",
++            "x-integer-minimum": "0"
++          },
+           "intervalMilliseconds": {
+             "description": "Replaces the interval used in interval mode.",
+             "maxLength": 20,
+@@ -114826,6 +114864,14 @@
+             "x-integer-maximum": "18446744073709551615",
+             "x-integer-minimum": "0"
+           },
++          "minGapMilliseconds": {
++            "description": "Replaces the least time between block starts in instant mode.",
++            "maxLength": 20,
++            "pattern": "^(0|[1-9][0-9]*)(?![\\s\\S])",
++            "type": "string",
++            "x-integer-maximum": "18446744073709551615",
++            "x-integer-minimum": "0"
++          },
+           "mode": {
+             "$ref": "#/components/schemas/BlockDriverMode",
+             "description": "How to produce blocks from now on."
+diff --git a/crates/json-rpc/open-rpc-spec/snapshots/thruput-spec.md b/crates/json-rpc/open-rpc-spec/snapshots/thruput-spec.md
+index 3284f85..e53e8f6 100644
+--- a/crates/json-rpc/open-rpc-spec/snapshots/thruput-spec.md
++++ b/crates/json-rpc/open-rpc-spec/snapshots/thruput-spec.md
+@@ -581,7 +581,9 @@ Change how the local node produces blocks while it runs.
+ | Parameter | Type | Required | Description |
+ | --- | --- | --- | --- |
+ | `mode` | [`BlockDriverMode`](#blockdrivermode) | yes | How to produce blocks from now on. |
++| `heartbeatMilliseconds` | decimal string | no | Replaces the longest time without a block in instant mode; 0 is no limit. |
+ | `intervalMilliseconds` | decimal string | no | Replaces the interval used in interval mode. |
++| `minGapMilliseconds` | decimal string | no | Replaces the least time between block starts in instant mode. |
+ 
+ **Result:** [`BlockDriverStatus`](#blockdriverstatus)
+ 
+@@ -749,7 +751,9 @@ The local node's block production settings.
+ 
+ | Field | Type | Required | Description |
+ | --- | --- | --- | --- |
++| `heartbeatMilliseconds` | [`DecimalU64`](#decimalu64) | no | The longest time without a block in instant mode; absent for no limit. |
+ | `intervalMilliseconds` | [`DecimalU64`](#decimalu64) | yes | The interval used in interval mode. |
++| `minGapMilliseconds` | [`DecimalU64`](#decimalu64) | no | The least time between block starts in instant mode. |
+ | `mode` | [`ActiveBlockDriverMode`](#activeblockdrivermode) | yes | How the node produces blocks now. |
+ 
+ ### `BlockInfo`

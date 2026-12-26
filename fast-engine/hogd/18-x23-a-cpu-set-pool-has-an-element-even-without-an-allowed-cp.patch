@@ -1,0 +1,64 @@
+x23: a CPU set pool has an element even without an allowed CPU
+
+PerCpuSet builds one element per bucket that has a CPU the process may
+use. The fallback maps know only CPU 0. If the process may not use it, no
+element was built, and the first lookup divided by zero. That happens
+with the mock database's single bucket map, and with the L3 map on a
+machine that reports no L3 cache.
+
+In a container limited to CPUs 5 to 7, exec_interface_test died with
+SIGFPE at ViewGatewayRefreshTest.ViewRefreshesAfterCommittedBlock.
+
+diff --git a/x23/tests/multiclient.cc b/x23/tests/multiclient.cc
+index da40b439..c898d1cd 100644
+--- a/x23/tests/multiclient.cc
++++ b/x23/tests/multiclient.cc
+@@ -20,6 +20,32 @@ struct TestServer {
+ };
+ static_assert(is_blank_rpc_v1<TestServer *, Async>);
+ 
++#if HAVE_SCHED_SETAFFINITY
++TEST(PerCpuSet, HasAnElementWithoutCpu0)
++{
++  GTEST_FLAG_SET(death_test_style, "threadsafe");
++  const CpuSet before = get_allowed_cpus();
++  unsigned cpu = 1;
++  while (cpu < before.num_cpus() && !before.isset(cpu))
++    ++cpu;
++  if (cpu >= before.num_cpus())
++    GTEST_SKIP() << "only CPU 0 may be used";
++  CpuSet other;
++  other.set(cpu);
++
++  using Pool = PerCpuSet<int, true>;
++  // The child is a new process, so it reads this mask when it starts.
++  ASSERT_EQ(other.set_affinity(), 0);
++  EXPECT_EXIT(
++      {
++        Pool set(*single_bucket_map, populate, 7);
++        std::_Exit(set.lookup() == 7 ? 0 : 1);
++      },
++      testing::ExitedWithCode(0), "");
++  EXPECT_EQ(before.set_affinity(), 0);
++}
++#endif // HAVE_SCHED_SETAFFINITY
++
+ TEST(RpcMulticlient, Constructor)
+ {
+   TestServer impl;
+diff --git a/x23/x23/cpumap.h b/x23/x23/cpumap.h
+index 07762606..ab425ab3 100644
+--- a/x23/x23/cpumap.h
++++ b/x23/x23/cpumap.h
+@@ -324,6 +324,11 @@ public:
+       if (!ValidOnly || s.valid())
+         construct(i, std::forward<Args>(args)...);
+     }
++    // The fallback maps know only CPU 0, which we may not be allowed to use.
++    // lookup() needs an element all the same.
++    if constexpr (ValidOnly)
++      if (!valid_indices_.size() && map_.nbuckets() > 0)
++        construct(0, std::forward<Args>(args)...);
+   }
+ 
+   value_type &lookup() { return lookup(map_.bucket()); }

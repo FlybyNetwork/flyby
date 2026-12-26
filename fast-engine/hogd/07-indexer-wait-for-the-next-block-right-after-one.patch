@@ -1,0 +1,20 @@
+indexer: wait for the next block right after one
+
+After each block the puller called itself not caught up, so it asked once more
+whether there was a block before it asked to be told of the next. A round trip
+per block, and the health status changed twice for each.
+
+diff --git a/hogd/hog_indexer/pull_controller.cc b/hogd/hog_indexer/pull_controller.cc
+index 54ed91d3..713034a1 100644
+--- a/hogd/hog_indexer/pull_controller.cc
++++ b/hogd/hog_indexer/pull_controller.cc
+@@ -228,7 +228,8 @@ IndexerPullController::run(const std::stop_token &stop)
+       switch (result.outcome()) {
+       case EventIndexerPullOutcome::EventIndexerPullBlock:
+       {
+-        mark_not_ready();
++        // Caught up stays so over the next block: the pull after it then
++        // waits for a publication instead of asking whether there is one.
+         EventIndexerPulledBlock pulled = std::move(result.pulled_block());
+         initialize_origin_if_needed(pulled.origin);
+         const IndexerProgress before_apply = db_.durable_progress();

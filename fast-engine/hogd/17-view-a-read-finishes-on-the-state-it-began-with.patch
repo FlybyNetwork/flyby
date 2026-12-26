@@ -1,0 +1,1397 @@
+view: a read finishes on the state it began with
+
+A committed block invalidated every open view, and a view was given up
+after three tries, so long reads starved when blocks came fast. Before a
+block changes a row, the old row is now kept if a view is open. A view
+reads the database first and the kept rows second, so it never sees a
+change made after it began. Rows are dropped when no open view can read
+them. Over 64 MiB, or 10 s of age, the oldest views are given up first
+and start again as they all did before; a given up view refuses its
+reads, so no answer mixes two states. The rows are in memory only and
+the order of writes to disk is unchanged.
+
+As a snapshot no longer ends with its block, a view now looks for a newer
+block before it begins; it used to run on one up to 100 ms old.
+
+A gateway whose caller stated no time says so with a bit in the invoke
+flags, which a view does not use, and the view runs at its block's time
+if that is later than the time given, where it was refused before.
+
+diff --git a/hogd/hog_db/CMakeLists.txt b/hogd/hog_db/CMakeLists.txt
+index 0d1fbc05..6d43f1b9 100644
+--- a/hogd/hog_db/CMakeLists.txt
++++ b/hogd/hog_db/CMakeLists.txt
+@@ -24,6 +24,7 @@ add_library(hog_db_objects OBJECT
+   item_change.cc
+   hog_db_dao.cc
+   native_token_age_reconciliation.cc
++  replaced_rows.cc
+   rpc_context.cc
+   rpc_from_auth.cc
+   rpc_from_exec.cc
+@@ -97,6 +98,7 @@ add_executable(
+   mock_authdb_rpc.cc
+   permanent_exclusive_narrow_wai_test.cc
+   recovery_tests.cc
++  replaced_rows_test.cc
+   rpc_context_lifetime_test.cc
+   rpc_from_exec_test.cc
+   rpc_from_gateway_test.cc
+diff --git a/hogd/hog_db/block_tx.h b/hogd/hog_db/block_tx.h
+index 0bad8293..273c2b46 100644
+--- a/hogd/hog_db/block_tx.h
++++ b/hogd/hog_db/block_tx.h
+@@ -38,8 +38,9 @@ public:
+   BlockTX(HogDbDAO &db, const StorageCostModel &cost_model,
+           BackgroundCommitWorker &background_commit_worker,
+           BlockHeight block_height, BlockExecutionMode mode,
+-          uint32_t max_savepoint_depth)
+-    : db_(db), cost_model_(cost_model),
++          uint32_t max_savepoint_depth, bool keeps_state = false)
++    : view_db_(keeps_state ? std::optional(db.open_view()) : std::nullopt),
++      db_(view_db_ ? *view_db_ : db), cost_model_(cost_model),
+       background_commit_worker_(background_commit_worker),
+       block_height_(block_height), mode_(mode),
+       max_savepoint_depth_(max_savepoint_depth)
+@@ -52,10 +53,15 @@ public:
+   BlockExecutionMode mode() const { return mode_; }
+   uint32_t max_savepoint_depth() const { return max_savepoint_depth_; }
+ 
++  // Whether this block reads the state it was opened on, also after others
++  // commit. It is invalid only once that state had to be given up.
++  bool keeps_state() const { return view_db_.has_value(); }
++
+   void invalidate() { invalidated_.store(true, std::memory_order_release); }
+   bool is_invalidated() const
+   {
+-    return invalidated_.load(std::memory_order_acquire);
++    return invalidated_.load(std::memory_order_acquire) ||
++           (view_db_ && view_db_->get_ramdb().view_given_up());
+   }
+ 
+   void poison() { poisoned_.store(true, std::memory_order_release); }
+@@ -141,6 +147,7 @@ private:
+     }
+   };
+ 
++  std::optional<HogDbDAO> view_db_;
+   HogDbDAO &db_;
+   StorageCostModel cost_model_;
+   // Skips ItemLock destructors: only balance locks, which own nothing, reach
+diff --git a/hogd/hog_db/hog_db_dao.cc b/hogd/hog_db/hog_db_dao.cc
+index e11e900f..02b0612f 100644
+--- a/hogd/hog_db/hog_db_dao.cc
++++ b/hogd/hog_db/hog_db_dao.cc
+@@ -102,6 +102,39 @@ validate_address_metadata(const DeployedContractHash &hash)
+ 
+ } // namespace
+ 
++HogDbStatus<DBItem>
++RAMDB::get_viewed(std::span<const std::byte> key)
++{
++  // In this order; see ReplacedRows.
++  auto item = db_->get(key).transform_error(to_hog_db_error);
++  ReplacedRows::OldRow old = replaced_->find(*view_, key);
++  if (view_->given_up()) [[unlikely]]
++    return HogDbError(HogDbCode::kStaleBlock);
++  if (!old)
++    return item;
++  if (!*old)
++    return HogDbError(HogDbCode::kNotFound);
++  const ReplacedRows::Row &row = **old;
++  return DBItem{.type = row.type,
++                .value = OwningSpan<const std::byte>(
++                    std::span(row.value), [ref = std::move(old)] mutable {})};
++}
++
++void
++RAMDB::keep(std::span<const std::byte> key)
++{
++  replaced_->keep(key, [&]() -> std::optional<ReplacedRows::Row> {
++    auto item = db_->get(key);
++    if (!item) {
++      CHECK(item.error().code() == DBCode::kNotFound);
++      return std::nullopt;
++    }
++    return ReplacedRows::Row{
++        .type = item->type,
++        .value = {item->value.begin(), item->value.end()}};
++  });
++}
++
+ StorageLongHash
+ HogDbDAO::compute_full_db_hash()
+ {
+diff --git a/hogd/hog_db/hog_db_dao.h b/hogd/hog_db/hog_db_dao.h
+index 45f6c04d..33ab463a 100644
+--- a/hogd/hog_db/hog_db_dao.h
++++ b/hogd/hog_db/hog_db_dao.h
+@@ -44,6 +44,7 @@
+ #include "hogd/hog_db/invariant_native_token_age.h"
+ #include "hogd/hog_db/invariant_native_token_conservation.h"
+ #include "hogd/hog_db/invariant_shard_ownership.h"
++#include "hogd/hog_db/replaced_rows.h"
+ #include "hogd/hog_db/status.h"
+ #include "hogd/ramdb/db.h"
+ #include "hogd/ramdb/db_status.h"
+@@ -62,23 +63,46 @@ public:
+   explicit RAMDB(std::unique_ptr<Database> db) : db_(std::move(db)) {}
+   ~RAMDB() = default;
+ 
+-  RAMDB(RAMDB &&db) noexcept : db_(std::move(db.db_)) {}
+-  RAMDB &operator=(RAMDB &&db) noexcept
+-  {
+-    db_ = std::move(db.db_);
+-    return *this;
+-  }
++  RAMDB(RAMDB &&db) noexcept = default;
++  RAMDB &operator=(RAMDB &&db) noexcept = default;
+   RAMDB(const RAMDB &db) = delete;
+   RAMDB &operator=(const RAMDB &db) = delete;
+ 
++  // The same database as it is now, whatever blocks commit later. Its reads
++  // fail with kStaleBlock once view_given_up().
++  RAMDB open_view() const
++  {
++    RAMDB view;
++    view.db_ = db_;
++    view.view_ = ReplacedRows::open_view(replaced_);
++    view.replaced_ = replaced_;
++    return view;
++  }
++  bool view_given_up() const { return view_ && view_->given_up(); }
++
++  // Around the changes of one block, so that open views do not see them.
++  void begin_block() { replaced_->begin_block(); }
++  void end_block() { replaced_->end_block(); }
++
+   HogDbStatus<DBItem> get(std::span<const std::byte> key)
+   {
++    if (view_) [[unlikely]]
++      return get_viewed(key);
+     return db_->get(key).transform_error(to_hog_db_error);
+   }
+ 
+   HogDbStatus<void> get_if_type(std::span<const std::byte> key, uint8_t type,
+                                 std::span<std::byte> val_out)
+   {
++    if (view_) [[unlikely]] {
++      auto value = get_if_type(key, type);
++      if (!value)
++        return value.error();
++      if (value->size() != val_out.size())
++        return HogDbError(HogDbCode::kTypeMismatch);
++      std::ranges::copy(*value, val_out.begin());
++      return {};
++    }
+     return db_->get_if_type(key, type, val_out)
+         .transform_error(to_hog_db_error);
+   }
+@@ -86,27 +110,43 @@ public:
+   HogDbStatus<OwningSpan<const std::byte>>
+   get_if_type(std::span<const std::byte> key, uint8_t type)
+   {
++    if (view_) [[unlikely]] {
++      auto item = get_viewed(key);
++      if (!item)
++        return item.error();
++      if (item->type != type)
++        return HogDbError(HogDbCode::kTypeMismatch);
++      return std::move(item->value);
++    }
+     return db_->get_if_type(key, type).transform_error(to_hog_db_error);
+   }
+ 
+   HogDbStatus<size_t> get_size(std::span<const std::byte> key)
+   {
++    if (view_) [[unlikely]]
++      return get_viewed(key).transform(
++          [](const DBItem &item) { return item.value.size(); });
+     return db_->get_size(key).transform_error(to_hog_db_error);
+   }
+ 
+   HogDbStatus<uint8_t> get_type(std::span<const std::byte> key)
+   {
++    if (view_) [[unlikely]]
++      return get_viewed(key).transform(
++          [](const DBItem &item) { return item.type; });
+     return db_->get_type(key).transform_error(to_hog_db_error);
+   }
+ 
+   HogDbStatus<void> put(std::span<const std::byte> key, uint8_t type,
+                         std::span<const std::byte> val)
+   {
++    before_change(key);
+     return db_->put(key, type, val).transform_error(to_hog_db_error);
+   }
+ 
+   HogDbStatus<void> remove(std::span<const std::byte> key)
+   {
++    before_change(key);
+     return db_->remove(key).transform_error(to_hog_db_error);
+   }
+ 
+@@ -144,7 +184,20 @@ public:
+   }
+ 
+ private:
+-  std::unique_ptr<Database> db_;
++  HogDbStatus<DBItem> get_viewed(std::span<const std::byte> key);
++
++  void before_change(std::span<const std::byte> key)
++  {
++    CHECK(!view_);
++    if (replaced_->keeping()) [[unlikely]]
++      keep(key);
++  }
++  void keep(std::span<const std::byte> key);
++
++  std::shared_ptr<Database> db_;
++  std::shared_ptr<ReplacedRows> replaced_ = std::make_shared<ReplacedRows>();
++  // Set if this reads the state a view began with.
++  std::shared_ptr<const ReplacedRows::View> view_;
+ };
+ 
+ // Prefix is a prefix appended to each key to form an overall key that
+@@ -542,6 +595,10 @@ public:
+ 
+   // returns the low-level ramdb (direct access to the DB).
+   RAMDB &get_ramdb() { return db_; }
++  const RAMDB &get_ramdb() const { return db_; }
++
++  // A read-only DAO on the state as it is now; see RAMDB::open_view().
++  HogDbDAO open_view() const { return HogDbDAO(db_.open_view()); }
+ 
+   // Create a ChangeSet for accumulating materialized changes.
+   // When compute_hash is true, put()/remove() accumulate LtHash16 deltas
+diff --git a/hogd/hog_db/replaced_rows.cc b/hogd/hog_db/replaced_rows.cc
+new file mode 100644
+index 00000000..e9bceac8
+--- /dev/null
++++ b/hogd/hog_db/replaced_rows.cc
+@@ -0,0 +1,152 @@
++#include "hogd/hog_db/replaced_rows.h"
++
++#include <algorithm>
++#include <utility>
++
++#include "hogd/base/log.h"
++
++namespace hogd {
++
++std::string_view
++ReplacedRows::as_key(std::span<const std::byte> key)
++{
++  return {reinterpret_cast<const char *>(key.data()), key.size()};
++}
++
++size_t
++ReplacedRows::cost(std::string_view key, const std::optional<Row> &row)
++{
++  // The map's, the queues' and the shared pointer's own memory.
++  constexpr size_t kOverhead = 256;
++  return kOverhead + key.size() + (row ? row->value.size() : 0);
++}
++
++ReplacedRows::Shard &
++ReplacedRows::shard_of(std::string_view key) const
++{
++  return shards_[std::hash<std::string_view>{}(key) % shards_.size()];
++}
++
++std::shared_ptr<const ReplacedRows::View>
++ReplacedRows::open_view(const std::shared_ptr<ReplacedRows> &self)
++{
++  auto view = std::make_unique<View>();
++  std::scoped_lock g(self->views_lock_);
++  view->opened_after_ = self->block_.load(std::memory_order_relaxed);
++  view->opened_at_ = std::chrono::steady_clock::now();
++  self->views_.push_back(view.get());
++  return {view.release(), [self](const View *v) {
++            self->close(v);
++            delete v;
++          }};
++}
++
++void
++ReplacedRows::close(const View *view)
++{
++  std::scoped_lock g(views_lock_);
++  if (std::erase(views_, view) != 0) {
++    drop_unread_locked();
++  }
++}
++
++void
++ReplacedRows::begin_block()
++{
++  std::scoped_lock g(views_lock_);
++  const auto oldest = std::chrono::steady_clock::now() - limits_.age;
++  give_up_views_locked(
++      [oldest](const View &view) { return view.opened_at_ >= oldest; });
++  block_.fetch_add(1, std::memory_order_relaxed);
++  keeping_.store(!views_.empty(), std::memory_order_release);
++}
++
++void
++ReplacedRows::keep(std::span<const std::byte> key,
++                   const std::function<std::optional<Row>()> &read)
++{
++  const uint64_t block = block_.load(std::memory_order_relaxed);
++  const std::string_view name = as_key(key);
++  {
++    Shard &shard = shard_of(name);
++    std::scoped_lock g(shard.lock);
++    auto it = shard.rows.find(name);
++    if (it == shard.rows.end()) {
++      it = shard.rows.emplace(Key(name), std::deque<Kept>{}).first;
++    }
++    if (!it->second.empty() && it->second.back().block == block) {
++      return;
++    }
++    auto row = std::make_shared<const std::optional<Row>>(read());
++    bytes_.fetch_add(cost(name, *row), std::memory_order_relaxed);
++    it->second.push_back({.block = block, .row = std::move(row)});
++    shard.order.emplace_back(block, it);
++  }
++  if (bytes() > limits_.bytes) {
++    std::scoped_lock g(views_lock_);
++    give_up_views_locked([this](const View &) {
++      drop_unread_locked();
++      return bytes() <= limits_.bytes;
++    });
++    if (views_.empty()) {
++      keeping_.store(false, std::memory_order_release);
++    }
++  }
++}
++
++ReplacedRows::OldRow
++ReplacedRows::find(const View &view, std::span<const std::byte> key) const
++{
++  const std::string_view name = as_key(key);
++  const Shard &shard = shard_of(name);
++  std::scoped_lock g(shard.lock);
++  auto it = shard.rows.find(name);
++  if (it == shard.rows.end()) {
++    return nullptr;
++  }
++  auto kept =
++      std::ranges::upper_bound(it->second, view.opened_after_, {}, &Kept::block);
++  return kept == it->second.end() ? nullptr : kept->row;
++}
++
++void
++ReplacedRows::give_up_views_locked(
++    const std::function<bool(const View &)> &enough)
++{
++  size_t count = 0;
++  while (!views_.empty() && !enough(*views_.front())) {
++    // Before its rows go: a reader looks for the row first and asks this next.
++    views_.front()->given_up_.store(true, std::memory_order_release);
++    views_.pop_front();
++    ++count;
++  }
++  if (count != 0) {
++    drop_unread_locked();
++    debug("gave up {} views, {} bytes of replaced rows left", count, bytes());
++  }
++}
++
++void
++ReplacedRows::drop_unread_locked()
++{
++  // A view reads the rows of the blocks after the one it opened at.
++  const std::optional<uint64_t> oldest =
++      views_.empty() ? std::nullopt
++                     : std::optional(views_.front()->opened_after_);
++  for (Shard &shard : shards_) {
++    std::scoped_lock g(shard.lock);
++    while (!shard.order.empty() &&
++           (!oldest || shard.order.front().first <= *oldest)) {
++      auto it = shard.order.front().second;
++      bytes_.fetch_sub(cost(it->first, *it->second.front().row),
++                       std::memory_order_relaxed);
++      it->second.pop_front();
++      if (it->second.empty()) {
++        shard.rows.erase(it);
++      }
++      shard.order.pop_front();
++    }
++  }
++}
++
++} // namespace hogd
+diff --git a/hogd/hog_db/replaced_rows.h b/hogd/hog_db/replaced_rows.h
+new file mode 100644
+index 00000000..436ec364
+--- /dev/null
++++ b/hogd/hog_db/replaced_rows.h
+@@ -0,0 +1,123 @@
++// replaced_rows.h - keeps the rows that blocks replace while a view that began
++// before them may still read them
++
++#pragma once
++
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstddef>
++#include <cstdint>
++#include <deque>
++#include <functional>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace hogd {
++
++// ReplacedRows lets a view read the state it began with while blocks commit.
++//
++// A block hands over each row before it changes it. A view reads the database
++// first and looks here second: if the first read saw a change, the row was
++// here before that change was made, so the view finds what it replaced.
++//
++// Memory and age are bounded. Over the bound the oldest views are given up
++// first; a view that was given up must refuse its reads.
++//
++// Thread-safe, except that begin_block(), end_block() and open_view() must not
++// overlap each other.
++class ReplacedRows {
++public:
++  struct Limits {
++    size_t bytes = size_t{64} << 20;
++    std::chrono::steady_clock::duration age = std::chrono::seconds(10);
++  };
++
++  // A row as it was, or no value if there was none.
++  struct Row {
++    uint8_t type;
++    std::vector<std::byte> value;
++  };
++  using OldRow = std::shared_ptr<const std::optional<Row>>;
++
++  // An open view. Dropping the last reference closes it.
++  class View {
++  public:
++    bool given_up() const { return given_up_.load(std::memory_order_acquire); }
++
++  private:
++    friend class ReplacedRows;
++    uint64_t opened_after_ = 0;
++    std::chrono::steady_clock::time_point opened_at_;
++    std::atomic<bool> given_up_{false};
++  };
++
++  ReplacedRows() : ReplacedRows(Limits{}) {}
++  explicit ReplacedRows(Limits limits) : limits_(limits) {}
++
++  // [self] must own this object; the view keeps it alive.
++  static std::shared_ptr<const View>
++  open_view(const std::shared_ptr<ReplacedRows> &self);
++
++  void begin_block();
++  void end_block() { keeping_.store(false, std::memory_order_release); }
++
++  // Whether keep() must be called before a row is changed.
++  bool keeping() const { return keeping_.load(std::memory_order_acquire); }
++
++  // Keeps what [read] returns for [key], unless this block already changed it.
++  void keep(std::span<const std::byte> key,
++            const std::function<std::optional<Row>()> &read);
++
++  // The row [view] must see instead of the one in the database, or null if no
++  // block changed it since. Check view.given_up() after this call.
++  OldRow find(const View &view, std::span<const std::byte> key) const;
++
++  size_t bytes() const { return bytes_.load(std::memory_order_relaxed); }
++
++private:
++  using Key = std::string;
++
++  struct Kept {
++    uint64_t block;
++    OldRow row;
++  };
++  using Map = std::map<Key, std::deque<Kept>, std::less<>>;
++
++  struct alignas(64) Shard {
++    mutable std::mutex lock;
++    Map rows;
++    // Every row kept, oldest block first.
++    std::deque<std::pair<uint64_t, Map::iterator>> order;
++  };
++
++  static std::string_view as_key(std::span<const std::byte> key);
++  static size_t cost(std::string_view key, const std::optional<Row> &row);
++  Shard &shard_of(std::string_view key) const;
++
++  void close(const View *view);
++  // Gives up the oldest views until [enough] or none is left.
++  void give_up_views_locked(const std::function<bool(const View &)> &enough);
++  // Drops the rows that no open view can read.
++  void drop_unread_locked();
++
++  const Limits limits_;
++  std::atomic<uint64_t> block_{0};
++  std::atomic<bool> keeping_{false};
++  std::atomic<size_t> bytes_{0};
++
++  // Taken before a shard's lock.
++  std::mutex views_lock_;
++  // Oldest first.
++  std::deque<View *> views_;
++
++  mutable std::array<Shard, 64> shards_;
++};
++
++} // namespace hogd
+diff --git a/hogd/hog_db/replaced_rows_test.cc b/hogd/hog_db/replaced_rows_test.cc
+new file mode 100644
+index 00000000..c6204297
+--- /dev/null
++++ b/hogd/hog_db/replaced_rows_test.cc
+@@ -0,0 +1,238 @@
++#include <gtest/gtest.h>
++
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstddef>
++#include <format>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <thread>
++#include <utility>
++#include <vector>
++
++#include "hogd/base/test.h"
++#include "hogd/base/types.h"
++#include "hogd/hog_db/hog_db_dao.h"
++#include "hogd/hog_db/replaced_rows.h"
++#include "hogd/hog_db/status.h"
++#include "hogd/ramdb/db.h"
++
++namespace hogd {
++namespace {
++
++std::span<const std::byte>
++bytes(std::string_view text)
++{
++  return std::as_bytes(std::span(text));
++}
++
++class ReplacedRowsTest : public ::testing::Test {
++protected:
++  ReplacedRowsTest()
++    : db_(std::move(*Database::open(dir_.directory(), 1_GiB)))
++  {}
++
++  void block(const std::vector<std::pair<std::string, std::string>> &rows)
++  {
++    db_.begin_block();
++    for (const auto &[key, value] : rows) {
++      if (value.empty()) {
++        ASSERT_TRUE(db_.remove(bytes(key)));
++      }
++      else {
++        ASSERT_TRUE(db_.put(bytes(key), 1, bytes(value)));
++      }
++    }
++    db_.end_block();
++  }
++
++  static std::string read(RAMDB &db, std::string_view key)
++  {
++    auto item = db.get(bytes(key));
++    if (!item) {
++      return item.error() == HogDbCode::kNotFound ? "none" : "error";
++    }
++    return {reinterpret_cast<const char *>(item->value.data()),
++            item->value.size()};
++  }
++
++  TmpDir dir_;
++  RAMDB db_;
++};
++
++TEST_F(ReplacedRowsTest, EachViewReadsTheStateItBeganWith)
++{
++  block({{"a", "a0"}, {"b", "b0"}});
++  RAMDB first = db_.open_view();
++  block({{"a", "a1"}, {"c", "c1"}});
++  RAMDB second = db_.open_view();
++  block({{"a", ""}, {"b", "b2"}});
++  block({{"a", "a3"}, {"b", ""}, {"c", "c3"}});
++
++  EXPECT_EQ(read(first, "a"), "a0");
++  EXPECT_EQ(read(first, "b"), "b0");
++  EXPECT_EQ(read(first, "c"), "none");
++  EXPECT_EQ(read(second, "a"), "a1");
++  EXPECT_EQ(read(second, "b"), "b0");
++  EXPECT_EQ(read(second, "c"), "c1");
++  EXPECT_EQ(read(db_, "a"), "a3");
++  EXPECT_EQ(read(db_, "b"), "none");
++  EXPECT_EQ(read(db_, "c"), "c3");
++}
++
++TEST_F(ReplacedRowsTest, EveryKindOfReadGoesThroughTheView)
++{
++  block({{"a", "old"}});
++  RAMDB view = db_.open_view();
++  db_.begin_block();
++  ASSERT_TRUE(db_.put(bytes("a"), 2, bytes("longer")));
++  // A row changed twice in one block keeps what was there before the block.
++  ASSERT_TRUE(db_.put(bytes("a"), 3, bytes("longest")));
++  db_.end_block();
++
++  EXPECT_EQ(view.get_size(bytes("a")).value(), 3U);
++  EXPECT_EQ(view.get_type(bytes("a")).value(), 1U);
++  EXPECT_EQ(view.get_if_type(bytes("a"), 1).value().size(), 3U);
++  EXPECT_EQ(view.get_if_type(bytes("a"), 3).error(), HogDbCode::kTypeMismatch);
++  std::array<std::byte, 3> exact{};
++  EXPECT_TRUE(view.get_if_type(bytes("a"), 1, exact));
++  EXPECT_EQ(static_cast<char>(exact[0]), 'o');
++  std::array<std::byte, 4> wrong{};
++  EXPECT_EQ(view.get_if_type(bytes("a"), 1, wrong).error(),
++            HogDbCode::kTypeMismatch);
++}
++
++std::optional<ReplacedRows::Row>
++row_of(size_t size)
++{
++  return ReplacedRows::Row{.type = 1, .value = std::vector<std::byte>(size)};
++}
++
++TEST(ReplacedRows, KeepsNothingWithoutAViewAndDropsWhatNoViewReads)
++{
++  auto rows = std::make_shared<ReplacedRows>();
++  rows->begin_block();
++  EXPECT_FALSE(rows->keeping());
++  rows->end_block();
++
++  auto first = ReplacedRows::open_view(rows);
++  rows->begin_block();
++  EXPECT_TRUE(rows->keeping());
++  rows->keep(bytes("a"), [] { return row_of(100); });
++  rows->end_block();
++  EXPECT_FALSE(rows->keeping());
++  const size_t one = rows->bytes();
++  EXPECT_GT(one, 100U);
++
++  auto second = ReplacedRows::open_view(rows);
++  rows->begin_block();
++  rows->keep(bytes("a"), [] { return row_of(100); });
++  rows->end_block();
++  EXPECT_EQ(rows->bytes(), 2 * one);
++
++  first.reset();
++  EXPECT_EQ(rows->bytes(), one);
++  EXPECT_NE(rows->find(*second, bytes("a")), nullptr);
++  second.reset();
++  EXPECT_EQ(rows->bytes(), 0U);
++}
++
++TEST(ReplacedRows, GivesUpTheOldestViewsFirstWhenItHoldsTooMuch)
++{
++  auto rows = std::make_shared<ReplacedRows>(
++      ReplacedRows::Limits{.bytes = 10'000, .age = std::chrono::hours(1)});
++  auto first = ReplacedRows::open_view(rows);
++  rows->begin_block();
++  rows->keep(bytes("a"), [] { return row_of(6'000); });
++  rows->end_block();
++  auto second = ReplacedRows::open_view(rows);
++  rows->begin_block();
++  rows->keep(bytes("b"), [] { return row_of(6'000); });
++  EXPECT_TRUE(first->given_up());
++  EXPECT_FALSE(second->given_up());
++  EXPECT_NE(rows->find(*second, bytes("b")), nullptr);
++  EXPECT_LE(rows->bytes(), 10'000U);
++
++  rows->keep(bytes("c"), [] { return row_of(20'000); });
++  EXPECT_TRUE(second->given_up());
++  EXPECT_FALSE(rows->keeping());
++  EXPECT_EQ(rows->bytes(), 0U);
++  rows->end_block();
++}
++
++TEST(ReplacedRows, GivesUpAViewThatIsTooOld)
++{
++  auto rows = std::make_shared<ReplacedRows>(
++      ReplacedRows::Limits{.age = std::chrono::milliseconds(20)});
++  auto view = ReplacedRows::open_view(rows);
++  rows->begin_block();
++  rows->end_block();
++  EXPECT_FALSE(view->given_up());
++  std::this_thread::sleep_for(std::chrono::milliseconds(30));
++  rows->begin_block();
++  EXPECT_TRUE(view->given_up());
++  EXPECT_FALSE(rows->keeping());
++  rows->end_block();
++}
++
++// Every block gives all keys the same new value, in parallel with views that
++// read them all: a view that sees two values has mixed two states.
++TEST_F(ReplacedRowsTest, ViewsNeverMixBlocksUnderLoad)
++{
++  constexpr int kKeys = 24;
++  auto rows_at = [](int n) {
++    std::vector<std::pair<std::string, std::string>> rows;
++    for (int k = 0; k < kKeys; ++k) {
++      rows.emplace_back(std::format("key-{}", k), std::format("value-{}", n));
++    }
++    return rows;
++  };
++  // Stands in for the lock that keeps a view from opening during a block.
++  std::mutex open_or_block;
++  int height = 0;
++  block(rows_at(0));
++
++  std::atomic<bool> stop{false};
++  std::atomic<int> views{0};
++  std::vector<std::thread> readers;
++  for (int r = 0; r < 4; ++r) {
++    readers.emplace_back([&] {
++      while (!stop.load()) {
++        std::optional<RAMDB> view;
++        std::string expected;
++        {
++          std::scoped_lock g(open_or_block);
++          view.emplace(db_.open_view());
++          expected = std::format("value-{}", height);
++        }
++        for (int k = 0; k < kKeys; ++k) {
++          ASSERT_EQ(read(*view, std::format("key-{}", k)), expected);
++        }
++        ++views;
++      }
++    });
++  }
++  const auto until =
++      std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
++  while (std::chrono::steady_clock::now() < until) {
++    {
++      std::scoped_lock g(open_or_block);
++      block(rows_at(++height));
++    }
++    std::this_thread::sleep_for(std::chrono::microseconds(100));
++  }
++  stop = true;
++  for (auto &reader : readers) {
++    reader.join();
++  }
++  EXPECT_GT(views.load(), 100);
++  EXPECT_GT(height, 100);
++}
++
++} // namespace
++} // namespace hogd
+diff --git a/hogd/hog_db/rpc_context.cc b/hogd/hog_db/rpc_context.cc
+index 3cc01cfa..eeb3dca9 100644
+--- a/hogd/hog_db/rpc_context.cc
++++ b/hogd/hog_db/rpc_context.cc
+@@ -30,7 +30,8 @@ RPCContext::open_block_tx(BlockTXID bid, BlockExecutionMode mode)
+ }
+ 
+ HogDbStatus<PerThreadARC<BlockTX> *>
+-RPCContext::open_block_tx_locked(BlockTXID bid, BlockExecutionMode mode)
++RPCContext::open_block_tx_locked(BlockTXID bid, BlockExecutionMode mode,
++                                 bool keeps_state)
+ {
+   // The new block's height is the tip's height + 1. A recovered tip can carry
+   // a tampered maximum BlockHeight -- the <DBTIP> row is global metadata,
+@@ -57,7 +58,8 @@ RPCContext::open_block_tx_locked(BlockTXID bid, BlockExecutionMode mode)
+                           std::forward_as_tuple(get_db(), get_cost_model(),
+                                                 background_commit_worker_,
+                                                 parent_height + 1, mode,
+-                                                max_savepoint_depth));
++                                                max_savepoint_depth,
++                                                keeps_state));
+   if (!inserted) {
+     warn("Attempt to open block tx {} that already exists", bid);
+     return HogDbError(HogDbCode::kExists);
+@@ -96,7 +98,8 @@ RPCContext::open_viewing_snapshot(BlockTXID bid)
+           co_return HogDbError(HogDbCode::kNotFound);
+         }
+         auto res = open_block_tx_locked(
+-            bid, BlockExecutionMode::kBlockExecutionModeViewing);
++            bid, BlockExecutionMode::kBlockExecutionModeViewing,
++            /*keeps_state=*/true);
+         if (!res) {
+           co_return res.error();
+         }
+@@ -208,7 +211,7 @@ void
+ RPCContext::invalidate_siblings_locked(BlockTXID committer)
+ {
+   for (auto &[id, arc] : block_txes_) {
+-    if (id != committer) {
++    if (id != committer && !arc.get().keeps_state()) {
+       arc.get().invalidate();
+     }
+   }
+@@ -221,11 +224,13 @@ RPCContext::begin_commit_publication(BlockTXID committer)
+   CHECK(!commit_publishing_.load(std::memory_order_relaxed));
+   commit_publishing_.store(true, std::memory_order_release);
+   invalidate_siblings_locked(committer);
++  get_db().get_ramdb().begin_block();
+ }
+ 
+ void
+ RPCContext::finish_commit_publication() noexcept
+ {
++  get_db().get_ramdb().end_block();
+   commit_publishing_.store(false, std::memory_order_release);
+   commit_publishing_.notify_all();
+   // After the clear, so a woken coroutine's re-check observes it. The pool is
+diff --git a/hogd/hog_db/rpc_context.h b/hogd/hog_db/rpc_context.h
+index d7b1b7d7..c1e1fac2 100644
+--- a/hogd/hog_db/rpc_context.h
++++ b/hogd/hog_db/rpc_context.h
+@@ -372,7 +372,8 @@ private:
+   bool is_snapshot_read_stale_slow(BlockTXID bid);
+ 
+   HogDbStatus<PerThreadARC<BlockTX> *>
+-  open_block_tx_locked(BlockTXID bid, BlockExecutionMode mode);
++  open_block_tx_locked(BlockTXID bid, BlockExecutionMode mode,
++                       bool keeps_state = false);
+ 
+   void invalidate_siblings_locked(BlockTXID committer);
+   void begin_commit_publication(BlockTXID committer);
+diff --git a/hogd/hog_db/rpc_from_exec.cc b/hogd/hog_db/rpc_from_exec.cc
+index 8d9605aa..08742a5e 100644
+--- a/hogd/hog_db/rpc_from_exec.cc
++++ b/hogd/hog_db/rpc_from_exec.cc
+@@ -101,6 +101,43 @@ diagnostic_level_for(BlockExecutionMode mode)
+                           : DbDiagnosticLevel::kDbDiagnosticFirst;
+ }
+ 
++// Where a block's reads go: to the state a view was opened on, or to the
++// latest state for any other block.
++class BlockReads {
++public:
++  BlockReads(RPCContext &ctx, BlockID block) : ctx_(ctx), block_(block)
++  {
++    if (block % kBlockIdLaneCount !=
++        static_cast<uint64_t>(BlockIdLane::kViewSnapshot))
++      return;
++    btx_ = ctx.get_block_tx(block);
++    closed_ = btx_ == nullptr;
++    if (btx_ && !btx_->get().keeps_state())
++      release();
++  }
++  ~BlockReads() { release(); }
++  BlockReads(const BlockReads &) = delete;
++  BlockReads &operator=(const BlockReads &) = delete;
++
++  HogDbDAO &db() const { return btx_ ? btx_->get().get_db() : ctx_.get_db(); }
++
++  // Ask after the read.
++  bool stale() const { return closed_ || ctx_.is_snapshot_read_stale(block_); }
++
++private:
++  void release()
++  {
++    if (btx_ && btx_->release_reference())
++      ctx_.remove_shutdown_block_tx(block_);
++    btx_ = nullptr;
++  }
++
++  RPCContext &ctx_;
++  const BlockID block_;
++  PerThreadARC<BlockTX> *btx_ = nullptr;
++  bool closed_ = false;
++};
++
+ } // namespace
+ 
+ // HogDbExecutorRpc implementations
+@@ -373,20 +410,16 @@ HogDbExecutorRpc::pop_subtransactions(BlockID block, TransactionID tx,
+ StorageItemReply<ExpectedStorageItem>
+ HogDbExecutorRpc::get_snapshot_item(BlockID block, AddressAndKey const &addrkey)
+ {
+-  // TODO(abelay): BlockID is ignored because we can only read the latest
+-  // snapshot state. In theory we could instead support different snapshot
+-  // heads for each BlockID, but the database is not currently designed to do
+-  // this.
+-
+   using Reply = StorageItemReply<ExpectedStorageItem>;
++  const BlockReads reads(ctx_, block);
+   ItemKey key = make_item_key(addrkey);
+   ExpectedStorageItem ret;
+ 
+   if (key.is_address_balance()) {
+     HogDbStatus<int128_t> nnint =
+-        ctx_.get_db().read_address_balance(key.get_address());
++        reads.db().read_address_balance(key.get_address());
+ 
+-    if (ctx_.is_snapshot_read_stale(block)) [[unlikely]]
++    if (reads.stale()) [[unlikely]]
+       return Reply(RPCError::kRPCBadBlockID);
+ 
+     if (!nnint)
+@@ -398,9 +431,9 @@ HogDbExecutorRpc::get_snapshot_item(BlockID block, AddressAndKey const &addrkey)
+   }
+   else if (key.is_address_auth_data()) {
+     HogDbStatus<AddressAuthData> auth_data =
+-        ctx_.get_db().read_address_auth_data(key.get_address());
++        reads.db().read_address_auth_data(key.get_address());
+ 
+-    if (ctx_.is_snapshot_read_stale(block)) [[unlikely]]
++    if (reads.stale()) [[unlikely]]
+       return Reply(RPCError::kRPCBadBlockID);
+ 
+     if (!auth_data)
+@@ -411,9 +444,9 @@ HogDbExecutorRpc::get_snapshot_item(BlockID block, AddressAndKey const &addrkey)
+     ret.item() = std::move(out);
+   }
+   else {
+-    HogDbStatus<DBItem> item = ctx_.get_db().read_contract_data_item(key);
++    HogDbStatus<DBItem> item = reads.db().read_contract_data_item(key);
+ 
+-    if (ctx_.is_snapshot_read_stale(block)) [[unlikely]]
++    if (reads.stale()) [[unlikely]]
+       return Reply(RPCError::kRPCBadBlockID);
+ 
+     if (!item)
+@@ -466,13 +499,12 @@ HogDbExecutorRpc::get_snapshot_item(BlockID block, AddressAndKey const &addrkey)
+ PreserializedReply<ExpectedContract>
+ HogDbExecutorRpc::get_contract(BlockID block, SHA256Hash const &hash)
+ {
+-  // TODO(abelay): BlockID is ignored here too for the same reasons.
+-
+   using Reply = PreserializedReply<ExpectedContract>;
++  const BlockReads reads(ctx_, block);
+   HogDbStatus<OwningSpan<const std::byte>> code =
+-      ctx_.get_db().read_contract_code(hash);
++      reads.db().read_contract_code(hash);
+ 
+-  if (ctx_.is_snapshot_read_stale(block)) [[unlikely]]
++  if (reads.stale()) [[unlikely]]
+     return Reply(RPCError::kRPCBadBlockID);
+ 
+   if (!code)
+@@ -495,10 +527,11 @@ ExpectedDeployment
+ HogDbExecutorRpc::get_deployment(BlockID block,
+                                  ContractAddress const &contract_address)
+ {
++  const BlockReads reads(ctx_, block);
+   HogDbStatus<DeployedContractHash> hash =
+-      ctx_.get_db().read_address_metadata(contract_address);
++      reads.db().read_address_metadata(contract_address);
+ 
+-  if (ctx_.is_snapshot_read_stale(block)) [[unlikely]]
++  if (reads.stale()) [[unlikely]]
+     return ExpectedDeployment(RPCError::kRPCBadBlockID);
+ 
+   if (!hash)
+@@ -515,16 +548,14 @@ HogDbExecutorRpc::get_next_retrocausal_queue_block(BlockID block,
+                                                    AddressAndKey const &addrkey,
+                                                    uint64_t search_start_number)
+ {
+-  // TODO(stutsman): BlockID is ignored because we can only read the latest
+-  // snapshot state.
+-
++  const BlockReads reads(ctx_, block);
+   HogDbStatus<RetrocausalQueueBlock> queue_block =
+-      ctx_.get_db().read_retrocausal_queue_block(make_item_key(addrkey),
++      reads.db().read_retrocausal_queue_block(make_item_key(addrkey),
+                                                  search_start_number);
+ 
+   // After the DAO read, check for staleness before returning either the result
+   // or a deterministic error (like not found).
+-  if (ctx_.is_snapshot_read_stale(block)) [[unlikely]]
++  if (reads.stale()) [[unlikely]]
+     return ExpectedRetrocausalQueueBlock(RPCError::kRPCBadBlockID);
+ 
+   if (!queue_block) {
+diff --git a/hogd/hog_exec/interface/rpc_from_view_gateway.cc b/hogd/hog_exec/interface/rpc_from_view_gateway.cc
+index d2cbd551..89fe42f4 100644
+--- a/hogd/hog_exec/interface/rpc_from_view_gateway.cc
++++ b/hogd/hog_exec/interface/rpc_from_view_gateway.cc
+@@ -404,15 +404,14 @@ x23::Async<PerThreadARC<ViewGatewayRpc::ViewState> *>
+ ViewGatewayRpc::get_current_view_state()
+ {
+   using result_t = PerThreadARC<ViewState> *;
++  // A snapshot stays readable after later blocks, so a view must not begin on
++  // one that a caller already knows to be old.
++  co_await probe_refresh_tip();
+   x23::CoroGuard g;
+   co_await g(view_state_lock_);
+ 
+   if (current_view_block_id_ != 0 &&
+       refresh_flag_.exchange(false, std::memory_order_acquire)) {
+-    // The background refresh worker probes HogDb at a bounded cadence and sets
+-    // refresh_flag_ when the cached viewing snapshot falls behind the committed
+-    // tip.  The hot view path only consumes that flag so repeated views can
+-    // keep reusing the snapshot without polling HogDb on every request.
+     auto res = co_await db_proxy_.open_viewing_snapshot();
+     if (res.has_value() &&
+         res.value().viewing_block_id != current_view_block_id_) {
+@@ -556,7 +555,7 @@ ViewGatewayRpc::run_view_with_retries(TransactionViewQuery const &query)
+ }
+ 
+ x23::Async<ViewGatewayResult>
+-ViewGatewayRpc::run_view_attempt(TransactionViewQuery const &query,
++ViewGatewayRpc::run_view_attempt(TransactionViewQuery query,
+                                  DbTip const &tip, ViewState &view_state)
+ {
+   // A public caller's gas is a claim on this server's workers, so it is capped
+@@ -574,8 +573,12 @@ ViewGatewayRpc::run_view_attempt(TransactionViewQuery const &query,
+ 
+   static thread_local auto context = make_hog_exec_context();
+ 
+-  if (!view_block_timepoint_admissible(
+-          tip.value.proposal_header.block_timepoint, query.block_timepoint)) {
++  const TimePoint tip_timepoint = tip.value.proposal_header.block_timepoint;
++  if (query.invoke_flags & kViewTimeNotStated) {
++    query.block_timepoint = std::max(query.block_timepoint, tip_timepoint);
++    query.invoke_flags = std::to_underlying(InvokeFlag::None);
++  }
++  if (!view_block_timepoint_admissible(tip_timepoint, query.block_timepoint)) {
+     ViewGatewayResult result(ViewGatewayOutcome::ViewGatewayInvalidInput);
+     result.error_code() =
+         SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput;
+@@ -632,11 +635,12 @@ view_gateway_result_from_raw_view_result(BlockHeight height,
+ }
+ 
+ // Views assume auth without signature checks and never commit writes.
+-// Preserve caller context and forwarded tokens, but clear invoke flags.
++// Preserve caller context and forwarded tokens, but clear invoke flags other
++// than kViewTimeNotStated, which run_view_attempt() takes out.
+ TransactionViewQuery
+ normalize_public_view_query(TransactionViewQuery query)
+ {
+-  query.invoke_flags = std::to_underlying(InvokeFlag::None);
++  query.invoke_flags &= kViewTimeNotStated;
+   return query;
+ }
+ 
+diff --git a/hogd/hog_exec/interface/rpc_from_view_gateway.h b/hogd/hog_exec/interface/rpc_from_view_gateway.h
+index f3cda816..e4a94cb9 100644
+--- a/hogd/hog_exec/interface/rpc_from_view_gateway.h
++++ b/hogd/hog_exec/interface/rpc_from_view_gateway.h
+@@ -33,6 +33,13 @@ view_block_timepoint_admissible(TimePoint tip_timepoint, TimePoint stated)
+   return stated >= tip_timepoint;
+ }
+ 
++// Set in TransactionViewQuery::invoke_flags by a gateway whose caller stated no
++// time: block_timepoint is then the earliest time to run at, and a view on a
++// later block runs at that block's time instead of being refused. Views have no
++// invoke flags of their own, and a server that does not know this one clears
++// it, so it needs no protocol change.
++inline constexpr std::uint32_t kViewTimeNotStated = 1U << 31;
++
+ // Executor-owned read-only invocation server exposed to the public RPC gateway.
+ // The response height is captured from the DbTip used to construct the
+ // execution snapshot for the successful attempt.
+@@ -100,7 +107,7 @@ private:
+   x23::Async<ViewGatewayResult>
+   run_view_with_retries(TransactionViewQuery const &query);
+   x23::Async<ViewGatewayResult>
+-  run_view_attempt(TransactionViewQuery const &query, DbTip const &tip,
++  run_view_attempt(TransactionViewQuery query, DbTip const &tip,
+                    ViewState &view_state);
+ 
+   x23::Async<ViewGatewayBatchResult>
+diff --git a/hogd/hog_exec/interface/rpc_from_view_gateway_test.cc b/hogd/hog_exec/interface/rpc_from_view_gateway_test.cc
+index 41dd9a5b..f5ef0804 100644
+--- a/hogd/hog_exec/interface/rpc_from_view_gateway_test.cc
++++ b/hogd/hog_exec/interface/rpc_from_view_gateway_test.cc
+@@ -216,11 +216,11 @@ public:
+   static constexpr StorageKeyContractData kKey =
+       NativeContractTestFramework::make_storage_key("test_key");
+ 
+-  void commit_bytestring(std::string_view value)
++  void commit_bytestring(std::string_view value,
++                         std::string_view key = "test_key")
+   {
+     auto addrkey =
+-        NativeContractTestFramework::make_contract_data_addrkey(kAddr,
+-                                                                "test_key");
++        NativeContractTestFramework::make_contract_data_addrkey(kAddr, key);
+     auto tx = framework_.make_new_per_tx_db_proxy(
+         std::numeric_limits<TransactionID>::max());
+     tx.add_delta(addrkey,
+@@ -398,15 +398,10 @@ TEST_F(ViewGatewayRefreshTest, IntroMismatchAndViewAfterShutdown)
+   EXPECT_EQ(after.outcome(), ViewGatewayOutcome::ViewGatewayInternalError);
+ }
+ 
+-// The abandon-rotate-retry machine, driven deterministically: a committed
+-// block invalidates the gateway's viewing snapshot (they are siblings off the
+-// same parent), but a repeat query of an already-cached key is served from
+-// the ViewState's snapshot cache and legitimately reports the STALE height --
+-// stale-but-consistent, never an error. A query that must touch the DB (an
+-// uncached key) observes the invalidation as an Abandoned attempt,
+-// run_view_with_retries rotates to a fresh snapshot, and the caller sees Ok
+-// at the NEW height. Neither path may ever surface ViewGatewayAbandoned.
+-TEST_F(ViewGatewayRefreshTest, RotationOnStaleSnapshotServesFreshHeight)
++// A snapshot outlives the blocks after it, so a view must not begin on an old
++// one: after a block commits, the next view runs on it, whether or not the keys
++// it reads are cached for the snapshot before.
++TEST_F(ViewGatewayRefreshTest, AViewBeginsOnTheLatestBlock)
+ {
+   commit_bytestring("value-0");
+   framework_.advance_block();
+@@ -416,31 +411,18 @@ TEST_F(ViewGatewayRefreshTest, RotationOnStaleSnapshotServesFreshHeight)
+   ViewGatewayRpc gateway(db_addr, "localhost",
+                          framework_.get_event_exec_port());
+ 
+-  ViewGatewayResult warm = gateway.viewgateway_view(make_read_query())();
+-  ASSERT_EQ(warm.outcome(), ViewGatewayOutcome::ViewGatewayOk);
+-  auto height = warm.payload().height;
++  ViewGatewayResult last = gateway.viewgateway_view(make_read_query())();
++  ASSERT_EQ(last.outcome(), ViewGatewayOutcome::ViewGatewayOk);
+ 
+   for (int i = 1; i <= 4; ++i) {
+     commit_bytestring(std::format("value-{}", i));
+     framework_.advance_block();
+ 
+-    // Cached key: Ok at whatever height the current snapshot has (stale
+-    // until something forces a rotation) -- never an error.
+-    ViewGatewayResult cached = gateway.viewgateway_view(make_read_query())();
+-    ASSERT_EQ(cached.outcome(), ViewGatewayOutcome::ViewGatewayOk);
+-    EXPECT_GE(cached.payload().height, height);
+-
+-    // Uncached key: the DB read sees the sibling-invalidated snapshot,
+-    // the attempt abandons, and rotation must land on the new tip.
+-    auto query = make_read_query();
+-    ContractTraitClient<view_gateway_test::ViewGatewayTest> client(kAddr);
+-    query.invocation = client.make_invocation<u8"read_value">(
+-        kDefaultMaxTxGas, NativeContractTestFramework::make_storage_key(
+-                              std::format("uncached_key_{}", i)));
+-    ViewGatewayResult fresh = gateway.viewgateway_view(std::move(query))();
+-    ASSERT_EQ(fresh.outcome(), ViewGatewayOutcome::ViewGatewayOk);
+-    EXPECT_GT(fresh.payload().height, height);
+-    height = fresh.payload().height;
++    ViewGatewayResult next = gateway.viewgateway_view(make_read_query())();
++    ASSERT_EQ(next.outcome(), ViewGatewayOutcome::ViewGatewayOk);
++    EXPECT_EQ(next.payload().height, last.payload().height + 1);
++    EXPECT_NE(next.payload().output, last.payload().output);
++    last = std::move(next);
+   }
+ 
+   gateway.shut_down();
+@@ -710,6 +692,13 @@ public:
+   std::function<void(BlockID, AddressAndKey const &)> before_read;
+   std::atomic<std::size_t> snapshots_opened{0};
+ 
++  // Takes a snapshot away from the view that reads it, as the database does
++  // with one that is too old or too large to keep.
++  void lose_snapshot(BlockID id)
++  {
++    CHECK(Client::close_viewing_snapshot(id)() == RPCError::kRPCNone);
++  }
++
+   x23::Async<ExpectedStorageItem> get_snapshot_item(BlockID id,
+                                                     AddressAndKey key)
+   {
+@@ -774,15 +763,11 @@ public:
+ 
+   ViewGatewayBatchResult pinned_attempt(ViewGatewayRpc &gateway,
+                                         ViewGatewayBatchQuery const &query,
+-                                        bool commit, bool expired)
++                                        bool expired)
+   {
+     auto *state = gateway.get_current_view_state()();
+     CHECK(static_cast<bool>(state));
+     const auto id = state->get().block_id;
+-    if (commit) {
+-      commit_bytestring("new-value");
+-      framework_.advance_block();
+-    }
+     auto deadline =
+         std::chrono::steady_clock::now() +
+         (expired ? std::chrono::seconds(-1) : std::chrono::seconds(30));
+@@ -1004,7 +989,7 @@ TEST_F(ViewGatewayBatchTest, IsolatesWritesAndPreservesCallerAndMixedOutcomes)
+             baseline.payload().output);
+ }
+ 
+-TEST_F(ViewGatewayBatchTest, MinimumHeightUsesSharedRefreshWithoutRequestingOne)
++TEST_F(ViewGatewayBatchTest, MinimumHeightOpensASnapshotOnlyForANewBlock)
+ {
+   commit_bytestring("old-value");
+   framework_.advance_block();
+@@ -1019,26 +1004,19 @@ TEST_F(ViewGatewayBatchTest, MinimumHeightUsesSharedRefreshWithoutRequestingOne)
+   framework_.advance_block();
+   auto query = batch();
+   query.min_height = height + 1;
++  auto result = gateway.viewgateway_view_batch(query)();
++  ASSERT_EQ(result.outcome(), ViewGatewayBatchOutcome::ViewGatewayBatchOk);
++  EXPECT_EQ(result.payload().height, height + 1);
++  EXPECT_NE(result.payload().results[0].output, warm.payload().output);
++  query.min_height = height + 100;
+   for (int i = 0; i < 20; ++i) {
+     auto unavailable = gateway.viewgateway_view_batch(query)();
+     ASSERT_EQ(unavailable.outcome(),
+               ViewGatewayBatchOutcome::ViewGatewayBatchHeightUnavailable);
+-    EXPECT_EQ(unavailable.height_unavailable().observed, height);
++    EXPECT_EQ(unavailable.height_unavailable().requested, height + 100);
++    EXPECT_EQ(unavailable.height_unavailable().observed, height + 1);
+   }
+-  EXPECT_EQ(proxy.impl()->snapshots_opened.load(), 1U);
+-  gateway.request_refresh();
+-  auto result = gateway.viewgateway_view_batch(query)();
+-  ASSERT_EQ(result.outcome(), ViewGatewayBatchOutcome::ViewGatewayBatchOk);
+-  EXPECT_GE(result.payload().height, height + 1);
+-  EXPECT_NE(result.payload().results[0].output, warm.payload().output);
+-  query.min_height = height + 100;
+-  auto unavailable = gateway.viewgateway_view_batch(query)();
+-  ASSERT_EQ(unavailable.outcome(),
+-            ViewGatewayBatchOutcome::ViewGatewayBatchHeightUnavailable);
+-  EXPECT_EQ(unavailable.height_unavailable().requested, height + 100);
+-  EXPECT_LT(unavailable.height_unavailable().observed, height + 100);
+-  EXPECT_EQ(gateway.viewgateway_view_batch(batch())().outcome(),
+-            ViewGatewayBatchOutcome::ViewGatewayBatchOk);
++  EXPECT_EQ(proxy.impl()->snapshots_opened.load(), 2U);
+   gateway.shut_down();
+ }
+ 
+@@ -1155,25 +1133,99 @@ TEST_F(ViewGatewayBatchTest, IncludesEventsInTheAggregateResponseLimit)
+             ViewGatewayBatchOutcome::ViewGatewayBatchOk);
+ }
+ 
+-TEST_F(ViewGatewayBatchTest, DiscardsPartialResultsFromAnAbandonedSnapshot)
++// Blocks that change, remove and create what a running view has yet to read:
++// its answer is the state at the height it names.
++TEST_F(ViewGatewayBatchTest, BlocksDuringAViewDoNotChangeItsAnswer)
+ {
+   commit_bytestring("old-value");
++  commit_bytestring("old-value", "other_key");
++  framework_.advance_block();
++  RpcServer<ControlledViewDb> proxy(framework_.get_db_exec_port());
++  proxy.start_server(0);
++  ViewGatewayRpc gateway(std::format("localhost:{}", proxy.port()), "localhost",
++                         framework_.get_event_exec_port());
++  ViewGatewayRpc undisturbed(std::format("localhost:{}",
++                                         framework_.get_db_exec_port()),
++                             "localhost", framework_.get_event_exec_port());
++  x23::Defer cleanup([&] {
++    gateway.shut_down();
++    undisturbed.shut_down();
++  });
++
++  auto query = batch();
++  auto third = query.calls[0];
++  ContractTraitClient<view_gateway_test::ViewGatewayTest> client(kAddr);
++  third.invocation = client.make_invocation<u8"read_value">(
++      10'000'000, NativeContractTestFramework::make_storage_key("later_key"));
++  query.calls.push_back(third);
++  const auto before = undisturbed.viewgateway_view_batch(query)();
++  ASSERT_EQ(before.outcome(), ViewGatewayBatchOutcome::ViewGatewayBatchOk);
++
++  constexpr int kBlocks = 5;
++  bool committed = false;
++  proxy.impl()->before_read = [&](BlockID, AddressAndKey const &key) {
++    if (committed ||
++        key != NativeContractTestFramework::make_contract_data_addrkey(
++                   kAddr, "other_key")) {
++      return;
++    }
++    committed = true;
++    for (int i = 0; i < kBlocks; ++i) {
++      for (std::string_view name : {"test_key", "other_key", "later_key"}) {
++        commit_bytestring(std::format("new-value-{}", i), name);
++      }
++      framework_.advance_block();
++    }
++  };
++  const auto during = gateway.viewgateway_view_batch(query)();
++  ASSERT_TRUE(committed);
++  ASSERT_EQ(during.outcome(), ViewGatewayBatchOutcome::ViewGatewayBatchOk);
++  EXPECT_EQ(proxy.impl()->snapshots_opened.load(), 1U);
++  EXPECT_EQ(during.payload().height, before.payload().height);
++  ASSERT_EQ(during.payload().results.size(), 3U);
++  for (std::size_t i = 0; i < 3; ++i) {
++    EXPECT_EQ(during.payload().results[i].output,
++              before.payload().results[i].output);
++  }
++
++  const auto after = gateway.viewgateway_view_batch(query)();
++  ASSERT_EQ(after.outcome(), ViewGatewayBatchOutcome::ViewGatewayBatchOk);
++  EXPECT_EQ(after.payload().height, before.payload().height + kBlocks);
++  for (std::size_t i = 0; i < 3; ++i) {
++    EXPECT_NE(after.payload().results[i].output,
++              before.payload().results[i].output);
++  }
++}
++
++// A time its caller did not state never refuses a view: it runs at the time of
++// the block it reads if that is later, and at the given time otherwise.
++TEST_F(ViewGatewayBatchTest, ATimeNotStatedIsRaisedToTheTip)
++{
++  commit_bytestring("value");
+   framework_.advance_block();
+   ViewGatewayRpc gateway(std::format("localhost:{}",
+                                      framework_.get_db_exec_port()),
+                          "localhost", framework_.get_event_exec_port());
+-  auto warm = gateway.viewgateway_view(make_read_query())();
+-  // The cached first read succeeds on the old state; the uncached second
+-  // read sees its invalidation. Hold that state across the commit explicitly.
+-  auto stale = pinned_attempt(gateway, batch(), true, false);
+-  EXPECT_EQ(stale.outcome(),
+-            ViewGatewayBatchOutcome::ViewGatewayBatchAbandoned);
+-  auto fresh = gateway.viewgateway_view_batch(batch())();
+-  ASSERT_EQ(fresh.outcome(), ViewGatewayBatchOutcome::ViewGatewayBatchOk);
+-  EXPECT_GT(fresh.payload().height, warm.payload().height);
+-  EXPECT_NE(fresh.payload().results[0].output, warm.payload().output);
+-  EXPECT_EQ(fresh.payload().results.size(), 2U);
+-  gateway.shut_down();
++  x23::Defer cleanup([&] { gateway.shut_down(); });
++
++  constexpr TimePoint kTip = 5'000;
++  auto query = make_read_query();
++  query.block_timepoint = kTip - 1;
++  EXPECT_EQ(attempt_against_tip_at(gateway, query, kTip).outcome(),
++            ViewGatewayOutcome::ViewGatewayInvalidInput);
++
++  query.invoke_flags = kViewTimeNotStated;
++  query = normalize_public_view_query(std::move(query));
++  EXPECT_EQ(attempt_against_tip_at(gateway, query, kTip).outcome(),
++            ViewGatewayOutcome::ViewGatewayOk);
++
++  auto calls = batch();
++  for (auto &call : calls.calls) {
++    call.block_timepoint = 0;
++    call.invoke_flags = kViewTimeNotStated;
++  }
++  EXPECT_EQ(gateway.viewgateway_view_batch(calls)().outcome(),
++            ViewGatewayBatchOutcome::ViewGatewayBatchOk);
+ }
+ 
+ TEST_F(ViewGatewayBatchTest, DeadlineAndShutdownFailTheWholeGroup)
+@@ -1183,7 +1235,7 @@ TEST_F(ViewGatewayBatchTest, DeadlineAndShutdownFailTheWholeGroup)
+   ViewGatewayRpc gateway(std::format("localhost:{}",
+                                      framework_.get_db_exec_port()),
+                          "localhost", framework_.get_event_exec_port());
+-  EXPECT_EQ(pinned_attempt(gateway, batch(), false, true).outcome(),
++  EXPECT_EQ(pinned_attempt(gateway, batch(), true).outcome(),
+             ViewGatewayBatchOutcome::ViewGatewayBatchDeadlineExceeded);
+   gateway.shut_down();
+   EXPECT_EQ(gateway.viewgateway_view_batch(batch())().outcome(),
+@@ -1215,6 +1267,7 @@ TEST_F(ViewGatewayBatchTest, PublicBatchRestartsEveryCallAfterAbandonment)
+       if (snapshots.size() == 1) {
+         commit_bytestring("new-value");
+         framework_.advance_block();
++        proxy.impl()->lose_snapshot(id);
+       }
+     }
+   };
+@@ -1252,8 +1305,7 @@ TEST_F(ViewGatewayBatchTest, PublicBatchStopsAfterThreeAbandonedAttempts)
+     else if (key == NativeContractTestFramework::make_contract_data_addrkey(
+                         kAddr, "other_key")) {
+       calls.push_back(1);
+-      commit_bytestring(std::format("value-{}", snapshots.size()));
+-      framework_.advance_block();
++      proxy.impl()->lose_snapshot(id);
+     }
+   };
+ 
