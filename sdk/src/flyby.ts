@@ -119,7 +119,7 @@ const CROWDED = "Too many calls from your network. Wait a few seconds and try ag
 
 async function statusOf(url: string): Promise<Status> {
   const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
-  if (answer.status === 429) throw new NotTaken(CROWDED);
+  if (answer.status === 429) throw new NotTaken(CROWDED, { again: true });
   if (!answer.ok) throw new Error(`No Flyby gateway at ${url}: ${answer.status}`);
   return answer.json();
 }
@@ -151,7 +151,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return fetch(rpc, init);
     },
   }).catch((e) => {
-    throw isCrowded(e) ? new NotTaken(CROWDED, { cause: e }) : e;
+    throw isCrowded(e) ? new NotTaken(CROWDED, { cause: e, again: true }) : e;
   });
   // Any call wakes the engine, and this page may have none to make.
   touch?.wake.set(url, () => {

@@ -1,6 +1,6 @@
 // A player's way into the arena from their browser: a key of their own, a seat, and a life.
 
-import { engineAddress, NotTaken, openFlyby, pickRegion, refusal, type Region } from "@flyby/sdk";
+import { engineAddress, NoAnswer, NotTaken, openFlyby, pickRegion, refusal, type Region } from "@flyby/sdk";
 import { whenMoved } from "../../moved.ts";
 import { Match, SEATS, Shooter, type Watcher } from "./game.ts";
 
@@ -175,7 +175,10 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
   });
   // Nobody sits twice, so this only tells whether the arena still keeps wins.
   const before = mine()?.seat;
-  if (before !== undefined) await sit((before + 1) % SEATS);
+  if (before !== undefined) await sit((before + 1) % SEATS).catch((e) => {
+    // A line that is down for a moment, or a crowd, costs them no seat, here and below.
+    if (!(e instanceof NoAnswer || (e instanceof NotTaken && e.again))) throw e;
+  });
   const start = performance.now();
   while (!mine()?.alive) {
     const waited = performance.now() - start, seat = mine()?.seat, now = match.now();
@@ -187,8 +190,7 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     } else if (waited > 30_000) throw new Error("The session does not let you in. Try again.");
     else if (now >= match.round.starts && now < match.round.ends) {
       await player.spawn(seat).catch((e) => {
-        // A line that is down for a moment, or a crowd, costs them no seat.
-        if (e instanceof NotTaken && !/did not answer|turned the call away/.test(e.message)) throw e;
+        if (e instanceof NotTaken && !e.again) throw e;
       });
     } else if (now > match.round.ends + 200) await player.end().catch(() => {});
     await wait(100);

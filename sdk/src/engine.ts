@@ -195,9 +195,9 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
       // No try goes out after this, and one on its way now may yet run.
       stop.abort();
       if (open) await new Promise((done) => setTimeout(done, 20));
-      if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
+      if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e, again: true });
       const why = unheard(e);
-      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken(`Nothing was sent: ${isLost(e) ? "the session did not answer" : messages(e)}`, { cause: e });
+      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken(`Nothing was sent: ${isLost(e) ? "the session did not answer" : messages(e)}`, { cause: e, again: isLost(e) });
     } finally {
       given?.removeEventListener("abort", end);
     }
@@ -221,11 +221,14 @@ export function gas(limit = CALL_GAS) {
 /** How long to wait, and how often to look. A session that stood still for some seconds may yet run a call. */
 const patience = (timeoutMs = 20_000): WaitForTransactionReceiptOptions => ({ pollingIntervalMs: 5, timeoutMs });
 
+const TOO_POOR = "This account has too few session tokens for this: most calls need 5 at hand";
+
 /** What to tell of a call that the engine gave up. */
 function gaveUp(error: object, cause?: RpcFailureCause) {
   const name = "name" in error ? String(error.name) : "unknown";
-  return name === "insufficientNativeTokens"
-    ? new NotTaken("This account has too few session tokens for this: most calls need 5 at hand")
+  if (name === "insufficientNativeTokens") return new NotTaken(TOO_POOR);
+  return cause && !(cause instanceof UnsupportedRpcValue) && cause.kind === "contractRejected"
+    ? new NotTaken(`The engine cannot run this contract: ${told(cause)}`)
     : new NoAnswer(`No answer to the call: The engine dropped the transaction: ${name}${cause ? `, as ${told(cause)}` : ""}`);
 }
 
@@ -245,6 +248,12 @@ export class NoAnswer extends Error {
 /** The session did not take a call or a deposit, so nothing happened. The message says why. */
 export class NotTaken extends Error {
   override name = "NotTaken";
+  /** Whether the same call may well be taken a moment later: the line was down, or there was a crowd. */
+  readonly again: boolean;
+  constructor(message?: string, { again = false, ...options }: ErrorOptions & { again?: boolean } = {}) {
+    super(message, options);
+    this.again = again;
+  }
 }
 
 /** Sends one call and waits for it; throws if the contract refuses it. Given
@@ -264,11 +273,20 @@ export async function run(
   }
 }
 
-/** What the gateway said if it will not take a call as it is. */
+/** What the scheduler takes a moment later, signed anew: one that expired was too long on its way. */
+const PASSING = new Set<unknown>(["capacity", "expired", "nativeTokenAgeUnavailable"]);
+
+/** What the gateway or the engine said if it will not take a call as it is. */
 function notTaken(e: unknown) {
   if (isThruputError(e, "httpResponseError") && e.context.status === TOO_LARGE) return new NotTaken("It is too large for the gateway", { cause: e });
   const no = isThruputError(e, "nativeRpcError") ? e : isThruputError(e) ? e.cause : undefined;
-  return isThruputError(no, "nativeRpcError") && no.context.kind === "invalidParams" ? new NotTaken(no.context.rpcMessage, { cause: e }) : undefined;
+  if (!isThruputError(no, "nativeRpcError")) return;
+  const { data, rpcMessage } = no.context;
+  if (data?.kind === "transactionRejected") {
+    const name = data.error && "name" in data.error ? data.error.name : undefined;
+    return new NotTaken(name === "insufficientNativeTokens" ? TOO_POOR : rpcMessage, { cause: e, again: PASSING.has(name) });
+  }
+  return data?.kind === "invalidParams" || data?.kind === "transactionInvalid" ? new NotTaken(rpcMessage, { cause: e }) : undefined;
 }
 
 /** What a failed call throws: a contract's refusal as it is, else whether it may have run. */
@@ -277,8 +295,12 @@ function unheard(e: unknown) {
   return notTaken(e) ?? new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
 }
 
-/** Whether a request got no answer at all. */
-const isLost = (e: unknown): boolean => isThruputError(e, "httpRequestFailed") || (e instanceof Error && isLost(e.cause));
+/** Whether a request got no answer that says anything, be it from the line or from what stands before a gateway. */
+function isLost(e: unknown): boolean {
+  if (isThruputError(e, "httpResponseError")) return e.context.status >= 500;
+  if (isThruputError(e, "httpRequestFailed") || isThruputError(e, "rpcResponseInvalid")) return true;
+  return e instanceof Error && (e.name === "TimeoutError" || isLost(e.cause));
+}
 
 /** An error's message with those of what caused it, as a page or a log shows no more than that. */
 function messages(e: unknown): string {

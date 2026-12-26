@@ -175,13 +175,23 @@ test("a seated player who was away comes back to life", async () => {
 });
 
 test("a line that is down while a player comes back to life costs them no seat", async () => {
-  // As the SDK says them, which client.test.ts holds it to.
-  const passing = ["Nothing was sent: the session did not answer", "The gateway turned the call away every time: this address asks for too much at once"];
   spawn = () => {
-    if (spawned < 4) throw new sdk.NotTaken(passing[spawned % 2]);
+    if (spawned < 4) throw new sdk.NotTaken("Nothing was sent: the session did not answer", { again: true });
   };
   await play();
   assert.deepEqual([joined, spawned, me()?.alive], [[7], 4, true]);
+});
+
+test("nor does one that is down as they come back to their seat", async () => {
+  await play();
+  for (const down of [new sdk.NotTaken("Nothing was sent: the session did not answer", { again: true }), new sdk.NoAnswer("No answer to the call")]) {
+    join = () => {
+      throw down;
+    };
+    someone(7, "me", { alive: false });
+    await play();
+    assert.equal(me()?.alive, true);
+  }
 });
 
 test("a seated player whom a full session does not bring back hears why at once", async () => {
