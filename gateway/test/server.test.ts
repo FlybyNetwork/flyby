@@ -944,6 +944,7 @@ test("a receipt that is a moment behind its call still comes in the same trip", 
     for await (const part of request) text += part;
     const { id, method, params } = JSON.parse(text);
     const hash = params?.transactionHash;
+    if (method === "flyby_next") return response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }));
     if (method === "getTransactionReceipt" && !late.has(hash)) {
       late.add(hash);
       return response.end(JSON.stringify({ jsonrpc: "2.0", id, result: null }));
