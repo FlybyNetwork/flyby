@@ -25,15 +25,20 @@ const { stop, ...game } = await open();
 /** An arena of another contract would refuse all that the page and the computer players do, and it holds nobody's
  * money, so a new one takes its place. The old one's keys stay beside it. */
 async function open(): ReturnType<typeof startHost> {
-  let old = false;
+  let old: string | undefined;
   const game = await startHost(flyby, room, (event) => {
-    if (event.kind === "old contract") old = true;
-    else log(event);
+    // `start.ts` would leave the page as it is if it read of an old contract.
+    if (event.kind !== "old contract") return log(event);
+    old = String(event.app);
+    throw new Error("It is not opened any more");
+  }).catch((e) => {
+    if (!old) throw e;
   });
-  if (!old) return game;
-  const kept = `${room}.${game.code?.slice(0, 8)}`;
+  if (game) return game;
+  // Each has an address of its own, so no kept file is written over.
+  const kept = `${room}.${old}`;
   renameSync(room, kept);
-  log({ kind: "new arena", note: "The contracts have changed, so a new arena opens, with no winners yet", old: game.app, kept });
+  log({ kind: "new arena", note: "The contracts have changed, so a new arena opens, with no winners yet", kept });
   return startHost(flyby, room, log);
 }
 

@@ -352,6 +352,13 @@ test("whatever the gateway refuses for good says why, and that it never ran", as
   }
 });
 
+test("a mistake in what is asked for is told as such, and as never sent", async (t) => {
+  const none = (w: Wallet) => w.executeCallsAndWait({ calls: [] as never, gasLimit: gas() });
+  const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), send: none });
+  assert(failed instanceof NotTaken, String(failed));
+  assert.match(failed.message, /^Nothing was sent: .*at least one call/);
+});
+
 test("a call given up while another try of it is on its way waits for what becomes of that", async (t) => {
   // The second try takes 300 ms, and the first is given up meanwhile.
   let tries = 0;

@@ -188,7 +188,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
       if (open) await new Promise((done) => setTimeout(done, 20));
       if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
       const why = unheard(e);
-      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken("The session could not be asked, so nothing was sent", { cause: e });
+      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken(`Nothing was sent: ${messages(e)}`, { cause: e });
     } finally {
       given?.removeEventListener("abort", end);
     }

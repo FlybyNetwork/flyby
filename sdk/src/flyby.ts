@@ -492,6 +492,7 @@ function follow(
   page?.addEventListener("visibilitychange", () => turn.abort(), { signal: stop.signal });
   let failed = false;
   let pause = 500;
+  let failedAt = Number.NEGATIVE_INFINITY;
   /** Runs what the app gave. Its mistake is no lost line: to open another would lose events and hide it.
    * It may have missed the rest of the events, though, so it reads its state again. */
   function own(run: () => void) {
@@ -502,12 +503,13 @@ function follow(
     }
     if (failed) return;
     failed = true;
+    // One that fails at every event would ask all the time.
+    pause = performance.now() - failedAt > 60_000 ? 500 : Math.min(2 * pause, 30_000);
+    failedAt = performance.now();
     setTimeout(() => {
       failed = false;
       void ready();
     }, pause);
-    // One that fails at every event would ask all the time.
-    pause = Math.min(2 * pause, 30_000);
   }
   async function ready() {
     const mine = turn;

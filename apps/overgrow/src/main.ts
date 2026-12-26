@@ -301,7 +301,7 @@ async function open() {
       if (document.activeElement === document.body || document.activeElement === play) canvas.focus({ preventScroll: true });
     } catch (e) {
       console.warn(e);
-      if (unfunded) notice(unfunded.message.startsWith("Too many") ? "Too many new players from your network. Try again in a few minutes." : `${unfunded.message}.`, 8000);
+      if (unfunded && !refusal(e)) notice(unfunded.message.startsWith("Too many") ? "Too many new players from your network. Try again in a few minutes." : `${unfunded.message}.`, 8000);
       else notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");
     } finally {
       play.disabled = false;

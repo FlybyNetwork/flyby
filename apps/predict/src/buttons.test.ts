@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gas, run, type Wallet } from "@flyby/sdk";
+import { gas, NoAnswer, run, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { address } from "../../pretend.ts";
 import { buttons } from "../../buttons.ts";
@@ -27,6 +27,7 @@ test("a call that nobody answered is not said to have failed, as it may have lan
   for (const why of [new TypeError("Failed to fetch"), new Error("Timed out waiting for the receipt")]) {
     assert.match(await press(() => call(() => Promise.reject(why)).then(() => "Done")), /^No answer/);
   }
+  assert.match(await press(() => Promise.reject(new NoAnswer("Stellar may have taken the call"))), /^No answer/);
   assert.equal(await press(() => call(async () => ({})).then(() => "5 XLM is on up.")), "5 XLM is on up.");
   // What an event said meanwhile stays.
   assert.equal(await press(async (notice) => (notice.textContent = "A one. The pot is gone.", "")), "A one. The pot is gone.");
