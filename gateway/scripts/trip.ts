@@ -1,6 +1,7 @@
 // Times a call, its receipt and its event straight at the engine and through the gateway, in turns.
 // Usage: node scripts/trip.ts [calls] [another gateway folder, to compare]...
 // Each gateway is a program of its own in front of one engine, so what else the machine does slows all alike.
+// FLYBY_ENGINE is the folder of another build of the engine. A gateway from before those must not be compared on one.
 // All of it lives in TMPDIR, which has to be on the disk that a session would use, as each call waits for that.
 
 import { type ChildProcess, fork } from "node:child_process";
@@ -20,7 +21,7 @@ const BLOCK_MS = 10;
 const IDLE_MS = 3000;
 
 if (process.send) {
-  const [folder, node, file, port] = process.argv.slice(2) as [string, string, string, string];
+  const [folder, node, file, port, onDemand] = process.argv.slice(2) as [string, string, string, string, string];
   const { Journal } = await import(join(folder, "src/journal.ts")) as typeof import("../src/journal.ts");
   const { startPace } = await import(join(folder, "src/pace.ts")) as typeof import("../src/pace.ts");
   const { startServer } = await import(join(folder, "src/server.ts")) as typeof import("../src/server.ts");
@@ -31,7 +32,7 @@ if (process.send) {
     node,
     journal,
     client: await connect(node, { fetch: journal.fetch }),
-    pace: startPace(node, BLOCK_MS, console.error),
+    pace: startPace(node, BLOCK_MS, console.error, undefined, undefined, onDemand === "true"),
     behindProxy: true,
     onError: console.error,
     status: { network: NETWORKS.local, hub: "", operator: 0, account: "", port: "", tokens: [], feeds: [], tasks: "", random: "", keys: "", blockMs: BLOCK_MS },
@@ -106,7 +107,7 @@ try {
   );
   const urls = folders.map((_, i) => `http://127.0.0.1:${9615 + i}`);
   for (const [i, folder] of folders.entries()) {
-    const gateway = fork(import.meta.filename, [folder, node.url, join(dir, `journal-${i}.db`), String(9615 + i)], { execArgv: ["--disable-warning=ExperimentalWarning"] });
+    const gateway = fork(import.meta.filename, [folder, node.url, join(dir, `journal-${i}.db`), String(9615 + i), String(node.onDemand)], { execArgv: ["--disable-warning=ExperimentalWarning"] });
     gateways.push(gateway);
     await once(gateway, "message");
   }
