@@ -744,6 +744,40 @@ fn a_shot_costs_the_way_to_where_it_is_fired() {
 }
 
 #[test]
+fn whoever_fired_in_a_jump_at_the_end_of_their_way_comes_down_and_goes_on() {
+    for jumped in [false, true] {
+        let s = duel();
+        let home = s.fighter(0).pose.at;
+        s.pass(1000);
+        if jumped {
+            s.step("ann", 0, Point { z: 60, ..home }).assert_success();
+            s.pass(700);
+        }
+        let up = at(home.x, home.y - LEASH, 60);
+        let (below, on) = (Point { z: 0, ..up }, at(up.x, up.y - 1, 0));
+        fire_from(&s, "ann", 0, up).assert_success();
+        s.pass(AIR_MS);
+        if jumped {
+            s.step("ann", 0, up).refused(HoldfastError::BadStep);
+        }
+        // Down, and no further.
+        s.step("ann", 0, on).refused(HoldfastError::BadStep);
+        s.told("ann", 0, vec![below, on], 0).refused(HoldfastError::BadStep);
+        s.step("ann", 0, below).assert_success();
+        s.pass(10);
+        s.step("ann", 0, on).assert_success();
+    }
+    // A jump from there costs its height.
+    let s = duel();
+    let home = s.fighter(0).pose.at;
+    s.pass(1000);
+    let low = at(home.x, home.y - LEASH, 0);
+    fire_from(&s, "ann", 0, low).assert_success();
+    s.step("ann", 0, Point { z: 60, ..low }).refused(HoldfastError::BadStep);
+    s.step("ann", 0, low).assert_success();
+}
+
+#[test]
 fn whoever_runs_and_fires_is_never_held_back() {
     let s = duel();
     let home = s.fighter(0).pose.at;

@@ -506,7 +506,9 @@ impl Holdfast {
             }
             // Back from the shot to the last corner that they saw from there.
             if let Some((gun, there)) = shot.filter(|_| back.is_none()) {
-                let on = arena::cost(gun.last.at, to) + tail;
+                // Whoever fired in a jump comes down for nothing, or no step could follow a shot at the end of their way.
+                let below = to == Point { z: to.z, ..gun.last.at } && to.z <= gun.last.at.z;
+                let on = if below { 0 } else { arena::cost(gun.last.at, to) } + tail;
                 if there + on <= most && (to == gun.last.at || arena::passes(gun.last.at, to)) {
                     back = Some(on);
                 }
