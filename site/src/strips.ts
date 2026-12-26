@@ -2,6 +2,8 @@
 // that rises from one to the other and settles back. Everything follows from the moment it is given,
 // so the same moment always looks the same, on the page and in a film.
 
+import { BEND, cut, type Flight, glide, mix, type Place, rise } from "./flight.ts";
+
 export interface Moment {
   /** The session's height, with a fraction. */
   block: number;
@@ -12,26 +14,9 @@ export interface Moment {
   since: number;
   /** Seconds between ledgers. */
   every: number;
-  record?: Flight;
+  records: Flight[];
   /** Blocks with a change of the record. */
   changed(block: number): boolean;
-}
-
-/** A record's way: `up` and `down` go from 0 to 1. */
-export interface Flight {
-  up: number;
-  down: number;
-  /** The ledger it left Stellar in, once that has closed, and the one it came back in. */
-  left?: number;
-  home?: number;
-  /** How far it has moved from the ledger that is open to `left`, or `home`, 0 to 1. */
-  set: number;
-  /** How far it has gone along the session, 0 to 1. */
-  along: number;
-  value: string;
-  /** 1 right after a change, then falling to 0. */
-  beat: number;
-  seen: number;
 }
 
 const ROWS = 7;
@@ -42,7 +27,7 @@ const SLAB = 148;
 const [YAW, TILT] = [(-20 * Math.PI) / 180, (33 * Math.PI) / 180];
 const [HIGH, LOW] = [112, -112];
 /** Where a record's middle is, on Stellar and on the session. */
-const [REST, FLIES] = [LOW + 18, HIGH + 34];
+const HEIGHTS = [LOW + 18, HIGH + 34] as const;
 const CUBE = 34;
 const INK = "247 248 248";
 const HOT = "253 218 36";
@@ -50,22 +35,18 @@ const HOT = "253 218 36";
 const SLIDE = 0.8;
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
-export const glide = (t: number, from: number, to: number) => {
-  const k = clamp((t - from) / (to - from));
-  return k * k * k * (k * (6 * k - 15) + 10);
-};
 const settle = (k: number) => 1 - (1 - clamp(k)) ** 4;
-const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 type Spot = readonly [x: number, y: number];
 
-/** A record in the picture: where it is, over which ledger it rose, and over which it comes down. */
+/** A record in the picture: over which ledgers it rose and comes down, all places it has been to, the last of which it is at, and those ahead. */
 interface Way {
   record: Flight;
   start: number;
-  x: number;
-  y: number;
-  end?: number;
+  end: number;
+  been: Place[];
+  ahead: Place[];
+  past: { places: Place[]; from: number; light: number }[];
 }
 
 export class Strips {
@@ -77,7 +58,8 @@ export class Strips {
   readonly #far: number;
   readonly #middle: Spot;
 
-  constructor(c: CanvasRenderingContext2D, w: number, h: number) {
+  /** `edge` is where text begins, from the left. */
+  constructor(c: CanvasRenderingContext2D, w: number, h: number, readonly edge = 0.04 * w) {
     [this.#c, this.#w, this.#h] = [c, w, h];
     this.#size = Math.max(0.5, Math.min(1.35, w / 1440, h / 560));
     this.#far = w / this.#size / Math.cos(YAW);
@@ -117,22 +99,24 @@ export class Strips {
     c.clearRect(0, 0, this.#w, this.#h);
     c.lineJoin = "round";
     this.#ledgers(m);
-    const way = m.record?.seen ? this.#way(m, m.record) : undefined;
-    if (way) this.#path(way, LOW, HIGH);
-    if (way && way.y < HIGH) this.#cube(way);
-    this.#blocks(m);
-    if (way) this.#path(way, HIGH, Infinity);
-    if (way && way.y >= HIGH) this.#cube(way);
-    const [each, every] = [1000 / Math.max(1, m.pace), m.every];
-    this.#name(HIGH, "Flyby session", m.pace > 3 ? `a block every ${each.toFixed(0)} ms` : "at rest");
-    this.#name(LOW, "Stellar", `a ledger every ${every.toFixed(every < 9.95 ? 1 : 0)} s`);
+    const ways = m.records.filter((r) => r.seen).map((record) => this.#way(m, record));
+    const isLow = ({ been }: Way) => been.at(-1)![1] < HIGH;
+    for (const over of [false, true]) {
+      if (over) this.#blocks(m);
+      for (const way of ways) {
+        this.#path(way, over);
+        if (isLow(way) !== over) this.#cube(way);
+      }
+    }
     // Both ends run out into the dark.
     const fade = c.createLinearGradient(0, 0, this.#w, 0);
-    for (const [at, dark] of [[0, 1], [0.24, 0], [0.9, 0], [1, 1]] as const) fade.addColorStop(at, `rgb(0 0 0 / ${dark})`);
+    for (const [at, dark] of [[0, 1], [0.07, 0.86], [0.18, 0.45], [0.34, 0], [0.9, 0], [1, 1]] as const) fade.addColorStop(at, `rgb(0 0 0 / ${dark})`);
     c.globalCompositeOperation = "destination-out";
     c.fillStyle = fade;
     c.fillRect(0, 0, this.#w, this.#h);
     c.globalCompositeOperation = "source-over";
+    this.#name(HIGH, "Flyby session", m.pace > 3 ? `a block every ${(1000 / m.pace).toFixed(0)} ms` : "at rest");
+    this.#name(LOW, "Stellar", `a ledger every ${m.every.toFixed(m.every < 9.95 ? 1 : 0)} s`);
   }
 
   /** The two edges a strip runs between, on past the newest block. */
@@ -254,46 +238,76 @@ export class Strips {
     return width;
   }
 
-  /** What a strip is, along the edge that no record passes. */
+  /** What a strip is, along its far edge. Both begin at the same distance from the left. */
   #name(y: number, name: string, pace: string) {
-    const tall = Math.max(19, 13 / this.#size);
+    const tall = Math.max(21, 14 / this.#size);
     const font = (weight: number) => `${weight} ${tall}px "Geist Variable", system-ui, sans-serif`;
-    const x = -WIDE * (this.#w < 700 ? 3.4 : 4.2);
-    const z = y === HIGH ? -WIDE / 2 - 22 : WIDE / 2 + 18 + tall;
-    const wide = this.#text(name, x, y, z, `rgb(${INK} / 0.95)`, font(500));
-    if (this.#w >= 700) this.#text(pace, x + wide + tall * 0.6, y, z, `rgb(${INK} / 0.5)`, font(400));
+    const z = -WIDE / 2 - 24;
+    const x = (this.edge - this.at(0, y, z)[0]) / (Math.cos(YAW) * this.#size);
+    const wide = this.#text(name, x, y, z, `rgb(${INK})`, font(500));
+    this.#text(pace, x + wide + tall * 0.6, y, z, `rgb(${INK} / 0.6)`, font(400));
   }
 
-  /** Where a record is, and the two ledgers it goes between. */
-  #way({ ledger, since }: Moment, record: Flight): Way {
+  /** Where a record is in the picture. */
+  spot(m: Pick<Moment, "ledger" | "since">, record: Flight) {
+    return this.at(...this.#way(m, record).been.at(-1)!, 0);
+  }
+
+  #way({ ledger, since }: Pick<Moment, "ledger" | "since">, record: Flight): Way {
     const slid = this.#slid(since);
     // Where a ledger lies: the open one at the right, those that closed to its left.
     const lies = (n: number) => Math.max(-this.#far * 1.1, (n - ledger - 1.5) * WIDE + slid);
     const open = -WIDE / 2;
-    const { left, home, up, down, along, set } = record;
+    const { left, home, up, down, set } = record;
     const start = left === undefined ? open : mix(open, lies(left), home === undefined ? set : 1);
-    const x = home === undefined ? mix(start, open, along) : mix(open, lies(home), set);
-    return { record, start, x, y: mix(REST, FLIES, up * (1 - down)), end: down > 0 ? x : undefined };
+    const end = home === undefined ? open : mix(open, lies(home), set);
+    // On the session it keeps up with the newest blocks, a little before the place where it will come down.
+    const before = (end: number, start: number) => Math.max(start, end - BEND * 1.3);
+    const top = before(end, start);
+    const past = record.past.map(({ from, to, light }) => {
+      const [a, b] = [lies(from), lies(to)];
+      return { places: [...rise(a, before(b, a), HEIGHTS), ...rise(b, before(b, a), HEIGHTS).reverse()], from: a, light };
+    });
+    if (!down) {
+      const [been, ahead] = cut(rise(start, top, HEIGHTS), up);
+      return { record, start, end, been, ahead, past };
+    }
+    const [back, ahead] = cut(rise(end, top, HEIGHTS).reverse(), down);
+    return { record, start, end, been: [...rise(start, top, HEIGHTS), ...back], ahead, past };
   }
 
-  /** The way it went, from the ledger it left, along the session, and down to the one it joins: the part between two heights. */
-  #path({ record, start, x, y, end }: Way, from: number, to: number) {
+  /** The way it went, from the ledger it left, along the session, and down to the one it joins: the part over the session's blocks, or under. */
+  #path({ record: { seen, left, home, down }, start, end, been, ahead, past }: Way, over: boolean) {
     const c = this.#c;
-    const { seen } = record;
-    const between = (height: number) => Math.max(from, Math.min(to, height));
-    const upright = (x: number, low: number, high: number) => between(low) < between(high) && this.#line([this.at(x, between(low), 0), this.at(x, between(high), 0)]);
-    if (from === LOW) {
-      this.#mark(start, record.left === undefined ? "Leaving" : "Left here", seen);
-      if (end !== undefined) this.#mark(end, record.home === undefined ? "Returning" : "Back here", seen * glide(record.down, 0, 0.3));
+    if (!over) {
+      for (const { from, light } of past) this.#mark(from, "", seen * light * 0.6);
+      this.#mark(start, left === undefined ? "Locking" : "Locked here", seen);
+      if (down) this.#mark(end, home === undefined ? "Releasing" : "Released here", seen * glide(down, 0, 0.3));
     }
-    c.beginPath();
-    upright(start, LOW, end === undefined && record.along === 0 ? y : FLIES);
-    if (record.up === 1 && to > FLIES) this.#line([this.at(start, FLIES, 0), this.at(x, FLIES, 0)]);
-    if (end !== undefined) upright(x, y, FLIES);
-    this.#stroke(HOT, 0.6 * seen, 1.25);
-    if (end === undefined || record.down === 1) return;
-    c.beginPath();
-    upright(x, LOW, y);
+    const line = (places: Place[]) => {
+      c.beginPath();
+      for (let i = 1; i < places.length; i++) {
+        const [[ax, ay], [bx, by]] = [places[i - 1]!, places[i]!];
+        // A part that goes through the blocks is cut where it does.
+        const k = ay === by ? 0 : clamp((HIGH - ay) / (by - ay));
+        const through = mix(ax, bx, k);
+        const under = Math.min(ay, by) < HIGH;
+        const above = Math.max(ay, by) > HIGH;
+        if (over ? !above : !under) continue;
+        const [from, to]: [Place, Place] = under && above
+          ? (ay < by) === over ? [[through, HIGH], [bx, by]] : [[ax, ay], [through, HIGH]]
+          : [[ax, ay], [bx, by]];
+        this.#line([this.at(from[0], from[1], 0), this.at(to[0], to[1], 0)]);
+      }
+    };
+    for (const { places, light } of past) {
+      line(places);
+      this.#stroke(HOT, 0.7 * light * seen, 1.25);
+    }
+    line(been);
+    this.#stroke(HOT, 0.7 * seen, 1.25);
+    if (!down || down === 1) return;
+    line(ahead);
     c.setLineDash([2, 5]);
     this.#stroke(HOT, 0.6 * seen);
     c.setLineDash([]);
@@ -312,8 +326,9 @@ export class Strips {
     this.#text(text, x - SLAB / 2 + 12, LOW, SLAB / 2 - 33, `rgb(${HOT} / ${seen})`, '500 16px "Geist Variable", system-ui, sans-serif');
   }
 
-  #cube({ record: { beat, seen, value }, x, y }: Way) {
+  #cube({ record: { beat, seen, value }, been }: Way) {
     const c = this.#c;
+    const [x, y] = been.at(-1)!;
     const half = CUBE / 2 + beat * 2;
     const corner = (side: number, up: number, near: number) => this.at(x + side * half, y + up * half, near * half);
     const ring = (up: number) => [corner(-1, up, -1), corner(1, up, -1), corner(1, up, 1), corner(-1, up, 1)] as const;
@@ -340,25 +355,4 @@ export class Strips {
     c.fillText(value, tx, ty - 20 * this.#size);
     c.textAlign = "left";
   }
-}
-
-/** A record that is only there to show the way: it leaves as one ledger closes, and is back as a later one does. */
-export function example(ledger: number, since: number, every: number): Flight & { upFor: number; downFor: number } {
-  const turns = Math.max(3, Math.ceil(12 / every) + 1);
-  const all = turns * every;
-  const at = (ledger % turns) * every + Math.min(since, every);
-  const [rises, above] = [SLIDE + 0.1, SLIDE + 1.3];
-  // One ledger to rest on Stellar at the end, with what it brought.
-  const lands = all - every;
-  const falls = lands - 1.1;
-  const changes = Math.max(0, Math.min(falls, at) - above) / 0.12;
-  const beat = at > above && at < falls ? Math.exp(-(changes % 1) * 2.2) : 0;
-  const left = ledger - (ledger % turns);
-  return {
-    left, home: at >= lands ? left + turns - 1 : undefined, set: 1,
-    up: glide(at, rises, above), down: glide(at, falls, lands), along: glide(at, above, falls),
-    value: String(Math.floor(changes)), beat,
-    seen: glide(at, 0.3, SLIDE) * (at > lands ? 1 - glide(at, lands + every * 0.45, lands + every * 0.8) : 1),
-    upFor: at - above, downFor: at - falls,
-  };
 }
