@@ -166,7 +166,8 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
 async function stand({ match, player }: { match: Match; player: Shooter }): Promise<number> {
   const mine = () => [...match.fighters.values()].find((f) => f.name === player.name);
   // One who was here before has funds, and `join` tells if not.
-  await player.fund().catch((e) => console.warn("No new funds:", e));
+  let unfunded: unknown;
+  await player.fund().catch((e) => (unfunded = e, console.warn("No new funds:", e)));
   let crowded = Infinity;
   /** Since when the arena itself has given no seat. */
   let tried = performance.now();
@@ -187,7 +188,7 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
       tried = performance.now();
       return false;
     }
-    if (!refusal(e)) throw e;
+    if (!refusal(e)) throw unfunded instanceof NotTaken && /session tokens/.test(e.message) ? new Error("Too many new players from your network. Try again in a few minutes.") : e;
     if (e.message === "WrongRoom") throw new Error("The arena is closed. Its winners went home to Stellar.");
     return e.message === "AlreadySeated";
   });

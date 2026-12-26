@@ -367,6 +367,12 @@ test("a call that a crowded gateway turned away, and then will not take at all, 
   assert(took < 6000, `${took} ms`);
 });
 
+test("a gateway that stays crowded is told of long before the wait is over", async (t) => {
+  const { failed, took } = await unheard(t, { status: () => ({ status: "unknown" }), crowded: () => true, send: (w) => run(w, push) });
+  assert(failed instanceof NotTaken && /asks for too much/.test(failed.message), String(failed));
+  assert(took > 5000 && took < 9000, `${took} ms`);
+});
+
 test("a mistake in what is asked for is told as such, and as never sent", async (t) => {
   const none = (w: Wallet) => w.executeCallsAndWait({ calls: [] as never, gasLimit: gas() });
   const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), send: none });

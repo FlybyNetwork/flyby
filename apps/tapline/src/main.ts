@@ -345,7 +345,7 @@ const NO_PRICE = "No live price right now";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
   if ($("closed").textContent !== why) $("closed").textContent = why;
-  $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE;
+  $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && !why.startsWith("Too many calls");
 }
 
 // From the start: a page from before a new session must not go on with it.
