@@ -146,8 +146,8 @@ class Refusal extends Error {
 
 interface Stream {
   who: string;
-  contracts: ContractAddress[];
-  wanted: Set<string>;
+  /** By name. */
+  wanted: Map<string, ContractAddress>;
   response: ServerResponse;
   /** It is told what happens after this block. Not set until every read includes its contracts. */
   since?: bigint;
@@ -208,9 +208,9 @@ export async function startServer(options: ServerOptions) {
       const all = new Map<string, ContractAddress>();
       for (const stream of streams) {
         let since = told;
-        for (const c of stream.contracts) {
-          const lane = lanes.get(toBase58(c));
-          if (!lane) all.set(toBase58(c), c);
+        for (const [name, c] of stream.wanted) {
+          const lane = lanes.get(name);
+          if (!lane) all.set(name, c);
           else if (lane.told > since) since = lane.told;
         }
         // Said only now that every later read includes this stream's contracts.
@@ -527,7 +527,7 @@ export async function startServer(options: ServerOptions) {
     if (contracts.some((c) => busy.has(toBase58(c)))) throw new Refusal(429, "That contract logs too much to follow");
     const of = Map.groupBy(streams, (s) => s.who);
     const mine = of.get(who) ?? [];
-    const watched = new Set([...mine.flatMap((s) => [...s.wanted]), ...contracts.map((c) => toBase58(c))]);
+    const watched = new Set([...mine.flatMap((s) => [...s.wanted.keys()]), ...contracts.map((c) => toBase58(c))]);
     if (mine.length >= MAX_STREAMS_EACH || watched.size > MAX_WATCHED_EACH) {
       throw new Refusal(429, "Too many streams from one place");
     }
@@ -538,7 +538,7 @@ export async function startServer(options: ServerOptions) {
       streams.delete(most[0]!);
       most[0]!.response.destroy();
     }
-    const stream = { who, contracts, wanted: new Set(contracts.map((c) => toBase58(c))), response };
+    const stream = { who, wanted: new Map(contracts.map((c) => [toBase58(c), c])), response };
     response.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-cache",

@@ -117,7 +117,8 @@ export class Journal {
   async askChecked(url: string, body: string, signal?: AbortSignal): Promise<Answer> {
     if (!sends(body)) return post(url, body, signal);
     const signed = signedIn(body);
-    if (!signed || !(this.#has(signed) || await this.#isValid(signed))) {
+    // Not looked up first: a read of the file can wait for the disk, and everyone with it.
+    if (!signed || !(await this.#isValid(signed))) {
       return { status: 200, text: JSON.stringify(refused(JSON.parse(body).id, "The call is not signed by the key of the account it is for")) };
     }
     await this.#keep(signed);
@@ -151,7 +152,7 @@ export class Journal {
   }
 
   async #isValid({ tx, account, by, key }: Signed) {
-    if (toBase58(tx.invocation.invoked_address) !== toBase58(account)) return false;
+    if (!same(tx.invocation.invoked_address, account)) return false;
     this.#network ??= (await this.#ask([["getNetworkInfo", {}]]))[0].networkHash as string;
     return isSigned(transactionSignaturePreimage(networkHash(sha256Hash(fromBase58(this.#network, 32))), tx), by, key);
   }
@@ -276,6 +277,8 @@ function exitsIn(root: Invocation, ways: WaysOut) {
   }
 }
 
+const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
+
 /** Of a request that sends a call: the call, and its signature, which follows it. */
 function signedIn(body: unknown) {
   if (!sends(body)) return;
@@ -288,7 +291,7 @@ function signedIn(body: unknown) {
     if (claim.claim_type !== AuthClaimType.kPubkeySignature || claimed?.scheme !== CryptographicScheme.Ed25519) return;
     if (by?.signature.scheme !== CryptographicScheme.Ed25519 || by.public_key_id !== 0n || more.length) return;
     const preimage = pubkeyAccountPreimage(claimed, claim.pubkey_preimage.nonce);
-    if (toBase58(preimage.pubkey_hash) !== toBase58(claim.pubkey_preimage.pubkey_hash)) return;
+    if (!same(preimage.pubkey_hash, claim.pubkey_preimage.pubkey_hash)) return;
     return {
       tx,
       account: derivePubkeyAccountAddress(preimage),
