@@ -26,7 +26,8 @@ export interface Ledger {
   everyMs?: number;
 }
 
-type Listener<T> = (value: T | undefined) => void;
+/** `crowded` says that the session does answer, only not to so many calls from one network. */
+type Listener<T> = (value: T | undefined, crowded?: boolean) => void;
 
 const sessions = new Set<Listener<Session>>();
 const ledgers = new Set<Listener<Ledger>>();
@@ -35,7 +36,7 @@ let latest: Session | undefined;
 let every = 2000;
 let running = false;
 
-/** `undefined` means the session does not answer. */
+/** `undefined` means the session does not answer, or not to this page. */
 export function onSession(take: Listener<Session>, everyMs = 2000) {
   sessions.add(take);
   every = Math.min(every, everyMs);
@@ -59,6 +60,9 @@ export function blockNow(now = performance.now()) {
   return last.block + ((latest?.perSecond ?? 0) * since) / 1000;
 }
 
+/** What to say of a session that cannot be shown. */
+export const outOfReach = (crowded?: boolean) => (crowded ? "Too many calls from your network. Trying again" : "The session is not answering");
+
 /** The session slows to 2 blocks a second when nobody uses it. */
 export const isResting = (s: Session) => s.perSecond !== undefined && s.perSecond < 3;
 
@@ -81,7 +85,7 @@ async function readSession() {
       const answer = await fetch(`${GATEWAY}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
       // It answers, only not to so many calls from one place. The last figures stand meanwhile.
       if (answer.status === 429) {
-        if (!latest) for (const take of sessions) take(latest);
+        if (!latest) for (const take of sessions) take(latest, true);
         await wait(every);
         continue;
       }

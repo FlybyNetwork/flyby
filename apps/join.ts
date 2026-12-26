@@ -1,6 +1,6 @@
 import { openFlyby } from "@flyby/sdk";
 import { $ } from "./buttons.ts";
-import { whenClosing } from "./closing.ts";
+import { silent, whenClosing } from "./closing.ts";
 import { whenMoved } from "./moved.ts";
 
 /** The session, and what `deploy.ts` put there for this page: waits for them if they
@@ -19,7 +19,7 @@ export async function join() {
       return { flyby, contracts };
     } catch (e) {
       console.warn(e);
-      $("notice").textContent = "The session is not running right now. Trying again.";
+      $("notice").textContent = silent(e, "The session is not running right now");
       await new Promise((done) => setTimeout(done, 3000));
     }
   }

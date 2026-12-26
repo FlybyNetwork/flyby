@@ -125,6 +125,8 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     let open = 0;
     let turnedAway: unknown;
     let empty: NoAnswer | undefined;
+    let cause: RpcFailureCause | undefined;
+    let dropped: NoAnswer | NotTaken | undefined;
     const stop = new AbortController();
     const given = wait?.signal;
     const end = () => stop.abort(given!.reason);
@@ -156,6 +158,13 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
         signal: stop.signal,
         onStatus: (s) => {
           wait?.onStatus?.(s);
+          if (!(s instanceof UnsupportedRpcValue)) {
+            // The last word on a call often leaves out what an earlier one said.
+            if (s.status === "recentFailure") cause = s.cause;
+            else if ("recentFailure" in s) cause = s.recentFailure?.cause ?? cause;
+            // The client library would go on asking after it. A try still on its way is taken as a new call, so that comes first.
+            if (s.status === "dropped" && !open) return stop.abort((dropped = gaveUp(s.error, cause)));
+          }
           if (s instanceof UnsupportedRpcValue || (s.status !== "retry" && s.status !== "unknown")) return void (empty = undefined);
           // Still waiting since, so it did not run and take the last token.
           if (empty) return stop.abort(empty);
@@ -171,12 +180,15 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
         },
       });
     } catch (e) {
+      if (given?.aborted) throw e;
       if (empty && stop.signal.reason === empty) throw empty;
+      if (dropped) throw dropped;
       // No try goes out after this, and one on its way now may yet run.
       stop.abort();
       if (open) await new Promise((done) => setTimeout(done, 20));
       if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
-      throw e;
+      const why = unheard(e);
+      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken("The session could not be asked, so nothing was sent", { cause: e });
     } finally {
       given?.removeEventListener("abort", end);
     }
@@ -197,34 +209,15 @@ export function gas(limit = CALL_GAS) {
   return gasAmount(limit);
 }
 
-/** The client keeps polling a dropped transaction until it times out; this gives up at once. */
-async function settled<T>(
-  send: (wait: WaitForTransactionReceiptOptions) => Promise<T>,
-  // A session that stood still for some seconds may yet run it.
-  timeoutMs = 20_000,
-) {
-  const stop = new AbortController();
-  let cause: RpcFailureCause | undefined;
-  let poor: NotTaken | undefined;
-  try {
-    return await send({
-      pollingIntervalMs: 5,
-      timeoutMs,
-      signal: stop.signal,
-      onStatus: (s) => {
-        if (s instanceof UnsupportedRpcValue) return;
-        // The last word on a call often leaves out what an earlier one said.
-        if (s.status === "recentFailure") cause = s.cause;
-        else if ("recentFailure" in s) cause = s.recentFailure?.cause ?? cause;
-        if (s.status !== "dropped") return;
-        const name = "name" in s.error ? String(s.error.name) : "unknown";
-        if (name === "insufficientNativeTokens") poor = new NotTaken("This account has too few session tokens for this: most calls need 5 at hand");
-        stop.abort(poor ?? new Error(`The engine dropped the transaction: ${name}${cause ? `, as ${told(cause)}` : ""}`));
-      },
-    });
-  } catch (e) {
-    throw poor ?? e;
-  }
+/** How long to wait, and how often to look. A session that stood still for some seconds may yet run a call. */
+const patience = (timeoutMs = 20_000): WaitForTransactionReceiptOptions => ({ pollingIntervalMs: 5, timeoutMs });
+
+/** What to tell of a call that the engine gave up. */
+function gaveUp(error: object, cause?: RpcFailureCause) {
+  const name = "name" in error ? String(error.name) : "unknown";
+  return name === "insufficientNativeTokens"
+    ? new NotTaken("This account has too few session tokens for this: most calls need 5 at hand")
+    : new NoAnswer(`No answer to the call: The engine dropped the transaction: ${name}${cause ? `, as ${told(cause)}` : ""}`);
 }
 
 /** Why the engine gave a call up, for people to read. */
@@ -254,24 +247,20 @@ export async function run(
   timeoutMs?: number,
 ) {
   try {
-    return await settled(
-      (wait) =>
-        wallet.executeAndWait(
-          { invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks: 300n },
-          wait,
-        ),
-      timeoutMs,
-    );
+    return await wallet.executeAndWait({ invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks: 300n }, patience(timeoutMs));
   } catch (e) {
-    if (e instanceof NotTaken || e instanceof NoAnswer) throw e;
     const name = method && reason(e, method);
     if (name) throw new Error(name, { cause: e });
-    const turnedAway = isThruputError(e) ? e.cause : undefined;
-    if (isThruputError(turnedAway, "nativeRpcError") && turnedAway.context.kind === "invalidParams") {
-      throw new NotTaken(turnedAway.context.rpcMessage, { cause: e });
-    }
-    throw refusal(e) ? e : new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
+    throw unheard(e);
   }
+}
+
+/** What a failed call throws: a contract's refusal as it is, else whether it may have run. */
+function unheard(e: unknown) {
+  if (e instanceof NotTaken || e instanceof NoAnswer || refusal(e)) return e;
+  const turnedAway = isThruputError(e) ? e.cause : undefined;
+  if (isThruputError(turnedAway, "nativeRpcError") && turnedAway.context.kind === "invalidParams") return new NotTaken(turnedAway.context.rpcMessage, { cause: e });
+  return new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
 }
 
 /** An error's message with those of what caused it, as a page or a log shows no more than that. */
@@ -304,16 +293,14 @@ export async function deploy(
     deployer: wallet.account.address,
     contract: code,
   });
-  const { address } = await settled((wait) =>
-    wallet.deployContractAndWait(
-      deployment,
-      {
-        gasLimit: gas(4n * CALL_GAS),
-        amount: fund,
-        initializer: initializer?.(deployment.address),
-      },
-      wait,
-    ),
+  const { address } = await wallet.deployContractAndWait(
+    deployment,
+    {
+      gasLimit: gas(4n * CALL_GAS),
+      amount: fund,
+      initializer: initializer?.(deployment.address),
+    },
+    patience(),
   );
   return address;
 }

@@ -78,9 +78,9 @@ for (const pre of document.querySelectorAll("pre")) {
 if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 
 const clock = document.getElementById("clock")!;
-onSession((s) => {
+onSession((s, crowded) => {
   clock.classList.toggle("on", Boolean(s));
   clock.textContent = s
     ? `${isTestnet(s.status) ? "Testnet" : "Local network"}, block ${s.block.toLocaleString("en")}${isResting(s) ? ", resting" : ""}`
-    : "Session out of reach";
+    : crowded ? "Too many calls from your network" : "Session out of reach";
 });

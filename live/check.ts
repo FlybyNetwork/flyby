@@ -66,7 +66,7 @@ for (const { name, gateway, site } of JSON.parse(process.env.VITE_HOLDFAST_REGIO
   codes.set(code, name);
   console.log("ok", "region", name);
 }
-assert(codes.size < 2, `The regions run different contracts: ${[...codes.values()].join(", ")}. Move the data folder of Holdfast away where the older ones stayed`);
+assert(codes.size < 2, `The regions run different contracts: ${[...codes.values()].join(", ")}. Update the ones that stayed behind`);
 
 /** Waits for the first event of an app that a program of ours keeps moving, also when nobody plays. Tapline opens
  * nothing for a while around an hour and a half hour. */

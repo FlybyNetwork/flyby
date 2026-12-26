@@ -2,7 +2,7 @@
 
     python3 contracts/break-rules.py tapline                    an app's contract on the session
     python3 contracts/break-rules.py engine/port                a contract of the platform's own
-    python3 contracts/break-rules.py stellar/hub flyby-hub      one on Stellar, and its package
+    python3 contracts/break-rules.py stellar/hub                one on Stellar
     python3 contracts/break-rules.py tapline --list             only says what it would break
     python3 contracts/break-rules.py tapline --part 1/4         a quarter of them, for a copy of its own
 
@@ -42,18 +42,17 @@ def breaks(line, core):
 def main():
     args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args.add_argument("contract")
-    args.add_argument("package", nargs="?")
     args.add_argument("--part", default="1/1")
     args.add_argument("--slow", default="", help="tests to leave out at first, by comma")
     args.add_argument("--list", action="store_true")
     given = args.parse_args()
     core = "/" in given.contract
     where = given.contract if core else f"apps/{given.contract}/contract"
-    package = given.package or given.contract.split("/")[-1]
     space = "stellar" if where.startswith("stellar") else "engine"
     files = sorted(f for f in glob.glob(f"{where}/src/**/*.rs", recursive=True) if not re.search(r"(main|test|testutils)\.rs$", f))
     if not files:
         sys.exit(f"No contract in {where}. Run this in the repository's root folder.")
+    package = re.search(r'^name = "(.+)"', open(f"{where}/Cargo.toml").read(), re.M)[1]
 
     changes = []
     for file in files:

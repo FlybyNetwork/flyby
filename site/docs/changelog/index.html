@@ -18,6 +18,9 @@
 <li><code>deposit</code> signs nothing that allows more than the deposit itself, whatever the session's Stellar server asks for.</li>
 <li>Templates: in <a href="/docs/templates/predict/">Predict</a> the next price counts when a round's last second has none, as the losing side could cause that and take its stakes back. A copy you made keeps the old rule.</li>
 <li><code>run</code> throws a <code>NotTaken</code> when the session turned a call away, with the reason. Such a call never ran.</li>
+<li><b>Changes your client:</b> a wallet's <code>executeAndWait</code>, <code>executeCallsAndWait</code> and <code>deployContractAndWait</code>, and <code>deploy</code>, throw a <code>NotTaken</code> or a <code>NoAnswer</code> like <code>run</code> does, and as soon as the engine gives a call up. A contract's refusal comes as before.</li>
+<li><code>openFlyby</code> throws a <code>NotTaken</code> when your network has asked for too much at once. The session is up then, so do not call it down.</li>
+<li>An operator can run <a href="/docs/operator/">an engine of their own build</a> with <code>FLYBY_ENGINE</code>, and go back to the stock one.</li>
 <li><code>flyby.hasRoom()</code> throws a <code>NotTaken</code> while a session is nearly out of room. Ask it before you hand a record over, as the record would come straight back.</li>
 <li><b>Changes your app:</b> an app made with <code>npm run new</code> without <code>--from</code> gets a <code>vite.config.ts</code> like the templates have. Without it the development server hands the keys in this repository's <code>data</code> folders to any page that asks. Copy <code>apps/starter/vite.config.ts</code> into yours.</li>
 <li>Templates: a <a href="/docs/templates/budget/">budget</a> and a <a href="/docs/templates/stream/">stream</a> run for 3 days at most, not 30.</li>

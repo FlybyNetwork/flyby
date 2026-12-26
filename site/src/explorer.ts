@@ -194,12 +194,12 @@ function remembered(): Status | undefined {
   }
 }
 
-onSession((s) => {
+onSession((s, crowded) => {
   if (s && status && s.status.hub !== status.hub) return location.reload();
   if (status) return;
   const found = s?.status ?? remembered();
   if (!found) {
-    const none = row(["The session is not answering, and this browser has not seen it before, so this page cannot tell where to look on Stellar. It goes on once the session is back."]);
+    const none = row([`${crowded ? "Too many calls from your network just now" : "The session is not answering"}, and this browser has not seen it before, so this page cannot tell where to look on Stellar. It goes on once ${crowded ? "there is room" : "the session is back"}.`]);
     none.firstElementChild!.setAttribute("colspan", "6");
     $("entries").replaceChildren(none);
     return;

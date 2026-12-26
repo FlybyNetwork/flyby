@@ -9,7 +9,7 @@ import { past } from "../../past.ts";
 import { forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
-import { whenClosing } from "../../closing.ts";
+import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { passkey } from "../../passkey.ts";
 import { connect, WalletError } from "../../wallet.ts";
@@ -488,6 +488,6 @@ let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
   $("closed").textContent = failure instanceof DOMException && failure.name === "SecurityError"
     ? "Your browser blocks this site from storing your key, so you cannot trade. Allow site data and reload."
-    : "The exchange is not running right now. Trying again.";
+    : silent(failure, "The exchange is not running right now");
   await new Promise((done) => setTimeout(done, 3000));
 }

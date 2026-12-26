@@ -7,7 +7,7 @@ import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { Chart } from "./chart.ts";
 import { aboutLink, detail, direction, learnNames, link, nameOf, ownContracts, row, showRows, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
-import { GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
+import { GATEWAY, isResting, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
 import { showReadings } from "./readings.ts";
 import { showStep } from "./steps.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
@@ -322,9 +322,9 @@ $("still").onclick = () => {
 };
 showReadings();
 whenMoved("/counter.json", () => location.reload());
-onSession((s) => {
+onSession((s, crowded) => {
   $("pace").textContent = !s
-    ? "Not answering"
+    ? crowded ? "Too many calls from your network" : "Not answering"
     : isResting(s)
       ? `Resting at ${paceText(s)} blocks a second`
       : `${paceText(s)} blocks a second now`;
@@ -338,7 +338,7 @@ onLedger((l) => {
 const connect = () =>
   start().catch((e) => {
     console.error(e);
-    $("notice").textContent = e.message === NO_COUNTER ? NO_COUNTER : "The session is not answering. Trying again.";
+    $("notice").textContent = e.message === NO_COUNTER ? NO_COUNTER : `${outOfReach(e instanceof NotTaken)}.${e instanceof NotTaken ? "" : " Trying again."}`;
     $("price").textContent = "";
     setTimeout(connect, 3000);
   });

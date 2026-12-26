@@ -2,8 +2,8 @@
 # SESSION=https://session-us.flyby.network HOLDFAST=https://holdfast-us.flyby.network \
 #   docker compose -f live/compose.yaml -f live/region.yaml up -d --build
 # Then add it to VITE_HOLDFAST_REGIONS in compose.yaml and build every region again from the same code.
-# A region that ran before keeps the contracts it has. If its log says "old contract", move apps/holdfast/data away
-# there and start it again, as a page of one region plays in all of them. live/check.ts tells.
+# A page of one region plays in all of them, so update them together: each opens a new arena when the contract has
+# changed. live/check.ts tells if one stayed behind.
 x-names: &names
   VITE_GATEWAY: ${SESSION:?}
   VITE_HOLDFAST: ${HOLDFAST:?}

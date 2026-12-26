@@ -1,7 +1,7 @@
 // Usage: npm run host -- [--gateway http://127.0.0.1:8787] [--dir data/local]
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -20,11 +20,23 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const room = join(values.dir, `host-${flyby.status.port}.json`);
-let old = false;
-const { stop, ...game } = await startHost(flyby, room, (event) => {
-  old ||= event.kind === "old contract";
-  log(event);
-});
+const { stop, ...game } = await open();
+
+/** An arena of another contract would refuse all that the page and the computer players do, and it holds nobody's
+ * money, so a new one takes its place. The old one's keys stay beside it. */
+async function open(): ReturnType<typeof startHost> {
+  let old = false;
+  const game = await startHost(flyby, room, (event) => {
+    if (event.kind === "old contract") old = true;
+    else log(event);
+  });
+  if (!old) return game;
+  const kept = `${room}.${game.code?.slice(0, 8)}`;
+  renameSync(room, kept);
+  log({ kind: "new arena", note: "The contracts have changed, so a new arena opens, with no winners yet", old: game.app, kept });
+  return startHost(flyby, room, log);
+}
+
 // The page reads this to find the game.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
@@ -34,8 +46,7 @@ const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({
 fill();
 setInterval(fill, 600_000);
 
-/** The computer players come with the game's own page, as they think by its rules. They call the contract by the code
- * here, so an older one would refuse all they do. */
+/** The computer players come with the game's own page, as they think by its rules. */
 const PLAYERS = fileURLToPath(new URL("../game/bots/port/bots/main.ts", import.meta.url));
 let players: ChildProcess | undefined;
 let stopping = false;
@@ -49,7 +60,7 @@ function play() {
     setTimeout(play, 5000);
   });
 }
-if (existsSync(PLAYERS) && !old) play();
+if (existsSync(PLAYERS)) play();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {

@@ -275,7 +275,7 @@ test("calls and deployments have as long to arrive however fast a session makes 
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
 const push = FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n });
-async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; send?: (wallet: Wallet) => Promise<unknown> }) {
+async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, full = false, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; full?: boolean; send?: (wallet: Wallet) => Promise<unknown> }) {
   const taken: number[] = [];
   let shut = false;
   const asked: Record<string, number> = {};
@@ -288,6 +288,7 @@ async function unheard(t: TestContext, { status, balance = "900000000", crowded 
     if (shut) return new Response("Too many calls", { status: 429 });
     if (method === "sendTransaction") {
       if (await crowded()) return new Response("Too many calls", { status: 429 });
+      if (full) return Response.json({ jsonrpc: "2.0", id, error: { code: -32602, message: "This session has nearly run out of room", data: { kind: "invalidParams" } } });
       taken.push(performance.now());
       if (asked[method] > 1) await sleep(300);
     }
@@ -317,14 +318,48 @@ test("a call from an account that never had tokens says so, and soon", async (t)
   assert(took < 2000, `${took} ms`);
 });
 
+const together = (w: Wallet) => w.executeCallsAndWait({ calls: [{ invocation: push }] as never, gasLimit: gas() });
 test("so do a deployment and calls sent together", async (t) => {
   const status = () => ({ status: "retry", error: { source: "scheduler", code: 1, name: "nativeTokenAgeUnavailable" } });
-  for (const send of [(w: Wallet) => deploy(w, new Uint8Array(8), 1n), (w: Wallet) => w.executeCallsAndWait({ calls: [{ invocation: push }] as never, gasLimit: gas() })]) {
+  for (const send of [(w: Wallet) => deploy(w, new Uint8Array(8), 1n), together]) {
     const { failed, took } = await unheard(t, { status, balance: "0", send });
     assert.match(failed.message, /no session tokens/);
     assert(took < 2000, `${took} ms`);
     t.mock.restoreAll();
   }
+});
+
+test("a deployment and calls sent together that are dropped say why, and soon", async (t) => {
+  const dropped = (name: string) => () => ({ status: "dropped", error: { source: "scheduler", code: 1, name } });
+  for (const send of [(w: Wallet) => deploy(w, new Uint8Array(8), 1n), together]) {
+    const poor = await unheard(t, { status: dropped("insufficientNativeTokens"), send });
+    assert(poor.failed instanceof NotTaken, String(poor.failed));
+    t.mock.restoreAll();
+    const late = await unheard(t, { status: dropped("expired"), send });
+    assert(late.failed instanceof NoAnswer, String(late.failed));
+    assert.match(late.failed.message, /dropped the transaction: expired/);
+    assert(poor.took < 1000 && late.took < 1000, `${poor.took} ms, ${late.took} ms`);
+    t.mock.restoreAll();
+  }
+});
+
+test("whatever the gateway refuses for good says why, and that it never ran", async (t) => {
+  for (const send of [undefined, (w: Wallet) => deploy(w, new Uint8Array(8), 1n), together]) {
+    const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), full: true, send });
+    assert(failed instanceof NotTaken, String(failed));
+    assert.match(failed.message, /run out of room/);
+    t.mock.restoreAll();
+  }
+});
+
+test("a call given up while another try of it is on its way waits for what becomes of that", async (t) => {
+  // The second try takes 300 ms, and the first is given up meanwhile.
+  let tries = 0;
+  const status = () => (tries > 1 ? { status: "dropped", error: { source: "scheduler", code: 1, name: "insufficientNativeTokens" } } : { status: "unknown" });
+  let second = 0;
+  const { failed } = await unheard(t, { status, crowded: () => (++tries > 1 && (second ||= performance.now()), false) });
+  assert(failed instanceof NotTaken);
+  assert(performance.now() - second >= 290, "the second try was still out");
 });
 
 test("a call refused before it was signed did not run", async (t) => {

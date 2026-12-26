@@ -4,7 +4,7 @@ import "./style.css";
 import { engineAddress, NotTaken, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
-import { whenClosing } from "../../closing.ts";
+import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import {
   BEAT_MS,
@@ -313,6 +313,6 @@ let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
   $("phase").textContent = failure instanceof DOMException && failure.name === "SecurityError"
     ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
-    : "The garden cannot be reached. Trying again.";
+    : silent(failure, "The garden cannot be reached");
   await new Promise((done) => setTimeout(done, 3000));
 }

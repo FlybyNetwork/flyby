@@ -41,12 +41,12 @@ const isLow = ({ freeGb, memory = 0 }: Status) => freeGb < LOW_GB || memory > LO
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));
-onSession((s) => {
+onSession((s, crowded) => {
   status = s?.status;
   begin();
   if (!s) {
-    show("session", false, "It does not answer from here");
-    for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "memory", "council"]) show(name, undefined, "Unknown while the session does not answer");
+    show("session", crowded ? undefined : false, crowded ? "It answers, but not to so many calls from your network. Trying again" : "It does not answer from here");
+    for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "memory", "council"]) show(name, undefined, crowded ? "Unknown until then" : "Unknown while the session does not answer");
     return;
   }
   const { closing, full } = s.status;

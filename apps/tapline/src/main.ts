@@ -5,7 +5,7 @@ import { addressOf, engineAddress, type Flyby, needsMemo, NotTaken, openFlyby, r
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
-import { whenClosing } from "../../closing.ts";
+import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { xlm } from "../../money.ts";
 import { passkey } from "../../passkey.ts";
@@ -337,7 +337,8 @@ function explorer(flyby: Flyby, kind: string, id: string) {
   return `https://stellar.expert/explorer/testnet/${kind}/${id}`;
 }
 
-const SILENT = "The game is not running right now. Trying again.";
+const DOWN = "The game is not running right now";
+const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
 /** Why nobody can tap, if so. */
@@ -475,6 +476,6 @@ let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
   closed(failure instanceof DOMException && failure.name === "SecurityError"
     ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
-    : SILENT);
+    : silent(failure, DOWN));
   await new Promise((done) => setTimeout(done, 3000));
 }

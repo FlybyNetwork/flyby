@@ -177,6 +177,7 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
   const before = mine()?.seat;
   if (before !== undefined) await sit((before + 1) % SEATS);
   const start = performance.now();
+  let refused = Infinity;
   while (!mine()?.alive) {
     const waited = performance.now() - start, seat = mine()?.seat, now = match.now();
     if (seat === undefined) {
@@ -188,7 +189,9 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     else if (now >= match.round.starts && now < match.round.ends) {
       await player.spawn(seat).catch((e) => {
         // A crowded gateway has room again soon.
-        if (e instanceof NotTaken && waited > 10_000) throw e;
+        if (!(e instanceof NotTaken)) return;
+        refused = Math.min(refused, performance.now());
+        if (performance.now() - refused > 10_000) throw e;
       });
     } else if (now > match.round.ends + 200) await player.end().catch(() => {});
     await wait(100);

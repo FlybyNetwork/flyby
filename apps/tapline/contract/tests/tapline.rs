@@ -407,11 +407,25 @@ fn payouts_go_by_what_the_feed_knows() {
     }
 }
 
-/// The one second known from around then may be five off, and its middle counts.
+/// The one second known from around then may be five off, and its middle counts. With one known on either side, it is the
+/// middle of both.
 #[test]
-fn far_boxes_go_by_the_middle_of_the_nearest_second_known() {
+fn far_boxes_go_by_the_middle_of_what_is_known_around_then() {
+    let high = PRICE + 60 * ROW;
+    far_boxes_go_by(None, u64::midpoint(PRICE + 5, high));
+    let low = PRICE - 30 * ROW;
+    far_boxes_go_by(Some(low), u64::midpoint(low, high));
+}
+
+fn far_boxes_go_by(before: Option<u64>, then: u64) {
     let g = Game::new();
-    for second in (1..=4).chain(15..=130) {
+    for second in 1..=4 {
+        g.price(second * 1000 + 500, PRICE + second as u64 / 3);
+    }
+    if let Some(price) = before {
+        g.price(5500, price);
+    }
+    for second in 15..=130 {
         if second == 15 {
             g.price(15_000, PRICE + 60 * ROW);
         }
@@ -447,7 +461,6 @@ fn far_boxes_go_by_the_middle_of_the_nearest_second_known() {
         multiplier(&market, column * COLUMN, wait, row * ROW, ROW).unwrap_or(0)
     };
     let board = g.run("anyone", move || app().board(column, 1, row, 1));
-    let then = PRICE + 5 + (60 * ROW - 5) / 2;
     assert_eq!(board.assert_return_as::<Vec<u32>>(), [pays(Some(then))]);
     assert_ne!(pays(Some(then)), pays(None));
 }
@@ -724,6 +737,32 @@ fn a_pool_that_wins_fast_goes_on() {
         g.close(ahead).assert_success();
         g.next_block();
         ahead += 3;
+    }
+}
+
+#[test]
+fn a_pool_opens_columns_down_to_its_least() {
+    for (left, opens) in [(160, true), (159, false)] {
+        let g = Game::new();
+        g.run("owner", move || app().withdraw(FUND - left))
+            .assert_success();
+        g.next_block();
+        let column = g.column + 2;
+        let opened = g.run("anyone", move || app().open(column));
+        if opens {
+            opened.assert_success();
+        } else {
+            opened.fails(TaplineError::PoolTooSmall);
+        }
+    }
+}
+
+#[test]
+fn the_owner_can_put_in_only_what_is_more_than_nothing() {
+    let g = Game::new();
+    for amount in [0, -1] {
+        g.run("owner", move || app().fund(amount))
+            .fails(TaplineError::BadAmount);
     }
 }
 
