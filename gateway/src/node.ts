@@ -183,7 +183,8 @@ async function copyIndex(index: string, to: string) {
  * Tells whether it is our own build. */
 export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
   // Without this another one on the PATH would run, and nobody would know.
-  if (named && !existsSync(join(tools, "thruput"))) throw new Error(`FLYBY_ENGINE names ${tools}, which has no thruput in it`);
+  const lacks = named && ["thruput", "hog-devnode"].find((name) => !existsSync(join(tools, name)));
+  if (lacks) throw new Error(`FLYBY_ENGINE names ${tools}, which has no ${lacks} in it`);
   const env = { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` };
   const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
   if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);

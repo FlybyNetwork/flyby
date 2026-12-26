@@ -1,6 +1,6 @@
 // Asks every part of Flyby whether it works, for as long as the page is open.
 
-import { connect, engineAddress, readBacking, type Status } from "@flyby/sdk";
+import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { ANSWER_MS, GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
 import { APPS } from "./shell.ts";
@@ -105,12 +105,9 @@ async function price(name: string, feed: string) {
     }
     if (now - last.seen > STUCK_MS) show(name, false, "It has stopped moving");
   } catch (e) {
-    if (status && !isBusy(e)) show(name, false, "It cannot be read");
+    if (status && !isCrowded(e)) show(name, false, "It cannot be read");
   }
 }
-
-/** It answers, only not to so many calls from one place: that says nothing of what was asked. */
-const isBusy = (e: unknown) => /HTTP 429/.test(String(e));
 
 let short = 0;
 /** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. */
@@ -131,7 +128,7 @@ async function money() {
     const besides = many ? `. Not counted: ${many} cash-out${many > 1 ? "s" : ""} that wait${many > 1 ? "" : "s"} to be paid` : "";
     show("money", !lacks, (lacks ? `Only ${say(lacks)}` : all.map(say).join(", ")) + besides);
   } catch (e) {
-    if (status && !isBusy(e)) show("money", false, "It cannot be read");
+    if (status && !isCrowded(e)) show("money", false, "It cannot be read");
   }
 }
 

@@ -59,7 +59,7 @@ export interface StreamEvent {
 export interface FollowOptions {
   contracts: ContractAddress[];
   take: (events: StreamEvent[]) => void;
-  /** Called each time the stream (re)connects. Events before this moment may be
+  /** Called each time the stream (re)connects, and after `take` threw. Events before this moment may be
    * missing, so read the state you follow again here. If that fails it is called
    * again each second, for as long as this connection lasts. */
   connected?: () => unknown;
