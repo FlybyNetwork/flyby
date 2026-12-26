@@ -93,12 +93,13 @@ header.top { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wra
 .count p { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .count b { font-size: 1.7rem; font-weight: 500; line-height: 1.35; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 #controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-content: start; }
-#controls > :is(h2, #aboard, #notice) { flex-basis: 100%; }
+#controls > :is(h2, #aboard, p) { flex-basis: 100%; }
 #controls h2 { font-size: 1.1rem; line-height: 1.45; letter-spacing: -0.01em; margin-bottom: 0.4rem; max-width: 30rem; }
 #aboard { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 #add { min-width: 7rem; }
-#notice { font-size: 0.92rem; color: var(--ink); }
-#notice:empty { display: none; }
+#controls > p { font-size: 0.92rem; color: var(--ink); }
+#controls > p:has(#notice:empty) { display: none; }
+#waited { color: var(--soft); font-variant-numeric: tabular-nums; }
 #log { list-style: none; padding: 0; max-height: 11rem; overflow-y: auto; scrollbar-color: var(--edge-line) transparent; font-size: 0.9rem; }
 #log li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.38rem 0; border-bottom: 1px solid var(--line); animation: rise 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
 #log li:last-child { border-bottom: 0; }

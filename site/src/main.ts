@@ -70,6 +70,8 @@ async function step(waiting: string, work: () => Promise<void>, failed: (e: unkn
   busy = true;
   $("notice").textContent = waiting;
   show();
+  const start = performance.now();
+  const clock = setInterval(() => ($("waited").textContent = `${Math.floor((performance.now() - start) / 1000)} s`), 1000);
   try {
     await work();
     $("notice").textContent = "";
@@ -82,6 +84,8 @@ async function step(waiting: string, work: () => Promise<void>, failed: (e: unkn
         ? "Your wallet did not sign, so nothing was sent. Try again."
         : `That did not work: ${why.slice(0, 160)}. Try again.`;
   } finally {
+    clearInterval(clock);
+    $("waited").textContent = "";
     busy = false;
     show();
   }
@@ -134,6 +138,9 @@ async function choose() {
   }
 }
 
+/** Made for a visitor who comes near the button, so that it is ready when they press it. */
+let spare: Trip | undefined;
+
 function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?: StellarSigner) {
   const start = performance.now();
   return step(
@@ -142,7 +149,8 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       if (!trip) {
         $("log").replaceChildren();
         [onStellar, onSessionNow, adds, changes] = [0n, 0n, [], 0];
-        trip = new Trip(flyby, contracts, wallet);
+        trip = (!wallet && spare) || new Trip(flyby, contracts, wallet);
+        spare = undefined;
         show();
       }
       await trip.prepare();
@@ -184,7 +192,7 @@ function commit(flying: Trip) {
 function bringHome(flying: Trip) {
   const start = performance.now();
   return step(
-    "Bringing it home",
+    "Bringing it home. The session signs the last count, and Stellar takes it in one of its next ledgers",
     async () => {
       $("aboard").inert = true;
       hero.settle();
@@ -295,6 +303,14 @@ async function start() {
   void readHub(flyby.status, takeEntries);
   $("alone").hidden = !!flyby.status.council;
 
+  const near = () => {
+    if (trip || spare) return;
+    spare = new Trip(flyby, contracts);
+    // If it fails it is tried again, and said, once they press.
+    spare.prepare().catch(console.warn);
+  };
+  $("controls").addEventListener("pointerenter", near, { once: true });
+  $("go").addEventListener("focus", near, { once: true });
   $("go").onclick = () => void sendUp(flyby, contracts);
   $("own").onclick = async () => {
     if (busy) return;

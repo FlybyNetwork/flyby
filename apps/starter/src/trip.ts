@@ -11,7 +11,7 @@ export const TIMER = { ms: 50n, times: 20n };
 
 export class Trip {
   delegation?: bigint;
-  #ready = false;
+  #ready?: Promise<void>;
   #user;
   #player;
   #app;
@@ -34,13 +34,18 @@ export class Trip {
   }
 
   /** Gets the owner's account and the session key ready, and the counter home. */
-  async prepare() {
-    if (this.#ready) return;
+  prepare() {
+    return (this.#ready ??= this.#prepare().catch((e) => {
+      this.#ready = undefined;
+      throw e;
+    }));
+  }
+
+  async #prepare() {
     const exists = await openRpc(this.flyby.status.network).getAccount(this.#user).then(() => true, () => false);
     await this.flyby.faucet(this.#player.account.address, exists ? undefined : this.#user);
     // Left on the session by an earlier visit, whose key is gone.
     if (exists) await this.bringHome();
-    this.#ready = true;
   }
 
   async handOver() {
