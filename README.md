@@ -302,7 +302,8 @@ The site has the same in fewer words, at `/security/` and `/docs/council/`.
   which users can take their records home, so start a new session before then. The first
   restart after busy play also indexes the last of it again: after an hour of a full arena that took
   43 seconds more, 89 in all. Each block is two small files, so keep them on a filesystem that packs
-  those, such as btrfs: it took a quarter of the space for them when we measured.
+  those: XFS made with `mkfs.xfs -b size=1024` took 3 KB a block for them where its usual 4 KB
+  units took 8, at the same speed.
   `/status` says how many GB are left, and the gateway warns in its log below 10.
 - **A new session starts empty.** When an operator stops one for good, its records can
   be taken home after an hour, if their app's contract asks for it. All here do
