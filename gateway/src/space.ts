@@ -25,6 +25,13 @@ export const mappingsOf = (maps: string, bytes: number) =>
     .filter(([from, to]) => to - from === bytes)
     .map(([from]) => from);
 
+/** How many pages of Linux's list are in use. Each has eight bytes, and the two highest bits say that it is in memory, or swapped out. */
+export function pagesIn(list: Uint8Array) {
+  let count = 0;
+  for (let i = 7; i < list.length; i += 8) if (list[i]! & 0xc0) count++;
+  return count;
+}
+
 const PAGE_SIZE = 6n;
 async function pageSize() {
   const facts = await readFile("/proc/self/auxv");
@@ -47,9 +54,9 @@ export async function usedOf(pid: string | number, bytes: number) {
       const end = at + (bytes / page) * 8;
       while (at < end) {
         const { bytesRead } = await list.read(piece, 0, Math.min(piece.length, end - at), at);
-        if (!bytesRead) break;
-        // Eight bytes a page. The two highest bits say that it is in memory, or swapped out.
-        for (let i = 7; i < bytesRead; i += 8) if (piece[i]! & 0xc0) used += page;
+        // The process ended.
+        if (!bytesRead) return;
+        used += pagesIn(piece.subarray(0, bytesRead)) * page;
         at += bytesRead;
       }
       most = Math.max(most, used);

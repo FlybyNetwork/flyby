@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
-import { bytesOf, mappingsOf, roomIn, shortOf, usedOf } from "../src/space.ts";
+import { bytesOf, mappingsOf, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
 
 /** As Linux writes it. */
 const maps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
@@ -17,23 +17,30 @@ test("the engine's memory is the mapping of the size it was given", () => {
   assert.deepEqual(mappingsOf(maps + maps.replaceAll("73b", "72b"), 8 * 1024 ** 3), [0x73b219400000, 0x72b219400000]);
 });
 
+test("a page counts that is in memory or swapped out", () => {
+  const page = (top: number) => [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, top];
+  assert.equal(pagesIn(Uint8Array.from([0x80, 0x40, 0x3f, 0, 0xc0].flatMap(page))), 3);
+});
+
+const MB = 1024 ** 2;
 test("what a process uses of a mapping is what Linux itself adds up", { skip: process.platform !== "linux" }, async (t) => {
-  const child = spawn("sleep", ["60"]);
+  // Three of one size, each between guards, so they stay apart. The second is the fullest, and only far from its start.
+  const child = spawn(process.execPath, ["-e", `
+    const all = [0, 24, 4].map((used) => {
+      const memory = new Uint8Array(new WebAssembly.Memory({ initial: 1024, maximum: 1024 }).buffer);
+      return used ? memory.fill(1, memory.length - used * ${MB}) : memory;
+    });
+    console.log("ready");
+    setInterval(() => all, 1000);
+  `], { stdio: ["ignore", "pipe", "inherit"] });
   t.after(() => child.kill());
-  await sleep(500);
-  const smaps = readFileSync(`/proc/${child.pid}/smaps`, "utf8");
-  const sums = new Map<number, number>();
-  for (const [, size, rest] of smaps.matchAll(/rw-p .*\nSize: +(\d+) kB\n((?:[A-Z].*\n)*)/g)) {
-    const kb = (name: string) => Number(new RegExp(`^${name}: +(\\d+) kB`, "m").exec(rest!)?.[1] ?? 0);
-    sums.set(Number(size) * 1024, Math.max(sums.get(Number(size) * 1024) ?? 0, (kb("Rss") + kb("Swap")) * 1024));
-  }
-  assert(sums.size > 1);
-  for (const [size, used] of sums) {
-    // Others that may only be read can have the same size.
-    if (mappingsOf(readFileSync(`/proc/${child.pid}/maps`, "utf8"), size).length > 1) continue;
-    assert.equal(await usedOf(child.pid!, size), used, `${size} bytes`);
-  }
-  assert.equal(await usedOf(child.pid!, 3 * 1024 ** 4), undefined);
+  await once(child.stdout, "data");
+  const mapping = /^Size: +65536 kB\n(?:(?!Size:).*\n)*?Rss: +(\d+) kB$/gm;
+  const sums = [...readFileSync(`/proc/${child.pid}/smaps`, "utf8").matchAll(mapping)].map(([, kb]) => Number(kb) * 1024);
+  assert.equal(sums.length, 3);
+  assert(Math.max(...sums) >= 24 * MB && Math.max(...sums) < 32 * MB);
+  assert.equal(await usedOf(child.pid!, 64 * MB), Math.max(...sums));
+  assert.equal(await usedOf(child.pid!, 3 * MB ** 2), undefined);
 });
 
 test("without an engine to look at, a session still tells what is left on its disk", async () => {
