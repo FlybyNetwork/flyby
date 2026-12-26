@@ -92,10 +92,21 @@ function letGo() {
 const SILENT_MS = 3000;
 /** Where the game now played is named. */
 let watched: string | undefined;
-let opened: Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; hear: Set<Watcher>; since: number; stop(): void }> | undefined;
+type Opened = Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; hear: Set<Watcher>; since: number; stop(): void }>;
+let opened: Opened | undefined;
 
 /** The session and its news, once for as long as the page lives. */
-const open = (where: string | Arena[]) => (opened ??= (async () => {
+function open(where: string | Arena[]): Opened {
+  if (opened) return opened;
+  const mine: Opened = begin(where).catch((e) => {
+    // One that stopped by itself may have made room for another already.
+    if (opened === mine) letGo();
+    throw e;
+  });
+  return (opened = mine);
+}
+
+async function begin(where: string | Arena[]) {
   if (!(await alone())) throw new Error("You are playing in another window.");
   const { flyby, game, file, region } = await reach(where);
   const hear = new Set<Watcher>();
@@ -124,10 +135,7 @@ const open = (where: string | Arena[]) => (opened ??= (async () => {
   if (watched !== file) whenMoved(file, () => watched === file && location.reload(), game.app);
   watched = file;
   return { match, player, bots: game.bots, region, hear, since: performance.now(), stop };
-})().catch((e) => {
-  letGo();
-  throw e;
-}));
+}
 
 /** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on, as do those of earlier calls. */
 export async function enter(where: string | Arena[], on: Watcher): Promise<Seated> {

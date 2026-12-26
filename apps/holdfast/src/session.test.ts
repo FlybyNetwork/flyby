@@ -288,6 +288,31 @@ test("a session gone silent is opened again if its region answers, and given up 
   assert.equal(await silent(3500), "eu");
 });
 
+test("a try that got no news leaves the session opened since alone", async (t) => {
+  const { down } = browse(t, "?region=eu", ["eu", "us"]);
+  const { follow } = Room.prototype, answer = globalThis.fetch;
+  let asked = () => {}, tell = () => {};
+  // No news at first, and the other region takes its time to answer.
+  Room.prototype.follow = function (this: Room) { follow.call(this); this.isRead = false; return () => {}; };
+  t.after(() => void (Room.prototype.follow = follow));
+  const first = enter(ARENAS, {});
+  first.catch(() => {});
+  await new Promise((done) => setTimeout(done, 200));
+  const isAsked = new Promise<void>((done) => (asked = done)), told = new Promise<void>((done) => (tell = done));
+  globalThis.fetch = async (...of) => { asked(); await told; return answer(...of); };
+  await isAsked;
+  Room.prototype.follow = follow;
+  globalThis.fetch = answer;
+  const second = await enter(ARENAS, {}), its = match;
+  ({ stop } = second);
+  tell();
+  await assert.rejects(first, /No news/);
+  await enter(ARENAS, {});
+  assert.equal(match, its);
+  assert.equal(held, true);
+  down.clear();
+});
+
 test("a line lost while taking a seat, or before any news, is no reason to go elsewhere", async (t) => {
   const { down } = browse(t, "?region=eu", ["eu", "us"]);
   const cut = (what: string) => {

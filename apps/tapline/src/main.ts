@@ -154,6 +154,8 @@ function why(e: unknown) {
   if (text.includes("ColumnFull") || text.includes("StakeTooLarge")) {
     return `The pool cannot cover that much on that square. Try ${stake > Math.min(...STAKES) ? "a smaller stake or " : ""}another square.`;
   }
+  if (text.includes("ColumnClosed")) return "That square closed first. Your stake is untouched.";
+  if (text.includes("NotOnSale")) return "That square is no longer for sale. Your stake is untouched.";
   if (text.includes("AlreadyTapped")) return "You already have a bet on that square.";
   if (text.includes("Paused")) return "Paused until the price is steady again.";
   return "That tap did not go through. Your stake is untouched.";
