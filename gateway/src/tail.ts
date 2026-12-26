@@ -64,7 +64,10 @@ export async function readEvents(client: Client, wanted: Filter[], from: bigint)
 }
 
 /** While nobody wants an event, only the newest block is asked for, this often. */
-const UNWANTED_MS = 20;
+export const UNWANTED_MS = 20;
+
+/** Waits for more than was read: the `newest` block was found `age` milliseconds ago. */
+export type Rest = (age: number, newest: bigint, isWanted: boolean) => Promise<unknown>;
 
 /** Rests until the next block is nearly due and then looks for it often, which finds it as soon as
  * looking all the time would. A block that stays out is looked for every `lateMs`. */
@@ -73,12 +76,12 @@ export const byBlock = (blockMs: number, lateMs: number) => (age: number) =>
 
 /** Calls `take` with each new event that fits a filter, each contract's in order, until
  * stopped. Starts from the next block unless given one. `filters` hears up to which block
- * the events were told, as it is asked before each read. `everyMs` is how long to rest between
- * reads, or tells it from how many milliseconds ago the newest block was found. */
+ * the events were told, as it is asked before each read. `rest` is what to do between
+ * reads, or for how many milliseconds to do nothing. */
 export function tail(
   client: Client,
   filters: (told: bigint) => Filter[],
-  everyMs: number | ((age: number) => number),
+  rest: number | Rest,
   take: (events: EngineEvent[], behind: boolean) => void,
   onError: (error: unknown) => void,
   start?: bigint,
@@ -96,8 +99,9 @@ export function tail(
         from ??= (await client.getChainTip()).blockHeight + 1n;
         const wanted = filters(from - 1n);
         if (!wanted.length) {
-          from = (await client.getChainTip()).blockHeight + 1n;
-          await sleep(UNWANTED_MS);
+          const { blockHeight } = await client.getChainTip();
+          from = blockHeight + 1n;
+          await (typeof rest === "number" ? sleep(UNWANTED_MS) : rest(0, blockHeight, false));
           continue;
         }
         const { events, upTo, tip } = await readEvents(client, wanted, from);
@@ -109,7 +113,7 @@ export function tail(
         onError(e);
         await sleep(200);
       }
-      await sleep(typeof everyMs === "number" ? everyMs : everyMs(performance.now() - found));
+      await (typeof rest === "number" ? sleep(rest) : rest(performance.now() - found, from ? from - 1n : -1n, true));
     }
   })();
   return async () => {

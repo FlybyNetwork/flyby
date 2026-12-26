@@ -8,9 +8,10 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
+import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
 import type { Room } from "./space.ts";
-import { allOf, byBlock, type EngineEvent, tail } from "./tail.ts";
+import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
  * these get through. */
@@ -175,6 +176,9 @@ export async function startServer(options: ServerOptions) {
     return counted.value;
   };
 
+  const news = startNews(options.node, options.onError);
+  const beat = byBlock(options.status.blockMs, POLL_MS);
+
   /** Calls sent lately, by hash, oldest first. */
   const sent = new Map<string, { params: unknown; until: number; next: number }>();
 
@@ -195,7 +199,7 @@ export async function startServer(options: ServerOptions) {
       }
       return allOf([...all.values()]);
     },
-    byBlock(options.status.blockMs, POLL_MS),
+    (age, newest, isWanted) => (news.isOn() ? news.after(newest, HOLD_MS) : sleep(isWanted ? beat(age) : UNWANTED_MS)),
     (events, behind) => {
       const wire = events.map(toWire);
       pass(wire);
@@ -455,7 +459,8 @@ export async function startServer(options: ServerOptions) {
         ? UNFINISHED.test(text) && waited < holdMs
         : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
       if (!again) return text;
-      await sleep(waited >= SLOW_AFTER_MS ? SLOW_POLL_MS : isStatus && held.all() <= QUICK_HELD ? QUICK_MS : POLL_MS);
+      if (isStatus && news.isOn()) await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS);
+      else await sleep(waited >= SLOW_AFTER_MS ? SLOW_POLL_MS : isStatus && held.all() <= QUICK_HELD ? QUICK_MS : POLL_MS);
     }
   }
 
@@ -467,12 +472,15 @@ export async function startServer(options: ServerOptions) {
     // It was sent, so nothing that goes wrong from here on may say otherwise.
     try {
       calls(who, 2, true);
+      const whole = (receipt: unknown) => JSON.stringify({ ...said, result: { ...said.result, receipt } });
+      const told = news.isOn() && (await news.receipt(transactionHash, RESEND_MS));
+      if (told) return whole(told);
       const ask = async (method: string, holdMs: number) => JSON.parse(await answer(id, method, { transactionHash }, holdMs, signal)).result;
       if ((await ask("getTransactionStatus", HOLD_MS))?.status !== "committed") return text;
       let receipt = await ask("getTransactionReceipt", 0);
       // It is there some milliseconds later, sooner than its caller could ask again.
       for (const end = Date.now() + SLOW_AFTER_MS; !receipt && Date.now() < end; receipt = await ask("getTransactionReceipt", 0)) await sleep(RECEIPT_MS);
-      return receipt ? JSON.stringify({ ...said, result: { ...said.result, receipt } }) : text;
+      return receipt ? whole(receipt) : text;
     } catch {
       return text;
     }
@@ -517,6 +525,7 @@ export async function startServer(options: ServerOptions) {
       "x-accel-buffering": "no",
     });
     streams.add(stream);
+    news.wake();
     if (!background) void pace.called();
     // Anything between here and there may cut a stream that stays silent.
     const alive = setInterval(() => write(response, ":\n\n"), ALIVE_MS);
@@ -535,7 +544,7 @@ export async function startServer(options: ServerOptions) {
   return async () => {
     server.close();
     server.closeAllConnections();
-    await Promise.all([stopTail(), ...[...lanes.values()].map((lane) => lane.stop())]);
+    await Promise.all([news.stop(), stopTail(), ...[...lanes.values()].map((lane) => lane.stop())]);
   };
 }
 

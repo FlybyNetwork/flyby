@@ -79,7 +79,7 @@ test("how long to rest is told from the newest block, but not while others wait 
     },
   } as unknown as Client;
   const ages: number[] = [];
-  const stop = tail(client, () => any, (age) => (ages.push(age), 20), () => {}, (e) => assert.fail(String(e)), 5n);
+  const stop = tail(client, () => any, (age) => (ages.push(age), sleep(20)), () => {}, (e) => assert.fail(String(e)), 5n);
   while (ages.length < 5) await sleep(5);
   await stop();
   assert(ages[0]! < ages[1]! && ages[1]! < ages[2]!, `a block that is not read to its end counts as found: ${ages}`);
