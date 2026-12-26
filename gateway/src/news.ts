@@ -34,7 +34,8 @@ export function startNews(node: string, onError: (error: unknown) => void) {
     const { result, error } = JSON.parse(text);
     if (error?.code === METHOD_NOT_FOUND) return;
     if (error) throw new Error(`The engine tells of no blocks: ${error.message}`);
-    return result;
+    // Something else that answers to every name.
+    return result?.transactions ? result : undefined;
   }
 
   function take({ blockHeight, transactions, receipts: ran }: Next) {
