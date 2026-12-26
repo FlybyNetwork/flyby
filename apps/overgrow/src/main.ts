@@ -142,10 +142,10 @@ async function plant(cell: number) {
   }
   planting = true;
   const { cells } = board;
-  const gain = around(cell, 1).filter((near) => cells[near] !== seat + 1).length;
+  const takes = around(cell, 1).filter((near) => cells[near] !== seat + 1);
   // All of it shows before the session answers.
-  play("plant", { gain });
-  const answered = painter.sow(seat, cell, gain);
+  play("plant", { gain: takes.length });
+  const answered = painter.sow(seat, cell, takes);
   let taken = false;
   if (early > 0) await sleep(early);
   const from = performance.now();

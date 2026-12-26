@@ -17,6 +17,16 @@ const GROWS_MS = 260;
 const BLOOMS = Array.from({ length: SIDE * SIDE }, (_, cell) => (Math.sin(cell * 12.9898) * 43758.5453) % 1 > 0.62);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
+interface Hope {
+  seat: number;
+  cell: number;
+  /** The cells it takes. */
+  takes: number[];
+  gain: number;
+  at: number;
+  taken?: number;
+}
+
 /** Draws the garden, easing each cell from its last plant to its new one. */
 export class Painter {
   /** Where a seed would go, when one is being aimed. */
@@ -28,7 +38,7 @@ export class Painter {
   private since = new Float64Array(SIDE * SIDE);
   private seeds: { seat: number; cell: number; at: number }[] = [];
   /** Own seeds that the garden does not show yet. */
-  private hopes = new Set<{ seat: number; cell: number; gain: number; at: number; taken?: number }>();
+  private hopes = new Set<Hope>();
   private gains: { cell: number; gain: number; at: number }[] = [];
   private petals: { x: number; y: number; at: number; turn: number; seat: number }[] = [];
 
@@ -47,22 +57,25 @@ export class Painter {
 
   show(cells: Uint8Array) {
     const at = performance.now();
+    const grown = new Map([...this.hopes].flatMap(({ takes, seat, at }) => takes.map((cell) => [cell, { plant: seat + 1, at }] as const)));
     cells.forEach((plant, cell) => {
       if (plant === this.now[cell]) return;
       this.was[cell] = this.now[cell]!;
       this.now[cell] = plant;
-      this.since[cell] = at;
+      // What was drawn growing since the press goes on from there.
+      const hoped = grown.get(cell);
+      this.since[cell] = hoped?.plant === plant ? hoped.at : at;
     });
     // A board from just before it was planted can come after the answer.
     for (const hope of this.hopes) {
-      if (hope.taken && (cells[hope.cell] === hope.seat + 1 || at - hope.taken > 2 * BEAT_MS)) this.hopes.delete(hope);
+      if (hope.taken && (hope.takes.some((cell) => cells[cell] === hope.seat + 1) || at - hope.taken > 2 * BEAT_MS)) this.hopes.delete(hope);
     }
   }
 
-  /** Shows an own seed before the session has it, with the `gain` cells it takes. Returns what to call once
+  /** Shows an own seed before the session has it, with the cells it takes. Returns what to call once
    * the session has answered: the garden shows it from the next beat on if it was taken, else it goes. */
-  sow(seat: number, cell: number, gain: number) {
-    const hope: { seat: number; cell: number; gain: number; at: number; taken?: number } = { seat, cell, gain, at: performance.now() };
+  sow(seat: number, cell: number, takes: number[]) {
+    const gain = takes.length, hope: Hope = { seat, cell, takes, gain, at: performance.now() };
     this.hopes.add(hope);
     this.seeds.push(hope);
     if (gain) this.gains.push(hope);
@@ -127,16 +140,16 @@ export class Painter {
         g.fill();
       }
     });
-    for (const { seat, cell, at: planted } of this.hopes) {
+    for (const { seat, takes, at: planted } of this.hopes) {
       const [fill, shade] = PLANTS[seat]!;
       const grown = calm.matches ? 1 : Math.min(1, (time - planted) / GROWS_MS);
       const r = s * 0.74 * (1 - (1 - grown) ** 3);
       for (const [color, drop, more] of [[shade, s * 0.16, s * 0.05], [fill, 0, 0]] as const) {
         g.fillStyle = color;
         g.beginPath();
-        for (const near of around(cell, 1)) {
-          const [x, y] = at(near);
-          if (this.now[near] !== seat + 1) dot(x, y + drop, r + more);
+        for (const cell of takes) {
+          const [x, y] = at(cell);
+          if (this.now[cell] !== seat + 1) dot(x, y + drop, r + more);
         }
         g.fill();
       }

@@ -82,25 +82,39 @@ export function buttons(works: () => string[], drawn: () => void) {
   return { on, say, draw };
 }
 
-/** For what a page shows before the session has answered. While `open`, what was read is older than the guess, and
- * is not to be shown. `again` reads afresh. */
-export function guesses(again: () => Promise<unknown>) {
+/** For what a page shows before the session has answered. A read that began before the answer is older than the guess,
+ * and is not to be shown. */
+export function guesses() {
+  let [open, changes] = [0, 0];
   const guess = {
-    open: false,
-    /** `undo` takes back what the page shows already. It may have happened without an answer, so the truth is read in any case. */
-    async until(call: () => Promise<unknown>, undo: () => void) {
-      guess.open = true;
+    begin() {
+      open++;
+      changes++;
+    },
+    end() {
+      open--;
+      changes++;
+    },
+    /** To take before a read, and to ask `isOld` about after it. */
+    get mark() {
+      return changes;
+    },
+    isOld: (mark: number) => open > 0 || mark !== changes,
+    /** `undo` takes back what the page shows already. It may have happened without an answer, so the truth is read by `again` in any case. */
+    async until(call: () => Promise<unknown>, undo: () => void, again: () => Promise<unknown>) {
+      guess.begin();
       try {
         await call();
       } catch (e) {
-        guess.open = false;
+        guess.end();
         undo();
         again().catch(console.warn);
         throw e;
       }
-      guess.open = false;
+      guess.end();
       await again();
     },
   };
   return guess;
 }
+export type Guesses = ReturnType<typeof guesses>;

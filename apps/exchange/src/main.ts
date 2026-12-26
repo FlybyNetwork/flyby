@@ -7,7 +7,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { type How, TooLittle } from "../../account.ts";
 import { past } from "../../past.ts";
 import { foresee, forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
-import { choices } from "../../buttons.ts";
+import { choices, guesses } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
@@ -132,6 +132,7 @@ for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
 const play = startSounds($<HTMLButtonElement>("mute"));
 let placedAt = -Infinity;
 let placing = false;
+const guess = guesses();
 
 /** `cost` is what the order trades for at the prices on screen. */
 async function place(order: NewOrder, cost = order.price * order.lots) {
@@ -157,6 +158,7 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   }
   const from = (placedAt = performance.now());
   placing = true;
+  guess.begin();
   try {
     const done = await trader!.place(order);
     placing = false;
@@ -187,6 +189,7 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     }
   } finally {
     placing = false;
+    guess.end();
   }
   showMine();
 }
@@ -229,12 +232,12 @@ let cashTo = "";
 let isChosen = false;
 
 const showMine = keeping(async () => {
-  const player = trader!;
+  const player = trader!, { mark } = guess;
   const [xlm, dollars, allowed, orders] = await Promise.all([
     player.balance(), player.dollars(), player.mayTrade(), player.orders(),
   ]);
-  // Read before the order that is on its way, which reads again once it is answered.
-  if (placing) return;
+  // Whoever made the guess reads again.
+  if (guess.isOld(mark)) return;
   money = { xlm, dollars };
   const side = (buy: boolean) => (o: { id: bigint; price: bigint; lots: bigint }) => ({
     id: o.id, buy, price: Number(o.price), lots: Number(o.lots),
@@ -277,11 +280,13 @@ function drawMine() {
       const was = mine;
       const left = mine = mine.filter((o) => o !== order);
       drawMine();
+      guess.begin();
       await trader!.cancel(order.id).catch((e) => {
         console.warn(e);
         notice(why(e));
         if (mine === left) mine = was;
       });
+      guess.end();
       void showMine();
     };
     item.append(word(order.buy ? "buy" : "sell"), span(`${xlmOf(order.lots)} XLM`), span(label(order.price)), cancel);

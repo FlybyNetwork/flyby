@@ -20,16 +20,16 @@ const me = new Player(flyby, contracts);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 
+const guess = guesses();
 let market: Awaited<ReturnType<Player["market"]>>;
 const NOTHING: Awaited<ReturnType<Player["stakes"]>> = { pots: [0n, 0n], mine: [0n, 0n] };
 /** On the round that `market` has open. */
 let stakes = NOTHING;
 /** This player's, on the round that runs. */
 let riding = NOTHING.mine;
-/** The newest round whose end this player was told of. */
+/** Rounds with a stake of theirs whose end they were not told of, and the newest whose end they were. */
+let awaited: { round: bigint; mine: typeof riding }[] = [];
 let toldOf = -1n;
-/** The oldest one after it with a stake of theirs. */
-let awaited: { round: bigint; mine: typeof riding } | undefined;
 let owed: Awaited<ReturnType<Player["owed"]>> = [];
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
@@ -113,24 +113,26 @@ function tell(round: bigint, gained: bigint) {
 }
 
 async function read() {
+  const { mark } = guess;
   const [now, held, approved, due] = await Promise.all([me.market(), me.balance(), me.approved(), me.owed()]);
   const [found, runs, before] = now ? await Promise.all([me.stakes(now.open), me.stakes(now.open - 1n), past(now.open)]) : [];
-  const waits = awaited;
-  const ended = waits && (await me.result(waits.round));
-  return { now, held, approved, due, found, runs, before, waits, ended };
+  const ended = await Promise.all(awaited.map(async (one) => ({ one, result: await me.result(one.round) })));
+  return { mark, now, held, approved, due, found, runs, before, ended };
 }
 
-function show({ now, held, approved, due, found, runs, before, waits, ended }: Awaited<ReturnType<typeof read>>) {
-  if (guess.open) return;
+function show({ mark, now, held, approved, due, found, runs, before, ended }: Awaited<ReturnType<typeof read>>) {
+  if (guess.isOld(mark)) return;
   [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
   if (found) stakes = found;
   if (runs) riding = runs.mine;
-  if (ended && waits === awaited) {
-    awaited = undefined;
-    toldOf = waits!.round;
-    tell(waits!.round, pays(ended, waits!.mine) - waits!.mine[0] - waits!.mine[1]);
+  for (const { one, result } of ended) {
+    if (!result) continue;
+    awaited = awaited.filter((other) => other !== one);
+    if (one.round > toldOf) toldOf = one.round;
+    tell(one.round, pays(result, one.mine) - one.mine[0] - one.mine[1]);
   }
-  if (now && now.open - 1n > toldOf && riding[0] + riding[1] > 0n) awaited ??= { round: now.open - 1n, mine: riding };
+  const runsNow = now ? now.open - 1n : -1n;
+  if (riding[0] + riding[1] > 0n && runsNow > toldOf && !awaited.some(({ round }) => round === runsNow)) awaited.push({ round: runsNow, mine: riding });
   if (before) $("past").replaceChildren(...before);
   draw();
 }
@@ -166,15 +168,16 @@ for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
     const amount = typed($<HTMLInputElement>("amount").value), round = BigInt(open());
     // Shown at once if it can go through, and put back if the session refuses.
-    const was = { balance, stakes };
+    const was = { balance, stakes }, told = toldOf;
     const hope = { pots: add(stakes.pots, up, amount), mine: add(stakes.mine, up, amount) };
     if (amount >= LEAST && amount <= balance && round === market?.open) {
       [balance, stakes] = [balance - amount, hope];
       play(up ? "up" : "down");
       draw();
     }
-    await guess.until(() => me.stake(round, up, amount), () => { if (stakes === hope) ({ balance, stakes } = was); });
-    return `${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.`;
+    await guess.until(() => me.stake(round, up, amount), () => { if (stakes === hope) ({ balance, stakes } = was); }, again);
+    // How a round ended says more.
+    return toldOf === told ? `${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.` : "";
   });
 }
 on("claim", "Collecting", async () => {
@@ -183,7 +186,7 @@ on("claim", "Collecting", async () => {
   owed = [];
   play("collected");
   draw();
-  await guess.until(async () => { for (const one of due) await me.claim(one); }, () => { if (balance === hope) [balance, owed] = [had, due]; });
+  await guess.until(async () => { for (const one of due) await me.claim(one); }, () => { if (balance === hope) [balance, owed] = [had, due]; }, again);
   return `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.`;
 });
 
@@ -207,7 +210,6 @@ const { again } = flyby.watch({
   },
 });
 
-const guess = guesses(again);
 let known = 0;
 let asked = 0;
 setInterval(() => {

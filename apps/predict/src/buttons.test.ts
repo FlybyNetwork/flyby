@@ -66,10 +66,21 @@ test("the button that was pressed keeps the keyboard's place, and does nothing u
 
 test("a guess stands until the answer, is taken back if there is none, and the truth is read either way", async () => {
   const told: string[] = [];
-  const guess = guesses(async () => void told.push(`read, ${guess.open ? "open" : "over"}`));
-  await guess.until(async () => void told.push(guess.open ? "open" : "over"), () => told.push("undone"));
-  assert.deepEqual(told.splice(0), ["open", "read, over"]);
-  await assert.rejects(guess.until(() => Promise.reject(new NoAnswer("lost")), () => told.push("undone")), /lost/);
-  assert.deepEqual(told, ["undone", "read, over"]);
-  assert.equal(guess.open, false);
+  const guess = guesses(), again = async () => void told.push(guess.isOld(guess.mark) ? "read early" : "read");
+  await guess.until(async () => void told.push(guess.isOld(guess.mark) ? "open" : "over"), () => told.push("undone"), again);
+  assert.deepEqual(told.splice(0), ["open", "read"]);
+  await assert.rejects(guess.until(() => Promise.reject(new NoAnswer("lost")), () => told.push("undone"), again), /lost/);
+  assert.deepEqual(told, ["undone", "read"]);
+});
+
+test("a read that began before the answer is not shown after it, however many calls were on their way", async () => {
+  const guess = guesses(), before = guess.mark;
+  assert.equal(guess.isOld(before), false);
+  guess.begin();
+  const during = guess.mark;
+  guess.begin();
+  guess.end();
+  assert.equal(guess.isOld(guess.mark), true);
+  guess.end();
+  assert.deepEqual([before, during, guess.mark].map(guess.isOld), [true, true, false]);
 });

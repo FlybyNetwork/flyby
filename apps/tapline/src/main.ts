@@ -129,6 +129,7 @@ async function tap(column: number, row: number) {
     ready = true;
     const from = performance.now();
     await player.tap(column, row, cost, BigInt(Math.floor(pays * 0.9)));
+    landed.add(mark);
     $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
@@ -176,6 +177,8 @@ function log(text: string, link?: string) {
 const short = (account: string) => `${account.slice(0, 4)}…${account.slice(-4)}`;
 
 let balanceReads = 0;
+/** Taps that were answered. The event that opens the square may come later. */
+const landed = new WeakSet<Mark>();
 /** The account the cash-out button names. */
 let cashTo: string | undefined;
 /** Keeps asking until it knows, or until a later call does. */
@@ -192,7 +195,7 @@ async function showBalance() {
     if (read !== balanceReads) return;
   }
   // Taps on their way are not in it yet.
-  const sending = [...marks.values()].filter(({ state }) => state === "sending").reduce((sum, { stake }) => sum + BigInt(stake) * DOLLAR, 0n);
+  const sending = [...marks.values()].filter((mark) => mark.state === "sending" && !landed.has(mark)).reduce((sum, { stake }) => sum + BigInt(stake) * DOLLAR, 0n);
   money = answer.held > sending ? answer.held - sending : 0n;
   showMoney(!answer.held && !answer.may);
 }

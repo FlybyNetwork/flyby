@@ -23,6 +23,7 @@ let chosen: bigint | undefined;
 let seen: Awaited<ReturnType<Bidder["look"]>> = { sale: undefined, bid: undefined };
 /** Whether `seen` is of the chosen auction yet. */
 let looked = false;
+const guess = guesses();
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
@@ -160,13 +161,14 @@ function choose(id: bigint) {
 
 /** Reads what the session says: the balance and the chosen auction. */
 async function read() {
-  const auction = elsewhere() ? undefined : lot()?.auction;
+  const auction = elsewhere() ? undefined : lot()?.auction, { mark } = guess;
   const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : me.look(auction)]);
-  return { auction, held, approved, found };
+  return { mark, auction, held, approved, found };
 }
 
-function show({ auction, held, approved, found }: Awaited<ReturnType<typeof read>>) {
-  if (guess.open) return;
+function show({ mark, auction, held, approved, found }: Awaited<ReturnType<typeof read>>) {
+  // Of a lot chosen since then, nothing is guessed.
+  if (looked && guess.isOld(mark)) return;
   [balance, ready] = [held, approved && held >= TOKEN];
   if (found && lot()?.auction === auction) [seen, looked] = [found, true];
   draw();
@@ -206,15 +208,18 @@ on("older", "Looking further back", async () => {
   return "Older ones are in the list.";
 });
 /** Shows a change to this player's bid at once, and puts it back if the session refuses. */
-async function hoping(bid: NonNullable<typeof seen.bid>, call: () => Promise<unknown>) {
-  const was = seen;
-  const hope = seen = { ...seen, bid };
+async function hoping(bid: NonNullable<typeof seen.bid>, call: () => Promise<unknown>, cost = 0n) {
+  const [was, had] = [seen, balance];
+  const hope = seen = { ...seen, bid }, left = balance -= cost;
   draw();
-  await guess.until(call, () => { if (seen === hope) seen = was; });
+  await guess.until(call, () => {
+    if (seen === hope) seen = was;
+    if (balance === left) balance = had;
+  }, again);
 }
 on("bid", "Sealing your bid", async () => {
   const [amount, deposit] = [typed(value("amount")), typed(value("deposit"))];
-  await hoping({ deposit, shown: false } as NonNullable<typeof seen.bid>, () => me.bid(lot()!, amount, deposit));
+  await hoping({ deposit, shown: false } as NonNullable<typeof seen.bid>, () => me.bid(lot()!, amount, deposit), balance >= deposit ? deposit : 0n);
   return "Sealed. Come back to show it when bidding is over, or it does not count and can cost a tenth of the deposit.";
 });
 on("show", "Showing your bid", async () => {
@@ -258,7 +263,6 @@ const { again } = flyby.watch({
   },
 });
 
-const guess = guesses(again);
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(() => again().catch(console.warn), 3000);

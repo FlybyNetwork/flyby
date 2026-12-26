@@ -43,6 +43,7 @@ const game = new Game(flyby, contracts, keys("dice-test-keys"));
 let now: Awaited<ReturnType<Game["now"]>>;
 /** A roll was pressed, and its side is not known yet. */
 let rolling = false;
+const guess = guesses();
 /** What Stellar says of the loan, also when the session says nothing. */
 let loan = { away: false, late: false };
 
@@ -115,7 +116,7 @@ on("bank", "", async () => {
   play("banked");
   replay("score", "up");
   draw();
-  await guess.until(game.bank, () => { if (now === banked) [now, rolls] = [was, had]; });
+  await guess.until(game.bank, () => { if (now === banked) [now, rolls] = [was, had]; }, again);
   return `${was.pot} banked. Stellar has it in a few seconds.`;
 });
 on("home", "Taking your score home", async () => {
@@ -133,7 +134,7 @@ on("back", "Taking back the last score that reached Stellar", async () => {
   return "Your score is home on Stellar.";
 });
 
-const { again } = game.watch((face, pot) => {
+const { again } = game.watch(guess, (face, pot) => {
   rolling = false;
   if (rolls.at(-1) === 1) rolls = [];
   rolls.push(face);
@@ -142,12 +143,10 @@ const { again } = game.watch((face, pot) => {
   replay("pot", face === 1 ? "down" : "up");
   say(face === 1 ? "A one. The pot is gone." : `${face}. The pot is ${pot}.`);
 }, (found) => {
-  if (guess.open) return;
   now = found;
   draw();
 });
 
-const guess = guesses(again);
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
 often();
 say("Your score is kept on Stellar. Open a game to roll for it.");

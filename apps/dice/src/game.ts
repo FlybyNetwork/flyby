@@ -3,6 +3,7 @@
 import { clientOptions, engineAddress, type Flyby, gas, openRpc, randomSeed, readOptions, run, until } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
+import type { Guesses } from "../../buttons.ts";
 import { send } from "../../send.ts";
 import { Dice, dice } from "./dice.ts";
 
@@ -63,11 +64,16 @@ export class Game {
   bank = () => run(this.#player, bank.invocation(this.#app, gas(), this.#which));
 
   /** Calls back with each side this player's die lands on. */
-  watch(landed: (face: number, pot: number) => void, show: (now: Awaited<ReturnType<Game["now"]>>) => void) {
+  watch(guess: Guesses, landed: (face: number, pot: number) => void, show: (now: Awaited<ReturnType<Game["now"]>>) => void) {
     return this.#flyby.watch({
       contracts: [this.#app],
-      read: () => this.now(),
-      show,
+      read: async () => {
+        const { mark } = guess;
+        return { mark, now: await this.now() };
+      },
+      show: ({ mark, now }) => {
+        if (!guess.isOld(mark)) show(now);
+      },
       take: (events) => {
         let mine = false;
         for (const e of events) {
