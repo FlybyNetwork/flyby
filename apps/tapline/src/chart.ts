@@ -2,9 +2,13 @@ import { COLUMN, COLUMNS, columnAt } from "./market.ts";
 
 /** Row height in dollars. */
 const STEP = 5;
-/** Seconds of past price shown to the left of now, and how many rows fit. */
-const PAST = 14;
+/** Seconds of past price shown to the left of now. */
+export const PAST = 14;
+/** Rows asked for, all of which show while the price runs. Fewer do in a calm market, so that it still moves. */
 export const ROWS = 17;
+const FEWEST = 7;
+/** A square that pays more than this many hundredths does not have to be in view. */
+const FAR = 1000;
 
 export interface Mark {
   column: number;
@@ -39,10 +43,24 @@ export function payAt(board: Board | undefined, column: number, row: number) {
   return board.pays[(column - board.column) * ROWS + row - board.row] ?? 0;
 }
 
+/** Rows needed to show the line, the player's squares and those with a fair chance, with the price `middle` in the centre. */
+export function rowsFor(middle: number, prices: { price: number }[], board: Board | undefined, marks: Iterable<{ row: number }>) {
+  let far = 0;
+  const reach = (row: number) => (far = Math.max(far, Math.abs(row + 0.5 - middle) + 0.5));
+  for (const { price } of prices) far = Math.max(far, Math.abs(price / STEP - middle));
+  board?.pays.forEach((pays, i) => pays && pays <= FAR && reach(board.row + (i % ROWS)));
+  for (const { row } of marks) reach(row);
+  return Math.min(ROWS, Math.max(FEWEST, 2 * far));
+}
+
 export class Chart {
   private canvas: HTMLCanvasElement;
   private pen: CanvasRenderingContext2D;
   private middle = 0;
+  private rows = ROWS;
+  private goal = 0;
+  /** The last board that sold anything, which shows greyed while nothing is sold. */
+  private sold?: Board;
   private hover?: { x: number; y: number };
   private aim?: { column: number; row: number };
   private pushed = false;
@@ -84,7 +102,7 @@ export class Chart {
         const next = columnAt(this.now) + 1;
         this.aim = {
           column: Math.min(next + COLUMNS - 1, Math.max(next, at.column + move[0]!)),
-          row: Math.min(this.bottom + ROWS - 1, Math.max(this.bottom, at.row + move[1]!)),
+          row: Math.min(Math.floor(this.middle / STEP + this.rows / 2), Math.max(Math.floor(this.middle / STEP - this.rows / 2), at.row + move[1]!)),
         };
       } else if (this.aim && (e.key === "Enter" || e.key === " ")) {
         // A held key must not go on buying as the squares move past.
@@ -138,17 +156,17 @@ export class Chart {
 
   private y(price: number) {
     const { height } = this.size;
-    return height / 2 - ((price - this.middle) / STEP) * (height / ROWS);
+    return height / 2 - ((price - this.middle) / STEP) * (height / this.rows);
   }
 
   private boxAt(x: number, y: number) {
     const { height, second, past } = this.size;
     const ms = this.now + (x / second - past) * 1000;
-    const price = this.middle + ((height / 2 - y) / (height / ROWS)) * STEP;
+    const price = this.middle + ((height / 2 - y) / (height / this.rows)) * STEP;
     return { column: Math.floor(ms / 1000 / COLUMN), row: Math.floor(price / STEP) };
   }
 
-  /** The lowest row on screen. */
+  /** The lowest row to ask for. */
   get bottom() {
     return Math.floor(this.middle / STEP - ROWS / 2) + 1;
   }
@@ -171,7 +189,14 @@ export class Chart {
       ? this.middle + (last.price - this.middle) * 0.04
       : last.price;
 
-    const rowHeight = height / ROWS;
+    const mine = [...marks];
+    const rows = rowsFor(this.middle / STEP, prices, board, mine);
+    if (!this.goal) this.rows = this.goal = rows;
+    // Squares under a finger should not grow and shrink with every price.
+    else if (rows > this.goal || rows < this.goal - 2) this.goal = rows;
+    this.rows += (this.goal - this.rows) * (this.goal > this.rows ? 0.04 : 0.015);
+
+    const rowHeight = height / this.rows;
     const columnWidth = this.size.second * COLUMN;
     const first = this.boxAt(0, height);
     const end = this.boxAt(width, 0);
@@ -197,19 +222,22 @@ export class Chart {
 
     pen.textAlign = "center";
     pen.textBaseline = "middle";
+    if (board?.pays.some(Boolean)) this.sold = board;
+    const [next, bottom, { sold }] = [columnAt(now) + 1, this.bottom, this];
+    const shut = sold && sold !== board ? sold : undefined;
     const text = Math.max(10, Math.min(14, columnWidth / 7, rowHeight / 2.2));
     for (let c = first.column; c <= end.column; c++) {
       for (let r = first.row; r <= end.row; r++) {
-        const pays = payAt(board, c, r) / 100;
+        const pays = (shut ? payAt(shut, c - next + shut.column, r - bottom + shut.row) : payAt(board, c, r)) / 100;
         if (!pays || marked(c, r)) continue;
         const x = this.x(c * COLUMN * 1000);
         const y = this.y((r + 1) * STEP);
-        if (over?.column === c && over.row === r) {
+        if (!shut && over?.column === c && over.row === r) {
           pen.fillStyle = `${colours.mark}80`;
           pen.fillRect(x + 1, y + 1, columnWidth - 1, rowHeight - 1);
         }
         font(text, pays >= 5 ? 600 : 400);
-        pen.fillStyle = pays >= 2 ? colours.ink : colours.faint;
+        pen.fillStyle = shut ? colours.rule : pays >= 2 ? colours.ink : colours.faint;
         pen.fillText(`${pays.toFixed(2)}×`, x + columnWidth / 2, y + rowHeight / 2);
       }
     }
@@ -217,11 +245,11 @@ export class Chart {
     font(10);
     pen.textAlign = "left";
     pen.fillStyle = colours.faint;
-    for (let r = first.row; r <= end.row; r += 2) {
+    for (let r = first.row; r <= end.row; r += this.rows > 11 ? 2 : 1) {
       pen.fillText((r * STEP).toLocaleString("en-US"), 6, this.y(r * STEP) - 7);
     }
     pen.textAlign = "center";
-    for (const mark of marks) this.mark(mark, columnWidth, rowHeight, text, font);
+    for (const mark of mine) this.mark(mark, columnWidth, rowHeight, text, font);
 
     pen.lineWidth = 3;
     pen.lineJoin = "round";

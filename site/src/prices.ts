@@ -3,6 +3,7 @@
 import { engineAddress, NotTaken, openFlyby } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
+import { lately } from "../../apps/lately.ts";
 import { ownContracts } from "./entries.ts";
 import { GATEWAY } from "./pulse.ts";
 
@@ -61,6 +62,11 @@ function show(feed: (typeof feeds)[number]) {
       const at = Number(value.at / 1_000_000n);
       // Some clocks are off by seconds.
       if (Date.now() - at > 60_000) old = at;
+      else if (run.length === 1) {
+        const [first] = run;
+        const kept = await lately(flyby.client, address, at, SPAN_MS / 1000, 3);
+        run.unshift(...kept.map((p) => ({ at: first!.at - (at - p.at), price: p.price })));
+      }
     },
     take: (events) => {
       for (const e of events) {

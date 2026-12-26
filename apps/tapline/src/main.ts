@@ -5,6 +5,7 @@ import { addressOf, engineAddress, type Flyby, needsMemo, NotTaken, openFlyby, r
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
+import { lately } from "../../lately.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { xlm } from "../../money.ts";
@@ -12,7 +13,7 @@ import { Breaks } from "./breaks.ts";
 import { passkey } from "../../passkey.ts";
 import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
-import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
+import { type Board, Chart, type Mark, PAST, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, remember, ROW, STAKES } from "./market.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player } from "./player.ts";
@@ -55,12 +56,14 @@ let oldMoney = 0n;
 let hasWon = false;
 let cashingOut = false;
 let noticeTimer = 0;
+let cheering = false;
 
 /** The engine's clock. Each price says when its block was made, and the one
  * that travelled fastest gives the closest reading. */
 const engineNow = () => Date.now() + (Number.isFinite(ahead) ? ahead : 0);
 
 function notice(text: string) {
+  cheering = false;
   $("notice").textContent = text;
   $("notice").classList.toggle("on", !!text);
   clearTimeout(noticeTimer);
@@ -254,7 +257,8 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     if (paid > stake && !hasWon) {
       hasWon = true;
       if (live && !player!.payee) notice(`You won! ${dollars(paid)} is yours. "Cash out" sends your balance to an account of your own.`);
-    }
+      cheering = true;
+    } else if (paid < stake && cheering) notice("");
     if (live && paid) showPaid(paid);
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
     say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${dollars(paid || stake)}.`);
@@ -425,6 +429,11 @@ async function open() {
   $("test").onclick = () => void cashOut(flyby, "test");
   $("old").onclick = () => void cashOut(flyby, "old");
 
+  /** The line from before this page listened. */
+  const before = async (at: number) => {
+    const kept = await lately(client, feed, at, PAST).catch(() => []);
+    prices.unshift(...kept.filter((p) => p.at < (prices[0]?.at ?? 0)));
+  };
   let heard = performance.now();
   flyby.follow({
     contracts: [feed, app],
@@ -438,7 +447,10 @@ async function open() {
           ahead = clockGap(ahead, at - Date.now());
           heard = performance.now();
           // The board goes by what the chart shows, which is after the next frame.
-          if (!prices.length) requestAnimationFrame(() => void ask());
+          if (!prices.length) {
+            requestAnimationFrame(() => void ask());
+            void before(at);
+          }
           remember(prices, at, Number(quote.fields.price) / 1e8);
           continue;
         }
