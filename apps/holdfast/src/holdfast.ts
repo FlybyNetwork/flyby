@@ -24,7 +24,6 @@ const __gh_entrypoints = {
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e2e3650b1c93ea9d")),
       join: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a503d8dbf7f198e3")),
       leave: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("5f6a5e10c676945d")),
-      reload: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("54c01aad03fcf976")),
       round: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("71631afa9de50051")),
       spawn: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("89bee2914a2af392")),
       standings: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("891c89b109c19696")),
@@ -165,11 +164,6 @@ export namespace Holdfast {
     }
     export type LeaveResult = void;
 
-    export interface ReloadArgs {
-      seat: bigint;
-    }
-    export type ReloadResult = void;
-
     export type RoundArgs = void;
     export type RoundResult = __gh_codegen.holdfast$v0_1$Round;
 
@@ -188,6 +182,7 @@ export namespace Holdfast {
       yaw: bigint;
       pitch: bigint;
       stance: bigint;
+      loaded: bigint;
     }
     export type StepResult = void;
 
@@ -290,14 +285,6 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
-          name: __gh_s("reload"),
-          args: [
-            { name: __gh_s("seat"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-          ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
-          effect: null,
-        },
-        {
           name: __gh_s("round"),
           args: [
           ],
@@ -328,6 +315,7 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("yaw"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
             { name: __gh_s("pitch"), ty: { v: __gh_contract_spec.ContractTypeKind.I32 } },
             { name: __gh_s("stance"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+            { name: __gh_s("loaded"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -791,34 +779,6 @@ export const Holdfast = {
       ],
       codecs: __gh_codecs,
     }),
-    reload: __gh_client_contract.defineContractMethod<
-      Holdfast.v0_1.ReloadArgs,
-      Holdfast.v0_1.ReloadResult,
-      Holdfast.v0_1.DeclaredException
-    >({
-      interfaceName: "Holdfast",
-      interfaceVersion: "0.1.0",
-      abiName: "reload",
-      publicName: "reload",
-      entrypoint: __gh_entrypoints.Holdfast.v0_1.reload,
-      effect: spec.interfaces[1]!.methods[6]!.effect,
-      args: [
-        {
-          abiName: "seat",
-          publicName: "seat",
-          type: spec.interfaces[1]!.methods[6]!.args[0]!.ty,
-        },
-      ],
-      returnType: spec.interfaces[1]!.methods[6]!.return_type,
-      throws: [
-        {
-          selector: 0xf8a0f91d4dd1869fn,
-          name: "HoldfastError",
-          type: spec.interfaces[1]!.throws[0]!.ty,
-        },
-      ],
-      codecs: __gh_codecs,
-    }),
     round: __gh_client_contract.defineContractMethod<
       Holdfast.v0_1.RoundArgs,
       Holdfast.v0_1.RoundResult,
@@ -829,10 +789,10 @@ export const Holdfast = {
       abiName: "round",
       publicName: "round",
       entrypoint: __gh_entrypoints.Holdfast.v0_1.round,
-      effect: spec.interfaces[1]!.methods[7]!.effect,
+      effect: spec.interfaces[1]!.methods[6]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[1]!.methods[7]!.return_type,
+      returnType: spec.interfaces[1]!.methods[6]!.return_type,
       throws: [
         {
           selector: 0xf8a0f91d4dd1869fn,
@@ -852,15 +812,15 @@ export const Holdfast = {
       abiName: "spawn",
       publicName: "spawn",
       entrypoint: __gh_entrypoints.Holdfast.v0_1.spawn,
-      effect: spec.interfaces[1]!.methods[8]!.effect,
+      effect: spec.interfaces[1]!.methods[7]!.effect,
       args: [
         {
           abiName: "seat",
           publicName: "seat",
-          type: spec.interfaces[1]!.methods[8]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[7]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[8]!.return_type,
+      returnType: spec.interfaces[1]!.methods[7]!.return_type,
       throws: [
         {
           selector: 0xf8a0f91d4dd1869fn,
@@ -880,10 +840,10 @@ export const Holdfast = {
       abiName: "standings",
       publicName: "standings",
       entrypoint: __gh_entrypoints.Holdfast.v0_1.standings,
-      effect: spec.interfaces[1]!.methods[9]!.effect,
+      effect: spec.interfaces[1]!.methods[8]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[1]!.methods[9]!.return_type,
+      returnType: spec.interfaces[1]!.methods[8]!.return_type,
       throws: [
         {
           selector: 0xf8a0f91d4dd1869fn,
@@ -903,40 +863,45 @@ export const Holdfast = {
       abiName: "step",
       publicName: "step",
       entrypoint: __gh_entrypoints.Holdfast.v0_1.step,
-      effect: spec.interfaces[1]!.methods[10]!.effect,
+      effect: spec.interfaces[1]!.methods[9]!.effect,
       args: [
         {
           abiName: "seat",
           publicName: "seat",
-          type: spec.interfaces[1]!.methods[10]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[9]!.args[0]!.ty,
         },
         {
           abiName: "first",
           publicName: "first",
-          type: spec.interfaces[1]!.methods[10]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[9]!.args[1]!.ty,
         },
         {
           abiName: "path",
           publicName: "path",
-          type: spec.interfaces[1]!.methods[10]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[9]!.args[2]!.ty,
         },
         {
           abiName: "yaw",
           publicName: "yaw",
-          type: spec.interfaces[1]!.methods[10]!.args[3]!.ty,
+          type: spec.interfaces[1]!.methods[9]!.args[3]!.ty,
         },
         {
           abiName: "pitch",
           publicName: "pitch",
-          type: spec.interfaces[1]!.methods[10]!.args[4]!.ty,
+          type: spec.interfaces[1]!.methods[9]!.args[4]!.ty,
         },
         {
           abiName: "stance",
           publicName: "stance",
-          type: spec.interfaces[1]!.methods[10]!.args[5]!.ty,
+          type: spec.interfaces[1]!.methods[9]!.args[5]!.ty,
+        },
+        {
+          abiName: "loaded",
+          publicName: "loaded",
+          type: spec.interfaces[1]!.methods[9]!.args[6]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[10]!.return_type,
+      returnType: spec.interfaces[1]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0xf8a0f91d4dd1869fn,

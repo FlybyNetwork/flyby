@@ -33,6 +33,8 @@ struct Session {
     chain: TestEnvironmentHandle,
     now: std::cell::Cell<u64>,
     seated: std::cell::RefCell<Vec<(String, u32)>>,
+    /// When each last reloaded, which their steps tell.
+    loaded: std::cell::Cell<[u64; SEATS as usize]>,
 }
 
 impl Session {
@@ -61,6 +63,7 @@ impl Session {
             chain,
             now: std::cell::Cell::new(*now),
             seated: Default::default(),
+            loaded: Default::default(),
         };
         s.run("operator", || {
             port().initialize(&who("operator"));
@@ -156,7 +159,34 @@ impl Session {
     /// A step that is on time.
     fn told(&self, player: &str, seat: u32, path: Vec<Point>, stance: u32) -> TransactResult {
         let first = self.fighters().iter().find(|f| f.seat == seat).map_or(0, |f| f.told);
-        self.run(player, move || game().step(seat, first, path, 0, 0, stance))
+        let (mut all, now) = (self.loaded.get(), self.now.get() / 1_000_000);
+        // One of the life before is none in this one.
+        if first == 0 && now >= all[seat as usize] + EMPTY_MS {
+            all[seat as usize] = 0;
+            self.loaded.set(all);
+        }
+        let loaded = all[seat as usize];
+        self.run(player, move || game().step(seat, first, path, 0, 0, stance, loaded))
+    }
+
+    /// Whoever reloads as they stand tells it at once.
+    fn reload(&self, seat: u32) {
+        if self.reloads(seat) {
+            let player = self.seated.borrow().iter().find(|(_, s)| *s == seat).unwrap().0.clone();
+            self.told(&player, seat, vec![], 0).assert_success();
+        }
+    }
+
+    /// Their next step tells it.
+    fn reloads(&self, seat: u32) -> bool {
+        let (mut loaded, now) = (self.loaded.get(), self.now.get() / 1_000_000);
+        // Not while they are at it.
+        let starts = now >= loaded[seat as usize] + EMPTY_MS;
+        if starts {
+            loaded[seat as usize] = now;
+            self.loaded.set(loaded);
+        }
+        starts
     }
 
     /// Fires from where the player stands at `target`.
@@ -208,7 +238,7 @@ fn kill(s: &Session) {
 fn pop(s: &Session, by: &str, seat: u32, whom: u32) {
     while s.fighter(whom).alive {
         if s.fighter(seat).rounds == 0 {
-            s.run(by, move || game().reload(seat)).assert_success();
+            s.reload(seat);
             s.pass(EMPTY_MS);
         }
         let p = s.fighter(whom).pose.at;
@@ -548,7 +578,7 @@ fn nobody_leaves_the_world() {
         s.run("ann", move || game().fire(0, vec![ANN], to, u64::MAX, u32::MAX)).refused(HoldfastError::NotAllowed);
     }
     s.run("ann", move || game().fire(0, vec![ANN], at(0, 0, 0), u64::MAX, u32::MAX)).assert_success();
-    s.run("ann", move || game().step(0, 0, vec![ANN; PATH], u32::MAX, i32::MIN, u32::MAX)).assert_success();
+    s.run("ann", move || game().step(0, 0, vec![ANN; PATH], u32::MAX, i32::MIN, u32::MAX, 0)).assert_success();
     s.pass(10);
     assert_eq!(s.fighter(0).pose.stance, 15);
 }
@@ -559,7 +589,7 @@ fn a_step_may_come_late_or_twice_or_not_at_all() {
     let before = s.fighter(0).told;
     let on = |far: i32| at(ANN.x, ANN.y + far, 0);
     let step = |first: u32, path: Vec<Point>, yaw: u32| {
-        let stepped = s.run("ann", move || game().step(0, before.saturating_add(first), path, yaw, 0, 0));
+        let stepped = s.run("ann", move || game().step(0, before.saturating_add(first), path, yaw, 0, 0, 0));
         s.pass(10);
         stepped
     };
@@ -622,8 +652,8 @@ fn a_new_life_counts_its_corners_anew() {
     s.pass(10);
     assert_eq!(s.fighter(0).told, 0);
     let here = s.fighter(0).pose.at;
-    s.run("ann", move || game().step(0, 1, vec![here], 0, 0, 0)).refused(HoldfastError::BadStep);
-    s.run("ann", move || game().step(0, 0, vec![here], 0, 0, 0)).assert_success();
+    s.run("ann", move || game().step(0, 1, vec![here], 0, 0, 0, 0)).refused(HoldfastError::BadStep);
+    s.run("ann", move || game().step(0, 0, vec![here], 0, 0, 0, 0)).assert_success();
 }
 
 #[test]
@@ -730,7 +760,7 @@ fn whoever_runs_and_fires_is_never_held_back() {
             shot.refused(HoldfastError::NotReady);
         }
         if s.fighter(0).rounds == 0 {
-            s.run("ann", || game().reload(0)).assert_success();
+            s.reloads(0);
         }
     }
 }
@@ -910,10 +940,10 @@ fn whoever_runs_round_a_wall_and_fires_is_never_held_back() {
                 fire();
             }
             s.pass(120);
-            assert_eq!(s.fighter(0).rounds, rounds - 1);
+            assert_eq!(s.fighter(0).rounds, if rounds == 0 { MAGAZINE } else { rounds } - 1);
             if rounds == 1 {
                 s.put(0, *way(from, to).last().unwrap());
-                s.run("ann", || game().reload(0)).assert_success();
+                s.reloads(0);
                 let mut left = EMPTY_MS;
                 while left > 0 {
                     s.walk("ann", 0, vec![]).assert_success();
@@ -942,7 +972,7 @@ fn whoever_runs_and_fires_in_one_block_is_never_held_back() {
                 shot.refused(HoldfastError::NotReady);
             }
             if s.fighter(0).rounds == 0 {
-                s.run("ann", || game().reload(0)).assert_success();
+                s.reloads(0);
             }
         }
     }
@@ -1129,6 +1159,19 @@ fn a_shot_of_their_own_ends_the_protection() {
     s.pass(SHOT_MS);
     s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
     assert_eq!((s.hurt(1), s.fighter(1).safe), (BODY, false));
+}
+
+#[test]
+fn a_reload_does_not_end_the_protection() {
+    let s = duel();
+    pop(&s, "ann", 0, 1);
+    s.pass(BACK_MS);
+    s.run("ben", || game().spawn(1)).assert_success();
+    s.pass(10);
+    s.put(1, BEN);
+    s.reload(1);
+    s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
+    assert_eq!((s.hurt(1), s.fighter(1).safe), (0, true));
 }
 
 #[test]
@@ -1338,13 +1381,158 @@ fn the_gun_keeps_its_pace_and_empties() {
     }
     s.pass(SHOT_MS);
     s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
-    s.run("ann", || game().reload(0)).assert_success();
+    s.reload(0);
     s.pass(EMPTY_MS / 2);
     s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
     s.pass(EMPTY_MS / 2);
-    // A full gun has nothing to reload.
-    s.run("ann", || game().reload(0)).refused(HoldfastError::NotReady);
+    // Each of them tells of the same reload, which counts once.
+    for _ in 0..MAGAZINE {
+        s.fire("ann", 0, sky, 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+    s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
+}
+
+#[test]
+fn a_reload_counts_from_when_it_was_begun_whatever_is_said() {
+    let sky = || game().fire(0, vec![ANN], at(0, 0, 9000), 0, 0);
+    let time = |s: &Session| s.now.get() / 1_000_000;
+    // Told so long after it was begun, and how long before it was told it may count from.
+    for (late, counts) in [(0, 0), (900, 900), (TOLD_MS, TOLD_MS), (TOLD_MS + 400, TOLD_MS)] {
+        let s = duel();
+        s.fire("ann", 0, at(350, -1900, 2000), 0).assert_success();
+        s.pass(3000);
+        let began = time(&s) - late;
+        s.run("ann", move || game().step(0, 0, vec![ANN], 0, 0, 0, began)).assert_success();
+        s.pass(10);
+        // Whoever gets in again has a full gun.
+        assert_eq!(s.fighter(0).rounds, MAGAZINE);
+        s.pass(RELOAD_MS - BUNCH_MS - counts - 20);
+        s.run("ann", sky).refused(HoldfastError::NotReady);
+        s.pass(20);
+        s.run("ann", sky).assert_success();
+        s.pass(10);
+        assert_eq!(s.fighter(0).rounds, MAGAZINE - 1);
+    }
+}
+
+#[test]
+fn no_reload_counts_from_before_the_last_shot_or_twice() {
+    let s = duel();
+    let sky = || game().fire(0, vec![ANN], at(0, 0, 9000), 0, 0);
+    let tell = |first, loaded| s.run("ann", move || game().step(0, first, vec![ANN], 0, 0, 0, loaded)).assert_success();
+    s.pass(3000);
+    s.run("ann", sky).assert_success();
+    s.pass(10);
+    // A time to come is now.
+    tell(0, u64::MAX);
+    let told = s.now.get() / 1_000_000;
+    s.pass(RELOAD_MS - BUNCH_MS - 10);
+    s.run("ann", sky).refused(HoldfastError::NotReady);
+    s.pass(10);
+    s.run("ann", sky).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(0).rounds, MAGAZINE - 1);
+    // The same one again, and one from before it.
+    tell(1, told);
+    s.pass(10);
+    tell(2, told - 1);
+    s.pass(10);
+    assert_eq!(s.fighter(0).rounds, MAGAZINE - 1);
+    // A step that comes twice has no news of where they are, but may have some of the gun.
+    tell(2, told + 1);
+    s.pass(10);
+    assert_eq!(s.fighter(0).rounds, MAGAZINE);
+    s.run("ann", sky).refused(HoldfastError::NotReady);
+}
+
+#[test]
+fn a_shot_and_a_false_time_are_no_quick_reload() {
+    let s = duel();
+    let sky = || game().fire(0, vec![ANN], at(0, 0, 9000), 0, 0);
+    s.pass(3000);
+    s.run("ann", sky).assert_success();
+    let fired = s.now.get() / 1_000_000;
+    s.pass(10);
+    s.run("ann", move || game().step(0, 0, vec![ANN], 0, 0, 0, fired - TOLD_MS)).assert_success();
+    s.pass(RELOAD_MS - BUNCH_MS - 20);
+    s.run("ann", sky).refused(HoldfastError::NotReady);
+    s.pass(10);
+    s.run("ann", sky).assert_success();
+}
+
+#[test]
+fn an_empty_gun_told_of_twice_is_no_sooner_full() {
+    let s = duel();
+    let sky = || game().fire(0, vec![ANN], at(0, 0, 9000), 0, 0);
+    for _ in 0..MAGAZINE {
+        s.run("ann", sky).assert_success();
+        s.pass(SHOT_MS);
+    }
+    s.pass(TOLD_MS);
+    let told = s.now.get() / 1_000_000;
+    for more in 0..2 {
+        s.run("ann", move || game().step(0, 0, vec![ANN], 0, 0, 0, told - TOLD_MS + more)).assert_success();
+        s.pass(10);
+    }
+    s.pass(EMPTY_MS - TOLD_MS - BUNCH_MS - 30);
+    s.run("ann", sky).refused(HoldfastError::NotReady);
+    s.pass(10);
+    s.run("ann", sky).assert_success();
+}
+
+#[test]
+fn a_second_reload_starts_from_the_gun_the_first_one_filled() {
+    let s = duel();
+    let sky = at(350, -1900, 2000);
+    for _ in 0..MAGAZINE {
+        s.fire("ann", 0, sky, 0).assert_success();
+        s.pass(SHOT_MS);
+    }
+    s.reload(0);
+    // The shots between the two never came.
+    s.pass(EMPTY_MS);
+    s.reload(0);
+    s.pass(RELOAD_MS);
     s.fire("ann", 0, sky, 0).assert_success();
+}
+
+#[test]
+fn a_reload_of_the_last_life_does_not_hold_up_the_next() {
+    let s = duel();
+    s.reload(0);
+    pop(&s, "ben", 1, 0);
+    s.pass(BACK_MS);
+    s.run("ann", || game().spawn(0)).assert_success();
+    s.pass(10);
+    let home = s.fighter(0).pose.at;
+    s.run("ann", move || game().fire(0, vec![home], at(0, 0, 9000), 0, 0)).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(0).rounds, MAGAZINE - 1);
+}
+
+#[test]
+fn shots_that_a_reload_overtook_do_not_count_after_it() {
+    // The first of a life, and later ones.
+    for before in [0, 5] {
+        let s = duel();
+        let sky = at(350, -1900, 2000);
+        for _ in 0..before {
+            s.fire("ann", 0, sky, 0).assert_success();
+            s.pass(SHOT_MS);
+        }
+        s.reload(0);
+        s.pass(10);
+        for _ in 0..3 {
+            s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
+        }
+        s.pass(RELOAD_MS);
+        for _ in 0..MAGAZINE {
+            s.fire("ann", 0, sky, 0).assert_success();
+            s.pass(SHOT_MS);
+        }
+        s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
+    }
 }
 
 #[test]
@@ -1357,7 +1545,7 @@ fn a_reload_takes_longer_with_the_gun_empty() {
             s.pass(SHOT_MS);
         }
         s.pass(BUNCH_MS);
-        s.run("ann", || game().reload(0)).assert_success();
+        s.reload(0);
         s.pass(takes - BUNCH_MS - 1);
         s.fire("ann", 0, sky, 0).refused(HoldfastError::NotReady);
         s.fire("ann", 0, sky, 0).assert_success();
@@ -1476,7 +1664,6 @@ fn nothing_counts_once_the_time_is_up() {
     s.pass(ends - s.now.get() / 1_000_000);
     s.fire("cat", 2, at(p.x, p.y, AIM), 0).refused(HoldfastError::RoundOver);
     s.told("cat", 2, vec![], 0).refused(HoldfastError::RoundOver);
-    s.run("cat", || game().reload(2)).refused(HoldfastError::RoundOver);
     s.run("ben", || game().spawn(1)).refused(HoldfastError::RoundOver);
     s.run("anyone", || game().end()).assert_success();
     s.pass(10);
@@ -1714,15 +1901,12 @@ fn whoever_takes_the_seat_of_someone_away_is_unhurt() {
 }
 
 #[test]
-fn the_dead_neither_shoot_nor_reload() {
+fn the_dead_do_not_shoot() {
     let s = duel();
-    // So that there is something to reload.
-    s.fire("ben", 1, at(1000, 1000, AIM), 0).assert_success();
     kill(&s);
-    s.pass(RELOAD_MS);
+    s.pass(SHOT_MS);
     let p = s.fighter(0).pose.at;
     s.fire("ben", 1, at(p.x, p.y, AIM), 0).refused(HoldfastError::Down);
-    s.run("ben", || game().reload(1)).refused(HoldfastError::Down);
     assert_eq!(s.hurt(0), 0);
 }
 
@@ -1882,7 +2066,7 @@ fn a_full_room_fits_in_the_memory_of_a_call() {
     s.pass(SHIELD_MS);
     fill_trails(&s);
     if s.fighter(0).rounds < 6 {
-        s.run("ann", || game().reload(0)).assert_success();
+        s.reload(0);
         s.pass(EMPTY_MS);
     }
     for seat in 2..SEATS {
@@ -2015,7 +2199,7 @@ fn costs() {
         for corners in [0, 1, 4, 16] {
             let path = (0..corners).map(|n| at(place.x, place.y + 24 * ((n + 1) % 2), place.z)).collect();
             let first = s.fighter(0).told;
-            measure(&format!("step of {corners} {name}"), 0, Box::new(move || game().step(0, first, path, 0, 0, 0)));
+            measure(&format!("step of {corners} {name}"), 0, Box::new(move || game().step(0, first, path, 0, 0, 0, 0)));
             s.pass(1000);
         }
     }
@@ -2035,7 +2219,6 @@ fn costs() {
     ] {
         s.put(0, place);
         for seat in 1..SEATS {
-            s.run(&format!("p{seat}"), move || game().reload(seat));
             let from = s.fighter(seat).pose.at;
             s.run(&format!("p{seat}"), move || game().fire(seat, vec![from], at(0, 0, 20_000), 0, 0));
         }
@@ -2044,7 +2227,6 @@ fn costs() {
         measure(&format!("shot {name}"), 0, Box::new(move || game().fire(0, vec![place], ray, seen, 0)));
     }
     s.stay();
-    measure("reload", 0, Box::new(|| game().reload(0)));
     s.pass(AWAY_MS);
     measure("coming back", 0, Box::new(|| game().spawn(0)));
     let round = s.round();

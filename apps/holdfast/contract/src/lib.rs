@@ -48,6 +48,9 @@ pub const RELOAD_MS: u64 = 2000;
 pub const EMPTY_MS: u64 = 2600;
 /// Shots sent on time can land this much too late, and the next one on time.
 pub const BUNCH_MS: u64 = 150;
+/// How long before it was told a reload can have begun. A line that stands still for no longer holds none up, unless
+/// it held the last shot too, and nobody can wait to see whether they need one.
+pub const TOLD_MS: u64 = 1500;
 /// Longer than a jump takes to land where it began, and a climb to the top.
 pub const AIR_MS: u64 = 1300;
 pub const CLIMB_MS: u64 = 2500;
@@ -151,15 +154,19 @@ pub struct Track {
     pub shield: u64,
 }
 
-/// What only the player's own shots write.
+/// What only the player's own shots and reloads write.
 #[contract_type]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Gun {
     /// The life it was last used in.
     pub life: u32,
+    /// Whether it was fired in that life.
+    pub fired: bool,
     pub rounds: u32,
     /// When it can fire again.
     pub ready: u64,
+    /// Of the newest reload in this life, as its player tells it.
+    pub loaded: u64,
     pub kills: u32,
     /// The round those were made in.
     pub round: u32,
@@ -378,7 +385,7 @@ impl Holdfast {
 
     /// Whether a player just came back, and did not shoot since.
     fn is_safe(&self, seat: u32, track: &Track, now: u64) -> bool {
-        now < track.shield && self.gun(seat).life != track.life
+        now < track.shield && !self.gun_in(seat, track.life).fired
     }
 
     fn alive(track: &Track, harm: &Harm, round: &Round, now: u64) -> bool {
@@ -394,6 +401,31 @@ impl Holdfast {
         let healed = now.saturating_sub(harm.at + HEAL_MS) * HEAL / 1000;
         let healed = if harm.hurt < HEALTH { healed.min(harm.hurt as u64) } else { 0 };
         (HEALTH - harm.hurt + healed as u32, ARMOR - harm.worn)
+    }
+
+    /// The player's gun as it is in this life.
+    fn gun_in(&self, seat: u32, life: u32) -> Gun {
+        let gun = self.gun(seat);
+        if gun.life == life {
+            return gun;
+        }
+        Gun { life, fired: false, rounds: MAGAZINE, ready: 0, loaded: 0, ..gun }
+    }
+
+    /// Fills the gun, if it is news that they reloaded at `loaded`. Also one that is full here: the
+    /// shots from before may still be on their way, and are not to count after it.
+    fn reload(&mut self, seat: u32, life: u32, loaded: u64, now: u64) {
+        let mut gun = self.gun_in(seat, life);
+        if loaded <= gun.loaded {
+            return;
+        }
+        let takes = if gun.rounds > 0 { RELOAD_MS } else { EMPTY_MS };
+        let began = loaded.max(now.saturating_sub(TOLD_MS)).max(gun.last.time);
+        gun.rounds = MAGAZINE;
+        // One told while another is on makes that no shorter.
+        gun.ready = gun.ready.max(began + takes - BUNCH_MS);
+        gun.loaded = loaded;
+        self.guns.at_mut(&seat).set_exclusive(&gun);
     }
 
     /// The player's gun, if they fired it since their last step. A shot tells where they are, as a
@@ -778,8 +810,10 @@ impl Holdfast {
     /// Moves the player along `path`, which has every corner since the last step they know was taken.
     /// `first` is how many corners of this life came before it: a step that comes late or twice
     /// changes nothing, and the next one makes up for one that is lost. So one that only turns ends
-    /// in a corner of its own too: an empty path counts as one, where they stand.
-    pub fn step(&mut self, seat: u32, first: u32, path: Vec<Point>, yaw: u32, pitch: i32, stance: u32) {
+    /// in a corner of its own too: an empty path counts as one, where they stand. `loaded` is the
+    /// block time in milliseconds of their last reload in this life, or 0. Every step tells it, so
+    /// that none is lost on its way, and nobody fires before it is over.
+    pub fn step(&mut self, seat: u32, first: u32, path: Vec<Point>, yaw: u32, pitch: i32, stance: u32, loaded: u64) {
         let now = millis();
         let (mut track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
@@ -787,6 +821,7 @@ impl Holdfast {
         ensure(path.len() <= PATH, HoldfastError::BadStep);
         let known = track.told.checked_sub(first).or_throw(HoldfastError::BadStep) as usize;
         let told = path.len().max(1);
+        self.reload(seat, track.life, loaded.min(now), now);
         if known >= told {
             return;
         }
@@ -828,12 +863,7 @@ impl Holdfast {
         let (mut track, round) = self.mine(seat, now);
         let here = Self::alive(&track, &self.harm(seat), &round, now);
         ensure(here, HoldfastError::Down);
-        let mut gun = self.gun(seat);
-        if gun.life != track.life {
-            gun.life = track.life;
-            gun.rounds = MAGAZINE;
-            gun.ready = 0;
-        }
+        let mut gun = self.gun_in(seat, track.life);
         if gun.round != round.number {
             gun.round = round.number;
             gun.kills = 0;
@@ -842,6 +872,7 @@ impl Holdfast {
         ensure(ready, HoldfastError::NotReady);
         let long = [ray.x, ray.y, ray.z].iter().all(|v| v.unsigned_abs() <= REACH);
         ensure(long, HoldfastError::NotAllowed);
+        gun.fired = true;
         gun.rounds -= 1;
         gun.ready = gun.ready.max(now.saturating_sub(BUNCH_MS)) + SHOT_MS;
         // The track is not kept, as only the player's own steps write it.
@@ -919,21 +950,6 @@ impl Holdfast {
         if gun.kills >= KILLS {
             self.finish(round, now);
         }
-    }
-
-    pub fn reload(&mut self, seat: u32) {
-        let now = millis();
-        let (track, round) = self.mine(seat, now);
-        let here = Self::alive(&track, &self.harm(seat), &round, now);
-        ensure(here, HoldfastError::Down);
-        let mut gun = self.gun(seat);
-        let part = gun.life == track.life && gun.rounds < MAGAZINE;
-        ensure(part && now + BUNCH_MS >= gun.ready, HoldfastError::NotReady);
-        let takes = if gun.rounds > 0 { RELOAD_MS } else { EMPTY_MS };
-        gun.rounds = MAGAZINE;
-        // The next shot may come as much sooner than this call did.
-        gun.ready = now + takes - BUNCH_MS;
-        self.guns.at_mut(&seat).set_exclusive(&gun);
     }
 
     /// Ends a round whose time is up. Anyone may call this.
