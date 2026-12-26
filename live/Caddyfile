@@ -3,6 +3,7 @@ import region.Caddyfile
 {$VITE_FLYBY} {
 	import door
 	root {$DIST:/dist}/site
+	redir /docs/reference/ /docs/reference/hub/
 	import page
 	handle_errors 404 {
 		rewrite /404.html
