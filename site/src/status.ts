@@ -38,8 +38,12 @@ function show(name: string, good: boolean | undefined, text: string) {
 
 let status: Status | undefined;
 const isLow = ({ freeGb, memory = 0 }: Status) => freeGb < LOW_GB || memory > LOW_MEMORY;
+/** What the checks need is known once the session was asked. */
+let begin!: () => void;
+const begun = new Promise<void>((done) => (begin = done));
 onSession((s) => {
   status = s?.status;
+  begin();
   if (!s) {
     show("session", false, "It does not answer from here");
     for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "memory", "council"]) show(name, undefined, "Unknown while the session does not answer");
@@ -49,7 +53,7 @@ onSession((s) => {
   show("session", !closing && !full, closing ? "It answers, and is about to end. Cash out what you have in it" : full ? "It answers, but has nearly run out of room, so it takes only cash-outs" : "It answers");
   if (s.perSecond !== undefined) {
     const pace = `${paceText(s)} a second`;
-    show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `${pace}, as nobody calls. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
+    show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : !isResting(s) ? `${pace}${s.status.onDemand ? ". They come with calls, so fewer while it is quiet" : ""}` : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `${pace}, as nobody calls. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
   }
   const { freeGb, memory, cashOuts, link } = s.status;
   // An older gateway does not say.
@@ -93,8 +97,13 @@ async function price(name: string, feed: string) {
       moved.set(name, { at: value.at, seen: now });
       return show(name, true, `$${(Number(value.price) / 1e8).toLocaleString("en", { maximumFractionDigits: 4 })}`);
     }
-    if (!last) moved.set(name, { at: value?.at ?? 0n, seen: now });
-    else if (now - last.seen > STUCK_MS) show(name, false, "It has stopped moving");
+    if (!last) {
+      moved.set(name, { at: value?.at ?? 0n, seen: now });
+      // The next one is seconds away, and until it moved nothing is said.
+      await new Promise((done) => setTimeout(done, 1500));
+      return price(name, feed);
+    }
+    if (now - last.seen > STUCK_MS) show(name, false, "It has stopped moving");
   } catch {
     if (status) show(name, false, "It cannot be read");
   }
@@ -153,4 +162,4 @@ async function often(check: () => Promise<void>) {
   }
 }
 const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
-for (const check of checks) void often(check);
+for (const check of checks) void begun.then(() => often(check));

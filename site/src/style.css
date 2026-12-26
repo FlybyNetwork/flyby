@@ -287,7 +287,7 @@ article li::marker { color: var(--hot); }
 .opening .lede { max-width: 44rem; }
 .explorer .readings { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-top: 0.6rem; padding-bottom: 1.8rem; }
 .explorer .readings > div { border-top: 0; }
-.explorer .readings b { font-size: clamp(1.9rem, 4.2vw, 3.6rem); font-weight: 800; line-height: 1.1; }
+.explorer .readings b { font-size: clamp(1.5rem, 3.2vw, 3.2rem); font-weight: 800; line-height: 1.1; }
 main.explorer > section:not(.opening) { margin-top: clamp(3rem, 5vw, 4.2rem); }
 #ledgers p, #testnet p { margin-top: 0.7rem; }
 #bars { display: flex; align-items: flex-end; gap: 2px; height: 9rem; margin-top: 1.4rem; border-bottom: 2px solid var(--ink); }
@@ -446,6 +446,16 @@ main.prices > section.live:not(#flight) { margin-top: 0; }
   .exit { grid-template-columns: minmax(0, 1fr); border-top: 0; border-left: 0; gap: 1.2rem; }
   .exit li { padding: 0 0 0 2.2rem; }
   .exit li::before { top: 0.1rem; }
+  /* A table too wide for a phone, one cell under the other. */
+  .matrix, .matrix.two, .reach { min-width: 0; }
+  .matrix thead, .reach thead { display: none; }
+  .matrix tr, .reach tr { display: block; padding: 0.9rem 0; border-bottom: 1px solid var(--line); }
+  .matrix tbody th:first-child, .matrix.two tbody th:first-child, .matrix td, .reach td:first-child, .reach td:nth-child(2), .reach td { display: block; width: auto; padding: 0.2rem 0; border: 0; }
+  .matrix tbody th { font-size: 1.15rem; }
+  .matrix td::before { display: block; margin-top: 0.4rem; color: var(--soft); font-size: 0.875rem; font-weight: 650; content: "Flyby"; }
+  .matrix td:nth-child(3)::before { content: "Stellar directly"; }
+  .matrix td:nth-child(4)::before { content: "Your own server"; }
+  .reach .yes { white-space: normal; }
   #bars { gap: 1px; }
   footer .inner { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

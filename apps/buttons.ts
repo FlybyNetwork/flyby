@@ -8,6 +8,33 @@ export function able(button: HTMLButtonElement, can: boolean) {
   button.ariaDisabled = String(!can);
 }
 
+/** A row of choices, one of them on. As between any radio buttons, Tab goes to that one and the arrow keys to the others. */
+export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name: (one: T) => string, take: (one: T) => void) {
+  const row = all.map((one) => {
+    const button = document.createElement("button");
+    Object.assign(button, { type: "button", role: "radio", textContent: name(one) });
+    button.onclick = () => {
+      mark(one);
+      take(one);
+    };
+    return button;
+  });
+  const mark = (on: T) => row.forEach((button, i) => {
+    button.ariaChecked = String(all[i] === on);
+    button.tabIndex = all[i] === on ? 0 : -1;
+  });
+  mark(first);
+  group.append(...row);
+  group.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = row[(row.indexOf(e.target as HTMLButtonElement) + step + row.length) % row.length]!;
+    next.focus();
+    next.click();
+  });
+}
+
 /** What a template's page does with its buttons: one at a time, and each only while
  * `works` says it makes sense. `drawn` is called after each change of that. */
 export function buttons(works: () => string[], drawn: () => void) {

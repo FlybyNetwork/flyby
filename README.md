@@ -348,4 +348,4 @@ Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately. The 
 
 The models in that page are bought or freely licensed ones that may be played with but not passed on as files.
 So the built page goes into `apps/holdfast/game`, which is not in this repository. Without it the contract and the
-arena run, and <http://localhost:5181> says that the page is missing. The game names the makers under Settings.
+arena run, and <http://localhost:5181> says that the page is missing. The game names the makers in its credits.

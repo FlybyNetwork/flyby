@@ -21,7 +21,7 @@ export function showReadings(everyMs?: number) {
     set(
       "pace",
       paceText(s),
-      onDemand ? "Measured here. A call gets one at once" : isResting(s) ? "Resting. Any call wakes it" : `Measured here. The target is ${Math.round(1000 / blockMs)}`,
+      onDemand ? "They come with calls, so a quiet session makes fewer" : isResting(s) ? "Resting. Any call wakes it" : `Measured here. The target is ${Math.round(1000 / blockMs)}`,
     );
   }, everyMs);
   onLedger((l) => {

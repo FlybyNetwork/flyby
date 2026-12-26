@@ -29,6 +29,7 @@ export async function learnNames(status: Status) {
   for (const { stellar, symbol } of status.tokens) known.set(stellar, symbol);
   const contracts = await ownContracts();
   known.set(contracts.home, "The counter on this site");
+  await fetch("/oracle.json").then(async (r) => known.set(((await r.json()) as { home: string }).home, "The price oracle")).catch(() => {});
   return contracts;
 }
 

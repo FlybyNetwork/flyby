@@ -103,4 +103,5 @@ td.n { font-family: "Martian Mono Variable", ui-monospace, monospace; font-weigh
 .month figcaption { display: flex; justify-content: space-between; gap: 1rem; padding: 0.8rem var(--side) 0; border-top: 1px solid var(--ink); font: 600 0.9rem "Martian Mono Variable", ui-monospace, monospace; }
 .month figcaption span { white-space: nowrap; }
 .month .mid { margin-left: auto; }
+@media (max-width: 24rem) { .month figcaption { font-size: 0.75rem; gap: 0.5rem; } }
 .month figure p { padding: 0.5rem var(--side) 1.4rem; font-size: 0.95rem; }

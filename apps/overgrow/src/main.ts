@@ -292,6 +292,9 @@ async function open() {
       await player.fund().catch((e) => console.warn("No new funds:", e));
       await player.join(free[Math.floor((Math.random() * free.length) / 2)]!);
       grownAt = Number.NEGATIVE_INFINITY;
+      say("You have a seat.");
+      // Not from someone who went elsewhere meanwhile.
+      if (document.activeElement === document.body || document.activeElement === play) canvas.focus({ preventScroll: true });
     } catch (e) {
       console.warn(e);
       notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");

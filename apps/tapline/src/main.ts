@@ -3,6 +3,7 @@ import "@fontsource-variable/martian-mono";
 import "./style.css";
 import { addressOf, engineAddress, type Flyby, needsMemo, NotTaken, openFlyby, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
 import { whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
@@ -85,18 +86,7 @@ requestAnimationFrame(function frame() {
   requestAnimationFrame(frame);
 });
 
-for (const amount of STAKES) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.role = "radio";
-  button.textContent = `$${amount}`;
-  button.ariaChecked = String(amount === stake);
-  button.onclick = () => {
-    stake = amount;
-    for (const b of $("stakes").children) b.ariaChecked = String(b === button);
-  };
-  $("stakes").append(button);
-}
+choices($("stakes"), STAKES, stake, (dollars) => `$${dollars}`, (dollars) => void (stake = dollars));
 
 /** Someone who has tapped needs no telling how. */
 const TAPPED = "tapline-tapped";
@@ -112,7 +102,12 @@ async function tap(column: number, row: number) {
   const key = `${column}/${row}`;
   const pays = payAt(board, column, row);
   if (!player || marks.has(key)) return;
-  if (!pays) return play("refused");
+  if (!pays) {
+    play("refused");
+    // With none on sale the page says why.
+    if (board?.pays.some(Boolean)) notice("That square is not on sale. Tap one with a number in it.");
+    return;
+  }
   const cost = BigInt(stake) * DOLLAR;
   // One who has less than any stake gets new dollars.
   if (money !== undefined && money < cost && money >= BigInt(Math.min(...STAKES)) * DOLLAR) {
@@ -123,11 +118,11 @@ async function tap(column: number, row: number) {
   marks.set(key, mark);
   play("tap", { row });
   tapped();
-  const from = performance.now();
   let ready = false;
   try {
     if (await player.ready()) notice("Here are 1,000 more test dollars.");
     ready = true;
+    const from = performance.now();
     await player.tap(column, row, cost, BigInt(Math.floor(pays * 0.9)));
     $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
@@ -141,7 +136,7 @@ async function tap(column: number, row: number) {
 }
 
 function whyNotReady(e: unknown) {
-  if (!(e instanceof NotTaken)) return "The game did not answer, so nothing was staked. Tap again.";
+  if (!(e instanceof NotTaken) || e.message === "Too many calls") return "The game did not answer, so nothing was staked. Tap again.";
   if (e.message.startsWith("Too many")) return "Too many people behind your network's address have just started. Tap again in a minute.";
   return `${e.message}.`;
 }
@@ -229,7 +224,7 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     mark.ended = performance.now();
     if (paid > stake && !hasWon) {
       hasWon = true;
-      if (live && !player!.payee) notice(`You won ${dollars(paid)}. "Cash out" sends it to an account of your own.`);
+      if (live && !player!.payee) notice(`You were paid ${dollars(paid)}. "Cash out" sends it to an account of your own.`);
     }
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
     say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${dollars(paid || stake)}.`);

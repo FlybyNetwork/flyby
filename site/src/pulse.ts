@@ -79,6 +79,11 @@ async function readSession() {
     await seen();
     try {
       const answer = await fetch(`${GATEWAY}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
+      // It answers, only not to so many calls from one place. The last figures stand meanwhile.
+      if (answer.status === 429) {
+        await wait(every);
+        continue;
+      }
       if (!answer.ok) throw new Error(String(answer.status));
       const status = (await answer.json()) as Status;
       const at = performance.now();

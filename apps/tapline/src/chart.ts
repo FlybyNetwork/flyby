@@ -214,6 +214,13 @@ export class Chart {
       }
     }
 
+    font(10);
+    pen.textAlign = "left";
+    pen.fillStyle = colours.faint;
+    for (let r = first.row; r <= end.row; r += 2) {
+      pen.fillText((r * STEP).toLocaleString("en-US"), 6, this.y(r * STEP) - 7);
+    }
+    pen.textAlign = "center";
     for (const mark of marks) this.mark(mark, columnWidth, rowHeight, text, font);
 
     pen.lineWidth = 3;
@@ -235,13 +242,6 @@ export class Chart {
     pen.beginPath();
     pen.arc(tip.x, tip.y, 6, 0, 7);
     pen.fill();
-
-    font(10);
-    pen.textAlign = "left";
-    pen.fillStyle = colours.faint;
-    for (let r = first.row; r <= end.row; r += 2) {
-      pen.fillText((r * STEP).toLocaleString("en-US"), 6, this.y(r * STEP) - 7);
-    }
   }
 
   private mark(
@@ -268,14 +268,9 @@ export class Chart {
     font(text, 700);
     pen.fillStyle = state === "won" ? colours.paper : state === "lost" ? colours.loss : colours.ink;
     const label =
-      state === "won"
-        ? `+${payout.toFixed(2)}`
-        : state === "lost"
-          ? `−${stake.toFixed(2)}`
-          : state === "back"
-            ? "refund"
-            : payout.toFixed(2);
-    pen.fillText(label, x + width / 2, y + height / 2);
+      state === "lost" ? `−${stake.toFixed(2)}` : state === "back" ? "refund" : payout.toFixed(2);
+    // On a narrow screen a square that ended is half off the edge.
+    pen.fillText(label, Math.max(x + width / 2, pen.measureText(label).width / 2 + 4), y + height / 2);
     pen.globalAlpha = 1;
   }
 }

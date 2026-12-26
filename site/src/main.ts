@@ -327,8 +327,8 @@ onSession((s) => {
     ? "Not answering"
     : isResting(s)
       ? `Resting at ${paceText(s)} blocks a second`
-      : `${paceText(s)} blocks a second, measured`;
-  if (s) $("target").textContent = s.status.onDemand ? "One as soon as a call comes" : `Target: one every ${s.status.blockMs} ms`;
+      : `${paceText(s)} blocks a second now`;
+  if (s) $("target").textContent = s.status.onDemand ? "They come with calls: fewer while it is quiet" : `Target: one every ${s.status.blockMs} ms`;
 });
 onLedger((l) => {
   if (!l) return;

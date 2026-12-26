@@ -7,6 +7,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { type How, TooLittle } from "../../account.ts";
 import { past } from "../../past.ts";
 import { forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
+import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
 import { whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
@@ -80,7 +81,7 @@ let told = "";
 const tell = (price: number) => ($("said").textContent = told = offer(price).text);
 
 const chart = new Chart($<HTMLCanvasElement>("chart"), (price, keys) => {
-  if (!ready) return;
+  if (!ready) return notice(settingUp ? "Your account is still being set up." : "First choose how to trade.");
   // The market may have passed the price since, and then the order would be the other way round.
   if (keys && offer(price).text !== told) return void tell(price);
   void place({ buy: offer(price).buy, price, lots: lots(), rest: true });
@@ -96,19 +97,10 @@ requestAnimationFrame(function frame() {
   requestAnimationFrame(frame);
 });
 
-for (const choice of AMOUNTS) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.role = "radio";
-  button.textContent = `${choice} XLM`;
-  button.ariaChecked = String(choice === amount);
-  button.onclick = () => {
-    amount = choice;
-    for (const b of $("amounts").children) b.ariaChecked = String(b === button);
-    showNow();
-  };
-  $("amounts").append(button);
-}
+choices($("amounts"), AMOUNTS, amount, (xlm) => `${xlm} XLM`, (xlm) => {
+  amount = xlm;
+  showNow();
+});
 
 /** What pressing Buy or Sell would trade now. */
 function quote(buy: boolean) {
@@ -284,9 +276,10 @@ async function begin(flyby: Flyby, how: How) {
   const buttons = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("passkey"), $<HTMLButtonElement>("connect")];
   const steps = $("steps");
   for (const button of buttons) button.disabled = true;
-  const at = (step: number) => [...steps.children].forEach((li, i) => {
-    li.className = i < step ? "" : i === step ? "now" : "todo";
-  });
+  const at = (step: number) => {
+    [...steps.children].forEach((li, i) => (li.className = i < step ? "" : i === step ? "now" : "todo"));
+    $("said").textContent = steps.children[step]?.textContent ?? "";
+  };
   const showSteps = () => {
     settingUp = true;
     notice("");
