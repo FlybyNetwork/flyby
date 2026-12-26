@@ -31,8 +31,8 @@ export interface Game { hub: string; operator: number; app: string; home: string
 export interface Arena extends Region { site: string }
 /** Those this page was built with. */
 export const ARENAS: Arena[] = JSON.parse(import.meta.env?.VITE_HOLDFAST_REGIONS || "[]");
-/** `region` is the name of the one played in, if `enter` was given a list. */
-interface Seated { match: Match; player: Shooter; seat: number; bots: string[]; region?: string; stop(): void }
+/** `region` is the name of the one played in, if `enter` was given a list. `unhear` ends the news to its `on`, and that of no other. */
+interface Seated { match: Match; player: Shooter; seat: number; bots: string[]; region?: string; stop(): void; unhear(): void }
 
 const REGION = "holdfast-region";
 /** Those that did not let the player in, for the next try to find another. */
@@ -81,17 +81,17 @@ function letGo() {
 const SILENT_MS = 3000;
 /** Where the game now played is named. */
 let watched: string | undefined;
-let opened: Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; on: Watcher; stop(): void }> | undefined;
+let opened: Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; hear: Set<Watcher>; stop(): void }> | undefined;
 
 /** The session and its news, once for as long as the page lives. */
 const open = (where: string | Arena[]) => (opened ??= (async () => {
   if (!(await alone())) throw new Error("You are playing in another window.");
   const { flyby, game, file, region } = await reach(where);
-  const on: Watcher = {};
+  const hear = new Set<Watcher>();
   const player = new Shooter(flyby, game.app, key());
   const match = new Match({
-    shot: (s) => on.shot?.(s), spawned: (n) => on.spawned?.(n), seats: () => on.seats?.(),
-    round: (...now) => on.round?.(...now), connected: () => on.connected?.(),
+    shot: (s) => hear.forEach((on) => on.shot?.(s)), spawned: (n) => hear.forEach((on) => on.spawned?.(n)), seats: () => hear.forEach((on) => on.seats?.()),
+    round: (...now) => hear.forEach((on) => on.round?.(...now)), connected: () => hear.forEach((on) => on.connected?.()),
   });
   const unfollow = match.follow(flyby, engineAddress(game.app));
   let stopped = false;
@@ -112,13 +112,13 @@ const open = (where: string | Arena[]) => (opened ??= (async () => {
   }
   if (watched !== file) whenMoved(file, () => watched === file && location.reload(), game.app);
   watched = file;
-  return { match, player, bots: game.bots, region, on, stop };
+  return { match, player, bots: game.bots, region, hear, stop };
 })().catch((e) => {
   letGo();
   throw e;
 }));
 
-/** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on. */
+/** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on, as do those of earlier calls. */
 export async function enter(where: string | Arena[], on: Watcher): Promise<Seated> {
   // One that has gone silent is given up, for another region if there is one.
   await opened?.then((o) => o.match.quiet() > SILENT_MS && (o.stop(), o.region && failed.add(o.region)), () => {});
@@ -130,8 +130,8 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
     throw e;
   });
   if (region) keep(region);
-  Object.assign(session.on, on);
-  return { match, player, seat, bots, region, stop };
+  session.hear.add(on);
+  return { match, player, seat, bots, region, stop, unhear: () => void session.hear.delete(on) };
 }
 
 async function stand({ match, player }: { match: Match; player: Shooter }): Promise<number> {

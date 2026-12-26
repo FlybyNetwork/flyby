@@ -7,7 +7,7 @@ const refused = (why: string) => Object.assign(new Error(why), { refused: true }
 const soon = (then: () => void) => setTimeout(then, 200);
 
 /** What the test's session does: who is there, and how it answers. */
-let match!: game.Match;
+let match!: Room;
 let opens: (...how: unknown[]) => Promise<unknown>;
 let join: (seat: number) => void;
 let joined: number[];
@@ -19,6 +19,11 @@ const someone = (seat: number, name: string, { alive = true, heard = match.now()
 const me = () => [...match.fighters.values()].find((f) => f.name === "me");
 
 class Room extends game.Match {
+  watcher: game.Watcher;
+  constructor(watcher: game.Watcher) {
+    super(watcher);
+    this.watcher = watcher;
+  }
   override follow() {
     match = this;
     this.isRead = true;
@@ -110,6 +115,17 @@ test("stopping twice leaves the session opened since alone", async () => {
   const match = (await enter("gateway", {})).match;
   first();
   assert.equal((await enter("gateway", {})).match, match);
+});
+
+test("whoever got in twice hears of everything by both, until one is done with", async () => {
+  const heard: string[] = [];
+  const get = (name: string) => enter("gateway", { spawned: () => heard.push(name) });
+  const [one, two] = await Promise.all([get("one"), get("two")]);
+  ({ stop } = one);
+  match.watcher.spawned!(3);
+  two.unhear();
+  match.watcher.spawned!(3);
+  assert.deepEqual(heard, ["one", "two", "one"]);
 });
 
 test("a page that stopped starts afresh and lets another window play", async () => {

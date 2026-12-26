@@ -129,10 +129,14 @@ async function settled<T>(
 }
 
 /** Nobody said what became of a call. It may have run, so look before you send it again. */
-export class NoAnswer extends Error {}
+export class NoAnswer extends Error {
+  override name = "NoAnswer";
+}
 
 /** The session did not take a call or a deposit, so nothing happened. The message says why. */
-export class NotTaken extends Error {}
+export class NotTaken extends Error {
+  override name = "NotTaken";
+}
 
 /** Sends one call and waits for it; throws if the contract refuses it. Given
  * the contract's `method`, the error's message is the refusal's name. */
