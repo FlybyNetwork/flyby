@@ -775,8 +775,10 @@ fn the_owner_can_take_only_what_is_free() {
         .fails(TaplineError::NotOwner);
     g.run("owner", move || app().withdraw(free + 1))
         .fails(TaplineError::PoolTooSmall);
-    g.run("owner", || app().withdraw(-1))
-        .fails(TaplineError::BadAmount);
+    for amount in [0, -1] {
+        g.run("owner", move || app().withdraw(amount))
+            .fails(TaplineError::BadAmount);
+    }
     g.run("owner", move || app().withdraw(free))
         .assert_success();
     g.next_block();
