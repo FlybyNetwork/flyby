@@ -186,6 +186,11 @@ test("a new player whose network has had its share of tokens is told so", async 
     throw new sdk.NoAnswer("This account has no session tokens, which every call needs");
   };
   await assert.rejects(play(), /Too many new players from your network/);
+  // A crowd passes in seconds and has nothing to do with new players.
+  fund = () => {
+    throw new sdk.NotTaken("Too many calls");
+  };
+  await assert.rejects(play(), /^Error: Too many calls\.$/);
 });
 
 test("a line that is down while a player comes back to life costs them no seat", async () => {
@@ -216,6 +221,25 @@ test("a seated player whom a full session does not bring back hears why within s
   };
   await assert.rejects(play(), /run out of room/);
   assert(spawned < 15, `${spawned} times`);
+});
+
+test("a wait for the next round takes nothing from the patience with a line that is down", async (t) => {
+  await play();
+  const began = performance.now();
+  let rested = 0;
+  t.mock.method(performance, "now", () => began + rested);
+  const before = spawned;
+  spawn = () => {
+    if (spawned < before + 3) throw new sdk.NotTaken("Nothing was sent: the session did not answer");
+  };
+  match.round.starts = Number.MAX_SAFE_INTEGER;
+  someone(7, "me", { alive: false });
+  setTimeout(() => {
+    rested = 11_000;
+    match.round.starts = 0;
+  }, 250);
+  await play();
+  assert.deepEqual([me()?.alive, spawned], [true, before + 3]);
 });
 
 test("a seated player hears that the arena is closed", async () => {

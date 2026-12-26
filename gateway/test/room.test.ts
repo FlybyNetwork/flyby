@@ -45,7 +45,7 @@ for (const [name, start] of [["Overgrow", startOvergrow], ["Holdfast", startHold
     assert.deepEqual(first.told, ["deployed", "deployed", "opened"]);
     // A host that runs somewhere has a file with these names in it.
     const saved = JSON.parse(readFileSync(file, "utf8"));
-    assert.deepEqual(Object.keys(saved).sort(), ["app", "bots", "engine", "funded", "hash", "home", "stellar"]);
+    assert.deepEqual(Object.keys(saved).sort(), ["app", "bots", "contract", "engine", "funded", "hash", "home", "stellar"]);
     assert.deepEqual(await once(), { ...first, told: [] });
   });
 }

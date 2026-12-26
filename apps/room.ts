@@ -1,6 +1,7 @@
 // Opens the one room of a game whose best players are kept on Stellar: deploys both halves once and lends the
 // standings to the session. The half on Stellar only keeps the standings, so every such game deploys the same one.
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
@@ -21,6 +22,8 @@ export interface Room {
   app?: string;
   /** What both were made from. */
   hash?: string;
+  /** What the game's own contract was made from. */
+  contract?: string;
 }
 
 type Start = NonNullable<Parameters<typeof deploy>[3]>;
@@ -45,7 +48,9 @@ export async function openRoom(
     saved.funded = true;
     store();
   }
-  sameCode(saved, [readFileSync(game.code), readFileSync(WASM)], report);
+  const contract = createHash("sha256").update(readFileSync(game.code)).digest("hex");
+  // `refuses`: the game's own contract is another one, not just the one that keeps the standings.
+  sameCode(saved, [readFileSync(game.code), readFileSync(WASM)], (event) => report({ ...event, refuses: saved.contract !== contract }));
   if (!saved.home) {
     const wasmHash = await uploadCode(network, owner, readFileSync(WASM));
     const made = await Standings.deploy({ hub, host: owner.publicKey() }, { ...options, wasmHash });
@@ -56,6 +61,7 @@ export async function openRoom(
   if (!saved.app) {
     const app = await deploy(wallet, readFileSync(game.code), 50n * TOKEN, game.start(toEngine(saved.home)));
     await lasting(flyby);
+    saved.contract = contract;
     saved.app = toBase58(app);
     store();
     report({ kind: "deployed", app: saved.app });

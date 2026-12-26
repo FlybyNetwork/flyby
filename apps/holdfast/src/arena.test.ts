@@ -13,9 +13,9 @@ test("a new contract gets a new arena once the page is packed for it, and the ol
   const room = join(dir, "host.json");
   let made = 0;
   const kinds: unknown[] = [];
-  const open = (code: string, packed: boolean) => openArena(room, async (report) => {
+  const open = (code: string, packed: boolean, refuses = true) => openArena(room, async (report) => {
     const saved = load<{ app?: string; hash?: string }>(room, () => ({}));
-    sameCode(saved, [Buffer.from(code)], report);
+    sameCode(saved, [Buffer.from(code)], (event) => report({ ...event, refuses }));
     saved.app ??= `arena${++made}`;
     save(room, saved);
     return saved.app;
@@ -29,6 +29,8 @@ test("a new contract gets a new arena once the page is packed for it, and the ol
   assert.deepEqual(kinds, ["new arena"]);
   assert.equal(JSON.parse(readFileSync(`${room}.arena1`, "utf8")).app, "arena1");
   assert.equal(await open("two", true), "arena2");
+  // Only the contract that keeps the standings is another one.
+  assert.equal(await open("three", true, false), "arena2");
 
   await assert.rejects(openArena(room, async () => { throw new Error("no session"); }, () => {}, true), /no session/);
   assert.ok(existsSync(room));

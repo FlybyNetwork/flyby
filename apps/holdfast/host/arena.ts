@@ -17,11 +17,11 @@ export function isPacked(madeFor = MADE_FOR, game = fileURLToPath(new URL("../ga
 /** An arena of another contract would refuse all that the page and the computer players do, and it holds nobody's
  * money, so a new one takes its place. The old one's keys stay beside it. */
 export async function openArena<T>(room: string, start: (report: Report) => Promise<T>, log: Report, packed = isPacked()): Promise<T> {
-  if (!packed) log({ kind: "old page", note: "The page in apps/holdfast/game was not packed for this contract, so an arena that is open stays as it is. Pack the page again" });
+  if (!packed) log({ kind: "old page", note: "The page in apps/holdfast/game was not packed for this contract. An arena that is open stays as it is, and in a new one nobody could move. Pack the page again" });
   let old: string | undefined;
   const game = await start((event) => {
     // `start.ts` leaves the page as it is if it reads of an old contract.
-    if (event.kind !== "old contract" || !packed) return log(event);
+    if (event.kind !== "old contract" || !event.refuses || !packed) return log(event);
     old = String(event.app);
     throw new Error("It is not opened any more");
   }).catch((e) => {
