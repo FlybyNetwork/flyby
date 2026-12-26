@@ -935,6 +935,23 @@ test("a refused call is named", async () => {
   await assert.rejects(sent, { message: "NotKeeper" });
 });
 
+// Stock Thruput answers with what was there before now and then.
+test("whoever has the answer to a call reads what it did", { skip: !process.env.FLYBY_ENGINE }, async () => {
+  const signer = Ed25519Signer.fromSeed(randomBytes(32));
+  const wallet = openWallet(flyby.client, signer);
+  await fund(operator, wallet.account.address, 300n * TOKEN);
+  const feed = await deploy(operator, engineCode("flyby_feed"), 10n * TOKEN, (at) =>
+    FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }));
+  const late: bigint[] = [];
+  for (let price = 1n; price <= 300n; price++) {
+    const call = FlybyFeed.v0_1.push.call({ address: feed, gasLimit: gas(), args: { price, seen: 0n, until: 2n ** 64n - 1n } });
+    await wallet.executeCallsAndWait({ calls: [call], gasLimit: gas() });
+    const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address: feed, args: undefined });
+    if (value?.price !== price) late.push(price);
+  }
+  assert.deepEqual(late, []);
+});
+
 test("a call and its answer take one trip to the gateway", async (t) => {
   const player = flyby.wallet(randomBytes(32));
   await fund(operator, player.account.address, 300n * TOKEN);
