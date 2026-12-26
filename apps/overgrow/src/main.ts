@@ -21,6 +21,7 @@ import {
 } from "./garden.ts";
 import { Overgrow } from "./overgrow.ts";
 import { Painter, PLANTS } from "./painter.ts";
+import { Pretend } from "./pretend.ts";
 import { startSounds } from "./sounds.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -118,14 +119,34 @@ function showSizes() {
   }
 }
 
+const pretend = new Pretend();
+/** For those who want nothing to move, a picture of one half grown. */
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+if (still) for (let beat = 0; beat < ROUND / 2; beat++) pretend.step();
+let pretending = false;
+/** Instead of an empty garden, or one that stopped, one the page makes up. Not for a player, who has to see the real one. */
+function showPretend(on: boolean) {
+  if (on && still) {
+    if (!pretending) painter.show(pretend.cells);
+  } else if (on) {
+    const grown = pretend.at(performance.now());
+    if (grown) painter.show(grown.cells);
+    for (const { seat, cell } of grown?.seeds ?? []) painter.seed(seat, cell);
+  } else if (pretending && board) painter.show(board.cells);
+  pretending = on;
+}
+
 function showClock() {
-  const asleep = performance.now() - grownAt > 3000;
+  const silent = performance.now() - grownAt;
+  const asleep = silent > 3000;
+  // One that is awake grows four times a second.
+  showPretend(silent > 1500 && seatOf(me?.name) < 0);
   const step = Number(board?.step ?? 0);
   const left = Math.ceil(((step < ROUND ? ROUND : ROUND + REST) - step) * (BEAT_MS / 1000));
   $("left").textContent = asleep || !board ? "" : `${left} s`;
   if (board) {
     $("phase").textContent = asleep
-      ? "The garden is asleep. Take a seat to wake it."
+      ? pretending ? "The garden is asleep, so this one is made up. Take a seat to wake the real one." : "The garden is asleep. Take a seat to wake it."
       : step < ROUND ? "left in this round" : "to the next round";
   }
   const ready = Math.min(1, 1 - (readyAt - performance.now()) / SEED_MS);
