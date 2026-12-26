@@ -150,6 +150,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       $("notice").textContent = "Handing the counter over. This one is a Stellar transaction, so it takes a ledger or two";
       hero.leave(String(onStellar));
       await trip.handOver();
+      hero.away();
       lastFlight = trip.delegation;
       // Stellar's events may have told of it before the call returned.
       recent.forEach(logFlight);
@@ -232,6 +233,7 @@ function logFlight(e: Entry) {
   // A hand-over's place in line is the record's number from then on.
   const flight = e.fields.delegation ?? (e.name === "delegated" ? e.fields.arrival : undefined);
   if (flight === undefined || flight !== lastFlight) return;
+  if (e.name === "delegated" || e.fields.released) hero.told(e.ledger, !!e.fields.released);
   log(`${nameOf(e)}, in ledger ${e.ledger}`, txLink(e.tx), e.id);
 }
 

@@ -21,6 +21,11 @@ export interface Moment {
 export interface Flight {
   up: number;
   down: number;
+  /** The ledger it left Stellar in, once that has closed, and the one it came back in. */
+  left?: number;
+  home?: number;
+  /** How far it has moved from the ledger that is open to `left`, or `home`, 0 to 1. */
+  set: number;
   /** How far it has gone along the session, 0 to 1. */
   along: number;
   value: string;
@@ -34,7 +39,11 @@ const PITCH = 24;
 const CELL = 18;
 const WIDE = ROWS * PITCH;
 const SLAB = 148;
+const [YAW, TILT] = [(-20 * Math.PI) / 180, (33 * Math.PI) / 180];
 const [HIGH, LOW] = [112, -112];
+/** Where a record's middle is, on Stellar and on the session. */
+const [REST, FLIES] = [LOW + 18, HIGH + 34];
+const CUBE = 34;
 const INK = "247 248 248";
 const HOT = "253 218 36";
 /** Seconds it takes the row of ledgers to move up by one. */
@@ -50,49 +59,13 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 type Spot = readonly [x: number, y: number];
 
-/** How a strip lies in the picture: from along it, up, and across it, to a spot. */
-export interface View {
-  at(x: number, y: number, z: number): Spot;
-  /** How much larger than drawn things near the newest block are. */
-  size: number;
-  /** How far back a strip is seen. */
-  far: number;
-  flat?: boolean;
-  /** Runs into the dark on the left and right, or not. */
-  sides: boolean;
-}
-
-const rad = (degrees: number) => (degrees * Math.PI) / 180;
-
-/** Seen from the side and above, without perspective. */
-export function slanted(w: number, h: number, yaw = rad(-20), tilt = rad(33)): View {
-  const size = Math.max(0.5, Math.min(1.35, w / 1440, h / 560));
-  // The newest blocks stand at the right, with room for those to come.
-  const [mx, my] = [w * (w < 700 ? 0.86 : 0.8), h * (w < 700 ? 0.4 : 0.42)];
-  return {
-    size, far: w / size / Math.cos(yaw), sides: true,
-    at: (x, y, z) => [mx + (x * Math.cos(yaw) - z * Math.sin(yaw)) * size, my + ((x * Math.sin(yaw) + z * Math.cos(yaw)) * Math.sin(tilt) - y * Math.cos(tilt)) * size],
-  };
-}
-
-/** Straight from the front: two tapes, one over the other. */
-export function flat(w: number, h: number): View {
-  const size = Math.max(0.55, Math.min(1.25, w / 1440, h / 480));
-  const [mx, my] = [w * (w < 700 ? 0.9 : 0.8), h * 0.5];
-  return { size, far: w / size, sides: true, flat: true, at: (x, y, z) => [mx + x * size, my + (z - y * 1.12) * size] };
-}
-
-/** From between the two layers, looking back along them. */
-export function corridor(w: number, h: number): View {
-  const size = Math.max(0.6, Math.min(1.6, w / 1100, h / 420));
-  const deep = 330;
-  return {
-    size, far: 5200, sides: false,
-    at: (x, y, z) => {
-      const near = (deep / Math.max(40, deep * 0.72 - x)) * size;
-      return [w * 0.5 + z * near * 2.1, h * 0.5 - y * near * 0.95];
-    },
-  };
+/** A record in the picture: where it is, over which ledger it rose, and over which it comes down. */
+interface Way {
+  record: Flight;
+  start: number;
+  x: number;
+  y: number;
+  end?: number;
 }
 
 export class Strips {
@@ -100,14 +73,22 @@ export class Strips {
   readonly #w: number;
   readonly #h: number;
   readonly #size: number;
-  readonly #view: View;
+  /** How far back a strip is seen. */
+  readonly #far: number;
+  readonly #middle: Spot;
 
-  constructor(c: CanvasRenderingContext2D, w: number, h: number, view = slanted(w, h)) {
-    [this.#c, this.#w, this.#h, this.#view, this.#size] = [c, w, h, view, view.size];
+  constructor(c: CanvasRenderingContext2D, w: number, h: number) {
+    [this.#c, this.#w, this.#h] = [c, w, h];
+    this.#size = Math.max(0.5, Math.min(1.35, w / 1440, h / 560));
+    this.#far = w / this.#size / Math.cos(YAW);
+    // The newest blocks stand at the right, with room for those to come.
+    this.#middle = [w * (w < 700 ? 0.86 : 0.8), h * (w < 700 ? 0.4 : 0.42)];
   }
 
-  at(x: number, y: number, z: number) {
-    return this.#view.at(x, y, z);
+  /** From along a strip, up, and across it, to a spot in the picture: seen from the side and above, without perspective. */
+  at(x: number, y: number, z: number): Spot {
+    const [right, near] = [x * Math.cos(YAW) - z * Math.sin(YAW), x * Math.sin(YAW) + z * Math.cos(YAW)];
+    return [this.#middle[0] + right * this.#size, this.#middle[1] + (near * Math.sin(TILT) - y * Math.cos(TILT)) * this.#size];
   }
 
   #line(spots: Spot[], close = false) {
@@ -136,10 +117,15 @@ export class Strips {
     c.clearRect(0, 0, this.#w, this.#h);
     c.lineJoin = "round";
     this.#ledgers(m);
-    this.#way(m);
+    const way = m.record?.seen ? this.#way(m, m.record) : undefined;
+    if (way) this.#path(way, LOW, HIGH);
+    if (way && way.y < HIGH) this.#cube(way);
     this.#blocks(m);
-    if (m.record) this.#cube(m.record);
-    if (!this.#view.sides) return;
+    if (way) this.#path(way, HIGH, Infinity);
+    if (way && way.y >= HIGH) this.#cube(way);
+    const [each, every] = [1000 / Math.max(1, m.pace), m.every];
+    this.#name(HIGH, "Flyby session", m.pace > 3 ? `a block every ${each.toFixed(0)} ms` : "at rest");
+    this.#name(LOW, "Stellar", `a ledger every ${every.toFixed(every < 9.95 ? 1 : 0)} s`);
     // Both ends run out into the dark.
     const fade = c.createLinearGradient(0, 0, this.#w, 0);
     for (const [at, dark] of [[0, 1], [0.24, 0], [0.9, 0], [1, 1]] as const) fade.addColorStop(at, `rgb(0 0 0 / ${dark})`);
@@ -151,9 +137,9 @@ export class Strips {
 
   /** The two edges a strip runs between, on past the newest block. */
   #rails(y: number, alpha: number) {
-    const far = this.#view.far * 1.2;
+    const far = this.#far * 1.2;
     this.#c.beginPath();
-    for (const z of [-WIDE / 2 - 9, WIDE / 2 + 9]) this.#line([this.at(-far, y, z), this.at(this.#view.sides ? far : 200, y, z)]);
+    for (const z of [-WIDE / 2 - 9, WIDE / 2 + 9]) this.#line([this.at(-far, y, z), this.at(far, y, z)]);
     this.#stroke(INK, alpha);
   }
 
@@ -163,7 +149,7 @@ export class Strips {
     const now = Math.floor(block);
     // Whole columns move on as the newest one fills.
     const run = (block / ROWS) * PITCH;
-    const kept = Math.min(1400, Math.ceil(this.#view.far / PITCH) * ROWS);
+    const kept = Math.min(1400, Math.ceil(this.#far / PITCH) * ROWS);
     const place = (n: number) => ({ x: Math.floor(n / ROWS) * PITCH - run, z: (n % ROWS) * PITCH - WIDE / 2 + (PITCH - CELL) / 2 });
     const old: number[] = [];
     c.beginPath();
@@ -205,10 +191,10 @@ export class Strips {
   #ledgers({ ledger, since, every }: Moment) {
     const c = this.#c;
     this.#rails(LOW, 0.1);
-    const slid = (1 - glide(since, 0, SLIDE)) * WIDE;
+    const slid = this.#slid(since);
     const inset = (WIDE - SLAB) / 2;
     const thick = 13;
-    const many = Math.ceil(this.#view.far / WIDE) + 1;
+    const many = Math.ceil(this.#far / WIDE) + 1;
     for (let k = many; k >= 0; k--) {
       const x = -(k + 1) * WIDE + inset + slid;
       const z = -SLAB / 2;
@@ -241,98 +227,117 @@ export class Strips {
       this.#fill(INK, 0.018 + 0.2 * fresh);
       this.#stroke(INK, 0.3 + 0.6 * fresh);
       c.beginPath();
-      const [under, side, corner] = [this.at(x, LOW - thick, z + SLAB), this.at(x + SLAB, LOW - thick, z + SLAB), this.at(x + SLAB, LOW - thick, z)];
-      this.#line([e, under, side, d]);
-      this.#line([side, corner, b]);
+      const [corner, under, side] = [this.at(x, LOW - thick, z), this.at(x, LOW - thick, z + SLAB), this.at(x + SLAB, LOW - thick, z + SLAB)];
+      this.#line([a, corner, under, side, d]);
+      this.#line([e, under]);
       this.#stroke(INK, 0.16 + 0.3 * fresh);
-      this.#number(`${(ledger - k + 1).toLocaleString("en")}`, x + 12, z + SLAB - 14, 0.42 + 0.5 * fresh);
+      this.#text((ledger - k + 1).toLocaleString("en"), x + 12, LOW, z + SLAB - 14, `rgb(${INK} / ${0.42 + 0.5 * fresh})`, '500 15px "Geist Mono Variable", monospace');
     }
   }
 
-  /** Text that lies in the strip. */
-  #number(text: string, x: number, z: number, alpha: number) {
+  /** How far the row of ledgers still has to move up after the last one closed. */
+  #slid(since: number) {
+    return (1 - glide(since, 0, SLIDE)) * WIDE;
+  }
+
+  /** Text that lies in a strip. */
+  #text(text: string, x: number, y: number, z: number, colour: string, font: string) {
     const c = this.#c;
-    const [from, along, across] = [this.at(x, LOW, z), this.at(x + 10, LOW, z), this.at(x, LOW, z + 10)];
+    const [from, along, across] = [this.at(x, y, z), this.at(x + 10, y, z), this.at(x, y, z + 10)];
     c.save();
     c.transform((along[0] - from[0]) / 10, (along[1] - from[1]) / 10, (across[0] - from[0]) / 10, (across[1] - from[1]) / 10, from[0], from[1]);
-    c.font = '500 15px "Geist Mono Variable", monospace';
-    c.fillStyle = `rgb(${INK} / ${alpha})`;
+    c.font = font;
+    c.fillStyle = colour;
     c.fillText(text, 0, 0);
+    const { width } = c.measureText(text);
     c.restore();
+    return width;
   }
 
-  #where({ up, down, along }: Flight) {
-    const x = mix(-WIDE * 2.5, -WIDE / 2, along);
-    return { x, y: mix(LOW + 26, HIGH + 58, up * (1 - down)) };
+  /** What a strip is, along the edge that no record passes. */
+  #name(y: number, name: string, pace: string) {
+    const tall = Math.max(19, 13 / this.#size);
+    const font = (weight: number) => `${weight} ${tall}px "Geist Variable", system-ui, sans-serif`;
+    const x = -WIDE * (this.#w < 700 ? 3.4 : 4.2);
+    const z = y === HIGH ? -WIDE / 2 - 22 : WIDE / 2 + 18 + tall;
+    const wide = this.#text(name, x, y, z, `rgb(${INK} / 0.95)`, font(500));
+    if (this.#w >= 700) this.#text(pace, x + wide + tall * 0.6, y, z, `rgb(${INK} / 0.5)`, font(400));
   }
 
-  /** The line between the layers that a record follows. */
-  #way({ record }: Moment) {
-    if (!record?.seen) return;
+  /** Where a record is, and the two ledgers it goes between. */
+  #way({ ledger, since }: Moment, record: Flight): Way {
+    const slid = this.#slid(since);
+    // Where a ledger lies: the open one at the right, those that closed to its left.
+    const lies = (n: number) => Math.max(-this.#far * 1.1, (n - ledger - 1.5) * WIDE + slid);
+    const open = -WIDE / 2;
+    const { left, home, up, down, along, set } = record;
+    const start = left === undefined ? open : mix(open, lies(left), home === undefined ? set : 1);
+    const x = home === undefined ? mix(start, open, along) : mix(open, lies(home), set);
+    return { record, start, x, y: mix(REST, FLIES, up * (1 - down)), end: down > 0 ? x : undefined };
+  }
+
+  /** The way it went, from the ledger it left, along the session, and down to the one it joins: the part between two heights. */
+  #path({ record, start, x, y, end }: Way, from: number, to: number) {
     const c = this.#c;
-    const { x, y } = this.#where(record);
-    const moving = Math.sin(Math.PI * record.up) + Math.sin(Math.PI * record.down);
-    c.beginPath();
-    this.#line([this.at(x, LOW, 0), this.at(x, HIGH + 50, 0)]);
-    c.setLineDash([2, 5]);
-    this.#stroke(HOT, 0.28 * record.seen + 0.3 * moving);
-    c.setLineDash([]);
-    if (moving < 0.02) return;
-    const tail = record.down > 0 ? 70 : -70;
-    const [from, to] = [this.at(x, y + tail, 0), this.at(x, y, 0)];
-    const shade = c.createLinearGradient(...from, ...to);
-    shade.addColorStop(0, `rgb(${HOT} / 0)`);
-    shade.addColorStop(1, `rgb(${HOT} / ${moving})`);
-    c.beginPath();
-    this.#line([from, to]);
-    c.lineWidth = 1.5;
-    c.strokeStyle = shade;
-    c.stroke();
-  }
-
-  #cube(record: Flight) {
-    if (!record.seen) return;
-    const c = this.#c;
-    const { x, y } = this.#where(record);
-    const side = 34 + record.beat * 4;
-    if (this.#view.flat) {
-      const [cx, cy] = this.at(x, y, 0);
-      const half = (side / 2) * this.#size;
-      c.beginPath();
-      c.rect(cx - half, cy - half, half * 2, half * 2);
-      c.fillStyle = `rgb(8 9 10 / ${0.92 * record.seen})`;
-      c.fill();
-      this.#fill(HOT, (0.1 + 0.4 * record.beat) * record.seen);
-      this.#stroke(HOT, 0.95 * record.seen, 1.25);
-      this.#value(record, cx, cy - half - 10);
-      return;
+    const { seen } = record;
+    const between = (height: number) => Math.max(from, Math.min(to, height));
+    const upright = (x: number, low: number, high: number) => between(low) < between(high) && this.#line([this.at(x, between(low), 0), this.at(x, between(high), 0)]);
+    if (from === LOW) {
+      this.#mark(start, record.left === undefined ? "Leaving" : "Left here", seen);
+      if (end !== undefined) this.#mark(end, record.home === undefined ? "Returning" : "Back here", seen * glide(record.down, 0, 0.3));
     }
-    const [low, high] = [y - side / 2, y + side / 2];
-    const ring = (y: number) => [this.at(x - side / 2, y, -side / 2), this.at(x + side / 2, y, -side / 2), this.at(x + side / 2, y, side / 2), this.at(x - side / 2, y, side / 2)];
-    const [floor, roof] = [ring(low), ring(high)];
-    // What is behind it does not show through.
     c.beginPath();
-    this.#line([floor[3]!, floor[2]!, floor[1]!, roof[1]!, roof[0]!, roof[3]!], true);
-    c.fillStyle = `rgb(8 9 10 / ${0.92 * record.seen})`;
+    upright(start, LOW, end === undefined && record.along === 0 ? y : FLIES);
+    if (record.up === 1 && to > FLIES) this.#line([this.at(start, FLIES, 0), this.at(x, FLIES, 0)]);
+    if (end !== undefined) upright(x, y, FLIES);
+    this.#stroke(HOT, 0.6 * seen, 1.25);
+    if (end === undefined || record.down === 1) return;
+    c.beginPath();
+    upright(x, LOW, y);
+    c.setLineDash([2, 5]);
+    this.#stroke(HOT, 0.6 * seen);
+    c.setLineDash([]);
+  }
+
+  /** The ledger it left or joins, with the place it stood in. */
+  #mark(x: number, text: string, seen: number) {
+    const c = this.#c;
+    c.beginPath();
+    this.#square(x - SLAB / 2, LOW, -SLAB / 2, SLAB);
+    this.#fill(HOT, 0.05 * seen);
+    this.#stroke(HOT, 0.8 * seen, 1.25);
+    c.beginPath();
+    this.#square(x - CUBE / 2, LOW, -CUBE / 2, CUBE);
+    this.#stroke(HOT, 0.45 * seen);
+    this.#text(text, x - SLAB / 2 + 12, LOW, SLAB / 2 - 33, `rgb(${HOT} / ${seen})`, '500 16px "Geist Variable", system-ui, sans-serif');
+  }
+
+  #cube({ record: { beat, seen, value }, x, y }: Way) {
+    const c = this.#c;
+    const half = CUBE / 2 + beat * 2;
+    const corner = (side: number, up: number, near: number) => this.at(x + side * half, y + up * half, near * half);
+    const ring = (up: number) => [corner(-1, up, -1), corner(1, up, -1), corner(1, up, 1), corner(-1, up, 1)] as const;
+    const [floor, roof] = [ring(-1), ring(1)];
+    // Its top, its front and its left side face the eye. What is behind it does not show through.
+    c.beginPath();
+    this.#line([roof[0], roof[1], roof[2], floor[2], floor[3], floor[0]], true);
+    c.fillStyle = `rgb(8 9 10 / ${0.92 * seen})`;
     c.fill();
     c.beginPath();
-    this.#line(roof, true);
-    this.#fill(HOT, (0.1 + 0.4 * record.beat) * record.seen);
-    c.beginPath();
-    this.#line(roof, true);
-    this.#line([roof[3]!, floor[3]!, floor[2]!, floor[1]!, roof[1]!]);
-    this.#line([floor[2]!, roof[2]!]);
-    this.#stroke(HOT, 0.95 * record.seen, 1.25);
-    const [tx, ty] = this.at(x, high, 0);
-    this.#value(record, tx, ty - 20 * this.#size);
-  }
-
-  #value({ value, seen }: Flight, x: number, y: number) {
-    const c = this.#c;
+    this.#line([floor[0], floor[1], floor[2]]);
+    this.#line([floor[1], roof[1]]);
+    this.#stroke(HOT, 0.28 * seen);
+    for (const [face, light] of [[[...roof], 0.26], [[roof[3], roof[2], floor[2], floor[3]], 0.14], [[roof[0], roof[3], floor[3], floor[0]], 0.06]] as const) {
+      c.beginPath();
+      this.#line([...face], true);
+      this.#fill(HOT, (light + 0.4 * beat) * seen);
+      this.#stroke(HOT, seen, 1.25);
+    }
+    const [tx, ty] = this.at(x, y + half, 0);
     c.font = `500 ${Math.max(12, 15 * this.#size)}px "Geist Variable", system-ui, sans-serif`;
     c.textAlign = "center";
     c.fillStyle = `rgb(${HOT} / ${seen})`;
-    c.fillText(value, x, y);
+    c.fillText(value, tx, ty - 20 * this.#size);
     c.textAlign = "left";
   }
 }
@@ -348,7 +353,9 @@ export function example(ledger: number, since: number, every: number): Flight & 
   const falls = lands - 1.1;
   const changes = Math.max(0, Math.min(falls, at) - above) / 0.12;
   const beat = at > above && at < falls ? Math.exp(-(changes % 1) * 2.2) : 0;
+  const left = ledger - (ledger % turns);
   return {
+    left, home: at >= lands ? left + turns - 1 : undefined, set: 1,
     up: glide(at, rises, above), down: glide(at, falls, lands), along: glide(at, above, falls),
     value: String(Math.floor(changes)), beat,
     seen: glide(at, 0.3, SLIDE) * (at > lands ? 1 - glide(at, lands + every * 0.45, lands + every * 0.8) : 1),
