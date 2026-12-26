@@ -275,7 +275,7 @@ test("calls and deployments have as long to arrive however fast a session makes 
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
 const push = FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n });
-async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, full = false, refuses, large = false, down, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; full?: boolean; large?: boolean; refuses?: () => { kind: string } | undefined; down?: () => Response | Promise<Response>; send?: (wallet: Wallet) => Promise<unknown> }) {
+async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, full = false, refuses, large = false, down, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; full?: boolean; large?: boolean; refuses?: () => { kind: string } | undefined; down?: (id: number) => Response | Promise<Response>; send?: (wallet: Wallet) => Promise<unknown> }) {
   const taken: number[] = [];
   let shut = false;
   const asked: Record<string, number> = {};
@@ -285,7 +285,7 @@ async function unheard(t: TestContext, { status, balance = "900000000", crowded 
     if (!String(at).includes("/rpc")) return real(at, request);
     const { id, method, params } = JSON.parse(String(request!.body));
     asked[method] = (asked[method] ?? 0) + 1;
-    if (shut && down) return down();
+    if (shut && down) return down(id);
     if (shut) return new Response("Too many calls", { status: 429 });
     if (method === "sendTransaction") {
       if (await crowded()) return new Response("Too many calls", { status: 429 });
@@ -352,7 +352,6 @@ test("whatever the gateway refuses for good says why, and that it never ran", as
     const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), full: true, send });
     assert(failed instanceof NotTaken, String(failed));
     assert.match(failed.message, /run out of room/);
-    assert.equal(failed.again, false);
     t.mock.restoreAll();
   }
 });
@@ -363,8 +362,6 @@ test("whatever the engine refuses for good never ran either", async (t) => {
   for (const [no, says] of [[invalid, /engine says no/], [rejected("expired"), /engine says no/], [rejected("capacity"), /engine says no/], [rejected("insufficientNativeTokens"), /too few session tokens/]] as const) {
     const { failed, took } = await unheard(t, { status: () => ({ status: "unknown" }), refuses: () => no });
     assert(failed instanceof NotTaken, String(failed));
-    // There may be room for it a moment later, or the line may be quicker.
-    assert.equal(failed.again, /capacity|expired/.test(JSON.stringify(no)));
     assert.match(failed.message, says);
     assert(took < 1000, `${took} ms`);
     t.mock.restoreAll();
@@ -413,7 +410,6 @@ test("a mistake in what is asked for is told as such, and as never sent", async 
   const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), send: none });
   assert(failed instanceof NotTaken, String(failed));
   assert.match(failed.message, /^Nothing was sent: .*at least one call/);
-  assert.equal(failed.again, false);
 });
 
 test("a call given up while another try of it is on its way waits for what becomes of that", async (t) => {
@@ -432,10 +428,11 @@ test("a line that is down before a call is signed is told in words for people", 
     () => Promise.reject(new DOMException("Request timed out", "TimeoutError")),
     () => new Response("Bad gateway", { status: 502 }),
     () => new Response("<p>Starting</p>"),
+    (id: number) => Response.json({ jsonrpc: "2.0", id, error: { code: -32053, message: "busy", data: { kind: "overloaded" } } }),
   ];
   for (const down of downs) {
     const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), down });
-    assert(failed instanceof NotTaken && failed.again, String(failed));
+    assert(failed instanceof NotTaken, String(failed));
     assert.equal(failed.message, "Nothing was sent: the session did not answer");
     t.mock.restoreAll();
   }
@@ -456,7 +453,7 @@ test("a call that the engine forgets is sent again, one try at a time, and may h
 
 test("a call that never got past a crowded gateway did not run", async (t) => {
   const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), crowded: () => true });
-  assert(failed instanceof NotTaken && failed.again);
+  assert(failed instanceof NotTaken);
   assert.match(failed.message, /turned the call away every time/);
 });
 

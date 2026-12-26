@@ -166,10 +166,11 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
 async function stand({ match, player }: { match: Match; player: Shooter }): Promise<number> {
   const mine = () => [...match.fighters.values()].find((f) => f.name === player.name);
   // One who was here before has funds, and `join` tells if not.
-  await player.fund().catch((e) => console.warn("No new funds:", e));
+  let unfunded: unknown;
+  await player.fund().catch((e) => (unfunded = e, console.warn("No new funds:", e)));
   /** Whether they have a seat now. */
   const sit = (seat: number) => player.join(seat).then(() => true, (e) => {
-    if (!refusal(e)) throw e;
+    if (!refusal(e)) throw unfunded instanceof NotTaken && /session tokens/.test(e.message) ? new Error("Too many new players from your network. Try again in a few minutes.") : e;
     if (e.message === "WrongRoom") throw new Error("The arena is closed. Its winners went home to Stellar.");
     return e.message === "AlreadySeated";
   });
@@ -177,7 +178,7 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
   const before = mine()?.seat;
   if (before !== undefined) await sit((before + 1) % SEATS).catch((e) => {
     // A line that is down for a moment, or a crowd, costs them no seat, here and below.
-    if (!(e instanceof NoAnswer || (e instanceof NotTaken && e.again))) throw e;
+    if (!(e instanceof NoAnswer || e instanceof NotTaken)) throw e;
   });
   const start = performance.now();
   while (!mine()?.alive) {
@@ -190,7 +191,8 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     } else if (waited > 30_000) throw new Error("The session does not let you in. Try again.");
     else if (now >= match.round.starts && now < match.round.ends) {
       await player.spawn(seat).catch((e) => {
-        if (e instanceof NotTaken && !e.again) throw e;
+        // What keeps it from being taken for this long is for them to read.
+        if (e instanceof NotTaken && waited > 10_000) throw e;
       });
     } else if (now > match.round.ends + 200) await player.end().catch(() => {});
     await wait(100);

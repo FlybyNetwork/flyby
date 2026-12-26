@@ -13,6 +13,7 @@ let join: (seat: number) => void;
 let joined: number[];
 let spawned: number;
 let spawn: () => void;
+let fund: () => void;
 
 const someone = (seat: number, name: string, { alive = true, heard = match.now() } = {}) => {
   match.fighters.set(seat, { seat, name, alive, heard, trail: [], kills: 0, deaths: 0 } as unknown as game.Fighter);
@@ -40,7 +41,9 @@ const fill = () => {
 };
 class Player {
   name = "me";
-  async fund() {}
+  async fund() {
+    fund();
+  }
   async end() {}
   async join(seat: number) {
     joined.push(seat);
@@ -86,6 +89,7 @@ beforeEach(() => {
   opens = async () => ({});
   join = (seat) => someone(seat, "me", { alive: false });
   spawn = () => {};
+  fund = () => {};
 });
 
 test("a player sits down in the free seat and stands up", async () => {
@@ -174,9 +178,19 @@ test("a seated player who was away comes back to life", async () => {
   assert.deepEqual([me()?.alive, spawned], [true, 2]);
 });
 
+test("a new player whose network has had its share of tokens is told so", async () => {
+  fund = () => {
+    throw new sdk.NotTaken("Too many faucet requests; try again later");
+  };
+  join = () => {
+    throw new sdk.NoAnswer("This account has no session tokens, which every call needs");
+  };
+  await assert.rejects(play(), /Too many new players from your network/);
+});
+
 test("a line that is down while a player comes back to life costs them no seat", async () => {
   spawn = () => {
-    if (spawned < 4) throw new sdk.NotTaken("Nothing was sent: the session did not answer", { again: true });
+    if (spawned < 4) throw new sdk.NotTaken("Nothing was sent: the session did not answer");
   };
   await play();
   assert.deepEqual([joined, spawned, me()?.alive], [[7], 4, true]);
@@ -184,7 +198,7 @@ test("a line that is down while a player comes back to life costs them no seat",
 
 test("nor does one that is down as they come back to their seat", async () => {
   await play();
-  for (const down of [new sdk.NotTaken("Nothing was sent: the session did not answer", { again: true }), new sdk.NoAnswer("No answer to the call")]) {
+  for (const down of [new sdk.NotTaken("Nothing was sent: the session did not answer"), new sdk.NoAnswer("No answer to the call")]) {
     join = () => {
       throw down;
     };
@@ -194,12 +208,14 @@ test("nor does one that is down as they come back to their seat", async () => {
   }
 });
 
-test("a seated player whom a full session does not bring back hears why at once", async () => {
+test("a seated player whom a full session does not bring back hears why within seconds", async (t) => {
+  const began = performance.now();
+  t.mock.method(performance, "now", () => began + spawned * 1000);
   spawn = () => {
     throw new sdk.NotTaken("This session has nearly run out of room");
   };
   await assert.rejects(play(), /run out of room/);
-  assert.equal(spawned, 1);
+  assert(spawned < 15, `${spawned} times`);
 });
 
 test("a seated player hears that the arena is closed", async () => {

@@ -9,6 +9,7 @@ import {
   HttpTransport,
   type HttpTransportOptions,
   type Invocation,
+  classifyReadError,
   isThruputError,
   localnet,
   prepareContractDeployment,
@@ -195,9 +196,9 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
       // No try goes out after this, and one on its way now may yet run.
       stop.abort();
       if (open) await new Promise((done) => setTimeout(done, 20));
-      if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e, again: true });
+      if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
       const why = unheard(e);
-      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken(`Nothing was sent: ${isLost(e) ? "the session did not answer" : messages(e)}`, { cause: e, again: isLost(e) });
+      throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken(`Nothing was sent: ${isLost(e) ? "the session did not answer" : messages(e)}`, { cause: e });
     } finally {
       given?.removeEventListener("abort", end);
     }
@@ -248,12 +249,6 @@ export class NoAnswer extends Error {
 /** The session did not take a call or a deposit, so nothing happened. The message says why. */
 export class NotTaken extends Error {
   override name = "NotTaken";
-  /** Whether the same call may well be taken a moment later: the line was down, or there was a crowd. */
-  readonly again: boolean;
-  constructor(message?: string, { again = false, ...options }: ErrorOptions & { again?: boolean } = {}) {
-    super(message, options);
-    this.again = again;
-  }
 }
 
 /** Sends one call and waits for it; throws if the contract refuses it. Given
@@ -273,9 +268,6 @@ export async function run(
   }
 }
 
-/** What the scheduler takes a moment later, signed anew: one that expired was too long on its way. */
-const PASSING = new Set<unknown>(["capacity", "expired", "nativeTokenAgeUnavailable"]);
-
 /** What the gateway or the engine said if it will not take a call as it is. */
 function notTaken(e: unknown) {
   if (isThruputError(e, "httpResponseError") && e.context.status === TOO_LARGE) return new NotTaken("It is too large for the gateway", { cause: e });
@@ -284,7 +276,7 @@ function notTaken(e: unknown) {
   const { data, rpcMessage } = no.context;
   if (data?.kind === "transactionRejected") {
     const name = data.error && "name" in data.error ? data.error.name : undefined;
-    return new NotTaken(name === "insufficientNativeTokens" ? TOO_POOR : rpcMessage, { cause: e, again: PASSING.has(name) });
+    return new NotTaken(name === "insufficientNativeTokens" ? TOO_POOR : rpcMessage, { cause: e });
   }
   return data?.kind === "invalidParams" || data?.kind === "transactionInvalid" ? new NotTaken(rpcMessage, { cause: e }) : undefined;
 }
@@ -295,11 +287,10 @@ function unheard(e: unknown) {
   return notTaken(e) ?? new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
 }
 
-/** Whether a request got no answer that says anything, be it from the line or from what stands before a gateway. */
+/** Whether a request got no answer that says anything: the line, what stands before a gateway, or an engine that is busy. */
 function isLost(e: unknown): boolean {
-  if (isThruputError(e, "httpResponseError")) return e.context.status >= 500;
-  if (isThruputError(e, "httpRequestFailed") || isThruputError(e, "rpcResponseInvalid")) return true;
-  return e instanceof Error && (e.name === "TimeoutError" || isLost(e.cause));
+  if (classifyReadError(e) === "transient" || isThruputError(e, "rpcResponseInvalid")) return true;
+  return e instanceof Error && isLost(e.cause);
 }
 
 /** An error's message with those of what caused it, as a page or a log shows no more than that. */

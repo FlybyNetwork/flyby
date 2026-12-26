@@ -17,7 +17,7 @@
 <li>A page that nobody has touched for 15 minutes counts as a hidden one: its calls no longer keep the session at full speed. <a href="/docs/client/#stream-events">The next touch</a> wakes it.</li>
 <li><code>deposit</code> signs nothing that allows more than the deposit itself, whatever the session's Stellar server asks for.</li>
 <li>Templates: in <a href="/docs/templates/predict/">Predict</a> the next price counts when a round's last second has none, as the losing side could cause that and take its stakes back. A copy you made keeps the old rule.</li>
-<li><code>run</code> throws a <code>NotTaken</code> when the session turned a call away, with the reason. Such a call never ran. Its <code>again</code> is true when the line was down or there was a crowd, so that the same call may well be taken a moment later.</li>
+<li><code>run</code> throws a <code>NotTaken</code> when the session turned a call away, with the reason. Such a call never ran.</li>
 <li><b>Changes your client:</b> a wallet's <code>executeAndWait</code>, <code>executeCallsAndWait</code> and <code>deployContractAndWait</code>, and <code>deploy</code>, throw a <code>NotTaken</code> or a <code>NoAnswer</code> like <code>run</code> does, and as soon as the engine gives a call up. A contract's refusal comes as before.</li>
 <li><code>openFlyby</code> throws a <code>NotTaken</code> when your network has asked for too much at once. The session is up then, so do not call it down.</li>
 <li>An operator can run <a href="/docs/operator/">an engine of their own build</a> with <code>FLYBY_ENGINE</code>, and go back to the stock one.</li>
