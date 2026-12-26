@@ -82,6 +82,7 @@ aside h2 { font-size: 0.95rem; font-weight: 650; margin-bottom: 0.5rem; }
 #offers li > :first-child, #trades li > :first-child { width: 2.4rem; font-weight: 700; }
 .buy { color: var(--buy); }
 .sell { color: var(--sell); }
+#offers .leaves { opacity: 0.45; text-decoration: line-through; }
 #offers button { margin-left: auto; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; min-height: 2rem; padding: 0 0.2rem; }
 #trades li { white-space: nowrap; }
 #trades li :last-child { margin-left: auto; color: var(--faint); }

@@ -26,9 +26,9 @@ const NOTHING: Awaited<ReturnType<Player["stakes"]>> = { pots: [0n, 0n], mine: [
 /** On the round that `market` has open. */
 let stakes = NOTHING;
 /** This player's, on the round that runs. */
-let riding = NOTHING.mine;
+let riding = NOTHING;
 /** Rounds with a stake of theirs whose end they were not told of, and the newest whose end they were. */
-let awaited: { round: bigint; mine: typeof riding }[] = [];
+let awaited: { round: bigint; mine: typeof riding.mine }[] = [];
 let toldOf = -1n;
 let owed: Awaited<ReturnType<Player["owed"]>> = [];
 let balance = 0n;
@@ -71,8 +71,9 @@ function chart() {
 
 /** How this player's stake on the running round would end now. */
 function standing() {
-  const [up, down] = riding;
+  const { mine: [up, down], pots } = riding;
   if (!market?.start || price === undefined || open() !== Number(market.open) || (!up && !down)) return "";
+  if (!pots[0] || !pots[1]) return " Nobody is on the other side, so you get your stake back.";
   if (up && down) return ` You have ${xlm(up)} XLM on up and ${xlm(down)} on down.`;
   const ahead = price === market.start ? "level" : price > market.start === !!up ? "winning" : "losing";
   return ` Your ${xlm(up || down)} XLM on ${up ? "up" : "down"} is ${ahead}.`;
@@ -124,7 +125,7 @@ function show({ mark, now, held, approved, due, found, runs, before, ended }: Aw
   if (guess.isOld(mark)) return;
   [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
   if (found) stakes = found;
-  if (runs) riding = runs.mine;
+  if (runs) riding = runs;
   for (const { one, result } of ended) {
     if (!result) continue;
     awaited = awaited.filter((other) => other !== one);
@@ -132,7 +133,7 @@ function show({ mark, now, held, approved, due, found, runs, before, ended }: Aw
     tell(one.round, pays(result, one.mine) - one.mine[0] - one.mine[1]);
   }
   const runsNow = now ? now.open - 1n : -1n;
-  if (riding[0] + riding[1] > 0n && runsNow > toldOf && !awaited.some(({ round }) => round === runsNow)) awaited.push({ round: runsNow, mine: riding });
+  if (riding.mine[0] + riding.mine[1] > 0n && runsNow > toldOf && !awaited.some(({ round }) => round === runsNow)) awaited.push({ round: runsNow, mine: riding.mine });
   if (before) $("past").replaceChildren(...before);
   draw();
 }
@@ -181,13 +182,13 @@ for (const up of [true, false]) {
   });
 }
 on("claim", "Collecting", async () => {
-  const due = owed, had = balance;
+  const due = owed, had = balance, told = toldOf;
   const hope = balance += due.reduce((sum, one) => sum + one.amount, 0n);
   owed = [];
   play("collected");
   draw();
   await guess.until(async () => { for (const one of due) await me.claim(one); }, () => { if (balance === hope) [balance, owed] = [had, due]; }, again);
-  return `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.`;
+  return toldOf === told ? `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.` : "";
 });
 
 const { again } = flyby.watch({

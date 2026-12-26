@@ -96,7 +96,7 @@ requestAnimationFrame(function frame() {
   const now = engineNow();
   forget(prices, now - PAST);
   const shown = trades.filter((t) => t.at > now - PAST);
-  chart.draw({ now, prices, trades: shown, bids, asks, mine, offer: ready ? offer : undefined, label, amount: xlmOf });
+  chart.draw({ now, prices, trades: shown, bids, asks, mine: mine.filter((o) => !o.leaves), offer: ready ? offer : undefined, label, amount: xlmOf });
   requestAnimationFrame(frame);
 });
 
@@ -134,6 +134,16 @@ let placedAt = -Infinity;
 let placing = false;
 const guess = guesses();
 
+/** Changes the balance by lots of XLM and by dollars, and returns what takes that back. No read comes between, as a guess is open. */
+function moved(lots: number, dollars: number) {
+  const by = (sign: bigint) => {
+    money = { xlm: money.xlm + sign * BigInt(lots) * BigInt(LOT), dollars: money.dollars + sign * BigInt(dollars) };
+    drawMine();
+  };
+  by(1n);
+  return () => by(-1n);
+}
+
 /** `cost` is what the order trades for at the prices on screen. */
 async function place(order: NewOrder, cost = order.price * order.lots) {
   // A double click means one order, and so does a second click while the first has no answer.
@@ -146,16 +156,16 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   const mineBefore = inTheWay(mine, order).filter((o) => o.id >= 0n);
   play("placed");
   // Shown at once, and the session's own word on it replaces it. Which own offers give way is for the contract to say.
-  const was = { money, mine };
-  let hope = was;
+  let undo = () => {};
   if (!inTheWay(mine, order).length) {
     const { xlm, dollars, open } = foresee(order, order.buy ? asks : bids);
-    hope = {
-      money: { xlm: money.xlm + BigInt(xlm) * BigInt(LOT), dollars: money.dollars + BigInt(dollars) },
-      mine: open ? [...mine, { id: -1n, buy: order.buy, price: order.price, lots: open }] : mine,
+    const offer: Offer | undefined = open ? { id: -1n, buy: order.buy, price: order.price, lots: open } : undefined;
+    if (offer) mine = [...mine, offer];
+    const back = moved(xlm, dollars);
+    undo = () => {
+      mine = mine.filter((o) => o !== offer);
+      back();
     };
-    ({ money, mine } = hope);
-    drawMine();
   }
   const from = (placedAt = performance.now());
   placing = true;
@@ -184,10 +194,8 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     console.warn(e);
     notice(why(e));
     if (refusal(e) || e instanceof NotTaken) play("refused");
-    if ((refusal(e) || e instanceof NotTaken) && mine === hope.mine && money === hope.money) {
-      ({ money, mine } = was);
-      drawMine();
-    }
+    // Without an answer it may have landed: the next read says.
+    undo();
   } finally {
     placing = false;
     guess.end();
@@ -275,19 +283,20 @@ function drawMine() {
     const cancel = Object.assign(document.createElement("button"), { type: "button", textContent: "Cancel" });
     cancel.ariaLabel = `Cancel ${order.buy ? "buying" : "selling"} ${xlmOf(order.lots)} XLM at ${label(order.price)}`;
     // One that is on its way has no number to cancel it by.
-    cancel.disabled = order.id < 0n;
+    cancel.disabled = order.id < 0n || !!order.leaves;
+    if (order.leaves) item.className = "leaves";
     cancel.onclick = async () => {
       play("cancelled");
-      const was = mine;
-      const left = mine = mine.filter((o) => o !== order);
-      drawMine();
+      // Its row stays until it is gone, or a double click would cancel the next one too.
+      const leaving = { ...order, leaves: true };
+      mine = mine.map((o) => (o === order ? leaving : o));
+      const back = order.buy ? moved(0, order.lots * order.price) : moved(order.lots, 0);
       guess.begin();
       await trader!.cancel(order.id).catch((e) => {
         console.warn(e);
         notice(why(e));
-        if (mine !== left) return;
-        mine = was;
-        drawMine();
+        mine = mine.map((o) => (o === leaving ? order : o));
+        back();
       });
       guess.end();
       void showMine();

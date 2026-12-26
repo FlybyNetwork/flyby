@@ -167,9 +167,11 @@ async function read() {
 }
 
 function show({ mark, auction, held, approved, found }: Awaited<ReturnType<typeof read>>) {
-  // Of a lot chosen since then, nothing is guessed.
-  if (looked && guess.isOld(mark)) return;
-  [balance, ready] = [held, approved && held >= TOKEN];
+  // Of a lot chosen since then nothing is known yet, so an older word on it is better than none.
+  const old = guess.isOld(mark);
+  if (looked && old) return;
+  if (!old) balance = held;
+  ready = approved && held >= TOKEN;
   if (found && lot()?.auction === auction) [seen, looked] = [found, true];
   draw();
 }

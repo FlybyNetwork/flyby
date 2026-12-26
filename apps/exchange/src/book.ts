@@ -11,6 +11,8 @@ export function answers(receipt: Parameters<typeof DefaultWallet.v0_1.execute.de
 export interface Offer extends Level {
   id: bigint;
   buy: boolean;
+  /** Its cancel is on the way. */
+  leaves?: boolean;
 }
 
 /** What an order for `wanted` lots would trade now, and the worst price it meets.
