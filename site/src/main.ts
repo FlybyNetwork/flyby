@@ -36,6 +36,8 @@ let onSessionNow = 0n;
 let adds: number[] = [];
 /** Changes on this flight, also those of a timer and a die. */
 let changes = 0;
+/** When the last timer was set. */
+let timed = -Infinity;
 let ledger = 0;
 let leftAt = 0;
 let busy = false;
@@ -314,7 +316,9 @@ async function start() {
   $("add").onclick = () => trip && void play(trip.add, added);
   $("timer").onclick = () =>
     trip && void play(trip.count, (ms) => {
-      changes += Number(TIMER.times);
+      // It replaces the one before, with what that had left to add.
+      changes += Math.min(Number(TIMER.times), Math.floor((performance.now() - timed) / Number(TIMER.ms)));
+      timed = performance.now();
       log(`Timer set: ${TIMER.times} adds, ${TIMER.ms} ms apart`, spent(ms));
     });
   $("roll").onclick = () => trip && void play(trip.roll, (ms) => (changes++, log("Asked for a dice roll", spent(ms))));

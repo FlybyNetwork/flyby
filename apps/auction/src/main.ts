@@ -139,7 +139,7 @@ function announce() {
 
 function list() {
   const others = lots.some((l) => !l.over && l.id !== chosen && l.operator === flyby.status.operator);
-  $("then").textContent = others || more ? "Pick an open one from the list, or sell something of your own." : "No other is open now, but you can sell something of your own.";
+  $("then").textContent = others ? "Pick an open one from the list, or sell something of your own." : "You can sell something of your own.";
   $("lots").replaceChildren(...lots.map((l) => {
     const pick = document.createElement("button");
     pick.setAttribute("aria-pressed", String(l.id === chosen));

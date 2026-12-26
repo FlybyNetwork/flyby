@@ -1,4 +1,4 @@
-// Runs the computer that takes the empty side. Usage: node house/main.ts [--gateway http://127.0.0.1:8787] [--dir data/dev]
+// Runs the computer that takes the empty side. Usage: npm run house -- [--gateway http://127.0.0.1:8787] [--dir data/dev]
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,8 +17,8 @@ const page = new URL("../public/", import.meta.url);
 const { app } = JSON.parse(readFileSync(new URL("app.json", page), "utf8")) as { app: string };
 const flyby = await openFlyby(values.gateway, { background: true });
 const stop = await startHouse(flyby, app, join(values.dir, `house-${flyby.status.port}.json`), log);
-// The page reads this to tell of it.
-writeFileSync(new URL("house.json", page), JSON.stringify({ app, most: Number(MOST / TOKEN) }));
+// The page tells of it while it has something to play with.
+writeFileSync(new URL("house.json", page), JSON.stringify({ app, player: stop.player, most: Number(MOST / TOKEN) }));
 log({ kind: "ready" });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
+import { toBase58 } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
 import { LEAST } from "../src/player.ts";
 import { Predict } from "../src/predict.ts";
@@ -13,6 +14,8 @@ export const MOST = 25n * TOKEN;
 /** What it brings from Stellar when it has less than `MOST` left. */
 const PURSE = 1000n * TOKEN;
 const FOREVER = 1n << 60n;
+/** Between two looks at its purse, as also one that fails may take from the faucet. */
+const STOCK_MS = 60_000;
 
 interface Saved {
   stellar: string;
@@ -61,7 +64,6 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   async function fill() {
     if (!saved.deposit) {
       if ((await flyby.balance(coin, me)) >= MOST) return;
-      await flyby.faucet(me, owner.publicKey());
       await refill(status.network, owner.publicKey(), PURSE + 10n * TOKEN);
     }
     await flyby.deposit(owner, stellar, me, PURSE, {
@@ -109,7 +111,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   async function answer() {
     const now = (await market.view({ ...at, args: undefined })).value;
-    if (!now) return;
+    if (!now || saved.app !== app) return;
     const round = now.open;
     const [all, mine, balance] = await Promise.all([
       pots.view({ ...at, args: { round } }),
@@ -124,21 +126,39 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     await run(wallet, stake.invocation(at.address, gas(), { round, ...mark }), stake);
   }
 
+  /** One thing after another, each by itself, so that one that fails keeps no other waiting. */
+  async function all(...jobs: (() => Promise<void>)[]) {
+    for (const job of jobs) {
+      try {
+        await job();
+      } catch (e) {
+        report({ kind: "retrying", job: job.name, why: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  }
+
+  let stocked = 0;
+  let isStocking = false;
+  /** Beside the game, as Stellar can take minutes and it plays on with what it has. */
+  async function stock() {
+    if (isStocking || Date.now() - stocked < STOCK_MS) return;
+    isStocking = true;
+    stocked = Date.now();
+    await all(approve);
+    if (saved.app === app) await all(fill);
+    isStocking = false;
+    void act();
+  }
+
   let busy = false;
   let again = false;
-  /** One thing after another, and once more if something happened meanwhile. */
+  /** Once more if something happened meanwhile. */
   async function act() {
+    void stock();
     if (busy) return void (again = true);
     busy = true;
     again = false;
-    // By itself each, so that one that fails keeps no other waiting: it can play and collect without new money.
-    for (const work of [approve, answer, collect, fill]) {
-      try {
-        await work();
-      } catch (e) {
-        report({ kind: "retrying", job: work.name, why: e instanceof Error ? e.message : String(e) });
-      }
-    }
+    await all(answer, collect);
     busy = false;
     if (again) void act();
   }
@@ -148,5 +168,5 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     unfollow();
     clearInterval(tick);
   };
-  return Object.assign(stop, { act });
+  return Object.assign(stop, { act, player: toBase58(me) });
 }

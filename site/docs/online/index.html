@@ -7,7 +7,7 @@
 <h2>On our session</h2>
 <p>The session at <code>session.flyby.network</code> takes anyone's contracts, without an account. This deploys the app you <a href="/docs/first-app/">made</a> to it and to Stellar testnet, and then builds its page:</p>
 <pre data-name="In apps/garden"><code>node deploy.ts --gateway https://session.flyby.network --dir data/online --out data/online/app.json --replace
-VITE_GATEWAY=https://session.flyby.network npm run build
+VITE_GATEWAY=https://session.flyby.network VITE_FLYBY=https://flyby.network npm run build
 cp data/online/app.json dist/                # where the page finds its contracts</code></pre>
 <p>The page is now in <code>dist</code>. It is plain files, so any web host will do. Give it an address with HTTPS, as browsers make keys only there.</p>
 <ul>

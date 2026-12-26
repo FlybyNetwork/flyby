@@ -34,7 +34,7 @@ test("it stays out of an empty round and one with two sides, and stakes no more 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
 /** A house on a pretended session, with what an earlier run left in its file. */
-async function house(t: TestContext, left: object, balance: bigint) {
+async function house(t: TestContext, left: object, balance: bigint, other: object = {}) {
   const app = toBase58(address(7));
   const file = join(mkdtempSync(join(tmpdir(), "house-")), "house.json");
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, stakes: [], ...left }));
@@ -54,7 +54,9 @@ async function house(t: TestContext, left: object, balance: bigint) {
     wallet: () => ({ account: { address: address(9) }, executeAndWait: async () => { throw new Error("sent"); } }),
     balance: async () => balance,
     deposit: async () => calls.push("deposit"),
+    faucet: async () => calls.push("faucet"),
     follow: () => () => {},
+    ...other,
   } as unknown as Flyby;
   const said: { kind: string; job?: string; why?: string }[] = [];
   const stop = await startHouse(flyby, app, file, (event) => said.push(event as typeof said[0]));
@@ -65,6 +67,7 @@ async function house(t: TestContext, left: object, balance: bigint) {
 test("a deposit that arrived while it was away is not waited for again", async (t) => {
   const { said, act, saved } = await house(t, { deposit: "xdr" }, 1000n * TOKEN);
   await act();
+  await new Promise((done) => setTimeout(done, 100));
   assert.ok(said.some(({ kind }) => kind === "stocked"), JSON.stringify(said));
   assert.equal(saved().deposit, undefined);
 });
@@ -76,4 +79,15 @@ test("it answers and collects also while no money can be brought, and from a mar
   assert.deepEqual(calls.slice(0, 2), ["stake 5 down", "claim 3 of 6"]);
   // Neither was confirmed, so both are remembered. Round 0 never had a stake.
   assert.deepEqual(saved().stakes.map(({ round }: { round: string }) => round), ["3", "5"]);
+});
+
+test("it plays while its deposit takes long, and one that cannot be made is not asked for at every event", async (t) => {
+  const never = () => new Promise(() => {});
+  const slow = await house(t, { deposit: "xdr" }, 20n * TOKEN, { deposit: never });
+  await slow.act();
+  assert.deepEqual(slow.calls, ["stake 5 down"]);
+
+  const refused = await house(t, { app: toBase58(address(6)) }, 20n * TOKEN, { approve: async () => { throw new Error("no"); } });
+  for (let i = 0; i < 5; i++) await refused.act();
+  assert.deepEqual(refused.calls, ["faucet"], "nor does it stake in a market that may not take its tokens");
 });

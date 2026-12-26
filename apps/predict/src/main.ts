@@ -19,8 +19,10 @@ const { flyby, contracts } = await join();
 const me = new Player(flyby, contracts);
 const clock = sessionClock();
 /** The computer that takes an empty side, where one runs: `house/main.ts`. */
-const house = await fetch("/house.json").then((r) => r.json() as Promise<{ app: string; most: number }>)
+const house = await fetch("/house.json").then((r) => r.json() as Promise<{ app: string; player: string; most: number }>)
   .then((found) => (found.app === contracts.app ? found : undefined), () => undefined);
+/** What it can play with, in whole tokens. */
+let purse = 0;
 const { PriceEvent } = flyby_engine.v0_1;
 
 const guess = guesses();
@@ -103,8 +105,8 @@ const { on, say, draw } = buttons(() => [
   const [mineUp, mineDown] = own;
   const mine = [mineUp && `${xlm(mineUp)} on up`, mineDown && `${xlm(mineDown)} on down`].filter(Boolean);
   const empty = mine.length && (!up || !down);
-  $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet${house && closes > 0 ? ", but our computer may still come" : ""}. If it stays so, you get your stake back.` : ""}`
-    : house ? `Playing alone? Our computer takes the empty side, for up to ${house.most} XLM.` : "";
+  $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet${purse && closes > 0 ? ", but our computer may still come" : ""}. If it stays so, you get your stake back.` : ""}`
+    : market && purse ? `Playing alone? Our computer takes the empty side, for up to ${purse} XLM.` : "";
   const due = owed.reduce((sum, one) => sum + one.amount, 0n);
   // It keeps its place, or a second press would land on another button.
   $("claim").style.visibility = due ? "" : "hidden";
@@ -121,15 +123,19 @@ function tell(round: bigint, gained: bigint) {
 
 async function read() {
   const { mark } = guess;
-  const [now, held, approved, due] = await Promise.all([me.market(), me.balance(), me.approved(), me.owed()]);
+  const [now, held, approved, due, theirs] = await Promise.all([
+    me.market(), me.balance(), me.approved(), me.owed(),
+    house ? flyby.balance(engineAddress(flyby.status.tokens[0]!.engine), engineAddress(house.player)) : 0n,
+  ]);
   const [found, runs, before] = now ? await Promise.all([me.stakes(now.open), me.stakes(now.open - 1n), past(now.open)]) : [];
   const ended = await Promise.all(awaited.map(async (one) => ({ one, result: await me.result(one.round) })));
-  return { mark, now, held, approved, due, found, runs, before, ended };
+  return { mark, now, held, approved, due, theirs, found, runs, before, ended };
 }
 
-function show({ mark, now, held, approved, due, found, runs, before, ended }: Awaited<ReturnType<typeof read>>) {
+function show({ mark, now, held, approved, due, theirs, found, runs, before, ended }: Awaited<ReturnType<typeof read>>) {
   if (guess.isOld(mark)) return;
   [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
+  purse = Math.min(house?.most ?? 0, Number(theirs / TOKEN));
   if (found) stakes = found;
   if (runs) riding = runs;
   for (const { one, result } of ended) {
