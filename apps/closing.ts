@@ -1,7 +1,10 @@
 import { type Flyby, isCrowded, NotTaken } from "@flyby/sdk";
 
+/** Whether a call failed only because this network asks for too much at once. */
+export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken && e.message.startsWith("Too many calls"));
+
 /** What to say while a session cannot be opened, and is tried again: `down`, unless it answers and only turned this network away. */
-export const silent = (e: unknown, down: string) => (e instanceof NotTaken ? `${e.message}.` : isCrowded(e) ? "Too many calls from your network. Trying again." : `${down}. Trying again.`);
+export const silent = (e: unknown, down: string) => (e instanceof NotTaken ? `${e.message}.` : crowdedOut(e) ? "Too many calls from your network. Trying again." : `${down}. Trying again.`);
 
 const CLOSING = "This session is about to end and takes no more deposits. Finish what you are doing, then cash out: what is left in it cannot be paid out later.";
 const FULL = "This session has nearly run out of room, so for now it takes only what brings money out: cash-outs, and in some apps a call like a refund.";

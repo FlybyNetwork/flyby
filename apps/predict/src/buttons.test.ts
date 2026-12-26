@@ -27,6 +27,7 @@ test("a call that nobody answered is not said to have failed, as it may have lan
   for (const why of [new TypeError("Failed to fetch"), new Error("Timed out waiting for the receipt")]) {
     assert.match(await press(() => call(() => Promise.reject(why)).then(() => "Done")), /^No answer/);
   }
+  assert.match(await press(() => Promise.reject(new NoAnswer("This account has no session tokens"))), /^This account has no session tokens\. Look/);
   assert.match(await press(() => Promise.reject(new NoAnswer("Stellar may have taken the call"))), /^No answer/);
   assert.equal(await press(() => call(async () => ({})).then(() => "5 XLM is on up.")), "5 XLM is on up.");
   // What an event said meanwhile stays.

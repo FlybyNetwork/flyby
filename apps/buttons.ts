@@ -63,7 +63,9 @@ export function buttons(works: () => string[], drawn: () => void) {
         if (done || $("notice").textContent === doing) say(done);
       } catch (e) {
         // Whoever presses again after a call that did land pays twice.
-        say(e instanceof NoAnswer
+        say(e instanceof NoAnswer && /session tokens/.test(e.message)
+          ? `${e.message}. Look before you try again.`
+          : e instanceof NoAnswer
           ? "No answer to that. It may still have gone through, so wait a few seconds and look before you try again."
           : `That did not work: ${(e as Error).message}`);
       } finally {

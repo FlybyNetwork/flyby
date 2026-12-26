@@ -5,7 +5,7 @@ import { addressOf, engineAddress, type Flyby, needsMemo, NotTaken, openFlyby, r
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
-import { silent, whenClosing } from "../../closing.ts";
+import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { xlm } from "../../money.ts";
 import { passkey } from "../../passkey.ts";
@@ -136,7 +136,8 @@ async function tap(column: number, row: number) {
 }
 
 function whyNotReady(e: unknown) {
-  if (!(e instanceof NotTaken) || e.message === "Too many calls") return "The game did not answer, so nothing was staked. Tap again.";
+  if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was staked. Wait a few seconds, then tap again.";
+  if (!(e instanceof NotTaken)) return "The game did not answer, so nothing was staked. Tap again.";
   if (e.message.startsWith("Too many")) return "Too many people behind your network's address have just started. Tap again in a minute.";
   return `${e.message}.`;
 }

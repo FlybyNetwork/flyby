@@ -161,6 +161,24 @@ test("a full arena says so within seconds", async () => {
   assert.equal(held, false, "another window may try");
 });
 
+test("whoever waited out a crowded gateway still has the time to get a seat, and to hear of it", async () => {
+  const start = performance.now();
+  join = (seat) => {
+    if (performance.now() - start < 5500) throw new sdk.NotTaken("Too many calls");
+    soon(() => someone(seat, "me", { alive: false }));
+  };
+  await play();
+  assert.equal(me()?.seat, 7);
+  assert(performance.now() - start < 7000);
+});
+
+test("a gateway that stays crowded is given up after ten seconds, by its own word", async () => {
+  const start = performance.now();
+  join = () => { throw new sdk.NotTaken("Too many calls"); };
+  await assert.rejects(play(), /Too many calls/);
+  assert(performance.now() - start > 9900 && performance.now() - start < 12_000);
+});
+
 test("a seated player who was away comes back to life", async () => {
   await play();
   join = () => {

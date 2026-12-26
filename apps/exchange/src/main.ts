@@ -9,7 +9,7 @@ import { past } from "../../past.ts";
 import { forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
-import { silent, whenClosing } from "../../closing.ts";
+import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { passkey } from "../../passkey.ts";
 import { connect, WalletError } from "../../wallet.ts";
@@ -329,6 +329,7 @@ async function begin(flyby: Flyby, how: How) {
 
 function whyNot(e: unknown) {
   const text = String(e);
+  if (crowdedOut(e)) return "Too many calls from your network just now. Wait a few seconds, then press the button again.";
   if (e instanceof NotTaken) return `${e.message}.`;
   if (e instanceof TooLittle) return `That account has too little test XLM for a deposit of ${START}. Add some, or trade with test money.`;
   if (e instanceof WalletError) return "You did not approve the deposit, so nothing was sent.";
