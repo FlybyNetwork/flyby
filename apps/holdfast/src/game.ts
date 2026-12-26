@@ -405,7 +405,7 @@ export class Shooter {
   }
 
   reload(seat: number) {
-    return run(this.#wallet, reload.invocation(this.#app, gas(), { seat: BigInt(seat) }), reload);
+    return run(this.#wallet, reload.invocation(this.#app, gas(), { seat: BigInt(seat) }), reload, 3000);
   }
 
   /** How many rounds the session says are left. */
