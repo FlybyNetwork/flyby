@@ -41,6 +41,8 @@ let bots: string[] = [];
 let me: Gardener | undefined;
 let planting = false;
 let readyAt = 0;
+/** The least that a seed took, there and back. */
+let quickest = Infinity;
 let noticeTimer = 0;
 
 const seatOf = (name?: string) => (name ? players.indexOf(name) : -1);
@@ -153,8 +155,13 @@ async function plant(cell: number) {
   readyAt = from + SEED_MS;
   try {
     for (let tries = 0; ; tries++) {
+      const sent = performance.now();
       try {
         await me.plant(seat, cell);
+        const answered = performance.now();
+        quickest = Math.min(quickest, answered - sent);
+        // It landed no later than this, and the session counts from there.
+        readyAt = answered - quickest / 2 + SEED_MS;
         break;
       } catch (e) {
         // This call may have been quicker on its way than the last.
@@ -167,9 +174,13 @@ async function plant(cell: number) {
     $("speed").textContent = `Last seed confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
-    play("refused");
     // Nothing was planted, so the next one can go at once.
-    if (refusal(e) || e instanceof NotTaken) readyAt = before;
+    if (refusal(e) || e instanceof NotTaken) {
+      play("refused");
+      // By the session's clock it may be a little longer still.
+      readyAt = e instanceof Error && e.message === "TooSoon" ? performance.now() + BEAT_MS : before;
+    }
+    if (e instanceof Error && e.message === "RoundOver") notice("The round ended first");
     if (e instanceof Error && e.message === "TooSoon") notice("Your next seed is not ready yet.");
     else if (e instanceof NotTaken) notice(`${e.message}.`);
     else if (!refusal(e)) notice("No answer. If your seed took, it will show in the garden.");
@@ -326,9 +337,8 @@ async function open() {
     let unfunded: NotTaken | undefined;
     try {
       // A press can be quicker than the garden.
-      const slow = setTimeout(() => notice("Still looking for the garden"), 1500);
-      await here.promise;
-      clearTimeout(slow);
+      if (!players.length) await Promise.race([here.promise, sleep(8000)]);
+      if (!players.length) return notice("The garden is not here yet. Try again in a moment.");
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
       if (!free.length) return notice("All eight seats are taken. Try again next round.");
       // One who was here before has funds, and `join` tells if not.

@@ -69,3 +69,32 @@ test("a seed that was refused goes at once", () => {
   answered(false);
   assert.equal(drawn(1101, 0).size, 0);
 });
+
+test("the garden's word stands also while a seed has no answer", () => {
+  const { painter } = start();
+  painter.show(planted(garden(1)));
+  // Somebody took it all back.
+  clock = 1250;
+  painter.show(garden(1));
+  assert.equal([...drawn(1900, 0).values()].length, 0);
+});
+
+test("a seed that is never heard of does not stay", () => {
+  const { painter } = start();
+  clock = 2900;
+  painter.show(garden(1));
+  assert.equal(drawn(2901, 0).size, 9);
+  clock = 3100;
+  painter.show(garden(1));
+  assert.equal(drawn(3101, 0).size, 0);
+});
+
+test("a neighbour's growth on an older board does not end it", () => {
+  const { painter, answered } = start();
+  answered(true);
+  const grown = garden(1);
+  grown[around(CELL, 1)[0]!] = 1;
+  clock = 1300;
+  painter.show(grown);
+  assert.equal(drawn(1301, 0).size, 9);
+});

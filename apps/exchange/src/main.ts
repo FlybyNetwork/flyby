@@ -142,12 +142,13 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     ? money.dollars < BigInt(cost)
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
   if (short) return notice(`You have too little ${order.buy ? "TESTUSD" : "XLM"} for that`);
-  const mineBefore = inTheWay(mine, order);
+  // One without a number is known to the session, but not read back yet.
+  const mineBefore = inTheWay(mine, order).filter((o) => o.id >= 0n);
   play("placed");
   // Shown at once, and the session's own word on it replaces it. Which own offers give way is for the contract to say.
   const was = { money, mine };
   let hope = was;
-  if (!mineBefore.length) {
+  if (!inTheWay(mine, order).length) {
     const { xlm, dollars, open } = foresee(order, order.buy ? asks : bids);
     hope = {
       money: { xlm: money.xlm + BigInt(xlm) * BigInt(LOT), dollars: money.dollars + BigInt(dollars) },
@@ -182,7 +183,7 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   } catch (e) {
     console.warn(e);
     notice(why(e));
-    play("refused");
+    if (refusal(e) || e instanceof NotTaken) play("refused");
     if ((refusal(e) || e instanceof NotTaken) && mine === hope.mine && money === hope.money) {
       ({ money, mine } = was);
       drawMine();
@@ -284,7 +285,9 @@ function drawMine() {
       await trader!.cancel(order.id).catch((e) => {
         console.warn(e);
         notice(why(e));
-        if (mine === left) mine = was;
+        if (mine !== left) return;
+        mine = was;
+        drawMine();
       });
       guess.end();
       void showMine();

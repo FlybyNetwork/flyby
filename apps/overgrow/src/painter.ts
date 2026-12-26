@@ -13,6 +13,8 @@ export const PLANTS = [
 ] as const;
 
 const GROWS_MS = 260;
+/** An own seed without an answer is drawn for this long. */
+const UNHEARD_MS = 1500;
 /** Scattered cells that can bloom. */
 const BLOOMS = Array.from({ length: SIDE * SIDE }, (_, cell) => (Math.sin(cell * 12.9898) * 43758.5453) % 1 > 0.62);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -39,6 +41,8 @@ export class Painter {
   private seeds: { seat: number; cell: number; at: number }[] = [];
   /** Own seeds that the garden does not show yet. */
   private hopes = new Set<Hope>();
+  /** Where the last own seed went. */
+  private sown?: number;
   private gains: { cell: number; gain: number; at: number }[] = [];
   private petals: { x: number; y: number; at: number; turn: number; seat: number }[] = [];
 
@@ -66,9 +70,11 @@ export class Painter {
       const hoped = grown.get(cell);
       this.since[cell] = hoped?.plant === plant ? hoped.at : at;
     });
-    // A board from just before it was planted can come after the answer.
     for (const hope of this.hopes) {
-      if (hope.taken && (hope.takes.some((cell) => cells[cell] === hope.seat + 1) || at - hope.taken > 2 * BEAT_MS)) this.hopes.delete(hope);
+      // Neighbours grow into a cell or two of it by themselves, also on a board from just before it.
+      const has = 2 * hope.takes.filter((cell) => cells[cell] === hope.seat + 1).length >= hope.takes.length;
+      // What becomes of it from there on is for the garden to say, answer or not.
+      if (has || at > (hope.taken ?? hope.at + UNHEARD_MS) + 2 * BEAT_MS) this.hopes.delete(hope);
     }
   }
 
@@ -77,6 +83,7 @@ export class Painter {
   sow(seat: number, cell: number, takes: number[]) {
     const gain = takes.length, hope: Hope = { seat, cell, takes, gain, at: performance.now() };
     this.hopes.add(hope);
+    this.sown = cell;
     this.seeds.push(hope);
     if (gain) this.gains.push(hope);
     return (taken: boolean) => {
@@ -95,7 +102,7 @@ export class Painter {
 
   seed(seat: number, cell: number) {
     // An own one is shown since it was planted.
-    if (seat === this.mine && this.seeds.some((seed) => seed.seat === seat && seed.cell === cell)) return;
+    if (seat === this.mine && cell === this.sown) return;
     this.seeds.push({ seat, cell, at: performance.now() });
     // They go as they are drawn, which a hidden page never does.
     if (this.seeds.length > this.now.length) this.seeds.shift();

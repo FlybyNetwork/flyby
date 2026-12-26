@@ -219,7 +219,10 @@ async function hoping(bid: NonNullable<typeof seen.bid>, call: () => Promise<unk
 }
 on("bid", "Sealing your bid", async () => {
   const [amount, deposit] = [typed(value("amount")), typed(value("deposit"))];
-  await hoping({ deposit, shown: false } as NonNullable<typeof seen.bid>, () => me.bid(lot()!, amount, deposit), balance >= deposit ? deposit : 0n);
+  const call = () => me.bid(lot()!, amount, deposit);
+  // One that cannot go through keeps its form in view.
+  if (deposit < amount || deposit > balance) await call().then(again);
+  else await hoping({ deposit, shown: false } as NonNullable<typeof seen.bid>, call, deposit);
   return "Sealed. Come back to show it when bidding is over, or it does not count and can cost a tenth of the deposit.";
 });
 on("show", "Showing your bid", async () => {
