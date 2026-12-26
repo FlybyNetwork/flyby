@@ -9,7 +9,7 @@ export interface Note {
 
 /** A major pentatonic from 220 Hz: any of its notes sound well together. */
 const SCALE = [0, 2, 4, 7, 9];
-const pitch = (step: number) => 220 * 2 ** (Math.floor(step / 5) + SCALE[step % 5]! / 12);
+export const pitch = (step: number) => 220 * 2 ** (Math.floor(step / 5) + SCALE[step % 5]! / 12);
 
 /** The note that many steps up. */
 export const note = (step: number, at: number, length: number, level: number): Note => ({ at, pitch: pitch(step), length, level });

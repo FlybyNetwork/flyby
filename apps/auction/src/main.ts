@@ -203,14 +203,26 @@ on("older", "Looking further back", async () => {
   await stellar();
   return "Older ones are in the list.";
 });
-on("bid", "Sealing your bid", async () => {
-  await me.bid(lot()!, typed(value("amount")), typed(value("deposit")));
+/** Shows a change to this player's bid at once, and puts it back if the session refuses. */
+async function hoping(bid: NonNullable<typeof seen.bid>, call: () => Promise<unknown>) {
+  const was = seen;
+  const hope = seen = { ...seen, bid };
+  draw();
+  try {
+    await call();
+  } catch (e) {
+    if (seen === hope) seen = was;
+    throw e;
+  }
   await again();
+}
+on("bid", "Sealing your bid", async () => {
+  const [amount, deposit] = [typed(value("amount")), typed(value("deposit"))];
+  await hoping({ deposit, shown: false } as NonNullable<typeof seen.bid>, () => me.bid(lot()!, amount, deposit));
   return "Sealed. Come back to show it when bidding is over, or it does not count and can cost a tenth of the deposit.";
 });
 on("show", "Showing your bid", async () => {
-  await me.show(lot()!.auction);
-  await again();
+  await hoping({ ...seen.bid!, shown: true }, () => me.show(lot()!.auction));
   return "Your bid is shown. The highest one shown buys when the time is up.";
 });
 on("settle", "Ending the auction", async () => {

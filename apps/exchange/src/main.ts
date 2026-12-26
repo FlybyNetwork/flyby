@@ -16,6 +16,7 @@ import { connect, WalletError } from "../../wallet.ts";
 import { Chart, type Level, PAST, type Trade } from "./chart.ts";
 import { Exchange, exchange } from "./exchange.ts";
 import { FEED, LEAST, LOT, LOTS_PER_XLM, fromFeed, toDollars } from "./market.ts";
+import { startSounds } from "./sounds.ts";
 import { type NewOrder, START, steps as setUp, Trader } from "./trader.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -40,6 +41,8 @@ interface Seen extends Trade {
   ours: boolean;
   /** The player's own side of it, if they were in it. */
   side?: "bought" | "sold";
+  /** It was their offer that somebody took. */
+  taken: boolean;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -126,6 +129,7 @@ for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
   };
 }
 
+const play = startSounds($<HTMLButtonElement>("mute"));
 let placedAt = -Infinity;
 let placing = false;
 
@@ -138,6 +142,21 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     : money.xlm < BigInt(order.lots) * BigInt(LOT);
   if (short) return notice(`You have too little ${order.buy ? "TESTUSD" : "XLM"} for that`);
   const mineBefore = inTheWay(mine, order);
+  play("placed");
+  // Shown at once, and the session's own word on it replaces it. Which own offers give way is for the contract to say.
+  const was = { money, mine };
+  let hope = was;
+  if (!mineBefore.length) {
+    const change = [BigInt(order.lots) * BigInt(LOT), -BigInt(cost)].map((n) => (order.buy ? n : -n));
+    const waits = order.rest && !meet(order.buy ? asks : bids, order.lots).worst;
+    hope = {
+      // What an offer would bring comes once somebody takes it.
+      money: { xlm: money.xlm + (waits && order.buy ? 0n : change[0]!), dollars: money.dollars + (waits && !order.buy ? 0n : change[1]!) },
+      mine: waits ? [...mine, { id: -1n, buy: order.buy, price: order.price, lots: order.lots }] : mine,
+    };
+    ({ money, mine } = hope);
+    drawMine();
+  }
   const from = (placedAt = performance.now());
   placing = true;
   try {
@@ -145,6 +164,7 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
     placing = false;
     $("speed").textContent = `Last order confirmed in ${Math.round(performance.now() - from)} ms`;
     const traded = Number(done.traded);
+    if (traded) play(order.buy ? "bought" : "sold");
     let gaveWay = "";
     if (mineBefore.length) {
       // The order is done by now, whether or not this gets an answer.
@@ -162,6 +182,11 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   } catch (e) {
     console.warn(e);
     notice(why(e));
+    play("refused");
+    if ((refusal(e) || e instanceof NotTaken) && mine === hope.mine && money === hope.money) {
+      ({ money, mine } = was);
+      drawMine();
+    }
   } finally {
     placing = false;
   }
@@ -203,6 +228,7 @@ function keeping(job: () => Promise<void>, pause = 0) {
 
 /** The account the cash-out button names. */
 let cashTo = "";
+let isChosen = false;
 
 const showMine = keeping(async () => {
   const player = trader!;
@@ -210,8 +236,6 @@ const showMine = keeping(async () => {
     player.balance(), player.dollars(), player.mayTrade(), player.orders(),
   ]);
   money = { xlm, dollars };
-  $("xlm").textContent = count(units(xlm), 2);
-  $("dollars").textContent = count(units(dollars), 2);
   const side = (buy: boolean) => (o: { id: bigint; price: bigint; lots: bigint }) => ({
     id: o.id, buy, price: Number(o.price), lots: Number(o.lots),
   });
@@ -222,22 +246,49 @@ const showMine = keeping(async () => {
   $("have").hidden = !ready;
   $("cash").hidden = !ready || !xlm;
   cashTo = player.account;
-  $("cash").textContent = player.chosen ? `Cash out XLM to ${short(cashTo)}` : "Cash out XLM";
+  isChosen = !!player.chosen;
+  drawMine();
+});
+
+/** Shows a balance, and which way it went. */
+function amountIn(id: string, amount: bigint) {
+  const [box, text] = [$(id), count(units(amount), 2)];
+  const [was, now] = [box.textContent!, text].map((t) => Number(t.replace(/[^\d.]/g, "")));
+  if (box.textContent === text) return;
+  box.textContent = text;
+  if (ready) box.animate([{ color: `var(--${now! > was! ? "buy" : "sell"})` }, { color: "inherit" }], { duration: 700 });
+}
+
+/** Shows `money` and `mine`. */
+function drawMine() {
+  const { xlm, dollars } = money;
+  amountIn("xlm", xlm);
+  amountIn("dollars", dollars);
+  $("cash").textContent = isChosen ? `Cash out XLM to ${short(cashTo)}` : "Cash out XLM";
   $("open").hidden = !mine.length;
   $("offers").replaceChildren(...mine.map((order) => {
     const item = document.createElement("li");
     const cancel = Object.assign(document.createElement("button"), { type: "button", textContent: "Cancel" });
     cancel.ariaLabel = `Cancel ${order.buy ? "buying" : "selling"} ${xlmOf(order.lots)} XLM at ${label(order.price)}`;
+    // One that is on its way has no number to cancel it by.
+    cancel.disabled = order.id < 0n;
     cancel.onclick = async () => {
-      cancel.disabled = true;
-      await player.cancel(order.id).catch((e) => (console.warn(e), notice(why(e))));
+      play("cancelled");
+      const was = mine;
+      const left = mine = mine.filter((o) => o !== order);
+      drawMine();
+      await trader!.cancel(order.id).catch((e) => {
+        console.warn(e);
+        notice(why(e));
+        if (mine === left) mine = was;
+      });
       void showMine();
     };
     item.append(word(order.buy ? "buy" : "sell"), span(`${xlmOf(order.lots)} XLM`), span(label(order.price)), cancel);
     return item;
   }));
   showNow();
-});
+}
 
 const span = (text: string, className = "") => Object.assign(document.createElement("span"), { textContent: text, className });
 const word = (side: "buy" | "sell") => span(side === "buy" ? "Buy" : "Sell", side);
@@ -370,6 +421,7 @@ async function open() {
       ours: offered === maker || took === maker,
       mine: bought !== undefined,
       side: bought === undefined ? undefined : bought ? "bought" : "sold",
+      taken: offered === me,
     };
   };
 
@@ -429,6 +481,10 @@ async function open() {
           traded = true;
           if (trade.side) player.changed(BigInt(e.block));
           own ||= trade.mine;
+          if (trade.taken) {
+            play("taken");
+            notice(`Your offer was taken: ${trade.side} ${xlmOf(trade.lots)} XLM at ${label(trade.price)}.`);
+          }
           continue;
         }
         const change = BookEvent.decode(e) ?? PushedOutEvent.decode(e);
