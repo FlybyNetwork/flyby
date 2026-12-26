@@ -19,6 +19,10 @@ export const SHOT_MS = 90;
 /** With rounds left in the gun, and with none. */
 export const RELOAD_MS = 2000;
 export const EMPTY_MS = 2600;
+/** A reload counts from its time as told, but from so long before it was told at most, and never from before the last
+ * shot that arrived. The gun is ready so much sooner than that says, as calls bunch up on their way. */
+export const TOLD_MS = 1500;
+export const BUNCH_MS = 150;
 export const BACK_MS = 3500;
 export const SHIELD_MS = 3000;
 export const AWAY_MS = 15_000;
@@ -37,7 +41,7 @@ export const SPRINTING = 4;
 export const RELOADING = 8;
 export const eye = (stance: number) => (stance & CROUCHED ? 121 : 162);
 
-const { join, leave, spawn, step, fire, reload, end, fighters, round, standings } = Holdfast.v0_1;
+const { join, leave, spawn, step, fire, end, fighters, round, standings } = Holdfast.v0_1;
 
 export const TURN = 2 * Math.PI;
 export const toYaw = (angle: number) => BigInt(Math.round((angle / TURN) * 65536) & 65535);
@@ -387,10 +391,13 @@ export class Shooter {
    * Moves along `path`, whose first corner is number `first` of this life. Several may be on their way
    * at once, each with the corners of those before it that have no answer yet and at least one of its
    * own at the end, also if they only turn: one with nothing new counts as told and changes nothing.
+   * `loaded` is the session's time of the last reload in this life, or 0. A reload is no call of its
+   * own: every step tells it, so it cannot be lost.
    */
-  step(seat: number, first: number, path: Point[], yaw: number, pitch: number, stance: number) {
+  step(seat: number, first: number, path: Point[], yaw: number, pitch: number, stance: number, loaded: number) {
     const args = {
       seat: BigInt(seat), first: BigInt(first), path: path.map(wide), yaw: toYaw(yaw), pitch: BigInt(Math.round((pitch / TURN) * 65536)), stance: BigInt(stance),
+      loaded: BigInt(Math.max(0, Math.round(loaded))),
     };
     return run(this.#wallet, step.invocation(this.#app, gas(), args), step, 3000);
   }
@@ -402,10 +409,6 @@ export class Shooter {
   fire(seat: number, path: Point[], ray: Point, seen: number, stance: number) {
     const args = { seat: BigInt(seat), path: path.map(wide), ray: wide(ray), seen: BigInt(Math.max(0, Math.round(seen))), stance: BigInt(stance) };
     return run(this.#wallet, fire.invocation(this.#app, gas(), args), fire, 3000);
-  }
-
-  reload(seat: number) {
-    return run(this.#wallet, reload.invocation(this.#app, gas(), { seat: BigInt(seat) }), reload, 3000);
   }
 
   /** How many rounds the session says are left. */
