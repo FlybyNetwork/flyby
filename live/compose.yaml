@@ -27,6 +27,8 @@ services:
     logging: { driver: local }
     restart: unless-stopped
     stop_grace_period: 120s
+    # Whatever else the machine runs is stopped first if its memory runs out.
+    oom_score_adj: -800
     environment:
       <<: *names
       # What contracts store has to fit in it. Up to half of the machine's memory is fine.

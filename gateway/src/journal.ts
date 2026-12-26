@@ -114,14 +114,14 @@ export class Journal {
 
   /** Asks the engine for strangers. The council runs what is kept here, so a signature
    * the engine would not take must be neither kept nor passed on. */
-  async askChecked(body: string, signal?: AbortSignal): Promise<Answer> {
-    if (!sends(body)) return post(this.#node, body, signal);
+  async askChecked(url: string, body: string, signal?: AbortSignal): Promise<Answer> {
+    if (!sends(body)) return post(url, body, signal);
     const signed = signedIn(body);
     if (!signed || !(this.#has(signed) || await this.#isValid(signed))) {
       return { status: 200, text: JSON.stringify(refused(JSON.parse(body).id, "The call is not signed by the key of the account it is for")) };
     }
     await this.#keep(signed);
-    return post(this.#node, body, signal);
+    return post(url, body, signal);
   }
 
   /** The cash-outs in a call, and whether the same call came before, as a client sends one again until it hears of it. */
