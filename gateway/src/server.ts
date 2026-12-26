@@ -178,6 +178,16 @@ export async function startServer(options: ServerOptions) {
 
   const news = startNews(options.node, options.onError);
   const beat = byBlock(options.status.blockMs, POLL_MS);
+  /** Ends the rest between two reads, for whoever comes meanwhile. */
+  let look = () => {};
+  const rest = (ms: number) =>
+    new Promise<void>((done) => {
+      const timer = setTimeout(done, ms);
+      look = () => {
+        clearTimeout(timer);
+        done();
+      };
+    });
 
   /** Calls sent lately, by hash, oldest first. */
   const sent = new Map<string, { params: unknown; until: number; next: number }>();
@@ -199,7 +209,8 @@ export async function startServer(options: ServerOptions) {
       }
       return allOf([...all.values()]);
     },
-    (age, newest, isWanted) => (news.isOn() ? news.after(newest, HOLD_MS) : sleep(isWanted ? beat(age) : UNWANTED_MS)),
+    // One that came during the read is told at once from where it hears.
+    async (age, newest, isWanted) => [...streams].some((s) => s.since === undefined) || (news.isOn() ? news.after(newest, HOLD_MS) : rest(isWanted ? beat(age) : UNWANTED_MS)),
     (events, behind) => {
       const wire = events.map(toWire);
       pass(wire);
@@ -483,7 +494,7 @@ export async function startServer(options: ServerOptions) {
       if ((await ask("getTransactionStatus", HOLD_MS))?.status !== "committed") return text;
       let receipt = await ask("getTransactionReceipt", 0);
       // It is there some milliseconds later, sooner than its caller could ask again.
-      for (const end = Date.now() + SLOW_AFTER_MS; !receipt && Date.now() < end; receipt = await ask("getTransactionReceipt", 0)) await sleep(RECEIPT_MS);
+      for (const end = Date.now() + SLOW_AFTER_MS; !receipt && Date.now() < end; receipt = await ask("getTransactionReceipt", 0)) await sleep(held.all() <= QUICK_HELD ? RECEIPT_MS : QUICK_MS);
       return receipt ? whole(receipt) : text;
     } catch {
       return text;
@@ -530,6 +541,7 @@ export async function startServer(options: ServerOptions) {
     });
     streams.add(stream);
     news.wake();
+    look();
     if (!background) void pace.called();
     // Anything between here and there may cut a stream that stays silent.
     const alive = setInterval(() => write(response, ":\n\n"), ALIVE_MS);

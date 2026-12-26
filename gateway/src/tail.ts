@@ -66,7 +66,7 @@ export async function readEvents(client: Client, wanted: Filter[], from: bigint)
 /** While nobody wants an event, only the newest block is asked for, this often. */
 export const UNWANTED_MS = 20;
 
-/** Waits for more than was read: the `newest` block was found `age` milliseconds ago. */
+/** Waits for more than was read: the `newest` block was asked for `age` milliseconds ago. */
 export type Rest = (age: number, newest: bigint, isWanted: boolean) => Promise<unknown>;
 
 /** Rests until the next block is nearly due and then looks for it often, which finds it as soon as
@@ -104,9 +104,10 @@ export function tail(
           await (typeof rest === "number" ? sleep(UNWANTED_MS) : rest(0, blockHeight, false));
           continue;
         }
+        const asked = performance.now();
         const { events, upTo, tip } = await readEvents(client, wanted, from);
         // One that is behind has blocks to read, however new the newest is.
-        if (tip > newest && upTo === tip) [newest, found] = [tip, performance.now()];
+        if (tip > newest && upTo === tip) [newest, found] = [tip, asked];
         if (upTo >= from) from = upTo + 1n;
         if (events.length) take(events, upTo < tip);
       } catch (e) {
