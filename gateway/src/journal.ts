@@ -101,15 +101,20 @@ export class Journal {
     this.#writer.unref();
   }
 
-  /** `fetch` for our own calls. Keeps a call's signature first, so that none can be in a
-   * block without it. Never dropped: another copy of a call that was refused may have run. */
+  /** `fetch` for our own calls to the engine. Keeps a call's signature first, so that none can be in a
+   * block without it. Never dropped: another copy of a call that was refused may have run.
+   * Its answer has only what the client reads. A whole `Response` for each call fills the memory, and
+   * everyone waits while it is cleared. */
   fetch: typeof fetch = async (url, request) => {
-    if (sends(request?.body)) {
-      const signed = signedIn(request?.body);
+    const body = request?.body;
+    if (typeof body !== "string") throw new Error("Only a request in text goes to the engine");
+    if (sends(body)) {
+      const signed = signedIn(body);
       if (!signed) throw new Error("A call whose signature cannot be read is not sent");
       await this.#keep(signed);
     }
-    return fetch(url, request);
+    const { status, text } = await post(String(url), body, request!.signal ?? undefined);
+    return { ok: status >= 200 && status < 300, status, statusText: "", json: async () => JSON.parse(text) } as Response;
   };
 
   /** Asks the engine for strangers. The council runs what is kept here, so a signature

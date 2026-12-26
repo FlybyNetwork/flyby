@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { calldata, contractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { HttpTransport } from "@thruputchain/client/transport";
 import { connect, gas, openWallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { askAll, type Block, Journal } from "../src/journal.ts";
@@ -55,6 +59,32 @@ async function engines(t: TestContext) {
   }
   return { second, journal, kept, from, send, make };
 }
+
+test("the client hears from the engine through the journal what it would by itself", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
+  const engine = createServer((asked, answer) => {
+    if (asked.url === "/down") return void answer.writeHead(503).end("busy");
+    if (asked.url === "/odd") return void answer.end("no JSON");
+    asked.on("data", (body) => answer.end(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(body).id, result: { blockHeight: "7" } })));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  const url = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const journal = new Journal(join(dir, "journal.db"), url);
+  t.after(async () => {
+    engine.close();
+    engine.closeAllConnections();
+    await journal.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const ask = async (at: string, fetch?: typeof journal.fetch, signal?: AbortSignal) => {
+    const transport = new HttpTransport(at, { fetch });
+    return transport.request("getChainTip", {}, { signal }).catch((e) => `${e.name} ${e.code} ${e.context?.status}`);
+  };
+  for (const at of [url, `${url}/down`, `${url}/odd`, "http://127.0.0.1:1"]) assert.deepEqual(await ask(at, journal.fetch), await ask(at), at);
+  assert.deepEqual(await ask(url, journal.fetch), { blockHeight: "7" });
+  const left = AbortSignal.abort();
+  assert.equal(await ask(url, journal.fetch, left), await ask(url, undefined, left));
+});
 
 // The engine takes 1000 requests at once, and answers with 10 MB at most.
 for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30, 400_000]] as const)
