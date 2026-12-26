@@ -170,7 +170,9 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
   await player.fund().catch((e) => (unfunded = e, console.warn("No new funds:", e)));
   /** Whether they have a seat now. */
   const sit = (seat: number) => player.join(seat).then(() => true, (e) => {
-    if (!refusal(e)) throw unfunded instanceof NotTaken && /session tokens/.test(e.message) ? new Error("Too many new players from your network. Try again in a few minutes.") : e;
+    if (!refusal(e)) throw unfunded instanceof NotTaken && /session tokens/.test(e.message)
+      ? new Error(unfunded.message.startsWith("Too many faucet") ? "Too many new players from your network. Try again in a few minutes." : `${unfunded.message}.`)
+      : e;
     if (e.message === "WrongRoom") throw new Error("The arena is closed. Its winners went home to Stellar.");
     return e.message === "AlreadySeated";
   });
@@ -181,6 +183,7 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     if (!(e instanceof NoAnswer || e instanceof NotTaken)) throw e;
   });
   const start = performance.now();
+  let tried: number | undefined;
   while (!mine()?.alive) {
     const waited = performance.now() - start, seat = mine()?.seat, now = match.now();
     if (seat === undefined) {
@@ -190,9 +193,10 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
       for (const seat of [...empty, ...away]) if (await sit(seat)) break;
     } else if (waited > 30_000) throw new Error("The session does not let you in. Try again.");
     else if (now >= match.round.starts && now < match.round.ends) {
+      const since = (tried ??= performance.now());
       await player.spawn(seat).catch((e) => {
         // What keeps it from being taken for this long is for them to read.
-        if (e instanceof NotTaken && waited > 10_000) throw e;
+        if (e instanceof NotTaken && performance.now() - since > 10_000) throw e;
       });
     } else if (now > match.round.ends + 200) await player.end().catch(() => {});
     await wait(100);
