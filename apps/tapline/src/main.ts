@@ -477,7 +477,7 @@ async function open() {
   let answered = 0;
   let failed: unknown;
   const ask = async () => {
-    $("of").textContent = `${pair.name} ${prices.length && performance.now() - heard > 3000 ? "was" : "now"}`;
+    $("of").textContent = `Bitcoin ${prices.length && performance.now() - heard > 3000 ? "was" : "now"}`;
     // The first price takes a moment. After that, no price is something to say.
     if (document.hidden || (!prices.length && performance.now() - heard < 3000)) {
       answered = performance.now();
