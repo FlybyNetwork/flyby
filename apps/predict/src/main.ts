@@ -102,6 +102,7 @@ const { on, say, draw } = buttons(() => [
   const empty = mine.length && (!up || !down);
   $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet. If it stays so, you get your stake back.` : ""}` : "";
   const due = owed.reduce((sum, one) => sum + one.amount, 0n);
+  $("claim").hidden = !due;
   $("claim").textContent = due ? `Collect ${xlm(due)} XLM` : "Collect";
 });
 

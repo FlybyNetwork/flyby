@@ -4,9 +4,20 @@
   <h1>The contract on the session</h1>
   <p class="lede">It changes the state, as fast as blocks come. Two functions let it hold records from Stellar.</p>
           <p>
-            The other half is a Thruput contract using <code>flyby-engine</code>. Ordinary Thruput contracts run on
-            a session unchanged; these two functions are what lets one hold records.
+            This contract is Rust, but not Soroban. It runs on <a href="https://github.com/thruputchain">Thruput</a>,
+            the engine under a session, and uses <code>flyby-engine</code>. Ordinary Thruput contracts run on
+            a session unchanged; the two functions below are what lets one hold records. If you know Soroban:
           </p>
+          <div class="wide" tabindex="0" role="region" aria-label="Soroban and Thruput"><table class="plain">
+            <thead><tr><th>In Soroban</th><th>On the session</th></tr></thead>
+            <tbody>
+              <tr><td><code>user.require_auth()</code></td><td><code>get_caller()</code>, who signed the call or the contract that made it</td></tr>
+              <tr><td><code>env.storage()</code> and a key</td><td>Fields of the contract, such as <code>Map&lt;u64, Value&lt;u64>></code>, with <code>.at(&amp;key)</code> to read and <code>.at_mut(&amp;key)</code> to write</td></tr>
+              <tr><td><code>Err(Error::TooBig)</code></td><td><code>ensure(small, Error::TooBig)</code>, which undoes the call</td></tr>
+              <tr><td><code>env.ledger().timestamp()</code></td><td><code>get_block_timepoint()</code>, in nanoseconds</td></tr>
+              <tr><td><code>env.events()</code></td><td><code>log_event(&amp;event)</code></td></tr>
+            </tbody>
+          </table></div>
           <pre data-src="engine/sdk/src/lib.rs"><code>/// Implemented by a contract that runs delegated records.
 pub trait FlybyApp {
     /// A record arrived. Check the caller is the port and that `app` is your

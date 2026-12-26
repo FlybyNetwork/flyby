@@ -105,7 +105,7 @@ async function tap(column: number, row: number) {
   if (!pays) {
     play("refused");
     // With none on sale the page says why.
-    if (board?.pays.some(Boolean)) notice("That square is not on sale. Tap one with a number in it.");
+    if (board?.pays.some(Boolean)) notice("Tap a square with a number in it.");
     return;
   }
   const cost = BigInt(stake) * DOLLAR;
@@ -250,7 +250,7 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     mark.ended = performance.now();
     if (paid > stake && !hasWon) {
       hasWon = true;
-      if (live && !player!.payee) notice(`You were paid ${dollars(paid)}. "Cash out" sends it to an account of your own.`);
+      if (live && !player!.payee) notice(`You won! ${dollars(paid)} is yours. "Cash out" sends your balance to an account of your own.`);
     }
     if (live && paid) showPaid(paid);
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
@@ -258,7 +258,7 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
   } else if (!settled.has(key)) {
     const payout = units(event.fields.payout);
     // The odds may have moved a little on the way, so only this figure is the bet.
-    if (mark?.state !== "open") say(`$${units(stake)} placed. It pays $${payout.toFixed(2)} if the line touches it.`);
+    if (mark?.state !== "open") say(`$${units(stake)} placed. It pays $${payout.toFixed(2)} if the line touches it in the next ${Math.max(1, (Number(column) + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
     marks.set(key, { column: Number(column), row: Number(row), stake: units(stake), payout, state: "open", opened: performance.now() });
   }
 }
@@ -368,8 +368,14 @@ const DOWN = "The game is not running right now";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
+const LATE = "Short break: the price is late. Squares you have still count.";
+const RACING = "Short break: the price moves too fast. Squares you have still count.";
+let brokeAt: number | undefined;
 /** Why nobody can tap, if so. */
 function closed(why: string) {
+  // Most breaks are over before anyone could read of them.
+  brokeAt = why === LATE || why === RACING ? brokeAt ?? performance.now() : undefined;
+  if (brokeAt && !$("closed").textContent && performance.now() - brokeAt < 1500) return;
   if ($("closed").textContent !== why) $("closed").textContent = why;
   $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && !why.startsWith("Too many calls");
 }
@@ -456,15 +462,15 @@ async function open() {
     if (left > 0) return `Squares open in ${left} s`;
     // It takes no taps on a price older than half a second.
     const late = engineNow() - Number(value!.at / 1_000_000n) > 500;
-    if (late) return "Paused while prices arrive late";
+    if (late) return LATE;
     const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * ROW);
-    if (racing) return "Paused while the price moves this fast";
+    if (racing) return RACING;
     const next = columnAt(engineNow()) + 1;
     const unsold = whyUnsold(next, engineNow());
     if (unsold) return unsold;
     // The keeper opens each column well before, unless the contract says that the pool loses too fast.
     const { value: room } = await Tapline.v0_1.room.view({ client, address: app, args: { column: BigInt(next + 1) } });
-    return room === null ? "No new squares for now: the pool lost too much lately, or its keeper is away" : "No squares are on sale right now";
+    return room === null ? "No new squares for now: the pool lost too much lately, or its keeper is away" : "No square is open right now";
   };
 
   let asking = false;

@@ -16,6 +16,7 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
       ["/docs/first-app/", "Your first app"],
       ["/docs/concepts/", "How a session works"],
       ["/docs/local/", "Run it locally"],
+      ["/docs/online/", "Put it online"],
     ],
   },
   {

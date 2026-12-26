@@ -67,6 +67,8 @@ header.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap
 #flight { position: relative; display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); }
 #chart { position: absolute; inset: 0; width: 100%; height: 100%; }
 .pitch { position: relative; padding: clamp(1rem, 4vh, 3.2rem) 0 0 var(--edge); pointer-events: none; }
+.plainly { margin-top: 0.7rem; max-width: 31rem; color: var(--soft); }
+.plainly a { pointer-events: auto; }
 .lede { font-size: clamp(1.08rem, 1.4vw, 1.28rem); margin-top: 1.2rem; max-width: 36rem; }
 #sky { position: relative; min-height: clamp(24rem, 58vh, 36rem); pointer-events: none; }
 #ground { fill: var(--ink); }

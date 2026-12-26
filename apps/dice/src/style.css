@@ -95,12 +95,12 @@ footer { padding: 1.5rem max(1.25rem, 50vw - 36rem); color: var(--ivory); backgr
   #game { display: block; min-height: 0; padding-block: 1.25rem 1.5rem; }
   h1 { font-size: 2.25rem; }
   #game header p { font-size: 1.0625rem; }
-  #die { margin: 0.5rem auto 0; }
+  #die { --side: 6rem; margin: 0 auto; }
   .play { gap: 0.9rem; }
   #game dl { grid-template-columns: 1fr auto auto; align-items: end; gap: 0 1.5rem; }
   .pot { grid-column: auto; }
   #game dd { font-size: 1.6rem; }
-  #game .pot dd { font-size: 5.5rem; }
+  #game .pot dd { font-size: 4.75rem; }
   #roll { flex: 1 0 100%; }
   #bank, #home { flex: 1; padding-inline: 0.5rem; font-size: 1.1rem; }
   .paper { grid-template-columns: minmax(0, 1fr); padding-block: 3rem; }

@@ -33,9 +33,10 @@
           <h1>Stellar contracts at the speed of a&nbsp;tap</h1>
           <p class="lede">
             Stellar closes a ledger about every five seconds. Games and live markets need faster.
-            Hand a piece of your contract's state to a fast session, change it as often as you like,
-            and settle it back on Stellar. Try it now: test money, no wallet needed.
+            Your contract lends a record to a session: a fast chain beside Stellar, where a second contract
+            of yours changes it many times a second. Then the record goes home. Try it now: test money, no wallet needed.
           </p>
+          <p class="plainly">A prototype on testnet. One operator runs the session, and Stellar does not check its work. <a href="/security/">What that means</a></p>
         </div>
         <div id="sky">
           <p class="unseen">The counter on the session:</p>
@@ -109,10 +110,10 @@
       <section id="build">
         <div class="intro">
           <h2>Two small contracts and a client</h2>
-          <p>A record is up to 4&nbsp;KB of any bytes. One call hands it over, and one function takes it back. These lines are from the counter you just saw.</p>
+          <p>A record is up to 4&nbsp;KB of any bytes. One call hands it over, and one function takes it back. These lines are from the counter you just saw. The one on the session is Rust too, but not Soroban: it runs on Thruput, the engine under a session. <a href="/docs/session/">What is different</a></p>
         </div>
         <div class="pair">
-          <pre data-src="stellar/counter/src/lib.rs · on Stellar"><code>/// Hands the counter to a session, where `player` may add to it.
+          <pre data-src="stellar/counter/src/lib.rs · on Stellar, in Soroban"><code>/// Hands the counter to a session, where `player` may add to it.
 pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64, Error> {
     user.require_auth();
     let (operator, engine_app): (u32, BytesN&lt;32>) = env
@@ -139,7 +140,7 @@ pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Err
         .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
     Ok(())
 }</code></pre>
-          <pre data-src="engine/counter/src/lib.rs · on the session"><code>fn flyby_receive(
+          <pre data-src="engine/counter/src/lib.rs · on the session, in Thruput's Rust"><code>fn flyby_receive(
     &amp;mut self,
     delegation: u64,
     app: &amp;StellarAddress,
@@ -220,12 +221,12 @@ pub fn commit(&amp;mut self, delegation: u64) {
         <a class="app tapline" data-app="tapline">
           <img src="/src/shots/tapline.jpg" width="1800" height="1140" loading="lazy" alt="Tapline: a live Bitcoin price line running towards a grid of squares, each with what it pays." />
           <strong>Tapline</strong>
-          <span>Tap the square the Bitcoin price will touch in the next few seconds. It uses tokens and prices. Test money only.</span>
+          <span>The quickest to try: tap the square the Bitcoin price will touch in the next few seconds. It uses tokens and prices. Test money only.</span>
         </a>
         <a class="app holdfast" data-app="holdfast">
           <img src="/src/shots/holdfast.jpg" width="1800" height="1140" loading="lazy" alt="Holdfast: the view over a rifle with a red dot sight, between rusty containers at a dock." />
           <strong>Holdfast</strong>
-          <span>A shooter for eight with no match server. A contract decides every step and every shot.</span>
+          <span>A shooter for eight with no match server. A contract decides every step and every shot. Needs a computer with a mouse.</span>
         </a>
         <a class="app overgrow" data-app="overgrow">
           <img src="/src/shots/overgrow.jpg" width="1800" height="1140" loading="lazy" alt="Overgrow: coloured gardens spreading over a dark bed, with the players' shares beside it." />
@@ -243,7 +244,7 @@ pub fn commit(&amp;mut self, delegation: u64) {
       <section id="trust">
         <div class="intro">
           <h2>What you are trusting</h2>
-          <p>This is an unaudited prototype on a test network. Each session has one operator. It orders the calls and signs the commits, and Stellar does not check its work. <a href="/docs/council/">A council</a> can.</p>
+          <p>This is an unaudited prototype on a test network. Each session has one operator. It orders the calls and signs the commits, and Stellar does not check its work. <a href="/docs/council/">A council</a> of others can. The session you see here has none, so you trust us alone.</p>
         </div>
         <div class="could">
           <div>
@@ -268,7 +269,7 @@ pub fn commit(&amp;mut self, delegation: u64) {
 
       <section id="start">
         <h2>Run your own session</h2>
-        <p>You need Node 22.18 or newer and Rust. From the repository, one command starts a session on Stellar testnet, with this site and the nine apps. The first run takes a few minutes.</p>
+        <p>You need Node 22.18 or newer and Rust. From the repository, one command starts a session of your own on Stellar testnet, with a copy of this site and the apps. The first run takes a few minutes.</p>
         <pre data-name="In the repository"><code>npm start</code></pre>
         <p class="onward"><a href="/docs/quickstart/">Follow the quickstart</a></p>
       </section>

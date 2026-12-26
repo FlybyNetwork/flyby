@@ -3,19 +3,28 @@
 <article>
   <h1>Quickstart</h1>
   <p class="lede">A session on Stellar testnet, a record that leaves and comes back, and a client of your own. No wallet and no test money to find first.</p>
-          <p>You need Node 22.18 or newer and Rust. Flyby is not on npm or crates.io, so you work inside its repository.</p>
+          <p>Flyby is not on npm or crates.io, so you work inside a copy of its repository. You need:</p>
+          <ul>
+            <li>To run a session: Node 22.18 or newer, and Rust. Or only Docker.</li>
+            <li>To build contracts of your own: also the <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> command-line tool</a>, version 30, and <code>rustup target add wasm32v1-none</code>.</li>
+          </ul>
           <section id="start-a-session">
           <h2>Start a session</h2>
           <pre data-name="In the repository"><code>npm install
 npm start</code></pre>
           <p>
-            This runs a session on Stellar testnet, this site and the nine apps. The first run installs the
+            This starts a session of your own on your machine, apart from the one on flyby.network. Its contracts
+            go on Stellar testnet, and a copy of this site and the apps runs beside it. The first run installs the
             session engine, which takes a few minutes. A built-in faucet pays for everything, so you need no wallet.
+          </p>
+          <p>
+            Once it prints <code>Ctrl-C stops everything</code>, open <code>http://localhost:5172</code> and send the
+            counter up. Leave the terminal running while you work, but not for days: a session writes some 2&nbsp;GB a day
+            to your disk, and 4&nbsp;GB an hour in use. <a href="/docs/local/#stop-and-start-again">How to clear it</a>.
           </p>
           <ul>
             <li><code>docker compose up</code> does the same in a container, without Rust.</li>
             <li><code>npm start -- --network local</code> uses a private Stellar network in Docker.</li>
-            <li><code>npm start -- --hub C…</code> joins a hub that is already on the network.</li>
           </ul>
           </section>
 
@@ -74,17 +83,15 @@ console.log(await onStellar());
 await (await counter.request_undelegation({ user: user.publicKey() })).signAndSend();</code></pre>
           <pre data-name="Run it"><code>node examples/first.ts</code></pre>
           <p>
-            It prints <code>10n</code>, read from Stellar. For an app of your own, let Flyby make one. It starts
+            It prints <code>10n</code>, read from Stellar: the number ten, as JavaScript writes a large integer.
+            <code>gas()</code> is the most a call may cost on the session, and <code>port</code> is the contract there
+            that every record arrives through. For an app of your own, let Flyby make one. It starts
             out as a working counter, with both contracts, their deployment and a page.
             <a href="/docs/first-app/">Your first app</a> goes through it step by step:
           </p>
           <pre data-name="Your own app"><code>npm run new -- garden
 npm run contracts -- garden      # again after you change a contract
 npm run dev -w @flyby/garden     # while npm start runs</code></pre>
-          <p>
-            Building contracts needs the
-            <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> command-line tool</a>,
-            version 30, and <code>rustup target add wasm32v1-none</code>.
-          </p>
+          <p>When it works on your machine, <a href="/docs/online/">put it online</a>.</p>
           </section>
 </article>

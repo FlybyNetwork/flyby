@@ -207,6 +207,11 @@ function landed(count: bigint, start: number) {
   chart.land();
   log(`Home with ${onStellar}`, spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
+  if (adds.length > 1) {
+    const each = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
+    // Stellar closes a ledger about every five seconds.
+    log(`${adds.length} changes, ${spent(each)} each. One in each Stellar ledger, they take about`, spent(adds.length * 5000));
+  }
   trip = undefined;
   $("aboard").inert = false;
   $("aboard").hidden = true;
@@ -328,7 +333,7 @@ onSession((s, crowded) => {
     : isResting(s)
       ? `Resting at ${paceText(s)} blocks a second`
       : `${paceText(s)} blocks a second now`;
-  if (s) $("target").textContent = s.status.onDemand ? "They come with calls: fewer while it is quiet" : `Target: one every ${s.status.blockMs} ms`;
+  if (s) $("target").textContent = s.status.onDemand ? `Up to ${1000 / s.status.blockMs} while calls keep coming` : `Target: one every ${s.status.blockMs} ms`;
 });
 onLedger((l) => {
   if (!l) return;

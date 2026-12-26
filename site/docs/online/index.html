@@ -1,0 +1,38 @@
+<title>Put it online</title>
+<meta name="description" content="Let others use your app: on our session, or on a server of your own." />
+<article>
+<h1>Put it online</h1>
+<p class="lede">An app is two contracts and a page. The contracts can go on our session, so all you need is somewhere to put the page.</p>
+<section id="ours">
+<h2>On our session</h2>
+<p>The session at <code>session.flyby.network</code> takes anyone's contracts, without an account. This deploys the app you <a href="/docs/first-app/">made</a> to it and to Stellar testnet, and then builds its page:</p>
+<pre data-name="In apps/garden"><code>node deploy.ts --gateway https://session.flyby.network --dir data/online --replace
+VITE_GATEWAY=https://session.flyby.network npm run build</code></pre>
+<p>The page is now in <code>dist</code>. It is plain files, so any web host will do. Give it an address with HTTPS, as browsers make keys only there.</p>
+<ul>
+<li>It is a prototype on testnet, and is cleared now and then. Run both lines again after that, and put the page up again.</li>
+<li>Your contract pays for what it stores. Run the first line without <code>--replace</code> now and then: it adds to that when it runs low.</li>
+<li><code>data/online</code> holds the keys of both contracts. Keep it, and do not publish it.</li>
+<li>Each visitor has the same <a href="/docs/reference/limits/">limits</a> as on our own apps.</li>
+</ul>
+</section>
+<section id="yours">
+<h2>On a server of your own</h2>
+<p>For a session that you decide about, run one. It makes you the operator, whom <a href="/security/">your users trust</a>. Take a Linux server near your players, and point a name at it. On it, start the gateway:</p>
+<pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet --behind-proxy --url https://session.example.com</code></pre>
+<p>Put a web server with HTTPS in front, for the session and for your page. With <a href="https://caddyserver.com">Caddy</a> this is all of it:</p>
+<pre data-name="Caddyfile"><code>session.example.com {
+	reverse_proxy 127.0.0.1:8787
+}
+
+garden.example.com {
+	root * /srv/garden
+	file_server
+}</code></pre>
+<p>Then deploy and build as above, with your own address for ours, and copy <code>dist</code> to <code>/srv/garden</code>. <a href="/docs/operator/">Run an operator</a> says how much disk and memory it takes and how to end a session. <code>live/compose.yaml</code> is how this site runs, with its apps.</p>
+</section>
+<section id="check">
+<h2>See that it works</h2>
+<p>Open the page on a phone that is not on your network, and send something there and back. If it says that the session is not there, open <code>/status</code> at the gateway's address: it answers with the hub and the contracts, or your proxy does not reach it.</p>
+</section>
+</article>

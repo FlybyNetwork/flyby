@@ -37,7 +37,7 @@ function enable(ids: string[]) {
 
 const show = async () => { $("here").textContent = String(await trip.here()); };
 const away = ["add", "commit", "home"];
-on("over", "Handing it over. Stellar takes about 5 seconds.", async () => {
+on("over", "Handing it over. Stellar takes about 10 seconds.", async () => {
   await trip.prepare();
   await trip.handOver();
   await show();

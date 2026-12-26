@@ -41,6 +41,8 @@ let bots: string[] = [];
 let me: Gardener | undefined;
 let planting = false;
 let readyAt = 0;
+/** Whether this player has planted a seed since the page was opened. */
+let planted = false;
 /** The least that a seed took, there and back. */
 let quickest = Infinity;
 let noticeTimer = 0;
@@ -129,6 +131,13 @@ function showClock() {
   const ready = Math.min(1, 1 - (readyAt - performance.now()) / SEED_MS);
   $("seed").style.setProperty("--ready", `${ready * 100}%`);
   $("seed").lastElementChild!.textContent = ready >= 1 ? "Seed ready" : "Next seed";
+  $("hint").hidden = planted || asleep || !board || seatOf(me?.name) < 0;
+  if (!$("hint").hidden) {
+    const hint = step >= ROUND
+      ? `A new, empty garden opens in ${left} s. Tap it to plant.`
+      : step > ROUND / 2 ? `Tap the garden to plant. This round is nearly over: an empty garden opens in ${left + (REST * BEAT_MS) / 1000} s.` : `Tap the garden to plant. You get a seed every ${SEED_MS / 1000} seconds.`;
+    if ($("hint").textContent !== hint) $("hint").textContent = hint;
+  }
   requestAnimationFrame(showClock);
 }
 requestAnimationFrame(showClock);
@@ -169,7 +178,7 @@ async function plant(cell: number) {
         await sleep(50);
       }
     }
-    taken = true;
+    taken = planted = true;
     say("Planted.");
     $("speed").textContent = `Last seed confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {

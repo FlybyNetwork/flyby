@@ -85,7 +85,7 @@ async function stellar() {
   $("nobody").hidden = table.length > 0;
 }
 
-on("start", "Opening a game. Stellar takes about 5 seconds.", async () => {
+on("start", "Opening a game. Stellar takes about 10 seconds.", async () => {
   await game.start();
   await again();
   return "Roll as often as you dare. A one loses the pot.";

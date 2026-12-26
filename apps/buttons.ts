@@ -74,7 +74,8 @@ export function buttons(works: () => string[], drawn: () => void) {
         // The page may have put the button away, and the keyboard's place with it.
         if (held && !button.checkVisibility()) {
           $("notice").tabIndex = -1;
-          $("notice").focus();
+          // Or a phone scrolls to it, away from what the button started.
+          $("notice").focus({ preventScroll: true });
         } else if (held && document.activeElement === document.body) button.focus({ preventScroll: true });
       }
     });
