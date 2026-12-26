@@ -3,7 +3,7 @@
 #   docker compose -f live/compose.yaml -f live/region.yaml up -d --build
 # Then add it to VITE_HOLDFAST_REGIONS in compose.yaml and build every region again from the same code.
 # A page of one region plays in all of them, so update them together: each opens a new arena when the contract has
-# changed. live/check.ts tells if one stayed behind.
+# changed and apps/holdfast/game is packed for it. live/check.ts tells if one stayed behind.
 x-names: &names
   VITE_GATEWAY: ${SESSION:?}
   VITE_HOLDFAST: ${HOLDFAST:?}

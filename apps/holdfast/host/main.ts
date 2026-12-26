@@ -1,13 +1,14 @@
 // Usage: npm run host -- [--gateway http://127.0.0.1:8787] [--dir data/local]
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { ORPHANED } from "../../orphaned.ts";
 import { topUp } from "../../saved.ts";
+import { openArena } from "./arena.ts";
 import { startHost } from "./host.ts";
 
 const { values } = parseArgs({
@@ -20,27 +21,7 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const room = join(values.dir, `host-${flyby.status.port}.json`);
-const { stop, ...game } = await open();
-
-/** An arena of another contract would refuse all that the page and the computer players do, and it holds nobody's
- * money, so a new one takes its place. The old one's keys stay beside it. */
-async function open(): ReturnType<typeof startHost> {
-  let old: string | undefined;
-  const game = await startHost(flyby, room, (event) => {
-    // `start.ts` would leave the page as it is if it read of an old contract.
-    if (event.kind !== "old contract") return log(event);
-    old = String(event.app);
-    throw new Error("It is not opened any more");
-  }).catch((e) => {
-    if (!old) throw e;
-  });
-  if (game) return game;
-  // Each has an address of its own, so no kept file is written over.
-  const kept = `${room}.${old}`;
-  renameSync(room, kept);
-  log({ kind: "new arena", note: "The contracts have changed, so a new arena opens, with no winners yet", kept });
-  return startHost(flyby, room, log);
-}
+const { stop, ...game } = await openArena(room, (report) => startHost(flyby, room, report), log);
 
 // The page reads this to find the game.
 const page = new URL("../public/", import.meta.url);

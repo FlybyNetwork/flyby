@@ -44,6 +44,7 @@
 <tr><td>Nothing was sent: …</td><td>What went wrong before the call was signed follows: a value that no call can have, or a session that did not answer. It comes as <code>NotTaken</code></td></tr>
 <tr><td>Too many faucet requests; try again later</td><td>The <a href="/docs/reference/limits/">limit</a> of requests an hour. It comes as <code>NotTaken</code></td></tr>
 <tr><td>The gateway turned the call away every time …</td><td>Your address asks for more than its <a href="/docs/reference/limits/">share</a>. The call never ran: wait a little and send it again. It comes as <code>NotTaken</code></td></tr>
+<tr><td>No answer to the call: …</td><td>It comes as <code>NoAnswer</code>: the call may have run. Read the state before you send it again, or a payment can go out twice</td></tr>
 <tr><td>This account has no session tokens …</td><td>Ask <code>flyby.faucet</code> for some. It comes as <code>NoAnswer</code></td></tr>
 <tr><td>This account has too few session tokens …</td><td>The same. The engine asks for all that a call may cost before it runs it. It comes as <code>NotTaken</code></td></tr>
 <tr><td>invalid transaction: …</td><td>The engine will not run it as it is: it asks for more gas than a call may have, for one. It comes as <code>NotTaken</code></td></tr>
