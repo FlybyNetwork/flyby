@@ -191,7 +191,7 @@ async function showBalance() {
   }
   money = answer.held;
   // Before a first tap there is nothing to tell yet.
-  $("balance").querySelector("b")!.textContent = answer.may ? dollars(money) : "–";
+  $("balance").querySelector("b")!.textContent = money || answer.may ? dollars(money) : "–";
   showCash();
 }
 
