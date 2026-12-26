@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,10 +12,21 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { ERC20 } from "@thruputchain/client/contracts";
 import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
-import { connect, gas, openWallet, TOKEN } from "@flyby/sdk";
+import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { engineCode } from "../src/artifacts.ts";
+import { type Block, Journal } from "../src/journal.ts";
+import { runAgain, whole } from "../src/member.ts";
 import type * as Node from "../src/node.ts";
 
 const OURS = process.env.FLYBY_ENGINE;
+type Engine = "stock" | "ours";
+/** It looks for its engine once, when it is loaded. */
+async function load(engine: Engine): Promise<typeof Node> {
+  if (engine === "ours") process.env.FLYBY_ENGINE = OURS;
+  else delete process.env.FLYBY_ENGINE;
+  return import(`../src/node.ts?${engine}`);
+}
 /** More than our engine looks at when it starts. */
 const RECORDS = 1100;
 
@@ -31,11 +42,8 @@ test("the stock engine and ours take turns on one folder, and each reads all tha
   const known = new Map<string, string>();
   let tip = 0n;
 
-  const turn = async (engine: "stock" | "ours", { until = 0, calls = 0, killed = false } = {}) => {
-    if (engine === "ours") process.env.FLYBY_ENGINE = OURS;
-    else delete process.env.FLYBY_ENGINE;
-    // It looks for its engine once, when it is loaded.
-    const { startNode }: typeof Node = await import(`../src/node.ts?${engine}`);
+  const turn = async (engine: Engine, { until = 0, calls = 0, killed = false } = {}) => {
+    const { startNode } = await load(engine);
     node = await startNode({ dir, operator: toBase58(signer.publicKey.ed25519), port: 9695, blockMs: 10 });
     assert.equal(node.onDemand, engine === "ours", "that is the other engine");
     const client = await connect(node.url), wallet = openWallet(client, signer);
@@ -83,3 +91,48 @@ test("the stock engine and ours take turns on one folder, and each reads all tha
   await turn("ours");
   await turn("stock");
 });
+
+// A council member may run either, and signs only if each block comes out the same.
+for (const [made, again] of [["ours", "stock"], ["stock", "ours"]] as const)
+  test(`blocks that ${made} made come out the same on ${again}`, { skip: !OURS && "FLYBY_ENGINE is not set", timeout: 280_000 }, async (t) => {
+    const root = mkdtempSync(join(tmpdir(), "flyby-agree-")), ends: (() => unknown)[] = [];
+    t.after(async () => {
+      for (const end of ends.reverse()) await end();
+      process.env.FLYBY_ENGINE = OURS;
+      rmSync(root, { recursive: true, force: true });
+    });
+    const signer = Ed25519Signer.fromSeed(Buffer.alloc(32, 7)), operator = toBase58(signer.publicKey.ed25519);
+    const start = async (engine: Engine, port: number, blockMs?: number) => {
+      const dir = join(root, engine);
+      mkdirSync(dir);
+      const node = await (await load(engine)).startNode({ dir, operator, port, blockMs });
+      ends.push(node.stop);
+      return node;
+    };
+    const first = await start(made, 9752, 10), second = await start(again, 9754);
+    const journal = new Journal(join(root, "journal.db"), first.url);
+    ends.push(() => journal.close());
+
+    const client = await connect(first.url, { fetch: journal.fetch }), wallet = openWallet(client, signer);
+    const copy = await connect(second.url), from = Number((await copy.getChainTip()).blockHeight);
+    const feed = await deploy(wallet, engineCode("flyby_feed"), 10n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }));
+    const until = 2n ** 64n - 1n;
+    for (let round = 0; round < 10; round++)
+      await Promise.allSettled(Array.from({ length: 40 }, (_, i) => wallet.executeAndWait({
+        gasLimit: gas(50_000_000n),
+        // Money that moves, a record that all of them change, and calls that are refused.
+        invocation: i % 4 === 0
+          ? FlybyFeed.v0_1.push.invocation(feed, gas(), { price: BigInt(i), seen: 0n, until })
+          : ERC20.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(50_000_000n), { receiver: new Uint8Array(randomBytes(32)) as ContractAddress, amount: i % 7 ? TOKEN : 2n ** 100n }),
+      })));
+    const tip = Number((await client.getChainTip()).blockHeight), blocks: Block[] = [];
+    const ask = (height: number, call?: number) => journal.blocks(height, tip - height, call);
+    for (const end = Date.now() + 30_000; from + blocks.length + 1 < tip && Date.now() < end; ) blocks.push(...(await whole(await ask(from + 1 + blocks.length), ask)));
+    assert.equal(blocks.length, tip - 1 - from);
+    const calls = blocks.reduce((sum, block) => sum + block.calls.length, 0);
+    assert(calls > 300, `${calls} calls in ${blocks.length} blocks`);
+    await runAgain(copy, second.url, blocks);
+    // And it would tell if one did not.
+    const other = { ...blocks.at(-1)!, eventsHash: blocks[0]!.eventsHash === blocks.at(-1)!.eventsHash ? "" : blocks[0]!.eventsHash };
+    await assert.rejects(runAgain(copy, second.url, [other], tip), /came out differently/);
+  });
