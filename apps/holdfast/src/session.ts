@@ -135,7 +135,9 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
   const old = await opened?.catch(() => undefined);
   if (old && old.match.quiet() > SILENT_MS) {
     const region = typeof where === "string" ? undefined : where.find((r) => r.name === old.region), stood = performance.now() - old.since - old.match.quiet() < 1000;
-    if (region && (stood || !(await answers(region)))) await giveUp(where, region.name);
+    // Asked at once, or a line that comes back between the two would tell of one region and not of the other.
+    const [answered] = region ? await Promise.all([answers(region), giveUp(where, region.name)]) : [];
+    if (region && answered && !stood) failed.delete(region.name);
     // Not before that: another window may take its place, or a second try open the same one.
     old.stop();
   }

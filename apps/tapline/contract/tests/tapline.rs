@@ -939,8 +939,8 @@ fn a_far_square_pays_less_when_minutes_are_unknown() {
     }
 }
 
-/// The page gives the same for each. The first are written with the tables, by `backtest/backtest.py`; a dash is a
-/// price that is not known.
+/// The page gives the same for each. The first are written with the tables, by `backtest/backtest.py`, and the others then
+/// by `backtest/unknown.ts`, from the page's own odds; a dash is a price that is not known.
 #[test]
 fn odds_match_the_backtest() {
     let squares = concat!(include_str!("squares.txt"), include_str!("unknown.txt"));

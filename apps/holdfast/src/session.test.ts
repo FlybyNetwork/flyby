@@ -259,8 +259,16 @@ test("a session gone silent is opened again if its region answers, and given up 
     return seated.region;
   };
   // Open for ten seconds, and silent for the last four.
-  t.mock.method(performance, "now", ((now) => () => now() + 10_000)(performance.now.bind(performance)));
+  let later = 10_000;
+  t.mock.method(performance, "now", ((now) => () => now() + later)(performance.now.bind(performance)));
   assert.equal(await silent(4000), "eu", "a line that was down for a moment");
+  // Back between two questions: neither may tell of one region alone.
+  later += 10_000;
+  down.add("eu").add("us");
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (...of) => { queueMicrotask(() => down.clear()); return answer(...of); };
+  assert.equal(await silent(4000), "eu");
+  globalThis.fetch = answer;
   // Their own line is down: no region answers.
   down.add("eu").add("us");
   await assert.rejects(silent(4000), /The line is down/);
