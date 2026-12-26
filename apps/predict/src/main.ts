@@ -81,7 +81,10 @@ const { on, draw } = buttons(() => [
   $("down").textContent = xlm(down);
   const [mineUp, mineDown] = own;
   const mine = [mineUp && `${xlm(mineUp)} on up`, mineDown && `${xlm(mineDown)} on down`].filter(Boolean);
-  $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.` : "";
+  const empty = mine.length && (!up || !down);
+  $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet. If it stays so, you get your stake back.` : ""}` : "";
+  const due = owed.reduce((sum, one) => sum + one.amount, 0n);
+  $("claim").textContent = due ? `Collect ${xlm(due)} XLM` : "Collect";
 });
 
 async function read() {
@@ -124,16 +127,17 @@ on("out", "Cashing out", async () => {
 });
 for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
-    const amount = typed($<HTMLInputElement>("amount").value);
-    await me.stake(BigInt(open()), up, amount);
+    const amount = typed($<HTMLInputElement>("amount").value), round = BigInt(open());
+    await me.stake(round, up, amount);
     await again();
-    return `${xlm(amount)} XLM is on ${up ? "up" : "down"}.`;
+    return `${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.`;
   });
 }
 on("claim", "Collecting", async () => {
-  for (const one of owed) await me.claim(one);
+  const due = owed;
+  for (const one of due) await me.claim(one);
   await again();
-  return "Collected. It is in your balance.";
+  return `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.`;
 });
 
 const { again } = flyby.watch({

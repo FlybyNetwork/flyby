@@ -128,8 +128,11 @@ let announced = "";
 /** Says each phase once, as the text on the page changes every second. */
 function announce() {
   const now = `${chosen} ${phase()}`;
-  if (now !== announced) $("said").textContent = told();
+  if (now === announced) return;
   announced = now;
+  $("said").textContent = told();
+  // What to do next is of no use any more.
+  if (phase() === "over") say("");
 }
 
 function list() {
