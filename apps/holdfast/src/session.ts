@@ -171,18 +171,18 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
   /** Since when the arena itself has given no seat. */
   let tried = performance.now();
   /** A crowded gateway has room again soon, so this gives it ten seconds from the first call it turns away. */
-  const patient = (e: unknown) => {
-    crowded = e instanceof NotTaken ? Math.min(crowded, performance.now()) : Infinity;
+  const patient = (e: unknown, asked: number) => {
+    crowded = e instanceof NotTaken ? Math.min(crowded, asked) : Infinity;
     if (performance.now() - crowded > 10_000) throw e;
   };
   /** Whether they have a seat now. */
-  const sit = (seat: number) => player.join(seat).then(() => {
+  const sit = (seat: number, asked = performance.now()) => player.join(seat).then(() => {
     crowded = Infinity;
     // The news of it may take a moment.
     tried = performance.now();
     return true;
   }, (e) => {
-    patient(e);
+    patient(e, asked);
     if (e instanceof NotTaken) {
       tried = performance.now();
       return false;
@@ -204,7 +204,8 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
       for (const seat of [...empty, ...away]) if (await sit(seat)) break;
     } else if (waited > 30_000) throw new Error("The session does not let you in. Try again.");
     else if (now >= match.round.starts && now < match.round.ends) {
-      await player.spawn(seat).then(() => (crowded = Infinity), patient);
+      const asked = performance.now();
+      await player.spawn(seat).then(() => (crowded = Infinity), (e) => patient(e, asked));
     } else {
       // Nothing is asked between rounds.
       crowded = Infinity;

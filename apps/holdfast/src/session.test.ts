@@ -172,6 +172,16 @@ test("whoever waited out a crowded gateway still has the time to get a seat, and
   assert(performance.now() - start < 7000);
 });
 
+test("who loses the last seat while the gateway is crowded is told that the arena is full", async () => {
+  join = () => {
+    someone(7, "somebody quicker");
+    throw new sdk.NotTaken("Too many calls");
+  };
+  const start = performance.now();
+  await assert.rejects(play(), /All the places are taken/);
+  assert(performance.now() - start < 7000);
+});
+
 test("a gateway that stays crowded is given up after ten seconds, by its own word", async () => {
   const start = performance.now();
   join = () => { throw new sdk.NotTaken("Too many calls"); };

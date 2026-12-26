@@ -544,8 +544,8 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
     return socket.pause();
   });
   const answers = async (from: number, status: number) => {
-    for (let i = 0; (await ask(from, "getStorage")).status !== status; i++) {
-      assert(i < 200, `never ${status}`);
+    for (let i = 0, got; (got = (await ask(from, "getStorage")).status) !== status; i++) {
+      assert(i < 200, `never ${status}, but ${got}, with ${lazy.filter((s) => !s.destroyed).length} left unread`);
       await sleep(100);
     }
   };
