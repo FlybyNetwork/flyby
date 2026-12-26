@@ -177,7 +177,7 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
   // Nobody sits twice, so this only tells whether the arena still keeps wins.
   const before = mine()?.seat;
   if (before !== undefined) await sit((before + 1) % SEATS).catch((e) => {
-    // A line that is down for a moment, or a crowd, costs them no seat, here and below.
+    // A line that is down for a moment, or a crowd, costs whoever has a seat nothing, here and below.
     if (!(e instanceof NoAnswer || e instanceof NotTaken)) throw e;
   });
   const start = performance.now();
