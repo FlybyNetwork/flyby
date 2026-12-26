@@ -48,11 +48,13 @@ export namespace holdfast {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
 
-    export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.holdfast$v0_1$Pose; "told": bigint; "alive": boolean; "away": bigint; "safe": boolean; "health": bigint; "armor": bigint; "hurt": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
+    export interface Fighter { "seat": bigint; "player": __gh_protocol.ContractAddress; "pose": __gh_codegen.holdfast$v0_1$Pose; "told": bigint; "shot": __gh_codegen.holdfast$v0_1$Mark | null; "alive": boolean; "away": bigint; "safe": boolean; "health": bigint; "armor": bigint; "hurt": bigint; "rounds": bigint; "kills": bigint; "deaths": bigint; }
 
     export interface Hit { "seat": bigint; "zone": bigint; "damage": bigint; "health": bigint; "armor": bigint; }
 
     export type HoldfastError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
+
+    export interface Mark { "time": bigint; "at": __gh_codegen.holdfast$v0_1$arena$Point; "crouched": boolean; }
 
     export interface Pose { "at": __gh_codegen.holdfast$v0_1$arena$Point; "yaw": bigint; "pitch": bigint; "stance": bigint; }
 
@@ -364,6 +366,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("pose"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Pose") }, args: [] } } },
           { name: __gh_s("told"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("shot"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Mark") }, args: [] } } } },
           { name: __gh_s("alive"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           { name: __gh_s("away"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("safe"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
@@ -407,6 +410,18 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("BadStep"), value: 10n },
           { name: __gh_s("NotReady"), value: 11n },
           { name: __gh_s("RoundOver"), value: 12n },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast"), declared: __gh_s("Mark") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("holdfast"), major: __gh_s("0.1"), module_path: __gh_s("holdfast::arena"), declared: __gh_s("Point") }, args: [] } } },
+          { name: __gh_s("crouched"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
         ],
       },
     },
@@ -1037,6 +1052,7 @@ export namespace __gh_codegen {
   export type holdfast$v0_1$Fighter = holdfast.v0_1.Fighter;
   export type holdfast$v0_1$Hit = holdfast.v0_1.Hit;
   export type holdfast$v0_1$HoldfastError = holdfast.v0_1.HoldfastError;
+  export type holdfast$v0_1$Mark = holdfast.v0_1.Mark;
   export type holdfast$v0_1$Pose = holdfast.v0_1.Pose;
   export type holdfast$v0_1$Round = holdfast.v0_1.Round;
   export type holdfast$v0_1$Winner = holdfast.v0_1.Winner;

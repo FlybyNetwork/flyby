@@ -786,7 +786,12 @@ fn whoever_fired_out_of_sight_of_their_last_step_goes_on_from_there() {
     shoot_from(&s, &[TURN, THERE]).assert_success();
     s.pass(1000);
     s.step("ann", 0, at(THERE.x, THERE.y - 1, 0)).refused(HoldfastError::BadStep);
+    // A page that saw nothing of the shot is told where to go on from.
+    assert_eq!(s.fighter(0).pose.at, BEND);
+    assert_eq!(s.fighter(0).shot.map(|shot| shot.at), Some(THERE));
     s.step("ann", 0, THERE).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighter(0).shot, None);
     // Only until they step again, or a shot would be a way through the wall for ever.
     for back in [TURN, BEND] {
         s.pass(1000);

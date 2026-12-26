@@ -152,16 +152,16 @@ test("whoever fired is where they fired until their next step", async (t) => {
   assert.deepEqual(where(), [[0, 0], [100, 10], [240, 27]]);
 });
 
-test("whoever fired is still there after a gap in the news, but not in another life", async (t) => {
+test("whoever fired is still there after a gap in the news, also if the gap had the shot, but not in another life", async (t) => {
   const { match, read, hear } = page(t), at = (x: number) => wide({ x, y: 0, z: 0 });
-  const told = (x: number, told: bigint, alive = true) => ({ ...fighter(0, 0n, alive), pose: pose(at(x)), told });
+  const told = (x: number, told: bigint, shot?: number, alive = true) => ({ ...fighter(0, 0n, alive), pose: pose(at(x)), told, shot: shot && { time: 120n, at: at(shot), crouched: false } });
   const where = () => match.fighters.get(0)!.trail.map((m) => m.at.x);
   const fire = async () => {
     await (await read(last, last, told(0, 0n)))();
     hear("StepEvent", { seat: 0n, time: 100n, pose: pose(at(10)), told: 3n });
     hear("ShotEvent", shot(0, 120, { x: 15, y: 0, z: EYE }));
   };
-  for (const [after, there] of [[told(10, 3n), [10, 15]], [told(20, 4n), [20]], [told(500, 3n), [500]], [told(10, 3n, false), [10]]] as const) {
+  for (const [after, there] of [[told(10, 3n, 15), [10, 15]], [told(20, 4n), [20]], [told(10, 3n, 15, false), [10]]] as const) {
     await fire();
     await (await read(last, last, after))();
     assert.deepEqual(where(), there);
