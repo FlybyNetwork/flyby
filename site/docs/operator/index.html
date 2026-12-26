@@ -18,6 +18,7 @@
               <tr><td><code>--url</code></td><td>Where everyone can reach the gateway. The hub then tells <a href="/docs/client/#find-session">whoever looks for a record</a></td></tr>
               <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
               <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from the proxy, for the limits above. Programs on this machine that do not come through it have no such limits. Without this, they have ten times the limits</td></tr>
+              <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>The folder of a quicker build of the engine, which <code>fast-engine</code> in the repository makes. A session can go from one to the other and back</td></tr>
               <tr><td><code>--closing</code></td><td>Take no more deposits. See <a href="#close">how to end a session</a></td></tr>
             </tbody>
           </table>

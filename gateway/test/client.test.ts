@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, toBase58 } from "@thruputchain/client";
 import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { deploy, gas, NETWORKS, NoAnswer, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 
@@ -271,6 +271,79 @@ test("calls and deployments have as long to arrive however fast a session makes 
   // Three seconds and one twice, as blocks of 10 ms and of 2, and the few made while the call was put together.
   const hundreds = Object.fromEntries(Object.entries(until).map(([ms, blocks]) => [ms, blocks.map((n) => Math.floor(n / 100) * 100)]));
   assert.deepEqual(hundreds, { 10: [300, 100, 100], 2: [1500, 500, 500] });
+});
+
+/** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
+async function unheard(t: TestContext, { status, balance = "900000000", crowded = false }: { status: () => object; balance?: string; crowded?: boolean }) {
+  const asked: Record<string, number> = {};
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 });
+    if (!String(at).includes("/rpc")) return real(at, request);
+    const { id, method, params } = JSON.parse(String(request!.body));
+    asked[method] = (asked[method] ?? 0) + 1;
+    if (method === "sendTransaction" && crowded) return new Response("Too many calls", { status: 429 });
+    if (method === "sendTransaction" && asked[method] > 1) await sleep(300);
+    const says: Record<string, () => object> = {
+      getVersionInfo: () => ({ implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "getBalance", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] }),
+      getNetworkInfo: () => ({ networkHash: "1".repeat(32) }),
+      getChainTip: () => ({ blockHeight: "1000", blockHash: "1".repeat(32) }),
+      getBalance: () => ({ address: params.address, rawBalance: balance, stateBlockHeight: "1" }),
+      getTransactionStatus: status,
+      sendTransaction: () => ({ transactionHash: "1".repeat(32), admission: "accepted" }),
+    };
+    if (method === "getTransactionReceipt") return Response.json({ jsonrpc: "2.0", id, result: null });
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
+  const began = performance.now();
+  const failed = await run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n }), undefined, 2500).then(() => assert.fail("it ran"), (e: Error) => e);
+  return { failed, asked, took: performance.now() - began };
+}
+
+test("a call from an account that never had tokens says so, and soon", async (t) => {
+  const { failed, took } = await unheard(t, { status: () => ({ status: "retry", error: { source: "scheduler", code: 1, name: "nativeTokenAgeUnavailable" } }), balance: "0" });
+  assert.match(failed.message, /no session tokens.*flyby\.faucet/);
+  assert(took < 2000, `${took} ms`);
+});
+
+test("a call that the engine forgets is sent again, one try at a time, and may have run", async (t) => {
+  const { failed, asked } = await unheard(t, { status: () => ({ status: "unknown" }) });
+  assert(failed instanceof NoAnswer);
+  // 300 ms each.
+  assert(asked.sendTransaction! >= 4 && asked.sendTransaction! <= 10, `${asked.sendTransaction} times`);
+});
+
+test("a call that never got past a crowded gateway did not run", async (t) => {
+  const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), crowded: true });
+  assert(failed instanceof NotTaken);
+  assert.match(failed.message, /turned the call away every time/);
+});
+
+test("a call that is dropped says why in words", async (t) => {
+  const cause = { kind: "dbConflict", conflict: { address: toBase58(contract), code: "insufficientFunds", key: "0x00" } };
+  const says = [{ status: "recentFailure", attemptBlockHeight: "1", cause }, { status: "dropped", error: { source: "scheduler", code: 1, name: "expired" } }];
+  const { failed } = await unheard(t, { status: () => (says.length > 1 ? says.shift()! : says[0]!) });
+  assert(failed instanceof NoAnswer);
+  assert.match(failed.message, new RegExp(`expired, as ${toBase58(contract)} has too few session tokens`));
+  t.mock.restoreAll();
+  const poor = await unheard(t, { status: () => ({ status: "dropped", error: { source: "scheduler", code: 1, name: "insufficientNativeTokens" } }) });
+  assert(poor.failed instanceof NotTaken);
+});
+
+test("an app that fails at an event keeps its stream", async (t) => {
+  const { url, open } = await gateway(t, (response) => void response.write(`: ready 6\n\n${event}`));
+  const said = t.mock.method(console, "error", () => {});
+  let took = 0;
+  const stop = (await openFlyby(url)).follow({ contracts: [contract], take: () => { if (++took === 1) throw new Error("a mistake"); } });
+  for (let i = 0; took < 1 && i < 100; i++) await sleep(20);
+  assert.equal(took, 1);
+  const [line] = open;
+  line!.write(event);
+  for (let i = 0; took < 2 && i < 100; i++) await sleep(20);
+  assert.equal(took, 2);
+  stop();
+  assert.equal(said.mock.callCount(), 1);
 });
 
 test("a browser needs no leave of the gateway for what a page sends", async (t) => {

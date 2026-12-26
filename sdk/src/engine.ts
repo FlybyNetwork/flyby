@@ -12,6 +12,8 @@ import {
   isThruputError,
   localnet,
   prepareContractDeployment,
+  toBase58,
+  type RpcFailureCause,
   type RpcParams,
   type TransportRequestOptions,
   UnsupportedRpcValue,
@@ -29,6 +31,10 @@ const TRIES = 5;
 /** The gateway refused it before the engine saw it, as this address asked for too much. */
 const TOO_MANY = 429;
 const REST_MS = 100;
+/** How long a call waits before its sender's balance is looked at, and then between looks. */
+const UNKNOWN_MS = 1000;
+
+const isCrowded = (e: unknown) => isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
 
 /** One native token, which pays for storage on the engine. */
 export const TOKEN = 10_000_000n;
@@ -50,7 +56,7 @@ class Transport extends HttpTransport {
         return await super.request<T>(method, params, options);
       } catch (e) {
         const overtaken = isThruputError(e, "rpcError") && e.context.code === OVERTAKEN && !/^(send|faucet)/.test(method);
-        const crowded = isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
+        const crowded = isCrowded(e);
         if (i === TRIES || options?.signal?.aborted || !(overtaken || crowded)) throw e;
         if (crowded) await new Promise((done) => setTimeout(done, REST_MS * 2 ** (i - 1) * (0.5 + Math.random())));
       }
@@ -88,21 +94,64 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
   const wallet = createWalletClient({ client, account });
   /** A call that lost to another in its block is tried by the engine a few times and
    * then forgotten, so this puts it in again: one signed call never runs twice. */
-  const executeAndWait: typeof wallet.executeAndWait = (request, wait) => {
+  const executeAndWait: typeof wallet.executeAndWait = async (request, wait) => {
     let signedTransaction: Uint8Array | undefined;
     let next = 0;
+    let sending = false;
+    let looks = performance.now() + UNKNOWN_MS;
+    // Whether any try got past the gateway, and what it said to the one that did not.
+    let reached = false;
+    let turnedAway: unknown;
+    let empty: NoAnswer | undefined;
+    const stop = new AbortController();
+    const given = wait?.signal;
+    const end = () => stop.abort(given!.reason);
+    if (given?.aborted) end();
+    given?.addEventListener("abort", end, { once: true });
+    const sendTransaction: Client["sendTransaction"] = async (...call) => {
+      try {
+        const answer = await client.sendTransaction(...call);
+        reached = true;
+        return answer;
+      } catch (e) {
+        if (isCrowded(e)) turnedAway = e;
+        else reached = true;
+        throw e;
+      }
+    };
+    /** The engine knows nothing of an account that never had tokens, and goes on waiting for it. */
+    const look = async () => {
+      const { rawBalance } = await client.getBalance({ address: account.address });
+      if (!rawBalance) empty = new NoAnswer("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
+    };
     const onSigned = (call: { signedTransaction: Uint8Array }) => void (signedTransaction = call.signedTransaction);
-    return createWalletClient({ client, account, onSigned }).executeAndWait(request, {
-      ...wait,
-      onStatus: (s) => {
-        wait?.onStatus?.(s);
-        if (s instanceof UnsupportedRpcValue || (s.status !== "retry" && s.status !== "unknown")) return;
-        if (!signedTransaction || Date.now() < next) return;
-        next = Date.now() + RESEND_MS * (0.5 + Math.random());
-        // What became of it shows in the next status.
-        client.sendTransaction({ signedTransaction }).catch(() => {});
-      },
-    });
+    try {
+      return await createWalletClient({ client: { ...client, sendTransaction }, account, onSigned }).executeAndWait(request, {
+        ...wait,
+        signal: stop.signal,
+        onStatus: (s) => {
+          wait?.onStatus?.(s);
+          if (s instanceof UnsupportedRpcValue || (s.status !== "retry" && s.status !== "unknown")) return void (empty = undefined);
+          // Still waiting since, so it did not run and take the last token.
+          if (empty) return stop.abort(empty);
+          if (performance.now() > looks) {
+            looks = Infinity;
+            look().catch(() => {}).finally(() => (looks = performance.now() + UNKNOWN_MS));
+          }
+          if (!signedTransaction || sending || Date.now() < next) return;
+          next = Date.now() + RESEND_MS * (0.5 + Math.random());
+          sending = true;
+          // What became of it shows in the next status.
+          sendTransaction({ signedTransaction }).catch(() => {}).finally(() => (sending = false));
+        },
+      });
+    } catch (e) {
+      if (empty && stop.signal.reason === empty) throw empty;
+      if (turnedAway && !reached) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
+      throw e;
+    } finally {
+      given?.removeEventListener("abort", end);
+    }
   };
   /** The client library gives a call 100 blocks if nobody says. */
   const inTime = <R extends { expiryBlocks?: bigint; blockExpiryHeight?: unknown }>(request: R) =>
@@ -133,18 +182,35 @@ async function settled<T>(
   timeoutMs = 20_000,
 ) {
   const stop = new AbortController();
-  return send({
-    pollingIntervalMs: 5,
-    timeoutMs,
-    signal: stop.signal,
-    onStatus: (s) => {
-      if (!(s instanceof UnsupportedRpcValue) && s.status === "dropped") {
-        const cause = s.recentFailure?.cause;
-        const why = cause ? JSON.stringify(cause) : "name" in s.error ? s.error.name : "unknown";
-        stop.abort(new Error(`The engine dropped the transaction: ${why}`));
-      }
-    },
-  });
+  let cause: RpcFailureCause | undefined;
+  let poor: NotTaken | undefined;
+  try {
+    return await send({
+      pollingIntervalMs: 5,
+      timeoutMs,
+      signal: stop.signal,
+      onStatus: (s) => {
+        if (s instanceof UnsupportedRpcValue) return;
+        // The last word on a call often leaves out what an earlier one said.
+        if (s.status === "recentFailure") cause = s.cause;
+        else if ("recentFailure" in s) cause = s.recentFailure?.cause ?? cause;
+        if (s.status !== "dropped") return;
+        const name = "name" in s.error ? String(s.error.name) : "unknown";
+        if (name === "insufficientNativeTokens") poor = new NotTaken("This account has too few session tokens: a call needs 5 at hand. Ask flyby.faucet for more");
+        stop.abort(poor ?? new Error(`The engine dropped the transaction: ${name}${cause ? `, as ${told(cause)}` : ""}`));
+      },
+    });
+  } catch (e) {
+    throw poor ?? e;
+  }
+}
+
+/** Why the engine gave a call up, for people to read. */
+export function told(cause: RpcFailureCause): string {
+  if (cause instanceof UnsupportedRpcValue) return JSON.stringify(cause.raw);
+  if (cause.kind !== "dbConflict") return JSON.stringify(cause);
+  const { code, address } = cause.conflict;
+  return code === "insufficientFunds" ? `${toBase58(address)} has too few session tokens for what the call stores or moves` : `${code} at ${toBase58(address)}`;
 }
 
 /** Nobody said what became of a call. It may have run, so look before you send it again. */
@@ -175,6 +241,7 @@ export async function run(
       timeoutMs,
     );
   } catch (e) {
+    if (e instanceof NotTaken || e instanceof NoAnswer) throw e;
     const name = method && reason(e, method);
     if (name) throw new Error(name, { cause: e });
     const turnedAway = isThruputError(e) ? e.cause : undefined;

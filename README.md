@@ -168,8 +168,12 @@ gateway and back longer. With players who tap again as soon as they can:
 | 50 | 48 ms, 710 taps a second | 100 ms |
 | 200 | 130 ms, 1,270 taps a second | 300 ms, 600 taps a second |
 
-To time a session of your own, start its gateway with `--behind-proxy` and run
-`node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 20 4`.
+To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals:
+
+```sh
+npm start --workspace gateway -- --network testnet --behind-proxy
+node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 20 4
+```
 
 ## What to trust, and what is unfinished
 
@@ -284,8 +288,8 @@ Not built: private sessions, one session across several regions, disputes.
   2.1% to 6.6% by quarter. In the week Bitcoin fell from $59,000 to $43,000 the pool lost 4.9%
   of what was staked. That can empty a pool: 40,000 with 24 taps each half minute was down a
   fifth in one of ten spells of 13 weeks, and to a tenth of its money in the worst.
-  A player who kept to pairs of clues that had paid before came out even on average, but some
-  pairs did pay: those with the second of the minute about 2%. A program that learnt from months
+  A player who kept to pairs of clues that had paid before lost 2.4% in the nine months after,
+  and came out even over the year and a half before, when those with the second of the minute paid about 2%. A program that learnt from months
   of prices gained 4.6% on an eighth of the squares, and 10% on its best 3%. The odds in the
   contract are fitted on the last two years, those quarters included. Bitcoin's habits within a
   minute change over the years, so fit the odds again every few months. Nothing is sold in the

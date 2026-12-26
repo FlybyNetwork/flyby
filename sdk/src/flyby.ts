@@ -381,7 +381,14 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const unfollow = followed({
         contracts,
         connected: soon,
-        take: (events) => void (take?.(events) !== false && soon()),
+        take: (events) => {
+          let reads = true;
+          try {
+            reads = take?.(events) !== false;
+          } finally {
+            if (reads) soon();
+          }
+        },
       });
       // A gateway that is full may refuse the stream, and still answer this.
       soon();
@@ -531,7 +538,15 @@ function follow(
               saw(BigInt(line.slice(7).trim() || 0));
               void ready();
             }
-            if (line.startsWith("data: ")) take(JSON.parse(line.slice(6)).map(fromWire));
+            if (line.startsWith("data: ")) {
+              const events = JSON.parse(line.slice(6)).map(fromWire);
+              // An app's mistake is no lost line. To open another would lose events and hide it.
+              try {
+                take(events);
+              } catch (e) {
+                console.error("The app failed at an event of Flyby's stream:", e);
+              }
+            }
           }
         }
       } catch (e) {

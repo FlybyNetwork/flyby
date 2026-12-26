@@ -24,7 +24,7 @@
 <h2>A call on the session is refused</h2>
 <ul>
 <li>Pass the method to <code>run</code> as the third argument, and the error's message is your contract's own name for it.</li>
-<li>An account that has never been to the faucet cannot store anything. Call <code>flyby.faucet</code> for it once.</li>
+<li>An account that has never been to the faucet cannot call anything, as every call needs session tokens at hand. Call <code>flyby.faucet</code> for it once.</li>
 <li>A contract pays for its storage too. <code>deploy</code> takes an amount for that; <code>fund</code> adds to it.</li>
 <li>The port cannot be called from <code>flyby_receive</code>, nor the tasks contract from <code>flyby_tick</code>. Do that in the next call.</li>
 </ul>

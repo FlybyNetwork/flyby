@@ -20,7 +20,11 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const room = join(values.dir, `host-${flyby.status.port}.json`);
-const { stop, ...game } = await startHost(flyby, room, log);
+let old = false;
+const { stop, ...game } = await startHost(flyby, room, (event) => {
+  old ||= event.kind === "old contract";
+  log(event);
+});
 // The page reads this to find the game.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
@@ -30,7 +34,8 @@ const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({
 fill();
 setInterval(fill, 600_000);
 
-/** The computer players come with the game's own page, as they think by its rules. */
+/** The computer players come with the game's own page, as they think by its rules. They call the contract by the code
+ * here, so an older one would refuse all they do. */
 const PLAYERS = fileURLToPath(new URL("../game/bots/port/bots/main.ts", import.meta.url));
 let players: ChildProcess | undefined;
 let stopping = false;
@@ -44,7 +49,7 @@ function play() {
     setTimeout(play, 5000);
   });
 }
-if (existsSync(PLAYERS)) play();
+if (existsSync(PLAYERS) && !old) play();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {

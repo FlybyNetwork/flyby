@@ -60,7 +60,9 @@ pub fn increment(&amp;mut self, delegation: u64) {
 <h2>Act for the player's own account</h2>
 <p>Above, the key is bound to one record. Some apps need to know who someone is and have no record for each player: a leaderboard, a chat, a shared canvas. For those, the player's Stellar account can lend its name to the key, for one app and until a set time.</p>
 <p>The wallet shows a text and signs it. That is no transaction, so it costs nothing, and nothing goes to Stellar.</p>
-<pre data-name="Your page"><code>const owner = { address, signMessage: (text) =&gt; StellarWalletsKit.signMessage(text, { address }) };
+<pre data-name="Your page"><code>const { address } = await connect({});  // apps/wallet.ts, which also sets up the kit
+const { StellarWalletsKit } = await import("@creit.tech/stellar-wallets-kit");
+const owner = { address, signMessage: (text: string) =&gt; StellarWalletsKit.signMessage(text, { address }) };
 await flyby.allowKey(player, app, owner, 7 * 86_400);</code></pre>
 <pre data-name="What the player reads"><code>Let a key in this page act for me.
 

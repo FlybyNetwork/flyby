@@ -5,6 +5,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
+command -v thruput >/dev/null || {
+  version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
+  echo "Install the session engine first: cargo install thruput --version $version --locked --root .tools" >&2
+  exit 1
+}
 
 if [ $# -gt 0 ]; then
   [ -d "apps/$1/contract" ] || { echo "apps/$1 has no contract" >&2; exit 1; }

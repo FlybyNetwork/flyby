@@ -24,7 +24,7 @@ fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
           </p>
 <section id="from-the-page">
 <h2>From the page</h2>
-<p>A whole trip for a player with a test account. The tokens will belong to <code>player</code>, <a href="/docs/keys/#make-one">a key of this page</a>, so save its bytes before the deposit:</p><pre data-name="Your page"><code>const [xlm] = flyby.status.tokens;
+<p>A whole trip for a player with a test account. The tokens will belong to <code>player</code>, <a href="/docs/keys/#make-one">a key of this page</a>, so save its bytes before the deposit:</p><pre data-name="Your page"><code>const xlm = flyby.status.tokens[0]!;
 const token = engineAddress(xlm.engine);
 const me = player.account.address;
 

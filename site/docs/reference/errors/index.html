@@ -31,7 +31,7 @@
 <div class="wide" tabindex="0" role="region" aria-label="HTTP errors"><table class="plain coded"><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>400</td><td>The request is malformed. A method the gateway does not serve gets a JSON-RPC error, <code>-32601</code>, instead</td></tr>
 <tr><td>404</td><td>No such endpoint</td></tr>
 <tr><td>413</td><td>The body is over 1,000,000 bytes</td></tr>
-<tr><td>429</td><td>Too many calls, streams or faucet requests. Wait and try again</td></tr>
+<tr><td>429</td><td>Too many calls, streams or faucet requests. Wait and try again. A call sent with the SDK counts as three with its answer, so <a href="/docs/reference/limits/">100 a second</a> is the most</td></tr>
 <tr><td>502</td><td>The session did not answer</td></tr>
 <tr><td>503</td><td>The gateway cannot take more just now</td></tr>
 <tr><td>507</td><td>The faucet only. The session has nearly run out of room, and gives nothing away</td></tr>
