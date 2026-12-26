@@ -15,6 +15,7 @@ use thruput_erc20_if::ERC20Client;
 use thruput_sdk::storage::{Balance, Deletable, Map, Value};
 use thruput_sdk::*;
 
+mod fitted;
 pub mod odds;
 
 thruput_sdk::declare_mock_contract!();
@@ -169,28 +170,30 @@ impl Tapline {
     fn market(&self, config: &Config, now: u64) -> Option<odds::Market> {
         let feed = config.feed.client();
         let quote = feed.quote()?;
-        let level = quote.fast.max(quote.slow);
         let second = now / SECOND;
         let steady = now.saturating_sub(*quote.at) <= STALE
             && second >= quote.since.saturating_add(WARM_UP)
-            && level <= odds::FASTEST.saturating_mul(config.row);
+            && quote.fast.max(quote.slow) <= odds::FASTEST.saturating_mul(config.row);
         if !steady {
             return None;
         }
         let Range { low, high, .. } = feed.range(second.saturating_sub(4), 5)?;
-        let then = odds::LOOKS.map(|(back, _)| {
+        let then = odds::LOOKS.map(|back| {
             let then = second.saturating_sub(back);
-            let near = || feed.range(then.saturating_sub(NEAR), 2 * NEAR as u32 + 1);
+            let near = || {
+                let near = NEAR.min(back / 2);
+                feed.range(then.saturating_sub(near), 2 * near as u32 + 1)
+            };
             let bar = feed.range(then, 1).or_else(near)?;
             Some(bar.low + (bar.high - bar.low) / 2)
         });
-        let far = odds::far(quote.price, level, config.row, then);
         Some(odds::Market {
             price: quote.price,
-            level,
-            far,
+            fast: quote.fast,
+            slow: quote.slow,
             low,
             high,
+            then,
         })
     }
 

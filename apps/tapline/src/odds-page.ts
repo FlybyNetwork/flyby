@@ -5,7 +5,7 @@ import "./reading.css";
 import { startChrome } from "./chrome.ts";
 import { loadTape, UNIT } from "./feed.ts";
 import { COLUMN, COLUMNS } from "./market.ts";
-import { LEAST, MOST, ORDINARY, assumed, type Price, price, real } from "./odds.ts";
+import { LEAST, LOOKS, type Market, MOST, ORDINARY, type Price, price } from "./odds.ts";
 
 startChrome();
 
@@ -60,8 +60,7 @@ function show() {
   const offset = Number(calm.value);
   const size = Number(level.value);
   const now = Math.round((BASE + offset) * UNIT);
-  // As if the price had rested for five seconds, and gone nowhere in five minutes.
-  const market = { price: now, level: Math.round(size * UNIT), far: 0, low: now, high: now };
+  const market = resting(now, size);
   const wait = (column: number) => WAIT_MS + column * COLUMN * 1000;
   priced = cells.map((_, i) => price(market, ORDINARY, wait(i % COLUMNS), TOP - Math.floor(i / COLUMNS)));
   cells.forEach((cell, i) => {
@@ -69,7 +68,7 @@ function show() {
     const chosen = i === picked.row * COLUMNS + picked.column;
     const low = (TOP - Math.floor(i / COLUMNS)) * 5;
     cell.textContent = sold(at) ? times(at.pays) : "–";
-    cell.style.setProperty("--chance", `${Math.round(Math.min(1, at.real) * 100)}%`);
+    cell.style.setProperty("--chance", `${Math.round(Math.min(1, at.chance) * 100)}%`);
     cell.ariaPressed = String(chosen);
     cell.tabIndex = chosen ? 0 : -1;
     cell.ariaLabel = `$${low.toLocaleString("en-US")} to $${(low + 5).toLocaleString("en-US")}, starting in ${(WAIT_MS / 1000 + (i % COLUMNS) * COLUMN).toFixed(1)} seconds: ${sold(at) ? `pays ${times(at.pays)}` : "not sold"}`;
@@ -77,31 +76,36 @@ function show() {
   $("calm-now").textContent = `$${(BASE + offset).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
   $("level-now").textContent = `$${size.toFixed(2)} in five seconds`;
   explain(priced[picked.row * COLUMNS + picked.column]!);
-  bend(TOP - picked.row === Math.floor((BASE + offset) / 5), wait(picked.column), market.level);
+  bend(market, wait(picked.column), priced[picked.row * COLUMNS + picked.column]!);
   path(offset, size);
 }
 
+/** As if the price had rested for ten seconds, and gone as far as usual in the minutes before. */
+function resting(now: number, size: number): Market {
+  const move = Math.round(size * UNIT);
+  const then = LOOKS.map((back) => (back > 10 ? Math.round(now - move * Math.sqrt(back / COLUMN)) : now));
+  return { price: now, fast: move, slow: move, low: now, high: now, then };
+}
+
 function explain(at: Price) {
-  $("formula").textContent = percent(at.formula);
-  $("real").textContent = percent(at.real);
-  $("fair").textContent = `${(1 / at.real).toFixed(2)}×`;
+  $("real").textContent = percent(at.chance);
+  $("fair").textContent = `${(1 / at.chance).toFixed(2)}×`;
   $("pays").textContent = sold(at) ? times(at.pays) : "Not sold";
   $("verdict").textContent = sold(at)
-    ? `Stake 100 on squares like this again and again, and the odds aim for no more than ${Math.round(at.real * at.pays)} to come back.`
+    ? `Stake 100 on squares like this again and again, and by these odds about ${Math.round(at.chance * at.pays)} come back.`
     : at.pays < LEAST
       ? "It would pay under 1.05×: the line is almost sure to touch it."
       : "It would pay over 25×: too unlikely to sell.";
-  $("dot").setAttribute("cx", String(at.formula * 100));
-  $("dot").setAttribute("cy", String(100 - at.real * 100));
 }
 
-/** The correction for squares like the chosen one, for every chance the formula can give. */
-function bend(inside: boolean, wait: number, level: number) {
-  const d = Array.from({ length: 101 }, (_, x) => {
-    const held = real(inside, BigInt(Math.round((x / 100) * 2 ** 20)), wait, assumed(inside, level));
-    return `${x ? "L" : "M"}${x} ${(100 - (Number(held) / 2 ** 20) * 100).toFixed(2)}`;
-  });
-  $("curve").setAttribute("d", d.join(""));
+/** The chance of a touch in the chosen column, for each row above the line. */
+function bend(market: Market, wait: number, chosen: Price) {
+  const row = Math.floor(market.price / UNIT / 5);
+  const chances = Array.from({ length: 13 }, (_, up) => price(market, ORDINARY, wait, row + up).chance);
+  const x = (up: number) => (up / 12) * 100;
+  $("curve").setAttribute("d", chances.map((chance, up) => `${up ? "L" : "M"}${x(up).toFixed(2)} ${(100 - chance * 100).toFixed(2)}`).join(""));
+  $("dot").setAttribute("cx", String(x(Math.abs(TOP - picked.row - row))));
+  $("dot").setAttribute("cy", String(100 - chosen.chance * 100));
 }
 
 /** The recorded half minute, stretched so its five-second moves match the slider. */
