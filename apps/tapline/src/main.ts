@@ -101,7 +101,7 @@ for (const amount of STAKES) {
 /** Someone who has tapped needs no telling how. */
 const TAPPED = "tapline-tapped";
 /** They may have money from before that nothing on this page tells of. */
-const isBack = !!localStorage.getItem(TAPPED);
+let isBack = false;
 function tapped() {
   if ($("start").hidden) return;
   $("start").hidden = true;
@@ -364,7 +364,7 @@ async function open() {
   player = new Player(flyby, app);
   whenClosing(flyby);
   const me = player.address.join();
-  $("start").hidden = !!localStorage.getItem(TAPPED);
+  $("start").hidden = isBack = !!localStorage.getItem(TAPPED);
   void showBalance();
   setInterval(() => void (document.hidden || readOld().catch(console.warn)), 15_000);
   // A page that nobody is at asks for no dollars. One who moves the pointer or presses a key has them before the first tap.
