@@ -81,7 +81,7 @@ let told = "";
 const tell = (price: number) => ($("said").textContent = told = offer(price).text);
 
 const chart = new Chart($<HTMLCanvasElement>("chart"), (price, keys) => {
-  if (!ready) return notice(settingUp ? "Your account is still being set up." : "First choose how to trade.");
+  if (!ready) return notice(settingUp ? "Your account is still being set up." : trader && !cashTo ? "Your account is being looked up." : "First choose how to trade.");
   // The market may have passed the price since, and then the order would be the other way round.
   if (keys && offer(price).text !== told) return void tell(price);
   void place({ buy: offer(price).buy, price, lots: lots(), rest: true });
