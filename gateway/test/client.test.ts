@@ -275,7 +275,7 @@ test("calls and deployments have as long to arrive however fast a session makes 
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
 const push = FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n });
-async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, full = false, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; full?: boolean; send?: (wallet: Wallet) => Promise<unknown> }) {
+async function unheard(t: TestContext, { status, balance = "900000000", crowded = () => false, all = false, full = false, large = false, send = (wallet) => run(wallet, push, undefined, 2500) }: { status: () => object; balance?: string; crowded?: () => boolean | Promise<boolean>; all?: boolean; full?: boolean; large?: boolean; send?: (wallet: Wallet) => Promise<unknown> }) {
   const taken: number[] = [];
   let shut = false;
   const asked: Record<string, number> = {};
@@ -288,6 +288,7 @@ async function unheard(t: TestContext, { status, balance = "900000000", crowded 
     if (shut) return new Response("Too many calls", { status: 429 });
     if (method === "sendTransaction") {
       if (await crowded()) return new Response("Too many calls", { status: 429 });
+      if (large) return Response.json({ error: "Too large" }, { status: 413 });
       if (full) return Response.json({ jsonrpc: "2.0", id, error: { code: -32602, message: "This session has nearly run out of room", data: { kind: "invalidParams" } } });
       taken.push(performance.now());
       if (asked[method] > 1) await sleep(300);
@@ -352,6 +353,13 @@ test("whatever the gateway refuses for good says why, and that it never ran", as
   }
 });
 
+test("a deployment too large for the gateway is told so at once, and never ran", async (t) => {
+  const send = (w: Wallet) => deploy(w, new Uint8Array(20_000), 1n);
+  const { failed, took, asked } = await unheard(t, { status: () => ({ status: "unknown" }), large: true, send });
+  assert(failed instanceof NotTaken && /too large/.test(failed.message), String(failed));
+  assert(took < 1000 && asked.sendTransaction === 1, `${took} ms, ${asked.sendTransaction} times`);
+});
+
 test("a network turned away after the first look is told so too, not that the session is down", async (t) => {
   t.mock.method(globalThis, "fetch", async (at: string) => String(at).endsWith("/status")
     ? Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 })
@@ -365,12 +373,6 @@ test("a call that a crowded gateway turned away, and then will not take at all, 
   const { failed, took } = await unheard(t, { status: () => ({ status: "unknown" }), crowded: () => ++tries <= 5, full: true, send });
   assert(failed instanceof NotTaken && /run out of room/.test(failed.message), String(failed));
   assert(took < 6000, `${took} ms`);
-});
-
-test("a gateway that stays crowded is told of long before the wait is over", async (t) => {
-  const { failed, took } = await unheard(t, { status: () => ({ status: "unknown" }), crowded: () => true, send: (w) => run(w, push) });
-  assert(failed instanceof NotTaken && /asks for too much/.test(failed.message), String(failed));
-  assert(took > 5000 && took < 9000, `${took} ms`);
 });
 
 test("a mistake in what is asked for is told as such, and as never sent", async (t) => {

@@ -33,13 +33,12 @@ const OVERTAKEN = -32050;
 const TRIES = 5;
 /** The gateway refused it before the engine saw it, as this address asked for too much. */
 const TOO_MANY = 429;
+/** The same, as the request was too long to read. */
+const TOO_LARGE = 413;
 const REST_MS = 100;
 /** How long a call waits before its sender's balance is looked at, and then between looks. */
 const UNKNOWN_MS = 1000;
 
-/** A gateway that turned every try away for this long is told of, as most calls are too old to run by then. */
-const CROWDED_MS = 5000;
-const CROWDED = "The gateway turned the call away every time: this address asks for too much at once";
 /** Whether the gateway only turned a call away because this network asks for too much at once. */
 export const isCrowded = (e: unknown) => isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
 
@@ -120,7 +119,6 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
   /** A call that lost to another in its block is tried by the engine a few times and
    * then forgotten, so this puts it in again: one signed call never runs twice. */
   const kept = async <T>(send: (wallet: typeof plain, wait: WaitForTransactionReceiptOptions) => Promise<T>, wait?: WaitForTransactionReceiptOptions, more?: Partial<Client>): Promise<T> => {
-    const began = performance.now();
     let signedTransaction: Uint8Array | undefined;
     let next = 0;
     let sending = false;
@@ -145,10 +143,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
         return answer;
       } catch (e) {
         const no = notTaken(e);
-        if (isCrowded(e)) {
-          turnedAway = e;
-          if (!reached && open === 1 && performance.now() - began > CROWDED_MS) stop.abort((dropped = new NotTaken(CROWDED, { cause: e })));
-        }
+        if (isCrowded(e)) turnedAway = e;
         // The gateway will not take it at all, and no other try got through.
         else if (no && !reached && open === 1) stop.abort((dropped = no));
         else reached = true;
@@ -200,7 +195,7 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
       // No try goes out after this, and one on its way now may yet run.
       stop.abort();
       if (open) await new Promise((done) => setTimeout(done, 20));
-      if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken(CROWDED, { cause: e });
+      if ((turnedAway && !reached && !open) || (!signedTransaction && isCrowded(e))) throw new NotTaken("The gateway turned the call away every time: this address asks for too much at once", { cause: e });
       const why = unheard(e);
       throw signedTransaction || !(why instanceof NoAnswer) ? why : new NotTaken(`Nothing was sent: ${messages(e)}`, { cause: e });
     } finally {
@@ -271,6 +266,7 @@ export async function run(
 
 /** What the gateway said if it will not take a call as it is. */
 function notTaken(e: unknown) {
+  if (isThruputError(e, "httpResponseError") && e.context.status === TOO_LARGE) return new NotTaken("It is too large for the gateway", { cause: e });
   const no = isThruputError(e, "nativeRpcError") ? e : isThruputError(e) ? e.cause : undefined;
   return isThruputError(no, "nativeRpcError") && no.context.kind === "invalidParams" ? new NotTaken(no.context.rpcMessage, { cause: e }) : undefined;
 }

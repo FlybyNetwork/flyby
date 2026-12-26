@@ -166,29 +166,10 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
 async function stand({ match, player }: { match: Match; player: Shooter }): Promise<number> {
   const mine = () => [...match.fighters.values()].find((f) => f.name === player.name);
   // One who was here before has funds, and `join` tells if not.
-  let unfunded: unknown;
-  await player.fund().catch((e) => (unfunded = e, console.warn("No new funds:", e)));
-  let crowded = Infinity;
-  /** Since when the arena itself has given no seat. */
-  let tried = performance.now();
-  /** A crowded gateway has room again soon, so this gives it ten seconds from the first call it turns away. */
-  const patient = (e: unknown, asked: number) => {
-    crowded = e instanceof NotTaken ? Math.min(crowded, asked) : Infinity;
-    if (performance.now() - crowded > 10_000) throw e;
-  };
+  await player.fund().catch((e) => console.warn("No new funds:", e));
   /** Whether they have a seat now. */
-  const sit = (seat: number, asked = performance.now()) => player.join(seat).then(() => {
-    crowded = Infinity;
-    // The news of it may take a moment.
-    tried = performance.now();
-    return true;
-  }, (e) => {
-    patient(e, asked);
-    if (e instanceof NotTaken) {
-      tried = performance.now();
-      return false;
-    }
-    if (!refusal(e)) throw unfunded instanceof NotTaken && /session tokens/.test(e.message) ? new Error("Too many new players from your network. Try again in a few minutes.") : e;
+  const sit = (seat: number) => player.join(seat).then(() => true, (e) => {
+    if (!refusal(e)) throw e;
     if (e.message === "WrongRoom") throw new Error("The arena is closed. Its winners went home to Stellar.");
     return e.message === "AlreadySeated";
   });
@@ -199,19 +180,16 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
   while (!mine()?.alive) {
     const waited = performance.now() - start, seat = mine()?.seat, now = match.now();
     if (seat === undefined) {
-      if (performance.now() - tried > 5000) throw new Error("All the places are taken.");
+      if (waited > 5000) throw new Error("All the places are taken.");
       // Others may be quicker, and a computer player makes way for whoever came in.
       const { empty, away } = match.free();
       for (const seat of [...empty, ...away]) if (await sit(seat)) break;
     } else if (waited > 30_000) throw new Error("The session does not let you in. Try again.");
     else if (now >= match.round.starts && now < match.round.ends) {
-      const asked = performance.now();
-      await player.spawn(seat).then(() => (crowded = Infinity), (e) => patient(e, asked));
-    } else {
-      // Nothing is asked between rounds.
-      crowded = Infinity;
-      if (now > match.round.ends + 200) await player.end().catch(() => {});
-    }
+      await player.spawn(seat).catch((e) => {
+        if (e instanceof NotTaken) throw e;
+      });
+    } else if (now > match.round.ends + 200) await player.end().catch(() => {});
     await wait(100);
   }
   return mine()!.seat;

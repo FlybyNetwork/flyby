@@ -10,7 +10,6 @@ const soon = (then: () => void) => setTimeout(then, 200);
 let match!: Room;
 let opens: (...how: unknown[]) => Promise<unknown>;
 let join: (seat: number) => void;
-let fund: () => void;
 let joined: number[];
 let spawned: number;
 
@@ -40,9 +39,7 @@ const fill = () => {
 };
 class Player {
   name = "me";
-  async fund() {
-    fund();
-  }
+  async fund() {}
   async end() {}
   async join(seat: number) {
     joined.push(seat);
@@ -85,7 +82,6 @@ beforeEach(() => {
   if (match) fill();
   [stop, joined, spawned] = [undefined, [], 0];
   opens = async () => ({});
-  fund = () => {};
   join = (seat) => someone(seat, "me", { alive: false });
 });
 
@@ -163,40 +159,6 @@ test("a full arena says so within seconds", async () => {
   assert.ok(performance.now() - start < 7000);
   await new Promise(setImmediate);
   assert.equal(held, false, "another window may try");
-});
-
-test("whoever waited out a crowded gateway still has the time to get a seat, and to hear of it", async () => {
-  const start = performance.now();
-  join = (seat) => {
-    if (performance.now() - start < 5500) throw new sdk.NotTaken("Too many calls");
-    soon(() => someone(seat, "me", { alive: false }));
-  };
-  await play();
-  assert.equal(me()?.seat, 7);
-  assert(performance.now() - start < 7000);
-});
-
-test("who loses the last seat while the gateway is crowded is told that the arena is full", async () => {
-  join = () => {
-    someone(7, "somebody quicker");
-    throw new sdk.NotTaken("Too many calls");
-  };
-  const start = performance.now();
-  await assert.rejects(play(), /All the places are taken/);
-  assert(performance.now() - start < 7000);
-});
-
-test("a new player whose network has had its share of tokens is told so", async () => {
-  fund = () => { throw new sdk.NotTaken("Too many faucet requests; try again later"); };
-  join = () => { throw new sdk.NoAnswer("This account has no session tokens, which every call needs"); };
-  await assert.rejects(play(), /Too many new players from your network/);
-});
-
-test("a gateway that stays crowded is given up after ten seconds, by its own word", async () => {
-  const start = performance.now();
-  join = () => { throw new sdk.NotTaken("Too many calls"); };
-  await assert.rejects(play(), /Too many calls/);
-  assert(performance.now() - start > 9900 && performance.now() - start < 12_000);
 });
 
 test("a seated player who was away comes back to life", async () => {

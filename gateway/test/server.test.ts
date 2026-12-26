@@ -537,19 +537,23 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
 
   // Large answers that nobody reads.
   const body = JSON.stringify({ id: 1, method: "getStorage", params: {} });
-  const lazy = Array.from({ length: 9 }, () => {
+  const lazy: ReturnType<typeof connectSocket>[] = [];
+  const leaveUnread = () => {
     const socket = connectSocket(9743, "127.0.0.1");
     socket.on("error", () => {});
     socket.write(`POST /rpc HTTP/1.1\r\nhost: x\r\nx-forwarded-for: 9.9.9.4\r\ncontent-length: ${body.length}\r\n\r\n${body}`);
-    return socket.pause();
-  });
-  const answers = async (from: number, status: number) => {
+    lazy.push(socket.pause());
+  };
+  const answers = async (from: number, status: number, meanwhile = () => {}) => {
     for (let i = 0, got; (got = (await ask(from, "getStorage")).status) !== status; i++) {
       assert(i < 200, `never ${status}, but ${got}, with ${lazy.filter((s) => !s.destroyed).length} left unread`);
+      meanwhile();
       await sleep(100);
     }
   };
-  await answers(4, 503);
+  // One asked for here may be read before those are in, and then they are one too few.
+  for (let i = 0; i < 9; i++) leaveUnread();
+  await answers(4, 503, leaveUnread);
   assert.equal((await ask(5, "getStorage")).status, 200);
   for (const socket of lazy) socket.destroy();
   await answers(4, 200);
