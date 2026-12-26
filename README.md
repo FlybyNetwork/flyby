@@ -261,7 +261,9 @@ Not built: private sessions, one session across several regions, disputes.
 
 - **Tapline is for test money.** Its odds leave the pool little: fitted on up to two years of
   real prices and judged on the quarter after, six times over, they kept 4.3% of blind taps, from
-  2.1% to 6.6% by quarter. In the week Bitcoin fell from $59,000 to $43,000 the pool lost 4.9%.
+  2.1% to 6.6% by quarter. In the week Bitcoin fell from $59,000 to $43,000 the pool lost 4.9%
+  of what was staked. That can empty a pool: 40,000 with 24 taps each half minute was down a
+  fifth in one of ten spells of 13 weeks, and to 15% of its money in the worst.
   A player who kept to pairs of clues that had paid before came out even on average, but some
   pairs did pay: those with the second of the minute about 2%. A program that learnt from months
   of prices gained 4.6% on an eighth of the squares, and 10% on its best 3%. The odds in the
