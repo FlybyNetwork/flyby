@@ -27,6 +27,7 @@ export async function startHost(
   const { port, tasks, random } = flyby.status;
   const { home, app } = await openRoom(flyby, saved, () => save(file, saved), report, {
     code: CODE,
+    both: true,
     start: (home) => (at) =>
       Overgrow.v0_1.initialize.invocation(at, gas(), {
         config: { port: engineAddress(port), home, tasks: engineAddress(tasks), random: engineAddress(random) },

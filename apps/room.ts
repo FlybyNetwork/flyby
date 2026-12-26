@@ -1,7 +1,6 @@
 // Opens the one room of a game whose best players are kept on Stellar: deploys both halves once and lends the
 // standings to the session. The half on Stellar only keeps the standings, so every such game deploys the same one.
 
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
@@ -20,10 +19,8 @@ export interface Room {
   funded?: boolean;
   home?: string;
   app?: string;
-  /** What both were made from. */
+  /** What it was made from: see `sameCode`. */
   hash?: string;
-  /** What the game's own contract was made from. */
-  contract?: string;
 }
 
 type Start = NonNullable<Parameters<typeof deploy>[3]>;
@@ -33,7 +30,8 @@ export async function openRoom(
   saved: Room,
   store: () => void,
   report: (event: Record<string, unknown>) => void,
-  game: { code: URL; start: (home: ReturnType<typeof toEngine>) => Start },
+  /** `both`: whether its page also needs the contract that keeps the standings to be the newest. */
+  game: { code: URL; both?: boolean; start: (home: ReturnType<typeof toEngine>) => Start },
 ) {
   const { network, hub, operator, port } = flyby.status;
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
@@ -48,9 +46,7 @@ export async function openRoom(
     saved.funded = true;
     store();
   }
-  const contract = createHash("sha256").update(readFileSync(game.code)).digest("hex");
-  // `refuses`: the game's own contract is another one, not just the one that keeps the standings.
-  sameCode(saved, [readFileSync(game.code), readFileSync(WASM)], (event) => report({ ...event, refuses: saved.contract !== contract }));
+  sameCode(saved, [readFileSync(game.code), ...(game.both ? [readFileSync(WASM)] : [])], report);
   if (!saved.home) {
     const wasmHash = await uploadCode(network, owner, readFileSync(WASM));
     const made = await Standings.deploy({ hub, host: owner.publicKey() }, { ...options, wasmHash });
@@ -61,7 +57,6 @@ export async function openRoom(
   if (!saved.app) {
     const app = await deploy(wallet, readFileSync(game.code), 50n * TOKEN, game.start(toEngine(saved.home)));
     await lasting(flyby);
-    saved.contract = contract;
     saved.app = toBase58(app);
     store();
     report({ kind: "deployed", app: saved.app });

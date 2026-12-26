@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { connect, fund, openWallet, TOKEN } from "@flyby/sdk";
 import { ENGINE_MEMORY, startNode } from "../src/node.ts";
-import { bytesOf, roomIn } from "../src/space.ts";
+import { bytesOf, usedOf } from "../src/space.ts";
 
 const seconds = Number(process.argv[2] ?? 120);
 const many = Number(process.argv[3] ?? 8);
@@ -25,7 +25,7 @@ const pid = readFileSync(join(dir, "chain", "hog-devnode.pid"), "utf8").trim();
 let calls = 0;
 async function look() {
   const anon = Number(/^RssAnon:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]) * 1024;
-  const db = ((await roomIn(dir)).memory ?? 0) * bytesOf(ENGINE_MEMORY);
+  const db = usedOf(readFileSync(`/proc/${pid}/smaps`, "utf8"), bytesOf(ENGINE_MEMORY)) ?? 0;
   return { blocks: Number((await client.getChainTip()).blockHeight), calls, db, rest: anon - db };
 }
 

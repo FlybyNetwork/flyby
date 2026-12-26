@@ -183,7 +183,19 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     if (!(e instanceof NoAnswer || e instanceof NotTaken)) throw e;
   });
   const start = performance.now();
-  let tried: number | undefined;
+  /** Since when nothing they sent was taken. */
+  let since: number | undefined;
+  /** Sends a call, and tells what keeps it from being taken once that lasted long enough for them to read it. */
+  const send = async (call: Promise<unknown>) => {
+    const sent = performance.now();
+    await call.then(() => (since = undefined), (e) => {
+      // Whether this one was taken, nobody knows.
+      if (e instanceof NoAnswer) return;
+      if (!(e instanceof NotTaken)) return void (since = undefined);
+      since ??= sent;
+      if (performance.now() - since > 10_000) throw e;
+    });
+  };
   while (!mine()?.alive) {
     const waited = performance.now() - start, seat = mine()?.seat, now = match.now();
     if (seat === undefined) {
@@ -192,13 +204,10 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
       const { empty, away } = match.free();
       for (const seat of [...empty, ...away]) if (await sit(seat)) break;
     } else if (waited > 30_000) throw new Error("The session does not let you in. Try again.");
-    else if (now >= match.round.starts && now < match.round.ends) {
-      const since = (tried ??= performance.now());
-      await player.spawn(seat).catch((e) => {
-        // What keeps it from being taken for this long is for them to read.
-        if (e instanceof NotTaken && performance.now() - since > 10_000) throw e;
-      });
-    } else if (now > match.round.ends + 200) await player.end().catch(() => {});
+    else if (now >= match.round.starts && now < match.round.ends) await send(player.spawn(seat));
+    else if (now > match.round.ends + 200) await send(player.end());
+    // Between rounds there is nothing to send.
+    else if (now < match.round.starts) since = undefined;
     await wait(100);
   }
   return mine()!.seat;

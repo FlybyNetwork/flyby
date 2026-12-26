@@ -1,0 +1,267 @@
+node: a transaction that never runs costs one block after each that runs
+
+With a heartbeat, blocks follow each other quickly while transactions
+are pending, and more slowly the longer they run nothing. Any block that
+ran something set that back, so one transaction that the scheduler counts
+but never runs cost about five empty blocks for each other: 29 blocks a
+second for 6 calls, each some 8 KB on disk.
+
+What is pending is now tried once at once after a block that ran
+something, as that may have freed it. If that runs nothing either, and
+there were no fewer at any of the last ten tries, the next try is the
+heartbeat. The scheduler tells only how many are pending: beside some
+that never run, one that has to wait for a few blocks may take that long.
+
+diff --git a/crates/node-supervisor/src/block_driver.rs b/crates/node-supervisor/src/block_driver.rs
+index 0be756e..a05bb6a 100644
+--- a/crates/node-supervisor/src/block_driver.rs
++++ b/crates/node-supervisor/src/block_driver.rs
+@@ -740,7 +740,7 @@ impl BlockDriverTask {
+             begun: None,
+             due: None,
+             tip: None,
+-            fruitless: 0,
++            retries: Retries::default(),
+         };
+         driver.shared_clock.set_clock(&driver.clock);
+         driver.apply_mode();
+@@ -815,10 +815,47 @@ struct Driver {
+     due: Option<Instant>,
+     /// The scheduler's tip, when this driver made it: nobody else makes blocks.
+     tip: Option<Tip>,
+-    /// Blocks in a row that ran nothing though transactions were pending.
++    retries: Retries,
++}
++
++/// How soon to try again what is pending. The scheduler tells only how many there are.
++#[derive(Default)]
++struct Retries {
++    /// Pending at each of the last blocks that ran nothing, in turns.
++    tried: [i64; 10],
++    tries: usize,
++    /// Blocks in a row that ran nothing, with no new arrival.
+     fruitless: u32,
+ }
+ 
++impl Retries {
++    /// After a block, how often to double the least gap before the next. None if nothing is pending.
++    fn after(&mut self, ran_some: bool, arrived: bool, pending: i64) -> Option<u32> {
++        if pending <= 0 {
++            *self = Self::default();
++            return None;
++        }
++        // What ran may have let another run, and what is new was not tried: at once, one time.
++        if ran_some || arrived {
++            self.fruitless = 0;
++        } else {
++            self.fruitless = self.fruitless.saturating_add(1);
++        }
++        // No more than at any of the last tries, so most likely none of these is about to run.
++        // The scheduler does not tell which they are.
++        let hopeless = self.tried.iter().all(|&tried| pending <= tried);
++        if !ran_some {
++            self.tried[self.tries % self.tried.len()] = pending;
++            self.tries = self.tries.wrapping_add(1);
++        }
++        Some(if hopeless && self.fruitless > 0 {
++            10
++        } else {
++            self.fruitless.min(10)
++        })
++    }
++}
++
+ impl Driver {
+     async fn run(
+         mut self,
+@@ -882,11 +919,11 @@ impl Driver {
+             return;
+         };
+         // Whatever was accepted by now is in the count, if it did not run yet.
+-        tokio::select! {
++        let arrived = tokio::select! {
+             biased;
+-            () = self.notify.notified() => {}
+-            () = std::future::ready(()) => {}
+-        }
++            () = self.notify.notified() => true,
++            () = std::future::ready(()) => false,
++        };
+         let pending = tokio::select! {
+             biased;
+             _ = &mut *shutdown => return,
+@@ -896,21 +933,18 @@ impl Driver {
+             ) => pending,
+         };
+         // Without an answer the heartbeat finds them.
+-        if !matches!(pending, Ok(Ok(count)) if count > 0) {
+-            self.fruitless = 0;
++        let Ok(Ok(pending)) = pending else {
++            return;
++        };
++        let Some(doublings) = self.retries.after(ran_some, arrived, pending) else {
+             return;
+-        }
+-        self.fruitless = if ran_some {
+-            0
+-        } else {
+-            self.fruitless.saturating_add(1)
+         };
+         // Some wait for longer than a block, such as for funds.
+         let gap = self
+             .config
+             .min_gap
+             .max(LEAST_RETRY_GAP)
+-            .saturating_mul(1 << self.fruitless.min(10));
++            .saturating_mul(1 << doublings);
+         self.due = self.begun.map(|begun| begun + gap.min(heartbeat));
+     }
+ 
+@@ -2173,4 +2207,44 @@ mod hash_tests {
+         let error = hash_xdr(&over_bound).expect_err("bug: over-bound XDR should fail to encode");
+         assert!(matches!(error, xdrs::WriteError::InvalidArrayLength));
+     }
++
++    #[test]
++    fn what_cannot_run_costs_one_block_after_each_that_runs_others() {
++        let mut retries = super::Retries::default();
++        assert_eq!(retries.after(true, false, 0), None);
++        // It is tried ever more slowly, though calls that run come between.
++        for _ in 0..5 {
++            assert_eq!(retries.after(true, false, 1), Some(0));
++            assert_eq!(retries.after(false, false, 1), Some(1));
++            assert_eq!(retries.after(false, false, 1), Some(2));
++        }
++        // From here on: once at once, as what ran may have freed it, and then slowly.
++        for _ in 0..3 {
++            assert_eq!(retries.after(true, false, 1), Some(0));
++            assert_eq!(retries.after(false, false, 1), Some(10));
++        }
++        // Another came during a block that ran nothing. It is tried at once.
++        assert_eq!(retries.after(false, true, 2), Some(0));
++        // Also if another left, so that there are no more than before.
++        assert_eq!(retries.after(false, true, 2), Some(0));
++        // If it has to wait for some blocks, that is not slowed down by the first.
++        assert_eq!(retries.after(false, false, 2), Some(1));
++        assert_eq!(retries.after(false, false, 2), Some(2));
++        // It ran, and the first is still known.
++        assert_eq!(retries.after(true, false, 1), Some(0));
++        assert_eq!(retries.after(false, false, 1), Some(10));
++        // Then a second one comes that never runs.
++        assert_eq!(retries.after(true, false, 2), Some(0));
++        for doublings in 1..=10 {
++            assert_eq!(retries.after(false, false, 2), Some(doublings));
++        }
++        for _ in 0..3 {
++            assert_eq!(retries.after(true, false, 2), Some(0));
++            assert_eq!(retries.after(false, false, 2), Some(10));
++        }
++        // With none left, the next one starts anew.
++        assert_eq!(retries.after(true, false, 0), None);
++        assert_eq!(retries.after(false, true, 1), Some(0));
++        assert_eq!(retries.after(false, false, 1), Some(1));
++    }
+ }
+diff --git a/crates/node-supervisor/src/server/tests.rs b/crates/node-supervisor/src/server/tests.rs
+index 678252d..7057af3 100644
+--- a/crates/node-supervisor/src/server/tests.rs
++++ b/crates/node-supervisor/src/server/tests.rs
+@@ -843,6 +843,31 @@ async fn heartbeat_produces_blocks_without_submissions() {
+     handle.stop().await.expect("bug: clean shutdown");
+ }
+ 
++#[tokio::test]
++async fn a_submission_that_never_runs_costs_one_block_for_each_that_does() {
++    let (handle, client) = start_fake_with_block_driver(
++        "automine-one-stuck",
++        BlockDriverConfig::instant()
++            .with_min_gap(Duration::from_millis(2))
++            .with_heartbeat(Some(Duration::from_millis(400))),
++    )
++    .await;
++    submit_canonical(&client).await;
++    // Ever slower tries, up to the heartbeat's pace.
++    tokio::time::sleep(Duration::from_secs(3)).await;
++
++    let before = tip_height(&client).await;
++    for _ in 0..5 {
++        submit_canonical(&client).await;
++        tokio::time::sleep(Duration::from_millis(300)).await;
++    }
++    let blocks = tip_height(&client).await - before;
++    // Each has its block and one more try of the other. A heartbeat may fall between.
++    assert!((10..=12).contains(&blocks), "{blocks} blocks for 5");
++
++    handle.stop().await.expect("bug: clean shutdown");
++}
++
+ #[tokio::test]
+ async fn min_gap_joins_submissions_into_the_next_block() {
+     let (handle, client) = start_fake_with_block_driver(
+diff --git a/crates/node-supervisor/tests/fixtures/fake_hogd_dev.rs b/crates/node-supervisor/tests/fixtures/fake_hogd_dev.rs
+index a75dca0..d95fe6a 100644
+--- a/crates/node-supervisor/tests/fixtures/fake_hogd_dev.rs
++++ b/crates/node-supervisor/tests/fixtures/fake_hogd_dev.rs
+@@ -154,6 +154,9 @@ fn main() {
+         Ok("automine-slow-coordinator") => {
+             run_ready_with_scheduler(FakeSchedulerMode::AutomineSlowCoordinator);
+         }
++        Ok("automine-one-stuck") => {
++            run_ready_with_scheduler(FakeSchedulerMode::AutomineOneStuck);
++        }
+         Ok("automine-slow-commit") => {
+             run_ready_with_scheduler(FakeSchedulerMode::AutomineSlowCommit);
+         }
+@@ -804,6 +807,8 @@ enum FakeSchedulerMode {
+     SubmitBatchProbe,
+     Automine,
+     AutomineSlowCommit,
++    /// One submission stays pending for good; all beyond it run in the next block.
++    AutomineOneStuck,
+     /// Runtime coordinator tip reads and commits each take
+     /// [`SLOW_COORDINATOR_DELAY`], so tests can time a request's deadline
+     /// against a busy driver.
+@@ -831,6 +836,7 @@ impl FakeSchedulerMode {
+             self,
+             Self::Automine
+                 | Self::AutomineSlowCommit
++                | Self::AutomineOneStuck
+                 | Self::AutomineSlowCoordinator
+                 | Self::AutomineSerializeProbe
+                 | Self::AutomineHangingCommit
+@@ -1088,6 +1094,13 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
+             return Ok(SchedulerProposalResult::SchedulerProposalError);
+         }
+         let mut transactions = fake_proposal_txs();
++        let ran = if self.mode == FakeSchedulerMode::AutomineOneStuck
++            && self.pending_submits.load(Ordering::SeqCst) <= 1
++        {
++            vec![]
++        } else {
++            vec![1]
++        };
+         if self.mode == FakeSchedulerMode::AutomineMalformedProposal {
+             transactions.signed_hash.segment_tokens.0.pop();
+         }
+@@ -1115,9 +1128,9 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
+             proposed_block: SchedulerProposedBlock {
+                 block_id,
+                 txs: ParallelSignedTransactionBatch::new(ParallelBatch {
+-                    segment_tokens: VecM(vec![1]),
+-                    segment_bytes: VecM(vec![1]),
+-                    xdr: BytesM(vec![0x01]),
++                    segment_tokens: VecM(ran.clone()),
++                    segment_bytes: VecM(ran.clone()),
++                    xdr: BytesM(ran.iter().map(|_| 1).collect()),
+                 }),
+                 proposal: Proposal {
+                     header,
+@@ -1184,6 +1197,8 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
+                         Some(pending.saturating_sub(1))
+                     });
+             self.commit_in_progress.store(false, Ordering::SeqCst);
++        } else if self.mode == FakeSchedulerMode::AutomineOneStuck {
++            self.pending_submits.fetch_min(1, Ordering::SeqCst);
+         } else {
+             self.pending_submits.store(0, Ordering::SeqCst);
+         }
