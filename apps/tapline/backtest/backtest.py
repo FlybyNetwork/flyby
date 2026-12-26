@@ -20,7 +20,7 @@ blindly, and then to those who choose:
 Then it plays the pool's money through those days. Last it does the first two
 things the other way round, with odds fitted on those days and judged on the
 year and a half before: the margins in `model.py` were chosen with an eye on the
-former, never on the latter.
+former and little on the latter.
 """
 import datetime
 import itertools
@@ -283,7 +283,7 @@ def main(folder, write):
         print(f"\nblindly, all over the board: {blindly(results)} of each stake, {on:.0f} squares on sale")
         weeks = [results[i : i + 7] for i in range(0, len(results), 7)]
         weeks = [sum(r[0] for r in week) / sum(r[1] for r in week) for week in weeks]
-        print("kept by the pool each week, in hundredths:", *(f"{-100 * w:.1f}" for w in weeks))
+        print("kept by the pool each week, in hundredths:", *(f"{-100 * w:+.1f}" for w in weeks))
         gain = choosers(results)
         print("the player who studies all of it at once, in the last four quarters:")
         sharps(pool, quarters)
@@ -297,10 +297,11 @@ def main(folder, write):
         for words, (least, last) in zip(said, pool.starmap(play, jobs, 1)):
             print(f"  {words}: down a fifth {np.mean(least < 0.8):.0%} of times, least {least.min():.0%}, ends at {np.median(last):.0%}")
         middle = len(days) - QUARTERS * QUARTER
-        after = fit(pool, days[middle:], 1, start)
+        # From nothing: `start` was fitted on the days that these are judged on.
+        after = fit(pool, days[middle:])
         results = [r[:4] for r in pool.starmap(test, [(d, *after) for d in days[:middle]], 2)]
         print(f"\nthe other way round, fitted on the days from {dates[middle]} and judged on those before: {blindly(results)} blindly")
-        choosers(results)
+        gain = max(gain, choosers(results))
     if gain > 0:
         sys.exit("Slices that paid go on paying.")
 

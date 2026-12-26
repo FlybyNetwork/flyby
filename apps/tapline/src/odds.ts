@@ -40,8 +40,8 @@ export const WARIER = 100n;
 export const BEHIND = 100n;
 /** And in ten thousandths, when the price moves wildly. */
 export const WILDER = 100n;
-/** A column that starts at no special time: 20 minutes and 25 seconds past noon, on a Thursday. */
-export const ORDINARY = (12 * 3600 + 20 * 60 + 25) / COLUMN;
+/** A column that starts at no special time: 22 minutes and 25 seconds past noon, on a Thursday. */
+export const ORDINARY = (12 * 3600 + 22 * 60 + 25) / COLUMN;
 /** What to say when none is sold from this one on, or nothing. */
 export function whyUnsold(column: number, now: number) {
   let next = column;
@@ -86,9 +86,18 @@ export interface Price {
 export function price(market: Market, column: number, wait: number, row: number): Price {
   const starts = column * COLUMN;
   const low = BigInt(row) * ROW;
-  const move = level(market, starts, wait);
-  const found = chance(market, move, starts, wait, low);
-  return { chance: Number(found) / Number(SURE), pays: Number((100n * SURE) / asked(market, move, starts, found, low)) };
+  const ask = (unknown: readonly bigint[]) => {
+    const move = level(market, starts, wait, unknown);
+    const found = chance(market, move, starts, wait, low);
+    return { found, asked: asked(market, move, starts, found, low) };
+  };
+  let most = ask(UNKNOWN);
+  // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.
+  if (LOOKS.some((_, i) => i > 1 && market.then[i] === undefined)) {
+    const still = ask([0n, 0n, 0n, 0n]);
+    if (still.asked > most.asked) most = still;
+  }
+  return { chance: Number(most.found) / Number(SURE), pays: Number((100n * SURE) / most.asked) };
 }
 
 /** What the board shows: hundredths, or 0 for a square that is not sold. */
@@ -138,14 +147,14 @@ function chance(market: Market, move: bigint, starts: number, wait: number, low:
 }
 
 /** The five-second move to expect: the two averages, the last seconds' range, how far
- * the price went in minutes, and the time of the week. */
-function level(market: Market, starts: number, wait: number) {
+ * the price went in minutes, or `unknown` least moves, and the time of the week. */
+function level(market: Market, starts: number, wait: number, unknown: readonly bigint[]) {
   const [fast, slow, ms] = [BigInt(market.fast), BigInt(market.slow), BigInt(wait)];
   const base = least(market);
   let move = base;
   fitted.AWAY.forEach((away, i) => {
     const then = market.then[i + 2];
-    move += (then === undefined ? base * UNKNOWN[i]! : BigInt(Math.abs(market.price - then))) / away;
+    move += (then === undefined ? base * unknown[i]! : BigInt(Math.abs(market.price - then))) / away;
   });
   move += ((fast - slow) * (fitted.FAST * 1000n - fitted.FADE * ms)) / 1_000_000n;
   move += (max(fast - (slow * 3n) / 2n, 0n) * fitted.BURST) / 1000n;

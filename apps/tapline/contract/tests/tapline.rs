@@ -4,6 +4,8 @@ use tapline::odds::{Market, multiplier};
 use tapline::*;
 use thruput_sdk::*;
 
+/// Seconds.
+const WEEK: u64 = 7 * 86_400;
 const SECOND: u64 = 1_000_000_000;
 const PRICE: u64 = 60_000;
 const ROW: u64 = 10;
@@ -56,8 +58,9 @@ impl Game {
             .assert_return_as::<TimePoint>();
         let g = Game {
             env,
-            // Ten past an hour and five seconds: neither a time that nothing is sold at, nor a whole minute.
-            column: (*now / SECOND / 3600 + 1) * 3600 / COLUMN + 121,
+            // Ten past noon and five seconds of the next day like it: neither a time that nothing is sold at, nor a
+            // whole minute. The odds go by the hour of the week, which must not turn between two games.
+            column: (*now / SECOND / WEEK + 1) * WEEK / COLUMN + (12 * 3600 + 605) / COLUMN,
             now: 0.into(),
         };
         g.run("owner", || {
@@ -922,16 +925,17 @@ fn a_far_square_pays_less_when_minutes_are_unknown() {
     }
 }
 
-/// Written with the tables, by `backtest/backtest.py`: the page gives the same for each.
+/// The page gives the same for each. The first are written with the tables, by `backtest/backtest.py`; a dash is a
+/// price that is not known.
 #[test]
 fn odds_match_the_backtest() {
-    let squares = include_str!("squares.txt");
+    let squares = concat!(include_str!("squares.txt"), include_str!("unknown.txt"));
     for line in squares.lines() {
-        let n: Vec<u64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
-        let [price, fast, slow, low, high, .., starts, wait, row, pays] = n[..] else {
-            panic!("{line}");
-        };
-        let then = std::array::from_fn(|i| Some(n[5 + i]));
+        let n: Vec<Option<u64>> = line.split(' ').map(|n| n.parse().ok()).collect();
+        let known = |i: usize| n[i].unwrap();
+        let [price, fast, slow, low, high] = std::array::from_fn(known);
+        let [starts, wait, row, pays] = std::array::from_fn(|i| known(11 + i));
+        let then = std::array::from_fn(|i| n[5 + i]);
         let market = Market {
             price,
             fast,
@@ -943,7 +947,7 @@ fn odds_match_the_backtest() {
         let got = multiplier(&market, starts, wait, row * 5 * UNIT, 5 * UNIT);
         assert_eq!(got, Some(pays as u32), "{line}");
     }
-    assert!(squares.lines().count() >= 100);
+    assert!(squares.lines().count() >= 250);
 }
 
 /// A row that is a dollar away in a calm hour, or a wild price: nothing overflows, and no payout is out of bounds.

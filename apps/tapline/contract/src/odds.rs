@@ -2,7 +2,7 @@
 //!
 //! The price touches a box above it when its highest point in the column reaches
 //! the near side, unless all of the column lies beyond the far side. How often
-//! each happens was measured on a year of real prices, by the distance in
+//! each happens was measured on two years of real prices, by the distance in
 //! spreads the price is expected to have by then. Boxes below are the same
 //! upside down. `backtest/backtest.py` measures, tests and writes `fitted.rs`.
 
@@ -58,8 +58,8 @@ const WILDER: u64 = 100;
 
 /// Seconds to look back to for a price. The first two tell which way it goes, the others how far.
 pub const LOOKS: [u64; 6] = [1, 10, 120, 300, 600, 3600];
-/// How far a price is taken to have gone since a time that nobody knows the price at, in the
-/// least average moves: twice what is usual.
+/// How far a price may have gone since a time that nobody knows the price at, in the least
+/// average moves: twice what is usual.
 const UNKNOWN: [u64; 4] = [10, 15, 22, 54];
 
 /// The part of a least average move at which its way counts for half, and how many of them count at most.
@@ -104,9 +104,17 @@ pub fn multiplier(market: &Market, starts: u64, wait: u64, low: u64, row: u64) -
     if !is_sold(starts) || far || fast {
         return None;
     }
-    let level = level(market, starts, wait);
-    let chance = chance(market, level, starts, wait, low, row);
-    let pays = 100 * SURE / asked(market, level, starts, chance, low, row);
+    let ask = |unknown: &[u64; 4]| {
+        let level = level(market, starts, wait, unknown);
+        let chance = chance(market, level, starts, wait, low, row);
+        asked(market, level, starts, chance, low, row)
+    };
+    let mut most = ask(&UNKNOWN);
+    // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.
+    if market.then[2..].contains(&None) {
+        most = most.max(ask(&[0; 4]));
+    }
+    let pays = 100 * SURE / most;
     (LEAST..=MOST).contains(&pays).then_some(pays as u32)
 }
 
@@ -156,8 +164,8 @@ fn chance(market: &Market, level: u64, starts: u64, wait: u64, low: u64, row: u6
 }
 
 /// The five-second move to expect: the two averages, the last seconds' range, how far
-/// the price went in minutes, and the time of the week.
-fn level(market: &Market, starts: u64, wait: u64) -> u64 {
+/// the price went in minutes, or `unknown` least moves, and the time of the week.
+fn level(market: &Market, starts: u64, wait: u64, unknown: &[u64; 4]) -> u64 {
     let now = starts.saturating_sub(wait.div_ceil(1000));
     let hour = now % DAY / HOUR + is_weekend(now) as u64 * 24;
     let (fast, slow, wait) = (market.fast as i128, market.slow as i128, wait as i128);
@@ -166,7 +174,7 @@ fn level(market: &Market, starts: u64, wait: u64) -> u64 {
     for (i, away) in AWAY.iter().enumerate() {
         level += match market.then[i + 2] {
             Some(then) => market.price.abs_diff(then) as i128 / away,
-            None => least * UNKNOWN[i] as i128 / away,
+            None => least * unknown[i] as i128 / away,
         };
     }
     level += (fast - slow) * (FAST * 1000 - FADE * wait) / 1_000_000;

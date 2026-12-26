@@ -41,6 +41,31 @@ const market = (dollars: number): Market => {
   return { price: now, fast: dollars * 1e8, slow: dollars * 1e8, low: now, high: now, then: LOOKS.map(() => now) };
 };
 
+test("squares are priced as the contract prices them where some of the past is not known", () => {
+  const squares = read("tests/unknown.txt").trim().split("\n").map((line) => line.split(" "));
+  assert.ok(squares.length >= 100);
+  for (const n of squares) {
+    const [now, fast, slow, low, high] = n.map(Number) as [number, number, number, number, number];
+    const [starts, wait, row, pays] = n.slice(11).map(Number) as [number, number, number, number];
+    const then = n.slice(5, 11).map((p) => (p === "-" ? undefined : Number(p)));
+    assert.equal(multiplier({ price: now, fast, slow, low, high, then }, starts / 5, wait, row), pays, n.join(" "));
+  }
+});
+
+test("no square pays more than its chance for a past that is not known", () => {
+  for (const dollars of [0.5, 1, 2, 3, 6, 12, 20]) for (const known of [2, 3, 5]) for (const part of [0, 0.25, 0.5, 0.75, 1]) {
+    const calm = market(dollars);
+    const least = calm.slow + calm.price / Number(fitted.FLOOR);
+    const then = calm.then.map((p, i) => (i < 2 ? p : Math.round(calm.price - least * Number(odds.UNKNOWN[i - 2]!) * part)));
+    const some = then.map((p, i) => (i < known ? p : undefined));
+    for (const wait of [2500, 9000, 16_000, 36_000]) for (const row of [-3, -1, 0, 1, 2, 5]) {
+      const { chance } = price({ ...calm, then }, odds.ORDINARY, wait, 12_000 + row);
+      const { pays } = price({ ...calm, then: some }, odds.ORDINARY, wait, 12_000 + row);
+      assert.ok(chance * pays < 100, `$${dollars}, ${known} known, ${part} of the most, ${wait} ms, row ${row}: ${chance * pays}`);
+    }
+  }
+});
+
 test("nothing is sold while the price races", () => {
   assert.ok(multiplier(market(40), 121, 9000, 12_002) > 0);
   assert.equal(multiplier(market(41), 121, 9000, 12_002), 0);

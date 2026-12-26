@@ -98,13 +98,15 @@ function explain(at: Price) {
       : "It would pay over 25×: too unlikely to sell.";
 }
 
-/** The chance of a touch in the chosen column, for each row above the line. */
+/** The chance of a touch in the chosen column, for each row on the chosen square's side of the line. */
 function bend(market: Market, wait: number, chosen: Price) {
   const row = Math.floor(market.price / UNIT / 5);
-  const chances = Array.from({ length: 13 }, (_, up) => price(market, ORDINARY, wait, row + up).chance);
+  const away = TOP - picked.row - row;
+  const side = away < 0 ? -1 : 1;
+  const chances = Array.from({ length: 13 }, (_, up) => price(market, ORDINARY, wait, row + side * up).chance);
   const x = (up: number) => (up / 12) * 100;
   $("curve").setAttribute("d", chances.map((chance, up) => `${up ? "L" : "M"}${x(up).toFixed(2)} ${(100 - chance * 100).toFixed(2)}`).join(""));
-  $("dot").setAttribute("cx", String(x(Math.abs(TOP - picked.row - row))));
+  $("dot").setAttribute("cx", String(x(side * away)));
   $("dot").setAttribute("cy", String(100 - chosen.chance * 100));
 }
 

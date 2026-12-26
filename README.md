@@ -259,11 +259,13 @@ Not built: private sessions, one session across several regions, disputes.
 
 ### The apps
 
-- **Tapline is for test money.** Its odds leave the pool little: fitted on two years of real
-  prices and judged on the quarter after, six times over, they kept 4.3% of blind taps, from
+- **Tapline is for test money.** Its odds leave the pool little: fitted on up to two years of
+  real prices and judged on the quarter after, six times over, they kept 4.3% of blind taps, from
   2.1% to 6.6% by quarter. In the week Bitcoin fell from $59,000 to $43,000 the pool lost 4.9%.
-  A player who went by any two things on the board came out even at best, but a program that
-  learnt from months of prices gained 4.6% on an eighth of the squares. Bitcoin's habits within a
+  A player who kept to pairs of clues that had paid before came out even on average, but some
+  pairs did pay: those with the second of the minute about 2%. A program that learnt from months
+  of prices gained 4.6% on an eighth of the squares, and 10% on its best 3%. The odds in the
+  contract are fitted on the last two years, those quarters included. Bitcoin's habits within a
   minute change over the years, so fit the odds again every few months. Nothing is sold in the
   first minute of an hour or half hour, nor as US shares start or stop trading, when Bitcoin
   jumps by the clock. See `apps/tapline/backtest`.
