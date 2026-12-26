@@ -79,6 +79,8 @@ const BEHIND_MS = 10_000;
 /** One that no line is left for is let alone for this long. */
 const REST_MS = 60_000;
 const ALIVE_MS = 25_000;
+/** Every stream is told this often that the session goes on, as long as it makes blocks. */
+const BEAT_MS = 500;
 const MAX_CONTRACTS = 8;
 /** A reader this far behind is cut off; it reconnects and reads the state afresh. */
 const MAX_BACKLOG = 1_000_000;
@@ -189,6 +191,14 @@ export async function startServer(options: ServerOptions) {
       };
     });
 
+  let beaten = { at: 0, block: -1n };
+  function goesOn(block: bigint) {
+    const at = performance.now();
+    if (block <= beaten.block || at < beaten.at + BEAT_MS) return;
+    beaten = { at, block };
+    for (const stream of streams) if (stream.since !== undefined) write(stream.response, `: at ${block}\n\n`);
+  }
+
   /** Calls sent lately, by hash, oldest first. */
   const sent = new Map<string, { params: unknown; until: number; next: number }>();
 
@@ -207,6 +217,7 @@ export async function startServer(options: ServerOptions) {
         if (stream.since === undefined) stream.response.write(`: ready ${since}\n\n`);
         stream.since ??= since;
       }
+      goesOn(told);
       return allOf([...all.values()]);
     },
     // One that came during the read is told at once from where it hears.

@@ -63,6 +63,9 @@ export interface FollowOptions {
    * missing, so read the state you follow again here. If that fails it is called
    * again each second, for as long as this connection lasts. */
   connected?: () => unknown;
+  /** Called with every sign that the session goes on: before each batch of events, and
+   * about twice a second without any. When it stops, the line or the session has. */
+  heard?: () => void;
 }
 
 /** What to keep on the page, and what may change it. */
@@ -474,11 +477,13 @@ export function engineAddress(base58: string) {
   return address;
 }
 
+/** A line is given up on after this long without a word, and sooner at a gateway that tells twice a second that it goes on. */
 const SILENT_MS = 60_000;
+const BEATLESS_MS = 8000;
 
 function follow(
   url: string,
-  { contracts, take, connected }: FollowOptions,
+  { contracts, take, connected, heard }: FollowOptions,
   alone: () => boolean,
   saw: (block: bigint) => void,
 ) {
@@ -500,14 +505,15 @@ function follow(
   }
   void (async () => {
     let silence: ReturnType<typeof setTimeout> | undefined;
+    let most = SILENT_MS;
     while (!stop.signal.aborted) {
       turn = new AbortController();
-      // The server is never silent for this long, but a lost network does not say so.
-      const heard = () => {
+      // A lost network does not say so.
+      const wait = () => {
         clearTimeout(silence);
-        silence = setTimeout((mine: AbortController) => mine.abort(), SILENT_MS, turn);
+        silence = setTimeout((mine: AbortController) => mine.abort(), most, turn);
       };
-      heard();
+      wait();
       const quiet = alone() ? "&background" : "";
       try {
         const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
@@ -518,10 +524,12 @@ function follow(
         for (;;) {
           const { done, value } = await text.read();
           if (done) break;
-          heard();
+          wait();
           const lines = (rest + value).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
+            if (line.startsWith(": at ")) most = BEATLESS_MS;
+            if (/^(data|: at|: ready)/.test(line)) heard?.();
             if (line.startsWith(": ready")) {
               // No event of that block or before will come, so what is read now has to show it.
               saw(BigInt(line.slice(7).trim() || 0));

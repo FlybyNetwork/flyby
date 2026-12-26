@@ -716,6 +716,30 @@ test("contracts that log without end hold up nobody else's events", async (t) =>
   assert.equal((await open(loud)).status, 200);
 });
 
+test("a stream tells twice a second that the session goes on, and no more once it makes no blocks", async (t) => {
+  let [height, stands] = [5n, false];
+  const client = {
+    getChainTip: async () => ({ blockHeight: height }),
+    getEvents: async () => ({ latestIndexedBlockHeight: stands ? height : ++height, events: [], nextCursor: null }),
+  } as unknown as ServerOptions["client"];
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  t.after(await startServer({ ...options, port: 9635, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const near = await fetch(`http://127.0.0.1:9635/events?contract=${toBase58(randomBytes(32) as Uint8Array as ContractAddress)}`, { signal: stop.signal });
+  let text = "";
+  void near.body!.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({ write: (part) => void (text += part) })).catch(() => {});
+  const beats = () => text.match(/^: at \d+$/gm)?.length ?? 0;
+  await sleep(2600);
+  assert.match(text, /^: ready \d+\n\n/);
+  assert(beats() >= 3 && beats() <= 6, text);
+  stands = true;
+  await sleep(700);
+  const before = beats();
+  await sleep(1500);
+  assert.equal(beats(), before);
+});
+
 test("the council reads blocks however busy the visitors are", async (t) => {
   const [one, stranger] = [Keypair.random(), Keypair.random()];
   let letGo = () => {};

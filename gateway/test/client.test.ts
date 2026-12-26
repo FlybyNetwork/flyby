@@ -79,6 +79,26 @@ test("a stream that this side cannot read is closed before the next one is opene
   stop();
 });
 
+test("a page hears that the session goes on, and a line that went dead is opened again within seconds", async (t) => {
+  let asked = 0;
+  // Its gateway tells twice a second that it goes on, until the network is gone, which no end says.
+  const { url } = await gateway(t, (response) => {
+    response.write(": ready 6\n\n");
+    if (asked++) return;
+    let told = 0;
+    const timer = setInterval(() => (++told > 3 ? clearInterval(timer) : response.write(`: at ${6 + told}\n\n`)), 100);
+  });
+  const flyby = await openFlyby(url);
+  let heard = 0;
+  let ready = 0;
+  const stop = flyby.follow({ contracts: [contract], take: () => {}, connected: () => ready++, heard: () => heard++ });
+  t.after(stop);
+  await sleep(1000);
+  assert.deepEqual([heard, asked], [4, 1]);
+  for (const end = Date.now() + 15_000; ready < 2 && Date.now() < end; ) await sleep(20);
+  assert.deepEqual([asked, ready], [2, 2]);
+});
+
 test("a call that is never answered ends, and another session than the one expected is not used", async (t) => {
   const { url } = await gateway(t, () => {});
   await assert.rejects(openFlyby(url, { expect: { hub: "ANOTHER" } }), /not the session that was expected/);
