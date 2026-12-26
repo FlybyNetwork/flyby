@@ -421,8 +421,10 @@ test("an engine that fails or hangs gives callers an error, and soon", async (t)
   hangs = true;
   await sleep(1500);
   const begun = Date.now();
+  const unanswered = fetch("http://127.0.0.1:9623/rpc", { method: "POST", body, signal: AbortSignal.timeout(14_000) });
   await Promise.all(Array.from({ length: 50 }, () => pace.called()));
   assert(Date.now() - begun < 9000, "callers waited one after another");
+  assert.equal((await unanswered).status, 502);
 });
 
 test("streams are bounded in contracts, in number, and in what a slow reader leaves unread", async (t) => {

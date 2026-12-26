@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer as createHttpServer } from "node:http";
+import { ClientRequest, createServer as createHttpServer } from "node:http";
 import { createServer, type Socket } from "node:net";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -63,4 +63,16 @@ test("a question that gets no answer, or half of one, is given up", async (t) =>
     setTimeout(() => left.abort(), 50);
     await assert.rejects(post(url, body, left.signal), /abort/i);
   }
+});
+
+test("a question without a limit of its own is not waited for without end", async (t) => {
+  const engine = createHttpServer((_, answer) => void answer.end("1")).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  t.after(() => {
+    engine.close();
+    engine.closeAllConnections();
+  });
+  const limits = t.mock.method(ClientRequest.prototype, "setTimeout");
+  await post(`http://127.0.0.1:${(engine.address() as { port: number }).port}`, "{}");
+  assert.equal(limits.mock.calls[0]?.arguments[0], 300_000);
 });
