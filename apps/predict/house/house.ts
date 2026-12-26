@@ -1,7 +1,7 @@
 // A computer that takes the empty side of a round, so that nobody has to play alone.
 
 import { randomBytes } from "node:crypto";
-import { engineAddress, type Flyby, gas, lasting, refill, run, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
 import { LEAST } from "../src/player.ts";
@@ -53,7 +53,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   async function approve() {
     if (saved.app === app) return;
-    await flyby.faucet(me, owner.publicKey());
+    // One who was here before may need nothing more.
+    await flyby.faucet(me, owner.publicKey()).catch((e) => {
+      if (!(e instanceof NotTaken)) throw e;
+    });
     await flyby.approve(wallet, coin, at.address, FOREVER);
     await lasting(flyby);
     saved.app = app;
