@@ -16,12 +16,12 @@ export function showReadings(everyMs?: number) {
       set("pace", "–", "");
       return;
     }
-    const target = Math.round(1000 / s.status.blockMs);
+    const { blockMs, onDemand } = s.status;
     set("block", s.block.toLocaleString("en"), "Block height now");
     set(
       "pace",
       paceText(s),
-      isResting(s) ? "Resting. Any call wakes it" : `Measured here. The target is ${target}`,
+      onDemand ? "Measured here. A call gets one at once" : isResting(s) ? "Resting. Any call wakes it" : `Measured here. The target is ${Math.round(1000 / blockMs)}`,
     );
   }, everyMs);
   onLedger((l) => {

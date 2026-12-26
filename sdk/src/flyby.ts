@@ -27,7 +27,9 @@ export interface Status {
   random: string;
   /** Knows which Stellar account a key acts for. */
   keys: string;
+  /** The time a block aims for, or the least between two if they come `onDemand`: as soon as there is a call. */
   blockMs: number;
+  onDemand?: boolean;
   /** It is about to end: it takes no more deposits, and everyone should cash out. */
   closing?: boolean;
   block: number;

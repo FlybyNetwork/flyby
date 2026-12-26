@@ -580,7 +580,11 @@
           },
           "blockMs": {
             "type": "number",
-            "description": "The time a block aims for"
+            "description": "The time a block aims for, or the least between two when they come on demand"
+          },
+          "onDemand": {
+            "type": "boolean",
+            "description": "It makes a block as soon as there is a call, and few without"
           },
           "closing": {
             "type": "boolean",
