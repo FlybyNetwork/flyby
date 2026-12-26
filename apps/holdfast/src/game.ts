@@ -222,9 +222,13 @@ export class Match {
         const ends = held.some(({ event, block }) => event.name === "RoundEvent" && block > all.stateBlockHeight);
         this.#begin(ends ? before.value : now.value);
         if (!rests) this.#scored = Number(before.value.number);
+        const were = new Map(this.fighters);
         this.fighters.clear();
         for (const f of all.value) {
           const [health, since] = [Number(f.health), Number(f.hurt)];
+          const at = narrow(f.pose.at), was = were.get(Number(f.seat)), there = was?.trail.at(-1), step = was?.trail.at(-2)?.at;
+          // The contract does not say where they fired since their last step, only that step.
+          const fired = there?.shot && f.alive && was!.name === toBase58(f.player) && was!.told === Number(f.told) && step?.x === at.x && step.y === at.y ? [there] : [];
           this.#sit({
             seat: Number(f.seat),
             name: toBase58(f.player),
@@ -241,7 +245,7 @@ export class Match {
             yaw: fromYaw(f.pose.yaw),
             pitch: fromYaw(f.pose.pitch),
             stance: Number(f.pose.stance),
-            trail: [{ time: 0, at: narrow(f.pose.at) }],
+            trail: [{ time: 0, at }, ...fired],
             told: Number(f.told),
           });
         }
