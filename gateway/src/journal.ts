@@ -66,6 +66,8 @@ export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
 }
 
 export class Journal {
+  /** Calls given to the engine so far, from anyone. */
+  sent = 0;
   readonly #db: DatabaseSync;
   readonly #node: string;
   readonly #writer: Worker;
@@ -129,6 +131,7 @@ export class Journal {
       return { status: 200, text: JSON.stringify(refused(JSON.parse(body).id, "The call is not signed by the key of the account it is for")) };
     }
     await this.#keep(signed);
+    // Asked again if its connection breaks: it is the same signed call, which runs once.
     return post(url, body, signal);
   }
 
@@ -140,6 +143,7 @@ export class Journal {
   }
 
   #keep({ hash, signature }: Signed) {
+    this.sent++;
     return new Promise<void>((done, failed) => {
       if (this.#broken) return failed(this.#broken);
       this.#waiting.push({ row: { hash, signature }, done, failed });

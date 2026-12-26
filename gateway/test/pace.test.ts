@@ -1,53 +1,91 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { GAP_MS, HEARTBEAT_MS, SHOWN_MS, startPace } from "../src/pace.ts";
+import { GAP_MS, HEARTBEAT_MS, startPace } from "../src/pace.ts";
 
-test("an engine that makes blocks on demand rests between calls without answering slower, and slows down only to spare the disk", async (t) => {
-  let behind = 0;
-  let said = { mode: "", minGapMilliseconds: 0, heartbeatMilliseconds: 0 };
-  const engine = createServer(async (req, res) => {
-    said = JSON.parse(Buffer.concat(await req.toArray()).toString()).params;
+async function engine(t: TestContext) {
+  const said = { mode: "", minGapMilliseconds: 0, heartbeatMilliseconds: 0 };
+  const server = createServer(async (req, res) => {
+    Object.assign(said, JSON.parse(Buffer.concat(await req.toArray()).toString()).params);
     res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: null }));
   }).listen(0, "127.0.0.1");
-  await new Promise((ok) => engine.once("listening", ok));
-  const pace = startPace(`http://127.0.0.1:${(engine.address() as { port: number }).port}`, 10, (e) => assert.fail(String(e)), 50, async () => behind, true);
-  t.after(async () => {
-    await pace.stop();
-    engine.close();
-  });
-  const becomes = async (gap: number, heartbeat: number) => {
-    const isSo = () => said.minGapMilliseconds === gap && said.heartbeatMilliseconds === heartbeat;
+  await new Promise((ok) => server.once("listening", ok));
+  t.after(() => server.close());
+  const becomes = async (minGapMilliseconds: number, heartbeatMilliseconds: number) => {
+    const isSo = () => said.minGapMilliseconds === minGapMilliseconds && said.heartbeatMilliseconds === heartbeatMilliseconds;
     for (let i = 0; i < 60 && !isSo(); i++) await sleep(50);
-    assert.deepEqual(said, { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: heartbeat });
+    assert.deepEqual(said, { mode: "instant", minGapMilliseconds, heartbeatMilliseconds });
+    // Until the answer is back.
+    await sleep(100);
   };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, said, becomes };
+}
+
+const failed = (e: unknown) => assert.fail(String(e));
+
+test("an engine that makes blocks on demand makes them steadily while someone is there, and rests after", async (t) => {
+  const { url, becomes } = await engine(t);
+  const pace = startPace(url, 10, failed, 50, undefined, true);
+  t.after(pace.stop);
+  await becomes(GAP_MS, 500);
+  assert.equal(pace.blockMs(), 500);
+  // A page that shows the height is someone, for as long as it goes on asking.
+  pace.shown();
+  await becomes(GAP_MS, 9);
+  assert.equal(pace.blockMs(), 10);
+  // Calls end sooner than that here, and must not cut it short.
+  await pace.called();
+  await sleep(2500);
+  await becomes(GAP_MS, 9);
+  pace.spare(true);
+  await becomes(500, 500);
+  pace.spare(false);
+  await sleep(3000);
+  await becomes(GAP_MS, 500);
+  assert.equal(pace.blockMs(), 500);
+});
+
+test("once calls make the blocks no empty ones come between, and a little less than that changes nothing", async (t) => {
+  const { url, said, becomes } = await engine(t);
+  let [calls, each, at] = [0, 0, performance.now()];
+  const sent = () => {
+    const now = performance.now();
+    [calls, at] = [calls + (each * (now - at)) / 1000, now];
+    return calls;
+  };
+  const make = (perSecond: number) => {
+    sent();
+    each = perSecond;
+  };
+  const pace = startPace(url, 10, failed, 60_000, undefined, true, sent);
+  t.after(pace.stop);
+  await becomes(GAP_MS, 9);
+  make(50);
+  await sleep(1500);
+  await becomes(GAP_MS, 9);
+  make(150);
+  await becomes(GAP_MS, HEARTBEAT_MS);
+  make(75);
+  await sleep(2500);
+  await becomes(GAP_MS, HEARTBEAT_MS);
+  make(20);
+  await becomes(GAP_MS, 9);
+  assert.equal(said.mode, "instant");
+});
+
+test("a council has to run each block, so none comes without need, and it is waited for while it rests too", async (t) => {
+  let behind = 0;
+  const { url, said, becomes } = await engine(t);
+  const pace = startPace(url, 10, failed, 800, async () => behind, true);
+  t.after(pace.stop);
   await becomes(GAP_MS, 500);
   await pace.called();
   await becomes(GAP_MS, HEARTBEAT_MS);
   await becomes(GAP_MS, 500);
-  pace.spare(true);
-  await becomes(500, 500);
-  pace.spare(false);
-  await becomes(GAP_MS, 500);
   behind = 5000;
-  // It waits for the council while it rests too, as background programs go on.
   for (let i = 0; i < 100 && said.minGapMilliseconds < 15; i++) await sleep(50);
   assert(said.minGapMilliseconds >= 15 && said.heartbeatMilliseconds === 500, JSON.stringify(said));
   behind = 0;
-  await becomes(GAP_MS, 500);
-  pace.shown();
-  await becomes(GAP_MS, SHOWN_MS);
-  // Calls make the blocks themselves, and would only wait for the empty ones.
-  const playing = setInterval(() => void pace.called(), 10);
-  await becomes(GAP_MS, HEARTBEAT_MS);
-  clearInterval(playing);
-  pace.shown();
-  await becomes(GAP_MS, SHOWN_MS);
-  pace.spare(true);
-  await becomes(500, 500);
-  pace.spare(false);
-  // Nobody says that it is shown any more.
-  await sleep(5000);
   await becomes(GAP_MS, 500);
 });

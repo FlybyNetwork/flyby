@@ -99,6 +99,8 @@ const VIEW_TRIES = 20;
 /** How long a question about an unfinished transaction is held for an answer,
  * so callers need not ask over and over. */
 const HOLD_MS = 500;
+/** An engine that gives no answer for this long gives none. */
+const ANSWER_MS = 10_000;
 /** What the node says when a block lands while it runs a view. */
 export const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
 const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
@@ -342,7 +344,7 @@ export async function startServer(options: ServerOptions) {
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
         if (url.searchParams.has("shown")) pace.shown();
-        const { blockHeight } = await client.getChainTip();
+        const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
         return json(who, response, { ...options.status, block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc":
@@ -462,7 +464,7 @@ export async function startServer(options: ServerOptions) {
     const mine = waits ? held : asked;
     mine.add(who, 1);
     try {
-      return await within(left.signal, 10_000, async (signal) => {
+      return await within(left.signal, ANSWER_MS, async (signal) => {
         const text = await answer(id, method, params, holdMs, signal);
         return settles ? await withReceipt(who, id, text, signal) : text;
       });

@@ -109,6 +109,42 @@ for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30
     await assert.rejects(async () => whole(await journal.blocks(from + 1, 1), (height, call) => journal.blocks(height, 1, call)), /The signature of \w+ is lost/);
   });
 
+test("a call of our own whose connection breaks is not sent again, while a question is asked again", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
+  const asked: string[] = [];
+  const says: Record<string, object> = {
+    getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "faucet_requestAirdrop"] },
+    getNetworkInfo: { networkHash: "1".repeat(32) },
+    getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
+  };
+  let breaks = "";
+  const engine = createServer(async (req, res) => {
+    const { id, method } = JSON.parse(Buffer.concat(await req.toArray()).toString());
+    asked.push(method);
+    if (method === breaks) return req.socket.resetAndDestroy();
+    res.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  const url = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const journal = new Journal(join(dir, "journal.db"), url);
+  t.after(async () => {
+    engine.close();
+    await journal.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const client = await connect(url, { fetch: journal.fetch });
+  const wallet = openWallet(client, Ed25519Signer.fromSeed(Buffer.alloc(32, 7)));
+  const push = FlybyFeed.v0_1.push.invocation(contractAddress(new Uint8Array(32).fill(9)), gas(), { price: 1n, seen: 0n, until: 0n });
+  breaks = "sendTransaction";
+  await assert.rejects(wallet.execute({ invocation: push, gasLimit: gas(), expiryBlocks: 100n }));
+  assert.equal(asked.filter((method) => method === breaks).length, 1);
+  assert.equal(journal.sent, 1);
+  await client.getChainTip();
+  [breaks, asked.length] = ["getChainTip", 0];
+  await assert.rejects(client.getChainTip());
+  assert.deepEqual(asked, ["getChainTip", "getChainTip"]);
+});
+
 test("signatures are kept again once the disk takes them again", async (t) => {
   const { kept, send } = await engines(t);
   kept.exec("CREATE TRIGGER no BEFORE INSERT ON signature BEGIN SELECT RAISE(ABORT, 'no room'); END");

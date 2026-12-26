@@ -9,23 +9,21 @@ const LINGER_MS = 300_000;
 const FAR_BEHIND = 300;
 /** It is not waited for longer than this between blocks, which is still quick to play at. */
 const WAIT_MS = 100;
-/** An engine that makes a block when a call comes leaves this much between two, and without calls
- * makes one now and then, for whoever looks at the time. */
+/** An engine that makes a block when a call comes leaves this much between two. */
 export const GAP_MS = 2;
+/** Without calls it makes one this often: slowly for a council, which has to run each, and while calls make them. */
 export const HEARTBEAT_MS = 100;
-/** While a page shows the height, it is to run: this comes to some hundred blocks a second. */
-export const SHOWN_MS = 9;
-/** How long a page that shows it counts, which asks again every second or two. */
+/** Calls a second from which they make the blocks, as an empty one in between holds up the next call, and below which they no longer do. */
+const [BUSY, CALM] = [90, 60];
+/** How long a page that shows the height counts as someone being there. It asks again every second or two. */
 const SHOWS_MS = 5000;
-/** With more calls than this in a second they make the blocks, and an empty one between would hold up the next call. */
-const BUSY = 20;
 
 export type Pace = ReturnType<typeof startPace>;
 
 /** Runs the engine at full speed while someone uses it and slowly otherwise:
  * every block is history kept on disk, even an empty one. `behind` says how many blocks
  * the council has yet to run, without which nothing can go out to Stellar. An engine that makes
- * its blocks `onDemand` answers as fast while it rests. */
+ * its blocks `onDemand` answers as fast while it rests, and `sent` says how many calls it was given so far. */
 export function startPace(
   node: string,
   fastMs: number,
@@ -33,14 +31,14 @@ export function startPace(
   lingerMs = LINGER_MS,
   behind?: () => Promise<number | undefined>,
   onDemand = false,
+  sent = () => 0,
 ) {
   const idleMs = Math.max(IDLE_MS, fastMs);
   const stop = new AbortController();
   let until = Date.now() + lingerMs;
   let sparing = false;
-  let shownUntil = 0;
-  let calls = 0;
   let busy = false;
+  let counted = { calls: sent(), at: performance.now() };
   let blockMs = fastMs;
   /** The most that the council can keep up with, as far as we know. */
   let quickMs = fastMs;
@@ -55,8 +53,9 @@ export function startPace(
     if (!onDemand) return { mode: "interval", intervalMilliseconds: String(ms) };
     // Calls of background programs come while it rests too, and a council that is behind has to be waited for then as well.
     const gap = sparing ? ms : quickMs > fastMs ? quickMs : GAP_MS;
-    const shown = Date.now() < shownUntil && !busy && !sparing && quickMs === fastMs;
-    return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: shown ? SHOWN_MS : Math.max(ms, HEARTBEAT_MS) };
+    // An empty block takes a little time too, so that one asked for every 9 ms comes every 10.
+    const steady = ms === fastMs && !sparing && !busy && !behind;
+    return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: steady ? Math.ceil(ms * 0.9) : Math.max(ms, HEARTBEAT_MS) };
   }
 
   function set(ms: number) {
@@ -86,10 +85,17 @@ export function startPace(
     else if (blocks < FAR_BEHIND / 3) quickMs = Math.max(fastMs, Math.floor(quickMs / 1.5));
   }
 
+  function count() {
+    const now = { calls: sent(), at: performance.now() };
+    const each = ((now.calls - counted.calls) * 1000) / Math.max(1, now.at - counted.at);
+    busy = each > (busy ? CALM : BUSY);
+    counted = now;
+  }
+
   const checking = (async () => {
     while (!stop.signal.aborted) {
       await wait();
-      [busy, calls] = [calls > BUSY, 0];
+      count();
       await set(Date.now() < until && !sparing ? quickMs : idleMs);
       await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
     }
@@ -99,17 +105,15 @@ export function startPace(
     blockMs: () => blockMs,
     /** Someone made a call or began to follow events. */
     async called() {
-      calls++;
-      until = Date.now() + lingerMs;
+      until = Math.max(until, Date.now() + lingerMs);
       if (sparing || (blockMs === quickMs && !unsure)) return;
       speedUp ??= set(quickMs).finally(() => (speedUp = undefined));
       if (!onDemand) await speedUp;
     },
     /** A page shows the height to someone. */
     shown() {
-      const already = Date.now() < shownUntil;
-      shownUntil = Date.now() + SHOWS_MS;
-      if (onDemand && !already) void set(blockMs);
+      until = Math.max(until, Date.now() + SHOWS_MS);
+      if (!sparing && blockMs !== quickMs) void set(quickMs);
     },
     /** Whether to run slowly even with someone there. */
     spare(yes: boolean) {
