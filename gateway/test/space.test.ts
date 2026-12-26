@@ -1,28 +1,39 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bytesOf, roomIn, shortOf, usedOf } from "../src/space.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+import { bytesOf, mappingsOf, roomIn, shortOf, usedOf } from "../src/space.ts";
 
-/** As Linux writes it, shortened. */
-const smaps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
-Size:            1245184 kB
-KernelPageSize:        4 kB
-Rss:                 276 kB
-Pss:                 276 kB
+/** As Linux writes it. */
+const maps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
 73b219400000-73b419400000 rw-p 00000000 00:00 0
-Size:            8388608 kB
-KernelPageSize:        4 kB
-Rss:               30304 kB
-Pss:               30304 kB
-73b500000000-73b500001000 rw-p 00000000 00:00 0
-Size:                  4 kB
-Rss:                   4 kB
+73b500000000-73b500001000 rw-p 00000000 00:00 0                          [heap]
 `;
 
 test("the engine's memory is the mapping of the size it was given", () => {
-  assert.equal(usedOf(smaps, 8 * 1024 ** 3), 30304 * 1024);
-  assert.equal(usedOf(smaps, 4 * 1024 ** 3), undefined);
-  assert.equal(usedOf(smaps.replace("Pss:               30304 kB\n", "Pss:               30304 kB\nSwap:               1000 kB\n"), 8 * 1024 ** 3), 31304 * 1024);
-  assert.equal(usedOf(smaps + smaps.replace("30304 kB", "44 kB"), 8 * 1024 ** 3), 30304 * 1024);
+  assert.deepEqual(mappingsOf(maps, 8 * 1024 ** 3), [0x73b219400000]);
+  assert.deepEqual(mappingsOf(maps, 4 * 1024 ** 3), []);
+  assert.deepEqual(mappingsOf(maps + maps.replaceAll("73b", "72b"), 8 * 1024 ** 3), [0x73b219400000, 0x72b219400000]);
+});
+
+test("what a process uses of a mapping is what Linux itself adds up", { skip: process.platform !== "linux" }, async (t) => {
+  const child = spawn("sleep", ["60"]);
+  t.after(() => child.kill());
+  await sleep(500);
+  const smaps = readFileSync(`/proc/${child.pid}/smaps`, "utf8");
+  const sums = new Map<number, number>();
+  for (const [, size, rest] of smaps.matchAll(/rw-p .*\nSize: +(\d+) kB\n((?:[A-Z].*\n)*)/g)) {
+    const kb = (name: string) => Number(new RegExp(`^${name}: +(\\d+) kB`, "m").exec(rest!)?.[1] ?? 0);
+    sums.set(Number(size) * 1024, Math.max(sums.get(Number(size) * 1024) ?? 0, (kb("Rss") + kb("Swap")) * 1024));
+  }
+  assert(sums.size > 1);
+  for (const [size, used] of sums) {
+    // Others that may only be read can have the same size.
+    if (mappingsOf(readFileSync(`/proc/${child.pid}/maps`, "utf8"), size).length > 1) continue;
+    assert.equal(await usedOf(child.pid!, size), used, `${size} bytes`);
+  }
+  assert.equal(await usedOf(child.pid!, 3 * 1024 ** 4), undefined);
 });
 
 test("without an engine to look at, a session still tells what is left on its disk", async () => {

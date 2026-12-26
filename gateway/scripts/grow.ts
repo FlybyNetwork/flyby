@@ -25,7 +25,7 @@ const pid = readFileSync(join(dir, "chain", "hog-devnode.pid"), "utf8").trim();
 let calls = 0;
 async function look() {
   const anon = Number(/^RssAnon:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]) * 1024;
-  const db = usedOf(readFileSync(`/proc/${pid}/smaps`, "utf8"), bytesOf(ENGINE_MEMORY)) ?? 0;
+  const db = (await usedOf(pid, bytesOf(ENGINE_MEMORY))) ?? 0;
   return { blocks: Number((await client.getChainTip()).blockHeight), calls, db, rest: anon - db };
 }
 
