@@ -11,6 +11,11 @@ command -v thruput >/dev/null || {
   exit 1
 }
 
+if [ $# -eq 0 ] || [ -d "apps/$1/stellar" ]; then
+  major=$(stellar --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\).*/\1/p')
+  [ "${major:-0}" -ge 30 ] || { echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}" >&2; exit 1; }
+fi
+
 if [ $# -gt 0 ]; then
   [ -d "apps/$1/contract" ] || { echo "apps/$1 has no contract" >&2; exit 1; }
   engine="" apps=$1 stellar=""

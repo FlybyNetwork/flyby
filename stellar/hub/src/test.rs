@@ -225,6 +225,12 @@ fn a_commit_lands_once_and_in_order() {
         };
         assert_eq!(w.send_one(op, skipped), Err(Some(Error::WrongCommit)));
     }
+    // One that follows itself would land again and again.
+    let circle = Commit {
+        after: 4,
+        ..w.commit(d, 4, 7, false)
+    };
+    assert_eq!(w.send_one(op, circle), Err(Some(Error::WrongCommit)));
     assert_eq!(w.counter.count(&w.alice), 9);
 }
 
