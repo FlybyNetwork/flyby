@@ -26,16 +26,23 @@ const { hub, operator } = flyby.status;
 const old = join(values.dir, `keeper-${flyby.status.port}.json`);
 if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
   const last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, ending: true, report: log });
-  const ending = setInterval(async () => {
-    if (!last.isDone()) return;
-    clearInterval(ending);
+  const end = async () => {
     // The last settlement may still be undone, and nobody looks again after this.
     await lasting(flyby);
     await last.stop();
     // Its keys stay, as the old pool is theirs.
     renameSync(old, `${old}.${toBase58(last.app)}.ended`);
     log({ kind: "ended", app: toBase58(last.app) });
-  }, 1000);
+  };
+  const look = async () => {
+    try {
+      if (last.isDone()) return await end();
+    } catch (e) {
+      log({ kind: "retrying", job: "end", why: String(e) });
+    }
+    setTimeout(look, 1000);
+  };
+  void look();
 }
 
 const keeper = await startKeeper(flyby, {

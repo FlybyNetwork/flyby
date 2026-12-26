@@ -97,3 +97,10 @@ test("an engine that hangs up is heard of again, and meanwhile the gateway asks 
   await block("a");
   assert.deepEqual(await receipt, { of: "a" });
 });
+
+test("an engine that tells of its blocks no more is no longer said to", async (t) => {
+  const { news, held, until } = await engine(t);
+  await until(() => news.isOn() && held.length);
+  held.shift()!.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: null }));
+  await until(() => !news.isOn());
+});

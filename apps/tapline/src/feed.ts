@@ -59,11 +59,11 @@ class Book {
     for (let second = from; second < from + seconds; second++) if (!this.bars.has(second)) this.bars.set(second, { low, high });
   }
 
-  /** The price in the middle of that second, or at most `near` seconds off. */
+  /** The price in the middle of that second, or of those `near` seconds before and after it. */
   middle(second: number, near: number) {
-    let bar = this.range(second, 1);
-    if (!bar.complete && near) bar = this.range(second - near, 2 * near + 1);
-    return bar.high >= bar.low ? Math.floor((bar.low + bar.high) / 2) : undefined;
+    const bar = this.bars.get(second);
+    const bars = bar ? [bar] : [this.bars.get(second - near), this.bars.get(second + near)].filter((b) => !!b);
+    if (bars.length) return Math.floor((Math.min(...bars.map((b) => b.low)) + Math.max(...bars.map((b) => b.high))) / 2);
   }
 
   range(from: number, seconds: number) {

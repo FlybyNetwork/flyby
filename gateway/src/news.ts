@@ -63,7 +63,7 @@ export function startNews(node: string, onError: (error: unknown) => void) {
     while (!stop.signal.aborted) {
       try {
         const next = await ask(after);
-        if (!next) return;
+        if (!next) return void (on = false);
         take(next);
         after = height;
         on = true;

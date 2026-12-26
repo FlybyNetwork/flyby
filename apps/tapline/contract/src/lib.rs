@@ -180,11 +180,17 @@ impl Tapline {
         let Range { low, high, .. } = feed.range(second.saturating_sub(4), 5)?;
         let then = odds::LOOKS.map(|back| {
             let then = second.saturating_sub(back);
-            let near = || {
-                let near = NEAR.min(back / 2);
-                feed.range(then.saturating_sub(near), 2 * near as u32 + 1)
+            let near = NEAR.min(back / 2);
+            // Only the two ends of a hole: to read each second of a long one takes longer than a block.
+            let ends = || {
+                let ends = [then.saturating_sub(near), then + near].map(|at| feed.range(at, 1));
+                ends.into_iter().flatten().reduce(|a, b| Range {
+                    low: a.low.min(b.low),
+                    high: a.high.max(b.high),
+                    complete: false,
+                })
             };
-            let bar = feed.range(then, 1).or_else(near)?;
+            let bar = feed.range(then, 1).or_else(ends)?;
             Some(bar.low + (bar.high - bar.low) / 2)
         });
         Some(odds::Market {
