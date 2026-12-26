@@ -119,7 +119,7 @@ function added(ms: number) {
   const middle = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
   log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(middle)} each`, "adds");
   $("tap").textContent = spent(middle);
-  $("tap-note").textContent = "Signed to confirmed, your median";
+  $("tap-note").textContent = "Signed to confirmed, your median, with the way to our server and back";
   showStep("play");
 }
 

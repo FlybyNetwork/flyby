@@ -284,12 +284,16 @@ async function open() {
   const play = $<HTMLButtonElement>("play");
   play.onclick = async () => {
     play.disabled = true;
+    let unfunded: NotTaken | undefined;
     try {
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
       if (!players.length) return notice("The garden is not here yet. Try again in a moment.");
       if (!free.length) return notice("All eight seats are taken. Try again next round.");
       // One who was here before has funds, and `join` tells if not.
-      await player.fund().catch((e) => console.warn("No new funds:", e));
+      await player.fund().catch((e) => {
+        console.warn("No new funds:", e);
+        if (e instanceof NotTaken) unfunded = e;
+      });
       await player.join(free[Math.floor((Math.random() * free.length) / 2)]!);
       grownAt = Number.NEGATIVE_INFINITY;
       say("You have a seat.");
@@ -297,7 +301,8 @@ async function open() {
       if (document.activeElement === document.body || document.activeElement === play) canvas.focus({ preventScroll: true });
     } catch (e) {
       console.warn(e);
-      notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");
+      if (unfunded) notice(unfunded.message.startsWith("Too many") ? "Too many new players from your network. Try again in a few minutes." : `${unfunded.message}.`, 8000);
+      else notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");
     } finally {
       play.disabled = false;
     }

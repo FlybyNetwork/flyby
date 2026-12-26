@@ -96,7 +96,7 @@ def main():
         count[what] += 1
         if what == "passes":
             print("NOT CAUGHT", said(*change), flush=True)
-    print(", ".join(f"{n} {what}" for what, n in count.items()))
+    print(f"{count['caught']} caught, {count['passes']} not caught, {count['no build']} did not build")
 
 
 main()
