@@ -12,6 +12,7 @@ import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
 import type { Room } from "./space.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
+import { within } from "./within.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
  * these get through. */
@@ -460,9 +461,10 @@ export async function startServer(options: ServerOptions) {
     const mine = waits ? held : asked;
     mine.add(who, 1);
     try {
-      const signal = AbortSignal.any([left.signal, AbortSignal.timeout(10_000)]);
-      const text = await answer(id, method, params, holdMs, signal);
-      return settles ? await withReceipt(who, id, text, signal) : text;
+      return await within(left.signal, 10_000, async (signal) => {
+        const text = await answer(id, method, params, holdMs, signal);
+        return settles ? await withReceipt(who, id, text, signal) : text;
+      });
     } finally {
       mine.add(who, -1);
     }
