@@ -1,6 +1,6 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { $, buttons } from "../../buttons.ts";
+import { $, buttons, guesses } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
@@ -85,7 +85,7 @@ function picture() {
     const { best, over } = sale;
     const mine = String(best.bidder) === String(me.address);
     slip(mine ? (over ? "You won with" : "Yours is the highest") : over ? "Sold for" : "Highest shown", `${xlm(best.amount)} XLM`);
-  } else if (state === "shown") slip("Nobody bought it", "Called off");
+  } else if (state === "shown") slip(...(sale?.over ? ["Nobody bought it", "Called off"] as const : ["Your bid", "On its way"] as const));
   const drawn = document.querySelector<HTMLElement>(".envelope")!;
   const was = drawn.dataset.state;
   drawn.dataset.state = state;
@@ -165,6 +165,7 @@ async function read() {
 }
 
 function show({ auction, held, approved, found }: Awaited<ReturnType<typeof read>>) {
+  if (guess.open) return;
   [balance, ready] = [held, approved && held >= TOKEN];
   if (found && lot()?.auction === auction) [seen, looked] = [found, true];
   draw();
@@ -208,13 +209,7 @@ async function hoping(bid: NonNullable<typeof seen.bid>, call: () => Promise<unk
   const was = seen;
   const hope = seen = { ...seen, bid };
   draw();
-  try {
-    await call();
-  } catch (e) {
-    if (seen === hope) seen = was;
-    throw e;
-  }
-  await again();
+  await guess.until(call, () => { if (seen === hope) seen = was; });
 }
 on("bid", "Sealing your bid", async () => {
   const [amount, deposit] = [typed(value("amount")), typed(value("deposit"))];
@@ -262,6 +257,7 @@ const { again } = flyby.watch({
   },
 });
 
+const guess = guesses(again);
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(() => again().catch(console.warn), 3000);

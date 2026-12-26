@@ -136,7 +136,8 @@ async function tap(column: number, row: number) {
     notice(ready ? why(e) : whyNotReady(e));
     if (!ready || refusal(e) || e instanceof NotTaken) play("refused");
     if (ready && !refusal(e)) resync().catch(console.warn);
-    else void showBalance();
+    // Also if what else was missed cannot be read: the stake is off the balance.
+    void showBalance();
   }
 }
 

@@ -75,9 +75,32 @@ export function buttons(works: () => string[], drawn: () => void) {
         if (held && !button.checkVisibility()) {
           $("notice").tabIndex = -1;
           $("notice").focus();
-        }
+        } else if (held && document.activeElement === document.body) button.focus();
       }
     });
   }
   return { on, say, draw };
+}
+
+/** For what a page shows before the session has answered. While `open`, what was read is older than the guess, and
+ * is not to be shown. `again` reads afresh. */
+export function guesses(again: () => Promise<unknown>) {
+  const guess = {
+    open: false,
+    /** `undo` takes back what the page shows already. It may have happened without an answer, so the truth is read in any case. */
+    async until(call: () => Promise<unknown>, undo: () => void) {
+      guess.open = true;
+      try {
+        await call();
+      } catch (e) {
+        guess.open = false;
+        undo();
+        again().catch(console.warn);
+        throw e;
+      }
+      guess.open = false;
+      await again();
+    },
+  };
+  return guess;
 }

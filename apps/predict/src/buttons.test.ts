@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { gas, NoAnswer, run, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { address } from "../../pretend.ts";
-import { buttons } from "../../buttons.ts";
+import { buttons, guesses } from "../../buttons.ts";
 
 /** Presses a button, and gives what the page says then. */
 async function press(work: (notice: { textContent: string }) => Promise<string>) {
@@ -62,4 +62,14 @@ test("the button that was pressed keeps the keyboard's place, and does nothing u
   assert.deepEqual(states(), [[false, "false"], [false, "true"]]);
   await click({ preventDefault() {} });
   assert.equal(staked, 1);
+});
+
+test("a guess stands until the answer, is taken back if there is none, and the truth is read either way", async () => {
+  const told: string[] = [];
+  const guess = guesses(async () => void told.push(`read, ${guess.open ? "open" : "over"}`));
+  await guess.until(async () => void told.push(guess.open ? "open" : "over"), () => told.push("undone"));
+  assert.deepEqual(told.splice(0), ["open", "read, over"]);
+  await assert.rejects(guess.until(() => Promise.reject(new NoAnswer("lost")), () => told.push("undone")), /lost/);
+  assert.deepEqual(told, ["undone", "read, over"]);
+  assert.equal(guess.open, false);
 });

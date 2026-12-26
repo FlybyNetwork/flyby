@@ -6,7 +6,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { type How, TooLittle } from "../../account.ts";
 import { past } from "../../past.ts";
-import { forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
+import { foresee, forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
@@ -147,12 +147,10 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   const was = { money, mine };
   let hope = was;
   if (!mineBefore.length) {
-    const change = [BigInt(order.lots) * BigInt(LOT), -BigInt(cost)].map((n) => (order.buy ? n : -n));
-    const waits = order.rest && !meet(order.buy ? asks : bids, order.lots).worst;
+    const { xlm, dollars, open } = foresee(order, order.buy ? asks : bids);
     hope = {
-      // What an offer would bring comes once somebody takes it.
-      money: { xlm: money.xlm + (waits && order.buy ? 0n : change[0]!), dollars: money.dollars + (waits && !order.buy ? 0n : change[1]!) },
-      mine: waits ? [...mine, { id: -1n, buy: order.buy, price: order.price, lots: order.lots }] : mine,
+      money: { xlm: money.xlm + BigInt(xlm) * BigInt(LOT), dollars: money.dollars + BigInt(dollars) },
+      mine: open ? [...mine, { id: -1n, buy: order.buy, price: order.price, lots: open }] : mine,
     };
     ({ money, mine } = hope);
     drawMine();
@@ -235,6 +233,8 @@ const showMine = keeping(async () => {
   const [xlm, dollars, allowed, orders] = await Promise.all([
     player.balance(), player.dollars(), player.mayTrade(), player.orders(),
   ]);
+  // Read before the order that is on its way, which reads again once it is answered.
+  if (placing) return;
   money = { xlm, dollars };
   const side = (buy: boolean) => (o: { id: bigint; price: bigint; lots: bigint }) => ({
     id: o.id, buy, price: Number(o.price), lots: Number(o.lots),

@@ -1,4 +1,4 @@
-import { around, SIDE } from "./garden.ts";
+import { around, BEAT_MS, SIDE } from "./garden.ts";
 
 /** Body, shadow and flower of each seat's plant. */
 export const PLANTS = [
@@ -28,7 +28,7 @@ export class Painter {
   private since = new Float64Array(SIDE * SIDE);
   private seeds: { seat: number; cell: number; at: number }[] = [];
   /** Own seeds that the garden does not show yet. */
-  private hopes = new Set<{ seat: number; cell: number; gain: number; at: number; taken?: boolean }>();
+  private hopes = new Set<{ seat: number; cell: number; gain: number; at: number; taken?: number }>();
   private gains: { cell: number; gain: number; at: number }[] = [];
   private petals: { x: number; y: number; at: number; turn: number; seat: number }[] = [];
 
@@ -53,19 +53,21 @@ export class Painter {
       this.now[cell] = plant;
       this.since[cell] = at;
     });
-    for (const hope of this.hopes) if (hope.taken) this.hopes.delete(hope);
+    // A board from just before it was planted can come after the answer.
+    for (const hope of this.hopes) {
+      if (hope.taken && (cells[hope.cell] === hope.seat + 1 || at - hope.taken > 2 * BEAT_MS)) this.hopes.delete(hope);
+    }
   }
 
   /** Shows an own seed before the session has it, with the `gain` cells it takes. Returns what to call once
    * the session has answered: the garden shows it from the next beat on if it was taken, else it goes. */
   sow(seat: number, cell: number, gain: number) {
-    const hope = { seat, cell, gain, at: performance.now(), taken: false };
+    const hope: { seat: number; cell: number; gain: number; at: number; taken?: number } = { seat, cell, gain, at: performance.now() };
     this.hopes.add(hope);
     this.seeds.push(hope);
     if (gain) this.gains.push(hope);
     return (taken: boolean) => {
-      hope.taken = taken;
-      if (taken) return;
+      if (taken) return void (hope.taken = performance.now());
       this.hopes.delete(hope);
       this.gains = this.gains.filter((gain) => gain !== hope);
     };

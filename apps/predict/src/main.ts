@@ -1,6 +1,6 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { $, buttons } from "../../buttons.ts";
+import { $, buttons, guesses } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
@@ -14,6 +14,7 @@ const CLOSED_MS = 4_000;
 const KNOWN_MS = 1200;
 const PAST = 6;
 
+const play = startSounds($<HTMLButtonElement>("mute"));
 const { flyby, contracts } = await join();
 const me = new Player(flyby, contracts);
 const clock = sessionClock();
@@ -25,7 +26,9 @@ const NOTHING: Awaited<ReturnType<Player["stakes"]>> = { pots: [0n, 0n], mine: [
 let stakes = NOTHING;
 /** This player's, on the round that runs. */
 let riding = NOTHING.mine;
-/** The oldest round with a stake of this player's whose end they were not told of. */
+/** The newest round whose end this player was told of. */
+let toldOf = -1n;
+/** The oldest one after it with a stake of theirs. */
 let awaited: { round: bigint; mine: typeof riding } | undefined;
 let owed: Awaited<ReturnType<Player["owed"]>> = [];
 let balance = 0n;
@@ -34,8 +37,6 @@ let ready = false;
 let price: bigint | undefined;
 /** Recent prices and their time on the session in milliseconds, to draw. */
 let trace: [at: number, price: number][] = [];
-
-const play = startSounds($<HTMLButtonElement>("mute"));
 
 const dollars = (p: bigint) =>
   (Number(p) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
@@ -120,14 +121,16 @@ async function read() {
 }
 
 function show({ now, held, approved, due, found, runs, before, waits, ended }: Awaited<ReturnType<typeof read>>) {
+  if (guess.open) return;
   [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
   if (found) stakes = found;
   if (runs) riding = runs.mine;
   if (ended && waits === awaited) {
     awaited = undefined;
+    toldOf = waits!.round;
     tell(waits!.round, pays(ended, waits!.mine) - waits!.mine[0] - waits!.mine[1]);
   }
-  if (now && riding[0] + riding[1] > 0n) awaited ??= { round: now.open - 1n, mine: riding };
+  if (now && now.open - 1n > toldOf && riding[0] + riding[1] > 0n) awaited ??= { round: now.open - 1n, mine: riding };
   if (before) $("past").replaceChildren(...before);
   draw();
 }
@@ -170,13 +173,7 @@ for (const up of [true, false]) {
       play(up ? "up" : "down");
       draw();
     }
-    try {
-      await me.stake(round, up, amount);
-    } catch (e) {
-      if (stakes === hope) ({ balance, stakes } = was);
-      throw e;
-    }
-    await again();
+    await guess.until(() => me.stake(round, up, amount), () => { if (stakes === hope) ({ balance, stakes } = was); });
     return `${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.`;
   });
 }
@@ -186,15 +183,7 @@ on("claim", "Collecting", async () => {
   owed = [];
   play("collected");
   draw();
-  try {
-    for (const one of due) await me.claim(one);
-  } catch (e) {
-    // Some may have been paid.
-    if (balance === hope) [balance, owed] = [had, due];
-    again().catch(console.warn);
-    throw e;
-  }
-  await again();
+  await guess.until(async () => { for (const one of due) await me.claim(one); }, () => { if (balance === hope) [balance, owed] = [had, due]; });
   return `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.`;
 });
 
@@ -218,6 +207,7 @@ const { again } = flyby.watch({
   },
 });
 
+const guess = guesses(again);
 let known = 0;
 let asked = 0;
 setInterval(() => {

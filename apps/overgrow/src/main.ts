@@ -191,7 +191,7 @@ canvas.onkeydown = (e) => {
   const aim = painter.aim ?? (SIDE * SIDE + SIDE) / 2;
   const [x, y] = [aim % SIDE, Math.floor(aim / SIDE)];
   const to = { ArrowLeft: [x - 1, y], ArrowRight: [x + 1, y], ArrowUp: [x, y - 1], ArrowDown: [x, y + 1] }[e.key];
-  if (e.key === "Enter" || e.key === " ") void plant(aim);
+  if (e.key === "Enter" || e.key === " ") void (e.repeat || plant(aim));
   else if (!to) return;
   else {
     if (to.every((n) => n! >= 0 && n! < SIDE)) painter.aim = to[1]! * SIDE + to[0]!;
@@ -326,7 +326,9 @@ async function open() {
     let unfunded: NotTaken | undefined;
     try {
       // A press can be quicker than the garden.
+      const slow = setTimeout(() => notice("Still looking for the garden"), 1500);
       await here.promise;
+      clearTimeout(slow);
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
       if (!free.length) return notice("All eight seats are taken. Try again next round.");
       // One who was here before has funds, and `join` tells if not.

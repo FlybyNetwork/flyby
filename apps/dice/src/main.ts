@@ -1,4 +1,4 @@
-import { $, buttons } from "../../buttons.ts";
+import { $, buttons, guesses } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { join } from "../../join.ts";
 import { Game } from "./game.ts";
@@ -27,9 +27,9 @@ turn(6);
 const play = startSounds($<HTMLButtonElement>("mute"));
 
 /** Plays an animation of the style sheet once more. */
-function replay(id: string, name: string) {
+function replay(id: string, name: "up" | "down") {
   const { classList } = $(id);
-  classList.remove(name);
+  classList.remove("up", "down");
   void $(id).offsetWidth;
   classList.add(name);
 }
@@ -92,12 +92,16 @@ on("start", "Opening a game. Stellar takes about 5 seconds.", async () => {
 on("roll", "", async () => {
   // The die tumbles from the press on.
   rolling = true;
+  const had = rolls;
   if (rolls.at(-1) === 1) rolls = [];
   play("roll");
   draw();
   try {
     await game.roll();
     await again();
+  } catch (e) {
+    if (!rolls.length) rolls = had;
+    throw e;
   } finally {
     rolling = false;
   }
@@ -111,13 +115,7 @@ on("bank", "", async () => {
   play("banked");
   replay("score", "up");
   draw();
-  try {
-    await game.bank();
-  } catch (e) {
-    if (now === banked) [now, rolls] = [was, had];
-    throw e;
-  }
-  await again();
+  await guess.until(game.bank, () => { if (now === banked) [now, rolls] = [was, had]; });
   return `${was.pot} banked. Stellar has it in a few seconds.`;
 });
 on("home", "Taking your score home", async () => {
@@ -144,10 +142,12 @@ const { again } = game.watch((face, pot) => {
   replay("pot", face === 1 ? "down" : "up");
   say(face === 1 ? "A one. The pot is gone." : `${face}. The pot is ${pot}.`);
 }, (found) => {
+  if (guess.open) return;
   now = found;
   draw();
 });
 
+const guess = guesses(again);
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
 often();
 say("Your score is kept on Stellar. Open a game to roll for it.");

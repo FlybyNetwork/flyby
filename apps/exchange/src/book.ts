@@ -29,6 +29,14 @@ export function meet(levels: Level[], wanted: number, own: Offer[] = []) {
   return { lots: wanted - left, cost, worst };
 }
 
+/** What an order does to a balance in lots of XLM and in dollars, as the book stands, and how many lots stay on offer. */
+export function foresee({ buy, price, lots, rest }: { buy: boolean; price: number; lots: number; rest: boolean }, levels: Level[]) {
+  const met = meet(levels.filter((l) => (buy ? l.price <= price : l.price >= price)), lots);
+  const open = rest ? lots - met.lots : 0;
+  // What an offer brings comes once somebody takes it.
+  return buy ? { xlm: met.lots, dollars: -met.cost - open * price, open } : { xlm: -met.lots - open, dollars: met.cost, open };
+}
+
 /** The furthest an order that trades at once may go when the offers move before it
  * lands: 0.2% past the `worst` one shown. The page says so. */
 export const limit = (buy: boolean, worst: number) => (buy ? Math.ceil(worst * 1.002) : Math.floor(worst * 0.998));

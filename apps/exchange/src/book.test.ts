@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { past } from "../../past.ts";
 import { readFileSync } from "node:fs";
-import { forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
+import { foresee, forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
 
 const own = (price: number, lots: number, buy = true): Offer => ({ id: 1n, buy, price, lots });
 
@@ -65,4 +65,14 @@ test("a price holds until the next, so the last old one stays", () => {
   assert.deepEqual(prices.map((p) => p.at), [2, 3, 4]);
   forget(prices, 9);
   assert.deepEqual(prices.map((p) => p.at), [4]);
+});
+
+test("an offer that meets nobody waits, and one that does trades that much at once", () => {
+  const asks = [{ price: 2010, lots: 30 }, { price: 2020, lots: 50 }], bids = [{ price: 1990, lots: 40 }];
+  const order = (buy: boolean, price: number, lots: number, rest = true) => foresee({ buy, price, lots, rest }, buy ? asks : bids);
+  assert.deepEqual(order(true, 1900, 10), { xlm: 0, dollars: -19_000, open: 10 });
+  assert.deepEqual(order(false, 2100, 10), { xlm: -10, dollars: 0, open: 10 });
+  assert.deepEqual(order(true, 2010, 50), { xlm: 30, dollars: -30 * 2010 - 20 * 2010, open: 20 });
+  assert.deepEqual(order(false, 1980, 50), { xlm: -50, dollars: 40 * 1990, open: 10 });
+  assert.deepEqual(order(true, 2015, 50, false), { xlm: 30, dollars: -30 * 2010, open: 0 });
 });
