@@ -371,7 +371,7 @@ test("a key acts for the account that signed for it, until it is dropped or repl
   assert.equal(await whose(phone), user);
   assert.equal(await flyby.accountOf(session.tasks, phone.account.address), undefined);
 
-  await sleep(1000);
+  await sleep(2000);
   await flyby.allowKey(laptop, game, alice);
   assert.deepEqual(await Promise.all([phone, laptop].map(whose)), [undefined, user]);
   await flyby.dropKey(laptop, game);
