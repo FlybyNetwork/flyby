@@ -6,7 +6,9 @@ export interface Answer {
   text: string;
 }
 
-const agent = new Agent({ keepAlive: true });
+/** Keeps every connection for a while, however many calls are out at once: a new one for each would use up the machine's ports.
+ * The same limit counts while one is being made. */
+const agent = new Agent({ keepAlive: true, maxFreeSockets: Infinity, timeout: 4000 });
 /** As long as `fetch` waits for a word. */
 const SILENT_MS = 300_000;
 

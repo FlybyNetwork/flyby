@@ -114,7 +114,8 @@ export class Journal {
       if (!signed) throw new Error("A call whose signature cannot be read is not sent");
       await this.#keep(signed);
     }
-    const { status, text } = await post(String(url), body, request!.signal ?? undefined);
+    // A call is not sent again unasked: its wallet has to know that the first may have run.
+    const { status, text } = await post(String(url), body, request!.signal ?? undefined, !sends(body));
     return { ok: status >= 200 && status < 300, status, statusText: STATUS_CODES[status] ?? "", json: async () => JSON.parse(text) } as Response;
   };
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type Socket } from "node:net";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -32,6 +33,20 @@ test("a question whose connection was closed while at rest is asked once more, a
   assert.deepEqual([asked, sockets.length], [3, 2]);
   await assert.rejects(post("http://127.0.0.1:1", "{}"), /ECONNREFUSED/);
   await assert.rejects(post(url, "{}", AbortSignal.abort()), /abort/i);
+});
+
+test("many questions at once, again and again, need no more connections than there are questions", async (t) => {
+  let made = 0;
+  const engine = createHttpServer((asked, answer) => void asked.resume().on("end", () => setTimeout(() => answer.end("1"), 5))).listen(0, "127.0.0.1");
+  engine.on("connection", () => made++);
+  await once(engine, "listening");
+  t.after(() => {
+    engine.close();
+    engine.closeAllConnections();
+  });
+  const url = `http://127.0.0.1:${(engine.address() as { port: number }).port}`;
+  for (let i = 0; i < 3; i++) await Promise.all(Array.from({ length: 400 }, () => post(url, "{}")));
+  assert.equal(made, 400);
 });
 
 test("a question that gets no answer, or half of one, is given up", async (t) => {
