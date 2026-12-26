@@ -1162,6 +1162,17 @@ fn a_shot_of_their_own_ends_the_protection() {
 }
 
 #[test]
+fn a_shot_in_an_earlier_life_does_not_end_the_protection() {
+    let s = duel();
+    s.fire("ben", 1, at(BEN.x, BEN.y, 1000), 0).assert_success();
+    pop(&s, "ann", 0, 1);
+    s.pass(BACK_MS);
+    s.run("ben", || game().spawn(1)).assert_success();
+    s.pass(10);
+    assert!(s.fighter(1).safe);
+}
+
+#[test]
 fn a_reload_does_not_end_the_protection() {
     let s = duel();
     pop(&s, "ann", 0, 1);
