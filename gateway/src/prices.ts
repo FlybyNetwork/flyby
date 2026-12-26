@@ -37,9 +37,12 @@ function offers(data: unknown) {
 const BUSY = ["btcusdt", "ethusdt", "solusdt", "xrpusdt"];
 /** But not for longer than this: trade in it may have been halted. */
 const STANDS_MS = 60_000;
+/** Bitcoin's own offers rest for a second or so at most, and players stake on its price. */
+const BITCOIN_STANDS_MS = 2000;
 
 /** Follows the middle of the best bid and offer on Binance's public market data. */
 export function binance(symbol: string): PriceSource {
+  const standsMs = symbol === "btcusdt" ? BITCOIN_STANDS_MS : STANDS_MS;
   let last: { price: number; at: number } | undefined;
   let socket: WebSocket | undefined;
   let retry: NodeJS.Timeout;
@@ -62,7 +65,7 @@ export function binance(symbol: string): PriceSource {
         said = now.bid > 0 && now.ask >= now.bid ? (now.bid + now.ask) / 2 : undefined;
         saidAt = Date.now();
       }
-      if (said !== undefined && Date.now() - saidAt < STANDS_MS) last = { price: said, at: Date.now() };
+      if (said !== undefined && Date.now() - saidAt < standsMs) last = { price: said, at: Date.now() };
     };
     mine.onclose = () => {
       if (mine !== socket) return;
