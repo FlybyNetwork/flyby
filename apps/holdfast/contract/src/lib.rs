@@ -206,7 +206,7 @@ pub struct Fighter {
     pub player: ContractAddress,
     pub pose: Pose,
     pub told: u32,
-    /// Where they fired since that step, if they did: the next one goes on from there.
+    /// Where they fired since that step or in its block, if they did: the next one goes on from there.
     pub shot: Option<Mark>,
     pub alive: bool,
     /// Milliseconds since their last step.
@@ -672,7 +672,7 @@ impl Holdfast {
         let fighter = |(seat, track): (u32, Track)| {
             let (gun, harm) = (self.gun(seat), self.harm(seat));
             let (health, armor) = Self::left_to(&harm, track.life, now);
-            let shot = self.fired(seat, &track).filter(|gun| gun.step == track.steps).map(|gun| gun.last);
+            let shot = self.fired(seat, &track).map(|gun| gun.last);
             Fighter {
                 seat,
                 shot,

@@ -802,6 +802,32 @@ fn whoever_fired_out_of_sight_of_their_last_step_goes_on_from_there() {
 }
 
 #[test]
+fn whoever_fired_in_the_block_of_a_step_is_told_where_to_go_on_from() {
+    // As when a line that was held up lets both go at once.
+    for away in [100, 190, 210, 300, 390] {
+        for shot_first in [true, false] {
+            let s = duel();
+            let home = s.fighter(1).pose.at;
+            let there = at(home.x + away, home.y, 0);
+            s.pass(1000);
+            for shoots in [shot_first, !shot_first] {
+                if shoots {
+                    s.run("ben", move || game().fire(1, vec![there], at(0, 1000, 0), 0, 0)).assert_success();
+                } else {
+                    s.step("ben", 1, home).assert_success();
+                }
+            }
+            s.pass(100);
+            assert_eq!(s.fighter(1).pose.at, home);
+            assert_eq!(s.fighter(1).shot.map(|shot| shot.at), Some(there));
+            s.step("ben", 1, there).assert_success();
+            s.pass(10);
+            assert_eq!(s.fighter(1).shot, None);
+        }
+    }
+}
+
+#[test]
 fn whoever_runs_and_fires_is_never_held_back() {
     let s = duel();
     let home = s.fighter(0).pose.at;
