@@ -135,6 +135,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   // A page that nobody is at must not keep the engine at full speed.
   const alone = () => background || !!touch && (page!.hidden || Date.now() > touch.at + ALONE_MS);
   const client = await connect(`${url}/rpc?receipt`, {
+    // Sent as JSON, a browser asks the gateway's leave first, which is a whole trip more, and some do so each time.
+    headers: { "Content-Type": "text/plain" },
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
     fetch: (rpc, init) => {
@@ -226,7 +228,6 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     async faucet(engine: ContractAddress, stellar?: string, tokens?: number) {
       const answer = await fetch(`${url}/faucet`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
         body: JSON.stringify({ engine: toBase58(engine), stellar, tokens }),
         signal: AbortSignal.timeout(60_000),
       });

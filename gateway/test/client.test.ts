@@ -185,26 +185,43 @@ test("a deposit that pays for months of storage is signed and sent once", async 
 test("calls and deployments have as long to arrive however fast a session makes its blocks", async (t) => {
   const until: Record<string, number[]> = {};
   const real = globalThis.fetch;
-  for (const blockMs of [10, 2]) {
-    t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
-      if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs });
-      if (!String(at).includes("/rpc")) return real(at, request);
-      const { id, method, params } = JSON.parse(String(request!.body));
-      const says: Record<string, object> = {
-        getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
-        getNetworkInfo: { networkHash: "1".repeat(32) },
-        getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
-      };
-      if (method === "sendTransaction") {
-        const { tx } = deserializeSignedTransaction(fromHex0x(params.signedTransaction));
-        (until[blockMs] ??= []).push(Number(tx.uniquifier.block_expiry_height) - 1000);
-      }
-      return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
-    });
+  let blockMs = 10;
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs });
+    if (!String(at).includes("/rpc")) return real(at, request);
+    const { id, method, params } = JSON.parse(String(request!.body));
+    const says: Record<string, object> = {
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
+      getNetworkInfo: { networkHash: "1".repeat(32) },
+      getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
+    };
+    if (method === "sendTransaction") {
+      const { tx } = deserializeSignedTransaction(fromHex0x(params.signedTransaction));
+      (until[blockMs] ??= []).push(Number(tx.uniquifier.block_expiry_height) - 1000);
+    }
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  for (blockMs of [10, 2]) {
     const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
     await run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n })).catch(() => {});
     await deploy(wallet, engineCode("flyby_feed"), 0n).catch(() => {});
   }
   // Three seconds and one, as blocks of 10 ms and of 2.
   assert.deepEqual(until, { 10: [301, 100], 2: [1501, 500] });
+});
+
+test("a browser needs no leave of the gateway for what a page sends", async (t) => {
+  const kinds: string[] = [];
+  const { url } = await gateway(t, () => {});
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (at: string, init?: RequestInit) => {
+    const { method, headers } = new Request(at, init);
+    kinds.push(...[...headers].map(([name, value]) => `${method} ${name}: ${value.split(";")[0]}`));
+    return real(at, init);
+  });
+  const flyby = await openFlyby(url);
+  await flyby.client.getBalance({ address: contract });
+  await flyby.faucet(contract).catch(() => {});
+  // Any other header, and any other type, has the browser ask first.
+  assert.deepEqual([...new Set(kinds)], ["POST content-type: text/plain"]);
 });
