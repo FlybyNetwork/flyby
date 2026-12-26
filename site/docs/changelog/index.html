@@ -6,6 +6,9 @@
 <section id="25-december-2026">
 <h2>25 December 2026</h2>
 <ul>
+<li>Tapline is played in test dollars, and nothing stands before the first tap: the faucet's 1,000 come with it. Who wants to cash out does so to a passkey's account or a wallet. XLM left in the session from before can still be sent back.</li>
+<li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>tokens</code>. An app that stores little asks for 6 instead of 20, and more players behind one address get in.</li>
+<li><b>Changes your page:</b> <code>flyby.faucet</code> throws a <code>NotTaken</code> when an address has asked too often.</li>
 <li><a data-app="holdfast">Holdfast</a>, a shooter for eight in which a contract decides every step and shot.</li>
 <li>A session slows down, and then takes only cash-outs, before what apps store fills <a href="/docs/operator/">the engine's memory</a>. <a href="/docs/reference/http/#status"><code>/status</code></a> has <code>memory</code>, the share in use, on Linux, and <code>full</code> once only cash-outs are taken. The SDK then refuses deposits, and timers and random values wait. An operator lists <a href="/docs/operator/">what else goes on</a>, so that nobody's money stays in an app.</li>
 <li><b>Changes your client:</b> a <code>sendTransaction</code> that a nearly full session turns away is answered with JSON-RPC error -32602 and a reason, no longer with HTTP 503.</li>

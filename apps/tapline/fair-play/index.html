@@ -58,7 +58,7 @@
             <li>We set the odds. They aim to keep at least 8% for the house. <a href="/odds/#tested">See how they were tested</a>.</li>
             <li>It posts the price. It could post a wrong one, a late one, or none. A second it leaves out can cost you a touch, just as a wrong price could. Three left out void the column for everyone.</li>
             <li>It puts calls in order. It could hold back a tap, a settlement or a cash-out.</li>
-            <li>It signs every cash-out on Stellar. It could refuse, or pay out wrongly what was deposited with it, but nothing beyond that.</li>
+            <li>It signs every cash-out on Stellar. It could refuse, or pay out wrongly what it holds there, but nothing beyond that.</li>
           </ul>
         </div>
       </section>
@@ -70,7 +70,7 @@
             <table>
               <thead><tr><th>What</th><th>Where</th></tr></thead>
               <tbody>
-                <tr><th>Your deposit</th><td>A Stellar transaction. The tokens sit in Flyby's hub contract.</td></tr>
+                <tr><th>Your test dollars</th><td>The session's faucet gives them to you there, so no transaction of yours is on Stellar. The operator issued them on Stellar, and Flyby's hub contract holds as many as the session owes.</td></tr>
                 <tr><th>Your balance while you play</th><td>The session</td></tr>
                 <tr><th>Taps, odds, wins and losses</th><td>The session, in Tapline's contract. They are not written to Stellar.</td></tr>
                 <tr><th>The price</th><td>The session, in a feed contract</td></tr>
@@ -78,8 +78,8 @@
               </tbody>
             </table>
           </div>
-          <p>So Stellar can show you what went in and what came out. For what happened between, you rely on the session.</p>
-          <p>The app makes your account and your session key in this browser and keeps them here. Clear the browser's data and they are gone, with whatever test money they held.</p>
+          <p>So Stellar can show you what came out. For what happened before, you rely on the session.</p>
+          <p>The app makes your session key in this browser and keeps it here. Clear the browser's data and it is gone, with whatever test money it held. What you cashed out stays in your account on Stellar, which your passkey or your wallet opens.</p>
         </div>
       </section>
 
@@ -140,7 +140,7 @@
         <div>
           <h3>It stops and comes back</h3>
           <p>
-            The gateway is built to stop and restart without losing or repeating a deposit or a cash-out. A sudden crash can undo the last moment of play, and a tap made in it is as if it never happened: no stake taken, no bet. Columns with missing prices are
+            The gateway is built to stop and restart without losing or repeating a cash-out. A sudden crash can undo the last moment of play, and a tap made in it is as if it never happened: no stake taken, no bet. Columns with missing prices are
             settled then. If at least three of its seconds have a price, those decide. If fewer do, every stake on it comes back.
           </p>
           <h3>It is replaced</h3>
@@ -151,7 +151,7 @@
           <h3>It never comes back</h3>
           <p>
             Then your balance is stuck. Flyby lets an app take its records back from a silent operator, but that does not cover tokens:
-            a deposit needs the operator's signature to leave. This is one reason Tapline is for test money only.
+            they need the operator's signature to leave. This is one reason Tapline is for test money only.
           </p>
         </div>
       </section>
@@ -170,7 +170,7 @@
               <tr><th>Blocks right now</th><td id="s-speed">Measuring</td></tr>
             </tbody>
           </table>
-          <p>Not done yet: an audit, fraud proofs, a way to dispute a result, and a way to take deposits back without the operator.</p>
+          <p>Not done yet: an audit, fraud proofs, a way to dispute a result, and a way to cash out without the operator.</p>
           <p><a class="button big" href="/odds/">See how the odds are set</a></p>
         </div>
       </section>
