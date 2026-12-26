@@ -32,8 +32,9 @@ function offers(data: unknown) {
   }
 }
 
-/** Binance speaks only when an offer changes. This pair is never quiet, so while it is heard, a quieter one's last offers stand. */
-const BUSIEST = "btcusdt";
+/** Binance speaks only when an offer changes. All of these together are hardly ever quiet for half a second, which each alone
+ * is on a calm evening, so while any is heard, a pair's last offers stand. */
+const BUSY = ["btcusdt", "ethusdt", "solusdt", "xrpusdt"];
 /** But not for longer than this: trade in it may have been halted. */
 const STANDS_MS = 60_000;
 
@@ -44,7 +45,7 @@ export function binance(symbol: string): PriceSource {
   let retry: NodeJS.Timeout;
   const open = () => {
     socket?.close();
-    const pairs = [...new Set([symbol, BUSIEST])].map((pair) => `${pair}@bookTicker`);
+    const pairs = [...new Set([symbol, ...BUSY])].map((pair) => `${pair}@bookTicker`);
     const mine = new WebSocket(`wss://data-stream.binance.vision/ws/${pairs.join("/")}`);
     // What it said before may have changed since.
     let said: number | undefined;

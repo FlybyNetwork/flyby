@@ -31,7 +31,7 @@ test("a price is not passed on once its source has been quiet for half a second"
   assert.equal(source.latest(), undefined);
 });
 
-test("a pair whose offers stand still has a price for as long as the busiest one is heard", (t) => {
+test("a pair whose offers stand still has a price for as long as a busy one is heard", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const sockets: Partial<WebSocket>[] = [];
   const urls: string[] = [];
@@ -40,7 +40,7 @@ test("a pair whose offers stand still has a price for as long as the busiest one
   t.after(() => source.stop());
   const say = (s: string, b: string, a: string) =>
     sockets.at(-1)!.onmessage!.call(null as never, { data: JSON.stringify({ s, b, a }) } as MessageEvent);
-  assert.match(urls[0]!, /\/ethusdt@bookTicker\/btcusdt@bookTicker$/);
+  assert.match(urls[0]!, /\/ethusdt@bookTicker\/btcusdt@bookTicker\/solusdt@bookTicker\/xrpusdt@bookTicker$/);
   say("BTCUSDT", "100", "102");
   assert.equal(source.latest(), undefined);
   say("ETHUSDT", "3", "5");
