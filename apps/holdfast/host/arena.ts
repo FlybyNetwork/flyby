@@ -31,6 +31,6 @@ export async function openArena<T>(room: string, start: (report: Report) => Prom
   // Each has an address of its own, so no kept file is written over.
   const kept = `${room}.${old}`;
   renameSync(room, kept);
-  log({ kind: "new arena", note: "The contracts have changed, so a new arena opens, with no winners yet", kept });
+  log({ kind: "new arena", note: "This arena is from another version, so a new one opens, with no winners yet", kept });
   return start(log);
 }

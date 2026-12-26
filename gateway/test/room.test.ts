@@ -49,7 +49,9 @@ for (const [name, start] of [["Overgrow", startOvergrow], ["Holdfast", startHold
     assert.deepEqual(Object.keys(saved).sort(), ["app", "bots", "engine", "funded", "hash", "home", "stellar"]);
     assert.deepEqual(await once(), { ...first, told: [] });
     // Holdfast goes to a new arena if this differs, so what only Overgrow's page needs must not be in it.
-    const own = readFileSync(new URL("../../contracts/engine/holdfast.rv32a", import.meta.url));
-    if (name === "Holdfast") assert.equal(saved.hash, createHash("sha256").update(own).digest("hex"));
+    const sum = createHash("sha256");
+    for (const its of name === "Holdfast" ? ["engine/holdfast.rv32a"] : ["engine/overgrow.rv32a", "stellar/flyby_overgrow.wasm"])
+      sum.update(readFileSync(new URL(`../../contracts/${its}`, import.meta.url)));
+    assert.equal(saved.hash, sum.digest("hex"));
   });
 }

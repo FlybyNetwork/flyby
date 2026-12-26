@@ -189,6 +189,8 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
   const send = async (call: Promise<unknown>) => {
     const sent = performance.now();
     await call.then(() => (since = undefined), (e) => {
+      // Whether this one was taken, nobody knows.
+      if (e instanceof NoAnswer) return;
       if (!(e instanceof NotTaken)) return void (since = undefined);
       since ??= sent;
       if (performance.now() - since > 10_000) throw e;
@@ -205,7 +207,7 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     else if (now >= match.round.starts && now < match.round.ends) await send(player.spawn(seat));
     else if (now > match.round.ends + 200) await send(player.end());
     // Between rounds there is nothing to send.
-    else since = undefined;
+    else if (now < match.round.starts) since = undefined;
     await wait(100);
   }
   return mine()!.seat;

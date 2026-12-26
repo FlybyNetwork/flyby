@@ -245,6 +245,16 @@ test("so does one who comes back to a round that is over and that nobody can end
   assert(ends < 15, `${ends} times`);
 });
 
+test("and one whose calls get lost now and then", async (t) => {
+  const began = performance.now();
+  t.mock.method(performance, "now", () => began + spawned * 1000);
+  spawn = () => {
+    throw spawned % 2 ? new sdk.NotTaken("Nothing was sent: the session did not answer") : new sdk.NoAnswer("No answer to the call");
+  };
+  await assert.rejects(play(), /Nothing was sent/);
+  assert(spawned < 15, `${spawned} times`);
+});
+
 test("a wait for the next round takes nothing from the patience with a line that is down", async (t) => {
   await play();
   const began = performance.now();
