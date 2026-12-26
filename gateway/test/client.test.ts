@@ -113,6 +113,18 @@ test("a gateway that went back to a version that seldom says anything keeps its 
   assert.equal(asked, 2);
 });
 
+test("a line that dies right after the first beat is opened again within seconds", async (t) => {
+  let asked = 0;
+  const { url } = await gateway(t, (response) => {
+    response.write(": ready 6\n\n");
+    if (!asked++) setTimeout(() => response.write(": at 7\n\n"), 100);
+  });
+  const flyby = await openFlyby(url);
+  t.after(flyby.follow({ contracts: [contract], take: () => {} }));
+  await sleep(10_000);
+  assert.equal(asked, 2);
+});
+
 test("a line that takes long to bring the first word is given more time", async (t) => {
   let asked = 0;
   const { url } = await gateway(t, (response) => {

@@ -518,7 +518,10 @@ function follow(
           const lines = (rest + value).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
-            if (line.startsWith(": at ")) most = BEATLESS_MS;
+            if (line.startsWith(": at ") && most !== BEATLESS_MS) {
+              most = BEATLESS_MS;
+              wait();
+            }
             if (/^(data|: at|: ready)/.test(line)) heard?.();
             if (line.startsWith(": ready")) {
               // The gateway may be another version than before, which has to show anew that it tells this often.
