@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { post } from "./post.ts";
+import { within } from "./within.ts";
 
 /** What our build of the engine tells by itself (`flyby_next`), so that nothing has to be asked for over and over:
  * each new block once its receipts and events can be read. */
@@ -29,8 +30,8 @@ export function startNews(node: string, onError: (error: unknown) => void) {
 
   async function ask(after: bigint | undefined): Promise<Next | undefined> {
     const params = after === undefined ? {} : { after: String(after), waitMs: HELD_MS };
-    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(2 * HELD_MS)]);
-    const { text } = await post(node, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "flyby_next", params }), signal, false);
+    const { text } = await within(stop.signal, 2 * HELD_MS, (signal) =>
+      post(node, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "flyby_next", params }), signal, false));
     const { result, error } = JSON.parse(text);
     if (error?.code === METHOD_NOT_FOUND) return;
     if (error) throw new Error(`The engine tells of no blocks: ${error.message}`);

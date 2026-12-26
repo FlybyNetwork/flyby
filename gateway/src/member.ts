@@ -28,6 +28,7 @@ import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
+import { within } from "./within.ts";
 
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
@@ -243,12 +244,11 @@ export async function startMember(options: MemberOptions) {
     const after = (at: number) => {
       const ask = (from: number, call = 0) => patiently(async () => {
         const query = `?from=${from}&call=${call}`;
-        const answer = await fetch(new URL(`blocks${query}`, options.session), {
-          headers: { [MEMBER]: askedBy(signer, query) },
-          signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+        return within(signal, 20_000, async (signal) => {
+          const answer = await fetch(new URL(`blocks${query}`, options.session), { headers: { [MEMBER]: askedBy(signer, query) }, signal });
+          if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+          return blocksIn(await said(answer, MOST_BLOCKS_BYTES));
         });
-        if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-        return blocksIn(await said(answer, MOST_BLOCKS_BYTES));
       });
       const blocks = patiently(async () => whole(await ask(at + 1), ask));
       // It is waited for later, and we may stop before.

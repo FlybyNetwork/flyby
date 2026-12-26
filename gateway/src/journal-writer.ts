@@ -21,8 +21,9 @@ export function opened(file: string, flush = ownFlush(file)) {
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA synchronous = ${flush ? "NORMAL" : "FULL"}; PRAGMA busy_timeout = 10000`);
   const insert = db.prepare("INSERT OR IGNORE INTO signature VALUES (?, ?)");
-  /** After a flush that failed nobody knows how much of the log is on the disk, and what follows a gap in it is lost. */
-  let unsure = false;
+  /** After a flush that failed nobody knows how much of the log is on the disk, and what follows a gap in it is lost.
+   * Nor does anyone know how the last program with this file ended. */
+  let unsure = !!flush;
   return (rows: Row[]) => {
     try {
       if (unsure) {
