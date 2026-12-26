@@ -1,13 +1,21 @@
 # Flyby
 
-**Run any Stellar contract's state at 10 ms a block, then settle it back on Stellar.**
+**Run a Stellar contract's state at the speed of a tap, then settle it back on Stellar.**
 
 Stellar closes a ledger about every five seconds. That is fine for payments and
 too slow for a game, a live market or anything you touch. With Flyby, a contract
 hands a piece of its state to a *session*: a fast chain running
-[Thruput](https://github.com/thruputchain) contracts. The state changes there as
-often as every block, is committed to Stellar whenever the app likes, and goes
-home when the app is done. Stellar stays the owner throughout.
+[Thruput](https://github.com/thruputchain) contracts. The state changes there with
+every tap, is committed to Stellar whenever the app likes, and goes
+home when the app is done. Stellar stays the owner throughout. A tap was signed, run and
+confirmed in 13 ms on our server ([how we measured](#on-stellar-testnet)).
+
+Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
+record. The one on the session is written with Thruput's SDK and holds the fast rules. Soroban
+code does not run on a session.
+
+A commit can call a Stellar contract in the same transaction, a council can check each block before
+Stellar takes it, and an app can take its record home without the operator.
 
 - **For developers** whose Stellar app needs to react at the speed of a tap.
 - **Open ended.** A record is just bytes. Flyby knows nothing about the apps on
@@ -121,16 +129,34 @@ session's page goes through it step by step. Building contracts needs
 the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30,
 and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
 
+## If you have an hour
+
+1. `stellar/hub/src/lib.rs`: what Stellar enforces. Its top lists what an operator can never do.
+2. `stellar/counter` and `engine/counter`: the smallest app, both halves.
+3. `engine/port`, then `gateway/src/sent.ts`, `bridge.ts` and `stellar.ts`: the way of a commit.
+4. `gateway/src/member.ts`: what a council member checks before it signs.
+5. `gateway/test/crash.test.ts` kills the gateway and its engine while people use them, and counts every
+   token after. `gateway/test/council.test.ts` has an operator that lies.
+
 ## How it works
 
 ```
- Stellar                    gateway                   session (10 ms blocks)
+ Stellar                    gateway                   session (fast blocks)  
 ┌──────────────┐  arrivals  ┌─────────┐  receive      ┌──────────────┐
 │ your contract│──► hub ───►│ bridge  │──────────────►│ port ──► your│
 │              │◄── hub ◄───│         │◄──────────────│ port ◄── app │
 └──────────────┘  signed    └─────────┘  commits      └──────────────┘
                   commits
 ```
+
+A session is one engine, run by one operator. With our engine it makes a block when a call comes, at
+least 2 ms after the last one, and a few a second while nobody calls. With Thruput's release it aims for
+one every 10 ms.
+
+Why not a server of your own that signs its results? Here the rules are public contracts, and players
+sign their calls. Anyone can fetch the blocks, [run them again](site/docs/reference/http/index.html) on an
+engine of their own and compare. An operator cannot touch another's records or tokens, and if it goes
+silent, your contract takes its record back.
 
 - **The hub** (`stellar/hub`) holds delegated records and deposited tokens. It
   accepts only commits signed by the record's operator, in order, once each.
@@ -179,6 +205,7 @@ node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 20 4
 
 This is a prototype on testnet. It has not been audited.
 Not built: private sessions, one session across several regions, disputes.
+The site has the same in fewer words, at `/security/` and `/docs/council/`.
 
 ### Trust
 
@@ -187,10 +214,16 @@ Not built: private sessions, one session across several regions, disputes.
   work: there are no fraud proofs. A bad operator could commit a wrong state or pay
   out wrongly what was deposited with it. It cannot touch another operator's records
   or tokens.
+- **Keys are for good.** An operator's keys, and its council's, cannot be replaced or revoked. Without a
+  council, whoever steals them can take all that was deposited. If they or the session's disk are lost,
+  deposits stay in the hub.
+- **The operator sets the session's clock**, which can be late, and can send a record home unasked.
 - **A council** runs every block again and signs only what comes out the same, and the
   hub then takes nothing the operator signs alone (`npm start -- --council 2` runs one
   beside it). Its members are only worth something if different people run them. The
-  ones we run are all ours. There are no stakes and no disputes.
+  ones we run are all ours. There are no stakes and no disputes. It does not judge prices, so a false one
+  that moves money would be signed, and it cannot make an operator answer. A member that was off for more
+  than about seven days can sign nothing new, and cannot be replaced.
 - **The way out covers records, not tokens.** A silent operator costs an app what
   happened since the last commit. Deposits need the operator's signature to leave.
 - **Random values** come from a verifiable random function, on Ristretto255 in the manner of
