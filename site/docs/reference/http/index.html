@@ -75,7 +75,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </section>
 <section id="faucet">
 <h2><code>POST /faucet</code></h2>
-<p>Test networks only. <code>engine</code> gets tokens for storage, and 1,000 TESTUSD while the session has any in stock. <code>stellar</code> may be left out; it is made and funded if it is new.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
+<p>Test networks only. <code>engine</code> gets tokens for storage, and 1,000 TESTUSD while the session has any in stock. <code>stellar</code> may be left out; it is made and funded if it is new. <code>tokens</code> may be left out too: it asks for 1 to 20 tokens for storage instead of the usual 20. A call needs 5 at hand and uses hardly any. A network address may ask 30 times an hour, and without <code>stellar</code> a request for 6 tokens or fewer counts as six twentieths of one.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
   -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…" }'</code></pre><pre data-name="Answer"><code>{}</code></pre>
 </section>
 <section id="background">

@@ -5,9 +5,8 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair } from "@stellar/stellar-sdk";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
-import { COLUMN, COLUMNS, columnAt, ROW, XLM } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ROW, STORAGE } from "../src/market.ts";
 import { Tapline } from "../src/tapline.ts";
 import { decodeTap } from "../src/taps.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -18,8 +17,7 @@ const { client, status } = flyby;
 const market = JSON.parse(readFileSync(new URL("../public/market.json", import.meta.url), "utf8"));
 const app = engineAddress(market.app);
 const feed = engineAddress(status.feeds[0]!.engine);
-const token = status.tokens[0]!;
-const coin = engineAddress(token.engine);
+const coin = engineAddress(dollarOf(flyby).engine);
 const view = { client, address: app };
 const quote = async () => (await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined })).value;
 
@@ -54,11 +52,9 @@ async function play() {
   const wallet = flyby.wallet(randomBytes(32));
   const me = wallet.account.address;
   mine.add(me.join());
-  const bank = Keypair.random();
-  await flyby.faucet(me, bank.publicKey());
-  await flyby.deposit(bank, token.stellar, me, 100n * XLM);
+  await flyby.faucet(me, undefined, STORAGE);
   while (!(await flyby.balance(coin, me))) await sleep(100);
-  await flyby.approve(wallet, coin, app, 100n * XLM);
+  await flyby.approve(wallet, coin, app, 1000n * DOLLAR);
   while (Date.now() < end) {
     const price = (await quote())!.price / ROW;
     const column = BigInt(columnAt(Date.now()) + 2 + Math.floor(Math.random() * (COLUMNS - 2)));
@@ -74,7 +70,7 @@ async function play() {
     const least = (box.pays * 9n) / 10n;
     const from = performance.now();
     try {
-      await run(wallet, Tapline.v0_1.tap.invocation(app, gas(), { column, row: box.row, stake: XLM, least }), Tapline.v0_1.tap);
+      await run(wallet, Tapline.v0_1.tap.invocation(app, gas(), { column, row: box.row, stake: DOLLAR, least }), Tapline.v0_1.tap);
       times.push(performance.now() - from);
     } catch (e) {
       const why = (e instanceof Error ? e.message : String(e)).replace(/transaction \w+/, "a transaction");
@@ -115,7 +111,7 @@ times.sort((a, b) => a - b);
 const at = (q: number) => times[Math.floor(q * (times.length - 1))]?.toFixed(0);
 console.log(
   `${made.taps} taps: ${made.hits} hits, ${made.misses} misses, ${made.refunds} refunds; ` +
-    `staked ${Number(made.staked) / 1e7}, paid ${Number(made.paid) / 1e7} XLM`,
+    `staked $${Number(made.staked) / 1e7}, paid $${Number(made.paid) / 1e7}`,
 );
 console.log(`tap to confirmed: median ${at(0.5)} ms, p95 ${at(0.95)} ms`);
 if (refused.size) console.log("refused:", Object.fromEntries(refused));

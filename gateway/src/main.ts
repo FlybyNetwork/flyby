@@ -15,7 +15,7 @@ import { GAP_MS, startPace } from "./pace.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { roomIn, shortOf } from "./space.ts";
-import { startServer } from "./server.ts";
+import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 
 const { values } = parseArgs({
@@ -238,12 +238,12 @@ const stopServer = await startServer({
     closing: values.closing,
   },
   here: 10,
-  faucet: async (engine, account, own) => {
+  faucet: async (engine, account, own, tokens) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);
     // A token pays for a megabyte of the engine's memory, which strangers must not fill.
-    await fund(session.wallet, engine, (own ? 200n : 20n) * TOKEN);
-    // Most apps can do without.
+    await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN);
+    // Second, so that whoever has dollars has what a call with them needs. Most apps can do without.
     await session.giveDollars(engine).catch(onError);
   },
 });

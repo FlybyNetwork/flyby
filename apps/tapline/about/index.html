@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Tapline: tap where the line goes next</title>
+    <meta name="description" content="Bitcoin's price draws a line across a grid. Tap a square, and if the line touches it, you win. Test money only, on a test network." />
+    <meta name="theme-color" content="#f3f0e6" />
+    <link rel="icon" href="/favicon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tapline" />
+    <meta property="og:title" content="Tapline: tap where the line goes next" />
+    <meta property="og:description" content="Bitcoin's price draws a line across a grid. Tap a square, and if the line touches it, you win. Test money only, on a test network." />
+    <meta property="og:image" content="/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A price line crossing a grid of squares, with one square marked in yellow" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header class="top">
+      <a class="logo" href="/about/">Tapline</a>
+      <nav aria-label="Site">
+        <a href="/odds/">Odds</a>
+        <a href="/fair-play/">Fair play</a>
+        <a class="far" href="http://localhost:5172">Flyby</a>
+      </nav>
+      <a class="button" href="/">Open the board</a>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <h1><span class="tap">Tap</span> where the line goes&nbsp;next</h1>
+        <div class="lede">
+          <p>
+            Bitcoin's price draws the line. Each square is five seconds wide and five dollars tall,
+            and shows what it pays. If the line touches your square, you win.
+          </p>
+          <div>
+            <a class="button big" href="/">Play now</a>
+            <p>Test money only. The odds aim to keep <a href="/odds/">at least 8% for the house</a>.</p>
+          </div>
+        </div>
+        <div id="practice">
+          <canvas
+            id="board" tabindex="0" role="application"
+            aria-label="Practice board. Arrow keys choose a square, Enter taps it."
+            aria-describedby="said"
+          ></canvas>
+          <p id="hint">This one is a practice round. Tap any square with a number.</p>
+        </div>
+        <div class="tally">
+          <p><b id="quote">–</b> <span id="source">Looking for the live price</span></p>
+          <p id="said" role="status">No account, no contract. Practice points are worth nothing.</p>
+          <p><span>Practice points</span> <b id="points">100.00</b> <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button> <button id="again" type="button" hidden>Start again</button></p>
+        </div>
+      </section>
+
+      <section class="travel ink">
+        <svg class="edge" data-to="ink" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="split">
+          <h2>Follow one tap, from its first instant to&nbsp;Stellar</h2>
+          <p>
+            On the real board a tap is a contract call on Flyby, a fast session beside Stellar. Stellar
+            closes a ledger about every five seconds. The session aims for a block every 10&nbsp;ms.
+            Zoom out to see both at once.
+          </p>
+        </div>
+        <canvas id="timeline" role="img" aria-label="A timeline of one example tap: confirmed on the session within milliseconds, paid when the line touches its square, then cashed out in a Stellar ledger"></canvas>
+        <div class="zoom">
+          <label for="zoom">Zoom out</label>
+          <input id="zoom" type="range" min="0" max="1000" value="0" />
+          <p><b id="span">80 ms</b> across, room for <b id="blocks">8</b> session blocks at the target speed and <b id="ledgers">0</b> Stellar ledgers</p>
+        </div>
+        <ol id="steps">
+          <li><button type="button">Tap</button><p>Your browser signs a call to Tapline's contract with a key it made for you. The stake moves and the full payout is set aside.</p></li>
+          <li><button type="button">Confirmed</button><p>The session puts it in a block. Signing to confirmed took 22&nbsp;ms at the median on a server running both sides. Distance adds to that.</p></li>
+          <li><button type="button">Settled</button><p>Once the price touches your square, anyone may call for it to be paid, from the column's third second on. If the column ends untouched, the stake goes to the pool.</p></li>
+          <li><button type="button">Cashed out</button><p>Your balance goes back to Stellar as a real transaction. Cash-outs leave one per ledger, so a queue takes longer.</p></li>
+        </ol>
+        <p class="note">An example tap. Only the 22&nbsp;ms is a measurement. The rest depends on the price, on you, and on Stellar.</p>
+      </section>
+
+      <section class="anatomy mark">
+        <svg class="edge" data-to="mark" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <h2>The rules fit in one&nbsp;square</h2>
+        <div class="drawing">
+          <figure>
+            <p class="wide">5 seconds</p>
+            <p class="tall">$5</p>
+            <div class="square"><b>3.40×</b><span>Stake 1, get 3.40 back</span></div>
+          </figure>
+          <dl>
+            <div><dt>1.05× to 25×</dt><dd>What a square can pay. Anything likelier or less likely than that is not sold.</dd></div>
+            <div><dt>1 second</dt><dd>How long before a column starts that taps on it close.</dd></div>
+            <div><dt>8 columns</dt><dd>The most on sale at once. That is as far ahead as you can tap.</dd></div>
+            <div><dt>1/20</dt><dd>The most of its free pool the game can lose on one column. That share is set aside first.</dd></div>
+            <div><dt>8%</dt><dd>The least the odds aim to keep for the house. In our test on real prices it was about twice that. Expect to get back less than you stake.</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="ends">
+        <svg class="edge" data-to="paper" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <h2>A square ends one of three&nbsp;ways</h2>
+        <ul>
+          <li>
+            <svg viewBox="0 0 320 200" aria-hidden="true">
+              <use href="#grid" /><rect class="won" x="160" y="80" width="80" height="40" />
+              <text class="on" x="202" y="99">+2.40</text>
+              <path d="M0 150H40V138H76V146H110V124H150V130H164V119H170" /><circle cx="170" cy="119" r="6" />
+            </svg>
+            <h3>Touched</h3>
+            <p>The line reaches it at any moment of its five seconds. You are paid the odds that were fixed when your tap landed.</p>
+          </li>
+          <li>
+            <svg viewBox="0 0 320 200" aria-hidden="true">
+              <use href="#grid" /><rect class="lost" x="160" y="80" width="80" height="40" />
+              <text class="miss" x="200" y="101">−1.00</text>
+              <path d="M0 150H40V138H76V146H110V134H150V142H190V128H222V136H262V148H284" /><circle cx="284" cy="148" r="6" />
+            </svg>
+            <h3>Missed</h3>
+            <p>The column ends and the line never got there. Close does not count. The pool keeps your stake.</p>
+          </li>
+          <li>
+            <svg viewBox="0 0 320 200" aria-hidden="true">
+              <use href="#grid" /><rect class="back" x="160" y="80" width="80" height="40" />
+              <text x="200" y="101">refund</text>
+              <path d="M0 150H40V138H76V146H110V134H140" /><path class="gone" d="M150 134H250" /><path d="M260 128H284" /><circle cx="284" cy="128" r="6" />
+            </svg>
+            <h3>Nobody can tell</h3>
+            <p>More than two of the column's five seconds had no price. The column is void, and everyone gets their stake back, touched or not.</p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="why">
+        <h2>What makes it different</h2>
+        <div>
+          <p><strong>Every tap is a contract call.</strong> Stake, odds, payout and result are all handled by one contract on the session, not by a private server's database.</p>
+          <p><strong>The payout is there before you tap.</strong> Each open tap's full payout is reserved inside the contract. The owner can only withdraw what is not set aside.</p>
+          <p><strong>The odds cannot slide far under you.</strong> If a square's payout drops by more than a tenth before your tap lands, the board refuses the tap and your stake stays put.</p>
+          <p><strong>The weak spots are written down.</strong> One operator runs the session and posts the price, and Stellar does not check its work. <a href="/fair-play/">Read what that means</a> before you trust it.</p>
+        </div>
+      </section>
+
+      <section class="go">
+        <a href="/">
+          <b>Open the board<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16h26M17 5l11 11-11 11" /></svg></b>
+          <span>Your first tap comes with 1,000 test dollars. No wallet and no waiting. When you want to cash out, use a passkey or your own wallet. It is worth nothing, and the odds still favour the house.</span>
+        </a>
+      </section>
+      <svg width="0" height="0" aria-hidden="true"><defs><g id="grid"><path class="rule" d="M0 .5H320M0 40.5H320M0 80.5H320M0 120.5H320M0 160.5H320M0 199.5H320M.5 0V200M80.5 0V200M160.5 0V200M240.5 0V200M319.5 0V200" /></g></defs></svg>
+    </main>
+
+    <footer class="foot">
+      <svg class="edge" data-to="ink" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="columns">
+        <p class="about">
+          <strong>Tapline</strong>
+          The example app for Flyby, a fast session for Stellar contracts. An unaudited prototype,
+          with test money on a test network.
+        </p>
+        <nav aria-label="Tapline">
+          <h2>Tapline</h2>
+          <a href="/">Open the board</a>
+          <a href="/about/#practice">Practice round</a>
+          <a href="/odds/">How squares are priced</a>
+          <a href="/fair-play/">Fair play</a>
+        </nav>
+        <nav aria-label="Fair play">
+          <h2>Know the risks</h2>
+          <a href="/fair-play/#operator">What the operator could do</a>
+          <a href="/fair-play/#prices">Where prices come from</a>
+          <a href="/fair-play/#closing">When squares close</a>
+          <a href="/fair-play/#stops">If the session stops</a>
+        </nav>
+        <nav aria-label="Underneath">
+          <h2>Underneath</h2>
+          <a href="http://localhost:5172">Flyby</a>
+          <a href="https://stellar.org" target="_blank" rel="noreferrer">Stellar</a>
+          <p>Hub contract: <span id="hub">looking for the session</span></p>
+        </nav>
+      </div>
+    </footer>
+    <script type="module" src="/src/home.ts"></script>
+  </body>
+</html>

@@ -3,11 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Flyby } from "@flyby/sdk";
+import { type Flyby, NoAnswer } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
-import { tapline } from "../src/tapline.ts";
+import { Tapline, tapline } from "../src/tapline.ts";
 import { startKeeper } from "./keeper.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -41,7 +41,7 @@ test("a keeper closes a column it never heard was opened, and remembers it until
   const jobs = new Set<unknown>();
   let stream: { connected: () => void; take: (events: unknown[]) => void } | undefined;
   const flyby = {
-    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ engine: toBase58(address(8)) }] },
+    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({ account: { address: address(7) } }),
     client: {
       getEvents: async () => ({
@@ -80,7 +80,7 @@ test("a close in the engine's newest block is not relied on until there is a lat
     let stream: { connected: () => void; take: (events: unknown[]) => void } | undefined;
     const events = [{ ...change("OpenEvent", old), blockHeight: 10n }, { ...change("OpenEvent", old + 1), blockHeight: 30n }];
     const flyby = {
-      status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ engine: toBase58(address(8)) }] },
+      status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
       wallet: () => ({ account: { address: address(7) } }),
       client: { getEvents: async () => ({ events, nextCursor: null }) },
       follow: (options: typeof stream) => ((stream = options), () => {}),
@@ -112,7 +112,7 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   const asked: unknown[] = [];
   let connected = () => {};
   const flyby = {
-    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ engine: toBase58(address(8)) }] },
+    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({ account: { address: address(7) } }),
     client: {
       getEvents: async ({ cursor }: { cursor?: string }) => {
@@ -155,7 +155,7 @@ test("a rush of ended taps leaves room to open columns, and a pool that loses fa
   let most = 0;
   let connected = () => {};
   const flyby = {
-    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ engine: toBase58(address(8)) }] },
+    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({
       account: { address: address(7) },
       executeAndWait: async () => {
@@ -178,6 +178,79 @@ test("a rush of ended taps leaves room to open columns, and a pool that loses fa
   assert.ok(most <= 32 + 7, `${most} at once`);
   assert.equal(tried.filter((job) => job.startsWith("open")).length, 7, "each column once, then a rest");
   assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
+});
+
+test("the pool is stocked from the faucet, and a keeper stopped halfway asks only for the rest", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app: toBase58(address(1)) }));
+  let [held, free, gifts, tip] = [0n, 0n, 0, 0n];
+  let broken = true;
+  t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: free }));
+  const flyby = {
+    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "XLM", engine: toBase58(address(7)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async () => {
+        // The one call that is not to do with columns moves the pool into the contract.
+        [free, held] = [free + 5000n, held - 5000n];
+        return { receipt: { blockHeight: 1n } };
+      },
+    }),
+    balance: async (token: ContractAddress) => (toBase58(token) === toBase58(address(8)) ? held : 0n),
+    faucet: async () => {
+      if (++gifts === 3 && broken) throw new NoAnswer("the gateway stopped");
+      // Once it has no dollars itself.
+      if (gifts !== 5) held += 1000n;
+    },
+    approve: async () => {},
+    client: { getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  const start = () => startKeeper(flyby, { file, pool: 5000n, leastStake: 1n, ending: false, report: () => {} });
+  await assert.rejects(start(), /gateway stopped/);
+  assert.equal(held, 2000n);
+  broken = false;
+  await (await start()).stop();
+  assert.deepEqual([held, gifts], [0n, 7]);
+  assert(free >= 5000n);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).funded, true);
+  await (await start()).stop();
+  assert.equal(gifts, 7, "a pool that is there is not filled twice");
+});
+
+test("a market that is ending opens nothing, and is done once its last bet is settled", async (t) => {
+  const clock = Date.now;
+  const ahead = 600_000 - (clock() % 3_600_000);
+  t.mock.method(Date, "now", () => clock() + ahead);
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+  const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
+  const calls: number[] = [];
+  let connected = () => {};
+  const flyby = {
+    // It was in XLM, so the session need not have dollars for it.
+    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async () => (calls.push(1), { receipt: { blockHeight: 9n } }),
+    }),
+    client: { getEvents: async () => ({ events: [event("TapEvent", 1, ended)], nextCursor: null }) },
+    follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 0n, ending: true, report: () => {} });
+  await new Promise((done) => setTimeout(done, 600));
+  assert(!keeper.isDone() && !calls.length, "it cannot know before it has read what is open");
+  connected();
+  for (let i = 0; !keeper.isDone() && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+  await new Promise((done) => setTimeout(done, 600));
+  await keeper.stop();
+  assert(keeper.isDone());
+  assert.equal(calls.length, 1, "the settlement alone");
 });
 
 test("a program that goes on with a contract made from other code says so", () => {

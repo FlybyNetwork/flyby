@@ -17,7 +17,7 @@ const get = async (url: string) => {
 
 const pages = [
   ...["/", "/docs/", "/docs/first-app/", "/docs/council/", "/apps/", "/use/", "/status/", "/explorer/", "/security/", "/skill.md"].map((p) => VITE_FLYBY + p),
-  ...["/", "/play/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
+  ...["/", "/about/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   ...apps,
   ...["OVERGROW", "EXCHANGE", "HOLDFAST"].map((name) => `${process.env[`VITE_${name}`]}/about/`),
 ];

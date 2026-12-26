@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
     build: {
       license,
       rolldownOptions: {
-        input: ["index.html", "play/index.html", "odds/index.html", "fair-play/index.html"].map(page),
+        input: ["index.html", "about/index.html", "play/index.html", "odds/index.html", "fair-play/index.html"].map(page),
       },
     },
     plugins: [
