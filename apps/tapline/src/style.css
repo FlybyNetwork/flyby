@@ -23,26 +23,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 canvas:focus-visible { outline: 4px solid var(--ink); outline-offset: -4px; }
 button:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-#cash, #play {
+#cash, #again, #passkey {
   background: var(--ink); color: var(--paper); border: 0; font-weight: 650; min-height: 2.75rem; padding: 0 1.1rem;
 }
 #mute { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; background: none; border: 2px solid var(--ink); }
-#cash:disabled, #play:disabled { opacity: 0.55; cursor: progress; }
 main { position: relative; min-height: 0; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; cursor: pointer; }
-#start {
-  position: absolute; left: max(1rem, 4vw); bottom: max(1rem, 5vh); width: min(26rem, calc(100% - 2rem));
+#start, #out {
+  position: absolute; left: max(1rem, 2vw); bottom: max(1rem, 4vh); width: min(23rem, calc(100% - 2rem));
   padding: 1.4rem; background: var(--paper); border: 2px solid var(--ink); display: grid; gap: 0.9rem;
 }
 #start #meanwhile a { margin-right: 0; }
-#start h2 { font-size: 1.65rem; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
-#start p { color: var(--faint); line-height: 1.45; }
-#play { font-size: 1.05rem; min-height: 3.1rem; }
-#connect, #passkey { background: none; border: 2px solid var(--ink); font-weight: 650; min-height: 2.75rem; padding: 0 1.1rem; }
-#connect:disabled, #passkey:disabled { opacity: 0.55; cursor: progress; }
-#steps { padding-left: 1.3rem; line-height: 1.7; }
-#steps .now { font-weight: 700; }
-#steps .todo { color: var(--faint); }
+#start h2, #out h2 { font-size: 1.65rem; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
+#start p, #out p { color: var(--faint); line-height: 1.45; }
+#new { display: grid; gap: 0.6rem; }
+#connect, #test, #old, #stay { background: none; border: 2px solid var(--ink); font-weight: 650; min-height: 2.75rem; padding: 0 1.1rem; }
+#stay { border: 0; justify-self: start; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+#out button:disabled { opacity: 0.55; cursor: progress; }
+#step:empty { display: none; }
+#out #step { color: var(--ink); font-weight: 600; }
 #notice, #closed {
   text-wrap: balance;
   position: absolute; top: 0.8rem; left: 50%; translate: -50% 0; background: var(--ink); color: var(--paper);
@@ -50,6 +49,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 }
 #notice, #closed { width: max-content; max-width: calc(100% - 2rem); }
 #closed { top: 3.6rem; }
+#closed:empty { transition: none; }
 #closed:not(:empty), #notice.on { opacity: 1; }
 body > footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-height: 2.8rem; color: var(--faint); }
 #log { list-style: none; padding: 0; margin-left: auto; display: flex; gap: 1.2rem; overflow: hidden; white-space: nowrap; }
@@ -59,10 +59,18 @@ body > footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-heigh
   body > header { gap: 0.5rem 0.9rem; }
   #price { margin-left: auto; min-width: 0; }
   #mute { width: 2.5rem; height: 2.25rem; margin-block: -0.25rem; }
+  /* All on one row, so that the board does not move under a finger when the button comes. */
   #stakes { margin-left: 0; order: 1; }
+  #stakes button { padding: 0 0.65rem; }
   #balance { order: 2; margin-left: auto; }
-  #cash { order: 3; }
+  #balance span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #cash { order: 3; padding: 0 0.7rem; }
   body > footer { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+  /* Low enough to leave the squares around the price free. */
+  #start { bottom: 0.7rem; left: 0.7rem; width: calc(100% - 1.4rem); padding: 0.8rem 1rem; gap: 0.45rem; }
+  #start h2 { font-size: 1.2rem; }
+  #start p { font-size: 0.9rem; line-height: 1.35; }
+  #start .wide { display: none; }
   #log { margin-left: 0; width: 100%; white-space: normal; }
   #log li + li { display: none; }
 }

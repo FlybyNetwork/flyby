@@ -1,16 +1,16 @@
 // Runs a Tapline market through a public Flyby gateway: deploys and funds it
 // once, then opens and closes columns and settles taps. All it does after the
-// funding is allowed to anyone, so a second keeper can take over.
+// funding is allowed to anyone, so a second keeper can take over. The pool is in
+// the session's test dollars, which come from its faucet.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair } from "@stellar/stellar-sdk";
 import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
-import { gather, load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, ENOUGH, type OpenTap, ROW, tapKey, XLM } from "../src/market.ts";
+import { load, sameCode, save } from "../../saved.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ENOUGH, type OpenTap, ROW, STORAGE, tapKey } from "../src/market.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
@@ -24,14 +24,11 @@ const MOST_SETTLING = 32;
 const REST_MS = 10_000;
 
 interface Saved {
-  stellar: string;
   engine: string;
   app?: string;
   /** What it was made from. */
   hash?: string;
   funded?: boolean;
-  /** The pool's deposit, so that a restart does not make a second one. */
-  deposit?: string;
   /** Every tap made and column opened before this block has been settled or closed. */
   block?: number;
 }
@@ -41,6 +38,8 @@ export interface KeeperOptions {
   file: string;
   pool: bigint;
   leastStake: bigint;
+  /** Opens no more columns, and only ends what is open: for a market that another one replaces. */
+  ending?: boolean;
   report: (event: Record<string, unknown>) => void;
 }
 
@@ -49,7 +48,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const store = () => save(options.file, saved);
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
   const feed = engineAddress(flyby.status.feeds[0]!.engine);
-  const app = await setUp(flyby, wallet, feed, saved, options, store);
+  const app = options.ending ? engineAddress(saved.app!) : await setUp(flyby, wallet, feed, saved, options, store);
   const { client } = flyby;
   const view = { client, address: app };
 
@@ -189,7 +188,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
 
   const timer = setInterval(() => {
     const now = columnAt(Date.now());
-    for (let column = now + FIRST; column <= now + COLUMNS; column++) {
+    for (let column = now + FIRST; column <= now + COLUMNS && !options.ending; column++) {
       if (columns.has(column) || !isSold(column) || Date.now() < resting) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
@@ -228,6 +227,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   return {
     app,
     openTaps: () => taps.size,
+    /** Whether it knows of no tap to settle and no column to close. */
+    isDone: () => caughtUp && !taps.size && !columns.size,
     stop: async () => {
       unfollow();
       streams++;
@@ -248,12 +249,10 @@ async function setUp(
   store: () => void,
 ) {
   const me = wallet.account.address;
-  const token = flyby.status.tokens[0]!;
-  const coin = engineAddress(token.engine);
-  const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+  const coin = engineAddress(dollarOf(flyby).engine);
   sameCode(saved, [readFileSync(CODE)], report);
   if (!saved.app) {
-    await flyby.faucet(me, owner.publicKey());
+    await flyby.faucet(me);
     const app = await deploy(wallet, readFileSync(CODE), 150n * TOKEN, (at) =>
       Tapline.v0_1.initialize.invocation(at, gas(), {
         owner: me,
@@ -272,21 +271,18 @@ async function setUp(
   const free = async () => (await Tapline.v0_1.free.view({ client: flyby.client, address: app, args: undefined })).value;
   // A stop right after funding leaves it done but not written down.
   if (!saved.funded && !(await free())) {
-    if ((await flyby.balance(coin, me)) < pool) {
-      if (!saved.deposit) await gather(flyby.status.network, owner, pool);
-      const hash = await flyby.deposit(owner, token.stellar, me, pool, {
-        get: () => saved.deposit,
-        set: (xdr) => {
-          saved.deposit = xdr;
-          store();
-        },
-      });
-      report({ kind: "deposited", pool: Number(pool / XLM), hash });
-      for (let i = 0; (await flyby.balance(coin, me)) < pool; i++) {
-        if (i > 600) throw new Error("The pool's deposit did not arrive");
-        await sleep(100);
-      }
+    // What an earlier start was given is still here, so a restart asks only for the rest.
+    let held = await flyby.balance(coin, me);
+    for (let empty = 0; held < pool; ) {
+      await flyby.faucet(me, undefined, STORAGE);
+      const now = await flyby.balance(coin, me);
+      // It may answer without dollars while it waits for more itself.
+      if (now > held) empty = 0;
+      else if (++empty === 30) throw new Error("The faucet gives no TESTUSD");
+      else await sleep(1000);
+      held = now;
     }
+    report({ kind: "stocked", pool: Number(pool / DOLLAR) });
     await flyby.approve(wallet, coin, app, pool);
     await run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount: pool }));
     await lasting(flyby);
@@ -297,6 +293,5 @@ async function setUp(
 }
 
 function fresh(): Saved {
-  const seed = () => randomBytes(32).toString("hex");
-  return { stellar: seed(), engine: seed() };
+  return { engine: randomBytes(32).toString("hex") };
 }

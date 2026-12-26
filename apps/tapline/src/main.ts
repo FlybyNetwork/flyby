@@ -1,24 +1,24 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/martian-mono";
 import "./style.css";
-import { type ContractSigner, engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
+import { addressOf, engineAddress, type Flyby, needsMemo, NotTaken, openFlyby, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { type How, TooLittle } from "../../account.ts";
 import { clockGap } from "../../clock.ts";
 import { whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
+import { xlm } from "../../money.ts";
 import { passkey } from "../../passkey.ts";
+import { trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, remember, ROW, XLM } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, remember, ROW, STAKES } from "./market.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
-import { Player, steps as setUp } from "./player.ts";
+import { Player } from "./player.ts";
 import { startSounds } from "./sounds.ts";
 import { Tapline } from "./tapline.ts";
 import { decodeTap, undone } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
-const STAKES = [1, 2, 5];
 const WALLET_LOOK = {
   background: "#f3f0e6",
   "background-secondary": "#e6e1d1",
@@ -33,7 +33,10 @@ const WALLET_LOOK = {
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const xlm = (amount: bigint) => Number(amount) / Number(XLM);
+const units = (amount: bigint) => Number(amount) / Number(DOLLAR);
+/** Rounded down: nobody is shown more than they have. */
+const dollars = (amount: bigint) =>
+  `$${(Number(amount / (DOLLAR / 100n)) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const prices: { at: number; price: number }[] = [];
 const marks = new Map<string, Mark>();
@@ -42,8 +45,13 @@ let board: Board | undefined;
 let stake = STAKES[0]!;
 let ahead = Number.NEGATIVE_INFINITY;
 let player: Player | undefined;
-let money = 0n;
-let settingUp = false;
+/** Undefined until it is read for the first time. */
+let money: bigint | undefined;
+/** What is left from when the game was played in XLM. */
+let oldMoney = 0n;
+/** Someone who has won, or seen a few taps end, may want to know how to cash out. */
+let hasWon = false;
+let cashingOut = false;
 let noticeTimer = 0;
 
 /** The engine's clock. Each price says when its block was made, and the one
@@ -81,7 +89,7 @@ for (const amount of STAKES) {
   const button = document.createElement("button");
   button.type = "button";
   button.role = "radio";
-  button.textContent = `${amount} XLM`;
+  button.textContent = `$${amount}`;
   button.ariaChecked = String(amount === stake);
   button.onclick = () => {
     stake = amount;
@@ -90,30 +98,50 @@ for (const amount of STAKES) {
   $("stakes").append(button);
 }
 
+/** Someone who has tapped needs no telling how. */
+const TAPPED = "tapline-tapped";
+function tapped() {
+  if ($("start").hidden) return;
+  $("start").hidden = true;
+  localStorage.setItem(TAPPED, "yes");
+}
+
 async function tap(column: number, row: number) {
-  if (!player || !money) return;
   const key = `${column}/${row}`;
   const pays = payAt(board, column, row);
-  if (marks.has(key)) return;
+  if (!player || marks.has(key)) return;
   if (!pays) return play("refused");
-  if (money < BigInt(stake) * XLM) {
+  const cost = BigInt(stake) * DOLLAR;
+  // One who has less than any stake gets new dollars.
+  if (money !== undefined && money < cost && money >= BigInt(Math.min(...STAKES)) * DOLLAR) {
     play("refused");
-    return notice("Not enough left for that stake");
+    return notice("Not enough left for that stake.");
   }
   const mark: Mark = { column, row, stake, payout: (stake * pays) / 100, state: "sending" };
   marks.set(key, mark);
   play("tap", { row });
+  tapped();
   const from = performance.now();
+  let ready = false;
   try {
-    await player.tap(column, row, BigInt(stake) * XLM, BigInt(Math.floor(pays * 0.9)));
+    if (await player.ready()) notice("You had run out, so here are 1,000 more test dollars.");
+    ready = true;
+    await player.tap(column, row, cost, BigInt(Math.floor(pays * 0.9)));
     $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
     if (marks.get(key) === mark) marks.delete(key);
-    notice(why(e));
-    if (refusal(e) || e instanceof NotTaken) play("refused");
-    if (!refusal(e)) resync().catch(console.warn);
+    notice(ready ? why(e) : whyNotReady(e));
+    if (!ready || refusal(e) || e instanceof NotTaken) play("refused");
+    if (ready && !refusal(e)) resync().catch(console.warn);
+    else void showBalance();
   }
+}
+
+function whyNotReady(e: unknown) {
+  if (!(e instanceof NotTaken)) return "The game did not answer, so nothing was staked. Tap again.";
+  if (e.message.startsWith("Too many")) return "Too many people behind your network's address have just started. Tap again in a minute.";
+  return `${e.message}.`;
 }
 
 function why(e: unknown) {
@@ -143,28 +171,38 @@ const short = (account: string) => `${account.slice(0, 4)}…${account.slice(-4)
 
 let balanceReads = 0;
 /** The account the cash-out button names. */
-let cashTo = "";
+let cashTo: string | undefined;
 /** Keeps asking until it knows, or until a later call does. */
 async function showBalance() {
   const read = ++balanceReads;
-  let answer: [bigint, bigint] | undefined;
+  let answer: Awaited<ReturnType<Player["funds"]>> | undefined;
   while (!answer) {
     try {
-      answer = await Promise.all([player!.balance(), player!.allowed()]);
+      answer = await player!.funds();
     } catch (e) {
       console.warn(e);
       await new Promise((done) => setTimeout(done, 1000));
     }
     if (read !== balanceReads) return;
   }
-  const [now, allowed] = answer;
-  money = now;
-  $("balance").querySelector("b")!.textContent = `${xlm(money).toFixed(2)} XLM`;
-  $("cash").hidden = !money;
-  cashTo = player!.account;
-  $("cash").textContent = player!.chosen ? `Cash out to ${short(cashTo)}` : "Cash out";
-  const waiting = [...marks.values()].some((m) => !m.ended);
-  if (!settingUp) $("start").hidden = waiting || (money >= XLM && allowed >= BigInt(Math.max(...STAKES)) * XLM);
+  money = answer.held;
+  // Before a first tap there is nothing to tell yet.
+  $("balance").querySelector("b")!.textContent = answer.may ? dollars(money) : "–";
+  showCash();
+}
+
+/** The way out: the button in the header, and what it opens. */
+function showCash() {
+  const some = !!money;
+  $("cash").hidden = !oldMoney && !(some && (hasWon || settled.size >= 3));
+  if ($("cash").hidden && !cashingOut) $("out").hidden = true;
+  $("sum").textContent = some ? `Cash out ${dollars(money!)}` : "Cash out";
+  cashTo = player!.payee;
+  $("again").hidden = !some || !cashTo;
+  if (cashTo) $("again").textContent = `Send it to ${short(cashTo)}`;
+  $("new").hidden = !some;
+  $("old").hidden = !oldMoney;
+  $("old").textContent = `Send back ${xlm(oldMoney)} XLM from before`;
 }
 
 /** `live` is an event as it happens; one read back later makes no sound. */
@@ -179,13 +217,17 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     if (!mark || mark.ended) return;
     mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.ended = performance.now();
+    if (paid > stake && !hasWon) {
+      hasWon = true;
+      if (live && !player!.payee) notice(`You won ${dollars(paid)}. "Cash out" sends it to an account of your own.`);
+    }
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
-    say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${xlm(paid || stake).toFixed(2)} XLM.`);
+    say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${dollars(paid || stake)}.`);
   } else if (!settled.has(key)) {
-    const payout = xlm(event.fields.payout);
+    const payout = units(event.fields.payout);
     // The odds may have moved a little on the way, so only this figure is the bet.
-    if (mark?.state !== "open") say(`${xlm(stake)} XLM placed. It pays ${payout.toFixed(2)} if the line touches it.`);
-    marks.set(key, { column: Number(column), row: Number(row), stake: xlm(stake), payout, state: "open", opened: performance.now() });
+    if (mark?.state !== "open") say(`$${units(stake)} placed. It pays $${payout.toFixed(2)} if the line touches it.`);
+    marks.set(key, { column: Number(column), row: Number(row), stake: units(stake), payout, state: "open", opened: performance.now() });
   }
 }
 
@@ -201,74 +243,78 @@ async function resync() {
   void showBalance();
 }
 
-async function begin(flyby: Flyby, how: How) {
-  const buttons = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("passkey"), $<HTMLButtonElement>("connect")];
-  const steps = $("steps");
-  for (const button of buttons) button.disabled = true;
-  const at = (step: number) => [...steps.children].forEach((li, i) => {
-    li.className = i < step ? "" : i === step ? "now" : "todo";
-  });
-  const showSteps = () => {
-    settingUp = true;
-    notice("");
-    steps.hidden = false;
-    steps.replaceChildren(
-      ...setUp(how).map((text) => Object.assign(document.createElement("li"), { textContent: text })),
-    );
-    at(0);
-  };
-  let wallet: StellarSigner | ContractSigner | undefined;
-  try {
-    if (how === "wallet") wallet = await connect(WALLET_LOOK);
-    if (how === "passkey") {
-      showSteps();
-      wallet = await passkey(flyby.status.network, "Tapline", 100n * XLM);
-    }
-  } catch (e) {
-    console.warn(e);
-    notice(
-      how === "wallet"
-        ? e instanceof WalletError ? "No wallet connected." : "The wallet list did not load. Try again."
-        : e instanceof WalletError ? "No passkey was used, so nothing was sent." : "Your account is not ready yet. Press the button to try again.",
-    );
-    settingUp = false;
-    steps.hidden = true;
-    for (const button of buttons) button.disabled = false;
-    return;
+/** Where money can go: an account behind a passkey, one in a wallet, or one whose key this page has. */
+type How = "passkey" | "wallet" | "test";
+
+/** An account of the player's own that can be paid the game's dollars. */
+async function accountOf({ status: { network } }: Flyby, how: How) {
+  if (how === "passkey") {
+    step("Making an account that only your passkey can spend from");
+    return (await passkey(network, "Tapline", 100n * TOKEN)).address;
   }
-  showSteps();
+  if (how === "wallet") step("Pick your wallet");
+  const owner = how === "wallet" ? await connect(WALLET_LOOK) : player!.own;
+  const account = addressOf(owner);
+  step(`Looking up ${short(account)}`);
+  if (await needsMemo(network, account)) throw new NotTaken("That address needs a memo, which a cash-out cannot carry. Use an account of your own, not an exchange's");
+  await trust(network, owner, player!.token, () => step("Approve one thing in your wallet: that your account may hold TESTUSD, the test dollar"));
+  return account;
+}
+
+function step(text: string) {
+  $("step").textContent = text;
+}
+
+/** Sends the dollars to an account, or the old XLM back to where it came from. Taps go on meanwhile. */
+async function cashOut(flyby: Flyby, how?: How | "old") {
+  if (cashingOut) return;
+  cashingOut = true;
+  const buttons = [...$("out").querySelectorAll<HTMLButtonElement>("button:not(#stay)")];
+  for (const button of buttons) button.disabled = true;
+  let to = how === "old" ? player!.account : cashTo;
+  let sending = false;
   try {
-    await player!.start(
-      at,
-      (hash) => log("Deposited 100 XLM on Stellar", explorer(flyby, "tx", hash)),
-      wallet,
-    );
-    settingUp = false;
-    await showBalance();
-    $("chart").focus();
+    if (how && how !== "old") {
+      player!.payee = to = await accountOf(flyby, how);
+      // Taps went on meanwhile.
+      if (!(await player!.funds()).held) throw new NotTaken("Your account is ready, but there is nothing to send right now");
+    }
+    sending = true;
+    step(`Sending it to ${short(to!)}`);
+    let line: Node | undefined;
+    const paid = () => {
+      if (line) line.textContent = `${sum} is on Stellar`;
+    };
+    const amount = await (how === "old" ? player!.cashOut(to!, paid) : player!.cashOutDollars(to!, paid));
+    const sum = how === "old" ? `${xlm(amount)} XLM` : dollars(amount);
+    if (how === "old") oldMoney = 0n;
+    play("cashed");
+    line = log(`${sum} on its way to ${short(to!)}`, explorer(flyby, to!.startsWith("C") ? "contract" : "account", to!));
+    $("out").hidden = true;
   } catch (e) {
     console.error(e);
-    notice(whyNot(e));
+    notice(sending ? whyNotSent(e) : whyNoAccount(e, how));
   } finally {
-    settingUp = false;
+    cashingOut = false;
+    step("");
     for (const button of buttons) button.disabled = false;
-    steps.hidden = true;
-    void showBalance();
+    resync().catch(console.warn);
   }
 }
 
-function whyNot(e: unknown) {
-  const text = String(e);
+function whyNotSent(e: unknown) {
   if (e instanceof NotTaken) return `${e.message}.`;
-  if (e instanceof TooLittle) return "That account has too little test XLM for a deposit of 100. Add some, or play with test money.";
-  if (e instanceof WalletError) return "You did not approve the deposit, so nothing was sent.";
-  if (text.includes("did not sign this transaction")) {
+  if (refusal(e)) return "The cash-out was refused. Your balance is untouched.";
+  return "No answer to the cash-out. Your balance will show whether it went through.";
+}
+
+function whyNoAccount(e: unknown, how?: string) {
+  if (e instanceof NotTaken) return `${e.message}.`;
+  if (e instanceof WalletError) return how === "passkey" ? "No passkey was used, so nothing was sent." : "You did not approve it in a wallet, so nothing was sent.";
+  if (String(e).includes("did not sign this transaction")) {
     return "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you chose.";
   }
-  if (text.includes("OverCap")) {
-    return "This session holds all the XLM it may, so it cannot take your deposit. The practice board on the front page still works.";
-  }
-  return "Setting up did not finish. Press the button to try again.";
+  return "Your account is not ready yet, and nothing was sent. Try again.";
 }
 
 const onTestnet = ({ status }: Flyby) => status.network.passphrase.startsWith("Test");
@@ -279,6 +325,7 @@ function explorer(flyby: Flyby, kind: string, id: string) {
 }
 
 const SILENT = "The game is not running right now. Trying again.";
+const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
@@ -299,39 +346,41 @@ async function open() {
   player = new Player(flyby, app);
   whenClosing(flyby);
   const me = player.address.join();
+  $("start").hidden = !!localStorage.getItem(TAPPED);
   void showBalance();
-  $("play").onclick = () => void begin(flyby, "test");
-  $<HTMLButtonElement>("play").disabled = false;
-  $("connect").onclick = () => void begin(flyby, "wallet");
-  $("connect").hidden = !onTestnet(flyby);
-  $("passkey").onclick = () => void begin(flyby, "passkey");
-  $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
-  $("closed").textContent = "";
-  $("cash").onclick = async () => {
-    const button = $<HTMLButtonElement>("cash");
-    button.disabled = true;
-    try {
-      const to = cashTo;
-      const account = explorer(flyby, "account", to);
-      let line: Node | undefined;
-      const amount = await player!.cashOut(to, () => {
-        if (line) line.textContent = `${xlm(amount).toFixed(2)} XLM back on Stellar`;
-      });
-      play("cashed");
-      line = log(`${xlm(amount).toFixed(2)} XLM on its way back to Stellar`, account);
-      await showBalance();
-    } catch (e) {
-      console.error(e);
-      notice(
-        e instanceof NotTaken ? `${e.message}.` : refusal(e)
-          ? "The cash-out was refused. Your balance is untouched."
-          : "No answer to the cash-out. Your balance will show whether it went through.",
-      );
-      resync().catch(console.warn);
-    } finally {
-      button.disabled = false;
-    }
+  // Old visitors only, so nobody waits for it.
+  player.balance().then((left) => {
+    oldMoney = left;
+    showCash();
+  }, console.warn);
+  // A page that nobody is at asks for no dollars. One who moves the pointer or presses a key has them before the first tap.
+  const early = () => {
+    removeEventListener("pointermove", early);
+    removeEventListener("keydown", early);
+    player!.ready().then(showBalance, console.warn);
   };
+  addEventListener("pointermove", early);
+  addEventListener("keydown", early);
+  $("closed").textContent = "";
+  $("none").hidden = $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
+  $("connect").hidden = !onTestnet(flyby);
+  $("test").hidden = onTestnet(flyby);
+  $("cash").onclick = () => {
+    $("out").hidden = !$("out").hidden;
+    if (!$("out").hidden) $("out").querySelector<HTMLElement>("button:not([hidden]):not(:disabled)")?.focus();
+  };
+  $("stay").onclick = () => {
+    $("out").hidden = true;
+    $("cash").focus();
+  };
+  $("out").onkeydown = (e) => {
+    if (e.key === "Escape") $("stay").click();
+  };
+  $("again").onclick = () => void cashOut(flyby);
+  $("passkey").onclick = () => void cashOut(flyby, "passkey");
+  $("connect").onclick = () => void cashOut(flyby, "wallet");
+  $("test").onclick = () => void cashOut(flyby, "test");
+  $("old").onclick = () => void cashOut(flyby, "old");
 
   let heard = performance.now();
   flyby.follow({
@@ -345,6 +394,8 @@ async function open() {
           const at = Number(quote.fields.at / 1_000_000n);
           ahead = clockGap(ahead, at - Date.now());
           heard = performance.now();
+          // The board goes by what the chart shows, which is after the next frame.
+          if (!prices.length) requestAnimationFrame(() => void ask());
           remember(prices, at, Number(quote.fields.price) / 1e8);
           continue;
         }
@@ -371,12 +422,17 @@ async function open() {
     if (late) return "Paused while prices arrive late";
     const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * ROW);
     if (racing) return "Paused while the price moves this fast";
-    return whyUnsold(columnAt(engineNow()) + 1, engineNow()) ?? "No squares are on sale right now";
+    const next = columnAt(engineNow()) + 1;
+    const unsold = whyUnsold(next, engineNow());
+    if (unsold) return unsold;
+    // The keeper opens each column well before, unless the contract says that the pool loses too fast.
+    const { value: room } = await Tapline.v0_1.room.view({ client, address: app, args: { column: BigInt(next + 1) } });
+    return room === null ? "No new squares for now: the pool lost too much lately, or its keeper is away" : "No squares are on sale right now";
   };
 
   let asking = false;
   let answered = 0;
-  setInterval(async () => {
+  const ask = async () => {
     // The first price takes a moment. After that, no price is something to say.
     if (document.hidden || (!prices.length && performance.now() - heard < 3000)) {
       answered = performance.now();
@@ -385,7 +441,7 @@ async function open() {
     // A stuck session may leave a question open for a minute.
     if (performance.now() - answered > 3000) {
       board = undefined;
-      closed(SILENT);
+      closed(navigator.onLine ? SILENT : OFFLINE);
     }
     if (asking) return;
     asking = true;
@@ -402,7 +458,8 @@ async function open() {
     } finally {
       asking = false;
     }
-  }, 200);
+  };
+  setInterval(ask, 200);
 }
 
 let failure: unknown;

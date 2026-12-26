@@ -1,3 +1,4 @@
+import type { Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 
 /** Seconds a column lasts, and how many are on sale; see `contract/src/lib.rs`. */
@@ -5,7 +6,20 @@ export const COLUMN = 5;
 export const COLUMNS = 8;
 /** A row is five dollars of Bitcoin's price, the size the odds were fitted on. */
 export const ROW = 5n * 100_000_000n;
-export const XLM = 10_000_000n;
+/** A test dollar, in its smallest unit. */
+export const DOLLAR = 10_000_000n;
+/** Session tokens to ask the faucet for. A call needs five at hand and uses hardly any, and one who asks for few
+ * leaves more for others behind the same address. */
+export const STORAGE = 6;
+/** What a tap can cost, in dollars. */
+export const STAKES = [1, 2, 5];
+
+/** The token the game is played in. */
+export function dollarOf({ status }: { status: Pick<Status, "tokens"> }) {
+  const found = status.tokens.find((t) => t.symbol === "TESTUSD");
+  if (!found) throw new Error("This session has no TESTUSD");
+  return found;
+}
 
 export interface OpenTap {
   column: bigint;

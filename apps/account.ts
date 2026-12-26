@@ -181,14 +181,14 @@ export class Account {
     }
   }
 
-  /** Sends everything to `to`, which must be the account the player was shown. `paid` is told once
+  /** Sends all there is of a token to `to`, which must be the account the player was shown. `paid` is told once
    * Stellar has it. */
-  cashOut(to: string, paid?: () => void) {
+  cashOut(to: string, paid?: () => void, token = this.coin) {
     return this.inTurn(async () => {
-      const amount = await this.balance();
-      const { receipt } = await this.flyby.withdraw(this.wallet, this.coin, to, amount);
+      const amount = token === this.coin ? await this.balance() : await this.flyby.balance(token, this.address, this.since);
+      const { receipt } = await this.flyby.withdraw(this.wallet, token, to, amount);
       this.changed(receipt.blockHeight);
-      if (paid) this.flyby.paidOut(this.coin, receipt).then(paid, console.warn);
+      if (paid) this.flyby.paidOut(token, receipt).then(paid, console.warn);
       return amount;
     });
   }

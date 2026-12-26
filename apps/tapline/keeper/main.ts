@@ -1,12 +1,12 @@
 // Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 40000]
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
-import { XLM } from "../src/market.ts";
+import { DOLLAR } from "../src/market.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
 
@@ -22,9 +22,9 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator } = flyby.status;
 const keeper = await startKeeper(flyby, {
-  file: join(values.dir, `keeper-${flyby.status.port}.json`),
-  pool: BigInt(values.pool) * XLM,
-  leastStake: XLM / 10n,
+  file: join(values.dir, `market-${flyby.status.port}.json`),
+  pool: BigInt(values.pool) * DOLLAR,
+  leastStake: DOLLAR / 10n,
   report: log,
 });
 // The page reads this to find the market.
@@ -35,6 +35,20 @@ log({ kind: "ready", app: toBase58(keeper.app) });
 const fill = () => void topUp(flyby, keeper.app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();
 setInterval(fill, 600_000);
+
+// The game was played in XLM before. Bets that are open there still have to be settled.
+const old = join(values.dir, `keeper-${flyby.status.port}.json`);
+if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
+  const last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, ending: true, report: log });
+  const ending = setInterval(async () => {
+    if (!last.isDone()) return;
+    clearInterval(ending);
+    await last.stop();
+    // Its keys stay, as the old pool is theirs.
+    renameSync(old, `${old}.ended`);
+    log({ kind: "ended", app: toBase58(last.app) });
+  }, 1000);
+}
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {

@@ -1,26 +1,115 @@
-import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, NotTaken, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { Account, type How } from "../../account.ts";
+import { Account } from "../../account.ts";
 import { past } from "../../past.ts";
-import { COLUMNS, XLM } from "./market.ts";
+import { COLUMNS, DOLLAR, dollarOf, STAKES, STORAGE } from "./market.ts";
 import { Tapline, tapline } from "./tapline.ts";
 import { decodeTap } from "./taps.ts";
 
-export const steps = (how: How) => [
-  {
-    test: "Make a test account on Stellar",
-    wallet: "Find your account on Stellar's test network",
-    passkey: "Make your passkey, and an account on Stellar that only it can spend from",
-  }[how],
-  "Deposit 100 test XLM" + { test: "", wallet: ", which you approve in your wallet", passkey: ", which you approve with your passkey" }[how],
-  "Wait for it to reach the game",
-  "Let the game take your stakes, up to 100,000 test XLM",
-];
+const LEAST = BigInt(Math.min(...STAKES)) * DOLLAR;
+const MOST = BigInt(Math.max(...STAKES)) * DOLLAR;
+/** What the game may take before it has to be allowed again. */
+const LEAVE = 100_000n * DOLLAR;
+/** After this long, what the faucet was asked for does not come any more. */
+const ASKED_MS = 5000;
 
+/** Plays in the session's test dollars, which the faucet gives. The XLM an `Account` has is from earlier visits, when
+ * the game was played in that. */
 export class Player extends Account {
+  private dollar: ContractAddress;
+  private askedFor: string;
+  private paysTo: string;
+  /** As last read. */
+  private known?: { held: bigint; may: bigint };
+  private readying?: Promise<boolean>;
+  /** The dollar's contract on Stellar. */
+  readonly token: string;
+
   constructor(flyby: Flyby, app: ContractAddress) {
-    const spends = [engineAddress(flyby.status.tokens[0]!.engine)];
-    super(flyby, app, { name: "tapline", start: 100n * XLM, spends });
+    super(flyby, app, { name: "tapline", start: 0n, spends: [] });
+    const { engine, stellar } = dollarOf(flyby);
+    this.token = stellar;
+    this.dollar = engineAddress(engine);
+    this.askedFor = `tapline-asked-${engine}`;
+    this.paysTo = `tapline-payee-${stellar}`;
+  }
+
+  /** The account on Stellar that dollars were last cashed out to. */
+  get payee() {
+    return localStorage.getItem(this.paysTo) ?? undefined;
+  }
+  set payee(account: string | undefined) {
+    if (account) localStorage.setItem(this.paysTo, account);
+    else localStorage.removeItem(this.paysTo);
+  }
+
+  /** An account on Stellar whose key is in this browser. */
+  get own() {
+    return this.stellar;
+  }
+
+  /** The dollars this player holds, and those the game may take of them. */
+  async funds() {
+    const [held, may] = await Promise.all([
+      this.flyby.balance(this.dollar, this.address, this.since), this.allowed(this.dollar),
+    ]);
+    return (this.known = { held, may });
+  }
+
+  /** Sees to it that this player can tap: with dollars, and with the game allowed to take them. True if they had
+   * run out of dollars and got new ones. Those who ask meanwhile share the answer. */
+  ready() {
+    return (this.readying ??= this.prepare().finally(() => (this.readying = undefined)));
+  }
+
+  private async prepare() {
+    let { held, may } = this.known ?? (await this.funds());
+    const again = held < LEAST && may > 0n;
+    if (held < LEAST) this.known = { held: (held = await this.gift()), may };
+    if (may < MOST) {
+      await this.inTurn(() => this.flyby.approve(this.wallet, this.dollar, this.app, LEAVE));
+      this.known = { held, may: (may = LEAVE) };
+    }
+    return again;
+  }
+
+  /** Has the faucet give dollars, but only once if the page is opened again or twice meanwhile. */
+  private async gift() {
+    const age = () => Math.abs(Date.now() - Number(localStorage.getItem(this.askedFor)));
+    const come = async (until: () => boolean) => {
+      for (;;) {
+        const { held } = await this.funds();
+        if (held >= LEAST) {
+          localStorage.removeItem(this.askedFor);
+          return held;
+        }
+        if (until()) return;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+    };
+    const before = age() < ASKED_MS && (await come(() => age() >= ASKED_MS));
+    if (before) return before;
+    // The faucet may answer without dollars when it has too few itself.
+    for (let tries = 0; tries < 3; tries++) {
+      localStorage.setItem(this.askedFor, String(Date.now()));
+      try {
+        await this.flyby.faucet(this.address, undefined, STORAGE);
+      } catch (e) {
+        if (e instanceof NotTaken) localStorage.removeItem(this.askedFor);
+        throw e;
+      }
+      const end = Date.now() + 1000;
+      const held = await come(() => Date.now() > end);
+      if (held) return held;
+    }
+    localStorage.removeItem(this.askedFor);
+    throw new NotTaken("The faucet has no test dollars right now");
+  }
+
+  /** Sends all dollars to an account on Stellar. */
+  cashOutDollars(to: string, paid?: () => void) {
+    this.known = undefined;
+    return this.cashOut(to, paid, this.dollar);
   }
 
   /** This player's latest taps, oldest first, and what became of them. */
@@ -45,13 +134,6 @@ export class Player extends Account {
     // Read after the taps, so one settled meanwhile counts as settled.
     const settlements = recent.length ? await read(SettleEvent, ({ block }) => block < recent[0]!.block) : [];
     return [recent, settlements].map((seen) => seen.map(({ event }) => event));
-  }
-
-  protected override async inPlay() {
-    const [taps, settlements] = await this.history();
-    const square = (e: NonNullable<ReturnType<typeof decodeTap>>) => `${e.fields.column}/${e.fields.row}`;
-    const settled = new Set(settlements!.map(square));
-    return taps!.some((tap) => !settled.has(square(tap)));
   }
 
   tap(column: number, row: number, stake: bigint, least: bigint) {
