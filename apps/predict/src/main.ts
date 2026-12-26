@@ -159,9 +159,10 @@ on("start", "Asking for test money. Stellar takes about 10 seconds.", async () =
   return "Your test money is here.";
 });
 on("out", "Cashing out", async () => {
+  const told = toldOf;
   const amount = await me.cashOut(me.account);
   await again();
-  return `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
+  return toldOf !== told ? "" : `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
 });
 const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigint) =>
   isUp ? [up + amount, down] as const : [up, down + amount] as const;

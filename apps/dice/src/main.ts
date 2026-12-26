@@ -144,8 +144,6 @@ const { again } = game.watch(guess, (face, pot) => {
   say(face === 1 ? "A one. The pot is gone." : `${face}. The pot is ${pot}.`);
 }, (found) => {
   now = found;
-  // Banked, though the answer to that was lost.
-  if (now && !now.pot && !now.rolling && rolls.at(-1) !== 1) rolls = [];
   draw();
 });
 

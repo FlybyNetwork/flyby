@@ -296,7 +296,8 @@ async function open() {
   }
 
   /** The seats are known. */
-  const here = Promise.withResolvers<void>();
+  let found = () => {};
+  const here = new Promise<void>((ok) => (found = ok));
   watch(flyby, engineAddress(game.app), {
     connected: () => void standings(),
     grow: (next) => {
@@ -310,7 +311,7 @@ async function open() {
     seats: (next) => {
       players = next;
       showPlayers();
-      here.resolve();
+      found();
     },
     seed: (seat, cell) => painter.seed(seat, cell),
     round: (winner, block) => {
@@ -337,7 +338,7 @@ async function open() {
     let unfunded: NotTaken | undefined;
     try {
       // A press can be quicker than the garden.
-      if (!players.length) await Promise.race([here.promise, sleep(8000)]);
+      if (!players.length) await Promise.race([here, sleep(8000)]);
       if (!players.length) return notice("The garden is not here yet. Try again in a moment.");
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
       if (!free.length) return notice("All eight seats are taken. Try again next round.");

@@ -132,6 +132,7 @@ for (const [id, buy] of [["buy", true], ["sell", false]] as const) {
 const play = startSounds($<HTMLButtonElement>("mute"));
 let placedAt = -Infinity;
 let placing = false;
+let cancelledAt = -Infinity;
 const guess = guesses();
 
 /** Changes the balance by lots of XLM and by dollars, and returns what takes that back. No read comes between, as a guess is open. */
@@ -286,8 +287,10 @@ function drawMine() {
     cancel.disabled = order.id < 0n || !!order.leaves;
     if (order.leaves) item.className = "leaves";
     cancel.onclick = async () => {
+      // The next offer moves up once this one is gone, and the second half of a double click would land on it.
+      if (performance.now() - cancelledAt < 400) return;
+      cancelledAt = performance.now();
       play("cancelled");
-      // Its row stays until it is gone, or a double click would cancel the next one too.
       const leaving = { ...order, leaves: true };
       mine = mine.map((o) => (o === order ? leaving : o));
       const back = order.buy ? moved(0, order.lots * order.price) : moved(order.lots, 0);
