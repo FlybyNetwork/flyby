@@ -180,8 +180,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   function expiring(request: Parameters<Wallet["executeAndWait"]>[0]) {
     const age = performance.now() - tip.at;
     const { expiryBlocks, ...rest } = request;
-    if (!expiryBlocks || age > FRESH_MS) return request;
-    return { ...rest, blockExpiryHeight: blockHeight(tip.height + expiryBlocks + BigInt(Math.ceil(age / status.blockMs))) };
+    if (!expiryBlocks) return request;
+    // Counted in blocks of 10 ms. A session that makes them on demand may make more in the same time.
+    const blocks = (expiryBlocks * 10n) / BigInt(Math.min(10, status.blockMs));
+    if (age > FRESH_MS) return { ...rest, expiryBlocks: blocks };
+    return { ...rest, blockExpiryHeight: blockHeight(tip.height + blocks + BigInt(Math.ceil(age / status.blockMs))) };
   }
 
   /** Waits until reads show a call. It has landed, so nothing here may fail it. */

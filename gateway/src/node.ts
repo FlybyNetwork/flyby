@@ -6,10 +6,14 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
+import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
 import { THRUPUT } from "./version.ts";
 
-/** Where `npm start` installs the version of `thruput` that fits our contracts. */
-const TOOLS = join(import.meta.dirname, "../../.tools/bin");
+/** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
+ * with our own build of it. */
+const TOOLS = process.env.FLYBY_ENGINE || join(import.meta.dirname, "../../.tools/bin");
+/** How our own build names itself. It makes blocks on demand. */
+const OURS = /\bflyby\.\d/;
 
 /** What contracts store at the moment has to fit in it. */
 export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";
@@ -42,8 +46,8 @@ export function holdFolder(dir: string) {
 }
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
-export async function startNode(options: NodeOptions) {
-  checkEngine();
+export async function startNode(given: NodeOptions) {
+  const options = { ...given, onDemand: checkEngine() && !!given.blockMs };
   const { dir } = options;
   const index = join(dir, INDEX);
   const before = join(dir, INDEX_BEFORE);
@@ -175,11 +179,13 @@ async function copyIndex(index: string, to: string) {
   throw new Error(`${index} never stayed the same for long enough to be copied`);
 }
 
-/** Another version would only fail at the first contract, once the hub is made and paid for. */
+/** Another version would only fail at the first contract, once the hub is made and paid for.
+ * Tells whether it is our own build. */
 export function checkEngine(tools = TOOLS) {
   const env = { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` };
   const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
   if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);
+  return OURS.test(found);
 }
 
 /** Calls `stuck` once the engine has made no block for that long. It counts its own tries,
@@ -208,7 +214,7 @@ function watchBlocks(url: string, stuckMs: number, stuck: () => void) {
   return () => clearInterval(timer);
 }
 
-async function launch({ dir, operator, port, blockMs, stuckMs = 60_000, onExit }: NodeOptions) {
+async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, onExit }: NodeOptions & { onDemand: boolean }) {
   const url = `http://127.0.0.1:${port}`;
   await stopLeftover(join(dir, "chain"));
   if (await answers(url)) throw new Error(`Port ${port} is taken`);
@@ -233,7 +239,9 @@ async function launch({ dir, operator, port, blockMs, stuckMs = 60_000, onExit }
       ...["--host", "127.0.0.1", "--port", String(port), "--no-cors"],
       ...["--bootstrap-accounts", accounts],
       ...["--data-dir", join(dir, "chain")],
-      ...(blockMs
+      ...(onDemand
+        ? ["--block-driver", "instant", "--block-min-gap-ms", String(GAP_MS), "--block-heartbeat-ms", String(HEARTBEAT_MS)]
+        : blockMs
         ? ["--block-driver", "interval", "--block-interval-ms", String(blockMs)]
         : ["--block-driver", "manual", "--rpc-batch-concurrency", "1"]),
       // All that contracts store at the moment has to fit, or it stops until it is given more.
@@ -291,6 +299,7 @@ async function launch({ dir, operator, port, blockMs, stuckMs = 60_000, onExit }
       });
       return {
         url,
+        onDemand,
         stop: async () => {
           stopping = true;
           unwatch();

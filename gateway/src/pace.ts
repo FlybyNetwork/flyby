@@ -9,18 +9,24 @@ const LINGER_MS = 300_000;
 const FAR_BEHIND = 300;
 /** It is not waited for longer than this between blocks, which is still quick to play at. */
 const WAIT_MS = 100;
+/** An engine that makes a block when a call comes leaves this much between two, and without calls
+ * makes one now and then, for whoever looks at the time. */
+export const GAP_MS = 2;
+export const HEARTBEAT_MS = 100;
 
 export type Pace = ReturnType<typeof startPace>;
 
 /** Runs the engine at full speed while someone uses it and slowly otherwise:
  * every block is history kept on disk, even an empty one. `behind` says how many blocks
- * the council has yet to run, without which nothing can go out to Stellar. */
+ * the council has yet to run, without which nothing can go out to Stellar. An engine that makes
+ * its blocks `onDemand` answers as fast while it rests. */
 export function startPace(
   node: string,
   fastMs: number,
   onError: (error: unknown) => void,
   lingerMs = LINGER_MS,
   behind?: () => Promise<number | undefined>,
+  onDemand = false,
 ) {
   const idleMs = Math.max(IDLE_MS, fastMs);
   const stop = new AbortController();
@@ -37,7 +43,9 @@ export function startPace(
   function set(ms: number) {
     change = change.then(async () => {
       if (blockMs === ms && !unsure) return;
-      const params = { mode: "interval", intervalMilliseconds: String(ms) };
+      const params = !onDemand
+        ? { mode: "interval", intervalMilliseconds: String(ms) }
+        : { mode: "instant", minGapMilliseconds: ms === fastMs || (ms === idleMs && !sparing) ? GAP_MS : ms, heartbeatMilliseconds: Math.max(ms, HEARTBEAT_MS) };
       unsure = true;
       const answer = await fetch(node, {
         method: "POST",
@@ -75,7 +83,7 @@ export function startPace(
       until = Date.now() + lingerMs;
       if (sparing || (blockMs === quickMs && !unsure)) return;
       speedUp ??= set(quickMs).finally(() => (speedUp = undefined));
-      await speedUp;
+      if (!onDemand) await speedUp;
     },
     /** Whether to run slowly even with someone there. */
     spare(yes: boolean) {

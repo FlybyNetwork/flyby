@@ -11,7 +11,7 @@ import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
-import { startPace } from "./pace.ts";
+import { GAP_MS, startPace } from "./pace.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { roomIn, shortOf } from "./space.ts";
@@ -128,7 +128,7 @@ const behind = signers && signers.threshold > 1
       return at === undefined ? undefined : Number((await client.getChainTip()).blockHeight) - at;
     }
   : undefined;
-const pace = startPace(session.url, blockMs, onError, undefined, behind);
+const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand);
 parts.push(pace.stop);
 if (room!.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
 // Slow blocks take a fiftieth of the room.
@@ -234,7 +234,7 @@ const stopServer = await startServer({
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),
     keys: toBase58(session.keys),
-    blockMs,
+    blockMs: session.onDemand ? GAP_MS : blockMs,
     closing: values.closing,
   },
   here: 10,

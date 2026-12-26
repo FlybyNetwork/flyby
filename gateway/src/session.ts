@@ -289,6 +289,7 @@ export async function startSession(options: SessionOptions) {
       giveDollars: (receiver: ContractAddress) =>
         run(wallet, ERC20.v0_1.transfer.invocation(dollar.engine, gas(), { receiver, amount: GIFT })),
       stop,
+      onDemand: node.onDemand,
     };
   } catch (e) {
     await node.stop();
