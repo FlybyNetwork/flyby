@@ -227,8 +227,9 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   return {
     app,
     openTaps: () => taps.size,
-    /** Whether it knows of no tap to settle and no column to close. */
-    isDone: () => caughtUp && !taps.size && !columns.size,
+    /** Whether there is no tap to settle and no column to close. A stream that is down may hold a tap back, so it has
+     * to have come past all that is known. */
+    isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size,
     stop: async () => {
       unfollow();
       streams++;

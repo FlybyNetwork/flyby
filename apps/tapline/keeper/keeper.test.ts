@@ -231,7 +231,7 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
   const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
   const calls: number[] = [];
-  let connected = () => {};
+  let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
   const flyby = {
     // It was in XLM, so the session need not have dollars for it.
     status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [] },
@@ -240,12 +240,16 @@ test("a market that is ending opens nothing, and is done once its last bet is se
       executeAndWait: async () => (calls.push(1), { receipt: { blockHeight: 9n } }),
     }),
     client: { getEvents: async () => ({ events: [event("TapEvent", 1, ended)], nextCursor: null }) },
-    follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
+    follow: (options: typeof stream) => ((stream = options), () => {}),
   } as unknown as Flyby;
   const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 0n, ending: true, report: () => {} });
   await new Promise((done) => setTimeout(done, 600));
   assert(!keeper.isDone() && !calls.length, "it cannot know before it has read what is open");
-  connected();
+  stream.connected!();
+  for (let i = 0; !calls.length && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+  await new Promise((done) => setTimeout(done, 600));
+  assert(!keeper.isDone(), "a stream that is behind may hold back another tap");
+  stream.take([{ contract: toBase58(address(9)), topics: [], data: new Uint8Array(), block: 10, tx: "t" }]);
   for (let i = 0; !keeper.isDone() && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
   await new Promise((done) => setTimeout(done, 600));
   await keeper.stop();
