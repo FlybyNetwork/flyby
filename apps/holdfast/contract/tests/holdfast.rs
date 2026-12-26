@@ -778,6 +778,25 @@ fn whoever_fired_in_a_jump_at_the_end_of_their_way_comes_down_and_goes_on() {
 }
 
 #[test]
+fn whoever_fired_out_of_sight_of_their_last_step_goes_on_from_there() {
+    let s = duel();
+    s.put(0, BEND);
+    s.pass(1000);
+    assert!(!passes(BEND, THERE));
+    shoot_from(&s, &[TURN, THERE]).assert_success();
+    s.pass(1000);
+    s.step("ann", 0, at(THERE.x, THERE.y - 1, 0)).refused(HoldfastError::BadStep);
+    s.step("ann", 0, THERE).assert_success();
+    // Only until they step again, or a shot would be a way through the wall for ever.
+    for back in [TURN, BEND] {
+        s.pass(1000);
+        s.step("ann", 0, back).assert_success();
+    }
+    s.pass(1000);
+    s.step("ann", 0, THERE).refused(HoldfastError::BadStep);
+}
+
+#[test]
 fn whoever_runs_and_fires_is_never_held_back() {
     let s = duel();
     let home = s.fighter(0).pose.at;

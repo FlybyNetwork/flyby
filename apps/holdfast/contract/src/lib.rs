@@ -495,6 +495,7 @@ impl Holdfast {
         });
         let mut rest = [0; PATH];
         let (mut tail, mut back) = (0, None);
+        let below = |gun: Gun, to: Point| to == Point { z: to.z, ..gun.last.at } && to.z <= gun.last.at.z;
         for n in (0..path.len()).rev() {
             let to = path[n];
             rest[n] = arena::rest(to);
@@ -507,8 +508,7 @@ impl Holdfast {
             // Back from the shot to the last corner that they saw from there.
             if let Some((gun, there)) = shot.filter(|_| back.is_none()) {
                 // Whoever fired in a jump comes down for nothing, or no step could follow a shot at the end of their way.
-                let below = to == Point { z: to.z, ..gun.last.at } && to.z <= gun.last.at.z;
-                let on = if below { 0 } else { arena::cost(gun.last.at, to) } + tail;
+                let on = if below(gun, to) { 0 } else { arena::cost(gun.last.at, to) } + tail;
                 if there + on <= most && (to == gun.last.at || arena::passes(gun.last.at, to)) {
                     back = Some(on);
                 }
@@ -517,7 +517,13 @@ impl Holdfast {
                 continue;
             }
             let mut cost = arena::cost(stood, to) + tail;
-            if let Some((gun, there)) = shot {
+            // The way to a shot was looked at when it was let off, so they go on from there without telling it again.
+            let lands = shot.filter(|&(gun, _)| {
+                all && gun.step == track.steps && below(gun, to) && (to == gun.last.at || arena::passes(gun.last.at, to))
+            });
+            if let Some((_, there)) = lands {
+                cost = there + tail;
+            } else if let Some((gun, there)) = shot {
                 // With no corner in sight, back the way they came.
                 let round = || (there + cost).max(arena::cost(gun.last.at, path[path.len() - 1]));
                 let mut way = there + back.unwrap_or_else(round);
@@ -527,7 +533,7 @@ impl Holdfast {
                 }
                 cost = cost.max(way);
             }
-            if cost > most || (to != stood && !arena::passes(stood, to)) {
+            if cost > most || !(lands.is_some() || to == stood || arena::passes(stood, to)) {
                 continue;
             }
             if Self::stands(track, &path[n..], &rest[n..], now) {
