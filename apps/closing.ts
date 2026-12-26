@@ -1,7 +1,7 @@
-import { type Flyby, NotTaken } from "@flyby/sdk";
+import { type Flyby, isCrowded, NotTaken } from "@flyby/sdk";
 
 /** What to say while a session cannot be opened, and is tried again: `down`, unless it answers and only turned this network away. */
-export const silent = (e: unknown, down: string) => (e instanceof NotTaken ? `${e.message}.` : `${down}. Trying again.`);
+export const silent = (e: unknown, down: string) => (e instanceof NotTaken ? `${e.message}.` : isCrowded(e) ? "Too many calls from your network. Trying again." : `${down}. Trying again.`);
 
 const CLOSING = "This session is about to end and takes no more deposits. Finish what you are doing, then cash out: what is left in it cannot be paid out later.";
 const FULL = "This session has nearly run out of room, so for now it takes only what brings money out: cash-outs, and in some apps a call like a refund.";

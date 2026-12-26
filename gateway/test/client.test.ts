@@ -352,6 +352,21 @@ test("whatever the gateway refuses for good says why, and that it never ran", as
   }
 });
 
+test("a network turned away after the first look is told so too, not that the session is down", async (t) => {
+  t.mock.method(globalThis, "fetch", async (at: string) => String(at).endsWith("/status")
+    ? Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 })
+    : new Response("Too many calls", { status: 429 }));
+  await assert.rejects(openFlyby("http://127.0.0.1:1"), (e: Error) => e instanceof NotTaken && /from your network/.test(e.message));
+});
+
+test("a call that a crowded gateway turned away, and then will not take at all, is told so at once", async (t) => {
+  let tries = 0;
+  const send = (w: Wallet) => run(w, push, undefined, 15_000);
+  const { failed, took } = await unheard(t, { status: () => ({ status: "unknown" }), crowded: () => ++tries <= 5, full: true, send });
+  assert(failed instanceof NotTaken && /run out of room/.test(failed.message), String(failed));
+  assert(took < 6000, `${took} ms`);
+});
+
 test("a mistake in what is asked for is told as such, and as never sent", async (t) => {
   const none = (w: Wallet) => w.executeCallsAndWait({ calls: [] as never, gasLimit: gas() });
   const { failed } = await unheard(t, { status: () => ({ status: "unknown" }), send: none });

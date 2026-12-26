@@ -31,7 +31,7 @@ test("the stock engine and ours take turns on one folder, and each reads all tha
   const known = new Map<string, string>();
   let tip = 0n;
 
-  const turn = async (engine: "stock" | "ours", { until = 0, killed = false } = {}) => {
+  const turn = async (engine: "stock" | "ours", { until = 0, calls = 0, killed = false } = {}) => {
     if (engine === "ours") process.env.FLYBY_ENGINE = OURS;
     else delete process.env.FLYBY_ENGINE;
     // It looks for its engine once, when it is loaded.
@@ -64,6 +64,9 @@ test("the stock engine and ours take turns on one folder, and each reads all tha
       for (const [method, params] of [["getTransactionReceipt", { transactionHash: toBase58(receipt.transactionHash) }], ["getBlockByHeight", { blockHeight: String(receipt.blockHeight) }]] as const)
         known.set(JSON.stringify([method, params]), await ask(method, params));
     }
+    const many = { invocation: ERC20.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(), { receiver: wallet.account.address, amount: 0n }), gasLimit: gas(50_000_000n) };
+    for (let left = calls; left > 0; left -= 200) await Promise.all(Array.from({ length: 200 }, () => wallet.executeAndWait(many)));
+    if (calls) console.log(`${calls} calls, at block ${await height()}\n${execFileSync("sh", ["-c", `find ${dir} -type f | xargs ls -la | awk '{print $5, $9}' | sort -n | tail -12`], { encoding: "utf8" })}`);
     while ((await height()) < until) await sleep(100);
     tip = await height();
     if (killed) for (const pid of execFileSync("pgrep", ["-f", "--", dir], { encoding: "utf8" }).trim().split("\n")) process.kill(Number(pid), "SIGKILL");
@@ -75,7 +78,7 @@ test("the stock engine and ours take turns on one folder, and each reads all tha
   await turn("stock", { until: RECORDS });
   await turn("ours", { killed: true });
   await turn("stock");
-  await turn("ours");
+  await turn("ours", { calls: 20_000 });
   await turn("stock", { killed: true });
   await turn("ours");
   await turn("stock");

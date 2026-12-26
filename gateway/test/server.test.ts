@@ -610,7 +610,7 @@ test("a session that is full still lets players cash out, and do nothing else", 
 
   await send(exit(39n));
   assert.equal(await left(), 60n);
-  const because = (why: RegExp) => (e: Error) => why.test(String(e.cause));
+  const because = (why: RegExp) => (e: Error) => e instanceof NotTaken && why.test(e.message);
   await assert.rejects(send(pass), because(/run out of room/));
   const from = Date.now();
   await assert.rejects(run(wallet, push(feed, 1n)), (e: Error) => e instanceof NotTaken && /run out of room/.test(e.message));
@@ -644,7 +644,7 @@ test("a session that is full still lets players cash out, and do nothing else", 
   // All of them together can fill it as well, each from an address that asked for nothing yet.
   const crowd = await Promise.all(Array.from({ length: 40 }, (_, i) => at9(`9.9.10.${i}`)));
   const turnedAway = await Promise.all(crowd.map((one) =>
-    one.executeCallsAndWait({ calls: Array.from({ length: 16 }, () => exit(1000n)), gasLimit: gas() }).then(() => false, (e: Error) => /Too many cash-outs/.test(String(e.cause)))));
+    one.executeCallsAndWait({ calls: Array.from({ length: 16 }, () => exit(1000n)), gasLimit: gas() }).then(() => false, (e: Error) => /Too many cash-outs/.test(e.message))));
   const refusals = turnedAway.filter(Boolean).length;
   assert(refusals > 0 && refusals < 30, `${refusals} of 40`);
   // It fills again.

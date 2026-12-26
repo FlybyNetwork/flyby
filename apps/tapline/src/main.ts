@@ -442,6 +442,7 @@ async function open() {
 
   let asking = false;
   let answered = 0;
+  let failed: unknown;
   const ask = async () => {
     // The first price takes a moment. After that, no price is something to say.
     if (document.hidden || (!prices.length && performance.now() - heard < 3000)) {
@@ -451,7 +452,7 @@ async function open() {
     // A stuck session may leave a question open for a minute.
     if (performance.now() - answered > 3000) {
       board = undefined;
-      closed(navigator.onLine ? SILENT : OFFLINE);
+      closed(navigator.onLine ? silent(failed, DOWN) : OFFLINE);
     }
     if (asking) return;
     asking = true;
@@ -463,7 +464,9 @@ async function open() {
       board = { column, row, pays: value.map(Number) };
       closed(prices.length && board.pays.some(Boolean) ? "" : await whyClosed());
       answered = performance.now();
+      failed = undefined;
     } catch (e) {
+      failed = e;
       console.warn(e);
     } finally {
       asking = false;

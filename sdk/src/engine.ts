@@ -37,7 +37,8 @@ const REST_MS = 100;
 /** How long a call waits before its sender's balance is looked at, and then between looks. */
 const UNKNOWN_MS = 1000;
 
-const isCrowded = (e: unknown) => isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
+/** Whether the gateway only turned a call away because this network asks for too much at once. */
+export const isCrowded = (e: unknown) => isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
 
 /** Ends sooner once it is called off. */
 const rest = (ms: number, signal?: AbortSignal) => new Promise<void>((done) => {
@@ -139,7 +140,10 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
         reached = true;
         return answer;
       } catch (e) {
+        const no = notTaken(e);
         if (isCrowded(e)) turnedAway = e;
+        // The gateway will not take it at all, and no other try got through.
+        else if (no && !reached && open === 1) stop.abort((dropped = no));
         else reached = true;
         throw e;
       } finally {
@@ -255,12 +259,16 @@ export async function run(
   }
 }
 
+/** What the gateway said if it will not take a call as it is. */
+function notTaken(e: unknown) {
+  const no = isThruputError(e, "nativeRpcError") ? e : isThruputError(e) ? e.cause : undefined;
+  return isThruputError(no, "nativeRpcError") && no.context.kind === "invalidParams" ? new NotTaken(no.context.rpcMessage, { cause: e }) : undefined;
+}
+
 /** What a failed call throws: a contract's refusal as it is, else whether it may have run. */
 function unheard(e: unknown) {
   if (e instanceof NotTaken || e instanceof NoAnswer || refusal(e)) return e;
-  const turnedAway = isThruputError(e) ? e.cause : undefined;
-  if (isThruputError(turnedAway, "nativeRpcError") && turnedAway.context.kind === "invalidParams") return new NotTaken(turnedAway.context.rpcMessage, { cause: e });
-  return new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
+  return notTaken(e) ?? new NoAnswer(`No answer to the call: ${messages(e)}`, { cause: e });
 }
 
 /** An error's message with those of what caused it, as a page or a log shows no more than that. */

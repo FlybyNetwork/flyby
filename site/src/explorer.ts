@@ -1,5 +1,5 @@
 import "./shell.ts";
-import { openHub, type Status } from "@flyby/sdk";
+import { isCrowded, NotTaken, openHub, type Status } from "@flyby/sdk";
 import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { whenMoved } from "../../apps/moved.ts";
@@ -176,7 +176,9 @@ function take(entries: Entry[], latest: number, done: boolean) {
 showReadings(1000);
 showDraws($("draws")).catch((e) => {
   console.error(e);
-  $("draws").querySelector("td")!.textContent = "The session is not answering. Reload the page to try again.";
+  $("draws").querySelector("td")!.textContent = e instanceof NotTaken || isCrowded(e)
+    ? "Too many calls from your network. Wait a few seconds, then reload the page."
+    : "The session is not answering. Reload the page to try again.";
 });
 whenMoved("/counter.json", () => location.reload());
 onLedger((l) => {

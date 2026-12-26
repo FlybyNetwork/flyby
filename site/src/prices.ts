@@ -1,6 +1,6 @@
 // Both speeds of a price, side by side: the session's feed as it is posted, and the oracle's copy on Stellar.
 
-import { engineAddress, openFlyby } from "@flyby/sdk";
+import { engineAddress, NotTaken, openFlyby } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { ownContracts } from "./entries.ts";
@@ -22,8 +22,8 @@ const flyby = await (async () => {
   for (;;) {
     try {
       return await openFlyby(GATEWAY, { background: true, expect: await ownContracts() });
-    } catch {
-      $("fast-note").textContent = "The session does not answer. Trying again";
+    } catch (e) {
+      $("fast-note").textContent = `${e instanceof NotTaken ? "Too many calls from your network" : "The session does not answer"}. Trying again`;
       $("slow-note").textContent = "Its address comes from the session";
       await new Promise((done) => setTimeout(done, ASK_MS));
     }
