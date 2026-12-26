@@ -1,23 +1,79 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { TOKEN } from "@flyby/sdk";
-import { MOST, reply } from "./house.ts";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { type Flyby, TOKEN } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { Predict } from "../src/predict.ts";
+import { MOST, reply, startHouse } from "./house.ts";
 
 const NONE = [0n, 0n] as const;
 
-test("it takes the empty side with as much as the other has, once", () => {
+test("it takes the empty side with as much as the other has", () => {
   assert.deepEqual(reply([5n * TOKEN, 0n], NONE, MOST), { up: false, amount: 5n * TOKEN });
   assert.deepEqual(reply([0n, 7n * TOKEN], NONE, MOST), { up: true, amount: 7n * TOKEN });
   // Its own stake may be the only one read so far.
-  assert.equal(reply([0n, 5n], [0n, 5n], MOST), undefined);
-  assert.equal(reply([9n, 5n], [0n, 5n], MOST), undefined);
+  assert.equal(reply([0n, 5n * TOKEN], [0n, 5n * TOKEN], MOST), undefined);
+  assert.equal(reply([5n * TOKEN, 5n * TOKEN], [0n, 5n * TOKEN], MOST), undefined);
+  // They put more on it, or someone else came.
+  assert.deepEqual(reply([9n * TOKEN, 5n * TOKEN], [0n, 5n * TOKEN], MOST), { up: false, amount: 4n * TOKEN });
+  assert.equal(reply([9n * TOKEN, 6n * TOKEN], [0n, 5n * TOKEN], MOST), undefined);
+  assert.equal(reply([90n * TOKEN, MOST], [0n, MOST], MOST), undefined);
 });
 
 test("it stays out of an empty round and one with two sides, and stakes no more than its most or than it has", () => {
   assert.equal(reply(NONE, NONE, MOST), undefined);
-  assert.equal(reply([5n, 1n], NONE, MOST), undefined);
+  assert.equal(reply([5n * TOKEN, TOKEN], NONE, MOST), undefined);
   assert.equal(reply([1000n * TOKEN, 0n], NONE, 1000n * TOKEN)!.amount, MOST);
   assert.equal(reply([1000n * TOKEN, 0n], NONE, 3n * TOKEN)!.amount, 3n * TOKEN);
   // The contract takes no less than a tenth.
   assert.equal(reply([1000n * TOKEN, 0n], NONE, 0n), undefined);
+});
+
+const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
+
+/** A house on a pretended session, with what an earlier run left in its file. */
+async function house(t: TestContext, left: object, balance: bigint) {
+  const app = toBase58(address(7));
+  const file = join(mkdtempSync(join(tmpdir(), "house-")), "house.json");
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, stakes: [], ...left }));
+  const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
+  const calls: string[] = [];
+  let tip = 0n;
+  t.mock.method(market, "view", async () => ({ value: { open: 5n } }));
+  t.mock.method(pots, "view", async () => ({ value: [2n * TOKEN, 0n] }));
+  t.mock.method(stakeOf, "view", async ({ args }: { args: { round: bigint } }) => ({ value: args.round > 0n && args.round < 5n ? [1n, 0n] : [0n, 0n] }));
+  t.mock.method(result, "view", async ({ args }: { args: { round: bigint } }) => ({ value: args.round > 0n && args.round < 4n ? {} : undefined }));
+  t.mock.method(stake, "invocation", (_at: unknown, _gas: unknown, { round, up }: { round: bigint; up: boolean }) => calls.push(`stake ${round} ${up ? "up" : "down"}`));
+  t.mock.method(claim, "invocation", (at: ContractAddress, _gas: unknown, { round }: { round: bigint }) => calls.push(`claim ${round} of ${at[0]}`));
+  const flyby = {
+    client: { getChainTip: async () => ({ blockHeight: ++tip }) },
+    status: { tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
+    // What it sends is seen above, and its answer is not looked at.
+    wallet: () => ({ account: { address: address(9) }, executeAndWait: async () => { throw new Error("sent"); } }),
+    balance: async () => balance,
+    deposit: async () => calls.push("deposit"),
+    follow: () => () => {},
+  } as unknown as Flyby;
+  const said: { kind: string; job?: string; why?: string }[] = [];
+  const stop = await startHouse(flyby, app, file, (event) => said.push(event as typeof said[0]));
+  t.after(stop);
+  return { calls, said, act: stop.act, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+}
+
+test("a deposit that arrived while it was away is not waited for again", async (t) => {
+  const { said, act, saved } = await house(t, { deposit: "xdr" }, 1000n * TOKEN);
+  await act();
+  assert.ok(said.some(({ kind }) => kind === "stocked"), JSON.stringify(said));
+  assert.equal(saved().deposit, undefined);
+});
+
+test("it answers and collects also while no money can be brought, and from a market that was replaced", async (t) => {
+  const old = toBase58(address(6));
+  const { calls, act, saved } = await house(t, { stakes: [{ app: old, round: "3" }, { app: old, round: "0" }] }, TOKEN);
+  await act();
+  assert.deepEqual(calls.slice(0, 2), ["stake 5 down", "claim 3 of 6"]);
+  // Neither was confirmed, so both are remembered. Round 0 never had a stake.
+  assert.deepEqual(saved().stakes.map(({ round }: { round: string }) => round), ["3", "5"]);
 });

@@ -6,13 +6,13 @@
 <section id="ours">
 <h2>On our session</h2>
 <p>The session at <code>session.flyby.network</code> takes anyone's contracts, without an account. This deploys the app you <a href="/docs/first-app/">made</a> to it and to Stellar testnet, and then builds its page:</p>
-<pre data-name="In apps/garden"><code>node deploy.ts --gateway https://session.flyby.network --dir data/online --replace
-VITE_GATEWAY=https://session.flyby.network npm run build</code></pre>
+<pre data-name="In apps/garden"><code>node deploy.ts --gateway https://session.flyby.network --dir data/online --out data/online/app.json --replace
+VITE_GATEWAY=https://session.flyby.network npm run build
+cp data/online/app.json dist/                # where the page finds its contracts</code></pre>
 <p>The page is now in <code>dist</code>. It is plain files, so any web host will do. Give it an address with HTTPS, as browsers make keys only there.</p>
 <ul>
-<li>It is a prototype on testnet, and is cleared now and then. Run both lines again after that, and put the page up again.</li>
+<li>It is a prototype on testnet, and is cleared now and then. Run all three lines again after that, and put the page up again.</li>
 <li>Your contract pays for what it stores. Run the first line without <code>--replace</code> every 20 minutes while people use it, as the apps here do: it adds to that when it runs low.</li>
-<li>The page on your machine now looks for that session too. <code>npm run dev</code> brings it back to your own.</li>
 <li><code>data/online</code> holds the keys of both contracts. Keep it, and do not publish it.</li>
 <li>Each visitor has the same <a href="/docs/reference/limits/">limits</a> as on our own apps.</li>
 </ul>

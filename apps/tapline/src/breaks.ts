@@ -16,6 +16,8 @@ export class Breaks {
   show(why: string, now: number, short: boolean) {
     this.why = why;
     if (short) {
+      // Nobody asked for a while, as with the page hidden.
+      if (now - this.#last > SAME_MS) this.#began = this.#shown = undefined;
       this.#began ??= now;
       this.#last = now;
       if (now - this.#began < READ_MS) return "";

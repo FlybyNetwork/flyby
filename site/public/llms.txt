@@ -9,7 +9,7 @@ Stellar closes a ledger about every five seconds. A session is a fast chain run 
 - [Home](/): fly a real counter from Stellar to a session and back
 - [Live prices](/prices/): the session's price and its copy on Stellar
 - [Docs](/docs/): what Flyby is, and every page below
-- [Quickstart](/docs/quickstart/), [your first app](/docs/first-app/), [how a session works](/docs/concepts/)
+- [Quickstart](/docs/quickstart/), [your first app](/docs/first-app/), [how a session works](/docs/concepts/), [put it online](/docs/online/)
 - Build: [the contract on Stellar](/docs/stellar/), [the contract on the session](/docs/session/), [commits and actions](/docs/commits/), [session keys](/docs/keys/), [timers](/docs/timers/), [random values](/docs/random/), [prices](/docs/prices/), [tokens](/docs/tokens/), [the page](/docs/client/), [tests](/docs/testing/)
 - [Templates](/docs/templates/): [dice](/docs/templates/dice/), [sealed-bid auction](/docs/templates/auction/), [up or down](/docs/templates/predict/), [a budget for a program](/docs/templates/budget/), [pay by the second](/docs/templates/stream/)
 - Reference: [hub](/docs/reference/hub/), [port](/docs/reference/port/), [services](/docs/reference/services/), [TypeScript](/docs/reference/typescript/), [HTTP](/docs/reference/http/), [limits](/docs/reference/limits/), [errors](/docs/reference/errors/)

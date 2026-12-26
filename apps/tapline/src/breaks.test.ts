@@ -19,6 +19,13 @@ test("breaks that keep coming back are told of", () => {
   assert.equal(shown(`xxxxxxxxxx${".".repeat(31)}xxxxxxxxxx`), ".".repeat(51));
 });
 
+test("a break after nobody looked for minutes is a new one", () => {
+  const breaks = new Breaks();
+  for (const at of [0, 1000, 2000]) breaks.show("late", at, true);
+  assert.equal(breaks.show("late", 600_000, true), "");
+  assert.equal(breaks.show("late", 601_600, true), "late");
+});
+
 test("anything else is told at once", () => {
   assert.equal(shown("cc..xxcc.."), "cc....cc..");
 });

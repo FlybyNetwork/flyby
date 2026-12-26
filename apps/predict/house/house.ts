@@ -1,9 +1,9 @@
 // A computer that takes the empty side of a round, so that nobody has to play alone.
 
 import { randomBytes } from "node:crypto";
-import { engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
-import { gather, load, save } from "../../saved.ts";
+import { load, save } from "../../saved.ts";
 import { LEAST } from "../src/player.ts";
 import { Predict } from "../src/predict.ts";
 
@@ -19,23 +19,27 @@ interface Saved {
   engine: string;
   /** The deposit under way, so that a restart does not make a second one. */
   deposit?: string;
-  /** The market that may take its tokens, and the rounds of it that may owe it something. */
+  /** The market that may take its tokens. */
   app?: string;
-  rounds: string[];
+  /** What may still owe it something, also in a market that this one replaced. */
+  stakes: { app: string; round: string }[];
 }
 
 type Pair = readonly [bigint, bigint];
 
-/** What it stakes on a round, and on which side: as much as others have on one while the other is empty. */
+/** What it stakes on a round, and on which side: with others on one side only, as much as they have there. */
 export function reply([up, down]: Pair, [mineUp, mineDown]: Pair, balance: bigint) {
-  if (mineUp || mineDown || !up === !down) return;
-  const amount = [up || down, MOST, balance].reduce((a, b) => (a < b ? a : b));
-  return amount < LEAST ? undefined : { up: !up, amount };
+  const [theirsUp, theirsDown] = [up - mineUp, down - mineDown];
+  if (theirsUp && theirsDown) return;
+  const theirs = theirsUp || theirsDown;
+  const wanted = (theirs < MOST ? theirs : MOST) - mineUp - mineDown;
+  const amount = wanted < balance ? wanted : balance;
+  return amount < LEAST ? undefined : { up: !theirsUp, amount };
 }
 
 export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
   const seed = () => randomBytes(32).toString("hex");
-  const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed(), rounds: [] }));
+  const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed(), stakes: [] }));
   const store = () => save(file, saved);
   const { client, status } = flyby;
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
@@ -45,12 +49,21 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const { stellar, engine } = status.tokens[0]!;
   const coin = engineAddress(engine);
 
+  async function approve() {
+    if (saved.app === app) return;
+    await flyby.faucet(me, owner.publicKey());
+    await flyby.approve(wallet, coin, at.address, FOREVER);
+    await lasting(flyby);
+    saved.app = app;
+    store();
+  }
+
   async function fill() {
     if (!saved.deposit) {
+      if ((await flyby.balance(coin, me)) >= MOST) return;
       await flyby.faucet(me, owner.publicKey());
-      await gather(status.network, owner, PURSE);
+      await refill(status.network, owner.publicKey(), PURSE + 10n * TOKEN);
     }
-    const before = await flyby.balance(coin, me);
     await flyby.deposit(owner, stellar, me, PURSE, {
       get: () => saved.deposit,
       set: (xdr) => {
@@ -58,7 +71,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         store();
       },
     });
-    for (const end = Date.now() + 90_000; (await flyby.balance(coin, me)) <= before; await new Promise((done) => setTimeout(done, 500))) {
+    // Not more than before: after a restart it may have been there already.
+    for (const end = Date.now() + 90_000; (await flyby.balance(coin, me)) < MOST; await new Promise((done) => setTimeout(done, 500))) {
       if (Date.now() > end) throw new Error("The deposit did not arrive");
     }
     await lasting(flyby);
@@ -67,25 +81,29 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     report({ kind: "stocked", symbol: "XLM" });
   }
 
-  async function setUp() {
-    if (saved.app !== app) {
-      await flyby.faucet(me);
-      await flyby.approve(wallet, coin, at.address, FOREVER);
-      await lasting(flyby);
-      Object.assign(saved, { app, rounds: [] });
-      store();
-    }
-    if (saved.deposit || (await flyby.balance(coin, me)) < MOST) await fill();
+  /** Whether nothing more can come of a stake. */
+  async function done({ app: of, round }: Saved["stakes"][number], open: bigint) {
+    const from = { client, address: engineAddress(of) };
+    const args = { round: BigInt(round) };
+    const over = !!(await result.view({ ...from, args })).value;
+    const mine = (await stakeOf.view({ ...from, args: { ...args, player: me } })).value as Pair;
+    // A round that nobody has a stake in never gets a result, and its own may have been refused.
+    if (!mine[0] && !mine[1]) return over || args.round < open;
+    // Also a lost one, for the contract to forget it.
+    if (over) await run(wallet, claim.invocation(from.address, gas(), args), claim);
+    return over;
   }
 
   async function collect() {
-    for (const round of [...saved.rounds]) {
-      if (!(await result.view({ ...at, args: { round: BigInt(round) } })).value) continue;
-      const mine = (await stakeOf.view({ ...at, args: { round: BigInt(round), player: me } })).value as Pair;
-      // Also a lost one, for the contract to forget it.
-      if (mine[0] || mine[1]) await run(wallet, claim.invocation(at.address, gas(), { round: BigInt(round) }), claim);
-      saved.rounds = saved.rounds.filter((other) => other !== round);
-      store();
+    const open = (await market.view({ ...at, args: undefined })).value?.open ?? 0n;
+    for (const one of [...saved.stakes]) {
+      try {
+        if (!(await done(one, open))) continue;
+        saved.stakes = saved.stakes.filter((other) => other !== one);
+        store();
+      } catch (e) {
+        report({ kind: "retrying", job: `collect ${one.round}`, why: e instanceof Error ? e.message : String(e) });
+      }
     }
   }
 
@@ -101,40 +119,34 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const mark = reply(all.value as Pair, mine.value as Pair, balance);
     if (!mark) return;
     // Kept before it is sent, as a stake nobody remembers is never claimed.
-    if (!saved.rounds.includes(String(round))) {
-      saved.rounds.push(String(round));
-      store();
-    }
+    if (!saved.stakes.some((one) => one.app === app && one.round === String(round))) saved.stakes.push({ app, round: String(round) });
+    store();
     await run(wallet, stake.invocation(at.address, gas(), { round, ...mark }), stake);
   }
 
-  let isReady = false;
   let busy = false;
   let again = false;
   /** One thing after another, and once more if something happened meanwhile. */
   async function act() {
     if (busy) return void (again = true);
     busy = true;
-    try {
-      do {
-        again = false;
-        if (!isReady) await setUp();
-        isReady = true;
-        await answer();
-        await collect();
-        if ((await flyby.balance(coin, me)) < MOST && !saved.rounds.length) isReady = false;
-      } while (again);
-    } catch (e) {
-      // Too late for the round, or the session is away. The next event or tick tries again.
-      report({ kind: "retrying", why: e instanceof Error ? e.message : String(e) });
-    } finally {
-      busy = false;
+    again = false;
+    // By itself each, so that one that fails keeps no other waiting: it can play and collect without new money.
+    for (const work of [approve, answer, collect, fill]) {
+      try {
+        await work();
+      } catch (e) {
+        report({ kind: "retrying", job: work.name, why: e instanceof Error ? e.message : String(e) });
+      }
     }
+    busy = false;
+    if (again) void act();
   }
   const unfollow = flyby.follow({ contracts: [at.address], connected: act, take: () => void act() });
   const tick = setInterval(act, 15_000);
-  return () => {
+  const stop = () => {
     unfollow();
     clearInterval(tick);
   };
+  return Object.assign(stop, { act });
 }

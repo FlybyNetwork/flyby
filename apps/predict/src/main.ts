@@ -103,8 +103,8 @@ const { on, say, draw } = buttons(() => [
   const [mineUp, mineDown] = own;
   const mine = [mineUp && `${xlm(mineUp)} on up`, mineDown && `${xlm(mineDown)} on down`].filter(Boolean);
   const empty = mine.length && (!up || !down);
-  $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet. ${house ? "Our computer takes that side in a moment." : "If it stays so, you get your stake back."}` : ""}`
-    : house ? `If nobody takes the other side, our computer does, for up to ${house.most} XLM.` : "";
+  $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet${house && closes > 0 ? ", but our computer may still come" : ""}. If it stays so, you get your stake back.` : ""}`
+    : house ? `Playing alone? Our computer takes the empty side, for up to ${house.most} XLM.` : "";
   const due = owed.reduce((sum, one) => sum + one.amount, 0n);
   // It keeps its place, or a second press would land on another button.
   $("claim").style.visibility = due ? "" : "hidden";
