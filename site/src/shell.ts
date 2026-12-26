@@ -23,8 +23,7 @@ if (!document.querySelector("header.top")) document.body.insertAdjacentHTML("aft
 if (!document.querySelector("footer.ground")) document.body.insertAdjacentHTML("beforeend", FOOTER);
 
 for (const a of document.querySelectorAll<HTMLAnchorElement>("[data-app]")) {
-  // Tapline has a site of its own around the game, and who comes from here wants to play.
-  a.href = APPS[a.dataset.app!]! + (a.dataset.app === "tapline" ? "/play/" : "");
+  a.href = APPS[a.dataset.app!]!;
 }
 for (const a of document.querySelectorAll<HTMLAnchorElement>("header.top nav a")) {
   if (a.pathname !== "/" && location.pathname.startsWith(a.pathname)) {

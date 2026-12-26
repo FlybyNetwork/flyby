@@ -2,63 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>The board: Tapline</title>
-    <meta name="description" content="Tap a square on Bitcoin's chart. If the line touches it, you win." />
-    <meta name="theme-color" content="#f3f0e6" />
-    <link rel="icon" href="/favicon.svg" />
-    <link rel="preload" href="/market.json" as="fetch" crossorigin />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Tapline" />
-    <meta property="og:title" content="Tapline: tap where the line goes next" />
-    <meta property="og:description" content="The real board, with test money on a test network." />
-    <meta property="og:image" content="/social.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="A price line crossing a grid of squares, with one square marked in yellow" />
-    <meta name="twitter:card" content="summary_large_image" />
+    <title>Tapline</title>
+    <!-- Where the board was, for links from before. -->
+    <meta http-equiv="refresh" content="0; url=/" />
   </head>
-  <body>
-    <header>
-      <h1><a href="/" title="Back to the site">Tapline</a></h1>
-      <p id="price" aria-live="off"></p>
-      <div id="stakes" role="radiogroup" aria-label="Stake per tap"></div>
-      <p id="balance"><span>Balance</span> <b>–</b></p>
-      <button id="cash" type="button" hidden>Cash out</button>
-      <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
-    </header>
-    <main>
-      <canvas
-        id="chart" tabindex="0" role="application"
-        aria-label="Bitcoin's price with squares you can tap. Arrow keys choose a square, Enter taps it."
-      ></canvas>
-      <p id="said" role="status"></p>
-      <section id="start">
-        <h2>Tap a square. If the line touches it, you win.</h2>
-        <p><span class="wide">Each square is five seconds and five dollars of Bitcoin's price.</span> The number is what it pays. Your first tap comes with 1,000 test dollars, worth nothing.</p>
-        <p>The odds aim to keep at least 8% for the house. <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
-        <p id="meanwhile" hidden><a href="/#practice">Play a practice round</a> until it is back.</p>
-      </section>
-      <section id="out" aria-labelledby="sum" hidden>
-        <h2 id="sum">Cash out</h2>
-        <button id="again" type="button" hidden></button>
-        <div id="new">
-          <p>It goes to an account of your own on Stellar's test network. <span id="none">If you have none, a passkey makes one now.</span></p>
-          <button id="passkey" type="button" hidden>Use a passkey</button>
-          <button id="connect" type="button" hidden>Use your own wallet</button>
-          <button id="test" type="button" hidden>Use a test account</button>
-        </div>
-        <button id="old" type="button" hidden></button>
-        <p id="step" role="status"></p>
-        <button id="stay" type="button">Keep playing</button>
-      </section>
-      <p id="notice" role="status"></p>
-      <p id="closed" role="status"></p>
-    </main>
-    <footer>
-      <p id="speed"></p>
-      <ul id="log"></ul>
-    </footer>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
+  <body><p><a href="/">The board is here</a></p></body>
 </html>

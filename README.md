@@ -41,7 +41,7 @@ faucet pays for everything; no wallet is needed, though the page, Tapline and th
 exchange take one, and the last two a passkey.
 
 Start at <http://localhost:5172>. It flies a counter from Stellar to the session
-and back, with a link to each transaction. Tapline is at <http://localhost:5173/play/>:
+and back, with a link to each transaction. Tapline is at <http://localhost:5173>:
 tap a square, and the faucet's test dollars come with it. Squares go on sale after the
 first minute of prices. Overgrow is at <http://localhost:5174>; labelled computer
 players keep you company until enough people join. Holdfast's arena opens too, but its page and
