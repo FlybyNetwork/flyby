@@ -33,3 +33,19 @@ test("a question whose connection was closed while at rest is asked once more, a
   await assert.rejects(post("http://127.0.0.1:1", "{}"), /ECONNREFUSED/);
   await assert.rejects(post(url, "{}", AbortSignal.abort()), /abort/i);
 });
+
+test("a question that gets no answer, or half of one, is given up", async (t) => {
+  const engine = createServer((socket) => {
+    socket.on("error", () => {});
+    socket.on("data", (asked) => String(asked).includes("half") && socket.write("HTTP/1.1 200 OK\r\ncontent-length: 40\r\n\r\n{"));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  t.after(() => engine.close());
+  const url = `http://127.0.0.1:${(engine.address() as { port: number }).port}`;
+  for (const body of ["{}", '"half"']) {
+    await assert.rejects(post(url, body, undefined, true, 50), body === "{}" ? /does not answer/ : /aborted|does not answer/);
+    const left = new AbortController();
+    setTimeout(() => left.abort(), 50);
+    await assert.rejects(post(url, body, left.signal), /abort/i);
+  }
+});

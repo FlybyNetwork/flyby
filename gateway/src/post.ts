@@ -7,9 +7,11 @@ export interface Answer {
 }
 
 const agent = new Agent({ keepAlive: true });
+/** As long as `fetch` waits for a word. */
+const SILENT_MS = 300_000;
 
 /** Asks the engine. Node's `fetch` takes twice the work for it, which each call goes through several times. */
-export function post(url: string, body: string, signal?: AbortSignal, again = true): Promise<Answer> {
+export function post(url: string, body: string, signal?: AbortSignal, again = true, silentMs = SILENT_MS): Promise<Answer> {
   return new Promise((done, failed) => {
     const headers = { "content-type": "application/json", "content-length": Buffer.byteLength(body) };
     const asking = request(url, { method: "POST", agent, headers, signal }, (answer) => {
@@ -18,9 +20,10 @@ export function post(url: string, body: string, signal?: AbortSignal, again = tr
       answer.on("error", failed);
       answer.on("end", () => done({ status: answer.statusCode!, text: Buffer.concat(parts).toString() }));
     });
+    asking.setTimeout(silentMs, () => asking.destroy(new Error("The engine does not answer")));
     asking.on("error", (e: NodeJS.ErrnoException) => {
       // A connection that was at rest may be closed at the other end just as it is used.
-      if (again && asking.reusedSocket && e.code === "ECONNRESET") return post(url, body, signal, false).then(done, failed);
+      if (again && asking.reusedSocket && e.code === "ECONNRESET") return post(url, body, signal, false, silentMs).then(done, failed);
       failed(e);
     });
     asking.end(body);

@@ -1,6 +1,7 @@
 // Keeps the signature of every call, which the engine forgets, so that anyone can run
 // the session's blocks again and see for themselves that each call was really made.
 
+import { STATUS_CODES } from "node:http";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -114,7 +115,7 @@ export class Journal {
       await this.#keep(signed);
     }
     const { status, text } = await post(String(url), body, request!.signal ?? undefined);
-    return { ok: status >= 200 && status < 300, status, statusText: "", json: async () => JSON.parse(text) } as Response;
+    return { ok: status >= 200 && status < 300, status, statusText: STATUS_CODES[status] ?? "", json: async () => JSON.parse(text) } as Response;
   };
 
   /** Asks the engine for strangers. The council runs what is kept here, so a signature

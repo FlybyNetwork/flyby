@@ -64,6 +64,7 @@ test("the client hears from the engine through the journal what it would by itse
   const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
   const engine = createServer((asked, answer) => {
     if (asked.url === "/down") return void answer.writeHead(503).end("busy");
+    if (asked.url === "/silent") return;
     if (asked.url === "/odd") return void answer.end("no JSON");
     asked.on("data", (body) => answer.end(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(body).id, result: { blockHeight: "7" } })));
   }).listen(0, "127.0.0.1");
@@ -78,12 +79,12 @@ test("the client hears from the engine through the journal what it would by itse
   });
   const ask = async (at: string, fetch?: typeof journal.fetch, signal?: AbortSignal) => {
     const transport = new HttpTransport(at, { fetch });
-    return transport.request("getChainTip", {}, { signal }).catch((e) => `${e.name} ${e.code} ${e.context?.status}`);
+    return transport.request("getChainTip", {}, { signal }).catch((e) => `${e.name} ${e.code} ${e.context?.status} ${e.context?.statusText}`);
   };
   for (const at of [url, `${url}/down`, `${url}/odd`, "http://127.0.0.1:1"]) assert.deepEqual(await ask(at, journal.fetch), await ask(at), at);
   assert.deepEqual(await ask(url, journal.fetch), { blockHeight: "7" });
-  const left = AbortSignal.abort();
-  assert.equal(await ask(url, journal.fetch, left), await ask(url, undefined, left));
+  const left = () => AbortSignal.timeout(100);
+  assert.equal(await ask(`${url}/silent`, journal.fetch, left()), await ask(`${url}/silent`, undefined, left()));
 });
 
 // The engine takes 1000 requests at once, and answers with 10 MB at most.
