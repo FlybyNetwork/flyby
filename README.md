@@ -75,6 +75,7 @@ No Rust? `docker compose up` does the same in a container.
 | Random values | A verifiable random function: one possible value for each request, with a proof |
 | Price feeds | BTC/USD, posted as often as every block, XLM/USD, at least once a second, and any other pair with `--feed` |
 | A council | Others run every block again, and Stellar wants their signatures too |
+| Several regions | An app can run in a session in each, and `pickRegion` finds a player the one that answers fastest |
 | Faucet, calls and live events | Over HTTP, from a browser or a server |
 | Way out | If the operator goes quiet, the app takes its record back itself, about an hour after asking |
 
@@ -153,7 +154,7 @@ your own, start its gateway with `--behind-proxy` and run
 ## What to trust, and what is unfinished
 
 This is a prototype on testnet. It has not been audited.
-Not built: private sessions, sessions in several regions, disputes.
+Not built: private sessions, one session across several regions, disputes.
 
 ### Trust
 

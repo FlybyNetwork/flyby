@@ -16,6 +16,8 @@ x-names: &names
   VITE_STREAM: https://stream.flyby.network
   VITE_HOLDFAST: https://holdfast.flyby.network
   VITE_GATEWAY: https://session.flyby.network
+  # Every region Holdfast runs in, for a player to get the nearest. The same on each server, and where its page is built.
+  VITE_HOLDFAST_REGIONS: '[{"name":"eu","gateway":"https://session.flyby.network","site":"https://holdfast.flyby.network"}]'
 services:
   flyby:
     build: ..
@@ -54,6 +56,7 @@ services:
       ONLY_FROM: ${ONLY_FROM:-0.0.0.0/0 ::/0}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./region.Caddyfile:/etc/caddy/region.Caddyfile:ro
       - dist:/dist:ro
       - certificates:/data
 # Or everyone who comes over IPv6 shares one address, and with it one visitor's limits.

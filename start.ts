@@ -1,7 +1,8 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
-// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--closing]
+// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--closing] [--apps holdfast,tapline]
 // --council runs that many members beside it, who check every block and sign too. A session keeps its own.
 // --closing takes no more deposits, for good, before a session is ended.
+// --apps starts only those, for a session in another region. `site` is one of them.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -25,9 +26,16 @@ const { values } = parseArgs({
     council: { type: "string", default: "" },
     live: { type: "boolean", default: false },
     closing: { type: "boolean", default: false },
+    apps: { type: "string" },
   },
 });
 const { network, host, hub, live } = values;
+/** The apps made from templates. Their contracts run by themselves, so once they are deployed only their pages are left. */
+const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171" };
+/** Where each page is while it is not `live`. */
+const ports = { site: "5172", tapline: "5173", overgrow: "5174", exchange: "5175", ...templates, holdfast: "5181" };
+const wanted = values.apps?.split(",") ?? Object.keys(ports);
+for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
 const saved: { url: string }[] = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council?.members ?? [] : [];
 const portOf = (i: number) => 8790 + 2 * i;
@@ -210,8 +218,6 @@ async function page(name: string, cwd: string, port: string, old: boolean) {
 /** Whether a setup left contracts in use that are older than this code. */
 const isOld = (file: string) => !!JSON.parse(readFileSync(join(root, file), "utf8")).old;
 const at = ["--dir", `data/${network}`];
-/** The apps made from templates. Their contracts run by themselves, so once they are deployed only their pages are left. */
-const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171" };
 const setUpSite = () => Promise.all([
   finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]),
   finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...at]),
@@ -231,33 +237,25 @@ function letOut(file: string) {
 }
 const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
-await Promise.all([
-  setUpSite().then(() => page("flyby", "site", "5172", ["counter", "oracle"].some((name) => isOld(`site/public/${name}.json`)))),
-  start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => (letOut("apps/tapline/public/market.json"), page("tapline", "apps/tapline", "5173", old))),
-  start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => page("overgrow", "apps/overgrow", "5174", old)),
-  start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => (letOut("apps/exchange/public/market.json"), page("exchange", "apps/exchange", "5175", old))),
-  start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => page("holdfast", "apps/holdfast", "5181", old)),
-  ...Object.entries(templates).map(async ([name, port]) => {
+const parts = {
+  site: () => setUpSite().then(() => page("flyby", "site", ports.site, ["counter", "oracle"].some((name) => isOld(`site/public/${name}.json`)))),
+  tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
+    .then((old) => (letOut("apps/tapline/public/market.json"), page("tapline", "apps/tapline", ports.tapline, old))),
+  overgrow: () => start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
+    .then((old) => page("overgrow", "apps/overgrow", ports.overgrow, old)),
+  exchange: () => start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
+    .then((old) => (letOut("apps/exchange/public/market.json"), page("exchange", "apps/exchange", ports.exchange, old))),
+  holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
+    .then((old) => page("holdfast", "apps/holdfast", ports.holdfast, old)),
+  ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, async () => {
     await setUp(name);
     letOut(`apps/${name}/public/app.json`);
     await page(name, `apps/${name}`, port, isOld(`apps/${name}/public/app.json`));
-  }),
-]);
+  }])) as Record<keyof typeof templates, () => Promise<void>>),
+};
+await Promise.all(wanted.map((name) => parts[name as keyof typeof parts]()));
 say(live ? "Live: the pages are in dist/" : `
-Flyby     http://localhost:5172
-Tapline   http://localhost:5173
-Overgrow  http://localhost:5174
-Exchange  http://localhost:5175
-Dice      http://localhost:5176
-Auction   http://localhost:5177
-Predict   http://localhost:5178
-Budget    http://localhost:5179
-Stream    http://localhost:5171
-Holdfast   http://localhost:5181
+${wanted.map((name) => `${(name === "site" ? "Flyby" : name[0]!.toUpperCase() + name.slice(1)).padEnd(10)}http://localhost:${ports[name as keyof typeof ports]}`).join("\n")}
 Gateway   http://127.0.0.1:8787
 Ctrl-C stops everything.`);
 up = true;
@@ -269,7 +267,7 @@ const often = async (step: () => Promise<unknown>) => {
   }
 };
 // Each by itself, so that one that fails keeps no other waiting.
-for (const step of [setUpSite, ...Object.keys(templates).map((name) => () => setUp(name))]) void often(step);
+for (const step of [...(wanted.includes("site") ? [setUpSite] : []), ...Object.keys(templates).filter((name) => wanted.includes(name)).map((name) => () => setUp(name))]) void often(step);
 if (live) {
   // A session that hangs does not exit, so nothing would start it again.
   let [last, still] = [0, 0];

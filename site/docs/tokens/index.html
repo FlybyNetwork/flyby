@@ -31,7 +31,7 @@ const me = player.account.address;
 await flyby.faucet(me, account.publicKey());  // test money for both
 await flyby.deposit(account, xlm.stellar, me, 100n * TOKEN);
 // A few seconds later it is on the session:
-while (await flyby.balance(token, me) < 100n * TOKEN) await new Promise((done) =&gt; setTimeout(done, 500));
+while (await flyby.balance(token, me) &lt; 100n * TOKEN) await new Promise((done) =&gt; setTimeout(done, 500));
 
 await flyby.approve(player, token, game, 50n * TOKEN);  // the game may take up to 50
 const { receipt } = await flyby.withdraw(player, token, account.publicKey(), 20n * TOKEN);

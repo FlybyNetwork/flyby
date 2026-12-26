@@ -102,8 +102,12 @@ test("whoever says nothing for long is out, until they come back", async (t) => 
   await (await read(last, last, fighter(0, 0n, true), { ...fighter(1, 0n, true), away: BigInt(rules.AWAY_MS) }))();
   const up = () => [0, 1].map((seat) => match.fighters.get(seat)!.alive);
   assert.deepEqual(up(), [true, false]);
+  hear("StepEvent", { seat: 1n, time: 4n, pose: pose(), told: 9n });
+  assert.equal(match.fighters.get(1)!.told, 9);
   hear("SpawnEvent", { seat: 1n, time: 5n, at: middle, yaw: 0n, round: 1n });
   assert.deepEqual(up(), [true, true]);
+  // A new life counts its corners anew.
+  assert.equal(match.fighters.get(1)!.told, 0);
 });
 
 test("a shot tells what is left in the gun, also after a reload", async (t) => {
@@ -138,7 +142,9 @@ test("whoever fired is where they fired until their next step", async (t) => {
   await (await read(last, last, fighter(0, 0n, true)))();
   const at = (x: number): Point => ({ x, y: 0, z: 0 });
   const where = () => match.fighters.get(0)!.trail.map((m) => [m.time, m.at.x]);
-  hear("StepEvent", { seat: 0n, time: 100n, pose: pose(wide(at(10))) });
+  hear("StepEvent", { seat: 0n, time: 100n, pose: pose(wide(at(10))), told: 3n });
+  assert.equal(match.fighters.get(0)!.told, 3);
+  assert.deepEqual(match.fighters.get(0)!.trail.at(-1)!.look, { yaw: match.fighters.get(0)!.yaw, pitch: match.fighters.get(0)!.pitch, stance: 0 });
   hear("ShotEvent", shot(0, 120, { x: 15, y: 0, z: EYE }));
   hear("ShotEvent", shot(0, 230, { x: 25, y: 0, z: EYE }));
   assert.deepEqual(where(), [[0, 0], [100, 10], [230, 25]]);

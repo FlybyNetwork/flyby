@@ -52,6 +52,16 @@ export async function connect(theme: object): Promise&lt;StellarSigner> {
 const flyby = await findSession({ network, hub }, app, key);
 if (!flyby) showHandOver();  // the record is home</code></pre><p>The <code>status</code> of a session you have open already works as the first argument. It fails if the operator has not said where it answers, or if someone else answers there. An operator says it with <a href="/docs/operator/"><code>--url</code></a>.</p>
 </section>
+<section id="regions">
+<h2>Play in the nearest region</h2>
+<p>An app can run in several regions, each with a session and contracts of its own. <code>pickRegion</code> asks them all at once and gives the one with room that answers this page fastest, after about a second:</p><pre data-name="Your page"><code>import { openFlyby, pickRegion } from "@flyby/sdk";
+
+const asked = new URLSearchParams(location.search).get("region");
+const region = await pickRegion(REGIONS, [asked, sessionStorage.getItem("region")]);
+sessionStorage.setItem("region", region.name);
+const contracts = await (await fetch(`${region.site}/app.json`)).json();
+const flyby = await openFlyby(region.gateway, { expect: contracts });</code></pre><p>A name in the second argument that is one of yours is taken without asking. Players in different regions do not meet, so put the region in any link they share. Build the list into the page, each with a <code>name</code>, a <code>gateway</code> and whatever else you need, such as the <code>site</code> that says which contracts run there. That site has to allow other origins to read the file. <code>apps/holdfast/src/session.ts</code> does all of this.</p>
+</section>
 <section id="call-and-read">
 <h2>Call and read</h2>
 <pre data-name="Your page"><code>import { gas, NotTaken, refusal, run } from "@flyby/sdk";

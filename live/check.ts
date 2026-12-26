@@ -54,6 +54,16 @@ for (const { url } of council?.members ?? []) {
   console.log("ok", url, block - seen, "blocks behind");
 }
 
+// A page plays in another region only if that one's own page lets it read this, and the session there is the one it names.
+for (const { name, gateway, site } of JSON.parse(process.env.VITE_HOLDFAST_REGIONS || "[]") as { name: string; gateway: string; site: string }[]) {
+  const answer = await get(`${site}/game.json`);
+  assert.equal(answer.headers.get("access-control-allow-origin"), "*", `${site}/game.json`);
+  const { hub, operator } = (await answer.json()) as { hub: string; operator: number };
+  const there = (await (await get(`${gateway}/status`)).json()) as { hub: string; operator: number };
+  assert.deepEqual([there.hub, there.operator], [hub, operator], gateway);
+  console.log("ok", "region", name);
+}
+
 /** Waits for the first event of an app that a program of ours keeps moving, also when nobody plays. Tapline opens
  * nothing for a while around an hour and a half hour. */
 async function moves(what: string, page: string) {
