@@ -13,6 +13,12 @@ const WAIT_MS = 100;
  * makes one now and then, for whoever looks at the time. */
 export const GAP_MS = 2;
 export const HEARTBEAT_MS = 100;
+/** While a page shows the height, it is to run: this comes to some hundred blocks a second. */
+export const SHOWN_MS = 9;
+/** How long a page that shows it counts, which asks again every second or two. */
+const SHOWS_MS = 5000;
+/** With more calls than this in a second they make the blocks, and an empty one between would hold up the next call. */
+const BUSY = 20;
 
 export type Pace = ReturnType<typeof startPace>;
 
@@ -32,6 +38,9 @@ export function startPace(
   const stop = new AbortController();
   let until = Date.now() + lingerMs;
   let sparing = false;
+  let shownUntil = 0;
+  let calls = 0;
+  let busy = false;
   let blockMs = fastMs;
   /** The most that the council can keep up with, as far as we know. */
   let quickMs = fastMs;
@@ -46,7 +55,8 @@ export function startPace(
     if (!onDemand) return { mode: "interval", intervalMilliseconds: String(ms) };
     // Calls of background programs come while it rests too, and a council that is behind has to be waited for then as well.
     const gap = sparing ? ms : quickMs > fastMs ? quickMs : GAP_MS;
-    return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: Math.max(ms, HEARTBEAT_MS) };
+    const shown = Date.now() < shownUntil && !busy && !sparing && quickMs === fastMs;
+    return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: shown ? SHOWN_MS : Math.max(ms, HEARTBEAT_MS) };
   }
 
   function set(ms: number) {
@@ -79,6 +89,7 @@ export function startPace(
   const checking = (async () => {
     while (!stop.signal.aborted) {
       await wait();
+      [busy, calls] = [calls > BUSY, 0];
       await set(Date.now() < until && !sparing ? quickMs : idleMs);
       await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
     }
@@ -88,10 +99,17 @@ export function startPace(
     blockMs: () => blockMs,
     /** Someone made a call or began to follow events. */
     async called() {
+      calls++;
       until = Date.now() + lingerMs;
       if (sparing || (blockMs === quickMs && !unsure)) return;
       speedUp ??= set(quickMs).finally(() => (speedUp = undefined));
       if (!onDemand) await speedUp;
+    },
+    /** A page shows the height to someone. */
+    shown() {
+      const already = Date.now() < shownUntil;
+      shownUntil = Date.now() + SHOWS_MS;
+      if (onDemand && !already) void set(blockMs);
     },
     /** Whether to run slowly even with someone there. */
     spare(yes: boolean) {

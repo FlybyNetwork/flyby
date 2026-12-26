@@ -341,6 +341,7 @@ export async function startServer(options: ServerOptions) {
     const background = url.searchParams.has("background");
     switch (`${request.method} ${url.pathname}`) {
       case "GET /status": {
+        if (url.searchParams.has("shown")) pace.shown();
         const { blockHeight } = await client.getChainTip();
         return json(who, response, { ...options.status, block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }

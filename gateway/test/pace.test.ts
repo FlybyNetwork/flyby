@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { GAP_MS, HEARTBEAT_MS, startPace } from "../src/pace.ts";
+import { GAP_MS, HEARTBEAT_MS, SHOWN_MS, startPace } from "../src/pace.ts";
 
 test("an engine that makes blocks on demand rests between calls without answering slower, and slows down only to spare the disk", async (t) => {
   let behind = 0;
@@ -35,5 +35,19 @@ test("an engine that makes blocks on demand rests between calls without answerin
   for (let i = 0; i < 100 && said.minGapMilliseconds < 15; i++) await sleep(50);
   assert(said.minGapMilliseconds >= 15 && said.heartbeatMilliseconds === 500, JSON.stringify(said));
   behind = 0;
+  await becomes(GAP_MS, 500);
+  pace.shown();
+  await becomes(GAP_MS, SHOWN_MS);
+  // Calls make the blocks themselves, and would only wait for the empty ones.
+  const playing = setInterval(() => void pace.called(), 10);
+  await becomes(GAP_MS, HEARTBEAT_MS);
+  clearInterval(playing);
+  pace.shown();
+  await becomes(GAP_MS, SHOWN_MS);
+  pace.spare(true);
+  await becomes(500, 500);
+  pace.spare(false);
+  // Nobody says that it is shown any more.
+  await sleep(5000);
   await becomes(GAP_MS, 500);
 });

@@ -60,6 +60,11 @@ export function blockNow(now = performance.now()) {
   return last.block + ((latest?.perSecond ?? 0) * since) / 1000;
 }
 
+/** A page left open must not keep the session making blocks, each of which stays on its disk. */
+const LEFT_MS = 120_000;
+let touched = performance.now();
+for (const kind of ["pointermove", "pointerdown", "scroll", "keydown"]) addEventListener(kind, () => (touched = performance.now()), { passive: true });
+
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** The height for reading, at every frame. It never steps back when the measured pace was a little too high. */
@@ -100,7 +105,7 @@ async function readSession() {
   for (;;) {
     await seen();
     try {
-      const answer = await fetch(`${GATEWAY}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
+      const answer = await fetch(`${GATEWAY}/status${performance.now() - touched < LEFT_MS ? "?shown" : ""}`, { signal: AbortSignal.timeout(ANSWER_MS) });
       // It answers, only not to so many calls from one place. The last figures stand meanwhile.
       if (answer.status === 429) {
         if (!latest) for (const take of sessions) take(latest, true);
