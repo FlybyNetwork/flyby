@@ -3,7 +3,7 @@ import { blockHeight, type ContractAddress, Ed25519Signer, fromBase58, toBase58 
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
-import { type Client, connect, gas, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
+import { blocksIn, type Client, connect, gas, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import {
   addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
@@ -183,16 +183,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     return follow(url, { ...options, take }, alone, saw);
   }
 
-  /** A time counted in blocks of 10 ms. A session that makes them on demand may make more meanwhile. */
-  const scaled = (blocks: bigint) => (blocks * 10n) / BigInt(Math.min(10, status.blockMs));
-
   /** Saves asking for the newest block before a call, while we know of one that is hardly older. */
   function expiring(request: Parameters<Wallet["executeAndWait"]>[0]) {
     const age = performance.now() - tip.at;
     const { expiryBlocks, ...rest } = request;
-    if (!expiryBlocks) return request;
-    const blocks = scaled(expiryBlocks);
-    if (age > FRESH_MS) return { ...rest, expiryBlocks: blocks };
+    if (!expiryBlocks || age > FRESH_MS) return request;
+    const blocks = blocksIn(expiryBlocks, status.blockMs);
     return { ...rest, blockExpiryHeight: blockHeight(tip.height + blocks + BigInt(Math.ceil(age / status.blockMs))) };
   }
 
@@ -210,11 +206,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** A session key: it signs on the engine only and never holds anything on Stellar. */
     wallet(seed: Uint8Array): Wallet {
       const signer = Ed25519Signer.fromSeed(seed);
-      const wallet = openWallet(client, signer);
+      const wallet = openWallet(client, signer, status.blockMs);
       // The client library gives a deployment 100 blocks from the newest one, and takes no other number.
       const getChainTip: Client["getChainTip"] = async () => {
         const tip = await client.getChainTip();
-        return { ...tip, blockHeight: blockHeight(tip.blockHeight + scaled(100n) - 100n) };
+        return { ...tip, blockHeight: blockHeight(tip.blockHeight + blocksIn(100n, status.blockMs) - 100n) };
       };
       const { deployContractAndWait } = openWallet({ ...client, getChainTip }, signer);
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {

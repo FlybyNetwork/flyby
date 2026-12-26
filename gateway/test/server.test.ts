@@ -952,6 +952,40 @@ test("whoever has the answer to a call reads what it did", { skip: !process.env.
   assert.deepEqual(late, []);
 });
 
+test("the receipts an engine tells with its blocks are those it gives when asked", { skip: !process.env.FLYBY_ENGINE }, async () => {
+  const ask = async (method: string, params: object) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+    return (await (await fetch(options.node, { method: "POST", headers: { "content-type": "application/json" }, body })).json()).result;
+  };
+  const players = Array.from({ length: 6 }, () => openWallet(flyby.client, Ed25519Signer.fromSeed(randomBytes(32))));
+  for (const { account } of players) await fund(operator, account.address, 300n * TOKEN);
+  const feeds = await Promise.all(players.slice(0, 5).map((player) => feedOf(player)));
+  let after = (await ask("getChainTip", {})).blockHeight, over = false;
+  const told = new Map<string, unknown>(), sizes: number[] = [];
+  const following = (async () => {
+    while (!over) {
+      const { blockHeight, transactions, receipts } = await ask("flyby_next", { after, waitMs: 200 });
+      assert.equal(receipts.length, transactions.length);
+      after = blockHeight;
+      if (transactions.length) sizes.push(transactions.length);
+      for (const [i, hash] of transactions.entries()) told.set(hash, receipts[i]);
+    }
+  })();
+  let refused = 0;
+  for (let round = 1n; round <= 60n; round++) {
+    await Promise.all(players.map((player, i) =>
+      // The last one keeps no feed, so each of its calls is refused.
+      run(player, push(feeds[i] ?? feeds[0]!, round), FlybyFeed.v0_1.push).catch((e) => (assert.equal(e.message, "NotKeeper"), refused++))));
+  }
+  await sleep(500);
+  over = true;
+  await following;
+  assert.equal(refused, 60);
+  assert(told.size >= 360, `${told.size}`);
+  assert(sizes.some((n) => n > 1), "never two in one answer");
+  for (const [transactionHash, receipt] of told) assert.deepEqual(receipt, await ask("getTransactionReceipt", { transactionHash }));
+});
+
 test("a call and its answer take one trip to the gateway", async (t) => {
   const player = flyby.wallet(randomBytes(32));
   await fund(operator, player.account.address, 300n * TOKEN);
@@ -1019,7 +1053,7 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     return (await (await fetch(options.node, { method: "POST", headers: { "content-type": "application/json" }, body })).json()).result;
   };
   const tip = async () => Number((await ask("getChainTip", {})).blockHeight);
-  const asked: string[] = [];
+  const missed = new Set<string>();
   let over = false;
   // Tells of a few blocks at a time, so that the gateway is several answers behind now and then.
   async function next(after: number | undefined) {
@@ -1041,7 +1075,7 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     if (method === "flyby_next") {
       return response.end(JSON.stringify({ jsonrpc: "2.0", id, result: await next(params.after === undefined ? undefined : Number(params.after)) }));
     }
-    asked.push(method);
+    if (method === "getTransactionReceipt") missed.add(params.transactionHash);
     response.end(JSON.stringify({ jsonrpc: "2.0", id, result: await ask(method, params) }));
   }).listen(9627);
   t.after(() => {
@@ -1057,7 +1091,8 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
   await new Promise<void>((connected) => {
     t.after(near.follow({ contracts: [feed], connected, take: (events) => seen.push(...events.map(({ tx, block }) => ({ tx: String(tx), block: Number(block) }))) }));
   });
-  seen.length = asked.length = 0;
+  seen.length = 0;
+  missed.clear();
   const made: { hash: string; block: number }[] = [];
   for (let round = 0; round < 10; round++) {
     const receipts = await Promise.all([1, 2, 3, 4].map((i) => run(player, push(feed, BigInt(round * 4 + i)))));
@@ -1068,8 +1103,7 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
   assert.deepEqual(seen.map(({ block }) => block), seen.map(({ block }) => block).sort((a, b) => a - b));
   assert.deepEqual(seen.map(({ tx, block }) => `${block} ${tx}`).sort(), made.map(({ hash, block }) => `${block} ${hash}`).sort());
   // Only for a call whose block is told of late.
-  const missed = asked.filter((method) => method === "getTransactionReceipt").length;
-  assert(missed < made.length, `${missed} receipts did not come with the news`);
+  assert(missed.size < made.length, `${missed.size} receipts did not come with the news`);
 });
 
 test("the gateway waits out unfinished answers and never sends twice", async () => {

@@ -106,7 +106,8 @@ another session, `await findSession(flyby.status, app, key)` asks Stellar and op
 
 ## Mistakes to avoid
 
-- Do not treat `blockMs` in `/status` as a measurement. It is the target. Work out the
+- Do not treat `blockMs` in `/status` as a measurement. It is the target or, where `onDemand`
+  is true, the least time between two blocks, which are made as calls come. Work out the
   pace from how fast `block` rises. After five idle minutes the session rests at 2 blocks a second.
 - A programme that runs all day should open with `{ background: true }`, so it does not
   keep the session awake.

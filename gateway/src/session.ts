@@ -42,6 +42,7 @@ import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { startStock } from "./stock.ts";
 import { assetContract, hubCalls, payRent, uploadCode } from "./stellar.ts";
+import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
 
@@ -126,7 +127,7 @@ export async function startSession(options: SessionOptions) {
     await options.onEngine?.();
     const journal = new Journal(join(dir, "journal.db"), node.url);
     const client = await connect(node.url, { fetch: journal.fetch });
-    const wallet = openWallet(client, keys.engine);
+    const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
     const file = join(dir, "session.json");
     const numbersFile = join(dir, "numbers.json");
     if (!existsSync(file)) {

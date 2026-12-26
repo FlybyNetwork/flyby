@@ -79,7 +79,10 @@ export function connect(rpcUrl: string, options?: HttpTransportOptions) {
   return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new Transport(rpcUrl, options) });
 }
 
-export function openWallet(client: Client, signer: Ed25519Signer) {
+/** A time counted in blocks of 10 ms, in those of a session that may make them this much sooner. */
+export const blocksIn = (blocks: bigint, blockMs: number) => (blocks * 10n) / BigInt(Math.min(10, blockMs));
+
+export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) {
   const account = createPubkeyAccount({ signer, nonce: 0n });
   const wallet = createWalletClient({ client, account });
   /** A call that lost to another in its block is tried by the engine a few times and
@@ -100,7 +103,14 @@ export function openWallet(client: Client, signer: Ed25519Signer) {
       },
     });
   };
-  return { ...wallet, executeAndWait };
+  /** The client library gives a call 100 blocks if nobody says. */
+  const inTime = <R extends { expiryBlocks?: bigint; blockExpiryHeight?: unknown }>(request: R) =>
+    request.blockExpiryHeight === undefined ? { ...request, expiryBlocks: blocksIn(request.expiryBlocks ?? 100n, blockMs) } : request;
+  return {
+    ...wallet,
+    execute: ((request) => wallet.execute(inTime(request))) as typeof wallet.execute,
+    executeAndWait: ((request, wait) => executeAndWait(inTime(request), wait)) as typeof wallet.executeAndWait,
+  };
 }
 
 export function gas(limit = CALL_GAS) {
