@@ -621,9 +621,13 @@ fn no_column_opens_while_taps_on_many_are_not_settled() {
         g.run("anyone", move || app().open(column))
     };
     let mut ahead = 2;
+    let mut wins: Vec<i128> = vec![];
     let stopped = loop {
         assert!(ahead < 60, "nothing stopped it");
+        // The newest is over only now, and may yet be settled in time.
+        let (late, free) = (wins.iter().rev().skip(1).sum::<i128>(), g.free());
         let opened = open(ahead);
+        assert_eq!(opened.is_success(), late <= free / 10);
         if !opened.is_success() {
             opened.fails(TaplineError::LosingFast);
             break ahead;
@@ -636,6 +640,11 @@ fn no_column_opens_while_taps_on_many_are_not_settled() {
                 .assert_success();
             g.next_block();
         }
+        let won = |name| {
+            g.tap_of(name, ahead, ROW_NOW + 2)
+                .map(|tap| tap.payout - tap.stake)
+        };
+        wins.push(PLAYERS.into_iter().filter_map(won).sum());
         for second in ahead * COLUMN - 9..ahead * COLUMN + COLUMN {
             let up = (second == ahead * COLUMN + 1) as u64 * 2;
             g.price(second as i64 * 1000 + 100, PRICE + up * ROW);
@@ -659,6 +668,40 @@ fn no_column_opens_while_taps_on_many_are_not_settled() {
     // It lost more than a tenth by then or did not, but nothing is in doubt any more.
     let down = FUND - g.free();
     assert_eq!(open(stopped + 131).is_success(), down <= g.free() / 10);
+}
+
+/// Whatever is tapped on the column that takes over, not one unit less is late.
+#[test]
+fn a_late_tap_counts_as_late_after_its_place_is_taken_over() {
+    let g = Game::new();
+    g.open(2);
+    let limit = g.room(2).unwrap() / 8;
+    let pays = g.board(2)[8] as i128;
+    g.tap("alice", 2, ROW_NOW + 2, limit * 100 / (pays - 100), 0)
+        .assert_success();
+    g.next_block();
+    let tap = g.tap_of("alice", 2, ROW_NOW + 2).unwrap();
+    let won = tap.payout - tap.stake;
+    for second in 7..64 * COLUMN {
+        g.price(second as i64 * 1000 + 100, PRICE + second % 2 * ROW);
+    }
+    g.open(2 + 64);
+    // This one is not late, and changes nothing.
+    g.tap("bob", 2 + 64, ROW_NOW + 2, 100, 0).assert_success();
+    g.next_block();
+    let more = g.free() - (won * 10 - 1);
+    g.run("owner", move || app().withdraw(more))
+        .assert_success();
+    g.next_block();
+    let column = g.column + 65;
+    g.run("anyone", move || app().open(column))
+        .fails(TaplineError::LosingFast);
+    g.run("owner", || token().adjust_allowance(&who("tapline"), 1))
+        .assert_success();
+    g.next_block();
+    g.run("owner", || app().fund(1)).assert_success();
+    g.next_block();
+    g.open(65);
 }
 
 /// The pool pays big wins column after column until no new one opens.
