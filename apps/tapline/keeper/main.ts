@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { openFlyby } from "@flyby/sdk";
+import { lasting, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
 import { DOLLAR } from "../src/market.ts";
@@ -21,6 +21,23 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator } = flyby.status;
+// The game was played in XLM before. Bets that are open there still have to be settled,
+// whether or not the new market gets its pool.
+const old = join(values.dir, `keeper-${flyby.status.port}.json`);
+if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
+  const last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, ending: true, report: log });
+  const ending = setInterval(async () => {
+    if (!last.isDone()) return;
+    clearInterval(ending);
+    // The last settlement may still be undone, and nobody looks again after this.
+    await lasting(flyby);
+    await last.stop();
+    // Its keys stay, as the old pool is theirs.
+    renameSync(old, `${old}.${toBase58(last.app)}.ended`);
+    log({ kind: "ended", app: toBase58(last.app) });
+  }, 1000);
+}
+
 const keeper = await startKeeper(flyby, {
   file: join(values.dir, `market-${flyby.status.port}.json`),
   pool: BigInt(values.pool) * DOLLAR,
@@ -35,20 +52,6 @@ log({ kind: "ready", app: toBase58(keeper.app) });
 const fill = () => void topUp(flyby, keeper.app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();
 setInterval(fill, 600_000);
-
-// The game was played in XLM before. Bets that are open there still have to be settled.
-const old = join(values.dir, `keeper-${flyby.status.port}.json`);
-if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
-  const last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, ending: true, report: log });
-  const ending = setInterval(async () => {
-    if (!last.isDone()) return;
-    clearInterval(ending);
-    await last.stop();
-    // Its keys stay, as the old pool is theirs.
-    renameSync(old, `${old}.ended`);
-    log({ kind: "ended", app: toBase58(last.app) });
-  }, 1000);
-}
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {

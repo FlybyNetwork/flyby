@@ -1,8 +1,9 @@
 import { Asset, contract, Keypair, Operation, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { addressOf, friendbot, lateBy, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
 
-/** A trustline costs a small fee, and has the account keep half an XLM. */
-const ENOUGH = 5n * TOKEN;
+/** An account has to keep half an XLM for each thing it holds, two for itself, and one for the new trustline. */
+const RESERVE = TOKEN / 2n;
+const enough = (holds: number) => TOKEN + RESERVE * BigInt(holds + 3);
 
 /** The asset that a token's contract on Stellar stands for. */
 async function assetOf(net: StellarNetwork, token: string) {
@@ -16,6 +17,17 @@ async function assetOf(net: StellarNetwork, token: string) {
   return asset;
 }
 
+/** Whether an account on Stellar can be paid a token. A contract's account always can. */
+export async function isTrusting(net: StellarNetwork, address: string, token: string) {
+  return address.startsWith("C") || hasLine(net, address, await assetOf(net, token));
+}
+
+const hasLine = (net: StellarNetwork, address: string, asset: Asset) =>
+  openRpc(net).getTrustline(address, asset).then(() => true, (e) => {
+    if (!String(e).includes("not found")) throw e;
+    return false;
+  });
+
 /** Sees to it that an account on the test network can be paid a token: makes it if it is new, and gives it a trustline,
  * which its owner has to approve once. `asks` is called just before. A contract's account needs none of this. */
 export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner, token: string, asks = () => {}) {
@@ -23,11 +35,8 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
   const server = openRpc(net);
   if (!(await server.getAccount(address).then(() => true, () => false))) await friendbot(net, address);
   const asset = await assetOf(net, token);
-  const has = await server.getTrustline(address, asset).then(() => true, (e) => {
-    if (!String(e).includes("not found")) throw e;
-  });
-  if (has) return;
-  await refill(net, address, ENOUGH);
+  if (await hasLine(net, address, asset)) return;
+  await refill(net, address, enough((await server.getAccountEntry(address)).numSubEntries));
   const sign = async () => {
     const plain = new TransactionBuilder(await server.getAccount(address), { fee: "100000", networkPassphrase: net.passphrase })
       .addOperation(Operation.changeTrust({ asset }))

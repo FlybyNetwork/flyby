@@ -835,9 +835,9 @@ test("the faucet and the calls are limited per caller", async () => {
   assert.deepEqual(codes, [200, 200, 200, 429]);
   assert.equal((await call("/faucet", { engine }, "9.9.9.9, 2.2.2.2")).status, 429);
   assert.equal((await call("/faucet", { engine }, "3.3.3.3")).status, 200);
-  // Who asks for a twentieth of the gift may ask twenty times as often, but not for an account on Stellar.
-  const small = await Promise.all(Array.from({ length: 61 }, () => call("/faucet", { engine, tokens: 1 }, "5.5.5.5")));
-  assert.deepEqual([200, 429].map((code) => small.filter(({ status }) => status === code).length), [60, 1]);
+  // Who asks for less may ask more often, up to a point, but not for an account on Stellar.
+  const small = await Promise.all(Array.from({ length: 11 }, () => call("/faucet", { engine, tokens: 1 }, "5.5.5.5")));
+  assert.deepEqual([200, 429].map((code) => small.filter(({ status }) => status === code).length), [10, 1]);
   const stellar = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
   const accounts = [];
   for (let i = 0; i < 4; i++) accounts.push((await call("/faucet", { engine, stellar, tokens: 1 }, "6.6.6.6")).status);

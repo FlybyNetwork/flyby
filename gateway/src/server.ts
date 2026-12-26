@@ -349,7 +349,7 @@ export async function startServer(options: ServerOptions) {
         // What it gives pays for more to be stored. Our own apps need it to start again.
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
         // The limit is there for what can be stored, and for Stellar's own faucet.
-        if (!gifts(who, stellar ? 1 : (tokens ?? GIFT) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
+        if (!gifts(who, stellar ? 1 : Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
         await options.faucet(to, stellar, isOurs(who), tokens);
         return json(who, response, {});
       }
@@ -582,6 +582,8 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;
+/** Fewer count as this many, as the test dollars that come with them stay the same. */
+const COUNTED = 6;
 /** The operator's own programs, which run beside the gateway and do not come through its proxy. */
 const OWN = "own";
 /** Before the number of a member of the council. No address begins like this. */

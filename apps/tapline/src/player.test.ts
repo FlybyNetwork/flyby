@@ -83,6 +83,15 @@ test("a gift whose answer was lost is found, not asked for again", async () => {
   assert.equal(done.gifts, 1);
 });
 
+test("dollars that came since the page last looked, by another tab or an answer that was lost late, are found", async () => {
+  const { flyby, done } = fresh();
+  const [one, two] = [new Player(flyby, address(1)), new Player(flyby, address(1))];
+  await Promise.all([one.funds(), two.funds()]);
+  await one.ready();
+  await two.ready();
+  assert.equal(done.gifts, 1);
+});
+
 test("a faucet that refuses is asked again by the next tap, and one that is out of dollars says so", async () => {
   const { flyby, balances, done } = fresh();
   const give = flyby.faucet;

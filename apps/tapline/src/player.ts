@@ -87,7 +87,8 @@ export class Player extends Account {
         await new Promise((done) => setTimeout(done, 100));
       }
     };
-    const before = age() < ASKED_MS && (await come(() => age() >= ASKED_MS));
+    // Looks first even if nothing was asked for: another tab may have been, or an answer came to nobody.
+    const before = await come(() => age() >= ASKED_MS);
     if (before) return before;
     // The faucet may answer without dollars when it has too few itself.
     for (let tries = 0; tries < 3; tries++) {

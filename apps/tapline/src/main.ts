@@ -8,7 +8,7 @@ import { whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { xlm } from "../../money.ts";
 import { passkey } from "../../passkey.ts";
-import { trust } from "../../trust.ts";
+import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, remember, ROW, STAKES } from "./market.ts";
@@ -100,6 +100,8 @@ for (const amount of STAKES) {
 
 /** Someone who has tapped needs no telling how. */
 const TAPPED = "tapline-tapped";
+/** They may have money from before that nothing on this page tells of. */
+const isBack = !!localStorage.getItem(TAPPED);
 function tapped() {
   if ($("start").hidden) return;
   $("start").hidden = true;
@@ -124,7 +126,7 @@ async function tap(column: number, row: number) {
   const from = performance.now();
   let ready = false;
   try {
-    if (await player.ready()) notice("You had run out, so here are 1,000 more test dollars.");
+    if (await player.ready()) notice("Here are 1,000 more test dollars.");
     ready = true;
     await player.tap(column, row, cost, BigInt(Math.floor(pays * 0.9)));
     $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
@@ -194,7 +196,7 @@ async function showBalance() {
 /** The way out: the button in the header, and what it opens. */
 function showCash() {
   const some = !!money;
-  $("cash").hidden = !oldMoney && !(some && (hasWon || settled.size >= 3));
+  $("cash").hidden = !oldMoney && !(some && (isBack || hasWon || settled.size >= 3));
   if ($("cash").hidden && !cashingOut) $("out").hidden = true;
   $("sum").textContent = some ? `Cash out ${dollars(money!)}` : "Cash out";
   cashTo = player!.payee;
@@ -203,6 +205,12 @@ function showCash() {
   $("new").hidden = !some;
   $("old").hidden = !oldMoney;
   $("old").textContent = `Send back ${xlm(oldMoney)} XLM from before`;
+}
+
+/** XLM from when the game was played in that. Bets of then may still be settled, which this page hears nothing of. */
+async function readOld() {
+  oldMoney = await player!.balance();
+  showCash();
 }
 
 /** `live` is an event as it happens; one read back later makes no sound. */
@@ -241,6 +249,7 @@ async function resync() {
   for (const key of gone) marks.delete(key);
   if (gone.length) notice("The session restarted and undid your last tap. You have your stake back.");
   void showBalance();
+  if (!cashingOut) readOld().catch(console.warn);
 }
 
 /** Where money can go: an account behind a passkey, one in a wallet, or one whose key this page has. */
@@ -276,8 +285,14 @@ async function cashOut(flyby: Flyby, how?: How | "old") {
   try {
     if (how && how !== "old") {
       player!.payee = to = await accountOf(flyby, how);
+      // They went back to playing meanwhile.
+      if ($("out").hidden) throw new NotTaken(`Your account ${short(to)} is ready, and nothing was sent. "Cash out" sends to it`);
       // Taps went on meanwhile.
       if (!(await player!.funds()).held) throw new NotTaken("Your account is ready, but there is nothing to send right now");
+    }
+    if (!how && !(await isTrusting(flyby.status.network, to!, player!.token))) {
+      player!.payee = undefined;
+      throw new NotTaken(`${short(to!)} does not hold test dollars any more, so nothing was sent. Pick where they go again`);
     }
     sending = true;
     step(`Sending it to ${short(to!)}`);
@@ -293,7 +308,7 @@ async function cashOut(flyby: Flyby, how?: How | "old") {
     $("out").hidden = true;
   } catch (e) {
     console.error(e);
-    notice(sending ? whyNotSent(e) : whyNoAccount(e, how));
+    notice(sending ? whyNotSent(e, how) : whyNoAccount(e, how));
   } finally {
     cashingOut = false;
     step("");
@@ -302,9 +317,10 @@ async function cashOut(flyby: Flyby, how?: How | "old") {
   }
 }
 
-function whyNotSent(e: unknown) {
+function whyNotSent(e: unknown, how?: string) {
   if (e instanceof NotTaken) return `${e.message}.`;
   if (refusal(e)) return "The cash-out was refused. Your balance is untouched.";
+  if (how === "old") return "No answer to that. If it went through, its button goes away in a moment.";
   return "No answer to the cash-out. Your balance will show whether it went through.";
 }
 
@@ -348,11 +364,7 @@ async function open() {
   const me = player.address.join();
   $("start").hidden = !!localStorage.getItem(TAPPED);
   void showBalance();
-  // Old visitors only, so nobody waits for it.
-  player.balance().then((left) => {
-    oldMoney = left;
-    showCash();
-  }, console.warn);
+  setInterval(() => void (document.hidden || readOld().catch(console.warn)), 15_000);
   // A page that nobody is at asks for no dollars. One who moves the pointer or presses a key has them before the first tap.
   const early = () => {
     removeEventListener("pointermove", early);
