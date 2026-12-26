@@ -412,7 +412,10 @@ export async function startServer(options: ServerOptions) {
     } finally {
       unready.add(who, -held);
     }
-    if (size > MAX_BODY) throw new Refusal(413, "Too large");
+    if (size > MAX_BODY) {
+      calls(who, size / BYTES_A_CALL, true);
+      throw new Refusal(413, "Too large");
+    }
     try {
       const value = JSON.parse(Buffer.concat(parts).toString());
       if (value && typeof value === "object" && !Array.isArray(value)) return { value, size };

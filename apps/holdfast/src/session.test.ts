@@ -175,11 +175,21 @@ test("a seated player who was away comes back to life", async () => {
 });
 
 test("a line that is down while a player comes back to life costs them no seat", async () => {
+  // As the SDK says them, which client.test.ts holds it to.
+  const passing = ["Nothing was sent: the session did not answer", "The gateway turned the call away every time: this address asks for too much at once"];
   spawn = () => {
-    if (spawned < 4) throw new sdk.NotTaken("Nothing was sent: fetch failed");
+    if (spawned < 4) throw new sdk.NotTaken(passing[spawned % 2]);
   };
   await play();
   assert.deepEqual([joined, spawned, me()?.alive], [[7], 4, true]);
+});
+
+test("a seated player whom a full session does not bring back hears why at once", async () => {
+  spawn = () => {
+    throw new sdk.NotTaken("This session has nearly run out of room");
+  };
+  await assert.rejects(play(), /run out of room/);
+  assert.equal(spawned, 1);
 });
 
 test("a seated player hears that the arena is closed", async () => {

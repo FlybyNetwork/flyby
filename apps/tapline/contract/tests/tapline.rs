@@ -707,6 +707,16 @@ fn a_late_tap_counts_as_late_after_its_place_is_taken_over() {
 /// The pool pays big wins column after column until no new one opens.
 #[test]
 fn a_pool_that_loses_fast_stops_opening_columns_for_a_while() {
+    loses_fast_after(0);
+}
+
+/// What it won just before makes up for as much.
+#[test]
+fn a_pool_that_won_can_lose_as_much_more() {
+    loses_fast_after(5);
+}
+
+fn loses_fast_after(won: u64) {
     let g = Game::new();
     let row = ROW_NOW + 2;
     let open = |ahead: u64| {
@@ -731,8 +741,9 @@ fn a_pool_that_loses_fast_stops_opening_columns_for_a_while() {
             g.next_block();
         }
         // The last column taken before the stop is still paid in full.
-        for second in ahead * COLUMN - 9..ahead * COLUMN + COLUMN {
-            let up = (second == ahead * COLUMN + 1) as u64 * 2;
+        for second in ahead * COLUMN - 9..=ahead * COLUMN + COLUMN {
+            let hit = ahead >= 2 + won * 3 && second == ahead * COLUMN + 1;
+            let up = hit as u64 * 2;
             g.price(second as i64 * 1000 + 100, PRICE + up * ROW);
         }
         for name in PLAYERS {
@@ -743,7 +754,7 @@ fn a_pool_that_loses_fast_stops_opening_columns_for_a_while() {
         assert_eq!(g.balance("tapline"), g.free());
         ahead += 3;
     };
-    assert!(lost < FUND / 5, "{lost}");
+    assert!(ahead > 2 + won * 3 && lost < FUND / 5, "{lost}");
 
     // An hour or two later it goes on by itself.
     let later = 7200 / COLUMN;
