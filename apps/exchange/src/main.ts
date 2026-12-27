@@ -375,7 +375,7 @@ async function begin(flyby: Flyby, how: How) {
     if (how === "wallet") wallet = await connect(WALLET_LOOK);
     if (how === "passkey") {
       showSteps();
-      wallet = await passkey(flyby.status.network, "Exchange", BigInt(START) * TOKEN);
+      wallet = await passkey(flyby.status.network, "Exchange");
     }
   } catch (e) {
     console.warn(e);

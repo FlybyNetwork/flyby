@@ -33,6 +33,47 @@ async function ask<T>(question: Promise<T>) {
   }
 }
 
+/** So that the list is there when it is asked for. */
+export const loadWallets = () => loaded({});
+
+export interface Wallet {
+  id: string;
+  name: string;
+  icon: string;
+  /** Whether it can be used right away. If not, its page has it. */
+  isHere: boolean;
+  url: string;
+  /** This page was opened by the wallet's own browser. */
+  isAround: boolean;
+}
+
+/** The wallets for Stellar, those that are here first. Takes a second at most. */
+export async function listWallets(): Promise<Wallet[]> {
+  const { kit: all } = await loaded({});
+  const wallets = (await all.refreshSupportedWallets()).map(({ id, name, icon, url, isAvailable, isPlatformWrapper }) => ({
+    // People know it by the name it had.
+    id, name: id === "varial" ? "Varial (Freighter)" : name, icon, url, isHere: isAvailable, isAround: isPlatformWrapper,
+  }));
+  return wallets.sort((a, b) => Number(b.isHere) - Number(a.isHere));
+}
+
+/** Asks a wallet of the list for its account. */
+export async function pickWallet(id: string) {
+  const { kit: all } = await loaded({});
+  all.setWallet(id);
+  return (await ask(all.fetchAddress())).address;
+}
+
+/** A wallet that was picked before, also on another page. It is only asked once there is something to sign. */
+export const reopen = (id: string, address: string): StellarSigner => ({
+  address,
+  signTransaction: async (xdr, options) => {
+    const { kit: all } = await loaded({});
+    all.setWallet(id);
+    return ask(all.signTransaction(xdr, options));
+  },
+});
+
 /** The kit's list of wallets knows only the mouse. This lets the keyboard use it, until the function it gives is called. */
 function withKeys(list: HTMLElement, close: () => void) {
   const mend = () => {

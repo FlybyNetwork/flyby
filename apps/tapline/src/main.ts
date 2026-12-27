@@ -1,7 +1,7 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/martian-mono";
 import "./style.css";
-import { addressOf, engineAddress, type Flyby, needsMemo, NotTaken, openFlyby, refusal, TOKEN } from "@flyby/sdk";
+import { addressOf, engineAddress, type Flyby, needsMemo, NotTaken, openFlyby, refusal } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { choices } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
@@ -337,7 +337,7 @@ type How = "passkey" | "wallet" | "test";
 async function accountOf({ status: { network } }: Flyby, how: How) {
   if (how === "passkey") {
     step("Making an account that only you can spend from, with a passkey");
-    return (await passkey(network, "Tapline", 100n * TOKEN)).address;
+    return (await passkey(network, "Tapline")).address;
   }
   if (how === "wallet") step("Pick your wallet");
   const owner = how === "wallet" ? await connect(WALLET_LOOK) : player!.own;
