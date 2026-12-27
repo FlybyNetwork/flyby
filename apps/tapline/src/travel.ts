@@ -21,7 +21,7 @@ export function startTravel() {
   const pen = canvas.getContext("2d")!;
   const slider = $<HTMLInputElement>("zoom");
   const steps = [...document.querySelectorAll<HTMLButtonElement>("#steps button")];
-  const style = getComputedStyle(document.documentElement);
+  const style = getComputedStyle(canvas);
   const colour = (name: string) => style.getPropertyValue(`--${name}`).trim();
   const [paper, ink, mark, dim] = ["paper", "ink", "mark", "dim"].map(colour) as [string, string, string, string];
   let zoom = 0;
