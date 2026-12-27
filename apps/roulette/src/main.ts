@@ -12,7 +12,7 @@ import { startWheel } from "./draw.ts";
 import { type Bets, layTable } from "./grid.ts";
 import { Player, whyNot } from "./player.ts";
 import { startSounds } from "./sounds.ts";
-import { BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, roundAt, SPOTS, toneOf, total } from "./table.ts";
+import { BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, most, roundAt, SPOTS, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** A chip put down later than this before bets close would hardly get there. */
@@ -232,7 +232,10 @@ const joined = join().then(({ flyby, contracts }) => {
       if (!guess.isOld(mark)) {
         money = funds.held;
         // What was collected is not among the bets any more.
-        if (!rounds.get(round)!.isTold) Object.assign(rounds.get(round)!, bets);
+        const seen = rounds.get(round)!;
+        // Once bets are closed the table can only be cleared, which it is as soon as the number is known: before the ball rests.
+        const all = roundAt(clock.now()).isOpen ? bets.all : most(seen.all, bets.all, bets.mine.map((bet, spot) => bet + bets.computers[spot]!));
+        if (!seen.isTold) Object.assign(seen, bets, { all });
         showCash(money);
       }
       draw();

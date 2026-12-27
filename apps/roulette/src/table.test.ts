@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { called, dollars, due, pays, readTable, roundAt, short, SPOTS, toneOf, wins } from "./table.ts";
+import { called, dollars, due, most, pays, readTable, roundAt, short, SPOTS, toneOf, wins } from "./table.ts";
 
 const bets = (...on: [spot: number, amount: bigint][]) => {
   const all = Array<bigint>(SPOTS).fill(0n);
@@ -13,6 +13,10 @@ test("every spot keeps the bank one part in 37", () => {
   for (let spot = 0; spot < SPOTS; spot++) {
     assert.equal(NUMBERS.filter((number) => wins(spot, number)).length * pays(spot), 36, `spot ${spot}`);
   }
+});
+
+test("a table that was cleared keeps what was seen on it", () => {
+  assert.deepEqual(most(bets([3, 5n], [37, 2n]), bets(), bets([3, 1n], [9, 4n])), bets([3, 5n], [9, 4n], [37, 2n]));
 });
 
 test("a number wins its own spot, its colour, its half, its dozen and its column", () => {

@@ -47,6 +47,9 @@ export function wins(spot: number, number: number) {
 }
 
 export const total = (bets: readonly bigint[]) => bets.reduce((sum, bet) => sum + bet, 0n);
+/** The most of each spot in several counts of the same bets. */
+export const most = (...counts: (readonly bigint[])[]) =>
+  counts[0]!.map((_, spot) => counts.reduce((high, bets) => (bets[spot]! > high ? bets[spot]! : high), 0n));
 /** What a player's bets by spot pay once the ball is on `number`. */
 export const due = (bets: readonly bigint[], number: number) =>
   total(bets.map((bet, spot) => (wins(spot, number) ? bet * BigInt(pays(spot)) : 0n)));
