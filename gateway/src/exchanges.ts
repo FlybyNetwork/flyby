@@ -117,7 +117,7 @@ function follow(exchange: Exchange, coin: string) {
   open();
   const pings = exchange.ping && setInterval(() => socket?.readyState === 1 && socket.send(JSON.stringify(exchange.ping)), PING_MS);
   return {
-    said: () => (offers && Date.now() - heard < AWAY_MS && Date.now() - changed < STANDS_MS ? { price: middle(offers), at: heard } : undefined),
+    said: () => (offers && since(heard) < AWAY_MS && since(changed) < STANDS_MS ? { price: middle(offers), at: heard } : undefined),
     stop: () => {
       clearTimeout(retry);
       clearInterval(pings);
@@ -127,6 +127,9 @@ function follow(exchange: Exchange, coin: string) {
     },
   };
 }
+
+/** Either way, as this clock can be put right meanwhile. */
+const since = (time: number) => Math.abs(Date.now() - time);
 
 /** The average of those exchanges that agree, and since when enough of them have said so. */
 export function average(said: { price: number; at: number }[]) {

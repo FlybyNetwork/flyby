@@ -24,7 +24,7 @@ const { CollectEvent } = stream.v0_1;
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
-let now: Awaited<ReturnType<Payer["look"]>>;
+let now: Awaited<ReturnType<typeof read>>["found"];
 
 /** Seconds until it ends. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
@@ -69,7 +69,7 @@ function count() {
 async function read() {
   const place = me.place;
   const [mine, approved, found] = await Promise.all([me.balance(), me.approved(), place && me.look(place.session)]);
-  return { mine, approved, found };
+  return { mine, approved, found: found && { ...found, id: place!.session } };
 }
 
 function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
@@ -78,23 +78,32 @@ function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
   list().catch((e) => console.warn("Could not read what was sent:", e));
 }
 
-/** Far back in the past it can take a while to find, and nothing else waits for it. */
+let listing = false;
+/** Far back in the past it can take a while to find, and nothing else waits for it. One at a time, and again if there was news meanwhile. */
 async function list() {
-  const of = now;
-  const sent = of ? await payouts(me.place!.session, of) : [];
-  if (of !== now) return;
-  $("payouts").replaceChildren(...sent.slice(0, SHOWN).map((amount) => {
-    const row = document.createElement("li");
-    row.textContent = `${xlm(amount)} XLM sent to Stellar`;
-    return row;
-  }));
+  if (listing) return;
+  listing = true;
+  try {
+    for (let of: typeof now | null = null; of !== now; ) {
+      of = now;
+      const sent = of ? await payouts(of) : [];
+      if (of?.id !== now?.id) continue;
+      $("payouts").replaceChildren(...sent.slice(0, SHOWN).map((amount) => {
+        const row = document.createElement("li");
+        row.textContent = `${xlm(amount)} XLM sent to Stellar`;
+        return row;
+      }));
+    }
+  } finally {
+    listing = false;
+  }
 }
 
 /** Of a stream that is over, which changes no more: its payouts take the whole of the past to find. */
 let final: { id: bigint; sent: bigint[] } | undefined;
 
 /** What was sent to the worker so far, newest first. */
-async function payouts(id: bigint, { paid, over }: NonNullable<typeof now>) {
+async function payouts({ id, paid, over }: NonNullable<typeof now>) {
   if (!paid) return [];
   if (final?.id === id) return final.sent;
   // What none of them paid went out as it ended.

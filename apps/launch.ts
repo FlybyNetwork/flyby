@@ -1,7 +1,6 @@
 // Puts an app on Stellar and on a session: once per session, and again with --replace when its contracts change.
 // Usage, in the app's folder: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out public/app.json]
 
-import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -10,6 +9,7 @@ import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, t
 import { type contract, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save, topUp } from "./saved.ts";
+import { isStale } from "./stale.ts";
 
 interface Saved {
   stellar: string;
@@ -57,18 +57,6 @@ export interface App<Home> {
 const seed = () => randomBytes(32).toString("hex");
 
 const root = new URL("..", import.meta.url);
-/** Whether an app's contracts were changed after they were built. Without git there is no telling. */
-function isStale(name: string) {
-  const ask = (command: string, ...args: string[]) => execFileSync(command, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  try {
-    ask("git", "rev-parse", "--git-dir");
-    const built = readFileSync(new URL("contracts/sources.txt", root), "utf8").split("\n");
-    return ask("sh", "contracts/sources.sh", `apps/${name}/contract`, `apps/${name}/stellar`).trim().split("\n").some((line) => !built.includes(line));
-  } catch {
-    return false;
-  }
-}
-
 function fail(why: string): never {
   console.error(why);
   process.exit(1);
@@ -85,9 +73,10 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   });
   const files = [`contracts/engine/${engine}`, `contracts/stellar/${stellar}.wasm`].map((path) => new URL(path, root));
   const name = engine.replace(".rv32a", "");
-  const build = `Build them first: npm run contracts -- ${name}`;
+  const ours = existsSync(new URL(`apps/${name}/contract`, root));
+  const build = `Build them first: npm run contracts${ours ? ` -- ${name}` : ""}`;
   if (!files.every((file) => existsSync(file))) fail(`The contracts of ${name} are not built. ${build}`);
-  if (isStale(name)) {
+  if (ours && isStale(root, name)) {
     const why = `The contracts of ${name} were changed after they were built.`;
     if (values.replace) fail(`${why} ${build}`);
     console.log(`${why} Using the ones that were built.`);

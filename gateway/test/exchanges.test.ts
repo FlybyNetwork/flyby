@@ -147,6 +147,7 @@ test("a clock that ran ahead for a moment does not silence what follows", (t) =>
   all(1);
   assert.equal(price(), 0.1001);
   t.mock.timers.setTime(right + 100);
+  assert.equal(price(), undefined, "nor does what was heard then count");
   all(2);
   assert.equal(price(), 0.1001);
 });

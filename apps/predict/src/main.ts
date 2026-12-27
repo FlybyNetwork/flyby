@@ -196,9 +196,12 @@ on("claim", "Collecting", async () => {
 });
 
 const feed = engineAddress(flyby.status.feeds[0]!.engine);
+let looks = 0;
 /** The line of this round from before this page listened. */
 async function before(at: number) {
+  const look = ++looks;
   const kept = await lately(flyby.client, feed, at, ROUND_MS / 1000, 2);
+  if (look !== looks) return;
   trace = [...kept.filter((p) => p.at < trace[0]![0]).map((p): typeof trace[number] => [p.at, p.price * 1e8]), ...trace];
 }
 
