@@ -2,13 +2,28 @@ import "@fontsource-variable/bricolage-grotesque/wdth.css";
 import "@fontsource-variable/martian-mono";
 import "./site.css";
 import "./reading.css";
-import { hubLink, loadStatus, startChrome } from "./chrome.ts";
+import type { Status } from "@flyby/sdk";
+import { GATEWAY, hubLink, loadStatus, startChrome, stellarLink } from "./chrome.ts";
 import { PAIRS } from "./market.ts";
 
 startChrome();
 
 const $ = (id: string) => document.getElementById(id)!;
 const short = (address: string) => `${address.slice(0, 8)}…${address.slice(-4)}`;
+
+function totals(status: Status, markets: Record<string, string | undefined>) {
+  const session = Promise.all([import("@flyby/sdk"), import("./totals.ts")]).then(async ([{ engineAddress, openFlyby }, { homeOf }]) => {
+    // In the background, or this page would keep the session busy and measure that.
+    const flyby = await openFlyby(GATEWAY, { background: true });
+    return (app: string) => homeOf(flyby, engineAddress(app));
+  });
+  for (const [id, app] of Object.entries(markets)) {
+    void session.then((homeOf) => app && homeOf(app)).then(
+      (home) => $(id).replaceChildren(home ? stellarLink(status, home) : "none yet. A market made before there were totals goes on without"),
+      () => ($(id).textContent = "could not be read"),
+    );
+  }
+}
 
 async function session() {
   const status = await loadStatus();
@@ -19,6 +34,7 @@ async function session() {
   $("s-hub").replaceChildren(hubLink(status));
   $("s-app").textContent = btc ? short(btc.app) : "not known";
   $("s-app-xlm").textContent = xlm ? short(xlm.app) : "not known";
+  totals(status, { "s-home": btc?.app, "s-home-xlm": xlm?.app });
   $("s-feed").textContent = [PAIRS.btc, PAIRS.xlm].map((pair) => `${pair.name} ${short(status.feeds.find(({ name }) => name === pair.feed)!.engine)}`).join(", ");
   $("s-target").textContent = status.onDemand ? `one every 10 ms while someone plays, and one as soon as a call comes` : `one every ${status.blockMs} ms`;
   $("s-state").textContent = "Read from the running session when you opened this page.";

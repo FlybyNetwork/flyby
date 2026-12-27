@@ -1,21 +1,30 @@
 // Runs a Tapline market through a public Flyby gateway: deploys and funds it
-// once, then opens and closes columns and settles taps. All it does after the
-// funding is allowed to anyone, so a second keeper can take over. The pool is in
-// the session's test dollars, which come from its faucet.
+// once, then opens and closes columns, settles taps, and has the contract write
+// its totals to Stellar. All it does after setting up is allowed to anyone, so a
+// second keeper can take over. The pool is in the session's test dollars, which
+// come from its faucet.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@flyby/sdk";
+import { deploy, engineAddress, type Flyby, gas, lasting, run, toEngine, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ENOUGH, type OpenTap, type Pair, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
+import { onStellar } from "./stellar.ts";
 
 const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url);
+/** What the contract on Stellar calls its record. */
+const RECORD = new TextEncoder().encode("totals");
+/** The totals go to Stellar this often, if a tap was settled since. */
+const REPORT_MS = 60_000;
+/** After this many tries in a row, a market that is ending ends without its last totals. */
+const MOST_TRIES = 5;
 /** Settlements under way at once. The gateway answers only so many calls a second,
  * and a rush of taps must leave room to open and close columns. */
 const MOST_SETTLING = 32;
@@ -28,6 +37,11 @@ interface Saved {
   /** What it was made from. */
   hash?: string;
   funded?: boolean;
+  /** The key of its contract on Stellar, and that contract. A market made before there was one has neither. */
+  owner?: string;
+  home?: string;
+  /** Whether that key has its account on Stellar. */
+  paid?: boolean;
   /** Every tap made and column opened before this block has been settled or closed. */
   block?: number;
 }
@@ -60,6 +74,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const busy = new Set<string>();
   let settling = 0;
   let resting = 0;
+  /** Whether a tap was settled that Stellar may not have been told of. */
+  let news = true;
   const { report, pair: { row: height } } = options;
 
   /** Does a job unless it is under way; a failed one is due again next round.
@@ -108,7 +124,10 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     if (event.name === "CloseEvent") return void columns.delete(Number(event.fields.column));
     const tap = { ...event.fields, player: event.topics.player };
     if (event.name === "TapEvent") taps.set(tapKey(tap), { ...tap, block });
-    else taps.delete(tapKey(tap));
+    else {
+      news = true;
+      taps.delete(tapKey(tap));
+    }
   }
 
   /** Finds taps and columns this did not hear of, whoever opened them. */
@@ -217,6 +236,45 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     }
   }, 250);
   const saver = setInterval(store, 5000);
+  let kept = false;
+  let telling = false;
+  /** Failures in a row, and those of the hand-over. */
+  let tries = 0;
+  let refused = 0;
+  let rest = 0;
+  /** Has the totals written to Stellar. The market goes on meanwhile, and without it if Stellar or the session refuses. */
+  async function tell() {
+    if (telling || rest-- > 0) return;
+    telling = true;
+    try {
+      if (!kept) {
+        const home = await keepOnStellar(flyby, wallet, app, saved, store);
+        kept = news = true;
+        report({ kind: "kept", home });
+      }
+      if (news) {
+        news = false;
+        const { receipt } = await run(wallet, Tapline.v0_1.report.invocation(app, gas()), Tapline.v0_1.report);
+        reached(receipt.blockHeight);
+        tries = refused = 0;
+      }
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      news = true;
+      // The record went home, so it has to be handed over again.
+      if (why.includes("WrongRecord")) kept = false;
+      // Each time later, up to an hour: a hand-over costs a transaction on Stellar.
+      if (!kept) rest = Math.min(2 ** refused++, 60) - 1;
+      tries++;
+      report({ kind: "retrying", job: "tell Stellar", why });
+    } finally {
+      telling = false;
+    }
+  }
+  const keeps = !!(options.ending ? saved.home : saved.owner);
+  const isTold = () => !keeps || (!news && !telling) || tries >= MOST_TRIES;
+  const teller = keeps ? setInterval(() => void tell(), REPORT_MS) : undefined;
+  if (keeps) void tell();
 
   /** Someone else may have opened or closed it; the contract knows. */
   async function reconcile(column: number) {
@@ -230,15 +288,17 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   return {
     app,
     openTaps: () => taps.size,
-    /** Whether there is no tap to settle and no column to close. A stream that is down may hold a tap back, so it has
+    /** Whether there is no tap to settle, no column to close and nothing to tell Stellar. A stream that is down may hold a tap back, so it has
      * to have come past all that is known. */
-    isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size,
+    isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size && isTold(),
     stop: async () => {
+      clearInterval(teller);
       unfollow();
       streams++;
       clearInterval(timer);
       clearInterval(saver);
-      while (busy.size) await sleep(20);
+      // Else a contract that was just made on Stellar would not be written down.
+      while (busy.size || telling) await sleep(20);
       store();
     },
   };
@@ -270,6 +330,7 @@ async function setUp(
     );
     await lasting(flyby);
     saved.app = toBase58(app);
+    saved.owner = randomBytes(32).toString("hex");
     store();
     report({ kind: "deployed", app: saved.app });
   }
@@ -296,6 +357,36 @@ async function setUp(
     store();
   }
   return app;
+}
+
+/** Makes the market's contract on Stellar and lends its record to the market, unless that was done. Each step that is
+ * done stays so, and the next try goes on from there. */
+async function keepOnStellar(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, app: ContractAddress, saved: Saved, store: () => void) {
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.owner!, "hex"));
+  if (!saved.home) {
+    await flyby.hasRoom();
+    if (!saved.paid) {
+      await flyby.faucet(wallet.account.address, owner.publicKey(), STORAGE);
+      saved.paid = true;
+      store();
+    }
+    saved.home = await onStellar.make(flyby, owner);
+    store();
+  }
+  const home = saved.home!;
+  let delegation = (await flyby.record(home, RECORD))?.delegation;
+  const isNew = delegation === undefined;
+  if (delegation === undefined) {
+    await flyby.hasRoom();
+    const book = { port: engineAddress(flyby.status.port), home: toEngine(home) };
+    await run(wallet, Tapline.v0_1.keep.invocation(app, gas(), { book }), Tapline.v0_1.keep);
+    await lasting(flyby);
+    delegation = await onStellar.open(flyby, owner, home, app);
+  }
+  const left = async () => (await flyby.record(home, RECORD))?.delegation !== delegation;
+  // A server of Stellar's that is behind does not know a new one yet, and would say that it left.
+  if (!(await flyby.arrived(delegation, isNew ? undefined : left))) throw new Error("The session sent the record home");
+  return home;
 }
 
 function fresh(): Saved {
