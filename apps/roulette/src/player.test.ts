@@ -11,17 +11,14 @@ const kept = () => JSON.parse(localStorage.getItem(`roulette-rounds-${app}`) ?? 
 const RED = 37;
 
 /** A player with bets on `rounds`, each a dollar on 17 and two on red, and what was called for them. */
-function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n | 3n; number: bigint; since?: bigint }>) {
+function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n | 3n; number: bigint }>) {
   const { flyby, asked, balances } = session();
   const player = new Player(flyby, { app });
   localStorage.setItem(`roulette-rounds-${app}`, JSON.stringify(rounds));
   const called: string[] = [];
   const collected = new Set<bigint>();
   const { ball, betsOf, bet, spin, collect } = Roulette.v0_1;
-  mock.method(ball, "view", async ({ args }: { args: { round: bigint } }) => {
-    const on = balls[Number(args.round)];
-    return { value: on ? { since: BigInt(closes(Number(args.round))), ...on } : null };
-  });
+  mock.method(ball, "view", async ({ args }: { args: { round: bigint } }) => ({ value: balls[Number(args.round)] ?? null }));
   mock.method(betsOf, "view", async ({ args }: { args: { round: bigint } }) => ({
     value: Array.from({ length: SPOTS }, (_, spot) => (collected.has(args.round) || !balls[Number(args.round)] ? 0n : spot === 17 ? DOLLAR : spot === RED ? 2n * DOLLAR : 0n)),
   }));
@@ -83,14 +80,6 @@ test("a ball that is stuck is thrown, or given up after two minutes, and its rou
     assert.deepEqual(kept(), [7]);
     mock.restoreAll();
   }
-});
-
-test("a ball that was thrown late gets its two minutes from then", async () => {
-  const { player, called } = playing([7], { 7: { stage: 1n, number: 0n, since: BigInt(closes(7) + 100_000) } });
-  await player.owed(7, closes(7) + 121_000);
-  assert.deepEqual(called, []);
-  await player.owed(7, closes(7) + 221_000);
-  assert.deepEqual(called, ["void 7"]);
 });
 
 test("bets that could not be collected are asked for again, and those another tab collected are not", async () => {

@@ -59,7 +59,7 @@ export namespace roulette {
 
   export namespace v0_1 {
 
-    export interface Ball { "stage": __gh_codegen.roulette$v0_1$Stage; "number": bigint; "since": bigint; }
+    export interface Ball { "stage": __gh_codegen.roulette$v0_1$Stage; "number": bigint; }
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "random": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
@@ -404,7 +404,6 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("stage"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Stage") }, args: [] } } },
           { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-          { name: __gh_s("since"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -435,7 +434,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("BadAmount"), value: 6n },
           { name: __gh_s("NoSuchSpot"), value: 7n },
           { name: __gh_s("BankTooSmall"), value: 8n },
-          { name: __gh_s("TooEarly"), value: 9n },
+          { name: __gh_s("NotNow"), value: 9n },
           { name: __gh_s("NothingToCollect"), value: 10n },
         ],
       },
@@ -1002,7 +1001,7 @@ export const roulette = {
       "BadAmount": 6n,
       "NoSuchSpot": 7n,
       "BankTooSmall": 8n,
-      "TooEarly": 9n,
+      "NotNow": 9n,
       "NothingToCollect": 10n,
     },
     Stage: {

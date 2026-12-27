@@ -3,7 +3,7 @@
 /** Round `n` begins `n` times this after 1970, takes bets first and spins for the rest. */
 export const ROUND_MS = 18_000;
 export const BETS_MS = 11_000;
-/** A ball that has not landed this long after it was thrown never will. */
+/** A ball that has not landed this long after bets closed never will. */
 export const LOST_MS = 120_000;
 /** The numbers 0 to 36, then red, black, odd, even, low, high, three dozens and three columns. */
 export const SPOTS = 49;

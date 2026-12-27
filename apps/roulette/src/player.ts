@@ -80,7 +80,7 @@ export class Player extends Account {
   /** Where a round's ball is, once someone bet on it. The number is there only if it landed. */
   async ball(round: number, address = this.app) {
     const { value } = await ball.view({ ...this.at, address, args: { round: BigInt(round) } });
-    return value ? { stage: value.stage, since: value.since, number: value.stage === LANDED ? Number(value.number) : undefined } : undefined;
+    return value ? { stage: value.stage, number: value.stage === LANDED ? Number(value.number) : undefined } : undefined;
   }
 
   /** What is on each spot of a round: from everyone, from this player, and from the computers among the others. */
@@ -188,7 +188,7 @@ export class Player extends Account {
     const seen = await Promise.all(this.rounds(app).filter((round) => round <= last).map(async (round) => {
       const [on, bets] = await Promise.all([this.ball(round, app), this.betsOf(round, this.address, app)]);
       const isVoid = on?.stage === VOID;
-      if (on && !isVoid && on.stage !== LANDED) this.help(app, round, on, now);
+      if (on && !isVoid && on.stage !== LANDED) this.help(app, round, on.stage, now - closes(round));
       return {
         app, round, isVoid,
         isOver: isVoid || on?.stage === LANDED,
@@ -203,9 +203,8 @@ export class Player extends Account {
     return seen.filter(({ isOver, staked }) => isOver && staked);
   }
 
-  private help(app: ContractAddress, round: number, { stage, since }: { stage: bigint; since: bigint }, now: number) {
+  private help(app: ContractAddress, round: number, stage: bigint, late: number) {
     const args = { round: BigInt(round) };
-    const late = now - Number(since);
     const help = late > LOST_MS ? calls.void : late > LATE_MS && stage === WAITING ? spin : undefined;
     // Someone else may have been first.
     if (help) this.call(help.invocation(app, gas(), args), help).catch((e) => console.warn("Could not help the ball:", e));

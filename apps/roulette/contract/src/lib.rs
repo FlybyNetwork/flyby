@@ -20,8 +20,7 @@ const MS: u64 = 1_000_000;
 pub const ROUND_MS: u64 = 18_000;
 /// It takes bets for this long, and spins for the rest.
 pub const BETS_MS: u64 = 11_000;
-/// A ball that was not thrown this long after bets closed, or has not landed this long after it was thrown, never will:
-/// anyone can void the round.
+/// A ball that has not landed this long after bets closed never will: every bet of the round goes back.
 pub const LOST_MS: u64 = 120_000;
 /// The smallest and the largest bet, in the token's smallest unit: ten cents and 100 dollars.
 pub const LEAST: i128 = 1_000_000;
@@ -50,8 +49,8 @@ pub enum RouletteError {
     NoSuchSpot = 7,
     /// The bank could not pay this bet if it won.
     BankTooSmall = 8,
-    /// Bets are still open, or the ball has not landed.
-    TooEarly = 9,
+    /// Bets are still open, the ball has not landed, or it was too late for it.
+    NotNow = 9,
     NothingToCollect = 10,
 }
 
@@ -85,8 +84,6 @@ pub struct Ball {
     pub stage: Stage,
     /// Where it landed, and 0 until then.
     pub number: u32,
-    /// When bets closed or, from then on, when it was thrown. In milliseconds since 1970.
-    pub since: u64,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -244,7 +241,6 @@ impl Roulette {
         self.balls.at_mut(&round).set_exclusive(&Ball {
             stage: Stage::Rolling,
             number: 0,
-            since: now_ms(),
         });
         let mut seed = [0; 32];
         seed[..8].copy_from_slice(&round.to_be_bytes());
@@ -253,12 +249,14 @@ impl Roulette {
         self.config.get().random.client().request(round, seed);
     }
 
-    /// Whether its ball had its time and did not land.
-    fn is_lost(&self, round: u64) -> bool {
-        self.ball(round).is_some_and(|ball| {
-            matches!(ball.stage, Stage::Waiting | Stage::Rolling)
-                && now_ms() >= ball.since + LOST_MS
-        })
+    /// Whether the time in which the ball of `round` can be thrown and land is over.
+    fn is_over(round: u64) -> bool {
+        now_ms() >= round * ROUND_MS + BETS_MS + LOST_MS
+    }
+
+    fn give_back(&mut self, round: u64) {
+        self.salt.at_mut(&round).delete_exclusive();
+        self.end(round, None);
     }
 
     /// Ends a round: what its bets cannot win any more goes back to the bank.
@@ -374,7 +372,6 @@ impl Roulette {
                 self.balls.at_mut(&round).set(&Ball {
                     stage: Stage::Waiting,
                     number: 0,
-                    since: round * ROUND_MS + BETS_MS,
                 });
                 self.set_timer(round);
             }
@@ -409,17 +406,24 @@ impl Roulette {
     /// Throws the ball of a round whose bets are closed, should the timer not have done it.
     pub fn spin(&mut self, round: u64) {
         ensure(
-            self.stage(round) == Some(Stage::Waiting) && Self::is_closed(round),
-            RouletteError::TooEarly,
+            self.stage(round) == Some(Stage::Waiting)
+                && Self::is_closed(round)
+                && !Self::is_over(round),
+            RouletteError::NotNow,
         );
         self.throw(round);
     }
 
     /// Gives all bets of a round back whose ball never landed.
     pub fn void(&mut self, round: u64) {
-        ensure(self.is_lost(round), RouletteError::TooEarly);
-        self.salt.at_mut(&round).delete_exclusive();
-        self.end(round, None);
+        ensure(
+            matches!(
+                self.stage(round),
+                Some(Stage::Waiting | Stage::Rolling)
+            ) && Self::is_over(round),
+            RouletteError::NotNow,
+        );
+        self.give_back(round);
     }
 
     /// Pays the caller what their bets on these spots won, and deletes them. Bets that lost can
@@ -442,7 +446,7 @@ impl Roulette {
                 Stage::Landed if wins(*spot, ball.number) => amount * pays(*spot),
                 Stage::Landed => 0,
                 Stage::Void => amount,
-                _ => throw(RouletteError::TooEarly),
+                _ => throw(RouletteError::NotNow),
             };
         }
         ensure(found, RouletteError::NothingToCollect);
@@ -496,8 +500,12 @@ impl FlybyTick for Roulette {
         ensure(tasks == get_caller(), RouletteError::NotAllowed);
         if self.stage(round) == Some(Stage::Waiting) {
             // It comes again if it was early.
-            ensure(Self::is_closed(round), RouletteError::TooEarly);
-            self.throw(round);
+            ensure(Self::is_closed(round), RouletteError::NotNow);
+            if Self::is_over(round) {
+                self.give_back(round);
+            } else {
+                self.throw(round);
+            }
         }
         false
     }
@@ -508,10 +516,9 @@ impl FlybyRandomApp for Roulette {
     fn flyby_random(&mut self, round: u64, value: [u8; 32]) {
         let random = self.config.get().random;
         ensure(random == get_caller(), RouletteError::NotAllowed);
-        // The round may have been voided while the ball was in the air. A value held back until the two minutes
-        // are over does not count either, whoever is first then.
-        if self.stage(round) == Some(Stage::Rolling) && !self.is_lost(round) {
-            self.end(round, Some(number(&value)));
+        // The round may have been voided while the ball was in the air. A value that was held back does not count.
+        if self.stage(round) == Some(Stage::Rolling) {
+            self.end(round, (!Self::is_over(round)).then(|| number(&value)));
         }
     }
 }

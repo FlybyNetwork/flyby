@@ -351,7 +351,7 @@ fn bets_close_on_the_clock() {
     bet(round).assert_success();
     fails(
         t.run("bob", move || game().spin(round)),
-        RouletteError::TooEarly,
+        RouletteError::NotNow,
     );
     t.at(BETS_MS);
     fails(bet(round), RouletteError::Closed);
@@ -374,83 +374,80 @@ fn odd_bets_are_refused() {
 fn a_ball_in_the_air_pays_nothing_yet() {
     let t = Table::new();
     t.bet("alice", RED, 1);
-    fails(t.collect("alice", &[RED]), RouletteError::TooEarly);
+    fails(t.collect("alice", &[RED]), RouletteError::NotNow);
     let proof = t.aim(1);
-    fails(t.collect("alice", &[RED]), RouletteError::TooEarly);
+    fails(t.collect("alice", &[RED]), RouletteError::NotNow);
     t.land(proof).assert_success();
     t.collect("alice", &[RED]).assert_success();
+}
+
+/// Alice and the bank, whose small bet `aim` needs, get back what they bet, and nobody won or lost.
+fn gave_all_back(t: &Table) {
+    t.collect("alice", &[17]).assert_success();
+    t.collect("bank", &[RED]).assert_success();
+    assert_eq!(t.held("alice"), 10_000 * ONE);
+    assert_eq!(t.bank(), BANK * ONE);
+    t.assert_settled();
 }
 
 #[test]
 fn a_ball_that_never_lands_gives_every_bet_back() {
     let t = Table::new();
     t.bet("alice", 17, 10);
-    t.bet("bob", RED, 10);
     let proof = t.aim(17);
     let round = t.first;
     let void = move || game().void(round);
-    // It was thrown a millisecond after bets closed.
+    t.at(BETS_MS + LOST_MS - 1);
+    fails(t.run("bob", void), RouletteError::NotNow);
     t.at(BETS_MS + LOST_MS);
-    fails(t.run("bob", void), RouletteError::TooEarly);
-    t.at(BETS_MS + LOST_MS + 1);
     t.run("bob", void).assert_success();
     t.env.advance_block();
-    fails(t.run("bob", void), RouletteError::TooEarly);
+    fails(t.run("bob", void), RouletteError::NotNow);
     // The value that comes after all changes nothing.
     t.land(proof).assert_success();
-    t.collect("alice", &[17]).assert_success();
-    t.collect("bob", &[RED]).assert_success();
-    t.collect("bank", &[RED]).assert_success();
-    assert_eq!(t.held("alice"), 10_000 * ONE);
-    assert_eq!(t.held("bob"), 10_000 * ONE);
-    assert_eq!(t.bank(), BANK * ONE);
-    t.assert_settled();
+    gave_all_back(&t);
 }
 
 #[test]
-fn a_value_held_back_for_two_minutes_does_not_count_any_more() {
-    let t = Table::new();
-    t.bet("alice", RED, 10);
-    let proof = t.aim(0);
-    let round = t.first;
-    t.at(BETS_MS + LOST_MS + 1);
-    // Whoever holds it back also orders the calls, and puts it before the one that voids the round.
-    t.land(proof).assert_success();
-    t.run("alice", move || game().void(round)).assert_success();
-    t.env.advance_block();
-    t.collect("alice", &[RED]).assert_success();
-    t.collect("bank", &[RED]).assert_success();
-    assert_eq!(t.held("alice"), 10_000 * ONE);
-    assert_eq!(t.bank(), BANK * ONE);
-    t.assert_settled();
-}
-
-#[test]
-fn a_value_just_in_time_still_counts() {
+fn a_value_that_was_held_back_gives_every_bet_back() {
     let t = Table::new();
     t.bet("alice", 17, 10);
-    let proof = t.aim(17);
+    let proof = t.aim(0);
     t.at(BETS_MS + LOST_MS);
+    // Whoever holds it back also orders the calls, and could put it before the one that voids the round.
     t.land(proof).assert_success();
-    t.collect("alice", &[17]).assert_success();
-    assert_eq!(t.held("alice"), 10_350 * ONE);
+    gave_all_back(&t);
 }
 
 #[test]
-fn a_ball_thrown_late_has_its_two_minutes_too() {
+fn a_ball_that_was_not_thrown_in_time_gives_every_bet_back() {
+    let t = Table::new();
+    t.bet("alice", 17, 10);
+    let round = t.first;
+    t.run("bank", move || game().bet(round, RED, LEAST, 1))
+        .assert_success();
+    t.at(BETS_MS + LOST_MS);
+    let spin = move || game().spin(round);
+    fails(t.run("bob", spin), RouletteError::NotNow);
+    // As after a stop of the session that the timer outlived.
+    t.tick(round).assert_success();
+    t.env.advance_block();
+    fails(t.run("bob", spin), RouletteError::NotNow);
+    gave_all_back(&t);
+}
+
+#[test]
+fn a_ball_just_in_time_still_counts() {
     let t = Table::new();
     t.bet("alice", 17, 10);
     let round = t.first;
     let proof = t.aim_in(round, t.salt.get(), 17);
-    let late = BETS_MS + LOST_MS;
-    t.at(late);
+    t.at(BETS_MS + LOST_MS - 2);
     t.run("bob", move || game().spin(round)).assert_success();
-    let void = move || game().void(round);
-    t.at(late + LOST_MS - 1);
-    fails(t.run("bob", void), RouletteError::TooEarly);
+    t.at(BETS_MS + LOST_MS - 1);
     t.land(proof).assert_success();
     t.collect("alice", &[17]).assert_success();
-    assert_eq!(t.held("alice"), (10_000 - 10 + 360) * ONE);
+    assert_eq!(t.held("alice"), 10_350 * ONE);
 }
 
 #[test]
@@ -463,7 +460,7 @@ fn anyone_can_throw_a_ball_that_the_timer_missed() {
     t.env.advance_block();
     fails(
         t.run("bob", move || game().spin(round)),
-        RouletteError::TooEarly,
+        RouletteError::NotNow,
     );
     t.tick(round).assert_success();
 }
