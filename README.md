@@ -1,6 +1,6 @@
 # Flyby
 
-![Flyby: Stellar contracts at the speed of a tap](site/public/og.png)
+![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
 Stellar closes a ledger about every five seconds, which is too slow for a game or a live market. Your contract locks
 a piece of its state for a *session*, a fast chain that aims for a block every 10 ms, and gets it back when it's released.
