@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Roulette: one live table, a ball every 18 seconds</title>
+    <meta name="description" content="One roulette table for everyone. Tap to bet test dollars, no wallet needed. The number comes from a random value whose proof a contract checks." />
+    <meta name="theme-color" content="#08090a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Roulette" />
+    <meta property="og:title" content="Roulette: one live table, a ball every 18 seconds" />
+    <meta property="og:description" content="One table for everyone. Tap to bet test dollars, no wallet needed." />
+    <meta property="og:image" content="/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A finely drawn roulette wheel on black, with the ball in a pocket" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'><rect width='32' height='32' rx='7' fill='%2308090a'/><circle cx='16' cy='16' r='10.5' stroke='%238a8f98' stroke-width='1.5'/><circle cx='16' cy='16' r='5' stroke='%233b3e45' stroke-width='1.5'/><path d='M16 5.5a10.5 10.5 0 0 1 10.5 10.5' stroke='%23fdda24' stroke-width='2.5'/><circle cx='11' cy='10.4' r='2' fill='%23f7f8f8'/></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Roulette</h1>
+      <p class="money"><span>Balance</span> <b id="balance">–</b></p>
+      <button id="cash" type="button" hidden>Cash out</button>
+      <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
+    </header>
+
+    <section id="out" role="dialog" aria-labelledby="sum" hidden>
+      <h2 id="sum">Cash out</h2>
+      <p>These are test dollars, worth nothing. They go to an account of your own on Stellar's test network.</p>
+      <button id="again" type="button" hidden></button>
+      <button id="passkey" type="button" hidden>Use your fingerprint, face or device PIN</button>
+      <button id="connect" type="button" hidden>Use a Stellar wallet you have</button>
+      <button id="test" type="button" hidden>Use a test account</button>
+      <p id="step" role="status"></p>
+      <button id="stay" type="button">Keep playing</button>
+    </section>
+
+    <main>
+      <div id="wheel">
+        <div id="disc">
+          <canvas role="img" aria-label="The roulette wheel"></canvas>
+          <p id="hub" aria-hidden="true"><small></small><b></b><span></span></p>
+        </div>
+      </div>
+
+      <section id="play" aria-label="The table">
+        <div id="state" role="status">
+          <h2>Tap the table to bet</h2>
+          <p>One table for everyone. Test dollars, no wallet.</p>
+        </div>
+
+        <dl>
+          <div><dt>Your bets</dt><dd id="mine">$0.00</dd></div>
+          <div><dt>Whole table</dt><dd id="all">$0.00</dd></div>
+          <div><dt>Your result</dt><dd id="result">$0.00</dd></div>
+        </dl>
+
+        <div id="latest">
+          <h3>Latest</h3>
+          <ol aria-label="Latest numbers, newest first"></ol>
+        </div>
+
+        <div id="bet">
+          <div id="chips" role="radiogroup" aria-label="Chip"></div>
+          <p>Chips are final once down.<br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
+        </div>
+        <div id="grid"></div>
+        <p id="notice" role="status"></p>
+
+        <p id="trust">
+          The number is drawn after bets close, from a random value whose proof a contract checks. The latest 20 are
+          <a id="stellar" target="_blank" rel="noopener">on Stellar</a>. The money is test money, for a reason: the session's
+          operator could steer the number or withhold it. <a href="#how">What you have to trust</a>
+        </p>
+      </section>
+    </main>
+
+    <div id="how">
+      <section>
+        <h2>The rounds</h2>
+        <p>The clock makes them. A round starts every 18 seconds, takes bets for 11 and spins for 7. Everyone sees the same ball. If nobody bets, no ball is thrown.</p>
+        <p>A number pays 36 for each dollar on it, a dozen or a column 3, and red, black, odd, even or a half 2, your own dollar included. The wheel has a single zero, so the bank keeps about 2.7 of every 100 dollars bet.</p>
+        <p>What you win is collected for you, also if you close the page and come back later in the same browser.</p>
+      </section>
+      <section>
+        <h2>The number</h2>
+        <p>When bets close, the table's contract asks for a verifiable random value. Each player's browser adds a random part to the question, so no player can work the answer out before. Another contract checks the proof that comes with the answer, and the answer is the number. It is there in about a tenth of a second. The ball only takes its time to show it.</p>
+        <p>So that you need not play alone, a few of our computers bet too, by the same rules. Their chips have a dashed edge. The bank is ours as well.</p>
+        <p>The table's contract holds what every open bet could win before it takes the bet.</p>
+      </section>
+      <section>
+        <h2>What you have to trust</h2>
+        <p>One operator runs the session. It sees the number first and could keep it back. It could also work out what a last bet of its own would make of the number, and so steer it. The proof does not rule that out, and with money of worth you would not want it.</p>
+        <p>A ball that has not landed after two minutes never will, and then anyone can have every bet of that round given back.</p>
+        <p>The operator also puts the calls in order, holds your dollars while they are on the session and signs your cash-out. If it goes silent, they are stuck.</p>
+        <p>This is a prototype on a test network and has not been audited. The dollars are worth nothing.</p>
+      </section>
+    </div>
+    <footer>Each chip is a contract call on <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar.</footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

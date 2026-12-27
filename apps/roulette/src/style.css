@@ -1,0 +1,192 @@
+/* Near-black, with lines of one pixel. Yellow is only for the time that is left and for what is this player's. */
+:root {
+  color-scheme: dark;
+  --bg: #08090a;
+  --panel: #0f1011;
+  --raised: #1a1b1e;
+  --line: #212327;
+  --edge-line: #34363c;
+  --ink: #f7f8f8;
+  --text: #b4b8c0;
+  --soft: #8a8f98;
+  --hot: #fdda24;
+  --red: #8c2f39;
+  --black: #15171a;
+  --zero: #1f5a48;
+  --edge: clamp(1rem, 3.6vw, 4.5rem);
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font: 0.9375rem/1.5 "Geist Variable", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html { font-size: clamp(16px, 0.55vw + 8px, 20px); }
+body { overflow-x: clip; }
+a { color: var(--ink); text-decoration-color: var(--edge-line); text-underline-offset: 0.25em; }
+a:hover { text-decoration-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+h1, h2, h3 { color: var(--ink); font-weight: 500; letter-spacing: -0.015em; }
+p { text-wrap: pretty; }
+button {
+  min-height: 2.25rem; padding: 0 0.85rem; font: 500 0.875rem "Geist Variable", system-ui, sans-serif; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--edge-line); border-radius: 6px; cursor: pointer; touch-action: manipulation;
+}
+button:hover { background: var(--raised); }
+button:disabled { opacity: 0.45; cursor: default; }
+
+header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 var(--edge); border-bottom: 1px solid var(--line); }
+h1 { flex: 1; font-size: 1rem; }
+.money span { color: var(--soft); font-size: 0.8125rem; }
+.money b { margin-left: 0.35rem; font: 500 0.9375rem var(--mono); color: var(--ink); }
+#mute { display: grid; place-items: center; width: 2.25rem; padding: 0; color: var(--soft); }
+#mute svg { width: 1.1rem; }
+
+main {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(38rem, 45vw, 58rem); gap: clamp(2rem, 4vw, 5rem); align-items: center;
+  min-height: calc(100dvh - 3.5rem); padding: 1.5rem var(--edge);
+}
+
+#wheel { width: min(100%, 100dvh - 6.5rem); position: relative; aspect-ratio: 1; }
+#disc { container-type: inline-size; position: absolute; width: 100%; aspect-ratio: 1; }
+#disc canvas { display: block; width: 100%; height: 100%; }
+#hub { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; }
+#hub b { font: 400 17cqw/1 "Geist Variable", system-ui, sans-serif; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: var(--ink); }
+#hub small, #hub span { font-size: max(0.6875rem, 2.3cqw); line-height: 1.5; color: var(--soft); }
+#hub :empty { display: none; }
+#hub.open small { margin-bottom: 0.6cqw; }
+/* So that the number stands in the middle, whatever stands above it. */
+#hub.open::after { content: ""; height: 3.4cqw; }
+#hub span::first-letter { text-transform: uppercase; }
+
+#play { display: grid; gap: 1.25rem; }
+#state h2 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.035em; }
+#state h2::first-letter { text-transform: uppercase; }
+#state p { min-height: 1.5em; margin-top: 0.4rem; font-size: 1.0625rem; color: var(--soft); }
+#state.won p { color: var(--hot); }
+
+dl { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--line); }
+dl div { padding: 0.7rem 0 0.75rem; }
+dl div + div { padding-left: 1rem; border-left: 1px solid var(--line); }
+dt, h3 { font-size: 0.8125rem; font-weight: 400; letter-spacing: 0; color: var(--soft); }
+dd { font: 500 1.0625rem/1.4 var(--mono); color: var(--ink); }
+dd.up { color: var(--hot); }
+
+#latest { display: flex; align-items: center; gap: 0.9rem; }
+#latest ol { display: flex; flex: 1; flex-wrap: wrap; gap: 3px; height: 1.6rem; overflow: hidden; list-style: none; }
+#latest li {
+  display: grid; place-items: center; width: 1.75rem; height: 1.6rem; font: 500 0.75rem var(--mono); color: var(--ink);
+  background: var(--black); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line);
+}
+#latest .red { background: var(--red); box-shadow: none; }
+#latest .zero { background: var(--zero); box-shadow: none; }
+#latest li:first-child { outline: 1px solid var(--ink); outline-offset: -1px; }
+#latest ol:empty::before { content: "None yet"; font-size: 0.8125rem; color: var(--soft); }
+
+#bet { display: flex; align-items: center; gap: 1rem; }
+#bet p { font-size: 0.8125rem; color: var(--soft); }
+#chips { display: flex; gap: 0.5rem; }
+#chips button {
+  position: relative; width: 3.25rem; height: 3.25rem; padding: 0; font: 500 0.8125rem var(--mono); letter-spacing: -0.04em;
+  background: none; border-color: var(--edge-line); border-radius: 50%;
+}
+#chips button::after { content: ""; position: absolute; inset: 3px; border: 1px dashed var(--edge-line); border-radius: 50%; }
+#chips [aria-checked="true"] { color: var(--bg); background: var(--hot); border-color: var(--hot); }
+#chips [aria-checked="true"]::after { border-color: rgb(8 9 10 / 0.45); }
+
+#grid {
+  display: grid; grid-template: repeat(3, 3.4rem) repeat(2, 2.7rem) / 1fr repeat(12, 1fr) 1fr; gap: 1px; user-select: none;
+  transition: opacity 0.25s;
+}
+#grid button {
+  position: relative; grid-area: var(--wide); min-width: 0; min-height: 0; padding: 0; font-size: 1rem; font-variant-numeric: tabular-nums;
+  background: none; border: 0; border-radius: 2px; box-shadow: 0 0 0 1px var(--edge-line); transition: background-color 0.15s, opacity 0.25s;
+}
+#grid .side { font-size: 0.875rem; color: var(--text); }
+#grid .red { background: color-mix(in srgb, var(--red) 62%, var(--bg)); }
+#grid .black { background: var(--black); }
+#grid .zero { background: color-mix(in srgb, var(--zero) 62%, var(--bg)); }
+@media (hover: hover) {
+  #grid:not(.shut) button:hover { z-index: 1; box-shadow: 0 0 0 1px var(--soft); }
+  #grid:not(.shut) .red:hover { background: var(--red); }
+  #grid:not(.shut) :is(.black, .side):hover { background: var(--raised); }
+  #grid:not(.shut) .zero:hover { background: var(--zero); }
+}
+#grid button:focus-visible { z-index: 2; }
+#grid.shut button { cursor: default; }
+#grid.shut button:not(.won) > span { opacity: 0.55; }
+#grid .over { opacity: 0.4; }
+#grid .won { z-index: 1; box-shadow: 0 0 0 1.5px var(--hot); }
+
+.chip {
+  position: absolute; z-index: 1; display: grid; place-items: center; min-width: 1.1rem; height: 1.1rem; padding: 0 0.2rem;
+  font: 500 0.5625rem/1 var(--mono); letter-spacing: -0.06em; color: var(--ink); background: var(--bg); border-radius: 1rem; pointer-events: none;
+}
+.chip.others { left: -0.1rem; top: -0.15rem; }
+.chip.computers { right: 0; top: -0.15rem; }
+.chip.computers:has(+ .mine:not([hidden])) { right: 1.5rem; }
+.others { border: 1px solid var(--text); }
+.computers { border: 1px dashed var(--soft); }
+.chip.mine {
+  right: -0.2rem; bottom: 0.1rem; z-index: 2; min-width: 1.65rem; height: 1.65rem; padding: 0 0.3rem; font-size: 0.6875rem; font-weight: 600;
+  color: var(--bg); background: var(--hot); box-shadow: 0 0 0 2px var(--bg);
+}
+#bet p { white-space: nowrap; }
+#whose i { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.15rem; vertical-align: -0.05rem; border-radius: 50%; }
+#whose .computers { margin-left: 0.5rem; }
+
+#notice { min-height: 1.5em; color: var(--ink); }
+#trust { padding-top: 1rem; font-size: 0.8125rem; color: var(--soft); border-top: 1px solid var(--line); }
+#trust a { color: var(--text); }
+#stellar:not([href]) { text-decoration: none; color: inherit; }
+
+#out { position: absolute; top: 4rem; right: var(--edge); z-index: 5; display: grid; gap: 0.6rem; width: min(22rem, 100vw - 2rem); padding: 1.1rem; background: var(--panel); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 12px 40px #000; }
+#out h2 { font-size: 1.125rem; }
+#out p { font-size: 0.875rem; }
+#step:empty { display: none; }
+
+#how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem clamp(2rem, 4vw, 4rem); padding: 3.5rem var(--edge); border-top: 1px solid var(--line); }
+#how h2 { margin-bottom: 0.75rem; font-size: 1.25rem; }
+#how p + p { margin-top: 0.75rem; }
+footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft); border-top: 1px solid var(--line); }
+
+/* A phone has the wheel beside the money, and as wide as it goes while nobody can bet. */
+@media (max-width: 64rem) {
+  :root { --disc: min(22rem, 100vw - 2 * var(--edge)); --column: min(34rem, 100vw - 2 * var(--edge)); }
+  header { height: 3rem; }
+  main {
+    grid-template: "state state" "wheel sums" 1fr "wheel latest" auto "bet bet" "grid grid" "notice notice" "trust trust" / calc(var(--disc) / 2) minmax(0, 1fr);
+    justify-content: center; align-items: start; gap: 0.6rem 1rem; width: calc(var(--column) + 2 * var(--edge)); min-height: 0; margin: 0 auto; padding-block: 0.6rem 1.5rem;
+  }
+  #play { display: contents; }
+  #wheel { grid-area: wheel; z-index: 3; width: calc(var(--disc) / 2); }
+  #disc { width: var(--disc); scale: 0.5; transform-origin: 0 0; transition: scale 0.45s cubic-bezier(0.3, 0, 0.1, 1), translate 0.45s cubic-bezier(0.3, 0, 0.1, 1); }
+  .spins #disc { scale: 1; translate: calc((var(--column) - var(--disc)) / 2) 0; }
+  dl, #latest, #bet, #grid { transition: opacity 0.3s; }
+  .spins :is(dl, #latest, #bet) { opacity: 0; }
+  .spins #grid { opacity: 0.18; }
+  #state { grid-area: state; }
+  #state h2 { font-size: 1.5rem; }
+  #state p { margin-top: 0.1rem; font-size: 0.9375rem; }
+  #hub small, #hub span { font-size: 6.4cqw; }
+  .spins #hub small, .spins #hub span { font-size: 4.2cqw; }
+  #hub b { font-size: 22cqw; }
+  dl { grid-area: sums; grid-template-columns: 1fr; border: 0; }
+  dl div, dl div + div { display: flex; align-items: baseline; justify-content: space-between; padding: 0.45rem 0; border: 0; border-bottom: 1px solid var(--line); }
+  dd { font-size: 0.875rem; }
+  #latest { grid-area: latest; }
+  #latest h3 { display: none; }
+  #latest ol { justify-content: space-between; }
+  #bet { grid-area: bet; justify-content: space-between; }
+  #chips button { width: 2.9rem; height: 2.9rem; font-size: 0.75rem; }
+  #bet p { font-size: 0.75rem; }
+  #grid { grid-area: grid; grid-template: repeat(14, 1.95rem) / 1fr 0.8fr repeat(3, 1.15fr); }
+  #grid button { grid-area: var(--tall); }
+  #notice { grid-area: notice; }
+  #trust { grid-area: trust; }
+  #how { grid-template-columns: minmax(0, 34rem); justify-content: center; padding-block: 2.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

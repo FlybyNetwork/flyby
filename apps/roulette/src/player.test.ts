@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { address, localStorage, session } from "../../pretend.ts";
+import { Player } from "./player.ts";
+import { Roulette } from "./roulette.ts";
+import { closes, DOLLAR, SPOTS } from "./table.ts";
+
+const app = toBase58(address(1));
+const kept = () => JSON.parse(localStorage.getItem(`roulette-rounds-${app}`) ?? "[]");
+const RED = 37;
+
+/** A player with bets on `rounds`, each a dollar on 17 and two on red, and what was called for them. */
+function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n | 3n; number: bigint }>) {
+  const { flyby, asked, balances } = session();
+  const player = new Player(flyby, { app });
+  localStorage.setItem(`roulette-rounds-${app}`, JSON.stringify(rounds));
+  const called: string[] = [];
+  const collected = new Set<bigint>();
+  const { ball, betsOf, bet, spin, collect } = Roulette.v0_1;
+  mock.method(ball, "view", async ({ args }: { args: { round: bigint } }) => ({ value: balls[Number(args.round)] ?? null }));
+  mock.method(betsOf, "view", async ({ args }: { args: { round: bigint } }) => ({
+    value: Array.from({ length: SPOTS }, (_, spot) => (collected.has(args.round) || !balls[Number(args.round)] ? 0n : spot === 17 ? DOLLAR : spot === RED ? 2n * DOLLAR : 0n)),
+  }));
+  for (const [name, method] of Object.entries({ bet, spin, collect, void: Roulette.v0_1.void })) {
+    mock.method(method, "invocation", (_: ContractAddress, _gas: unknown, { round, spots }: { round: bigint; spots?: bigint[] }) => {
+      if (spots) collected.add(round);
+      return `${name} ${round}${spots ? ` ${spots}` : ""}`;
+    });
+  }
+  let fail: Error | undefined;
+  mock.method(player, "call" as never, async (call: string) => {
+    if (fail) throw fail;
+    called.push(call);
+  });
+  return { player, called, asked, balances, failing: (e?: Error) => (fail = e) };
+}
+
+test("a round is remembered until it owes nothing", async () => {
+  const { player, called } = playing([1, 2, 3, 4, 5, 9], {
+    1: { stage: 2n, number: 17n }, 2: { stage: 2n, number: 1n }, 3: { stage: 2n, number: 0n }, 4: { stage: 3n, number: 0n },
+  });
+  const owed = await player.owed(5, closes(5));
+  assert.deepEqual(owed.map(({ round, spots, amount, staked, isVoid }) => [round, spots, amount / DOLLAR, staked / DOLLAR, isVoid]), [
+    [1, [17], 36n, 3n, false], [2, [RED], 4n, 3n, false], [4, [17, RED], 3n, 3n, true],
+  ]);
+  // The third lost, the fifth has no bet of anyone, and the ninth is not over.
+  assert.deepEqual(kept(), [1, 2, 4, 9]);
+  for (const one of owed) await player.collect(one);
+  assert.deepEqual(called, ["collect 1 17", `collect 2 ${RED}`, `collect 4 17,${RED}`]);
+  assert.deepEqual(kept(), [9]);
+});
+
+test("a ball that is stuck is thrown, or given up after two minutes, and its round is not forgotten", async () => {
+  for (const [stage, late, help] of [[0n, 1000, []], [0n, 2000, ["spin 7"]], [1n, 2000, []], [1n, 121_000, ["void 7"]], [0n, 121_000, ["void 7"]]] as const) {
+    const { player, called } = playing([7], { 7: { stage, number: 0n } });
+    assert.deepEqual(await player.owed(7, closes(7) + late), []);
+    assert.deepEqual(called, help);
+    assert.deepEqual(kept(), [7]);
+    mock.restoreAll();
+  }
+});
+
+test("winnings that could not be collected are asked for again, and those another tab collected are not", async () => {
+  const { player, failing } = playing([1], { 1: { stage: 2n, number: 17n } });
+  failing(new Error("No answer"));
+  await assert.rejects(player.collect({ round: 1, spots: [17] }));
+  assert.deepEqual(kept(), [1]);
+  failing(new Error("NothingToCollect"));
+  await player.collect({ round: 1, spots: [17] });
+  assert.deepEqual(kept(), []);
+});
+
+test("a bet is remembered before it is sent, as it may land without an answer", async () => {
+  const { player, failing } = playing([], {});
+  failing(new Error("No answer"));
+  await assert.rejects(player.bet(3, 17, DOLLAR));
+  assert.deepEqual(kept(), [3]);
+});
+
+test("the first chips share one gift from the faucet, and a player with dollars asks for none", async () => {
+  const { player, asked, balances } = playing([], {});
+  mock.method(player["flyby"], "faucet", async (_: unknown, account?: string) => {
+    asked.funded.push(account);
+    balances[toBase58(address(9))] = 1000n * DOLLAR;
+  });
+  await Promise.all([player.ready(), player.ready()]);
+  await player.ready();
+  assert.equal(asked.funded.length, 1);
+});
