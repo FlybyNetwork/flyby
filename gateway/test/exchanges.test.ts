@@ -4,13 +4,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { average, EXCHANGES, exchanges } from "../src/exchanges.ts";
 
 test("an exchange that is far from the others does not count, and one alone is no price", () => {
-  const near = (price: number | undefined, wanted: number) => assert(Math.abs(price! - wanted) < 1e-12, `${price}`);
-  near(average([0.1, 0.1002, 0.1001]), 0.1001);
-  near(average([0.1, 0.1002, 0.2]), 0.1001);
-  near(average([0.1, 0.1002, 0.1001, 0]), 0.1001);
-  assert.equal(average([0.1, 0.11]), undefined, "nobody can tell which is right");
-  assert.equal(average([0.1]), undefined);
-  assert.equal(average([]), undefined);
+  /** Each heard a millisecond after the one before. */
+  const of = (...prices: number[]) => average(prices.map((price, at) => ({ price, at })));
+  const near = (now: ReturnType<typeof of>, wanted: number, at: number) => assert(Math.abs(now!.price - wanted) < 1e-12 && now!.at === at, JSON.stringify(now));
+  near(of(0.1, 0.1002, 0.1001), 0.1001, 1);
+  near(of(0.1, 0.1002, 0.2), 0.1001, 0);
+  near(of(0.1, 0.1002, 0.1001, 0), 0.1001, 1);
+  assert.equal(of(0.1, 0.11), undefined, "nobody can tell which is right");
+  assert.equal(of(0.1), undefined);
+  assert.equal(of(), undefined);
 });
 
 /** What each says when it is asked for its offers, as recorded. */
@@ -84,8 +86,11 @@ test("offers stand while the exchange is heard, a minute at most, and end with t
   assert.equal(price(), undefined, "a minute without a change");
   for (const name of ["binance", "kraken"]) say(name, "0.1000", "2", "0.1002", "2");
   assert.equal(price(), 0.1001);
-  t.mock.timers.tick(2000);
-  assert.equal(price(), undefined, "two seconds without a word");
+  t.mock.timers.tick(499);
+  hear("binance", { s: "BTCUSDT" });
+  assert.equal(price(), 0.1001);
+  t.mock.timers.tick(1);
+  assert.equal(price(), undefined, "half a second with a word from only one");
   quiet();
   assert.equal(price(), 0.1001);
   const before = sockets.length;

@@ -1,6 +1,6 @@
 // One price for a coin in dollars from several exchanges at once, for a coin that is quiet at each of them.
 
-import type { PriceSource } from "./prices.ts";
+import { type PriceSource, SILENT_MS } from "./prices.ts";
 
 /** The best offers at one exchange, and how much is on offer at each. */
 interface Offers {
@@ -56,8 +56,8 @@ const top = (side: string[][]) => [side[0]?.[0], side[0]?.[1]];
 
 /** A line without a word for this long is taken for dead. */
 const DEAD_MS = 10_000;
-/** An exchange not heard for this long is left out until it is. */
-const SILENT_MS = 2000;
+/** An exchange not heard for this long is left out until it is. The price is only as new as the second one heard. */
+const AWAY_MS = 2000;
 /** And so is one whose offers have not changed for this long: trade there may have been halted. */
 const STANDS_MS = 60_000;
 /** One further than this from the middle one is left out. */
@@ -114,7 +114,7 @@ function follow(exchange: Exchange, coin: string) {
   open();
   const pings = exchange.ping && setInterval(() => socket?.readyState === 1 && socket.send(JSON.stringify(exchange.ping)), PING_MS);
   return {
-    price: () => (offers && Date.now() - heard < SILENT_MS && Date.now() - changed < STANDS_MS ? middle(offers) : undefined),
+    said: () => (offers && Date.now() - heard < AWAY_MS && Date.now() - changed < STANDS_MS ? { price: middle(offers), at: heard } : undefined),
     stop: () => {
       clearTimeout(retry);
       clearInterval(pings);
@@ -125,21 +125,23 @@ function follow(exchange: Exchange, coin: string) {
   };
 }
 
-/** The average of those exchanges that agree. */
-export function average(prices: number[]) {
-  const sorted = prices.toSorted((a, b) => a - b);
+/** The average of those exchanges that agree, and since when enough of them have said so. */
+export function average(said: { price: number; at: number }[]) {
+  const sorted = said.map(({ price }) => price).sort((a, b) => a - b);
   const half = sorted.length >> 1;
   const mid = sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
-  const agreed = sorted.filter((price) => Math.abs(price / mid - 1) <= FAR);
-  return agreed.length < ENOUGH ? undefined : agreed.reduce((a, b) => a + b) / agreed.length;
+  const agreed = said.filter(({ price }) => Math.abs(price / mid - 1) <= FAR);
+  if (agreed.length < ENOUGH) return;
+  const at = agreed.map((one) => one.at).sort((a, b) => b - a)[ENOUGH - 1]!;
+  return { price: agreed.reduce((sum, { price }) => sum + price, 0) / agreed.length, at };
 }
 
 export function exchanges(coin: string): PriceSource {
   const all = Object.values(EXCHANGES).map((exchange) => follow(exchange, coin));
   return {
     latest: () => {
-      const price = average(all.map((one) => one.price()).filter((p) => p !== undefined));
-      return price === undefined ? undefined : { price, at: Date.now() };
+      const now = average(all.map((one) => one.said()).filter((said) => said !== undefined));
+      return now && Date.now() - now.at < SILENT_MS ? now : undefined;
     },
     stop: () => all.forEach((one) => one.stop()),
   };

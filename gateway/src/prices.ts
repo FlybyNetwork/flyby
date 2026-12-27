@@ -11,7 +11,7 @@ const REPEAT_MS = 100;
 export const EACH_SECOND_MS = 400;
 /** After this long without a word the last price is not posted again. A contract sees only when
  * it was posted, so this adds to the age it allows: Tapline's `STALE` and this fit in its `LEAD`. */
-const SILENT_MS = 500;
+export const SILENT_MS = 500;
 /** After this long without a word, the connection itself is taken for dead. */
 const DEAD_MS = 10_000;
 
