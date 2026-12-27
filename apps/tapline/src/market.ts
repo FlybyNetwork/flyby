@@ -13,7 +13,7 @@ export interface Pair {
   row: bigint;
   /** Asked on top of what the odds ask, in thousandths of a square's chance. */
   more: bigint;
-  /** Seconds before a column starts at which its sales end. */
+  /** Seconds before a column starts at which its sales end. With a column's length the next one is always closed. */
   lead: bigint;
   /** Decimals its price is shown with. */
   digits: number;
@@ -23,9 +23,9 @@ export interface Pair {
 }
 export const PAIRS = {
   /** The odds were fitted on this one, with rows of this height. */
-  btc: { feed: "BTC/USD", name: "Bitcoin", row: 5n * 100_000_000n, more: 0n, lead: 1n, digits: 2, square: "five dollars", file: "market.json" },
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 5n * 100_000_000n, more: 0n, lead: 5n, digits: 2, square: "$5", file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 300n, lead: 6n, digits: 6, square: "a thousandth of a cent", file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 300n, lead: 5n, digits: 6, square: "$0.00001", file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
@@ -58,15 +58,18 @@ export interface Range {
   complete: boolean;
 }
 
-/** A column counts once this many of its seconds have a price. */
+/** A stake that no price touched is lost only if this many of its column's seconds have one. */
 export const ENOUGH = 3;
+
+/** Whether a second's prices touched a square. The upper edge belongs to the next one. */
+export const touches = ({ low, high, complete }: Range, from: number, row: number) => complete && high >= from && low < from + row;
 
 /** What the contract's `settle` would find: a touch, a miss, or most prices missing. */
 export function outcome(range: (from: number, seconds: number) => Range, column: number, low: number, row: number) {
   // Over a gap the whole range would also span prices nobody saw, so look at each second.
   const seen = Array.from({ length: COLUMN }, (_, i) => range(column * COLUMN + i, 1)).filter((r) => r.complete);
-  if (seen.length < ENOUGH) return "back";
-  return seen.some((r) => r.high >= low && r.low < low + row) ? "won" : "lost";
+  if (seen.some((r) => touches(r, low, row))) return "won";
+  return seen.length < ENOUGH ? "back" : "lost";
 }
 
 /** Adds a price to those the chart draws. Hidden pages draw nothing, so old ones go here. */

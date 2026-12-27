@@ -2,8 +2,6 @@
 
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
-import "./style.css";
-import "./motion.ts";
 import "./prompt.ts";
 import { FOOTER, HEADER } from "./frame.ts";
 import { isTestnet, onBlock, onSession } from "./pulse.ts";

@@ -13,7 +13,7 @@ export function undone(marks: Map<string, Mark>, taps: ReturnType<typeof decodeT
   const newest = Math.max(...taps.map((e) => Number(e!.fields.column)));
   return [...marks].flatMap(([key, { state, opened, column }]) => {
     // A tap just placed may not be in the history yet, and one long past is not asked for.
-    const covered = state === "open" && opened! < asked - 2000 && !(column < newest - 24);
+    const covered = (state === "open" || state === "hit") && opened! < asked - 2000 && !(column < newest - 24);
     return covered && !known.has(key) ? [key] : [];
   });
 }

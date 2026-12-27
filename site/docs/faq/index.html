@@ -2,53 +2,54 @@
 <meta name="description" content="Short answers about Flyby: trust, cost, tokens, mainnet and how it differs from a layer 2." />
 <article>
 <h1>Questions</h1>
-<p class="lede">Short answers. Each links to the long one.</p>
+<p class="lede">Short answers, with links to the longer ones.</p>
 <section id="is-it-a-layer-2">
 <h2>Is it a layer 2?</h2>
-<p>Not for records. A session borrows them from your contract on Stellar and gives them back, so your app stays a Stellar app. Tokens are different: what you deposit is held on Stellar and lives on the session until you cash out, as on a layer 2 with one operator. <a data-app="tapline">Tapline</a> and Exchange work only that way: their bets and offers are never written to Stellar.</p>
+<p>Not for records, which your contract locks and gets back. Tokens do work like a layer 2 with one operator: they're held on Stellar and live on the session until you cash out. <a data-app="tapline">Tapline</a> and Exchange use only tokens, so single bets and offers are never written to Stellar. Tapline writes there what all its bets staked and paid.</p>
 </section>
 <section id="why-two-contracts">
-<h2>Why do I write two contracts?</h2>
-<p>Stellar and the session engine run different virtual machines. Both contracts are Rust, and the one on Stellar is usually short: it lends the record and takes it back.</p>
+<h2>Why two contracts?</h2>
+<p>Stellar and the session run different virtual machines. Both take Rust, and the Stellar one is usually short.</p>
 </section>
 <section id="can-other-contracts-read-it">
-<h2>Can other Stellar contracts read a record that is away?</h2>
-<p>Yes, its last committed state, from the hub with <code>record</code> or through a function of yours. Commit more often if they need it fresher.</p>
+<h2>Can contracts read locked records?</h2>
+<p>Yes. Other Stellar contracts can read the last commit from the hub's <code>record</code> or a function of yours. Commit more often if they need it fresher.</p>
 </section>
 <section id="what-if-the-operator-disappears">
 <h2>What if the operator disappears?</h2>
-<p>Your contract asks for the record, waits 720 ledgers, about an hour, and takes it back at its last commit. Deposited tokens have no such way out yet. <a href="/security/">What that means</a>.</p>
+<p>Your contract asks for the record, waits 720 ledgers (about an hour) and takes it back at its last commit. Deposited tokens have no way out yet. <a href="/security/">What that means</a>.</p>
 </section>
 <section id="can-the-operator-cheat">
 <h2>Can the operator cheat?</h2>
-<p>It can sign a wrong state, and Stellar would accept it. There are no fraud proofs. It cannot touch another operator's records or tokens. Choose an operator you trust, or <a href="/docs/operator/">be one</a>.</p>
+<p>Yes. It can sign a wrong state and Stellar would accept it, as there are no fraud proofs. It can't touch another operator's records or tokens. Pick one you trust, or <a href="/docs/operator/">be one</a>.</p>
 </section>
 <section id="what-does-it-cost">
 <h2>What does it cost?</h2>
-<p>Nothing on testnet. The operator pays Stellar's fees for commits, cash-outs and actions. A player pays the fee for delegating and depositing. On the session, storage takes a token that the faucet gives away.</p>
+<p>Nothing on testnet. The operator pays Stellar's fees for commits, cash-outs and actions, players for locking and depositing. Storage on the session takes a token that the faucet gives away.</p>
 </section>
 <section id="is-it-on-mainnet">
 <h2>Is it on mainnet?</h2>
-<p>No. It has not been audited, and nothing with real money should run on it.</p>
+<p>No. It hasn't been audited, so don't run anything with real money on it.</p>
 </section>
 <section id="which-tokens">
-<h2>Which tokens can I use?</h2>
-<p>Those in <code>status.tokens</code>. The testnet session takes XLM and TESTUSD, a test dollar. An operator chooses them when the session is first opened, and they have to deliver exactly what was sent. Setting a limit on Stellar for any other token does not add it: a deposit of it would stay in the hub, with nothing on the session to pay it out.</p>
+<h2>Which tokens work?</h2>
+<p>On our testnet session, XLM and TESTUSD, a test dollar. <code>status.tokens</code> lists them. An operator picks them when the session first opens, and they have to deliver exactly what was sent.</p>
+<p>Setting a limit on Stellar for another token doesn't add it. A deposit of it would be stuck in the hub.</p>
 </section>
 <section id="can-one-app-use-two-records">
-<h2>Can two records meet in one call?</h2>
-<p>Yes, if both are on the same session. Your contract can change them together, and it reads any other contract there in the same call. That is how an order book fills two traders at once.</p>
+<h2>Can records interact?</h2>
+<p>Yes, if they're on the same session. One call can change both, so an order book fills two traders at once.</p>
 </section>
 <section id="is-it-private">
-<h2>Is a session private?</h2>
+<h2>Is it private?</h2>
 <p>No. Anyone can read its state and events through the gateway.</p>
 </section>
 <section id="how-fast">
 <h2>How fast is it?</h2>
-<p>The target is a block every 10&nbsp;ms. What a player feels is that plus the way to the server and back. <a href="/explorer/">The pace right now</a>.</p>
+<p>It aims for a block every 10&nbsp;ms. The trip to the server and back comes on top. <a href="/explorer/">The pace right now</a>.</p>
 </section>
 <section id="can-i-use-it">
-<h2>Can I use the code?</h2>
-<p>Yes, under the Apache 2.0 licence.</p>
+<h2>What is the licence?</h2>
+<p>Apache 2.0.</p>
 </section>
 </article>

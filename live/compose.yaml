@@ -8,6 +8,8 @@ name: flyby-live
 x-names: &names
   VITE_FLYBY: https://flyby.network
   VITE_TAPLINE: https://tapline.trade
+  WWW_FLYBY: https://www.flyby.network
+  WWW_TAPLINE: https://www.tapline.trade
   VITE_OVERGROW: https://overgrow.flyby.network
   VITE_EXCHANGE: https://exchange.flyby.network
   VITE_DICE: https://dice.flyby.network

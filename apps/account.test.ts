@@ -171,3 +171,93 @@ test("a deposit that lands after another account was chosen is not taken for the
   await player.balance();
   assert.equal(localStorage.getItem(earlier), null);
 });
+
+test("what an app kept for its only player is never dropped unread", () => {
+  const player = new Player(session().flyby);
+  const mine = (both?: (a: string, b: string) => string) => localStorage.getItem(player["mine"]("app-lots", both));
+  localStorage.setItem("app-lots", "one");
+  assert.equal(mine(), "one");
+  assert.equal(localStorage.getItem("app-lots"), null);
+  localStorage.setItem("app-lots", "two");
+  assert.equal(mine(), "one");
+  assert.equal(localStorage.getItem("app-lots"), "two");
+  assert.equal(mine((a, b) => `${a} ${b}`), "one two");
+  assert.equal(localStorage.getItem("app-lots"), null);
+});
+
+/** The module as a page that was just opened has it. */
+let pages = 0;
+const page = () => import(`./account.ts?page=${++pages}`) as Promise<typeof import("./account.ts")>;
+const [first, second] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
+const stored = (place: string) => localStorage.getItem(place);
+
+test("the first account that signs in takes over the keys nobody had, and the page goes on with them", async () => {
+  const { claim, playerKeys } = await page();
+  const text = playerKeys("app-test-keys", () => "one");
+  assert.equal(claim("app", first), true);
+  assert.equal(stored(`app-keys-${first}`), text);
+  assert.equal(stored("app-test-keys"), null);
+  assert.equal(playerKeys("app-test-keys", () => "another"), text);
+});
+
+test("a second account never gets the first one's keys, also in a tab that still plays with them", async () => {
+  const [one, other] = [await page(), await page()];
+  for (const { playerKeys } of [one, other]) assert.equal(playerKeys("app-test-keys", () => "one"), "one");
+  one.claim("app", first);
+  assert.equal(other.claim("app", second), false, "it has to start over");
+  const opened = await page();
+  assert.equal(opened.claim("app", second), true);
+  assert.equal(opened.playerKeys("app-test-keys", () => "two"), "two");
+  assert.equal(stored(`app-keys-${first}`), "one");
+  assert.equal(stored(`app-keys-${second}`), "two");
+  // The first one comes back, and finds theirs.
+  const back = await page();
+  assert.equal(back.playerKeys("app-test-keys", () => "three"), "three");
+  assert.equal(back.claim("app", first), false);
+  assert.equal((await page()).claim("app", first), true);
+  assert.equal(stored(`app-keys-${first}`), "one");
+  assert.equal(stored("app-test-keys"), "three", "for whoever is next");
+});
+
+test("keys that were copied to an account but not removed yet, as in a crash, go to nobody else", async () => {
+  localStorage.setItem(`app-keys-${first}`, "one");
+  localStorage.setItem("app-test-keys", "one");
+  const { claim, playerKeys } = await page();
+  assert.equal(claim("app", second), true);
+  assert.equal(playerKeys("app-test-keys", () => "two"), "two");
+  assert.equal(stored(`app-keys-${first}`), "one");
+});
+
+test("an app with a key of its own kind has it kept per account, too, and other keys of an app stay as they are", async () => {
+  const { claim, playerKeys, keys } = await page();
+  assert.equal(playerKeys("app-test-key", () => "[1]"), "[1]");
+  assert.equal(claim("app", first), true);
+  assert.equal(stored(`app-keys-${first}`), "[1]");
+  keys("app-earner-keys");
+  assert.notEqual(stored("app-earner-keys"), null);
+});
+
+test("money leaves only to whoever signed in, whatever account it came from", async () => {
+  const { Account: Signed, claim } = await page();
+  const { flyby, asked } = session();
+  claim("app", first);
+  const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
+  await player.start(none, none, signer(second));
+  assert.equal(player.account, first);
+  await assert.rejects(player.cashOut(second), /only to/);
+  assert.deepEqual(asked.exits, []);
+  await player.cashOut(player.account);
+  assert.deepEqual(asked.exits, [first]);
+});
+
+test("a deposit that another account has on its way is still known after this one's has arrived", async () => {
+  const { Account: Signed, claim } = await page();
+  const { flyby } = session();
+  claim("app", first);
+  const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
+  const place = (account: string) => `app-deposit-${100n * TOKEN}-hub-1-${account}`;
+  localStorage.setItem(place(second), "signed");
+  await player.start(none, none, signer(first));
+  await player.balance();
+  assert.deepEqual([stored(place(first)), stored(place(second))], [null, "signed"]);
+});

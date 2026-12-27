@@ -1,20 +1,30 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { StrKey } from "@stellar/stellar-sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { address, localStorage, session } from "../../pretend.ts";
-import { Auction } from "./auction.ts";
+import { address, localStorage, session, signer } from "../../pretend.ts";
+import { Auction, auction } from "./auction.ts";
 
 /** As the contract: ids count up from nought, and a page is twenty lots at most. */
 let count = 0n;
 let over: bigint[] = [];
 const lot = (id: bigint) => ({ title: `lot ${id}`, over: over.includes(id) });
 const answer = <T>(value: T) => ({ result: { unwrap: () => value } });
+const seller = Keypair.random();
+/** What Stellar's server says that a sale needs approved, and how often somebody approved it. */
+let asks: unknown[] = [];
+let signed = 0;
+const opened: { seller: string }[] = [];
 mock.module("@flyby/sdk/bindings/stellar/auction/index.js", {
   namedExports: {
     Client: class {
       lots = async () => ({ result: count });
-      open = async () => ({ sign: async () => {}, send: async () => answer(count) });
+      open = async (args: { seller: string }) => ({
+        built: { operations: [{ func: { type: "hostFunctionTypeInvokeContract" }, auth: asks }], hash: () => Buffer.alloc(32, 3) },
+        signed: { signatures: [{ signature: seller.sign(Buffer.alloc(32, 3)) }] },
+        sign: async () => void signed++,
+        send: async () => (opened.push(args), answer(count)),
+      });
       lot = async ({ id }: { id: bigint }) => answer(lot(id));
       page = async ({ from }: { from: bigint }) =>
         answer(Array.from({ length: Math.min(20, Number(count - from)) }, (_, i) => lot(from + BigInt(i))));
@@ -30,7 +40,7 @@ const down = (from: number, to: number) => Array.from({ length: from - to + 1 },
 
 test("the list has the newest lots, open ones first, and older ones that this browser has to do with", async () => {
   const bidder = new Bidder(session().flyby, { home, app });
-  const bidOn = (...ids: number[]) => localStorage.setItem(`auction-lots-${home}`, JSON.stringify(ids.map(String)));
+  const bidOn = (...ids: number[]) => localStorage.setItem(`auction-lots-${home}-${toBase58(address(2))}`, JSON.stringify(ids.map(String)));
   const shown = async (lots: bigint, pages?: number, linked?: bigint) => {
     count = lots;
     const found = await bidder.lots(pages, linked);
@@ -51,10 +61,11 @@ test("the list has the newest lots, open ones first, and older ones that this br
   over = [];
 });
 
-test("what this browser sells stays on its list", async () => {
+test("what a player sells stays on their list, and is sold by whoever signed in", async () => {
   const bidder = new Bidder(session().flyby, { home, app });
   count = 7n;
-  assert.equal(await bidder.sell("A postcard", 20_000), 7n);
+  assert.equal(await bidder.sell(signer(seller.publicKey()), "A postcard", 20_000), 7n);
+  assert.equal(opened.at(-1)!.seller, seller.publicKey());
   count = 60n;
   assert.equal((await bidder.lots()).lots.at(-1)!.id, 7n);
 });
@@ -79,4 +90,49 @@ test("a bid is not sent to be shown while the session still takes bids, whatever
   now = 10_000n;
   await bidder.show(4n);
   assert.equal(sent.length, 2);
+});
+
+test("the bids of others come without an amount until they are shown", async () => {
+  const { flyby } = session();
+  const event = (bidder: number, more: object) => ({ fields: { bidder: address(bidder), ...more } });
+  // The newest first.
+  const sealed = [event(2, { deposit: 45n }), event(6, { deposit: 20n }), event(5, { deposit: 50n })];
+  const shown = [event(5, { amount: 31n })];
+  Object.assign(flyby.client, { getContractEvents: async ({ event }: { event: unknown }) => ({ events: event === auction.v0_1.BidEvent ? sealed : shown }) });
+  const name = (bidder: number) => toBase58(address(bidder)).slice(0, 4);
+  assert.deepEqual(await new Bidder(flyby, { home, app }).bids(4n), [
+    { name: name(5), isMine: false, deposit: 50n, amount: 31n },
+    { name: name(6), isMine: false, deposit: 20n, amount: undefined },
+    { name: "You", isMine: true, deposit: 45n, amount: undefined },
+  ]);
+  const computer = toBase58(address(6));
+  assert.equal((await new Bidder(flyby, { home, app }).bids(4n, [computer]))[1]!.name.replace("\u00ad", ""), "Computer");
+});
+
+test("nothing is approved if Stellar's server asks for more than the sale", async () => {
+  const bidder = new Bidder(session().flyby, { home, app });
+  asks = [{}, {}];
+  const [before, sold] = [signed, opened.length];
+  await assert.rejects(bidder.sell(signer(seller.publicKey()), "A postcard", 20_000), /nothing was signed/);
+  assert.deepEqual([signed, opened.length], [before, sold]);
+  asks = [];
+});
+
+test("each player has lots and sealed bids of their own, and the first one those from before there was a sign-in", async () => {
+  const [lots, bids] = [`auction-lots-${home}`, `auction-bids-${home}-1-4`];
+  localStorage.setItem(lots, '["3"]');
+  localStorage.setItem(bids, '[{"amount":"5","salt":[]}]');
+  localStorage.setItem(`${lots}-${toBase58(address(2))}`, '["2","3"]');
+  new Bidder(session().flyby, { home, app });
+  assert.equal(localStorage.getItem(bids), null);
+  const first = `-${toBase58(address(2))}`;
+  assert.equal(localStorage.getItem(bids + first), '[{"amount":"5","salt":[]}]');
+  const { flyby } = session();
+  const another = new Bidder({ ...flyby, wallet: () => ({ account: { address: address(5) } }) } as never, { home, app });
+  mock.method(another, "call" as never, async () => {});
+  await another.bid({ id: 9n, auction: 4n }, 6n, 10_000_000n);
+  assert.equal(localStorage.getItem(bids + first), '[{"amount":"5","salt":[]}]');
+  assert.equal(JSON.parse(localStorage.getItem(`${bids}-${toBase58(address(5))}`)!).length, 1);
+  assert.equal(localStorage.getItem(`${lots}-${toBase58(address(5))}`), '["9"]');
+  assert.equal(localStorage.getItem(lots + first), '["2","3"]');
 });

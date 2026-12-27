@@ -1,0 +1,99 @@
+/* The same in every app but for the look, which each app gives on :root:
+   --sign-ground, --sign-ink, --sign-quiet, --sign-line, --sign-accent, --sign-on-accent, --sign-radius, --sign-font, --sign-title-font.
+   The ids keep an app's own rules for buttons out. */
+
+[data-sign][data-sign][data-sign] {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 36px; height: 36px; margin: 0; padding: 0 14px;
+  font: 500 14px/1 var(--sign-font); letter-spacing: 0; text-transform: none; white-space: nowrap; font-variant-numeric: tabular-nums;
+  color: var(--sign-on-accent); background: var(--sign-accent); border: 1px solid var(--sign-accent); border-radius: min(var(--sign-radius) * 0.7, 18px);
+  box-shadow: none; cursor: pointer; touch-action: manipulation; transition: background-color 0.12s, border-color 0.12s;
+}
+[data-sign="out"][data-sign][data-sign]:hover { background: color-mix(in srgb, var(--sign-accent) 88%, var(--sign-ink)); }
+[data-sign="in"][data-sign][data-sign] { padding: 0 12px; color: var(--sign-ink); background: transparent; border-color: var(--sign-line); }
+[data-sign="in"][data-sign][data-sign]:hover, [data-sign="in"][data-sign][data-sign][aria-expanded="true"] { border-color: var(--sign-quiet); }
+
+#sign, #sign-menu {
+  color: var(--sign-ink); background: var(--sign-ground); border: 1px solid var(--sign-line); font: 400 14px/20px var(--sign-font); letter-spacing: 0; text-align: left;
+}
+#sign *, #sign-menu * { box-sizing: border-box; margin: 0; }
+#sign :is(button, a), #sign-menu :is(button, a) {
+  all: unset; box-sizing: border-box; color: var(--sign-ink); font: 500 14px/20px var(--sign-font); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+#sign [hidden], #sign-menu [hidden] { display: none !important; }
+#sign :focus-visible, #sign-menu :focus-visible, [data-sign][data-sign][data-sign]:focus-visible { outline: 2px solid var(--sign-accent); outline-offset: 2px; }
+
+/* Held at its top, so that it does not move when the text in it gets longer. */
+#sign {
+  position: fixed; inset: 0; width: min(424px, 100vw - 32px); max-width: none; height: fit-content; max-height: calc(100dvh - 32px); margin: max(16px, 50dvh - 240px) auto auto; padding: 0;
+  overflow: auto; overscroll-behavior: contain; border-radius: var(--sign-radius); box-shadow: 0 16px 48px rgb(0 0 0 / 0.32);
+}
+#sign[open] { animation: sign-in 0.16s ease-out; }
+#sign::backdrop { background: rgb(0 0 0 / 0.5); animation: sign-fade 0.16s ease-out; }
+@keyframes sign-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes sign-fade { from { opacity: 0; } }
+
+#sign .sign-box { position: relative; padding: 24px; }
+#sign h2 { display: flex; align-items: center; gap: 8px; min-height: 24px; padding-right: 32px; font: 600 18px/24px var(--sign-title-font); letter-spacing: -0.01em; text-transform: none; text-wrap: balance; color: inherit; }
+#sign .sign-line { margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--sign-quiet); }
+#sign .sign-round { position: relative; display: grid; place-items: center; width: 32px; height: 32px; color: var(--sign-quiet); border-radius: min(var(--sign-radius), 16px); }
+/* A thumb gets 44 px. */
+[data-sign]::after, #sign .sign-round::after { content: ""; position: absolute; inset: -5px; }
+#sign .sign-round::after { inset: -6px; }
+#sign .sign-round:hover { color: var(--sign-ink); }
+#sign .sign-round svg { width: 20px; height: 20px; }
+#sign .sign-close { position: absolute; top: 20px; right: 16px; }
+#sign h2 .sign-round { margin: -4px 0 -4px -8px; }
+
+/* Both views have the same place, so the dialog is as high with one as with the other. */
+#sign .sign-views { display: grid; grid-template-columns: minmax(0, 1fr); }
+#sign .sign-view { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; transition: opacity 0.12s, visibility 0.12s; }
+#sign .sign-view[inert] { visibility: hidden; opacity: 0; }
+
+#sign .sign-ways { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 20px; }
+#sign .sign-way {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 14px; align-items: center; padding: 13px 16px; border: 1px solid var(--sign-line); border-radius: calc(var(--sign-radius) * 0.7);
+  transition: border-color 0.12s, opacity 0.12s, background-color 0.12s;
+}
+#sign .sign-way:hover:enabled { background: color-mix(in srgb, var(--sign-ink) 4%, transparent); border-color: var(--sign-quiet); }
+#sign .sign-way[aria-busy="true"] { border-color: var(--sign-accent); cursor: default; }
+#sign :disabled { opacity: 0.5; cursor: default; }
+#sign .sign-icon { position: relative; width: 20px; height: 20px; color: var(--sign-accent); }
+#sign .sign-icon svg { display: block; width: 20px; height: 20px; }
+#sign [aria-busy="true"] .sign-icon svg { visibility: hidden; }
+#sign [aria-busy="true"] .sign-icon::after { content: ""; position: absolute; inset: 2px; border: 1.5px solid var(--sign-line); border-top-color: var(--sign-accent); border-radius: 50%; animation: sign-turn 0.8s linear infinite; }
+@keyframes sign-turn { to { rotate: 1turn; } }
+#sign b { display: block; font: inherit; color: inherit; }
+#sign small { font: 400 13px/18px var(--sign-font); color: var(--sign-quiet); }
+/* What it is and what happens now share a place, too. */
+#sign .sign-what { display: grid; margin-top: 1px; }
+#sign .sign-what small { grid-area: 1 / 1; text-wrap: pretty; }
+#sign .sign-way:not([aria-busy="true"]) .sign-now, #sign .sign-way[aria-busy="true"] small:first-child { visibility: hidden; }
+
+#sign .sign-list { flex: 1 1 0; min-height: 200px; margin: 16px -8px 0; padding: 2px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--sign-line) transparent; }
+#sign .sign-list > p { padding: 10px 8px; color: var(--sign-quiet); }
+#sign .sign-wallet { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 6px; border-radius: calc(var(--sign-radius) * 0.5); }
+#sign .sign-wallet:hover { background: color-mix(in srgb, var(--sign-ink) 6%, transparent); }
+#sign .sign-wallet:focus-visible { outline-offset: -2px; }
+#sign .sign-wallet img { width: 24px; height: 24px; border-radius: 6px; }
+#sign .sign-wallet small { margin-left: auto; }
+#sign a.sign-wallet b { color: var(--sign-quiet); }
+
+/* The small print, and in its place what went wrong. */
+#sign .sign-fine { min-height: 36px; margin-top: 20px; font-size: 13px; line-height: 18px; color: var(--sign-quiet); text-wrap: pretty; }
+#sign .sign-wrong { font-weight: 500; color: var(--sign-ink); }
+
+#sign-menu { position: fixed; inset: auto; width: min(288px, 100vw - 32px); margin: 0; padding: 6px; border-radius: min(var(--sign-radius), 14px); box-shadow: 0 12px 32px rgb(0 0 0 / 0.28); }
+#sign-menu:popover-open { animation: sign-in 0.12s ease-out; }
+#sign-menu p { padding: 8px 10px; font-size: 13px; line-height: 18px; color: var(--sign-quiet); }
+#sign-menu .sign-address { margin: 0 0 6px; padding-bottom: 12px; font-size: 13px; overflow-wrap: anywhere; user-select: all; border-bottom: 1px solid var(--sign-line); border-radius: 0; }
+#sign-menu :is(button, a) { display: block; width: 100%; padding: 8px 10px; border-radius: calc(min(var(--sign-radius), 14px) * 0.6); }
+#sign-menu :is(button, a):hover { background: color-mix(in srgb, var(--sign-ink) 6%, transparent); }
+#sign-menu :focus-visible { outline-offset: -2px; }
+
+@media (max-width: 480px) {
+  [data-sign][data-sign][data-sign] { padding: 0 12px; }
+  [data-sign="in"][data-sign][data-sign] { padding: 0 9px; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #sign, #sign *, #sign::backdrop, #sign *::after, #sign-menu, [data-sign][data-sign][data-sign] { animation: none !important; transition: none !important; }
+}

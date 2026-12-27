@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { Keypair } from "@stellar/stellar-sdk";
+import { localStorage } from "./pretend.ts";
+import { signedIn, site, type Who, whoIs } from "./who.ts";
+
+/** A browser's cookies, as far as we use them: written one at a time, read all at once. */
+const cookies = new Map<string, string>();
+let written = "";
+const at = (hostname: string) => Object.assign(globalThis, {
+  location: { hostname },
+  document: {
+    get cookie() { return [...cookies].map(([name, value]) => `${name}=${value}`).join("; "); },
+    set cookie(text: string) {
+      written = text;
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(text)!;
+      if (text.includes("Max-Age=0;")) cookies.delete(name!);
+      else cookies.set(name!, value!);
+    },
+  },
+});
+afterEach(() => cookies.clear());
+
+const wallet: Who = { address: Keypair.random().publicKey(), how: "wallet", id: "xbull" };
+const passkey: Who = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "aB-_9", key: `B${"x".repeat(86)}` };
+
+test("all apps below flyby.network share who is signed in and the passkey's site, and others keep both to themselves", () => {
+  at("roulette.flyby.network");
+  signedIn(wallet);
+  assert.match(written, /; Domain=flyby\.network; Path=\/; Max-Age=31536000; Secure; SameSite=Lax$/);
+  at("dice.flyby.network");
+  assert.deepEqual(whoIs(), wallet);
+  assert.equal(site(), "flyby.network");
+  signedIn();
+  at("roulette.flyby.network");
+  assert.equal(whoIs(), undefined);
+  assert.deepEqual(Object.keys(localStorage), [], "nothing in this app's own storage");
+  for (const host of ["tapline.trade", "localhost", "notflyby.network"]) {
+    at(host);
+    assert.equal(site(), host);
+    assert.equal(whoIs(), undefined);
+    signedIn(passkey);
+    assert.deepEqual(whoIs(), passkey);
+    assert.equal(cookies.size, 0);
+    signedIn();
+    assert.equal(whoIs(), undefined);
+  }
+});
+
+test("what is broken or not ours means that nobody is signed in", () => {
+  const odd = [
+    "", "{", "null", "7", "[]", '"G"', "%E0%A4%A", JSON.stringify({ ...wallet, address: wallet.address.slice(1) }), JSON.stringify({ ...wallet, how: "passkey" }),
+    JSON.stringify({ ...passkey, how: "wallet" }), JSON.stringify({ ...wallet, how: "test" }), JSON.stringify({ ...wallet, id: "<b>" }), JSON.stringify({ address: wallet.address, how: "wallet" }),
+    JSON.stringify({ ...wallet, address: [wallet.address] }), JSON.stringify({ ...passkey, key: undefined }), JSON.stringify({ ...passkey, key: "Bx" }),
+  ];
+  for (const text of odd) {
+    at("localhost");
+    localStorage.setItem("flyby-signed-in", text);
+    assert.equal(whoIs(), undefined, text);
+    at("dice.flyby.network");
+    for (const value of [text, encodeURIComponent(text)]) {
+      cookies.set("flyby-signed-in", value);
+      assert.equal(whoIs(), undefined, value);
+    }
+  }
+});

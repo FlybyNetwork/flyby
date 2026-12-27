@@ -1,21 +1,32 @@
 // Runs a Tapline market through a public Flyby gateway: deploys and funds it
-// once, then opens and closes columns and settles taps. All it does after the
-// funding is allowed to anyone, so a second keeper can take over. The pool is in
-// the session's test dollars, which come from its faucet.
+// once, then opens and closes columns, settles taps, and has the contract write
+// its totals to Stellar. All it does after setting up is allowed to anyone, so a
+// second keeper can take over. The pool is in the session's test dollars, which
+// come from its faucet.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@flyby/sdk";
+import { deploy, engineAddress, type Flyby, gas, lasting, run, toEngine, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ENOUGH, type OpenTap, type Pair, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, type Pair, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
+import { onStellar } from "./stellar.ts";
 
 const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url);
+/** What the contract on Stellar calls its record. */
+const RECORD = new TextEncoder().encode("totals");
+/** How often to look whether there is something to tell Stellar. */
+const REPORT_MS = 60_000;
+/** Stellar archives a contract that nobody renews for 30 days. */
+const RENEW_MS = 7 * 86_400_000;
+/** A stop waits this long for what is under way with Stellar. */
+const STOP_MS = 10_000;
 /** Settlements under way at once. The gateway answers only so many calls a second,
  * and a rush of taps must leave room to open and close columns. */
 const MOST_SETTLING = 32;
@@ -28,6 +39,11 @@ interface Saved {
   /** What it was made from. */
   hash?: string;
   funded?: boolean;
+  /** The key of its contract on Stellar, and that contract. A market made before there was one has neither. */
+  owner?: string;
+  home?: string;
+  /** Whether that key has its account on Stellar. */
+  paid?: boolean;
   /** Every tap made and column opened before this block has been settled or closed. */
   block?: number;
 }
@@ -46,7 +62,10 @@ export interface KeeperOptions {
 
 export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const saved = load(options.file, fresh);
-  const store = () => save(options.file, saved);
+  let isClosed = false;
+  const store = () => {
+    if (!isClosed) save(options.file, saved);
+  };
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
   const feed = engineAddress(flyby.status.feeds.find((feed) => feed.name === options.pair.feed)!.engine);
   const app = options.ending ? engineAddress(saved.app!) : await setUp(flyby, wallet, feed, saved, options, store);
@@ -136,7 +155,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     } while (cursor);
   }
 
-  let last = 0n;
+  let last = { price: 0n, second: 0 };
   /** The newest block that anything here came from. A kill can undo that one, but
    * none before it, so `next` is written only once the stream is past it: after a
    * kill, answers can come before the stream is back and all is read again. */
@@ -173,15 +192,16 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         const quote = flyby_engine.v0_1.PriceEvent.decode({ topics, data });
         if (!quote) continue;
         const { price, at } = quote.fields;
-        const [low, high] = last && last < price ? [last, price] : [price, last || price];
-        last = price;
         const second = Number(at / 1_000_000_000n);
+        // As the feed does: over a missing second no price is carried on.
+        const from = second - last.second <= 1 ? last.price : price;
+        const [low, high] = from < price ? [from, price] : [price, from];
+        last = { price, second };
         const now = BigInt(Math.floor(second / COLUMN));
         for (const tap of taps.values()) {
           if (tap.column !== now) continue;
           tap.hit ||= tap.row >= low / height && tap.row <= high / height;
-          // The contract waits until enough of the column has a price.
-          if (tap.hit && second % COLUMN >= ENOUGH - 1) settle(tap);
+          if (tap.hit) settle(tap);
         }
       }
     },
@@ -217,6 +237,46 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     }
   }, 250);
   const saver = setInterval(store, 5000);
+  let kept = false;
+  let telling = false;
+  let refused = 0;
+  let rest = 0;
+  let renewed = 0;
+  /** Of a market that is ending: its pool was taken out, and Stellar was told so. */
+  let isOver = false;
+  /** Has the totals written to Stellar. Whether there are new ones the contract knows, whatever changed them. The market
+   * goes on meanwhile, and without this if Stellar or the session refuses. */
+  async function tell() {
+    if (telling || rest-- > 0) return;
+    telling = true;
+    try {
+      if (!kept) {
+        const home = await keepOnStellar(flyby, wallet, app, saved, store);
+        kept = true;
+        report({ kind: "kept", home });
+      }
+      const isEmpty = !!options.ending && caughtUp && !taps.size && !columns.size && !(await Tapline.v0_1.free.view({ ...view, args: undefined })).value;
+      if ((await Tapline.v0_1.isTold.view({ ...view, args: undefined })).value) isOver = isEmpty;
+      else await run(wallet, Tapline.v0_1.report.invocation(app, gas()), Tapline.v0_1.report);
+      refused = 0;
+      if (Date.now() > renewed + RENEW_MS) {
+        renewed = Date.now();
+        await onStellar.renew(flyby, ownerOf(saved), saved.home!);
+      }
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      // The record went home, so it has to be handed over again.
+      if (why.includes("WrongRecord")) kept = false;
+      // Each time later, up to an hour: a hand-over costs a transaction on Stellar.
+      if (!kept) rest = Math.min(2 ** refused++, 60) - 1;
+      report({ kind: "retrying", job: "tell Stellar", why });
+    } finally {
+      telling = false;
+    }
+  }
+  const keeps = !!(options.ending ? saved.home : saved.owner);
+  const teller = keeps ? setInterval(() => void tell(), REPORT_MS) : undefined;
+  if (keeps) void tell();
 
   /** Someone else may have opened or closed it; the contract knows. */
   async function reconcile(column: number) {
@@ -230,16 +290,27 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   return {
     app,
     openTaps: () => taps.size,
-    /** Whether there is no tap to settle and no column to close. A stream that is down may hold a tap back, so it has
+    /** Whether there is no tap to settle and no column to close, and if it has totals on Stellar, whether its owner took
+     * the pool out and they say so. A stream that is down may hold a tap back, so it has
      * to have come past all that is known. */
-    isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size,
+    isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size && (!keeps || isOver),
     stop: async () => {
+      clearInterval(teller);
       unfollow();
       streams++;
       clearInterval(timer);
       clearInterval(saver);
       while (busy.size) await sleep(20);
+      const end = performance.now() + STOP_MS;
+      const told = async () => {
+        while (telling && performance.now() < end) await sleep(20);
+      };
+      // A contract that is being made on Stellar would not be written down otherwise.
+      await told();
+      if (kept) void tell();
+      await told();
       store();
+      isClosed = true;
     },
   };
 }
@@ -270,6 +341,7 @@ async function setUp(
     );
     await lasting(flyby);
     saved.app = toBase58(app);
+    saved.owner = randomBytes(32).toString("hex");
     store();
     report({ kind: "deployed", app: saved.app });
   }
@@ -297,6 +369,38 @@ async function setUp(
   }
   return app;
 }
+
+/** Makes the market's contract on Stellar and lends its record to the market, unless that was done. Each step that is
+ * done stays so, and the next try goes on from there. */
+async function keepOnStellar(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, app: ContractAddress, saved: Saved, store: () => void) {
+  const owner = ownerOf(saved);
+  if (!saved.home) {
+    await flyby.hasRoom();
+    if (!saved.paid) {
+      await flyby.faucet(wallet.account.address, owner.publicKey(), STORAGE);
+      saved.paid = true;
+      store();
+    }
+    saved.home = await onStellar.make(flyby, owner);
+    store();
+  }
+  const home = saved.home!;
+  let delegation = (await flyby.record(home, RECORD))?.delegation;
+  const isNew = delegation === undefined;
+  if (delegation === undefined) {
+    await flyby.hasRoom();
+    const book = { port: engineAddress(flyby.status.port), home: toEngine(home) };
+    await run(wallet, Tapline.v0_1.keep.invocation(app, gas(), { book }), Tapline.v0_1.keep);
+    await lasting(flyby);
+    delegation = await onStellar.open(flyby, owner, home, app);
+  }
+  const left = async () => (await flyby.record(home, RECORD))?.delegation !== delegation;
+  // A server of Stellar's that is behind does not know a new one yet, and would say that it left.
+  if (!(await flyby.arrived(delegation, isNew ? undefined : left))) throw new Error("The session sent the record home");
+  return home;
+}
+
+const ownerOf = (saved: Saved) => Keypair.fromRawEd25519Seed(Buffer.from(saved.owner!, "hex"));
 
 function fresh(): Saved {
   return { engine: randomBytes(32).toString("hex") };

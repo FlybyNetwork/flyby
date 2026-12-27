@@ -6,11 +6,11 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, PAIRS } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, PAIRS, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { Tapline } from "../src/tapline.ts";
 import { decodeTap } from "../src/taps.ts";
-import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 
 const [url = "http://127.0.0.1:8787", players = "4", seconds = "30"] = process.argv.slice(2);
 const flyby = await openFlyby(url);
@@ -24,20 +24,39 @@ const quote = async () => (await FlybyFeed.v0_1.quote.view({ client, address: fe
 
 const made = { taps: 0, hits: 0, misses: 0, refunds: 0, staked: 0n, paid: 0n };
 const mine = new Set<string>();
+/** Taps not settled yet, and when a price first touched each. */
+const open = new Map<string, OpenTap & { touched?: number }>();
+/** Milliseconds from the price that touched a square to its payment, both as this program hears of them. */
+const waits: number[] = [];
+let last = 0n;
 let ready = false;
 const unfollow = flyby.follow({
-  contracts: [app],
+  contracts: [app, feed],
   connected: () => {
     ready = true;
   },
   take: (events) => {
     for (const e of events) {
+      const quote = flyby_engine.v0_1.PriceEvent.decode(e);
+      if (quote) {
+        const { price, at } = quote.fields;
+        const [low, high] = [last || price, price].map((p) => p / PAIRS.btc.row).sort((a, b) => Number(a - b)) as [bigint, bigint];
+        last = price;
+        const column = at / BigInt(COLUMN * 1_000_000_000);
+        for (const tap of open.values()) if (tap.column === column && tap.row >= low && tap.row <= high) tap.touched ??= performance.now();
+        continue;
+      }
       const event = decodeTap(e);
       if (!event || !mine.has(event.topics.player.join())) continue;
+      const tap = { ...event.fields, player: event.topics.player };
       if (event.name === "TapEvent") {
+        open.set(tapKey(tap), tap);
         made.taps++;
         made.staked += event.fields.stake;
       } else {
+        const { touched } = open.get(tapKey(tap)) ?? {};
+        if (touched && event.fields.paid) waits.push(performance.now() - touched);
+        open.delete(tapKey(tap));
         made.paid += event.fields.paid;
         if (event.fields.paid === 0n) made.misses++;
         else if (event.fields.paid === event.fields.stake) made.refunds++;
@@ -108,13 +127,13 @@ for (let i = 0; left !== 0n && i < 20; i++) {
   await sleep(COLUMN * 50);
   left = await gap();
 }
-times.sort((a, b) => a - b);
-const at = (q: number) => times[Math.floor(q * (times.length - 1))]?.toFixed(0);
+const at = (list: number[], q: number) => list.sort((a, b) => a - b)[Math.floor(q * (list.length - 1))]?.toFixed(0);
 console.log(
   `${made.taps} taps: ${made.hits} hits, ${made.misses} misses, ${made.refunds} refunds; ` +
     `staked $${Number(made.staked) / 1e7}, paid $${Number(made.paid) / 1e7}`,
 );
-console.log(`tap to confirmed: median ${at(0.5)} ms, p95 ${at(0.95)} ms`);
+console.log(`tap to confirmed: median ${at(times, 0.5)} ms, p95 ${at(times, 0.95)} ms`);
+console.log(`touch to paid: median ${at(waits, 0.5)} ms, p95 ${at(waits, 0.95)} ms, over ${waits.length}`);
 if (refused.size) console.log("refused:", Object.fromEntries(refused));
 const unsettled = made.taps - made.hits - made.misses - made.refunds;
 if (left !== 0n || unsettled || !made.taps) {

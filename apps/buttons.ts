@@ -38,6 +38,14 @@ export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name
   return mark;
 }
 
+/** What to say of a call that failed. Whoever presses again after one that did land pays twice. */
+export const whyNot = (e: unknown) =>
+  e instanceof NoAnswer && /session tokens/.test(e.message)
+    ? `${e.message}. Look before you try again.`
+    : e instanceof NoAnswer
+    ? "No answer to that. It may still have gone through, so wait a few seconds and look before you try again."
+    : `That did not work: ${(e as Error).message}`;
+
 /** What a template's page does with its buttons: one at a time, and each only while
  * `works` says it makes sense. `drawn` is called after each change of that. */
 export function buttons(works: () => string[], drawn: () => void) {
@@ -46,7 +54,7 @@ export function buttons(works: () => string[], drawn: () => void) {
 
   function draw() {
     const now = busy ? [] : works();
-    for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute)")) able(b, now.includes(b.id));
+    for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute, #account)")) able(b, now.includes(b.id));
     drawn();
   }
 
@@ -64,12 +72,7 @@ export function buttons(works: () => string[], drawn: () => void) {
         const done = await work();
         if (done || $("notice").textContent === doing) say(done);
       } catch (e) {
-        // Whoever presses again after a call that did land pays twice.
-        say(e instanceof NoAnswer && /session tokens/.test(e.message)
-          ? `${e.message}. Look before you try again.`
-          : e instanceof NoAnswer
-          ? "No answer to that. It may still have gone through, so wait a few seconds and look before you try again."
-          : `That did not work: ${(e as Error).message}`);
+        say(whyNot(e));
       } finally {
         busy = false;
         draw();

@@ -1,38 +1,38 @@
-<title>What Flyby is</title>
-<meta name="description" content="Flyby runs part of a Stellar contract on a fast session and settles it back. What it does, what it is for and where to start." />
+<title>Overview</title>
+<meta name="description" content="Flyby runs part of a Stellar contract on a fast session and settles it back. What it does and where to start." />
 <article>
-<h1>What Flyby is</h1>
-<p class="lede">A Stellar ledger closes about every five seconds. Flyby lends a piece of your contract to a chain that aims for a block every 10 ms, then settles it back on Stellar.</p>
+<h1>Overview</h1>
+<p class="lede">Your Stellar contract locks one record for a chain that aims for a block every 10 ms, and gets it back when it's released. A Stellar ledger takes about five seconds.</p>
 <ol class="ways">
-<li><b>Delegate</b> Your contract on Stellar hands over a record: a game, an order book, a position. Up to 4&nbsp;KB, in any form you like.</li>
-<li><b>Run</b> The record's other contract changes it on the session, block after block. Players sign with a key made on the spot, without pop-ups.</li>
-<li><b>Commit</b> When your contract asks, the new state goes to Stellar, where any contract can read it. Play goes on.</li>
-<li><b>Come home</b> The record returns to your contract with its last state, and only Stellar can change it again.</li>
+<li><b>Lock</b> Your contract on Stellar locks a record of up to 4&nbsp;KB, such as a game or an order book. In code this is <code>delegate</code>.</li>
+<li><b>Run</b> A second contract changes it on the session. Players sign without pop-ups.</li>
+<li><b>Commit</b> The new state goes to Stellar for any contract to read. The record stays on the session.</li>
+<li><b>Release</b> Your contract gets the record back, and only Stellar can change it again.</li>
 </ol>
-<p>Flyby never looks inside a record, so it does not care whether yours is a chess board or an auction.</p>
-<section id="what-comes-with-it">
-<h2>What comes with it</h2>
-<dl class="terms">
-<div><dt><a href="/docs/keys/">Session keys</a></dt><dd>One approval on Stellar, then no pop-ups.</dd></div>
-<div><dt><a href="/docs/commits/">Actions</a></dt><dd>Call a contract on Stellar as soon as a commit lands.</dd></div>
-<div><dt><a href="/docs/timers/">Timers</a></dt><dd>Your contract is called back as often as every 50&nbsp;ms, with no program of yours calling it.</dd></div>
-<div><dt><a href="/docs/random/">Random values</a></dt><dd>One possible value for each request, with a proof.</dd></div>
-<div><dt><a href="/docs/prices/">Prices</a></dt><dd>BTC/USD and XLM/USD on the session, and a slower copy for contracts on Stellar.</dd></div>
-<div><dt><a href="/docs/tokens/">Tokens</a></dt><dd>Deposit on Stellar, spend on the session, cash out to any Stellar address.</dd></div>
-</dl>
-</section>
 <section id="where-to-start">
-<h2>Where to start</h2>
+<h2>Start here</h2>
 <ul>
-<li><a href="/docs/quickstart/">Quickstart</a>: a session on testnet and a client that uses it.</li>
-<li><a href="/docs/first-app/">Your first app</a>: make one, add a rule, test it, give it a button.</li>
-<li><a href="/docs/concepts/">How a session works</a>: the parts, and the life of a record.</li>
-<li><a href="/docs/reference/hub/">Reference</a>: every function, written from the source.</li>
-<li><a href="/skill.md">skill.md</a>: hand this to a coding agent.</li>
+<li><a href="/docs/quickstart/">Quickstart</a>: a session and a small client</li>
+<li><a href="/docs/first-app/">Your first app</a>, step by step</li>
+<li><a href="/docs/concepts/">Sessions</a>, part by part</li>
+<li><a href="/docs/reference/hub/">Reference</a>: every function</li>
+<li><a href="/skill.md">skill.md</a>, for your coding agent</li>
 </ul>
 </section>
+<section id="what-comes-with-it">
+<h2>Built in</h2>
+<dl class="terms">
+<div><dt><a href="/docs/keys/">Session keys</a></dt><dd>One approval, then no pop-ups.</dd></div>
+<div><dt><a href="/docs/commits/">Actions</a></dt><dd>Call a contract on Stellar after a commit.</dd></div>
+<div><dt><a href="/docs/timers/">Timers</a></dt><dd>Get called as often as every 50&nbsp;ms.</dd></div>
+<div><dt><a href="/docs/random/">Random values</a></dt><dd>One possible value per request, with a proof.</dd></div>
+<div><dt><a href="/docs/prices/">Prices</a></dt><dd>BTC/USD and XLM/USD, on both chains.</dd></div>
+<div><dt><a href="/docs/tokens/">Tokens</a></dt><dd>Deposit, spend in any block, cash out.</dd></div>
+</dl>
+</section>
 <section id="what-to-trust">
-<h2>What to trust</h2>
-<p>Flyby is an unaudited prototype on Stellar testnet. You trust whoever runs the session: Stellar checks that they signed a commit, not that it is right. If they go quiet, your contract can take its record back about an hour after asking. That covers records, not deposited tokens. <a href="/security/">All of it, plainly</a>.</p>
+<h2>Trust</h2>
+<p>Flyby is an unaudited prototype on testnet. You trust whoever runs the session. Stellar checks their signature on a commit but can't tell if the commit is right.</p>
+<p>If they go quiet, your contract can take its record back about an hour after asking. Deposited tokens can't get out that way. <a href="/security/">What can go wrong</a>.</p>
 </section>
 </article>

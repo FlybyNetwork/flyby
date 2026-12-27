@@ -40,6 +40,12 @@ test("LOBSTR gives its account, and signs with it", async () => {
   ]);
 });
 
+test("on a page opened later LOBSTR is connected again before it signs", async () => {
+  const asked = extension({ REQUEST_ACCESS: { publicKey: "GABC", connectionKey: "new key" }, SIGN: { signedData: "signed" } });
+  await new Lobstr().signTransaction("xdr");
+  assert.deepEqual(asked.map(({ type, connectionKey }) => [type, connectionKey]), [["REQUEST_ACCESS", undefined], ["SIGN", "new key"]]);
+});
+
 test("without LOBSTR's extension it is shown as missing, and its refusal is passed on", async () => {
   extension({ REQUEST_ACCESS: { error: "refused" } });
   assert.equal(await new Lobstr().isAvailable(), false);

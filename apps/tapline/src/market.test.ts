@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DOLLAR, exactly, inUnits, marketIn, STAKES } from "./market.ts";
+import { COLUMN, DOLLAR, exactly, inUnits, marketIn, PAIRS, STAKES } from "./market.ts";
+
+test("the next column is closed on every board", () => {
+  for (const { name, lead } of Object.values(PAIRS)) assert.equal(Number(lead), COLUMN, name);
+});
 
 test("every stake is a whole number of units", () => {
   assert.deepEqual(STAKES.map(inUnits), [DOLLAR / 10n, DOLLAR, 5n * DOLLAR]);

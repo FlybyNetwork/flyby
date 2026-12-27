@@ -7,26 +7,28 @@ description: Build a Stellar contract whose state runs in a Flyby session, which
 
 Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 
-A contract on Stellar hands a record, up to 4 KB of bytes, to a session. A session is
-a fast chain that runs Thruput contracts and aims for a block every 10 ms. The
-record changes there, is committed to Stellar when the app asks, and goes home when
-the app is done. An app is two contracts and a client.
+Read all of this file, not a summary: `curl -fsSL https://flyby.network/skill.md`
+
+Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
+aims for a block every 10 ms. The record changes there, is committed to Stellar when the app asks, and is released
+at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a
+`delegation` is the number of one lock.
 
 ## Start
 
-Needs Node 22.18 or newer, and Rust with `rustup`, which fetches the pinned version by itself. From the root of the Flyby repository:
+Needs Node 22.18 or newer, and Rust with `rustup`. From the root of the Flyby repository:
 
 ```sh
-npm start          # a session on Stellar testnet, its page and ten apps. Goes on until you stop it
+npm start          # a session on Stellar testnet, its page and ten apps, until you stop it
 npm run example    # in a second terminal: one record and one token, all the way through
 ```
 
-It is ready when it prints `Ctrl-C stops everything.` The first time it compiles the session engine, which takes
-some minutes on every core; `CARGO_BUILD_JOBS=4 npm start` leaves room for other work. The gateway
-listens on `http://127.0.0.1:8787`. `npm start -- --network local` does the same on a private Stellar network in
-Docker, and only its prices then come from outside your machine. A warning about a price source needs nothing from you.
+- It's ready when it prints `Ctrl-C stops everything.` The gateway listens on `http://127.0.0.1:8787`.
+- The first run compiles the engine for some minutes. `CARGO_BUILD_JOBS=4 npm start` spares some cores.
+- `npm start -- --network local` uses a private Stellar network in Docker, and only prices come from outside.
+- Ignore price source warnings.
 
-Building contracts needs two more tools:
+To build contracts:
 
 ```sh
 rustup target add wasm32v1-none
@@ -34,104 +36,101 @@ brew install stellar-cli         # 30 or newer: check `stellar --version`, and `
                                  # without Homebrew: https://developers.stellar.org/docs/tools/cli
 ```
 
-Do not compile the Stellar tool with cargo unless you must, as that alone takes over ten minutes.
+Don't compile the Stellar tool with cargo unless you must: it takes over ten minutes.
 
-Now make an app of your own. It starts out as a working counter, with both contracts, their deployment and a page:
+Make an app. It starts as a working counter with a page:
 
 ```sh
 npm run new -- garden
 npm run contracts -- garden      # again after you change a contract
 npm run dev -w @flyby/garden     # while `npm start` runs: deploys it, serves http://127.0.0.1:5180 and goes on
-(cd engine && cargo test -p garden)            # tests of its contract on the session: apps/garden/contract/tests
-(cd stellar && cargo test -p flyby-garden)     # and of the one on Stellar: apps/garden/stellar/src/test.rs
+(cd engine && cargo test -p garden)            # tests of its session contract: apps/garden/contract/tests
+(cd stellar && cargo test -p flyby-garden)     # and of the Stellar one: apps/garden/stellar/src/test.rs
 ```
 
-Or start from something closer to your idea, tests included:
+Or start closer to your idea, tests included, with `npm run new -- garden --from <name>`:
 
-- `npm run new -- garden --from dice`: a dice game on random values, with each player's score kept on Stellar
-- `npm run new -- garden --from auction`: sealed bids that nobody sees until the end
-- `npm run new -- garden --from predict`: rounds on the price of bitcoin, where winners take what the other side matched
-- `npm run new -- garden --from budget`: a program that spends money by itself, within a limit and an end time
-- `npm run new -- garden --from stream`: pay that builds up by the second, sent to a Stellar account at any moment
+- `dice`: random values, with scores kept on Stellar
+- `auction`: sealed bids that nobody sees until the end
+- `predict`: rounds on the price of bitcoin, for stakes
+- `budget`: a program that spends money within a limit and an end time
+- `stream`: pay by the second, sent to a Stellar account at any moment
 
-[What each one does](https://flyby.network/docs/templates/). The counter itself is also in the repository:
+[What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,
+`engine/counter/src/lib.rs` (for the session) and `examples/counter.ts` (the client).
 
-- `stellar/counter/src/lib.rs`: the contract on Stellar
-- `engine/counter/src/lib.rs`: the contract on the session
-- `examples/counter.ts`: the client
-
-Read the source for exact signatures: `stellar/hub/src/lib.rs`, `stellar/sdk/src/lib.rs`,
+Exact signatures are in `stellar/hub/src/lib.rs`, `stellar/sdk/src/lib.rs`,
 `engine/sdk/src/lib.rs`, `sdk/src/flyby.ts`, `sdk/src/engine.ts`, `sdk/src/stellar.ts`.
 
 ## On Stellar
 
-Hand a record over. The hub returns the delegation's number:
+Lock a record. This returns the delegation:
 
 ```rust
 hub.delegate(&app, &key, &state, &operator, &engine_app, &data);
 ```
 
-Take it back. Check that the hub called:
+The hub calls this at the release. Check the caller:
 
 ```rust
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes)
 ```
 
-While a record is away, your contract must refuse to change it.
-If the operator goes quiet: `request_undelegation`, wait 720 ledgers (about an hour),
-then `rollback` gives you the last committed state.
-
-To test it, `flyby_hub::testutils::TestHub` is the real hub with an operator whose `commit` signs what a session would.
-
-Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in
-the functions people use, as the counter does.
+- Refuse to change a locked record.
+- If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
+  last committed state.
+- Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does.
+- In tests, use `flyby_hub::testutils::TestHub`: the real hub, with an operator whose `commit` signs as a session would.
 
 ## On the session
 
 State is in fields of the contract, such as `Map<u64, Balance>`: `.at(&key).get()`, `.at_mut(&key).increase(n)`, and
-`decrease`, which undoes the call where it would go below zero. All types: https://docs.rs/thruput-sdk (`storage`).
+`decrease`, which undoes the call if it would go below zero. All types: https://docs.rs/thruput-sdk (`storage`).
 
 Implement `FlybyApp`:
 
-- `flyby_receive(delegation, app, key, state, data)`: check that the caller is the port
-  and that `app` is your own contract on Stellar. Anyone can delegate a record to any
-  contract. The port cannot be called from here.
-- `flyby_release(delegation)`: check that the caller is the port's operator, or whoever
-  you allow. Delete the record here and call the port's `release` with its last state.
+- `flyby_receive(delegation, app, key, state, data)` takes a locked record in. Check that the caller is the port and
+  `app` is your own contract on Stellar, as anyone can lock a record for any contract. Don't call the port from here.
+- `flyby_release(delegation)`: check that the caller is the port's operator, or whoever you allow. Delete the record
+  here and call the port's `release` with its last state.
 
-Then call the port: `commit(delegation, state)` saves and carries on,
-`release(delegation, state)` saves and sends the record home, and
-`act(delegation, contract, data)` asks for a Stellar contract to be called with the commit.
+Then call the port:
 
-Calls of one block run side by side, and each sees the state from before that block. So:
+- `commit(delegation, state)` saves.
+- `release(delegation, state)` saves and releases.
+- `act(delegation, contract, data)` calls a Stellar contract with the commit.
 
-- To count, use a `Balance` and `increase`: any number of those fit in one block, and all count.
-- To read a value and then change it, write it with `set_exclusive`, or `delete_exclusive`. Of two such calls one waits
-  for a later block by itself, and then sees what the other did.
-- Plain `set` is only for what does not depend on the value from before. When two calls read 4 and both `set` 5, both
-  succeed, and one of the two is lost without an error.
-- Keep apart what different players change, such as in a `Map` by player, and nobody waits for anybody.
-- In a test nobody waits: two such calls in one block fail there. Call `next_block` between them.
+Calls in one block all see the state from before it:
 
-A function answers with 1,024 bytes at most, a few of them for the length. Give a larger state in parts.
+- To count, use a `Balance` and `increase`. Any number of those fit in one block.
+- To change a value you've read, use `set_exclusive` or `delete_exclusive`. Of two such calls, one waits for a
+  later block and sees what the other did.
+- Use plain `set` only if the old value doesn't matter. If two calls read 4 and both `set` 5, both succeed and one is
+  lost without an error.
+- Keep players' state apart, such as in a `Map` by player, and nobody waits.
+- In a test nobody waits: two such calls in one block fail. Call `next_block` between them.
 
-A page hears of a change only if your contract logs an event: `#[derive(Event)]` on a struct, `log_event(&…)` where the
+A function answers with 1,024 bytes at most, a few of them for the length. Split a larger state.
+
+A page hears of a change only through an event: `#[derive(Event)]` on a struct, `log_event(&…)` where the
 state changes, and its name in `#[contract(emits(…))]`. The counter has none; `apps/dice/contract/src/lib.rs` does.
 
-### One record that everybody changes
+### Shared records
 
-A board, a match or a garden has no player who owns it. Give it a fixed key, such as `b"room"`, and let whoever
-deploys the app hand it over, once when you deploy and again after it came home. On the session, `get_caller()` says who
-plays: a page makes a key with `flyby.wallet`, and nobody signs up. A key costs nothing, so one person can be many
-players. Start from `--from predict`, whose market is such a record: its `deploy.ts` hands it over (`join`), and only
-if it is not away already (`joined`). `apps/overgrow` is a whole game on one.
+Nobody owns a board or a match. Give it a fixed key, such as `b"room"`, and let whoever deploys
+the app lock it, at first and after each release. `get_caller()` says who plays, by a key the page makes with
+`flyby.wallet`. Keys are free, so one person can be many players.
 
-### Also there
+Start from `--from predict`: its `deploy.ts` locks one (`join`) unless it's locked already (`joined`).
+`apps/overgrow` is a whole game on one.
 
-- Timers: `schedule`, every 50 ms or slower. One that was dropped still reads as set, so let any call that finds its
-  work overdue do it and schedule again. [More](https://flyby.network/docs/timers/)
-- Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value as soon as
-  you ask for it, so take no more bets from then on.
+### Built in
+
+- Timers: `schedule`, every 50 ms or slower. A dropped one still reads as set, so let any call do overdue work
+  and schedule again. [More](https://flyby.network/docs/timers/)
+- Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value once you
+  ask, so close the bets first. If players share a value, the operator can also work it out early and steer it with a
+  last bet of its own: say so on your page, or give each player their own value.
 - Prices: `quote` and `range`, for BTC/USD and XLM/USD
 - Tokens: `exit` to cash out
 
@@ -148,10 +147,10 @@ const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { dele
 await run(player, call);                    // signs, sends, waits
 ```
 
-Every whole number of the contract on the session is a `bigint` here, `u32` and `i32` too. In the client of the one on
-Stellar, `u32` and `i32` are a `number`.
+Whole numbers of the session contract are `bigint` here, `u32` and `i32` too. In the Stellar contract's client those
+two are `number`.
 
-To show what Stellar holds, nobody has to sign:
+Read what Stellar holds, without a signature:
 
 ```ts
 import { Client as Home } from "@flyby/sdk/bindings/stellar/garden/index.js";
@@ -161,28 +160,24 @@ const onStellar = new Home({ ...readOptions(flyby.status.network), contractId: h
 const count = (await onStellar.count({ user })).result.unwrap(); // throws what the contract refused with
 ```
 
-To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call its `again()`
-after your own calls. It reads again after each event that your contracts log, never overlaps reads and retries failed ones.
-
-Read addresses from `flyby.status`; never write them into the code. When a record may be on
-another session, `await findSession(flyby.status, app, key)` asks Stellar and opens the one that holds it.
+- Keep a page up to date with `flyby.watch({ contracts, read, show })`, which reads again after each event of your
+  contracts. Call its `again()` after your own calls.
+- Read addresses from `flyby.status`; never write them into the code.
+- If a record may be on another session, `await findSession(flyby.status, app, key)` opens the one that holds it.
 
 ## Mistakes to avoid
 
-- Do not treat `blockMs` in `/status` as a measurement. It is the target or, where `onDemand`
-  is true, the least time between two blocks, as a call does not wait for the next one. Work out the
-  pace from how fast `block` rises: about 100 a second while calls come and for five seconds after (fewer while a council is behind), then about ten, and 2 after five idle minutes.
-- A programme that runs all day should open with `{ background: true }`, so it does not
-  keep the session awake.
-- Commits may be skipped once there is a newer one. Send whole state, not differences.
-- An action runs once or not at all, and never before its record's commit. It is dropped
-  when Stellar cannot run it, your contract refuses it, or a later one ran first. Do not keep the only copy of a fact in one.
-- The way out covers records, not tokens. Deposits need the operator's signature to leave.
-- The operator is trusted. There are no fraud proofs. Say so to your users.
+- Don't take `blockMs` in `/status` as a measurement. It's the target or, if `onDemand` is true, the least time between
+  two blocks. Measure how fast `block` rises: about 100 a second while calls come and for five seconds after (fewer
+  while a council is behind), then about ten, and 2 after five idle minutes.
+- Open with `{ background: true }` in a program that runs all day, or it keeps the session awake.
+- A commit may be skipped once there's a newer one. Send whole state, not differences.
+- An action runs once or not at all, and never before its record's commit. It's dropped if Stellar can't run it, your
+  contract refuses it, or a later one ran first. Don't keep the only copy of a fact in one.
+- `rollback` covers records, not tokens. Deposits need the operator's signature to leave.
+- Users have to trust the operator, as there are no fraud proofs. Tell them so.
 
 ## More
 
-- [Docs](https://flyby.network/docs/): interfaces, limits and errors
-- [Your first app](https://flyby.network/docs/first-app/): add a rule, a test and a button to a new app
-- [What you trust](https://flyby.network/security/)
-- [Explorer](https://flyby.network/explorer/): events read from Stellar
+[Docs](https://flyby.network/docs/), [your first app](https://flyby.network/docs/first-app/),
+[security](https://flyby.network/security/), [explorer](https://flyby.network/explorer/)

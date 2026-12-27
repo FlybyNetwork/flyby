@@ -51,6 +51,8 @@ export class Lobstr implements ModuleInterface {
 
   /** It signs with the account it gave, for the network it is set to. */
   async signTransaction(xdr: string) {
+    // It gives the page a new key for each visit.
+    if (!this.#connection) await this.getAddress();
     const { signedData } = await ask("SIGN", { dataToSign: xdr, connectionKey: this.#connection, signType: "transaction" });
     if (!signedData) throw new Error("LOBSTR signed nothing");
     return { signedTxXdr: signedData };

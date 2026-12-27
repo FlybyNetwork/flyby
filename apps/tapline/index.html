@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tapline: tap where the line goes next</title>
     <meta name="description" content="Tap a square on Bitcoin's chart. If the line touches it, you win." />
-    <meta name="theme-color" content="#f3f0e6" />
+    <meta name="theme-color" content="#08090a" />
     <link rel="icon" href="/favicon.svg" />
     <link rel="preload" href="/market.json" as="fetch" crossorigin />
     <meta property="og:type" content="website" />
@@ -22,45 +22,67 @@
     <header>
       <h1><a href="/about/" title="What Tapline is">Tapline</a></h1>
       <nav id="pairs" aria-label="Price to play on"><a href="/">BTC</a><a href="/?xlm">XLM</a></nav>
-      <p aria-live="off"><small id="of">Bitcoin now</small><span id="price"></span></p>
-      <div id="stakes" role="radiogroup" aria-label="Stake per tap"></div>
-      <p id="balance"><span>Balance</span> <b>–</b></p>
+      <div id="market" aria-live="off">
+        <p><small id="of">Bitcoin now</small> <span id="price"></span>
+          <svg id="way" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2 9 8H1z" /></svg></p>
+        <p id="changes"></p>
+      </div>
+      <p id="balance"><span>Test balance</span> <b>–</b><i id="coming" aria-hidden="true"></i></p>
       <button id="cash" type="button" hidden>Cash out</button>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
+      <button id="sign" type="button" hidden>Sign up / Log in</button>
     </header>
     <main>
       <canvas
         id="chart" tabindex="0" role="application"
-        aria-label="Bitcoin's price with squares you can tap. Arrow keys choose a square, Enter taps it."
+        aria-label="Bitcoin's price with squares you can tap. Arrow keys choose a square, Enter taps it, 1 to 3 pick the stake."
       ></canvas>
       <p id="said" role="status"></p>
-      <section id="start">
-        <h2>Tap a square. If the line touches it, you win.</h2>
-        <p id="line">The line is Bitcoin's price, live.</p>
-        <p><span class="wide" id="square">Each square is five seconds and five dollars of Bitcoin's price.</span> The number is what it pays. Your first tap comes with 1,000 test dollars.</p>
-        <p><span id="keeps">In our test on past prices the pool kept about 4 of every 100 staked.</span> <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
+      <div id="state">
+        <p id="closed" role="status"></p>
         <p id="meanwhile" hidden><a href="/about/#practice">Play a practice round</a> until it is back.</p>
-      </section>
-      <section id="out" role="dialog" aria-labelledby="sum" hidden>
-        <h2 id="sum">Cash out</h2>
-        <button id="again" type="button" hidden></button>
-        <div id="new">
-          <p>These are test dollars, worth nothing. They go to an account of your own on Stellar's test network. <span id="none">If you have none, your device makes one now.</span></p>
-          <button id="passkey" type="button" hidden>Use your fingerprint, face or device PIN</button>
-          <button id="connect" type="button" hidden>Use a Stellar wallet you have</button>
-          <button id="test" type="button" hidden>Use a test account</button>
-        </div>
-        <button id="old" type="button" hidden></button>
-        <p id="step" role="status"></p>
-        <button id="stay" type="button">Keep playing</button>
-      </section>
-      <p id="notice" role="status"></p>
-      <p id="closed" role="status"></p>
+      </div>
     </main>
+    <section id="dock" aria-label="Your game">
+      <div id="stake">
+        <h2 id="per">Stake</h2>
+        <div id="stakes" role="radiogroup" aria-labelledby="per"></div>
+      </div>
+      <div id="words">
+        <div id="start">
+          <p><b>Tap a square. If the line touches it, you win.</b> <span id="square">Each is 5 seconds by $5 of Bitcoin's price, and the number is what it pays.</span> <span id="ahead"></span></p>
+          <p>Your first tap comes with 1,000 test dollars.</p>
+        </div>
+        <p id="brief" aria-hidden="true"><b></b> <span></span></p>
+        <p id="notice" role="status"></p>
+      </div>
+      <button id="past" type="button" aria-expanded="false" aria-controls="history" hidden><span id="latest"></span> History</button>
+    </section>
+    <section id="history" role="dialog" aria-labelledby="ends" hidden>
+      <h2 id="ends">History</h2>
+      <p id="sums"></p>
+      <ul id="results"></ul>
+      <button id="shut" type="button">Close</button>
+    </section>
+    <section id="out" role="dialog" aria-labelledby="sum" hidden>
+      <h2 id="sum">Cash out</h2>
+      <button id="again" type="button" hidden></button>
+      <div id="new">
+        <p>These are test dollars, worth nothing. They go to an account of your own on Stellar's test network. <span id="none">If you have none, your device makes one now.</span></p>
+        <button id="passkey" type="button" hidden>Use your fingerprint, face or device PIN</button>
+        <button id="connect" type="button" hidden>Use a Stellar wallet you have</button>
+        <button id="test" type="button" hidden>Use a test account</button>
+      </div>
+      <button id="old" type="button" hidden></button>
+      <p id="step" role="status"></p>
+      <button id="stay" type="button">Keep playing</button>
+    </section>
     <footer>
-      <p id="terms">Test dollars, worth nothing. <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
-      <p><span id="speed"></span> <span id="on">Each tap is a contract call on <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar.</span></p>
+      <p id="terms"><span>Test dollars, worth nothing. <span id="keeps">In our tests the pool kept about 4 of every 100 staked.</span></span> <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
       <ul id="log"></ul>
+      <p id="on">Each tap is a contract call on <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar.</p>
+      <p id="speed"></p>
+      <p id="trip" title="How long the page's calls to the session take, there and back"></p>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>

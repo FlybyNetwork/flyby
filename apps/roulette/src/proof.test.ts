@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { randomProver } from "@flyby/sdk";
+import type { ContractAddress } from "@thruputchain/client";
+import { isProven, landsOn, roundsOf } from "./proof.ts";
+
+const table = new Uint8Array(32).fill(3) as ContractAddress;
+const ROUND = 99_911_250;
+
+/** A round as the session's events tell it, and the operator's key. */
+async function drawn(round = ROUND) {
+  const { key, prove } = randomProver(new Uint8Array(32).fill(5));
+  const request = { app: table, tag: BigInt(round), count: 1n, seed: new Uint8Array(32).fill(7) };
+  const proof = await prove(request);
+  const name = new TextEncoder().encode("flyby_random/val");
+  const value = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...name, ...proof.point])));
+  const { app, ...rest } = request;
+  const asked = { topics: { app }, fields: { ...rest, key: await key } } as Parameters<typeof isProven>[3];
+  const answered = { topics: { app }, fields: { tag: rest.tag, count: 1n, proof, value } } as Parameters<typeof isProven>[4];
+  return { asked, answered, key: await key, number: landsOn(value) };
+}
+
+test("a round holds only with its own number, table, round and key", async () => {
+  const { asked, answered, key, number } = await drawn();
+  assert.equal(await isProven(ROUND, number, table, asked, answered, key), true);
+  assert.equal(await isProven(ROUND, (number + 1) % 37, table, asked, answered, key), false);
+  assert.equal(await isProven(ROUND + 1, number, table, asked, answered, key), false);
+  assert.equal(await isProven(ROUND, number, new Uint8Array(32).fill(4) as ContractAddress, asked, answered, key), false);
+  assert.equal(await isProven(ROUND, number, table, asked, answered, new Uint8Array(32).fill(9)), false);
+  const other = { ...asked, fields: { ...asked.fields, seed: new Uint8Array(32).fill(8) as typeof asked.fields.seed } };
+  assert.equal(await isProven(ROUND, number, table, other, answered, key), false);
+});
+
+test("a value lands where the contract says", () => {
+  const value = new Uint8Array(32);
+  assert.equal(landsOn(value), 0);
+  value.set([0, 0, 0, 0, 0, 0, 0, 40]);
+  assert.equal(landsOn(value), 3);
+  // 2^64 - 1 is 15 more than a multiple of 37.
+  assert.equal(landsOn(new Uint8Array(32).fill(255)), Number((2n ** 64n - 1n) % 37n));
+});
+
+test("each of the latest numbers has its round, as far back as the balls go", () => {
+  const balls = [{ round: 9, number: 4 }, { round: 7, number: 30 }, { round: 8, number: 4 }, { round: 5, number: 0 }];
+  // The ball of round 7 landed after that of round 8, so the table does not show it.
+  assert.deepEqual(roundsOf([4, 4, 0, 12], 9, balls), [9, 8, 5, undefined]);
+  // One landed after the table was read.
+  assert.deepEqual(roundsOf([4, 0], 8, balls), [8, 5]);
+  // What does not fit is not guessed.
+  assert.deepEqual(roundsOf([4, 6, 0], 9, balls), [9, undefined, undefined]);
+  assert.deepEqual(roundsOf([], -1, []), []);
+});

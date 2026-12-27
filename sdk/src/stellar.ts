@@ -1,4 +1,4 @@
-import { Address, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -301,7 +301,9 @@ export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8A
     const ready = await server.prepareTransaction(tx);
     ready.sign(key);
     return ready;
-  }, { get: () => kept, set: (xdr) => void (kept = xdr) });
+  }, { get: () => kept, set: (xdr) => void (kept = xdr) }).catch((e) =>
+    // Of two who put the same new code up at once, Stellar refuses one, and the code is there for both.
+    server.getContractWasmByHash(hash(wasm)).catch(() => { throw e; }));
   return hash(wasm);
 }
 
@@ -321,9 +323,19 @@ export function isCall(net: StellarNetwork, kept: string, { spec, options }: con
 
 /** Creates and funds a test account, unless it already exists. */
 export async function friendbot(net: StellarNetwork, address: string) {
-  const answer = await fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`);
+  const ask = () => fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`);
+  let answer = await ask();
+  // It fails for a moment when many ask at once.
+  for (let wait = 1000; answer.status >= 500 && wait <= 4000; wait *= 2) {
+    await new Promise((done) => setTimeout(done, wait));
+    answer = await ask();
+  }
   if (answer.ok) return;
-  const exists = await openRpc(net).getAccount(address).then(() => true, () => false);
+  const server = openRpc(net);
+  const found = StrKey.isValidContract(address)
+    ? server.getLedgerEntries(new Contract(address).getFootprint()).then(({ entries }) => entries.length > 0)
+    : server.getAccount(address).then(() => true);
+  const exists = await found.catch(() => false);
   if (!exists) throw new Error(`Friendbot refused: ${answer.status}`);
 }
 

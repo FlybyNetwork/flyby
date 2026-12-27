@@ -3,9 +3,10 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { Address, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { clientOptions, friendbot, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner } from "@flyby/sdk";
+import { clientOptions, friendbot, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
 import { assetContract, bundleMessage, hubCalls, payRent, Refused, runsOurs, uploadCode } from "../src/stellar.ts";
 
@@ -52,6 +53,15 @@ before(async () => {
     state: Buffer.alloc(8),
   };
   await (await probe.delegate(args)).signAndSend();
+});
+
+test("everyone who puts the same new code up at once has it", async () => {
+  // A section with a random name makes the code new to this network.
+  const name = randomBytes(8).toString("hex");
+  const hub = readFileSync(new URL("../../contracts/stellar/flyby_hub.wasm", import.meta.url));
+  const code = Buffer.concat([hub, Buffer.from([0, name.length + 1, name.length]), Buffer.from(name)]);
+  const hashes = await Promise.all([owner!, payer!, app].map((key) => upload(net, key, code)));
+  assert.equal(new Set(hashes.map(String)).size, 1);
 });
 
 const commit = (number: number, delegation: bigint, state: Buffer, release: boolean) => ({

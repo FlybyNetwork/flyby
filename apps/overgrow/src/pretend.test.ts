@@ -20,11 +20,11 @@ test("the garden behind the title fills, rests and begins again", () => {
   let turn = 1;
   const random = () => (turn = (turn * 16807) % 2147483647) / 2147483647;
   const garden = new Pretend(random);
-  for (let i = 0; i < ROUND; i++) garden.step();
+  for (let i = 0; i < ROUND; i++) garden.grow();
   const full = sizes(garden.cells).filter(Boolean);
   assert.equal(full.length, 5);
   assert(full.reduce((a, b) => a + b) > 0.95 * SIDE * SIDE);
   const { cells } = garden;
-  for (let i = 0; i < REST; i++) assert.deepEqual(garden.step().cells, cells);
-  assert(sizes(garden.step().cells).reduce((a, b) => a + b) <= 9);
+  for (let i = 0; i < REST; i++) assert.deepEqual(garden.grow().cells, cells);
+  assert(sizes(garden.grow().cells).reduce((a, b) => a + b) <= 9);
 });

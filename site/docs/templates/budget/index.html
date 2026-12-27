@@ -2,41 +2,46 @@
 <meta name="description" content="How the budget template works: a program with its own key, a spending limit, an end time, and the rest sent back to its owner on Stellar." />
 <article>
   <h1>A budget for a program</h1>
-  <p class="lede">Give a program money to spend by itself. It has its own key, a limit on how fast it spends, and a time at which it must stop. What is left goes back to you on Stellar.</p>
+  <p class="lede">Give a program money to spend by itself, with its own key, a limit on how fast it spends and an end time. What's left goes back to you on Stellar.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/budget</code></pre>
-  <p>On the page, a small program buys bitcoin's price from a shop, over and over, for 0.05 test XLM each. Copy it for an agent that pays for what it uses, for a subscription, or for anything paid by the second or by the request.</p>
+  <p>On the page, a small program keeps buying bitcoin's price from a shop, for 0.05 test XLM each. Copy it for an agent or a subscription.</p>
   <section id="terms">
-    <h2>The owner signs the limits on Stellar</h2>
-    <p>Each budget is one record. The contract on Stellar checks that the owner signed, and sends the limits along when it hands the record over. No one can change them on the session.</p>
+    <h2>Terms</h2>
+    <p>Each budget is one record, locked with the limits its owner signed on Stellar. Nobody can change them on the session. The owner is whoever logged in, with a Stellar wallet or a passkey.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(agent.clone());
 data.extend_from_array(&amp;per_minute.to_be_bytes());
 data.extend_from_array(&amp;ends.to_be_bytes());
 data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
   </section>
   <section id="pay">
-    <h2>The contract checks every payment</h2>
-    <p>Only the program's key can pay, and only before the end. The limit is the most it can spend at once, and it refills over a minute: a program that spent all of it gets half back in half a minute. So after a pause, or at the start, it can spend up to twice the limit within a minute. Over a longer time it is the limit each minute.</p>
+    <h2>Payments</h2>
+    <p>Only the program's key can pay, and only before the end.</p>
     <pre data-src="apps/budget/contract/src/lib.rs"><code>let full_at = *budget.full_at.max(now) + time as u64;
 ensure(full_at &lt;= *now + MINUTE, BudgetError::TooFast);
 ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
-    <p>A stolen key can spend what the limit allows until the end time, and nothing after it. The page makes a new key for each budget, so it cannot spend the next one either.</p>
+    <ul>
+      <li>The limit is the most it can spend at once, and it refills over a minute. So at the start or after a pause, up to twice the limit can go within a minute.</li>
+      <li>A stolen key can spend what the limit allows until the end time, and nothing after it.</li>
+      <li>The page makes a new key for each budget.</li>
+    </ul>
   </section>
   <section id="end">
-    <h2>It ends by itself</h2>
-    <p>A <a href="/docs/timers/">timer</a> closes the budget when its time is up. If the timer is late, anyone may call <code>close</code>. The owner can also end it early on Stellar, which cancels the timer. Either way the contract sends what is left to the owner's Stellar account, and the record goes home with the amount spent.</p>
+    <h2>Closing</h2>
+    <p>A <a href="/docs/timers/">timer</a> closes it on time. If the timer is late, anyone may call <code>close</code>. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
     <pre data-src="apps/budget/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).exit(&amp;owner, returned);</code></pre>
   </section>
   <section id="program">
-    <h2>The program</h2>
-    <p><code>apps/budget/src/program.ts</code> holds only its own key, so the same file runs in Node or in a page. Each payment carries an order number. The shop reads the contract's payment events and delivers when it sees that number paid, also for one paid while its page was cut off. The number is the payer's own, so <code>apps/budget/src/shop.ts</code> knows a payment by its budget and its number together.</p>
+    <h2>Program and shop</h2>
+    <p><code>apps/budget/src/program.ts</code> holds only its own key, and runs in Node or in a page. Each payment carries an order number.</p>
     <pre data-src="apps/budget/src/program.ts"><code>await run(this.#wallet, pay.invocation(this.#app, gas(), { id, to, amount, order }), pay);</code></pre>
+    <p>The shop, <code>apps/budget/src/shop.ts</code>, reads the payment events and delivers when an order is paid, even one paid while it was cut off. Payers pick their own numbers, so it goes by budget and number together.</p>
   </section>
   <section id="limits">
-    <h2>What to know before you copy it</h2>
+    <h2>Limits</h2>
     <ul>
       <li>The program can pay anyone. To allow only certain shops, send their addresses with the limits and check them in <code>pay</code>.</li>
-      <li>One budget makes one payment a block, because two at once could spend the same money. Different budgets do not hold each other up.</li>
-      <li>A budget can run for 3 days at most, as its money is in the session, and an operator replaces that now and then. If the session is about to close, end it first.</li>
+      <li>One budget makes one payment a block, because two at once could spend the same money.</li>
+      <li>A budget runs for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>The operator holds the money until the budget ends. If it goes silent, the owner can take the record back on Stellar, but not the money.</li>
     </ul>
   </section>

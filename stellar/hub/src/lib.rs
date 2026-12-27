@@ -8,7 +8,7 @@
 //! - touch a record that was not delegated to it, or that has been released;
 //! - apply the same commit twice, or commits out of order;
 //! - pay out more of a token than was deposited with that operator;
-//! - pay the same balance twice;
+//! - use one signed cash-out twice;
 //! - use a signature on another hub, network or operator.
 #![no_std]
 

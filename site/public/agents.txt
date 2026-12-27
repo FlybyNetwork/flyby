@@ -1,0 +1,7 @@
+# Flyby, for agents
+
+Building an app on Flyby? Read https://flyby.network/skill.md in full and follow it:
+
+    curl -fsSL https://flyby.network/skill.md
+
+Everything else, with links: https://flyby.network/llms.txt

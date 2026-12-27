@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Roulette: one live table, a ball every 18 seconds</title>
-    <meta name="description" content="One roulette table for everyone. Tap to bet test dollars, no wallet needed. The number comes from a random value whose proof a contract checks." />
+    <meta name="description" content="One roulette table for everyone. Bet test dollars with a Stellar wallet, or a passkey made in one tap. The number comes from a random value whose proof a contract checks." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Roulette" />
     <meta property="og:title" content="Roulette: one live table, a ball every 18 seconds" />
-    <meta property="og:description" content="One table for everyone. Tap to bet test dollars, no wallet needed." />
+    <meta property="og:description" content="One table for everyone. Bet test dollars with a Stellar wallet, or a passkey made in one tap." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -21,18 +21,16 @@
   <body>
     <header>
       <h1>Roulette</h1>
-      <p class="money"><span>Balance</span> <b id="balance">–</b></p>
+      <p class="money" hidden><span>Balance</span> <b id="balance">–</b></p>
       <button id="cash" type="button" hidden>Cash out</button>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
+      <button id="account" type="button">Sign up / Log in</button>
     </header>
 
     <section id="out" role="dialog" aria-labelledby="sum" hidden>
       <h2 id="sum">Cash out</h2>
-      <p>These are test dollars, worth nothing. They go to an account of your own on Stellar's test network.</p>
-      <button id="again" type="button" hidden></button>
-      <button id="passkey" type="button" hidden>Use your fingerprint, face or device PIN</button>
-      <button id="connect" type="button" hidden>Use a Stellar wallet you have</button>
-      <button id="test" type="button" hidden>Use a test account</button>
+      <p>Your test dollars go to <span id="to"></span>, the account you logged in with, on Stellar's test network.</p>
+      <button id="send" type="button">Send it</button>
       <p id="step" role="status"></p>
       <button id="stay" type="button">Keep playing</button>
     </section>
@@ -48,7 +46,8 @@
       <section id="play" aria-label="The table">
         <div id="state" role="status">
           <h2>Tap the table to bet</h2>
-          <p>One table for everyone. Test dollars, no wallet.</p>
+          <p>A chip can't be taken back.</p>
+          <span id="left" aria-hidden="true" hidden>Closes in <b></b></span>
         </div>
 
         <dl>
@@ -59,21 +58,35 @@
 
         <div id="latest">
           <h3>Latest</h3>
-          <ol aria-label="Latest numbers, newest first"></ol>
+          <ol id="numbers" class="numbers" aria-label="Latest numbers, newest first"></ol>
         </div>
 
         <div id="bet">
           <div id="chips" role="radiogroup" aria-label="Chip"></div>
-          <p>Chips are final once down.<br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
+          <p><span id="took" title="Your last chip, from the press to the session's receipt for it, measured on this page">Chips are final once down.</span><br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
         </div>
-        <div id="grid"></div>
+        <div id="grid" role="group" aria-label="The table" aria-describedby="keys"></div>
+        <p id="keys">Arrows move, Enter bets. Or type 0–36, R red, B black, O odd, E even, L low, H high, D dozen, C column.</p>
         <p id="notice" role="status"></p>
 
         <p id="trust">
-          The number is drawn after bets close, from a random value whose proof a contract checks. The latest 20 are
-          <a id="stellar" target="_blank" rel="noopener">on Stellar</a>. The money is test money, for a reason: the session's
-          operator could steer the number or withhold it. <a href="#how">What you have to trust</a>
+          Test money, as the session's operator could steer the number or withhold it. <a href="#how">What you have to trust</a>.
+          Press a number above to check its proof. The latest 20 are <button id="stellar" type="button">on Stellar</button>.
         </p>
+      </section>
+
+      <section id="look" hidden aria-labelledby="look-title">
+        <div class="top">
+          <h2 id="look-title"></h2>
+          <button id="newer" type="button" aria-label="Newer number">←</button>
+          <button id="older" type="button" aria-label="Older number">→</button>
+          <button id="look-close" type="button" aria-label="Close">×</button>
+        </div>
+        <p id="look-about"></p>
+        <p id="look-verdict" role="status"></p>
+        <ol id="look-numbers" class="numbers"></ol>
+        <p id="look-limits"></p>
+        <dl id="look-facts"></dl>
       </section>
     </main>
 
@@ -82,13 +95,13 @@
         <h2>The rounds</h2>
         <p>The clock makes them. A round starts every 18 seconds, takes bets for 11 and spins for 7. Everyone sees the same ball. If nobody bets, no ball is thrown.</p>
         <p>A number pays 36 for each dollar on it, a dozen or a column 3, and red, black, odd, even or a half 2, your own dollar included. The wheel has a single zero, so the bank keeps about 2.7 of every 100 dollars bet.</p>
-        <p>What you win is collected for you, also if you close the page and come back later in the same browser.</p>
+        <p>What you win is collected for you, also if you close the page and come back later in the same browser, logged in with the same account.</p>
       </section>
       <section>
         <h2>The number</h2>
-        <p>When bets close, the table's contract asks for a verifiable random value. Each player's browser adds a random part to the question, so no player can work the answer out before. Another contract checks the proof that comes with the answer, and the answer is the number. It is there in about a tenth of a second. The ball only takes its time to show it.</p>
+        <p>When bets close, the table's contract asks for a verifiable random value. Each player's browser adds a random part to the question, so no player can work the answer out before. Another contract checks the proof that comes with the answer, and the answer is the number. Your browser can check it too: open any of the latest numbers. It is there in about a tenth of a second. The ball only takes its time to show it.</p>
         <p>So that you need not play alone, a few of our computers bet too, by the same rules. Their chips have a dashed edge. The bank is ours as well.</p>
-        <p>The table's contract holds what every open bet could win before it takes the bet.</p>
+        <p>Before the first bet of a round, the table's contract sets aside what the bank could lose on any one number. You can have up to $50 on a number and $100 on every other spot, and 20 players can do so on the same spot while the bank is full.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>

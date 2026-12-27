@@ -1,24 +1,28 @@
 <title>Build the page</title>
-<meta name="description" content="Connect a web page to a Flyby session: sign in, hand over, call, stream events and recover." />
+<meta name="description" content="Connect a web page to a Flyby session: sign in, lock a record, call, stream events and recover." />
 <article>
 <h1>Build the page</h1>
-<p class="lede">Everything a page does goes through one connection to a gateway. It works in a browser and in Node.</p>
+<p class="lede">Your page needs one connection to a gateway. It works in a browser and in Node.</p>
 <section id="connect">
 <h2>Connect</h2>
 <pre data-name="Your page"><code>import { openFlyby } from "@flyby/sdk";
 
 const flyby = await openFlyby("http://127.0.0.1:8787");
 flyby.status.hub;       // the hub on Stellar
-flyby.status.operator;  // the operator your contract delegates to</code></pre><p>Ask <code>status</code> for addresses. Do not write them into your page, because a new session has new ones. The hub is the exception: with anything of value, pass <code>{ expect: { hub, operator } }</code> as you know them. Otherwise whoever takes over the gateway's address can name a contract of their own, and your players would deposit there.</p>
+flyby.status.operator;  // the operator your contract locks records for</code></pre>
+<ul>
+<li>Get addresses from <code>status</code>, because a new session has new ones.</li>
+<li>With anything of value, pass <code>{ expect: { hub, operator } }</code> as you know them. Otherwise whoever takes over the gateway's address can have your players deposit in their own contract.</li>
+</ul>
 </section>
 <section id="sign-in">
 <h2>Sign in</h2>
-<p>Three kinds of player can hand over a record or deposit:</p>
 <dl class="terms">
-<div><dt>A test account</dt><dd><code>Keypair.random()</code>, paid for by the faucet. Nothing to install, so start here.</dd></div>
-<div><dt>A wallet</dt><dd>Anything with an <code>address</code> and a <code>signTransaction</code>. <code>apps/wallet.ts</code> gets one from Stellar Wallets Kit, which covers most wallets.</dd></div>
+<div><dt>A test account</dt><dd><code>Keypair.random()</code>, paid for by the faucet. Start here.</dd></div>
+<div><dt>A wallet</dt><dd>Anything with an <code>address</code> and a <code>signTransaction</code>. <code>apps/wallet.ts</code> gets one from Stellar Wallets Kit.</dd></div>
 <div><dt>A passkey</dt><dd>A contract account that a fingerprint or face unlocks. <code>apps/passkey.ts</code> makes one with <code>smart-account-kit</code>.</dd></div>
-</dl><pre data-src="apps/wallet.ts"><code>/** Lets the player pick a wallet and an account in it. */
+</dl>
+<pre data-src="apps/wallet.ts"><code>/** Lets the player pick a wallet and an account in it. */
 export async function connect(theme: object): Promise&lt;StellarSigner> {
   const from = document.activeElement;
   const { kit: wallet, close } = await loaded(theme);
@@ -33,8 +37,9 @@ export async function connect(theme: object): Promise&lt;StellarSigner> {
 }</code></pre>
 </section>
 <section id="hand-over">
-<h2>Hand over, and wait</h2>
-<p>Delegating is a call to your own contract. It lands with the next ledger, and the record reaches the session a moment later. <code>flyby.arrived</code> waits for that:</p><pre data-src="apps/starter/src/trip.ts"><code>async handOver() {
+<h2>Lock a record</h2>
+<p>Your own contract locks it, with <code>delegate</code>. <code>flyby.arrived</code> waits until the record is on the session, a moment after the next ledger:</p>
+<pre data-src="apps/starter/src/trip.ts"><code>async handOver() {
   // An earlier try may have worked without an answer.
   if (await this.resume()) return;
   const id = await this.#delegate();
@@ -55,24 +60,34 @@ async resume() {
   if (!(await this.flyby.arrived(held.delegation, isHome))) return false;
   this.delegation = held.delegation;
   return true;
-}</code></pre><p>Keep both keys in the browser and call <code>resume</code> when the page opens. Then a reload in the middle loses nothing. If a hand-over was sent just before, call it again until that has landed.</p>
+}</code></pre>
+<p>Keep both keys in the browser and call <code>resume</code> when the page opens, so a reload loses nothing. If you just sent a lock, call it until that has landed.</p>
 </section>
 <section id="find-session">
-<h2>Find the session that has it</h2>
-<p>Anyone can run a session, so a player's record may be on another one than your page opened. The hub on Stellar knows who has each record, and where they answer. <code>findSession</code> asks it, and opens that session:</p><pre data-name="Your page"><code>import { findSession } from "@flyby/sdk";
+<h2>Find a session</h2>
+<p>A player's record may be on another operator's session. <code>findSession</code> asks the hub who has it, and opens that session:</p>
+<pre data-name="Your page"><code>import { findSession } from "@flyby/sdk";
 
 const flyby = await findSession({ network, hub }, app, key);
-if (!flyby) showHandOver();  // the record is home</code></pre><p>The <code>status</code> of a session you have open already works as the first argument. It fails if the operator has not said where it answers, or if someone else answers there. An operator says it with <a href="/docs/operator/"><code>--url</code></a>.</p>
+if (!flyby) showLock();  // the record isn't locked</code></pre>
+<p>The first argument can also be the <code>status</code> of an open session. It fails if the operator gave no address with <a href="/docs/operator/"><code>--url</code></a>, or if someone else answers there.</p>
 </section>
 <section id="regions">
-<h2>Play in the nearest region</h2>
-<p>An app can run in several regions, each with a session and contracts of its own. <code>pickRegion</code> asks them all at once and gives the one with room that answers this page fastest, after about a second:</p><pre data-name="Your page"><code>import { openFlyby, pickRegion } from "@flyby/sdk";
+<h2>Regions</h2>
+<p>An app can run in several regions, each with its own session and contracts. <code>pickRegion</code> takes about a second to find the fastest one with room:</p>
+<pre data-name="Your page"><code>import { openFlyby, pickRegion } from "@flyby/sdk";
 
 const asked = new URLSearchParams(location.search).get("region");
 const region = await pickRegion(REGIONS, [asked, sessionStorage.getItem("region")]);
 sessionStorage.setItem("region", region.name);
 const contracts = await (await fetch(`${region.site}/app.json`)).json();
-const flyby = await openFlyby(region.gateway, { expect: contracts });</code></pre><p>A name in the second argument that is one of yours is taken without asking. Players in different regions do not meet, so put the region in any link they share. Build the list into the page, each with a <code>name</code>, a <code>gateway</code> and whatever else you need, such as the <code>site</code> that says which contracts run there. That site has to allow other origins to read the file. <code>apps/holdfast/src/session.ts</code> does all of this.</p>
+const flyby = await openFlyby(region.gateway, { expect: contracts });</code></pre>
+<ul>
+<li>A region you name in the second argument is taken without asking.</li>
+<li>Players in different regions don't meet, so put the region in shared links.</li>
+<li>Build the list into the page, each with a <code>name</code> and a <code>gateway</code>. The <code>site</code> here says which contracts run there, and has to let other origins read the file.</li>
+<li>For a whole example, see <code>apps/holdfast/src/session.ts</code>.</li>
+</ul>
 </section>
 <section id="call-and-read">
 <h2>Call and read</h2>
@@ -86,37 +101,49 @@ try {
   else if (e instanceof NotTaken) show(e.message);  // the session did not take it, so it never ran
   else throw e;                     // the call may still have landed: read the state
 }
-const { value } = await count.view({ client: flyby.client, address, args: { delegation } });</code></pre><p><code>run</code> resolves once the call is in a block. Calls that you send without waiting may run in another order. Where that matters, wait for each, or put a rising number in them and have your contract refuse an older one. A signed call never runs twice, and is good for 300 blocks of 10&nbsp;ms, or as many more as the session makes in that time at its fastest. That is about three seconds on a busy session, and minutes on a quiet one that makes its blocks <a href="/docs/reference/http/">on demand</a>. So look whether a call you gave up on has run before you send another in its place. Views cost nothing and need no key.</p>
+const { value } = await count.view({ client: flyby.client, address, args: { delegation } });</code></pre>
+<ul>
+<li><code>run</code> resolves once the call is in a block. Views cost nothing and need no key.</li>
+<li>Calls sent without waiting may run in another order. If that matters, wait for each, or number them and have your contract refuse older ones.</li>
+<li>A signed call never runs twice, but it can run late. It's good for 300 blocks of 10&nbsp;ms, or more if blocks can be shorter. That's about three seconds on a busy session, and minutes on a quiet one that makes blocks <a href="/docs/reference/http/">on demand</a>. Before you replace a call you gave up on, check whether it ran.</li>
+</ul>
 </section>
 <section id="keep-up">
-<h2>Keep the page up to date</h2>
-<p><code>flyby.watch</code> reads your state, shows it, and reads it again after each event of your contracts:</p><pre data-name="Your page"><code>const { again, stop } = flyby.watch({
+<h2>Live updates</h2>
+<p><code>flyby.watch</code> reads your state again after each event of your contracts:</p>
+<pre data-name="Your page"><code>const { again, stop } = flyby.watch({
   contracts: [address],
   read: async () =&gt; (await count.view({ client: flyby.client, address, args: { delegation } })).value,
   show: (value) =&gt; { counter.textContent = String(value); },
-});</code></pre><ul>
-<li>Reads never overlap, so an older state cannot replace a newer one. One that fails is tried again.</li>
-<li>Call <code>again()</code> after your own calls. It is done once the new state is on the page.</li>
+});</code></pre>
+<ul>
+<li>An older state never replaces a newer one, and a failed read is tried again.</li>
+<li>Call <code>again()</code> after your own calls. It's done once the new state is on the page.</li>
 <li><code>take</code> gets the events themselves, for a price or an animation. Return <code>false</code> if nothing needs reading.</li>
-</ul><p>In React it is one effect:</p><pre data-name="A component"><code>const [value, setValue] = useState&lt;bigint&gt;();
+</ul>
+<p>In React:</p>
+<pre data-name="A component"><code>const [value, setValue] = useState&lt;bigint&gt;();
 useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</code></pre>
 </section>
 <section id="stream-events">
 <h2>Stream events</h2>
-<p>To handle events yourself, without the reading:</p><pre data-name="Your page"><code>const stop = flyby.follow({
+<p>To handle events yourself:</p>
+<pre data-name="Your page"><code>const stop = flyby.follow({
   contracts: [address],
   take: (events) =&gt; events.forEach(draw),
   connected: () =&gt; readStateAgain(),
-});</code></pre><ul>
+});</code></pre>
+<ul>
 <li>Events come within milliseconds of their block. Pass each to your binding's <code>decodeEvent</code>.</li>
-<li>The stream reconnects by itself, and what happened in between is not sent again. Read the state in <code>connected</code>, which also runs the first time.</li>
-<li>A read through <code>flyby.client</code> is never older than an event you were given or a call your wallet made. If the session is busy, the read waits for that, but after two seconds it gives what there is.</li>
-<li>While the tab is hidden, or nobody has touched the page for 15 minutes, neither the stream nor the page's calls keep the session at full speed. Touching the page or coming back to it wakes the session.</li>
+<li>The stream reconnects by itself, but doesn't resend what you missed. Read the state in <code>connected</code>, which also runs the first time.</li>
+<li>A read through <code>flyby.client</code> is never older than your last event or call, unless the session is so busy that it's still behind after two seconds.</li>
+<li>If the tab is hidden, or untouched for 15 minutes, the page stops keeping the session at full speed. Coming back wakes it.</li>
 </ul>
 </section>
 <section id="deposits-that-survive">
-<h2>Deposits that survive a reload</h2>
-<p>A page can close between signing and hearing back. Give <code>deposit</code> a place to keep the signed transaction, and the next try finishes that one:</p><pre data-name="Your page"><code>const { hub, operator } = flyby.status;
+<h2>Unfinished deposits</h2>
+<p>A page can close between signing and hearing back. Give <code>deposit</code> a place to keep the signed transaction, and the next try finishes that one:</p>
+<pre data-name="Your page"><code>const { hub, operator } = flyby.status;
 const name = `deposit ${hub} ${operator}`;  // one signed for another session is of no use here
 const kept = {
   get: () =&gt; localStorage.getItem(name) ?? undefined,
@@ -126,10 +153,16 @@ async function deposit() {
   await flyby.deposit(from, token, player.account.address, 10n * TOKEN, kept);
   kept.set(undefined);  // done: the next deposit is a new one
 }
-if (kept.get()) await deposit();  // when the page loads</code></pre><p>Finish a kept one when the page loads, before the player can ask for another: until then a new one counts as the same. It has to be the same account and amount, so if those can change, put them in the name too.</p><p>Save the player's key first too. The deposit belongs to it, so a page that makes a new key on each load loses the tokens.</p><p>Then wait for the balance to change on the session, before you let the player spend it.</p>
+if (kept.get()) await deposit();  // when the page loads</code></pre>
+<ul>
+<li>Finish a kept one before the player can ask for another. Until then a new one counts as the same.</li>
+<li>The next try needs the same account and amount. If those can change, put them in the name.</li>
+<li>Save the player's key first. A page that makes a new one on each load loses the tokens.</li>
+<li>Wait for the balance on the session to change before you let the player spend it.</li>
+</ul>
 </section>
 <section id="bindings">
-<h2>Typed calls for your contracts</h2>
-<p><code>npm run contracts -- garden</code> builds both contracts and writes their TypeScript, <code>src/garden.ts</code> for the session and <code>@flyby/sdk/bindings/stellar/garden/</code> for Stellar. Calls, views, events and errors all have types.</p>
+<h2>Typed clients</h2>
+<p><code>npm run contracts -- garden</code> builds both contracts and writes typed clients: <code>src/garden.ts</code> for the session and <code>@flyby/sdk/bindings/stellar/garden/</code> for Stellar.</p>
 </section>
 </article>

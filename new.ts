@@ -77,9 +77,11 @@ function template(from: string) {
   // Where the template's name stands for the package, and not for a word in its code.
   const names = new RegExp(
     [
-      `(?<=@flyby/|flyby[-_]|apps/|bindings/stellar/|\\./|\\./src/|extern crate |name = "|name: "|\\btype |, |\\{ )${from}(?=["/]|\\.ts"|;| \\} from)`,
+      `(?<=@flyby/|flyby[-_]|apps/|bindings/stellar/|\\./|\\./src/|extern crate |name = "|name: "|app: "|\\btype |, |\\{ )${from}(?=["/]|\\.ts"|;| \\} from)`,
       `\\b${from}(?=\\.rv32a|::|\\.v0_1| = \\{ path)`,
       `(?<=\\{ type |import type \\{ )${from}(?=,| as )`,
+      // Where its page keeps the players' keys, which have to be each account's own.
+      `(?<=")${from}(?=-test-keys?")`,
     ].join("|"),
     "g",
   );

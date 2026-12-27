@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import { TOKEN } from "@flyby/sdk";
+import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction } from "@stellar/stellar-sdk";
+import { toBase58 } from "@thruputchain/client";
+import { address, localStorage, session, signer } from "../../pretend.ts";
+import type { SignedIn } from "../../signin.ts";
+import { Owner } from "./owner.ts";
+
+const [home, passkey] = [StrKey.encodeContract(new Uint8Array(32).fill(3)), StrKey.encodeContract(new Uint8Array(32).fill(4))];
+const place = `budget-open-${home}-1`;
+const mine = `-${toBase58(address(2))}`;
+
+/** An owner whose calls to Stellar are noted, and go no further. */
+function owner() {
+  const { flyby } = session();
+  Object.assign(flyby.client, { getBalance: async () => ({ rawBalance: 100n * TOKEN }) });
+  const asked: { source: string; args: unknown[] }[] = [];
+  mock.method(rpc.Server.prototype, "getAccount", async (id: string) => new Account(id, "7"));
+  mock.method(rpc.Server.prototype, "simulateTransaction", async ({ source, operations: [call] }: Transaction) => {
+    const { func } = call as Operation.InvokeHostFunction;
+    assert(func.type === "hostFunctionTypeInvokeContract");
+    asked.push({ source, args: func.invokeContract.args.map((arg) => scValToNative(arg)) });
+    throw new Error("far enough");
+  });
+  return { me: new Owner(flyby, { home, app: toBase58(address(1)) }), asked };
+}
+
+test("the limits name whoever signed in as the owner, who gets back what is left", async () => {
+  const { me, asked } = owner();
+  const sender = Keypair.random();
+  const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer: sender }) } as unknown as SignedIn;
+  await assert.rejects(me.open(who, 5n, 2_000_000_000), /far enough/);
+  const [{ source, args }] = asked as [(typeof asked)[0]];
+  assert.equal(source, sender.publicKey());
+  assert.equal(args[0], passkey);
+  assert.deepEqual(args.slice(2), [5n, 2_000_000_000n]);
+  // Stellar was not asked to open that one, so the program that is ready stays.
+  await assert.rejects(me.open(who, 5n, 2_000_000_000), /far enough/);
+  assert.deepEqual(asked[1]!.args[1], args[1]);
+});
+
+test("each player has a budget and a shop of their own, and what is from before there was a sign-in goes on", async () => {
+  localStorage.setItem(`${place}-another`, "theirs");
+  localStorage.setItem(place, JSON.stringify({ id: "1", session: "2", key: [7] }));
+  localStorage.setItem("budget-key-shop", "[8]");
+  const { me, asked } = owner();
+  const account = Keypair.random().publicKey();
+  const who: SignedIn = { address: account, how: "wallet", signer: async () => signer(account) };
+  assert.deepEqual(me.place, { id: 1n, session: 2n, key: Uint8Array.of(7), owner: undefined });
+  assert.deepEqual(me.shopKey, Uint8Array.of(8));
+  await assert.rejects(me.end(who), /far enough/);
+  localStorage.setItem(place + mine, JSON.stringify({ id: "3", session: "4", key: [7], owner: account }));
+  await assert.rejects(me.end(who), /far enough/);
+  assert.deepEqual(asked.map(({ args }) => args), [[1n], [3n]]);
+  assert.notEqual(asked[0]!.source, account);
+  assert.equal(asked[1]!.source, account);
+  assert.deepEqual([place, "budget-key-shop"].map((key) => localStorage.getItem(key)), [null, null]);
+  assert.equal(localStorage.getItem(`${place}-another`), "theirs");
+});
+
+test("of a budget kept here and one that an old tab still kept as before, the later one is shown", () => {
+  localStorage.setItem(place + mine, JSON.stringify({ id: "9", session: "4", key: [7] }));
+  const { me } = owner();
+  localStorage.setItem(place, JSON.stringify({ id: "10", session: "5", key: [7] }));
+  assert.equal(me.place!.id, 10n);
+  localStorage.setItem(place, JSON.stringify({ id: "2", session: "1", key: [7] }));
+  assert.equal(me.place!.id, 10n);
+  assert.equal(localStorage.getItem(place), null);
+});

@@ -2,10 +2,11 @@
 <meta name="description" content="Test both contracts of a Flyby app without a network, then the whole trip on a session." />
 <article>
 <h1>Test an app</h1>
-<p class="lede">Both contracts are plain Rust, so nearly all of an app can be tested in a second or two, with no network.</p>
+<p class="lede">You can test nearly all of an app in a second or two, without a network.</p>
 <section id="the-session-contract">
-<h2>The session contract</h2>
-<p>The engine has a test environment. Put the port in it next to your contract, and play the operator yourself: it is only a name.</p><pre data-src="engine/counter/tests/session.rs"><code>fn new() -&gt; Self {
+<h2>Session contract</h2>
+<p>Put the port next to your contract, and play the operator yourself:</p>
+<pre data-src="engine/counter/tests/session.rs"><code>fn new() -&gt; Self {
     let env = TestEnvironment::no_cost();
     flyby_port::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("port"));
     flyby_token::register_mock_contract(&amp;env).deploy_contract_to(&amp;who("token"));
@@ -36,29 +37,37 @@ fn run&lt;R: xdr::WriteXDR + 'static&gt;(
     f: impl FnOnce() -&gt; R + std::panic::UnwindSafe + 'static,
 ) -&gt; TransactResult {
     self.0.transact(|tx| tx.call(&amp;who(caller)).run(f))
-}</code></pre><p>A record arrives when the operator calls <code>receive</code>. Then call your contract as a player, and move the clock with <code>next_block</code>. Do that too between two calls that write <a href="/docs/session/#one-block">the same value</a> with <code>set_exclusive</code>: on a session one of them waits, but in a test it fails. Two plain <code>set</code>s to the same new value both pass, in a test as on a session, so look at the value and not only at whether they passed.</p><pre data-src="engine/counter/tests/session.rs"><code>fn increment(&amp;self) -&gt; TransactResult {
+}</code></pre>
+<p>The operator calls <code>receive</code> to bring a record. Then call your contract as a player, and move the clock with <code>next_block</code>:</p>
+<pre data-src="engine/counter/tests/session.rs"><code>fn increment(&amp;self) -&gt; TransactResult {
     self.run("alice", || counter().increment(1))
-}</code></pre><pre data-name="Run them"><code>cd engine
+}</code></pre>
+<pre data-name="Run them"><code>cd engine
 cargo test -p garden          # an app made with npm run new
 cargo test -p flyby-counter   # the counter's own</code></pre>
+<ul>
+<li>Call <code>next_block</code> between two calls that write <a href="/docs/session/#one-block">the same value</a> with <code>set_exclusive</code>. On a session one of them waits, but in a test it fails.</li>
+<li>Two plain <code>set</code>s to the same new value both pass, as on a session. Check the value, too.</li>
+</ul>
 </section>
 <section id="what-to-test">
-<h2>What to test</h2>
+<h2>Test cases</h2>
 <ul>
-<li>A stranger's record: <code>receive</code> with another <code>app</code> must be refused.</li>
-<li>A forged delivery: <code>flyby_receive</code> must refuse anyone but the port.</li>
-<li>A forged release: <code>flyby_release</code> must refuse anyone but the port's operator and whoever you let.</li>
-<li>A stranger's move: another caller, and a player of another record.</li>
-<li>A release in the middle of something. The operator can ask at any moment, so <code>flyby_release</code> must always work.</li>
-<li>The same record twice: home, then handed over again under a new number.</li>
-<li>State of the wrong size, and the largest state your contract can reach. 4,096 bytes is the limit.</li>
-<li>Two players in <a href="/docs/session/#one-block">one block</a>: both calls count, or one is refused.</li>
-<li>Money: after any order of calls, what your contract holds is what it owes.</li>
+<li><code>receive</code> with a stranger's <code>app</code> is refused.</li>
+<li><code>flyby_receive</code> refuses anyone but the port.</li>
+<li><code>flyby_release</code> refuses anyone but the port's operator and whoever you let.</li>
+<li>Moves by another caller, or by the player of another record, are refused.</li>
+<li><code>flyby_release</code> works at any moment, even in the middle of something.</li>
+<li>A record can be locked again under a new number.</li>
+<li>State of the wrong size is refused, and your largest state fits in 4,096 bytes.</li>
+<li>With two players in <a href="/docs/session/#one-block">one block</a>, both calls count or one is refused.</li>
+<li>After any order of calls, your contract holds the money it owes.</li>
 </ul>
 </section>
 <section id="the-stellar-contract">
-<h2>The contract on Stellar</h2>
-<p>Use the Soroban test environment with the real hub in it. <code>TestHub</code> from <code>flyby_hub::testutils</code> has an operator on it, whose <code>commit</code> signs what a session would. A new app starts with these tests:</p><pre data-src="stellar/counter/src/test.rs"><code>fn world() -&gt; (Env, TestHub, CounterClient&lt;'static&gt;) {
+<h2>Stellar contract</h2>
+<p>Use the Soroban test environment with the real hub in it. <code>TestHub</code>, from <code>flyby_hub::testutils</code>, has a <code>commit</code> that signs what a session would. A new app starts with these tests:</p>
+<pre data-src="stellar/counter/src/test.rs"><code>fn world() -&gt; (Env, TestHub, CounterClient&lt;'static&gt;) {
     let chain = Env::default();
     chain.mock_all_auths();
     let hub = TestHub::new(&amp;chain);
@@ -98,12 +107,15 @@ fn only_the_hub_brings_a_count_home() {
     let forged = counter.try_flyby_undelegate(&amp;user.clone().to_xdr(&amp;chain), &amp;state);
     assert!(forged.is_err());
     assert_eq!(counter.count(&amp;user), 0);
-}</code></pre><pre data-name="Run them"><code>cd stellar
+}</code></pre>
+<pre data-name="Run them"><code>cd stellar
 cargo test -p flyby-garden     # an app made with npm run new
 cargo test -p flyby-counter    # the counter's own</code></pre>
 </section>
 <section id="the-whole-trip">
-<h2>The whole trip</h2>
-<p>With <code>npm start</code> running, a script can do what a player does. <code>examples/counter.ts</code> is one: it hands a record over, changes it, commits, brings it home, and moves a token both ways. Copy it and swap in your contracts.</p><pre data-name="In a second terminal"><code>npm run example</code></pre><p>On <code>--network local</code>, a private Stellar network, nothing outside your machine can slow it down or fail it.</p>
+<h2>Full trip</h2>
+<p>With <code>npm start</code> running, a script can do what a player does:</p>
+<pre data-name="In a second terminal"><code>npm run example</code></pre>
+<p>That runs <code>examples/counter.ts</code>. Copy it and swap in your contracts. With <code>--network local</code>, nothing outside your machine can slow it down or fail it.</p>
 </section>
 </article>

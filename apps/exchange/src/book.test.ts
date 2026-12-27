@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { past } from "../../past.ts";
 import { readFileSync } from "node:fs";
-import { foresee, forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
+import { foresee, forget, inTheWay, limit, meet, type Offer, reach, rejoin, rows, stillCosts } from "./book.ts";
 
 const own = (price: number, lots: number, buy = true): Offer => ({ id: 1n, buy, price, lots });
 
@@ -11,6 +11,16 @@ test("a quote leaves out the player's own offers", () => {
   assert.deepEqual(meet(bids, 12), { lots: 12, cost: 1198, worst: 99 });
   assert.deepEqual(meet(bids, 12, [own(100, 10), own(99, 4)]), { lots: 12, cost: 1182, worst: 98 });
   assert.deepEqual(meet([bids[0]!], 5, [own(100, 10)]), { lots: 0, cost: 0, worst: 0 });
+});
+
+test("an order that waited for a sign-in goes in only if the price it was pressed at still stands", () => {
+  const [asks, bids] = [[{ price: 101, lots: 10 }, { price: 103, lots: 10 }], [{ price: 99, lots: 10 }, { price: 97, lots: 10 }]];
+  const now = (buy: boolean, price: number, lots: number) => stillCosts({ buy, price, lots, rest: false }, 100, buy ? asks : bids, []);
+  assert.deepEqual([now(true, 101, 10), now(true, 103, 20), now(true, 102, 20), now(true, 103, 21)], [1010, 2040, undefined, undefined]);
+  assert.deepEqual([now(false, 99, 10), now(false, 97, 20), now(false, 98, 20)], [990, 1960, undefined]);
+  assert.equal(stillCosts({ buy: true, price: 103, lots: 20, rest: false }, 100, asks, [own(103, 5, false)]), undefined);
+  const offer = (buy: boolean, price: number) => stillCosts({ buy, price, lots: 10, rest: true }, 100, [], []);
+  assert.deepEqual([offer(true, 99), offer(true, 100), offer(false, 101), offer(false, 99)], [990, undefined, 1010, undefined]);
 });
 
 test("an order goes no further past the offers shown than the page says", () => {
@@ -84,4 +94,21 @@ test("an offer that meets nobody waits, and one that does trades that much at on
   assert.deepEqual(order(true, 2010, 50), { xlm: 30, dollars: -30 * 2010 - 20 * 2010, open: 20 });
   assert.deepEqual(order(false, 1980, 50), { xlm: -50, dollars: 40 * 1990, open: 10 });
   assert.deepEqual(order(true, 2015, 50, false), { xlm: 30, dollars: -30 * 2010, open: 0 });
+});
+
+test("each row of the book has what is on offer up to there, and what of it is the player's", () => {
+  const asks = [{ price: 101, lots: 10 }, { price: 103, lots: 30 }, { price: 104, lots: 5 }];
+  assert.deepEqual(rows(asks, [own(103, 20, false), own(103, 5, false)], 2), [
+    { price: 101, lots: 10, total: 10, mine: 0 },
+    { price: 103, lots: 30, total: 40, mine: 25 },
+  ]);
+  assert.equal(rows([asks[0]!], [own(101, 50, false)])[0]!.mine, 10, "never more than there is");
+});
+
+test("the depth chart reaches over the book, but not to one small offer far away", () => {
+  const bids = [{ price: 99, lots: 100 }, { price: 95, lots: 100 }];
+  assert.equal(reach(bids, [{ price: 101, lots: 100 }], 100), 5);
+  assert.equal(reach(bids, [{ price: 101, lots: 100 }, { price: 200, lots: 1 }], 100), 5);
+  assert.equal(reach(bids, [{ price: 101, lots: 100 }, { price: 110, lots: 100 }], 100), 10);
+  assert.equal(reach([], [], 100), 0);
 });

@@ -107,6 +107,12 @@ export function sizes(cells: Uint8Array) {
   return sizes;
 }
 
+/** The seat that holds the most, as in the contract: nobody, if two share the lead. */
+export function leader(cells: Uint8Array) {
+  const held = sizes(cells), most = Math.max(...held);
+  return most && held.indexOf(most) === held.lastIndexOf(most) ? held.indexOf(most) : undefined;
+}
+
 /** The cells within `reach` of a cell, itself included. */
 export function around(cell: number, reach: number) {
   const [x, y] = [cell % SIDE, Math.floor(cell / SIDE)];
@@ -117,4 +123,16 @@ export function around(cell: number, reach: number) {
     }
   }
   return cells;
+}
+
+/** Whether a seed can last. A garden is full after some eight seconds, and from then on whoever has no more
+ * than two seeds' worth of it is outnumbered everywhere. */
+export function hasRoom(cells: Uint8Array, seat: number) {
+  const bare = cells.filter((plant) => !plant).length;
+  return bare > cells.length / 20 || sizes(cells)[seat]! > 18;
+}
+
+/** The first five of the standings, and `me` wherever they are, with their places. */
+export function leaders<T extends { player: Uint8Array }>(winners: T[], me: string) {
+  return winners.map((w, i) => ({ ...w, place: i + 1 })).filter(({ place, player }) => place <= 5 || toBase58(player) === me);
 }

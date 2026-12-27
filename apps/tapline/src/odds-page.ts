@@ -1,10 +1,10 @@
-import "@fontsource-variable/bricolage-grotesque/wdth.css";
-import "@fontsource-variable/martian-mono";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./site.css";
 import "./reading.css";
 import { startChrome } from "./chrome.ts";
 import { loadTape, UNIT } from "./feed.ts";
-import { COLUMN, COLUMNS } from "./market.ts";
+import { COLUMN, COLUMNS, PAIRS } from "./market.ts";
 import { LEAST, LOOKS, type Market, MOST, ORDINARY, type Price, price } from "./odds.ts";
 
 startChrome();
@@ -12,7 +12,7 @@ startChrome();
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 /** An example price and moment: the next column starts in two and a half seconds. */
 const BASE = 48_000;
-const WAIT_MS = 2500;
+const WAIT_MS = Number(PAIRS.btc.lead) * 1000;
 const ROWS = 13;
 const HALF = (ROWS - 1) / 2;
 const TOP = BASE / 5 + HALF;

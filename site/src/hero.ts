@@ -67,7 +67,7 @@ const fit = () => {
   const [w, h, sharp] = [canvas.clientWidth, canvas.clientHeight, Math.min(2, devicePixelRatio)];
   [canvas.width, canvas.height] = [w * sharp, h * sharp];
   pen.setTransform(sharp, 0, 0, sharp, 0, 0);
-  view = new Strips(pen, w, h, parseFloat(getComputedStyle(document.querySelector(".pitch")!).paddingLeft));
+  view = new Strips(pen, w, h, parseFloat(getComputedStyle(document.querySelector(".opening")!).paddingLeft));
   draw(performance.now());
 };
 new ResizeObserver(fit).observe(canvas);

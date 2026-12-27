@@ -87,7 +87,7 @@ before(async () => {
     isLow: () => false,
     isFull: () => false,
     waysOut: () => new Map(),
-    faucet: async (to, _, own) => (askers.push(own ? "own" : "stranger"), void (await fund(operator, to, 20n * TOKEN))),
+    faucet: async (to, _, own, _tokens, xlm) => (askers.push(own ? "own" : "stranger"), await fund(operator, to, 20n * TOKEN), !!xlm && xlm < 1000),
   };
   stop.unshift(await startServer(options));
   flyby = await openFlyby(url);
@@ -123,7 +123,7 @@ test("an app that runs low on storage is given more, and only then", async () =>
     FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: operator.account.address }),
   );
   const held = async () => (await options.client.getBalance({ address: app })).rawBalance;
-  const gateway = { client: options.client, faucet: (to: ContractAddress) => fund(operator, to, 200n * TOKEN).then(() => {}) };
+  const gateway = { client: options.client, faucet: (to: ContractAddress) => fund(operator, to, 200n * TOKEN).then(() => false) };
   await topUp(gateway, app);
   const filled = await held();
   assert(filled > 200n * TOKEN);
@@ -876,17 +876,20 @@ test("the faucet and the calls are limited per caller", async () => {
   assert.deepEqual(codes, [200, 200, 200, 429]);
   assert.equal((await call("/faucet", { engine }, "9.9.9.9, 2.2.2.2")).status, 429);
   assert.equal((await call("/faucet", { engine }, "3.3.3.3")).status, 200);
-  // Who asks for less may ask more often, up to a point, which comes sooner with an account on Stellar.
+  // Who asks for less may ask more often, up to a point, with an account on Stellar or without.
   const small = await Promise.all(Array.from({ length: 11 }, () => call("/faucet", { engine, tokens: 1 }, "5.5.5.5")));
   assert.deepEqual([200, 429].map((code) => small.filter(({ status }) => status === code).length), [10, 1]);
   const stellar = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
   const accounts = [];
-  for (let i = 0; i < 7; i++) accounts.push((await call("/faucet", { engine, stellar, tokens: 1 }, "6.6.6.6")).status);
-  assert.deepEqual(accounts, [200, 200, 200, 200, 200, 200, 429]);
+  for (let i = 0; i < 11; i++) accounts.push((await call("/faucet", { engine, stellar, tokens: 1 }, "6.6.6.6")).status);
+  assert.deepEqual(accounts, [...Array(10).fill(200), 429]);
   const full = [];
   for (let i = 0; i < 4; i++) full.push((await call("/faucet", { engine, stellar }, "6.6.6.7")).status);
   assert.deepEqual(full, [200, 200, 200, 429]);
   for (const tokens of [0, 0.5, 21, -1, "1", null]) assert.equal((await call("/faucet", { engine, tokens }, "7.7.7.7")).status, 400);
+  for (const xlm of [0, 0.5, 1001, -1, "1", null]) assert.equal((await call("/faucet", { engine, xlm }, "7.7.7.7")).status, 400);
+  const gave = async (xlm?: number) => (await (await call("/faucet", { engine, tokens: 1, xlm }, "7.7.7.8")).json()).xlm;
+  assert.deepEqual([await gave(100), await gave(1000), await gave()], [true, false, false], "it says whether the XLM came");
   const stopStrict = await startServer({
     ...options,
     port: 9745,
@@ -901,7 +904,7 @@ test("the faucet and the calls are limited per caller", async () => {
     assert.equal(asked.status, 200);
   }
   // Strangers get less, as what they store fills the engine's memory.
-  assert.deepEqual(askers, [...Array(4 + 10 + 6 + 3).fill("stranger"), ...Array(3).fill("own")]);
+  assert.deepEqual(askers, [...Array(4 + 10 + 10 + 3).fill("stranger"), ...Array(3).fill("own")]);
   await stopStrict();
   // A large body takes as long as many calls, and is charged like them.
   const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } });

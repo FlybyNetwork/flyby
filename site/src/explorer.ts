@@ -42,8 +42,9 @@ $("kinds").replaceChildren(...filters.map(([, b]) => b));
 
 function draw() {
   for (const [name, b] of filters) b.setAttribute("aria-pressed", String(name === kind));
-  const found = all.filter((e) => (!kind || e.name === kind) && (!contract || e.about === contract));
-  $("events-title").textContent = `${found.length.toLocaleString("en")} event${found.length === 1 ? "" : "s"} in the last hour${contract ? `, for ${known.get(contract) ?? short(contract)}` : ""}`;
+  const isHub = contract !== "" && contract === status?.hub;
+  const found = all.filter((e) => (!kind || e.name === kind) && (!contract || isHub || e.about === contract));
+  $("events-title").textContent = `${found.length.toLocaleString("en")} event${found.length === 1 ? "" : "s"} in the last hour${contract && !isHub ? `, for ${known.get(contract) ?? short(contract)}` : ""}`;
   const rows = found
     .slice(-shown)
     .reverse()
@@ -97,6 +98,9 @@ async function lookUp() {
   if (!contract || !hub || !status) return;
   const asked = contract;
   const title = known.get(asked) ?? asked;
+  if (asked === status.hub) {
+    return facts("The hub itself", [], "It holds the tokens and the latest state of every locked record. The list below shows all its events.");
+  }
   if (status.tokens.some((t) => t.stellar === asked)) {
     const pool = (await hub.pool({ operator: status.operator, token: asked })).result;
     if (asked !== contract) return;
@@ -119,7 +123,7 @@ async function lookUp() {
     title,
     away.map((r) => [
       `Record ${r.delegation}`,
-      `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, asked for back, way out open from ledger ${r.rollback_from}`}`,
+      `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, release asked for, way out open from ledger ${r.rollback_from}`}`,
     ]),
     some.length === 0
       ? "The hub has no events for this contract in the last hour."

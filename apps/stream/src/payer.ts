@@ -1,16 +1,24 @@
-import { clientOptions, engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
+import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
+import type { Keypair } from "@stellar/stellar-sdk";
 import { Account } from "../../account.ts";
-import { send, unsure } from "../../send.ts";
+import { sendAs } from "../../agree.ts";
+import { unsure } from "../../send.ts";
+import type { SignedIn } from "../../signin.ts";
+import { fund as fundCalls } from "../../storage.ts";
 import { type stream, Streams } from "./stream.ts";
 
-const { stream: read, fund, close } = Streams.v0_1;
+const { stream: read, fund, collect, close } = Streams.v0_1;
 export const START = 100;
+/** Of two streams the one that was opened last. The other ends by itself. */
+const later = (one: string, other: string) => (BigInt(JSON.parse(one).id) > BigInt(JSON.parse(other).id) ? one : other);
 
 /** A stream's number on Stellar, and on the session. */
 interface Place {
   id: bigint;
   session: bigint;
+  /** Who signed its terms. None before there was a sign-in: then this browser's own key did. */
+  payer?: string;
 }
 
 export class Payer extends Account {
@@ -22,22 +30,29 @@ export class Payer extends Account {
     this.#contract = contracts.home;
   }
 
-  /** The last stream opened in this browser on this session. */
+  /** The last stream that this player opened in this browser on this session. */
   get place(): Place | undefined {
     const saved = localStorage.getItem(this.#saved);
     if (!saved) return undefined;
-    const { id, session } = JSON.parse(saved);
-    return { id: BigInt(id), session: BigInt(session) };
+    const { id, session, payer } = JSON.parse(saved);
+    return { id: BigInt(id), session: BigInt(session), payer };
   }
 
-  /** Signs the terms on Stellar, and waits until the session has them. `ends` is in Unix time. */
-  async open(to: string, perSecond: bigint, ends: number) {
-    const home = this.#home;
-    const terms = { payer: this.stellar.publicKey(), to, per_second: perSecond, ends: BigInt(ends) };
+  /** Has what the calls on the session cost. It can take a while, so it goes before the press that `open` needs. */
+  prepare() {
+    return fundCalls(this.flyby, this.address);
+  }
+
+  /** Has whoever signed in sign the terms on Stellar, and waits until the session has them. What nobody earns goes back to
+   * them. `ends` is in Unix time. */
+  async open(who: SignedIn, to: string, perSecond: bigint, ends: number) {
+    const from = await who.signer();
+    const home = this.#home(from);
+    const terms = { payer: who.address, to, per_second: perSecond, ends: BigInt(ends) };
     await this.flyby.hasRoom();
-    const id = (await send(await home.open(terms))).unwrap();
+    const id = (await sendAs(await home.open(terms), from)).unwrap();
     const { session } = (await home.stream({ id }).catch(unsure)).result.unwrap();
-    localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session) }));
+    localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), payer: who.address }));
     await this.flyby.arrived(session).catch(unsure);
     return session;
   }
@@ -55,22 +70,29 @@ export class Payer extends Account {
     return (await read.view({ client: this.flyby.client, address: this.app, args: { id } })).value ?? undefined;
   }
 
+  /** Sends what was earned to the worker on Stellar. The contract lets anyone ask, as it can go nowhere else. */
+  async collect(id: bigint) {
+    await this.call(collect.invocation(this.app, gas(), { id }), collect);
+  }
+
   /** Pays everyone, in case the timer did not. */
   async close(id: bigint) {
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
-  /** Ends it early. The session then pays what was earned and sends back the rest. */
-  async end(id: bigint) {
-    (await send(await this.#home.end({ id }))).unwrap();
+  /** Ends the last one early. The session then pays what was earned and sends back the rest. */
+  async end(who: SignedIn) {
+    const { id, payer } = this.place!;
+    const from = payer ? await who.signer() : this.stellar;
+    (await sendAs(await this.#home(from).end({ id }), from)).unwrap();
   }
 
   get #saved() {
-    return `stream-last-${this.#contract}-${this.flyby.status.operator}`;
+    return this.mine(`stream-last-${this.#contract}-${this.flyby.status.operator}`, later);
   }
 
-  get #home() {
-    return new Home({ ...clientOptions(this.flyby.status.network, this.stellar), contractId: this.#contract });
+  #home(from: Keypair | StellarSigner | ContractSigner) {
+    return new Home({ ...clientOptions(this.flyby.status.network, "payer" in from ? from.payer : from), contractId: this.#contract });
   }
 }
 

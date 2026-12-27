@@ -1,13 +1,10 @@
-<title>The contract on Stellar</title>
-<meta name="description" content="Delegate a record from a Soroban contract, take it home, and get it back if the operator is silent." />
+<title>Stellar contract</title>
+<meta name="description" content="Lock a record from a Soroban contract, release it, and take it back if the operator is silent." />
 <article>
-  <h1>The contract on Stellar</h1>
-  <p class="lede">It owns the state. It hands a record to a session, refuses to change it while it is away, and takes it back.</p>
-          <p>
-            Your Soroban contract calls the hub through <code>HubClient</code> from <code>flyby-stellar</code>.
-            <code>app</code> is always your own address, and <code>key</code> is whatever names the record for you.
-          </p>
-          <pre data-src="stellar/sdk/src/lib.rs"><code>/// The parts of the hub an app calls. `app` is always the calling contract.
+<h1>Stellar contract</h1>
+<p class="lede">This Soroban contract owns your state. It locks a record for a session and gets it back when it's released.</p>
+<p>Call the hub with <code>HubClient</code> from <code>flyby-stellar</code>. <code>delegate</code> locks a record, and <code>request_undelegation</code> asks for its release:</p>
+<pre data-src="stellar/sdk/src/lib.rs"><code>/// The parts of the hub an app calls. `app` is always the calling contract.
 pub trait Hub {
     /// Hands the record `key` to `operator`. `data` goes to the engine
     /// contract along with the state when the record arrives there.
@@ -31,20 +28,21 @@ pub trait Hub {
 
     fn record(env: Env, app: Address, key: Bytes) -> Option&lt;Record>;
 }</code></pre>
-          <p>
-            <code>delegate</code> returns the delegation number. <code>record</code> gives the last committed state while
-            the record is away, and nothing once it is home. Do not let your contract change a record that is away.
-          </p>
-          <section id="take-it-back">
-          <h2>Take it back</h2>
-          <p>Your contract implements one function. The hub calls it when the record comes home.</p>
-          <pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that delegates records.
+<ul>
+<li><code>app</code> is your own address, and <code>key</code> is your name for the record.</li>
+<li><code>delegate</code> returns the delegation number, and <code>record</code> the last committed state, or nothing once the record is released.</li>
+<li>Don't let your contract change a locked record.</li>
+</ul>
+<section id="take-it-back">
+<h2>Release a record</h2>
+<p>The hub calls this when the record is released.</p>
+<pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that delegates records.
 pub trait App {
     /// The record is yours again. Check the hub called: `hub.require_auth()`.
     fn flyby_undelegate(env: Env, key: Bytes, state: Bytes);
 }</code></pre>
-          <p>Check the caller first. This is the counter's version:</p>
-          <pre data-src="stellar/counter/src/lib.rs"><code>/// Hands the counter to a session, where `player` may add to it.
+<p>Check the caller first:</p>
+<pre data-src="stellar/counter/src/lib.rs"><code>/// Hands the counter to a session, where `player` may add to it.
 pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64, Error> {
     user.require_auth();
     let (operator, engine_app): (u32, BytesN&lt;32>) = env
@@ -71,17 +69,13 @@ pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Err
         .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
     Ok(())
 }</code></pre>
-          <p>Do not call the hub from <code>flyby_undelegate</code>. It is the hub that calls you, and Stellar does not let a contract be entered twice, so the record could only come home by <a href="#if-the-operator-goes-quiet"><code>rollback</code></a>.</p>
-          </section>
+<p>Don't call the hub from <code>flyby_undelegate</code>. Stellar doesn't let a contract be entered twice, so the record could only come back by <a href="#if-the-operator-goes-quiet"><code>rollback</code></a>.</p>
+</section>
 
-          <section id="if-the-operator-goes-quiet">
-          <h2>If the operator goes quiet</h2>
-          <p>
-            Call <code>request_undelegation</code>. It returns the ledger from which <code>rollback</code> works, 720
-            ledgers later. That is about an hour. <code>rollback</code> returns the last committed state, and does not
-            call <code>flyby_undelegate</code>.
-          </p>
-          <pre data-src="stellar/counter/src/lib.rs"><code>pub fn request_undelegation(env: Env, user: Address) -> u32 {
+<section id="if-the-operator-goes-quiet">
+<h2>Silent operator</h2>
+<p>Call <code>request_undelegation</code>. It returns the ledger from which <code>rollback</code> works, 720 ledgers (about an hour) later.</p>
+<pre data-src="stellar/counter/src/lib.rs"><code>pub fn request_undelegation(env: Env, user: Address) -> u32 {
     user.require_auth();
     hub(&amp;env).request_undelegation(&amp;env.current_contract_address(), &amp;user.to_xdr(&amp;env))
 }
@@ -94,9 +88,9 @@ pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
     env.storage().persistent().set(&amp;Key::Count(user), &amp;count);
     Ok(count)
 }</code></pre>
-          <p>
-            Stellar archives a contract that nobody renews. The counter gives itself 30 more days whenever it
-            talks to the hub; do the same with <code>extend_ttl</code>.
-          </p>
-          </section>
+<ul>
+<li><code>rollback</code> returns the last committed state. It doesn't call <code>flyby_undelegate</code>.</li>
+<li>Stellar archives a contract that nobody renews. Renew yours with <code>extend_ttl</code>, as the counter does for 30 days whenever it talks to the hub.</li>
+</ul>
+</section>
 </article>

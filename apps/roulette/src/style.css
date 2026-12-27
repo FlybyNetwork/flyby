@@ -1,6 +1,17 @@
-/* Near-black, with lines of one pixel. Yellow is only for the time that is left and for what is this player's. */
+/* Near-black, with lines of one pixel. Yellow is only for the time that is left, for what is this player's, and for the way in. */
+@import "../../signin.css";
+
 :root {
   color-scheme: dark;
+  --sign-ground: #0f1011;
+  --sign-ink: #f7f8f8;
+  --sign-quiet: #8a8f98;
+  --sign-line: #2b2d32;
+  --sign-accent: #fdda24;
+  --sign-on-accent: #08090a;
+  --sign-radius: 10px;
+  --sign-font: "Geist Variable", system-ui, sans-serif;
+  --sign-title-font: "Geist Variable", system-ui, sans-serif;
   --bg: #08090a;
   --panel: #0f1011;
   --raised: #1a1b1e;
@@ -39,7 +50,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 var(--edge); border-bottom: 1px solid var(--line); }
 h1 { flex: 1; font-size: 1rem; }
 .money span { color: var(--soft); font-size: 0.8125rem; }
+.money:has(.comes) span { display: none; }
+.money .comes { font: 400 0.8125rem "Geist Variable", system-ui, sans-serif; color: var(--soft); }
 .money b { margin-left: 0.35rem; font: 500 0.9375rem var(--mono); color: var(--ink); }
+/* As high for a finger as the header. */
+#mute, #cash { position: relative; }
+#mute::after, #cash::after { content: ""; position: absolute; inset: -0.4rem -0.25rem; }
 #mute { display: grid; place-items: center; width: 2.25rem; padding: 0; color: var(--soft); }
 #mute svg { width: 1.1rem; }
 
@@ -48,7 +64,7 @@ main {
   min-height: calc(100dvh - 3.5rem); padding: 1.5rem var(--edge);
 }
 
-#wheel { width: min(100%, 100dvh - 6.5rem); position: relative; aspect-ratio: 1; }
+#wheel { grid-area: 1 / 1; width: min(100%, 100dvh - 6.5rem); position: relative; aspect-ratio: 1; }
 #disc { container-type: inline-size; position: absolute; width: 100%; aspect-ratio: 1; }
 #disc canvas { display: block; width: 100%; height: 100%; }
 #hub { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; }
@@ -64,7 +80,11 @@ main {
 #state h2 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.035em; }
 #state h2::first-letter { text-transform: uppercase; }
 #state p { min-height: 1.5em; margin-top: 0.4rem; font-size: 1.0625rem; color: var(--soft); }
+#state.told p { color: var(--ink); }
 #state.won p { color: var(--hot); }
+#state { position: relative; }
+#left { position: absolute; top: 0.2rem; right: 0; font-size: 0.8125rem; color: var(--soft); }
+#left b { display: inline-block; min-width: 2ch; font: 500 1.375rem/1 var(--mono); text-align: right; color: var(--hot); }
 
 dl { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--line); }
 dl div { padding: 0.7rem 0 0.75rem; }
@@ -74,14 +94,19 @@ dd { font: 500 1.0625rem/1.4 var(--mono); color: var(--ink); }
 dd.up { color: var(--hot); }
 
 #latest { display: flex; align-items: center; gap: 0.9rem; }
-#latest ol { display: flex; flex: 1; flex-wrap: wrap; gap: 3px; height: 1.6rem; overflow: hidden; list-style: none; }
-#latest li {
+.numbers { display: flex; flex-wrap: wrap; gap: 3px; list-style: none; }
+#latest ol { flex: 1; height: 1.6rem; overflow: hidden; }
+.numbers li {
   display: grid; place-items: center; width: 1.75rem; height: 1.6rem; font: 500 0.75rem var(--mono); color: var(--ink);
   background: var(--black); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line);
 }
-#latest .red { background: var(--red); box-shadow: none; }
-#latest .zero { background: var(--zero); box-shadow: none; }
-#latest li:first-child { outline: 1px solid var(--ink); outline-offset: -1px; }
+.numbers .red { background: var(--red); box-shadow: none; }
+.numbers .zero { background: var(--zero); box-shadow: none; }
+.numbers li:first-child { outline: 1px solid var(--ink); outline-offset: -1px; }
+.numbers button { width: 100%; height: 100%; min-height: 0; padding: 0; font: inherit; background: none; border: 0; border-radius: 3px; }
+.numbers button:hover { background: rgb(247 248 248 / 0.14); }
+/* The row is cut off at its edge. */
+.numbers button:focus-visible { outline-offset: -2px; }
 #latest ol:empty::before { content: "None yet"; font-size: 0.8125rem; color: var(--soft); }
 
 #bet { display: flex; align-items: center; gap: 1rem; }
@@ -116,7 +141,7 @@ dd.up { color: var(--hot); }
 #grid button:focus-visible { z-index: 2; }
 #grid.shut button { cursor: default; }
 #grid.shut button:not(.won) > span { opacity: 0.55; }
-#grid .over { opacity: 0.4; }
+#grid .over:not(:focus-visible) { opacity: 0.4; }
 #grid .won { z-index: 1; box-shadow: 0 0 0 1.5px var(--hot); }
 
 .chip {
@@ -132,18 +157,44 @@ dd.up { color: var(--hot); }
   right: -0.2rem; bottom: 0.1rem; z-index: 2; min-width: 1.65rem; height: 1.65rem; padding: 0 0.3rem; font-size: 0.6875rem; font-weight: 600;
   color: var(--bg); background: var(--hot); box-shadow: 0 0 0 2px var(--bg);
 }
+.chip.mine.asked { opacity: 0.6; }
 #bet p { white-space: nowrap; }
+#took { font-variant-numeric: tabular-nums; }
 #whose i { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.15rem; vertical-align: -0.05rem; border-radius: 50%; }
 #whose .computers { margin-left: 0.5rem; }
 
 #notice { min-height: 1.5em; color: var(--ink); }
 #trust { padding-top: 1rem; font-size: 0.8125rem; color: var(--soft); border-top: 1px solid var(--line); }
 #trust a { color: var(--text); }
-#stellar:not([href]) { text-decoration: none; color: inherit; }
+#stellar { min-height: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline var(--edge-line); text-underline-offset: 0.25em; background: none; border: 0; border-radius: 2px; }
+#stellar:hover { text-decoration-color: var(--ink); }
+/* In the place of the notice, and only for who comes by keyboard. */
+#keys { display: none; min-height: 1.5rem; font-size: 0.8125rem; color: var(--soft); }
+#grid:has(:focus-visible) + #keys { display: block; }
+#grid:has(:focus-visible) ~ #notice:empty { display: none; }
+
+#look { grid-area: 1 / 1; z-index: 2; justify-self: center; width: min(100%, 36rem); padding: 1rem 1.1rem 1.1rem; color: var(--text); background: var(--panel); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 12px 40px #000; max-height: calc(100dvh - 6.5rem); overflow-y: auto; }
+#look .top { display: flex; align-items: center; gap: 0.35rem; }
+#look h2 { flex: 1; font-size: 1.0625rem; }
+#look h2::first-letter { text-transform: uppercase; }
+#look .top button { width: 1.9rem; min-height: 1.9rem; padding: 0; color: var(--soft); }
+#look p { font-size: 0.8125rem; color: var(--soft); }
+#look #look-verdict { margin-top: 0.7rem; font-size: 0.875rem; color: var(--ink); }
+#look :empty { display: none; }
+#look .wrong { padding-left: 0.6rem; border-left: 2px solid var(--red); }
+#look-limits { margin-top: 0.3rem; }
+#look-numbers { margin: 0.6rem 0; }
+#look dl { display: block; margin-top: 0.8rem; border-bottom: 0; }
+#look dl div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); padding: 0.5rem 0; border: 0; border-bottom: 1px solid var(--line); }
+#look dl div:last-child { padding-bottom: 0; border: 0; }
+#look dd { font: 0.8125rem/1.5 "Geist Variable", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); }
+#look code { display: block; font: 0.75rem/1.55 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+#look dd button { min-height: 1.8rem; font-size: 0.8125rem; }
 
 #out { position: absolute; top: 4rem; right: var(--edge); z-index: 5; display: grid; gap: 0.6rem; width: min(22rem, 100vw - 2rem); padding: 1.1rem; background: var(--panel); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 12px 40px #000; }
 #out h2 { font-size: 1.125rem; }
 #out p { font-size: 0.875rem; }
+#to { font-family: var(--mono); color: var(--ink); }
 #step:empty { display: none; }
 
 #how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem clamp(2rem, 4vw, 4rem); padding: 3.5rem var(--edge); border-top: 1px solid var(--line); }
@@ -156,17 +207,20 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   :root { --disc: min(22rem, 100vw - 2 * var(--edge)); --column: min(34rem, 100vw - 2 * var(--edge)); }
   header { height: 3rem; }
   main {
-    grid-template: "state state" "wheel sums" 1fr "wheel latest" auto "bet bet" "grid grid" "notice notice" "trust trust" / calc(var(--disc) / 2) minmax(0, 1fr);
+    grid-template: "state state" 3.3rem "wheel sums" 1fr "wheel latest" auto "bet bet" "grid grid" "notice notice" "trust trust" "look look" / calc(var(--disc) / 2) minmax(0, 1fr);
     justify-content: center; align-items: start; gap: 0.6rem 1rem; width: calc(var(--column) + 2 * var(--edge)); min-height: 0; margin: 0 auto; padding-block: 0.6rem 1.5rem;
   }
   #play { display: contents; }
   #wheel { grid-area: wheel; z-index: 3; width: calc(var(--disc) / 2); }
   #disc { width: var(--disc); scale: 0.5; transform-origin: 0 0; transition: scale 0.45s cubic-bezier(0.3, 0, 0.1, 1), translate 0.45s cubic-bezier(0.3, 0, 0.1, 1); }
-  .spins #disc { scale: 1; translate: calc((var(--column) - var(--disc)) / 2) 0; }
+  .spins #disc { scale: 1; translate: calc((var(--column) - var(--disc)) / 2) var(--down, 0px); }
   dl, #latest, #bet, #grid { transition: opacity 0.3s; }
-  .spins :is(dl, #latest, #bet) { opacity: 0; }
-  .spins #grid { opacity: 0.18; }
-  #state { grid-area: state; }
+  .spins :is(#play dl, #latest, #bet) { opacity: 0; }
+  .spins #grid:not(:has(:focus-visible)) { opacity: 0.18; }
+  /* All of the table is under it, or it would not stay in sight to the end. */
+  #state { grid-area: 1 / 1 / -1 / -1; align-self: start; position: sticky; top: 0; z-index: 4; margin: -0.6rem calc(-1 * var(--edge)) 0; padding: 0.6rem var(--edge) 0.35rem; background: var(--bg); }
+  #state.stuck { box-shadow: 0 1px var(--line); }
+  #left { top: 0.6rem; right: var(--edge); }
   #state h2 { font-size: 1.5rem; }
   #state p { margin-top: 0.1rem; font-size: 0.9375rem; }
   #hub small, #hub span { font-size: 6.4cqw; }
@@ -177,15 +231,58 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   dd { font-size: 0.875rem; }
   #latest { grid-area: latest; }
   #latest h3 { display: none; }
+  /* The numbers look as before, and take a press from above and below them, too. */
+  #latest ol { height: 2.75rem; }
+  #latest li { position: relative; margin-block: 0.575rem; }
+  #latest button { position: absolute; inset: -0.575rem -2px; width: auto; height: auto; }
   #latest ol { justify-content: space-between; }
   #bet { grid-area: bet; justify-content: space-between; }
   #chips button { width: 2.9rem; height: 2.9rem; font-size: 0.75rem; }
   #bet p { font-size: 0.75rem; }
-  #grid { grid-area: grid; grid-template: repeat(14, 1.95rem) / 1fr 0.8fr repeat(3, 1.15fr); }
+  #grid { grid-area: grid; grid-template: repeat(14, 2.75rem) / 1fr 0.8fr repeat(3, 1.15fr); }
   #grid button { grid-area: var(--tall); }
-  #notice { grid-area: notice; }
+  #notice, #keys { grid-area: notice; }
+  /* The table is longer than the screen, so what is told lies at the bottom of that. */
+  #notice { min-height: 0; }
+  #notice:not(:empty) {
+    position: fixed; inset: auto 0 calc(0.75rem + env(safe-area-inset-bottom)); z-index: 6; width: fit-content; max-width: min(34rem, 100vw - 2rem); margin: 0 auto;
+    padding: 0.6rem 0.9rem; font-size: 0.875rem; background: var(--raised); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 8px 28px #000;
+  }
   #trust { grid-area: trust; }
+  #look .top button { width: 2.75rem; min-height: 2.75rem; }
+  #look dd button { min-height: 2.75rem; }
+  #look { grid-area: look; width: 100%; max-height: none; scroll-margin-top: 4.5rem; box-shadow: none; }
   #how { grid-template-columns: minmax(0, 34rem); justify-content: center; padding-block: 2.5rem; }
+}
+/* A phone on its side: the table lies, and the small wheel, what is going on and the chips share a row above it. */
+@media (min-width: 40rem) and (max-width: 64rem) and (max-height: 30rem) {
+  :root { --edge: max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right)); --disc: 20rem; --column: calc(100vw - 2 * var(--edge)); }
+  main { grid-template: "wheel state bet" 5.6rem "grid grid grid" "notice notice notice" "sums sums sums" "latest latest latest" "trust trust trust" "look look look" / 5.6rem minmax(0, 1fr) auto; }
+  #wheel { width: 5.6rem; }
+  #disc { scale: 0.28; }
+  .spins #disc { translate: calc(var(--column) - var(--disc)) var(--down, 0px); }
+  /* Too small to read there. The time stands beside it. */
+  body:not(.spins) #hub { visibility: hidden; }
+  #state { grid-area: state; position: relative; margin: 0; padding: 0.35rem 0 0; background: none; }
+  #state.stuck { box-shadow: none; }
+  #left { position: static; }
+  #bet { flex-direction: column; align-items: flex-end; justify-content: start; gap: 0.35rem; }
+  #grid { grid-template: repeat(5, 2.75rem) / 1fr repeat(12, 1fr) 1fr; }
+  #grid button { grid-area: var(--wide); }
+  dl { grid-template-columns: repeat(3, 1fr); column-gap: 2rem; }
+}
+@media (max-width: 30rem) {
+  #look dl div { grid-template-columns: 1fr; }
+  header { flex-wrap: wrap; gap: 0.5rem; height: auto; min-height: 3rem; }
+  .money span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  .money b { margin: 0; font-size: 0.8125rem; }
+  #cash { padding: 0 0.55rem; font-size: 0.8125rem; white-space: nowrap; }
+  #mute { width: 2rem; }
+}
+/* The name is in the tab, too. */
+@media (max-width: 24rem) {
+  .money:not([hidden]) { flex: 1; }
+  h1:has(+ .money:not([hidden])) { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

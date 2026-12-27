@@ -1,26 +1,52 @@
 # Flyby
 
-> Real-time execution for Stellar contracts. A contract hands a record to a session that aims for a block every 10 ms, commits it to Stellar when the app asks, and takes it home. An unaudited prototype on testnet.
+> Flyby makes Stellar contracts fast. A contract locks a record on Stellar, changes it in a session with a block every 10 ms, and releases it back to Stellar. It's an unaudited prototype on testnet: test money only.
 
-Stellar closes a ledger about every five seconds. A session is a fast chain run by one operator, whom its users trust: Stellar checks who signed a commit, not whether it is right. A session can have a council that runs every block again and signs too. If the operator goes quiet, a contract can take its record back about an hour after asking. That covers records, not deposited tokens.
+Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill.md) in full and follow it: `curl -fsSL https://flyby.network/skill.md`
 
-## Pages
+- One operator runs a session, and its users trust it. Stellar checks who signed a commit, not whether it's right.
+- A council can run every block again and sign too.
+- If the operator goes quiet, a contract can take its record back about an hour after asking. Deposited tokens can't be taken back that way.
 
-- [Home](/): fly a real counter from Stellar to a session and back
-- [Live prices](/prices/): the session's price and its copy on Stellar
-- [Docs](/docs/): what Flyby is, and every page below
-- [Quickstart](/docs/quickstart/), [your first app](/docs/first-app/), [how a session works](/docs/concepts/), [put it online](/docs/online/)
-- Build: [the contract on Stellar](/docs/stellar/), [the contract on the session](/docs/session/), [commits and actions](/docs/commits/), [session keys](/docs/keys/), [timers](/docs/timers/), [random values](/docs/random/), [prices](/docs/prices/), [tokens](/docs/tokens/), [the page](/docs/client/), [tests](/docs/testing/)
-- [Templates](/docs/templates/): [dice](/docs/templates/dice/), [sealed-bid auction](/docs/templates/auction/), [up or down](/docs/templates/predict/), [a budget for a program](/docs/templates/budget/), [pay by the second](/docs/templates/stream/)
-- Reference: [hub](/docs/reference/hub/), [port](/docs/reference/port/), [services](/docs/reference/services/), [TypeScript](/docs/reference/typescript/), [HTTP](/docs/reference/http/), [limits](/docs/reference/limits/), [errors](/docs/reference/errors/)
-- [Run an operator](/docs/operator/), [a council](/docs/council/), [questions](/docs/faq/), [when something goes wrong](/docs/troubleshooting/), [what changed](/docs/changelog/)
-- [Apps](/apps/): the ten that run now, what each uses, and which to copy
-- [What to build](/use/): games, trading, auctions, payments, agents and devices, and what does not fit
-- [Status](/status/): whether each part answers right now
-- [Explorer](/explorer/): the session's pace, and every hub event it had in the last hour
-- [Security](/security/): what an operator could do, the way out, and what is unfinished
+## Start
 
-## For coding agents
+- [skill.md](https://flyby.network/skill.md): how to build an app, for coding agents
+- [Quickstart](https://flyby.network/docs/quickstart/)
+- [Your first app](https://flyby.network/docs/first-app/)
+- [Templates](https://flyby.network/docs/templates/): dice, sealed-bid auction, up or down, a budget for a program, pay by the second
+- [Put it online](https://flyby.network/docs/online/)
 
-- [openapi.json](/openapi.json): the gateway's HTTP interface
-- [skill.md](/skill.md): how to build an app on Flyby, and the mistakes to avoid
+## Build
+
+- [Sessions](https://flyby.network/docs/concepts/): the parts and what each does
+- [Stellar contract](https://flyby.network/docs/stellar/)
+- [Session contract](https://flyby.network/docs/session/)
+- [Commits and actions](https://flyby.network/docs/commits/)
+- [Session keys](https://flyby.network/docs/keys/)
+- [Timers](https://flyby.network/docs/timers/)
+- [Random values](https://flyby.network/docs/random/)
+- [Prices](https://flyby.network/docs/prices/)
+- [Tokens](https://flyby.network/docs/tokens/)
+- [Build the page](https://flyby.network/docs/client/)
+- [Test an app](https://flyby.network/docs/testing/)
+- [Troubleshooting](https://flyby.network/docs/troubleshooting/)
+
+## Reference
+
+- [openapi.json](https://flyby.network/openapi.json): the gateway's HTTP interface
+- [HTTP](https://flyby.network/docs/reference/http/)
+- [TypeScript SDK](https://flyby.network/docs/reference/typescript/)
+- [Hub](https://flyby.network/docs/reference/hub/), on Stellar
+- [Port](https://flyby.network/docs/reference/port/), on the session
+- [Timers, random values, prices](https://flyby.network/docs/reference/services/)
+- [Errors](https://flyby.network/docs/reference/errors/)
+- [Limits](https://flyby.network/docs/reference/limits/)
+
+## Optional
+
+- [Showcase](https://flyby.network/apps/): ten apps, and what each one uses
+- [Use cases](https://flyby.network/use/), and what doesn't fit
+- [Security](https://flyby.network/security/): what an operator could do, and what's unfinished
+- [Explorer](https://flyby.network/explorer/) and [status](https://flyby.network/status/)
+- [Run an operator](https://flyby.network/docs/operator/), [a council](https://flyby.network/docs/council/)
+- [Questions](https://flyby.network/docs/faq/), [changelog](https://flyby.network/docs/changelog/)

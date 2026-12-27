@@ -233,15 +233,17 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
     /** Asks for free engine tokens, which pay for storage, and optionally a
      * funded test account on Stellar. Asking for fewer `tokens` than the usual 20 counts
-     * for less of what a network address may ask for in an hour. */
-    async faucet(engine: ContractAddress, stellar?: string, tokens?: number) {
+     * for less of what a network address may ask for in an hour. `xlm` asks for that much test XLM on the session at
+     * once. Returns whether it came: the faucet can be out of it, and a deposit from Stellar always works. */
+    async faucet(engine: ContractAddress, stellar?: string, tokens?: number, xlm?: number) {
       const answer = await fetch(`${url}/faucet`, {
         method: "POST",
-        body: JSON.stringify({ engine: toBase58(engine), stellar, tokens }),
+        body: JSON.stringify({ engine: toBase58(engine), stellar, tokens, xlm }),
         signal: AbortSignal.timeout(60_000),
       });
       if (answer.status === 507 || answer.status === 429) throw new NotTaken(await answer.text());
       if (!answer.ok) throw new Error(`The faucet refused: ${await answer.text()}`);
+      return ((await answer.json()) as { xlm?: boolean }).xlm === true;
     },
 
     /** Moves tokens from a Stellar account, by its key, a wallet or a passkey, to a player on the engine. With `kept`,

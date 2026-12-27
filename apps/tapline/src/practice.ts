@@ -1,5 +1,6 @@
-import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
+import { type Board, Chart, firstOnSale, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
+import { secondsLeft } from "./breaks.ts";
 import { COLUMN, COLUMNS, columnAt, PAIRS } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
@@ -7,7 +8,7 @@ import { startSounds } from "./sounds.ts";
 const START = 100;
 const STAKE = 5;
 /** Taps on a column end this long before it starts, as in the contract. */
-const LEAD_MS = 1000;
+const LEAD_MS = Number(PAIRS.btc.lead) * 1000;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const dollars = (n: number, digits = 0) =>
@@ -21,6 +22,7 @@ export function startPractice() {
   let points = START;
   let priced = 0;
   let isClosed = false;
+  let back: number | undefined;
   let hasTapped = false;
   let drawn = 0;
   let away = false;
@@ -49,7 +51,7 @@ export function startPractice() {
 
   function finish(mark: Mark, state: "won" | "lost" | "back") {
     mark.state = state;
-    mark.ended = performance.now();
+    mark.ended = mark.sure = performance.now();
     points += state === "won" ? mark.payout : state === "back" ? mark.stake : 0;
     say(
       state === "won"
@@ -65,7 +67,7 @@ export function startPractice() {
   function tap(column: number, row: number) {
     const key = `${column}/${row}`;
     if (marks.has(key)) return;
-    const pays = payAt(board, column, row);
+    const pays = column < firstOnSale(prices.now(), LEAD_MS) ? 0 : payAt(board, column, row);
     if (!pays || points < STAKE) {
       play("refused");
       return say(pays ? "Not enough points left for a tap." : "Tap a square with a number in it.");
@@ -74,7 +76,7 @@ export function startPractice() {
     const mark: Mark = { column, row, stake: STAKE, payout: (STAKE * pays) / 100, state: "open" };
     marks.set(key, mark);
     play("tap", { row });
-    hint.hidden = hasTapped = true;
+    hasTapped = true;
     say(`${STAKE} points on ${dollars(row * 5)} to ${dollars(row * 5 + 5)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
     showPoints();
   }
@@ -112,10 +114,10 @@ export function startPractice() {
     }
     board = { column, row, pays };
     const why = isLive ? whyUnsold(column, now) : undefined;
-    hint.textContent = why ?? invitation;
-    hint.hidden = !why && hasTapped;
+    hint.textContent = why ?? (hasTapped ? "Practice round" : invitation);
     if (!!why !== isClosed) say(why ?? "Squares are back on sale.");
     isClosed = !!why;
+    back = why ? secondsLeft(why) : undefined;
     $("quote").textContent = dollars(market.price / UNIT, 2);
   }
 
@@ -146,6 +148,9 @@ export function startPractice() {
       board,
       marks: marks.values(),
       marked: (c, r) => marks.has(`${c}/${r}`),
+      lead: LEAD_MS,
+      hint: !hasTapped && !isClosed,
+      back,
     });
   });
 }

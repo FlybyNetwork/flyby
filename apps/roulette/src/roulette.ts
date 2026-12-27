@@ -61,9 +61,11 @@ export namespace roulette {
 
     export interface Ball { "stage": __gh_codegen.roulette$v0_1$Stage; "number": bigint; }
 
+    export interface Bet { "spot": bigint; "amount": bigint; }
+
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "random": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
-    export type RouletteError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n;
+    export type RouletteError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
 
     export type Stage = 0n | 1n | 2n | 3n;
 
@@ -155,8 +157,7 @@ export namespace Roulette {
 
     export interface BetArgs {
       round: bigint;
-      spot: bigint;
-      amount: bigint;
+      bets: __gh_codegen.roulette$v0_1$Bet[];
       salt: bigint;
     }
     export type BetResult = void;
@@ -301,8 +302,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("bet"),
           args: [
             { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("spot"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+            { name: __gh_s("bets"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Bet") }, args: [] } }, max_len: 4294967295n } } },
             { name: __gh_s("salt"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
@@ -410,6 +410,17 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
+        name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Bet") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("spot"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
         name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Config") },
         type_params: [],
         fields: [
@@ -436,6 +447,8 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("BankTooSmall"), value: 8n },
           { name: __gh_s("NotNow"), value: 9n },
           { name: __gh_s("NothingToCollect"), value: 10n },
+          { name: __gh_s("TooMuch"), value: 11n },
+          { name: __gh_s("SpotFull"), value: 12n },
         ],
       },
     },
@@ -689,19 +702,14 @@ export const Roulette = {
           type: spec.interfaces[3]!.methods[2]!.args[0]!.ty,
         },
         {
-          abiName: "spot",
-          publicName: "spot",
+          abiName: "bets",
+          publicName: "bets",
           type: spec.interfaces[3]!.methods[2]!.args[1]!.ty,
-        },
-        {
-          abiName: "amount",
-          publicName: "amount",
-          type: spec.interfaces[3]!.methods[2]!.args[2]!.ty,
         },
         {
           abiName: "salt",
           publicName: "salt",
-          type: spec.interfaces[3]!.methods[2]!.args[3]!.ty,
+          type: spec.interfaces[3]!.methods[2]!.args[2]!.ty,
         },
       ],
       returnType: spec.interfaces[3]!.methods[2]!.return_type,
@@ -1003,6 +1011,8 @@ export const roulette = {
       "BankTooSmall": 8n,
       "NotNow": 9n,
       "NothingToCollect": 10n,
+      "TooMuch": 11n,
+      "SpotFull": 12n,
     },
     Stage: {
       "Waiting": 0n,
@@ -1023,6 +1033,7 @@ export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data:
 export namespace __gh_codegen {
   export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
   export type roulette$v0_1$Ball = roulette.v0_1.Ball;
+  export type roulette$v0_1$Bet = roulette.v0_1.Bet;
   export type roulette$v0_1$Config = roulette.v0_1.Config;
   export type roulette$v0_1$RouletteError = roulette.v0_1.RouletteError;
   export type roulette$v0_1$Stage = roulette.v0_1.Stage;

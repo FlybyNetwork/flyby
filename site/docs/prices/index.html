@@ -1,20 +1,9 @@
 <title>Prices</title>
 <meta name="description" content="Live BTC/USD and XLM/USD on the session, and the same prices on Stellar through SEP-40." />
 <article>
-  <h1>Prices</h1>
-  <p class="lede">Live prices your session contract reads in the same call, and a slower copy for contracts on Stellar.</p>
-          <p>
-            <a href="/prices/">See them live.</a> Two feeds, named in <code>status.feeds</code>, and <a href="#more">any others the operator adds</a>. A block sees the price of the block before it.
-          </p>
-          <ul>
-            <li><b>BTC/USD</b> is Binance's public BTC/USDT mid price, posted as often as every block. The gateway stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours that averages many exchanges, is over 1% away. If Stellar Index is silent, only the looser check below is left. If both are, nothing is posted. It counts one USDT as one dollar, so if USDT loses its peg the price is off by as much, until that 1% stops it.</li>
-            <li><b>XLM/USD</b> is the average of five exchanges, Binance, OKX, Bybit, Kraken and Bitstamp, as XLM often stands still for minutes at any one of them. The first three trade it for USDT, which counts as a dollar here too, and the last two for dollars. Each counts with the price between its best two offers, nearer to the side with less on it. One over 0.3% from the middle one, or from either of the middle two, is left out, and so is one that has not been heard for a second or has not changed for a minute. Nothing is posted once fewer than two were heard in the last half second. The rest is checked in the same way as Bitcoin's, though these five may be among those that Stellar Index averages too. It is posted up to ten times a second, and at least once.</li>
-            <li><b>Both</b> also stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar that is up to a few minutes behind. That check is skipped while Reflector has no price from the last 15 minutes.</li>
-          </ul>
-          <p>
-            A feed that stops keeps its last price, so check <code>at</code> before you use one.
-          </p>
-          <pre data-src="engine/sdk/src/lib.rs"><code>/// Prices carry eight decimal places.
+<h1>Prices</h1>
+<p class="lede">Your session contract can read BTC/USD and XLM/USD in the same call. There's a slower copy for contracts on Stellar. <a href="/prices/">Live prices</a>.</p>
+<pre data-src="engine/sdk/src/lib.rs"><code>/// Prices carry eight decimal places.
 pub struct Quote {
     pub price: u64,
     pub at: TimePoint,
@@ -38,36 +27,50 @@ pub struct Range {
 /// Lowest and highest price over `seconds` seconds from the Unix second
 /// `from`, or none if no price was posted in them. Goes back a week.
 fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
-          <section id="more">
-          <h2>Any other price</h2>
-          <p>An operator adds a feed with one option: a name, and the pair on Binance it follows.</p>
-          <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet \
+<p>The addresses are in <code>status.feeds</code>. A block sees the price of the block before it. A feed that stops keeps its last price, so check <code>at</code> before you use one.</p>
+<section id="sources">
+<h2>Sources</h2>
+<dl class="terms">
+<div><dt>BTC/USD</dt><dd>Binance's BTC/USDT mid price, posted up to every block. It stops half a second after Binance goes quiet.</dd></div>
+<div><dt>XLM/USD</dt><dd>The average of Binance, OKX, Bybit, Kraken and Bitstamp, posted 1 to 10 times a second. It stops half a second after fewer than two are heard.</dd></div>
+</dl>
+<ul>
+<li>Both also stop while they're over 1% from Stellar Index or over 10% from Reflector. If Stellar Index is silent, only the 10% check is left. If both are silent, the feed stops.</li>
+<li><a href="https://stellarindex.io">Stellar Index</a> is our own average of many exchanges, maybe including these.</li>
+<li><a href="https://reflector.network">Reflector</a> is an oracle on Stellar, up to a few minutes behind. Its check is skipped if it has no price from the last 15 minutes.</li>
+<li>One USDT counts as one dollar. If it loses its peg, prices are off by as much until a check stops them.</li>
+<li>For XLM, each exchange counts with the price between its best two offers, nearer to the side with less on it. An exchange is left out if it's over 0.3% from the middle one (or either of the middle two), silent for a second or unchanged for a minute.</li>
+</ul>
+</section>
+<section id="more">
+<h2>Add a feed</h2>
+<p>An operator names it and the Binance pair it follows. If the session is running, stop the gateway and start it with the option.</p>
+<pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet \
   --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
-          <p>Each is posted up to ten times a second, and stops half a second after Binance goes quiet. If Binance is heard but has nothing new for that pair, its last price stands, for a minute at most, and is posted with the time of each post. A price in dollars also stops while it is over 10% from Reflector, if Reflector knows it. A pair with USDT counts it as one dollar here too. Others, such as ETH/BTC, are checked against nothing. A feed can be added to a session that already runs: stop the gateway and start it again with the option.</p>
-          <p>A page finds it by name:</p>
-          <pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>
-          </section>
-          <section id="from-a-contract-on-stellar">
-          <h2>From a contract on Stellar</h2>
-          <p>
-            <code>apps/oracle</code> commits both prices to Stellar when either has moved 0.1%, or 45 seconds after
-            the last time. It follows the prices the session had when it was deployed, not one added later, and only those in dollars. Any Stellar contract can read them through
-            <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the
-            interface Reflector has too. The app is an ordinary one, two small contracts and a timer, so you can
-            run your own with other rules. Ours moves to a new address when its contract changes, and the old one keeps
-            its last price, so check how old a price is before you use it.
-          </p>
-          <p id="oracle" hidden></p>
-          <pre data-src="apps/oracle/stellar/src/test.rs, on Stellar"><code>pub fn worth(env: Env, oracle: Address, asset: Asset, amount: i128) -> i128 {
+<p>A page finds it by name:</p>
+<pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>
+<ul>
+<li>It's posted up to 10 times a second, and stops half a second after Binance goes quiet.</li>
+<li>A price in dollars also stops while it's over 10% from Reflector, if Reflector knows it. Others, such as ETH/BTC, are checked against nothing.</li>
+<li>If Binance has nothing new for the pair, its last price is posted again with a new time, for a minute at most.</li>
+</ul>
+</section>
+<section id="from-a-contract-on-stellar">
+<h2>Prices on Stellar</h2>
+<p>Any Stellar contract can read our copy through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, as with Reflector:</p>
+<pre data-src="apps/oracle/stellar/src/test.rs, on Stellar"><code>pub fn worth(env: Env, oracle: Address, asset: Asset, amount: i128) -> i128 {
     let oracle = OracleClient::new(&amp;env, &amp;oracle);
     let last = oracle.lastprice(&amp;asset).unwrap();
     assert!(last.timestamp + 180 >= env.ledger().timestamp());
     amount * last.price / 10i128.pow(oracle.decimals())
 }</code></pre>
-          <p>
-            Check the time, as here: when the session stops, the last price stays. Only the last one is kept, so
-            <code>price</code> answers for its minute alone, and <code>prices</code> knows no history. These prices are the operator's word, so do not
-            let real value hang on them alone.
-          </p>
-          </section>
+<p id="oracle" hidden></p>
+<ul>
+<li>Check the time, as here. The last price stays when the session stops, and when our oracle moves to a new address.</li>
+<li>These prices are the operator's word, so don't let real value hang on them alone.</li>
+<li>They're committed when either has moved 0.1%, or 45 seconds after the last time.</li>
+<li>Only the last price is kept. <code>price</code> answers for its minute alone, and <code>prices</code> has no history.</li>
+<li>It follows the dollar prices the session had when it was deployed. For other rules, run your own copy of <code>apps/oracle</code>.</li>
+</ul>
+</section>
 </article>

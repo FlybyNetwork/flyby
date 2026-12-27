@@ -1,13 +1,23 @@
+/* Yellow is only for what the player has on the board, green for a touch, red for a miss. */
 :root {
-  --paper: #f3f0e6;
-  --ink: #1a2b34;
-  --faint: #5d6f73;
-  --rule: #c6d2cf;
+  color-scheme: dark;
+  --paper: #08090a;
+  --panel: #0f1011;
+  --raised: #1a1b1e;
+  --ink: #f7f8f8;
+  --text: #b4b8c0;
+  --faint: #8a8f98;
+  --rule: #17181b;
+  --line: #212327;
+  --edge: #34363c;
   --mark: #ffdc3d;
-  --win: #14804c;
-  --loss: #b8402a;
-  --dim: #6f868c;
-  font-family: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --on-mark: #08090a;
+  --win: #35c98a;
+  --loss: #ff7d66;
+  --cell: #0e0f11;
+  --cell-high: #3a3e48;
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: "Geist Variable", system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
 }

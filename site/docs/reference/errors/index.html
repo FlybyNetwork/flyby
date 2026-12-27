@@ -2,55 +2,62 @@
 <meta name="description" content="Every error of the hub, the port, the session services and the gateway, and what to do about it." />
 <article>
 <h1>Errors</h1>
-<p class="lede">By where they come from. In TypeScript, <code>run</code> throws the name when you pass it the method.</p>
+<p class="lede">Grouped by where they come from. In TypeScript, <code>run</code> throws the name if you pass it the method.</p>
 <section id="hub">
-<h2>The hub, on Stellar</h2>
-<source-entries src="stellar/hub/src/lib.rs" item="Error"><p data-for="BadSigners">The threshold is zero, over the number of keys, or <a href="/docs/council/#start-one">too low for a council</a>, or a key is there twice. Or a signature is from none of them, or the operator's own, the first, is missing.</p><p data-for="NoOperator">No operator has this number.</p><p data-for="BadAmount">An amount must be above zero, and a limit not below it.</p><p data-for="OverCap">The operator would hold more of this token than it allows.</p><p data-for="NothingDue">This total has been paid already.</p><p data-for="Underfunded">More than the operator's deposits still hold.</p><p data-for="NotEnoughSignatures">Fewer than the threshold.</p><p data-for="BadSignatureOrder">Signatures go in the order of the keys, each once.</p><p data-for="AlreadyDelegated">The record is away. Bring it home first.</p><p data-for="NotDelegated">The hub has no such record.</p><p data-for="WrongOperator">Another operator has this record.</p><p data-for="WrongCommit">The commit does not follow the last one, or is from an earlier flight.</p><p data-for="EmptyBundle">Neither a commit nor an action in it.</p><p data-for="TooEarly">Ask for the record first, then wait for the ledger you were given.</p><p data-for="BadToken">The token delivered another amount than was sent.</p><p data-for="TooLarge">A state over 4,096 bytes, a key over 128 or data over 768.</p></source-entries>
+<h2>Hub</h2>
+<source-entries src="stellar/hub/src/lib.rs" item="Error"><p data-for="BadSigners">The threshold is zero, over the number of keys or <a href="/docs/council/#start-one">too low for a council</a>. Or a key is there twice, a signature is from none of them, or the operator's own, the first, is missing.</p><p data-for="NoOperator">No operator has this number.</p><p data-for="BadAmount">An amount must be above zero, a limit zero or more.</p><p data-for="OverCap">The operator would hold more of this token than it allows.</p><p data-for="NothingDue">This total has been paid already.</p><p data-for="Underfunded">More than the operator's deposits still hold.</p><p data-for="NotEnoughSignatures">Fewer than the threshold.</p><p data-for="BadSignatureOrder">Signatures go in the order of the keys, each once.</p><p data-for="AlreadyDelegated">The record is locked. Release it first.</p><p data-for="NotDelegated">The hub has no such record.</p><p data-for="WrongOperator">Another operator has this record.</p><p data-for="WrongCommit">The commit doesn't follow the last one, or is from an earlier lock.</p><p data-for="EmptyBundle">It has no commit and no action.</p><p data-for="TooEarly">Ask for the record, then wait for the ledger you were given.</p><p data-for="BadToken">The token delivered another amount than was sent.</p><p data-for="TooLarge">A state over 4,096 bytes, a key over 128 or data over 768.</p></source-entries>
 </section>
 <section id="port">
-<h2>The port, on the session</h2>
-<source-entries src="engine/sdk/src/lib.rs" item="PortError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="NotOperator">Only the operator may call this.</p><p data-for="WrongArrival">Arrivals from Stellar are taken once each, in order unless deferred.</p><p data-for="NotYourRecord">Another contract holds this record, or it has left.</p><p data-for="UnknownToken">The session has no such token.</p></source-entries>
+<h2>Port</h2>
+<source-entries src="engine/sdk/src/lib.rs" item="PortError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="NotOperator">Only the operator may call this.</p><p data-for="NotYourRecord">Another contract holds this record, or it has left.</p><p data-for="UnknownToken">The session has no such token.</p></source-entries>
 </section>
 <section id="timers">
 <h2>Timers</h2>
-<source-entries src="engine/sdk/src/lib.rs" item="TaskError"><p data-for="TooOften">50 ms is the fastest.</p><p data-for="NoTask">It ended, or never was.</p><p data-for="NotDue">The next tick is still to come.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="TaskError"><p data-for="NoTask">It ended, or never was.</p><p data-for="NotDue">The next tick is still to come.</p></source-entries>
 </section>
 <section id="random">
 <h2>Random values</h2>
-<source-entries src="engine/sdk/src/lib.rs" item="RandomError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="AlreadyAsked">A request with this tag is waiting for its answer.</p><p data-for="NoRequest">Nobody asked, or it has been answered.</p><p data-for="WrongProof">The proof was made with another key, or for another request.</p><p data-for="WrongKey">Only the operator sees this. A key of zeros would give the same value every time.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="RandomError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="AlreadyAsked">A request with this tag is waiting for its answer.</p><p data-for="NoRequest">Nobody asked, or it has been answered.</p><p data-for="WrongKey">Only the operator sees this.</p></source-entries>
 </section><section id="keys">
 <h2>Session keys</h2>
-<source-entries src="engine/sdk/src/lib.rs" item="KeysError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="BadTime">Sign again. Without the SDK, take <code>issued</code> from the newest block's time.</p><p data-for="BadSignature">Another account signed, or a wallet that does not follow SEP-53.</p><p data-for="Replaced">Sign again: the account signed in elsewhere since.</p><p data-for="NoPass">This key acts for nobody in this app.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="KeysError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="BadTime">Sign again. Without the SDK, take <code>issued</code> from the newest block's time.</p><p data-for="BadSignature">Another one did, or the wallet doesn't follow SEP-53.</p><p data-for="Replaced">The account signed in elsewhere. Sign again.</p><p data-for="NoPass">This key acts for nobody in this app.</p></source-entries>
 </section>
 <section id="prices">
 <h2>Prices</h2>
-<source-entries src="engine/sdk/src/lib.rs" item="FeedError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="NotKeeper">Only the account that posts prices may.</p><p data-for="BadPrice">A price must be above zero.</p><p data-for="TooLate">Only the operator sees this. The price arrived after the time it was good until, or after one that was seen later.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="FeedError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="NotKeeper">Only the account that posts prices may.</p><p data-for="BadPrice">A price must be above zero.</p><p data-for="TooLate">Only the operator sees this. The price arrived too late, or after a newer one.</p></source-entries>
 </section>
 <section id="http">
-<h2>The gateway, over HTTP</h2>
-<div class="wide" tabindex="0" role="region" aria-label="HTTP errors"><table class="plain coded"><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>400</td><td>The request is malformed. A method the gateway does not serve gets a JSON-RPC error, <code>-32601</code>, instead</td></tr>
+<h2>Gateway</h2>
+<div class="wide" tabindex="0" role="region" aria-label="HTTP errors"><table class="plain coded"><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>400</td><td>Malformed request. An unknown method gets the JSON-RPC error <code>-32601</code> instead</td></tr>
 <tr><td>404</td><td>No such endpoint</td></tr>
 <tr><td>413</td><td>The body is over 1,000,000 bytes</td></tr>
-<tr><td>429</td><td>Too many calls, streams or faucet requests. Wait and try again. A call sent with the SDK counts as three with its answer, so <a href="/docs/reference/limits/">100 a second</a> is the most</td></tr>
+<tr><td>429</td><td>Too many calls, streams or faucet requests. Wait, and check the <a href="/docs/reference/limits/">limits</a></td></tr>
 <tr><td>502</td><td>The session did not answer</td></tr>
-<tr><td>503</td><td>The gateway cannot take more just now</td></tr>
-<tr><td>507</td><td>The faucet only. The session has nearly run out of room, and gives nothing away</td></tr>
+<tr><td>503</td><td>The gateway can't take more right now</td></tr>
+<tr><td>507</td><td>Faucet only. The session is nearly full and gives nothing away</td></tr>
 </tbody></table></div>
 </section>
 <section id="sdk">
-<h2>The SDK</h2>
-<div class="wide" tabindex="0" role="region" aria-label="SDK errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>No Flyby gateway at …</td><td>The address is wrong, or nothing runs there. Start one with <code>npm start</code></td></tr>
-<tr><td>Too many calls from your network …</td><td><code>openFlyby</code> says so when your address asks for more than its <a href="/docs/reference/limits/">share</a>. The session is up: wait a little. It comes as <code>NotTaken</code></td></tr>
-<tr><td>Nothing was sent: …</td><td>What went wrong before the call was signed follows: a value that no call can have, or a session that did not answer. It comes as <code>NotTaken</code></td></tr>
-<tr><td>Too many faucet requests; try again later</td><td>The <a href="/docs/reference/limits/">limit</a> of requests an hour. It comes as <code>NotTaken</code></td></tr>
-<tr><td>The gateway turned the call away every time …</td><td>Your address asks for more than its <a href="/docs/reference/limits/">share</a>. The call never ran: wait a little and send it again. It comes as <code>NotTaken</code></td></tr>
-<tr><td>No answer to the call: …</td><td>It comes as <code>NoAnswer</code>: the call may have run. Read the state before you send it again, or a payment can go out twice</td></tr>
-<tr><td>This account has no session tokens …</td><td>Ask <code>flyby.faucet</code> for some. It comes as <code>NoAnswer</code></td></tr>
-<tr><td>This account has too few session tokens …</td><td>The same. The engine asks for all that a call may cost before it runs it. It comes as <code>NotTaken</code></td></tr>
-<tr><td>invalid transaction: …</td><td>The engine will not run it as it is: it asks for more gas than a call may have, for one. It comes as <code>NotTaken</code></td></tr>
-<tr><td>The engine cannot run this contract: …</td><td>What was deployed is no built contract, or one for another engine. It comes as <code>NotTaken</code></td></tr>
-<tr><td>It is too large for the gateway</td><td>A contract longer than its <a href="/docs/reference/limits/">limit</a>, or a call of more than 1 MB. It comes as <code>NotTaken</code></td></tr>
-<tr><td>The faucet refused: …</td><td>What was asked for is wrong, or the session could not give it. The gateway's own words follow</td></tr>
+<h2>SDK</h2>
+<h3><code>NotTaken</code></h3>
+<p>The call never ran.</p>
+<div class="wide" tabindex="0" role="region" aria-label="NotTaken errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>Too many calls from your network …</td><td>From <code>openFlyby</code>. The session is up, but your address is over its <a href="/docs/reference/limits/">share</a>. Wait a little</td></tr>
+<tr><td>Nothing was sent: …</td><td>Read what follows: a value no call can have, or a session that didn't answer</td></tr>
+<tr><td>Too many faucet requests; try again later</td><td>You reached the hourly <a href="/docs/reference/limits/">limit</a></td></tr>
+<tr><td>The gateway turned the call away every time …</td><td>Your address is over its <a href="/docs/reference/limits/">share</a>. Wait a little and send it again</td></tr>
+<tr><td>This account has too few session tokens …</td><td>Ask <code>flyby.faucet</code> for some. The engine wants all that a call may cost up front</td></tr>
+<tr><td>invalid transaction: …</td><td>The engine won't run it as it is. It may ask for too much gas, for example</td></tr>
+<tr><td>The engine cannot run this contract: …</td><td>You deployed something that isn't a built contract, or is one for another engine</td></tr>
+<tr><td>It is too large for the gateway</td><td>The contract is over its <a href="/docs/reference/limits/">limit</a>, or the call over 1 MB</td></tr>
+</tbody></table></div>
+<h3><code>NoAnswer</code></h3>
+<p>The call may have run.</p>
+<div class="wide" tabindex="0" role="region" aria-label="NoAnswer errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>No answer to the call: …</td><td>Read the state before you send it again, or a payment can go out twice</td></tr>
+<tr><td>This account has no session tokens …</td><td>This one didn't run. Ask <code>flyby.faucet</code> for some, then send it again</td></tr>
+</tbody></table></div>
+<h3>Other errors</h3>
+<div class="wide" tabindex="0" role="region" aria-label="Other SDK errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>No Flyby gateway at …</td><td>The address is wrong, or nothing runs there. Start one with <code>npm start</code></td></tr>
+<tr><td>The faucet refused: …</td><td>You asked for something wrong, or the session couldn't give it. The gateway's own words follow</td></tr>
 <tr><td>`kept` holds a different deposit …</td><td>Clear it after each deposit that is done</td></tr>
 <tr><td>The hub cannot give back what is cashed out to it</td><td>Cash out to an account, not to the hub</td></tr>
 <tr><td>The session does not show block … yet</td><td>Reads are over two seconds behind. The session is overloaded or stopping</td></tr>
