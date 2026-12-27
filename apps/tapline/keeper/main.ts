@@ -75,7 +75,7 @@ async function open(name: string, pair: Pair) {
 }
 const { btc, ...others } = PAIRS;
 await open("btc", btc);
-// One after the other, as all pools come from the same faucet. The first market runs already, and goes on without them.
+// One after the other, as all pools come from the same faucet. Bitcoin's bets are settled meanwhile.
 for (const [name, pair] of Object.entries(others)) {
   // Nobody could reach one that the page does not know, and it would take a pool all the same.
   if (isOld && !existsSync(fileOf("market", name))) {

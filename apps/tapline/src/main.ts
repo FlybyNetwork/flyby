@@ -19,7 +19,7 @@ import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player } from "./player.ts";
 import { startSounds } from "./sounds.ts";
 import { Tapline } from "./tapline.ts";
-import { decodeTap, news, undone } from "./taps.ts";
+import { decodeTap, news, purse, undone } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const WALLET_LOOK = {
@@ -411,17 +411,17 @@ async function open() {
   $("pairs").hidden = !other;
   const elsewhere = other && new Player(flyby, engineAddress(other.app));
   const told = new Set<string>();
-  const tell = ({ paid, stake, squares }: ReturnType<typeof news>, live = false) => {
-    if (!paid) return;
-    if (live) play(paid > stake ? "won" : "back", { row: 0, times: Number(paid) / Number(stake) });
-    notice(`Your square${squares > 1 ? "s" : ""} on ${otherPair.name}'s board paid ${dollars(paid)}.`);
-  };
+  const wins = purse(
+    ({ paid, squares }) => notice(`Your ${squares > 1 ? `${squares} squares` : "square"} on ${otherPair.name}'s board paid ${dollars(paid)}.`),
+    () => !document.hidden,
+  );
+  document.addEventListener("visibilitychange", wins.show);
   let isBefore = true;
   /** What the stream may have missed of the other board. What ended before this page opened is no news. */
   const missed = async () => {
-    const { settlements } = await elsewhere!.history();
-    const found = news(told, settlements);
-    if (!isBefore) tell(found);
+    // Who never tapped has no bets there, and need not search the session's past for them.
+    const found = news(told, elsewhere && localStorage.getItem(TAPPED) ? (await elsewhere.history()).settlements : []);
+    if (!isBefore) wins.add(found);
     isBefore = false;
   };
   player = new Player(flyby, app);
@@ -474,10 +474,7 @@ async function open() {
   let heard = performance.now();
   flyby.follow({
     contracts: [feed, app, ...(other ? [engineAddress(other.app)] : [])],
-    connected: () => {
-      if (elsewhere) missed().catch(console.warn);
-      return resync();
-    },
+    connected: () => Promise.all([resync(), missed()]),
     take: (events) => {
       let mine = false;
       for (const e of events) {
@@ -497,7 +494,9 @@ async function open() {
         const event = decodeTap(e);
         if (event?.topics.player.join() !== me) continue;
         if (e.contract === other?.app) {
-          tell(news(told, [event]), true);
+          const won = news(told, [event]);
+          if (won.paid) play(won.paid > won.stake ? "won" : "back", { row: 0, times: Number(won.paid) / Number(won.stake) });
+          wins.add(won);
           player!.changed(BigInt(e.block));
           mine = true;
           continue;
@@ -523,11 +522,12 @@ async function open() {
     if (late) return LATE;
     const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * pair.row);
     if (racing) return RACING;
-    const next = columnAt(engineNow()) + 1;
+    // The first column that still takes taps.
+    const next = columnAt(engineNow() + Number(pair.lead) * 1000) + 1;
     const unsold = whyUnsold(next, engineNow());
     if (unsold) return unsold;
     // The keeper opens each column well before, unless the contract says that the pool loses too fast.
-    const { value: room } = await Tapline.v0_1.room.view({ client, address: app, args: { column: BigInt(next + 1) } });
+    const { value: room } = await Tapline.v0_1.room.view({ client, address: app, args: { column: BigInt(next) } });
     return room === null ? "No new squares for now: the pool lost too much lately, or its keeper is away" : "No square is open right now";
   };
 

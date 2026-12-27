@@ -1,5 +1,5 @@
 // Plays the odds against recorded offers of two exchanges, as the contract would sell them, and says what players got back.
-// Usage: node backtest/replay.ts FILE [row height in feed units] [extra margin in thousandths] [feed: xlm, agreed, btc or fut] [seconds between bets] [--write]
+// Usage: node backtest/replay.ts FILE [row height in feed units] [extra margin in thousandths] [feed: agreed, which is the session's own, btc, fut, or the average of kraken and coinbase, xlm] [seconds between bets] [--write]
 // --write keeps some of the squares for the contract's tests and the page's.
 // FILE has a line for each change of the best offers: time in ms, source, bid, ask.
 
@@ -8,7 +8,7 @@ import { Book, UNIT } from "../src/feed.ts";
 import { COLUMN, COLUMNS, outcome, PAIRS } from "../src/market.ts";
 import { LOOKS, type Market, multiplier, ROWS } from "../src/odds.ts";
 
-const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "xlm", every = "3"] = process.argv.slice(2).filter((arg) => arg !== "--write");
+const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "agreed", every = "3"] = process.argv.slice(2).filter((arg) => arg !== "--write");
 const height = BigInt(given);
 const pair = { row: height, more: BigInt(more) };
 const FROM = { xlm: ["kraken", "coinbase"], agreed: ["agreed"], btc: ["btc"], fut: ["fut"] }[feed]!;

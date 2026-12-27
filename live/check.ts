@@ -81,5 +81,7 @@ async function moves(what: string, page: string, file = "market.json") {
   throw new Error(`${what} has done nothing for three minutes`);
 }
 await moves("Tapline's keeper", VITE_TAPLINE!);
-await moves("Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json");
+// A session that is older than this board goes on without it.
+if ((await fetch(`${VITE_TAPLINE}/market-xlm.json`)).status === 404) console.log("no", "XLM board on this session");
+else await moves("Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json");
 await moves("the exchange's market maker", process.env.VITE_EXCHANGE!);

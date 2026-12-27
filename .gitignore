@@ -10,6 +10,7 @@ data/
 test_snapshots/
 *.log
 apps/tapline/public/market.json
+apps/tapline/public/market-xlm.json
 apps/exchange/public/market.json
 apps/overgrow/public/game.json
 apps/holdfast/public/game.json
