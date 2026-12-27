@@ -8,7 +8,8 @@ import { GATEWAY } from "./pulse.ts";
 if (location.hash === "#flight") location.replace("/fly/");
 
 const box = document.querySelector<HTMLElement>(".passage")!;
-const view = new Passage(box, () => parseFloat(getComputedStyle(document.querySelector(".pitch")!).paddingLeft));
+// The names stand closer in on a low screen, where the horizon is higher, so that both are in sight.
+const view = new Passage(box, () => Math.max(parseFloat(getComputedStyle(document.querySelector(".pitch")!).paddingLeft), (innerWidth - 1040) / 2, innerWidth > 832 && innerHeight <= 800 ? innerWidth * 0.19 : 0));
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let seen = true;
 new ResizeObserver(() => view.fit()).observe(box);
@@ -18,6 +19,16 @@ requestAnimationFrame(function loop(now) {
   if (seen) view.draw(still.matches ? 128 : now / 1000 + 100);
   requestAnimationFrame(loop);
 });
+
+// The apps' recordings load and run only while they are on the screen.
+const clips = new IntersectionObserver((all) => {
+  for (const { target, isIntersecting } of all) {
+    const clip = target as HTMLVideoElement;
+    if (isIntersecting && !still.matches) clip.play().catch(() => {});
+    else clip.pause();
+  }
+}, { rootMargin: "15% 0px" });
+for (const clip of document.querySelectorAll("#apps video")) clips.observe(clip);
 
 const price = document.getElementById("price")!;
 

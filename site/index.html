@@ -29,13 +29,13 @@
       </section>
 
       <section id="agents">
-        <h2>Tell your coding agent what to build</h2>
+        <h2>Quickstart</h2>
         <div class="prompt" data-prompt><p>Using flyby.network on Stellar, build me a multiplayer snake game</p></div>
-        <p class="after">It reads <a href="/skill.md">our guide</a>, copies a working app and puts yours on testnet. We tried it with two agents, and each had a multiplayer app running in under 20&nbsp;minutes. Prefer to write it yourself? <a href="/docs/quickstart/">Here's the quickstart</a>.</p>
+        <p class="after">Your agent reads <a href="/skill.md">flyby.network/skill.md</a>, copies a working app and puts yours on testnet. Two agents have tried it, and both had a multiplayer app running in under 20&nbsp;minutes. You can also <a href="/docs/quickstart/">write it by hand</a>.</p>
       </section>
 
       <section id="included">
-        <h2>The parts you don't have to write</h2>
+        <h2>Built in</h2>
         <div class="kit">
           <a href="/docs/tokens/">
             <svg class="art tokens" viewBox="0 0 240 120" aria-hidden="true"><path d="M50 60H190" /><rect x="30" y="40" width="40" height="40" rx="2" /><rect x="170" y="40" width="40" height="40" rx="2" /><g><rect class="go" x="45" y="55" width="10" height="10" rx="1" /><rect class="go" x="45" y="55" width="10" height="10" rx="1" /><rect class="go" x="45" y="55" width="10" height="10" rx="1" /></g></svg>
@@ -65,50 +65,80 @@
       </section>
 
       <section id="apps">
-        <h2>We built ten apps to see if it holds up</h2>
-        <a class="app tapline" data-app="tapline">
-          <img src="/src/shots/tapline.jpg" width="1800" height="1140" loading="lazy" alt="Tapline: a live Bitcoin price line running towards a grid of squares, each with what it pays." />
+        <h2>Showcase</h2>
+        <a class="app flagship" data-app="tapline">
+          <img src="/src/clips/tapline.jpg" width="1280" height="720" loading="lazy" alt="Bitcoin's price line runs into a square that was tapped, and it pays." />
           <strong>Tapline</strong>
-          <span>Where is Bitcoin going in the next few seconds? Tap that square.</span>
+          <span>Tap a square. If Bitcoin's price touches it, you get paid.</span>
         </a>
-        <a class="app holdfast" data-app="holdfast">
-          <img src="/src/shots/holdfast.jpg" width="1800" height="1140" loading="lazy" alt="Holdfast: the view over a rifle with a red dot sight, between rusty containers at a dock." />
+        <a class="app flagship" data-app="holdfast">
+          <video src="/src/clips/holdfast.mp4" poster="/src/clips/holdfast.jpg" width="1280" height="720" muted loop playsinline preload="none" aria-label="A match at a dock, seen over a rifle."></video>
           <strong>Holdfast</strong>
-          <span>An eight-player shooter where a contract decides if you hit. You'll want a mouse.</span>
+          <span>A shooter for eight players. A contract decides every hit. Needs a mouse.</span>
         </a>
-        <a class="app overgrow" data-app="overgrow">
-          <img src="/src/shots/overgrow.jpg" width="1800" height="1140" loading="lazy" alt="Overgrow: coloured gardens spreading over a dark bed, with the players' shares beside it." />
-          <strong>Overgrow</strong>
-          <span>Eight people fight over one garden. The best scores end up on Stellar.</span>
+        <a class="app" data-app="roulette">
+          <img src="/src/clips/roulette.jpg" width="640" height="360" loading="lazy" alt="The ball runs round the wheel and lands." />
+          <strong>Roulette</strong>
+          <span>One table for everyone, a spin every 18 seconds.</span>
         </a>
-        <a class="app exchange" data-app="exchange">
-          <img src="/src/shots/exchange.jpg" width="1800" height="1140" loading="lazy" alt="Exchange: the XLM price as a line, with the offers to buy and sell as bars beside it on the same scale." />
+        <a class="app" data-app="exchange">
+          <img src="/src/clips/exchange.jpg" width="640" height="360" loading="lazy" alt="Offers move in the order book and one is filled." />
           <strong>Exchange</strong>
-          <span>A real order book. Every offer and every trade is a contract call.</span>
+          <span>An order book for XLM. Every offer is a contract call.</span>
         </a>
-        <p class="after">There's also <a data-app="roulette">roulette</a>, <a data-app="dice">dice</a>, a sealed-bid <a data-app="auction">auction</a>, <a data-app="predict">Up or down</a>, a <a data-app="budget">spending limit for bots</a> and <a data-app="stream">pay by the second</a>. All of it runs on test money. <a href="/apps/">See all ten</a></p>
+        <a class="app" data-app="overgrow">
+          <img src="/src/clips/overgrow.jpg" width="640" height="360" loading="lazy" alt="Coloured gardens spread over a dark bed." />
+          <strong>Overgrow</strong>
+          <span>Eight players fight over one garden for a minute.</span>
+        </a>
+        <a class="app" data-app="dice">
+          <img src="/src/clips/dice.jpg" width="640" height="360" loading="lazy" alt="A die is rolled and the pot grows." />
+          <strong>Dice</strong>
+          <span>Each roll adds to your pot. Bank it before you roll a one.</span>
+        </a>
+        <a class="app" data-app="predict">
+          <img src="/src/clips/predict.jpg" width="640" height="360" loading="lazy" alt="Bitcoin's price moves around the line it started from." />
+          <strong>Up or down</strong>
+          <span>Guess where Bitcoin is in 30 seconds.</span>
+        </a>
+        <a class="app" data-app="auction">
+          <img src="/src/clips/auction.jpg" width="640" height="360" loading="lazy" alt="Sealed bids open and one wins." />
+          <strong>Auction</strong>
+          <span>Bids stay sealed until bidding is over.</span>
+        </a>
+        <a class="app" data-app="budget">
+          <img src="/src/clips/budget.jpg" width="640" height="360" loading="lazy" alt="A bot buys things until its limit stops it." />
+          <strong>Budget</strong>
+          <span>Give a bot money to spend, with limits it can't pass.</span>
+        </a>
+        <a class="app" data-app="stream">
+          <img src="/src/clips/stream.jpg" width="640" height="360" loading="lazy" alt="An amount owed ticks up every moment." />
+          <strong>Stream</strong>
+          <span>Pay someone by the second.</span>
+        </a>
+        <p class="after">All on test money. <a href="/apps/">More about each app</a></p>
       </section>
 
       <section id="trust">
-        <h2>Before you trust it with money</h2>
+        <h2>Security</h2>
         <div class="could">
           <div>
-            <h3>You can check what happened</h3>
+            <h3>Public record</h3>
             <p>The contracts are yours and public. Every lock and every commit is a transaction on Stellar. <a href="/explorer/">Watch them come in</a></p>
           </div>
           <div>
-            <h3>You're trusting one server</h3>
+            <h3>One operator</h3>
             <p>It decides the order of calls and signs the results, and Stellar doesn't redo the maths. You can have <a href="/docs/council/">other people check it</a>. <span id="alone" hidden>Nobody does on this one yet.</span></p>
           </div>
           <div>
-            <h3>Nobody has audited it</h3>
+            <h3>Not audited</h3>
             <p>It's a prototype on testnet, so stick to test money for now. <a href="/security/">Here's what could go wrong</a></p>
           </div>
         </div>
       </section>
 
       <section id="start">
-        <h2>What would you build?</h2>
+        <h2>Get started</h2>
         <p class="doors"><a class="button main" href="/docs/quickstart/">Start building</a></p>
       </section>
     </main>

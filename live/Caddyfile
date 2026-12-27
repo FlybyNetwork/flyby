@@ -4,6 +4,19 @@ import region.Caddyfile
 	import door
 	root {$DIST:/dist}/site
 	redir /docs/reference/ /docs/reference/hub/
+	# An agent that asks for the front page as text gets the list of what is here, its guide first.
+	@text {
+		path /
+		header Accept *text/markdown*
+	}
+	rewrite @text /llms.txt
+	header / Vary Accept
+	header Link `</llms.txt>; rel="describedby", </.well-known/agent-skills/index.json>; rel="agent-skills"; type="application/json"`
+	@guides path *.md *.txt /openapi.json /.well-known/*
+	header @guides Access-Control-Allow-Origin *
+	@markdown path *.md
+	header @markdown Content-Type "text/markdown; charset=utf-8"
+	header @text Content-Type "text/markdown; charset=utf-8"
 	import page
 	handle_errors 404 {
 		rewrite /404.html

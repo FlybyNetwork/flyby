@@ -7,6 +7,8 @@ description: Build a Stellar contract whose state runs in a Flyby session, which
 
 Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 
+Read this file in full: a summary leaves out what makes a build work. `curl -fsSL https://flyby.network/skill.md`
+
 A contract on Stellar hands a record, up to 4 KB of bytes, to a session. A session is
 a fast chain that runs Thruput contracts and aims for a block every 10 ms. The
 record changes there, is committed to Stellar when the app asks, and goes home when

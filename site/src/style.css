@@ -230,7 +230,7 @@ p#hub, div#hub, dd#hub { overflow-wrap: anywhere; color: var(--soft); max-width:
 #apps .app:not(.flagship) strong { font-size: 1rem; }
 #apps .app:not(.flagship) span { font-size: 0.88rem; line-height: 1.45; color: var(--soft); }
 .app img { width: 100%; height: auto; display: block; }
-#apps video { display: block; width: 100%; height: auto; margin-bottom: 0.8rem; aspect-ratio: 4 / 3; object-fit: cover; border-bottom: 1px solid var(--line); }
+#apps :is(video, img) { display: block; width: 100%; height: auto; margin-bottom: 0.8rem; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 1px solid var(--line); }
 .app strong { font-size: 1.15rem; font-weight: 600; }
 .app span { color: var(--text); font-size: 0.95rem; max-width: 62ch; }
 

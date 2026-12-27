@@ -1,7 +1,7 @@
 // The header and footer every page shares. Plain strings, so the build can
 // write them into the pages and the browser can add them in development.
 
-const MARK = `<svg viewBox="0 3 34 26" aria-hidden="true"><circle cx="21" cy="16" r="5" /><path pathLength="1" d="M2 9c8-4 12-4 19-4a11 11 0 0 1 0 22c-7 0-11 0-19-4" /></svg>`;
+const MARK = `<svg width="26" height="20" viewBox="0 3 34 26" aria-hidden="true"><circle cx="21" cy="16" r="5" /><path pathLength="1" d="M2 9c8-4 12-4 19-4a11 11 0 0 1 0 22c-7 0-11 0-19-4" /></svg>`;
 
 export const HEADER = `<header class="top">
   <a class="skip" href="#main">Skip to the page</a>
@@ -68,6 +68,6 @@ export const FOOTER = `<footer class="ground">
 /** What goes with the picture in a link preview, the same on every page. */
 export const PREVIEW = `<meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="An orange sun in a ring of ticks, seen from orbit over a dark planet" />
+    <meta property="og:image:alt" content="Build for the real-time economy, over a horizon with a row of fast blocks above Stellar's ledgers" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Flyby" />`;
