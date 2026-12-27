@@ -14,7 +14,7 @@ import { passkey } from "../../passkey.ts";
 import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { cents, COLUMN, COLUMNS, columnAt, DOLLAR, inUnits, PAIRS, remember, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, exactly, inUnits, PAIRS, remember, STAKES } from "./market.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player } from "./player.ts";
 import { missedWins } from "./wins.ts";
@@ -38,8 +38,9 @@ const WALLET_LOOK = {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const units = (amount: bigint) => Number(amount) / Number(DOLLAR);
+/** Rounded down: nobody is shown more than they have. */
 const dollars = (amount: bigint) =>
-  `$${cents(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `$${(Number(amount / (DOLLAR / 100n)) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const pair = new URLSearchParams(location.search).has("xlm") ? PAIRS.xlm : PAIRS.btc;
 const otherPair = pair === PAIRS.btc ? PAIRS.xlm : PAIRS.btc;
@@ -48,7 +49,9 @@ const prices: { at: number; price: number }[] = [];
 const marks = new Map<string, Mark>();
 const settled = new Set<string>();
 let board: Board | undefined;
-let stake = 1;
+/** The other board is a page of its own, and a tap there must not cost more than was picked here. */
+const STAKE = "tapline-stake";
+let stake = STAKES.find((one) => String(one) === sessionStorage.getItem(STAKE)) ?? 1;
 const named = (dollars: number) => `$${dollars < 1 ? dollars.toFixed(2) : dollars}`;
 let ahead = Number.NEGATIVE_INFINITY;
 let player: Player | undefined;
@@ -103,7 +106,7 @@ if (pair !== PAIRS.btc) {
   // Who has played before does not see that.
   $("terms").prepend("These squares pay less than Bitcoin's. ");
 }
-choices($("stakes"), STAKES, stake, named, (dollars) => void (stake = dollars));
+choices($("stakes"), STAKES, stake, named, (dollars) => sessionStorage.setItem(STAKE, String((stake = dollars))));
 
 const breaks = new Breaks();
 /** Someone who has tapped needs no telling how. */
@@ -133,7 +136,7 @@ async function tap(column: number, row: number) {
     play("refused");
     return notice("Not enough left for that stake.");
   }
-  const mark: Mark = { column, row, stake, payout: cents((cost * BigInt(pays)) / 100n), state: "sending" };
+  const mark: Mark = { column, row, stake, payout: units((cost * BigInt(pays)) / 100n), state: "sending" };
   marks.set(key, mark);
   play("tap", { row });
   // The stake is gone at once, and comes back if the tap is not taken.
@@ -230,7 +233,7 @@ function showPaid(paid: bigint) {
   if (money === undefined) return;
   money += paid;
   showMoney();
-  const up = Object.assign(document.createElement("i"), { textContent: `+${dollars(paid)}`, ariaHidden: "true" });
+  const up = Object.assign(document.createElement("i"), { textContent: `+$${exactly(units(paid))}`, ariaHidden: "true" });
   up.onanimationend = () => up.remove();
   $("balance").append(up);
 }
@@ -270,15 +273,15 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     if (paid) wins!.shown(pair.name, event);
     if (paid > stake && !hasWon) {
       hasWon = true;
-      if (live && !player!.payee) notice(`You won! ${dollars(paid)} is yours. "Cash out" sends your balance to an account of your own.`);
+      if (live && !player!.payee) notice(`You won! $${exactly(units(paid))} is yours. "Cash out" sends your balance to an account of your own.`);
     }
     if (live && paid) showPaid(paid);
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
-    say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${dollars(paid || stake)}.`);
+    say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `$${exactly(units(paid || stake))}.`);
   } else if (!settled.has(key)) {
-    const payout = cents(event.fields.payout);
+    const payout = units(event.fields.payout);
     // The odds may have moved a little on the way, so only this figure is the bet.
-    if (mark?.state !== "open") say(`${named(units(stake))} placed. It pays $${payout.toFixed(2)} if the line touches it in the next ${Math.max(1, (Number(column) + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
+    if (mark?.state !== "open") say(`${named(units(stake))} placed. It pays $${exactly(payout)} if the line touches it in the next ${Math.max(1, (Number(column) + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
     marks.set(key, { column: Number(column), row: Number(row), stake: units(stake), payout, state: "open", opened: performance.now() });
   }
 }
@@ -423,7 +426,7 @@ async function open() {
   const elsewhere = other && new Player(flyby, engineAddress(other.app));
   wins = missedWins(
     localStorage,
-    ({ paid, squares }) => notice(`You got ${dollars(paid)} back from ${squares > 1 ? `${squares} squares` : "a square"} on ${otherPair.name}'s board.`),
+    ({ paid, squares }) => notice(`You got $${exactly(units(paid))} back from ${squares > 1 ? `${squares} squares` : "a square"} on ${otherPair.name}'s board.`),
     () => !document.hidden,
   );
   document.addEventListener("visibilitychange", wins.show);

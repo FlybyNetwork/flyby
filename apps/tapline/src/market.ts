@@ -32,8 +32,8 @@ export const DOLLAR = 10_000_000n;
 /** What a tap can cost, in dollars. */
 export const STAKES = [0.1, 1, 5];
 export const inUnits = (dollars: number) => BigInt(Math.round(dollars * Number(DOLLAR)));
-/** In dollars and whole cents, rounded down: nobody is shown more than they have or will get. */
-export const cents = (amount: bigint) => Number(amount / (DOLLAR / 100n)) / 100;
+/** What a square pays, exactly: a $0.10 tap can win tenths of a cent. */
+export const exactly = (dollars: number) => dollars.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
 /** The token the game is played in. */
 export function dollarOf({ status }: { status: Pick<Status, "tokens"> }) {

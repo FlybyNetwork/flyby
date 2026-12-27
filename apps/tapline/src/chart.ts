@@ -1,4 +1,4 @@
-import { COLUMN, COLUMNS, columnAt, type Pair } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, exactly, type Pair } from "./market.ts";
 
 /** Seconds of past price shown to the left of now. */
 export const PAST = 14;
@@ -318,7 +318,7 @@ export class Chart {
     font(text, 700);
     pen.fillStyle = state === "won" ? colours.paper : state === "lost" ? colours.loss : colours.ink;
     const label =
-      state === "lost" ? `−${stake.toFixed(2)}` : state === "back" ? "refund" : payout.toFixed(2);
+      state === "lost" ? `−${stake.toFixed(2)}` : state === "back" ? "refund" : exactly(payout);
     // On a narrow screen a square that ended is half off the edge.
     pen.fillText(label, Math.max(x + width / 2, pen.measureText(label).width / 2 + 4), y + height / 2);
     pen.globalAlpha = 1;
