@@ -30,6 +30,16 @@ import region.Caddyfile
 	import page
 }
 
+{$WWW_FLYBY:www.localhost} {
+	import door
+	redir {$VITE_FLYBY}{uri} permanent
+}
+
+{$WWW_TAPLINE:www.tapline.localhost} {
+	import door
+	redir {$VITE_TAPLINE}{uri} permanent
+}
+
 {$VITE_OVERGROW} {
 	import door
 	root {$DIST:/dist}/overgrow
