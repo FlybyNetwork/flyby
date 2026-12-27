@@ -38,13 +38,17 @@ export class Payer extends Account {
     return { id: BigInt(id), session: BigInt(session), payer };
   }
 
+  /** Has what the calls on the session cost. It can take a while, so it goes before the press that `open` needs. */
+  prepare() {
+    return fundCalls(this.flyby, this.address);
+  }
+
   /** Has whoever signed in sign the terms on Stellar, and waits until the session has them. What nobody earns goes back to
    * them. `ends` is in Unix time. */
   async open(who: SignedIn, to: string, perSecond: bigint, ends: number) {
     const from = await who.signer();
     const home = this.#home(from);
     const terms = { payer: who.address, to, per_second: perSecond, ends: BigInt(ends) };
-    await fundCalls(this.flyby, this.address);
     await this.flyby.hasRoom();
     const id = (await sendAs(await home.open(terms), from)).unwrap();
     const { session } = (await home.stream({ id }).catch(unsure)).result.unwrap();

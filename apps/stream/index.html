@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Stream: get paid by the second, on Stellar</title>
     <meta name="description" content="Set a rate and an end. The pay builds up by the second, and can go to a Stellar account at any moment." />
-    <meta name="theme-color" content="#dcbf90" />
+    <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Stream" />
     <meta property="og:title" content="Stream: get paid by the second, on Stellar" />
@@ -13,70 +13,82 @@
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="A counter of XLM earned, with a bar of how much has been sent to Stellar" />
+    <meta property="og:image:alt" content="Fine lines that carry money from the one who pays to the one who earns" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%231c1712'/><path d='M4 10h24v12H4z' fill='%23dcbf90'/><path d='M4 10h15v12H4z' fill='%2347b07c'/></svg>" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2308090a'/><path d='M4 16C10 6 22 6 28 16M4 16C10 26 22 26 28 16' fill='none' stroke='%238a8f98'/><path d='M4 16h24' stroke='%23fdda24' stroke-width='2.5' stroke-dasharray='7 3'/></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <header>
+      <h1>Stream</h1>
+      <p id="balance" aria-label="Balance" hidden><b id="has"></b> XLM</p>
+      <button id="account" type="button">Sign up / Log in</button>
+    </header>
+
     <main>
-      <header>
-        <h1>Stream</h1>
-        <p><b id="balance"></b> Test money only.</p>
-        <button id="account" type="button">Sign up / Log in</button>
-      </header>
-
-      <section class="meter" aria-label="The pay so far">
-        <p class="sum"><span id="earned">0.0000</span> <small>XLM earned</small></p>
-        <div id="tape" aria-hidden="true"><i class="earned"></i><i class="paid"></i></div>
-        <p class="key"><span><b id="paid">0</b> XLM sent to Stellar</span><span id="state">Looking for the session</span></p>
-      </section>
-      <p id="notice" role="status">Loading…</p>
-
-      <div class="ends">
-        <section aria-labelledby="payer">
-          <h2 id="payer">You pay</h2>
-          <form>
-            <label>XLM a second <input id="rate" type="number" min="0" step="any" value="0.25" /></label>
-            <label>For how many seconds, 259,000 at most <input id="time" type="number" min="1" max="259000" step="1" value="120" /></label>
-            <label class="wide">To which Stellar account <input id="to" autocomplete="off" spellcheck="false" placeholder="Your own, if you leave it empty" /></label>
-            <button id="open" disabled>Start paying</button>
-            <button id="fund" type="button" disabled hidden>Add the money</button>
-            <button id="end" type="button" class="quiet" disabled>End it now</button>
-            <button id="close" type="button" disabled hidden>Pay everyone out</button>
-          </form>
-          <button id="out" class="quiet" disabled>Cash out what you have</button>
-        </section>
-        <section aria-labelledby="worker">
-          <h2 id="worker">They earn</h2>
-          <p>Normally this is another person's screen. Here it is on yours, so you can press their button too.</p>
-          <button id="collect" disabled>Send it to Stellar now</button>
-          <ul id="payouts" aria-label="Payouts"></ul>
-          <p>If you name no account, you pay yourself: it arrives in the account you logged in with.</p>
-        </section>
+      <div class="top">
+        <h2>Pay someone by the second</h2>
+        <p class="plan">Set a rate and an end. The money moves until then, or until you stop it. Test money only.</p>
       </div>
-
-      <section class="how">
-        <h2>Nothing is sent every second</h2>
-        <p>The contract knows the rate and the time it last did the sum. Your page counts on from there, and so does the contract when someone asks. A payout is one call on the session, then one transaction on Stellar.</p>
-        <dl>
-          <div><dt>On Stellar</dt><dd>The terms you signed: who earns, how much a second, and until when. The money starts and ends there. Once it is over, so does the total.</dd></div>
-          <div><dt>On the session</dt><dd>The money while it runs. A timer ends it on time, even if both of you closed the page. If over a thousand streams run at once, the newest may get none: then a button here ends it.</dd></div>
-          <div><dt>If you stop early</dt><dd>Stellar asks the session to end it, which takes a few seconds, or longer if the session is away or its operator holds it back. The worker earns until the session acts on your request. Only the rest comes back to you.</dd></div>
-          <div><dt>What you trust</dt><dd>One operator runs the session and holds the money while it is there. Stellar does not check its work. If it goes silent or the session is cleared, the money is stuck. This is a prototype on a test network, and nobody has audited it.</dd></div>
-        </dl>
+      <section class="from" aria-labelledby="payer">
+        <h3 id="payer">You pay</h3>
+        <p class="sum"><b id="rest">30.0000</b> XLM <span id="holds">to pay</span></p>
+        <a id="back" target="_blank" rel="noopener" hidden>See your account on Stellar</a>
+      </section>
+      <svg id="flow" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <section class="to" aria-labelledby="worker">
+        <h3 id="worker">They earn</h3>
+        <p class="sum"><b id="earned">0.0000</b> XLM <span>earned</span></p>
       </section>
 
-      <section class="yours">
-        <h2>Rent, wages, a parking meter</h2>
-        <p>Change what is paid for and make it yours: <code>npm run new -- payday --from stream</code>. The <a href="http://localhost:5172/docs/templates/stream/">guide</a> goes through both contracts.</p>
+      <div id="tape" aria-hidden="true"><i class="earned"></i><i class="paid"></i></div>
+
+      <form>
+        <label class="plan">XLM a second <input id="rate" type="number" inputmode="decimal" min="0" step="any" value="0.25" /></label>
+        <label class="plan">Seconds <input id="time" type="number" inputmode="numeric" min="1" max="259000" step="1" value="120" /></label>
+        <label class="plan wide">To a Stellar account <input id="to" autocomplete="off" spellcheck="false" placeholder="Empty for your own" /></label>
+        <button id="open" class="solid" disabled>Start paying</button>
+        <button id="fund" type="button" class="solid" disabled hidden>Add the money</button>
+        <button id="end" type="button" disabled hidden>End it now</button>
+        <button id="close" type="button" disabled hidden>Pay everyone out</button>
+      </form>
+      <p id="state"></p>
+      <ol id="steps" aria-hidden="true" hidden><li>Test money</li><li>Sign</li><li>Money in</li><li>Pay</li></ol>
+      <section class="payout" aria-label="Payout">
+        <button id="collect" class="solid" disabled hidden>Send it to Stellar now</button>
+        <p><b id="paid">0</b> XLM sent to their Stellar account</p>
+        <ul id="payouts" aria-label="Payouts"></ul>
       </section>
+
+      <div id="said">
+        <p id="notice" role="status">Looking for the session</p>
+        <button id="out" disabled hidden>Cash out</button>
+      </div>
     </main>
-    <footer>
-      <a href="http://localhost:5172">Built on Flyby</a>
-      <a href="http://localhost:5172/apps/">More apps</a>
-      <span>Runs on a test network</span>
-    </footer>
+
+    <article>
+      <section>
+        <h2>Between payouts</h2>
+        <p>Nothing is sent every second. The contract knows the rate and when it last did the sum. This page counts on from there, and so does the contract when someone asks. A payout is one call on the session, then one transaction on Stellar.</p>
+      </section>
+      <section>
+        <h2>The end</h2>
+        <p>A timer ends it on time, even if both of you closed the page. If over a thousand streams run at once, yours may get none: then a button here ends it.</p>
+        <p>Ending it early goes through Stellar and takes a few seconds, or longer if the session is away or its operator holds it back. The worker earns until the session acts on it. Only the rest comes back to you.</p>
+      </section>
+      <section>
+        <h2>What you have to trust</h2>
+        <p>One operator runs the session and holds the money while it's there. Stellar doesn't check its work. If it goes silent or the session is cleared, the money is stuck.</p>
+        <p>This is an unaudited prototype on a test network. Use test money only.</p>
+      </section>
+      <section>
+        <h2>Good to know</h2>
+        <p>Stellar has the terms you signed: who earns, how much a second, and until when. Normally the payout button is on the worker's screen. Here you can press it too.</p>
+        <p>This page is a template, for rent, wages or a parking meter. <a href="http://localhost:5172/docs/templates/stream/">Read how it works</a>, or copy it:</p>
+        <pre tabindex="0"><code>npm run new -- payday --from stream</code></pre>
+      </section>
+    </article>
+    <footer><a href="http://localhost:5172">Built on Flyby</a></footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

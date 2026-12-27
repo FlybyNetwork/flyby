@@ -35,6 +35,9 @@ test("the limits name whoever signed in as the owner, who gets back what is left
   assert.equal(source, sender.publicKey());
   assert.equal(args[0], passkey);
   assert.deepEqual(args.slice(2), [5n, 2_000_000_000n]);
+  // Stellar was not asked to open that one, so the program that is ready stays.
+  await assert.rejects(me.open(who, 5n, 2_000_000_000), /far enough/);
+  assert.deepEqual(asked[1]!.args[1], args[1]);
 });
 
 test("each player has a budget and a shop of their own, and what is from before there was a sign-in goes on", async () => {

@@ -1,4 +1,4 @@
-import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, NotTaken, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
 import { Account } from "../../account.ts";
@@ -23,8 +23,12 @@ interface Place {
   owner?: string;
 }
 
+const fresh = () => crypto.getRandomValues(new Uint8Array(32));
+
 export class Owner extends Account {
   #contract: string;
+  /** Of the next budget's program. Each has its own, or one that was stolen could spend this budget too. */
+  #key = fresh();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -50,22 +54,31 @@ export class Owner extends Account {
     const place = this.mine("budget-key-shop");
     const saved = localStorage.getItem(place);
     if (saved) return Uint8Array.from(JSON.parse(saved));
-    const fresh = crypto.getRandomValues(new Uint8Array(32));
-    localStorage.setItem(place, JSON.stringify([...fresh]));
-    return fresh;
+    const key = fresh();
+    localStorage.setItem(place, JSON.stringify([...key]));
+    return key;
+  }
+
+  /** Has the next budget's program ready. It can take a while, so it goes before the press that `open` needs. */
+  prepare() {
+    return new Program(this.flyby, this.app, this.#key).ready();
   }
 
   /** Has whoever signed in sign the limits on Stellar, and waits until the session has them. What is left goes back to them.
-   * `ends` is in Unix time. The program gets a new key each time, or one that was stolen could spend this budget too. */
+   * `ends` is in Unix time. */
   async open(who: SignedIn, perMinute: bigint, ends: number) {
     const from = await who.signer();
-    const key = crypto.getRandomValues(new Uint8Array(32));
-    const program = new Program(this.flyby, this.app, key);
-    await program.ready();
+    const key = this.#key;
     const home = this.#home(from);
-    const terms = { owner: who.address, agent: program.address, per_minute: perMinute, ends: BigInt(ends) };
+    const terms = { owner: who.address, agent: new Program(this.flyby, this.app, key).address, per_minute: perMinute, ends: BigInt(ends) };
     await this.flyby.hasRoom();
-    const id = (await sendAs(await home.open(terms), from)).unwrap();
+    const tx = await home.open(terms);
+    this.#key = fresh();
+    const id = (await sendAs(tx, from).catch((e) => {
+      // Nothing has this key yet, and its program is ready.
+      if (e instanceof NotTaken) this.#key = key;
+      throw e;
+    })).unwrap();
     const { session } = (await home.budget({ id }).catch(unsure)).result.unwrap();
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), key: [...key], owner: who.address }));
     await this.flyby.arrived(session).catch(unsure);
