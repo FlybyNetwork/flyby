@@ -81,9 +81,11 @@ function standing() {
   return ` Your ${xlm(up || down)} XLM on ${up ? "up" : "down"} is ${ahead}.`;
 }
 
+const toCollect = () => owed.reduce((sum, one) => sum + one.amount, 0n);
+
 const { on, say, draw } = buttons(() => [
   ...(ready ? [] : ["start"]),
-  ...(balance >= TOKEN ? ["out"] : []),
+  ...(balance + toCollect() >= TOKEN ? ["out"] : []),
   ...(ready && left() > CLOSED_MS ? ["stakeup", "stakedown"] : []),
   ...(owed.length ? ["claim"] : []),
 ], () => {
@@ -103,7 +105,7 @@ const { on, say, draw } = buttons(() => [
   const mine = [mineUp && `${xlm(mineUp)} on up`, mineDown && `${xlm(mineDown)} on down`].filter(Boolean);
   const empty = mine.length && (!up || !down);
   $("mine").textContent = mine.length ? `You have ${mine.join(" and ")}.${empty ? ` Nobody is on ${up ? "down" : "up"} yet. If it stays so, you get your stake back.` : ""}` : "";
-  const due = owed.reduce((sum, one) => sum + one.amount, 0n);
+  const due = toCollect();
   // It keeps its place, or a second press would land on another button.
   $("claim").style.visibility = due ? "" : "hidden";
   $("claim").textContent = due ? `Collect ${xlm(due)} XLM` : "Collect";
@@ -164,7 +166,13 @@ on("start", "Asking for test money. Stellar takes about 10 seconds.", async () =
 });
 on("out", "Cashing out", async () => {
   const told = toldOf;
+  const left = await me.collect();
+  const stays = left ? `${xlm(left)} XLM could not be collected and is still here. Cash out again to take it along.` : "";
+  // Shown before the balance goes, and also if it cannot go.
+  await again();
+  if (left && balance < TOKEN) return `Nothing was sent. ${stays}`;
   const going = await cashOut(me, flyby, again);
+  if (stays) return `${going} ${stays}`;
   return toldOf !== told ? "" : going;
 });
 const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigint) =>

@@ -102,6 +102,20 @@ export class Player extends Account {
     this.#forget(app, [round]);
   }
 
+  /** Collects what ended rounds owe, for a cash-out to take along. Returns how much could not be, which stays owed. */
+  async collect() {
+    let left = 0n;
+    for (const one of await this.owed()) {
+      try {
+        await this.claim(one);
+      } catch (e) {
+        console.warn("Could not collect:", e);
+        left += one.amount;
+      }
+    }
+    return left;
+  }
+
   #rounds = (app: ContractAddress): bigint[] => JSON.parse(localStorage.getItem(ROUNDS + toBase58(app)) ?? "[]").map(BigInt);
 
   #keep(app: ContractAddress, rounds: bigint[]) {
