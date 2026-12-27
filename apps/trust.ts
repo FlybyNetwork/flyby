@@ -1,5 +1,7 @@
 import { Asset, contract, Keypair, Operation, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
-import { addressOf, friendbot, lateBy, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, friendbot, lateBy, needsMemo, NotTaken, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
+import type { SignedIn } from "./signin.ts";
+import { brief } from "./who.ts";
 
 /** An account has to keep half an XLM for each thing it holds, two for itself, and one for the new trustline. */
 const RESERVE = TOKEN / 2n;
@@ -64,4 +66,21 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
     set: (xdr) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
   });
   localStorage.removeItem(place);
+}
+
+/** Sees to it that whoever signed in can be paid a token, just before they cash out. `step` is told what they wait for. */
+export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void) {
+  if (who.how === "passkey") {
+    step("Getting your account on Stellar ready. The first time takes a few seconds");
+    await who.signer();
+    return;
+  }
+  step(`Looking up ${brief(who.address)}`);
+  if (await needsMemo(net, who.address)) throw new NotTaken("Your address needs a memo, which a cash-out cannot carry. Log in with an account of your own, not an exchange's");
+  if (token === Asset.native().contractId(net.passphrase)) {
+    if (!(await openRpc(net).getAccount(who.address).then(() => true, () => false))) await friendbot(net, who.address);
+    return;
+  }
+  const owner = (await who.signer()) as StellarSigner;
+  await trust(net, owner, token, () => step("Approve one thing in your wallet: that your account may hold this token"));
 }

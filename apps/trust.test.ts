@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import type { StellarNetwork, StellarSigner } from "@flyby/sdk";
 import { Account, Asset, contract, Keypair, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
-import { isTrusting, trust } from "./trust.ts";
+import { isTrusting, payable, trust } from "./trust.ts";
 
 const net: StellarNetwork = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "http://127.0.0.1:1/friendbot" };
 const asset = new Asset("TESTUSD", Keypair.random().publicKey());
@@ -95,4 +95,27 @@ test("an account that dropped its trustline is not one that can be paid, and a c
   assert.equal(await isTrusting(net, token, token), true);
   stellar({ trusts: true });
   assert.equal(await isTrusting(net, owner, token), true);
+});
+
+test("whoever signed in with a passkey is paid once their account is made, and a wallet once it may hold the token", async () => {
+  const seen = stellar();
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
+  let isMade = false;
+  const passkey = { address: `C${"A".repeat(55)}`, how: "passkey", signer: async () => ((isMade = true), {}) } as never;
+  await payable(net, passkey, token, () => {});
+  assert(isMade);
+  assert.equal(seen.sent, 0);
+  const owner = wallet(seen);
+  const steps: string[] = [];
+  await payable(net, { address: owner.address, how: "wallet", signer: async () => owner }, token, (text) => steps.push(text));
+  assert.deepEqual([seen.asked, seen.sent], [1, 1]);
+  assert.match(steps.at(-1)!, /Approve one thing/);
+});
+
+test("a wallet is asked for nothing to be paid XLM, and its account is made if it is new", async () => {
+  const seen = stellar({ exists: false });
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
+  const owner = wallet(seen);
+  await payable(net, { address: owner.address, how: "wallet", signer: async () => owner }, Asset.native().contractId(net.passphrase), () => {});
+  assert.deepEqual([seen.made, seen.asked, seen.sent], [1, 0, 0]);
 });
