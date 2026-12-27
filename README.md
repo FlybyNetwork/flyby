@@ -7,9 +7,10 @@ too slow for a game, a live market or anything you touch. With Flyby, a contract
 hands a piece of its state to a *session*: a fast chain running
 [Thruput](https://github.com/thruputchain) contracts. The state changes there with
 every tap, is committed to Stellar when the app asks, and goes
-home when the app is done. Stellar stays the record's owner throughout. A tap was signed, run and
-confirmed in 13 ms on our server with [our patches to the engine](#the-quicker-engine), 22 ms with the
-release that `npm start` installs, and in 76 ms from a home 47 ms away ([how we measured](#on-stellar-testnet)).
+home when the app is done. Stellar stays the record's owner throughout. A call was signed, run and
+confirmed in 15 ms on our server while it ran all our apps, with [our patches to the engine](#the-quicker-engine).
+The release that `npm start` installs takes about 9 ms more. A tap from a home 47 ms away, there and back, took 76 ms
+([how we measured](#on-stellar-testnet)).
 
 Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
 record. The one on the session is written with Thruput's SDK and holds the fast rules. Soroban
@@ -192,22 +193,26 @@ These are from sessions on 22 and 23 December 2026, with an earlier version of t
 Hub: [`CDD427BK…HGXI`](https://stellar.expert/explorer/testnet/contract/CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI).
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
-Signing a tap to seeing it confirmed took 13 ms at the median on a rented server with
-8 cores, with the session and the player both on it. Far away it takes one trip to the
-gateway and back longer: 33 taps on Tapline from a home 47 ms away took 76 ms at the median
-and 158 ms at worst. With players who tap again as soon as they can:
+Signing a call that adds one to a counter, to seeing it confirmed, took 15 ms at the median in the session
+that runs all our apps, with the player on the same server. Far away it takes at least one trip there and
+back longer: 33 taps on Tapline from a home 47 ms away, there and back, took 76 ms at the median and 158 ms at worst.
+
+A fresh session is a little faster. These are medians, with the 95th percentile in brackets, for players who
+call again as soon as they can. Measured on 27 December 2026 on 8 cores of an AMD EPYC (Genoa), three rounds of
+each engine by turns, 108,000 calls in all. Ours answered all of them. The release left six
+unanswered in one round with 200 players, so its last row is from the other two.
 
 | Players | [Our engine](#the-quicker-engine) | Thruput's release |
 | --- | --- | --- |
-| 1 | 13 ms | 22 ms |
-| 50 | 48 ms, 710 taps a second | 100 ms |
-| 200 | 130 ms, 1,270 taps a second | 300 ms, 600 taps a second |
+| 1 | 12 ms (16) | 20 ms (25) |
+| 50 | 40 ms (67), 1,070 calls a second | 62 ms (89), 750 calls a second |
+| 200 | 134 ms (185), 1,300 calls a second | 157 ms (225), 930 calls a second |
 
 To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals. For our engine, name its whole path: `FLYBY_ENGINE=$PWD/.engine` before the first.
 
 ```sh
 npm start --workspace gateway -- --network testnet --behind-proxy
-node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 20 4
+node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls each, programs that make them
 ```
 
 ## What to trust, and what is unfinished
