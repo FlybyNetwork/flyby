@@ -22,9 +22,8 @@ export interface Proven {
   /** In milliseconds after bets closed, on the session's clock, and in which block. */
   asked: { after: number; block: bigint };
   answered: { after: number; block: bigint };
-  seed: string;
   value: string;
-  /** Whether the request could have no other value, and the ball lies where it says. */
+  /** As `isProven` says. */
   isRight: boolean;
   /** All that a check needs, for one who wants to run it elsewhere. */
   all: string;
@@ -46,9 +45,11 @@ export function roundsOf(numbers: readonly number[], last: number, balls: readon
   return numbers.map((_, i) => (wrong < 0 || i < wrong ? kept[i]!.round : undefined));
 }
 
-/** Whether this answer is the only one that this table's request for this round could have, and says this number. */
+/** Whether this round of this table could never have another number, whatever was bet, and it is this one. */
 export async function isProven(round: number, number: number, table: ContractAddress, asked: Asked, answered: Answered, key: Uint8Array) {
   if (toBase58(asked.topics.app) !== toBase58(table) || asked.fields.tag !== BigInt(round)) return false;
+  // In a second request, or in a seed, whoever has the key could have picked among several numbers.
+  if (asked.fields.count !== 1n || asked.fields.seed.some((byte) => byte)) return false;
   return landsOn(answered.fields.value) === number && checkRandom(asked, answered, key);
 }
 
@@ -97,7 +98,7 @@ export function openProofs(flyby: Flyby, app: string) {
       proof: { point: hex(proof.point), challenge: hex(proof.challenge), response: hex(proof.response) }, value: hex(value), number,
     };
     return {
-      round, number, seed: all.seed, value: all.value,
+      round, number, value: all.value,
       asked: { after: askedAfter, block: asked.blockHeight }, answered: { after: answeredAfter, block: answered.blockHeight },
       isRight: await isProven(round, number, table, asked, answered, operator),
       all: JSON.stringify(all, null, 2),

@@ -227,9 +227,8 @@ export class Player extends Account {
   private async put(round: number, chips: { spot: number; amount: bigint }[]) {
     const sums = new Map<number, bigint>();
     for (const { spot, amount } of chips) sums.set(spot, (sums.get(spot) ?? 0n) + amount);
-    const [salt] = crypto.getRandomValues(new BigUint64Array(1));
     const bets = [...sums].map(([spot, amount]) => ({ spot: BigInt(spot), amount }));
-    return this.noting(this.call(bet.invocation(this.app, gas(), { round: BigInt(round), bets, salt: salt! }), bet));
+    return this.noting(this.call(bet.invocation(this.app, gas(), { round: BigInt(round), bets }), bet));
   }
 
   /** The rounds up to `last` that are over and still have bets of this player, also on tables that this one replaced.
