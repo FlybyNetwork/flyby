@@ -9,7 +9,7 @@ hands a piece of its state to a *session*: a fast chain running
 every tap, is committed to Stellar when the app asks, and goes
 home when the app is done. Stellar stays the record's owner throughout. A call was signed, run and
 confirmed in 15 ms on our server while it ran all our apps, with [our patches to the engine](#the-quicker-engine).
-The release that `npm start` installs takes about 8 ms more. A tap from a home 47 ms away, there and back, took 76 ms
+In a fresh session it takes 12 ms, and 20 with the release that `npm start` installs. A tap from a home 47 ms away, there and back, took 76 ms
 ([how we measured](#on-stellar-testnet)).
 
 Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
@@ -198,7 +198,8 @@ back longer: 33 taps on Tapline from a home 47 ms away, there and back, took 76 
 
 A fresh session is a little faster. These are medians, with the 95th percentile in brackets, for players who
 call again as soon as they can. Measured on 27 December 2026 on 8 cores of an AMD EPYC (Genoa), three rounds of
-each engine by turns, 108,000 calls in all. Ours answered all of them. The release left six
+each engine by turns, with 1,000, 100 and 60 calls
+from each player: 108,000 in all. Ours answered all of them. The release left six
 unanswered in one round with 200 players, so its last row is from the other two.
 
 | Players | [Our engine](#the-quicker-engine) | Thruput's release |

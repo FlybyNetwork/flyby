@@ -9,7 +9,7 @@ import { lately } from "../../lately.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { xlm } from "../../money.ts";
-import { Breaks, LATE, POOL, RACING } from "./breaks.ts";
+import { Breaks } from "./breaks.ts";
 import { passkey } from "../../passkey.ts";
 import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
@@ -374,9 +374,11 @@ const DOWN = "The game is not running right now";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
+const LATE = "Short break: the price is late. Your squares stay.";
+const RACING = "Short break: the price moves too fast. Your squares stay.";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
-  const text = breaks.show(why, performance.now());
+  const text = breaks.show(why, performance.now(), why === LATE || why === RACING);
   if ($("closed").textContent !== text) $("closed").textContent = text;
   $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && !why.startsWith("Too many calls");
 }
@@ -486,7 +488,7 @@ async function open() {
     if (unsold) return unsold;
     // The keeper opens each column well before, unless the contract says that the pool loses too fast.
     const { value: room } = await Tapline.v0_1.room.view({ client, address: app, args: { column: BigInt(next + 1) } });
-    return room === null ? POOL : "No square is open right now";
+    return room === null ? "New squares are late. If that lasts, the pool lost too much lately or its keeper is away" : "No square is open right now";
   };
 
   let asking = false;
