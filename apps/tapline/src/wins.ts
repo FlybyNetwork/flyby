@@ -3,8 +3,8 @@ import type { decodeTap } from "./taps.ts";
 type Event = ReturnType<typeof decodeTap>;
 
 const TOLD = "tapline-told";
-/** More squares than one player can have in what is read back, which is the two minutes before their last tap. */
-const MOST = 600;
+/** More squares than anyone wins between a win on one board and the next look back at it from the other. */
+const MOST = 2000;
 
 /** Tells of wins that no square on this page shows: each once, whichever board or tab tells it, and only when someone
  * looks. `say` gets several at once as one sum. */

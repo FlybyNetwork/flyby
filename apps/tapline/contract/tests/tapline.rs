@@ -1112,7 +1112,7 @@ fn odds_match_the_backtest() {
     assert!(squares.lines().count() >= 240);
 }
 
-/// Squares of XLM's price, whose rows are ten million times lower, each with a margin of its own. Written by `backtest/replay.ts`.
+/// Squares of XLM's price, whose rows are 500,000 times lower, each with a margin of its own. Written by `backtest/replay.ts`.
 #[test]
 fn odds_match_the_page_for_another_pair() {
     let squares = include_str!("xlm.txt");

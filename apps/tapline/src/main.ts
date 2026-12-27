@@ -51,7 +51,12 @@ const settled = new Set<string>();
 let board: Board | undefined;
 /** The other board is a page of its own, and a tap there must not cost more than was picked here. */
 const STAKE = "tapline-stake";
-let stake = STAKES.find((one) => String(one) === sessionStorage.getItem(STAKE)) ?? 1;
+let stake = 1;
+try {
+  stake = STAKES.find((one) => String(one) === localStorage.getItem(STAKE)) ?? stake;
+} catch {
+  // A browser that blocks site data is told so once the session is opened.
+}
 const named = (dollars: number) => `$${dollars < 1 ? dollars.toFixed(2) : dollars}`;
 let ahead = Number.NEGATIVE_INFINITY;
 let player: Player | undefined;
@@ -106,7 +111,12 @@ if (pair !== PAIRS.btc) {
   // Who has played before does not see that.
   $("terms").prepend("These squares pay less than Bitcoin's. ");
 }
-choices($("stakes"), STAKES, stake, named, (dollars) => sessionStorage.setItem(STAKE, String((stake = dollars))));
+choices($("stakes"), STAKES, stake, named, (dollars) => {
+  stake = dollars;
+  try {
+    localStorage.setItem(STAKE, String(dollars));
+  } catch {}
+});
 
 const breaks = new Breaks();
 /** Someone who has tapped needs no telling how. */
