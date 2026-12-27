@@ -405,12 +405,16 @@ async function open() {
     if (document.hidden) return;
     removeEventListener("pointermove", early);
     removeEventListener("keydown", early);
+    document.removeEventListener("visibilitychange", early);
     player!.ready().then(showBalance, console.warn);
   };
   addEventListener("pointermove", early);
   addEventListener("keydown", early);
   // A finger gives no sign before it taps, so there someone who stays is enough.
-  if (matchMedia("(pointer: coarse)").matches) setTimeout(early, 1000);
+  if (matchMedia("(pointer: coarse)").matches) {
+    setTimeout(early, 1000);
+    document.addEventListener("visibilitychange", early);
+  }
   closed("");
   $("none").hidden = $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
   $("connect").hidden = !onTestnet(flyby);

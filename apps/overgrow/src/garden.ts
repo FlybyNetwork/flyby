@@ -22,6 +22,8 @@ export interface Watcher {
   round?(winner: string | null, block: number): void;
   /** Events may have been missed before this. */
   connected?(): void;
+  /** Now and then, for as long as the session is heard. */
+  heard?(): void;
 }
 
 /** Follows a game until the returned function is called. */
@@ -31,6 +33,7 @@ export function watch(flyby: Flyby, app: ContractAddress, on: Watcher) {
   let moves = 0;
   return flyby.follow({
     contracts: [app],
+    heard: () => on.heard?.(),
     connected: async () => {
       on.grow((await Overgrow.v0_1.board.view(at)).value);
       // A seat taken during the read may be missing from it.

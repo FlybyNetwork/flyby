@@ -39,6 +39,13 @@ let board: Board | undefined;
 let grownAt = 0;
 /** When the garden was first read. */
 let firstAt = 0;
+/** When the session was last heard, which goes on while the garden sleeps. */
+let heardAt = 0;
+/** Since when the page is looked at. What was missed before that tells nothing. */
+let lookedAt = 0;
+let frameAt = -Infinity;
+/** When the garden that sleeps now had last grown. */
+let sleptAt: number | undefined;
 let players: Players = [];
 let bots: string[] = [];
 let me: Gardener | undefined;
@@ -139,21 +146,26 @@ function showPretend(on: boolean) {
 }
 
 function showClock() {
-  // One that is awake grows four times a second. Once it was seen to, a silence can also be the line's.
-  const asleep = !!board && performance.now() - (grownAt || firstAt) > (grownAt ? 3000 : 1000);
-  showPretend(asleep && seatOf(me?.name) < 0);
+  const now = performance.now();
+  if (now - frameAt > 1000) lookedAt = now;
+  frameAt = now;
+  const isLost = !!board && now - Math.max(heardAt, lookedAt) > 3000;
+  // One that is awake grows four times a second.
+  const asleep = !!board && !isLost && (sleptAt === grownAt || now - Math.max(grownAt || firstAt, lookedAt) > (grownAt ? 3000 : 1000));
+  sleptAt = asleep ? grownAt : undefined;
+  showPretend(asleep && players.every((player) => !player));
   const step = Number(board?.step ?? 0);
   const left = Math.ceil(((step < ROUND ? ROUND : ROUND + REST) - step) * (BEAT_MS / 1000));
-  $("left").textContent = asleep || !board ? "" : `${left} s`;
+  $("left").textContent = asleep || isLost || !board ? "" : `${left} s`;
   if (board) {
-    $("phase").textContent = asleep
+    $("phase").textContent = isLost ? "The garden cannot be reached. Trying again." : asleep
       ? pretending ? "The garden is asleep, so this one is made up. Take a seat to wake the real one." : "The garden is asleep. Take a seat to wake it."
       : step < ROUND ? "left in this round" : "to the next round";
   }
   const ready = Math.min(1, 1 - (readyAt - performance.now()) / SEED_MS);
   $("seed").style.setProperty("--ready", `${ready * 100}%`);
   $("seed").lastElementChild!.textContent = ready >= 1 ? "Seed ready" : "Next seed";
-  $("hint").hidden = planted || asleep || !board || seatOf(me?.name) < 0;
+  $("hint").hidden = planted || asleep || isLost || !board || seatOf(me?.name) < 0;
   if (!$("hint").hidden) {
     const hint = step >= ROUND
       ? `A new, empty garden opens in ${left} s. Tap it to plant.`
@@ -331,6 +343,7 @@ async function open() {
   const here = new Promise<void>((ok) => (found = ok));
   watch(flyby, engineAddress(game.app), {
     connected: () => void standings(),
+    heard: () => (heardAt = performance.now()),
     grow: (next) => {
       // The first reading may be old: a sleeping garden is not growing.
       if (board && next.step !== board.step) grownAt = performance.now();
