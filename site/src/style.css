@@ -182,30 +182,10 @@ pre .note { color: #7f8794; }
 .kit > a:hover { background: #131416; }
 .kit :is(h3, dt) { font-size: 1.02rem; font-weight: 550; }
 .kit :is(p, dd) { margin: 0.25rem 0 0; font-size: 0.94rem; color: var(--soft); }
-.art { display: block; width: 100%; height: 9rem; margin-bottom: 0.9rem; }
-.art :is(path, circle, rect, polyline) { fill: none; stroke: #4a4d55; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.art :is(circle, rect) { fill: var(--panel); }
-.art .cell { stroke: var(--edge-line); }
-.tokens .go { fill: #2a260d; stroke: var(--hot); animation: over 2.4s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
-.tokens .go:nth-child(2) { animation-delay: 0.3s; }
-.tokens .go:nth-child(3) { animation-delay: 0.6s; }
-@keyframes over { 0%, 8% { translate: 0; opacity: 0; } 20%, 60% { opacity: 1; } 72%, 100% { translate: 140px; opacity: 0; } }
-.timers .cell { animation: tick 1.2s linear infinite; animation-delay: calc(var(--i) * 50ms); }
-@keyframes tick { 0%, 100% { stroke: var(--edge-line); fill: transparent; } 4% { stroke: var(--hot); fill: rgb(253 218 36 / 0.25); } 45% { stroke: var(--edge-line); fill: transparent; } }
-.random .cell { animation: roll 3.2s steps(1) infinite; animation-delay: calc(var(--i) * -470ms); }
-@keyframes roll { 0% { stroke: var(--edge-line); } 21% { stroke: var(--soft); } 34% { stroke: var(--edge-line); } 55% { stroke: var(--ink); fill: rgb(247 248 248 / 0.12); } 63% { stroke: var(--soft); } 82% { stroke: var(--edge-line); } }
-.random .cell.won { animation: won 3.2s infinite; }
-@keyframes won { 0%, 50% { stroke: var(--edge-line); fill: transparent; } 60%, 92% { stroke: var(--hot); fill: rgb(253 218 36 / 0.25); } }
-.prices polyline { stroke: var(--hot); stroke-width: 1.25; stroke-linejoin: round; }
-.actions .run { stroke: var(--ink); stroke-dasharray: 0 100; animation: send 2.8s infinite; }
-.actions .late { animation-name: sent; }
-@keyframes send { 0% { stroke-dasharray: 0 100; } 25%, 80% { stroke-dasharray: 100 0; opacity: 1; } 95%, 100% { stroke-dasharray: 100 0; opacity: 0; } }
-@keyframes sent { 0%, 30% { stroke-dasharray: 0 100; opacity: 1; } 60%, 80% { stroke-dasharray: 100 0; opacity: 1; } 95%, 100% { stroke-dasharray: 100 0; opacity: 0; } }
-.out .back { fill: #2a260d; stroke: var(--hot); animation: back 5s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
-.out .fades { animation: fades 5s infinite; }
-@keyframes back { 0%, 8% { translate: 0; } 28%, 62% { translate: 128px; } 80%, 100% { translate: 0; } }
-@keyframes fades { 0%, 38% { opacity: 1; } 50%, 86% { opacity: 0.25; } 100% { opacity: 1; } }
-.art:not(.on) * { animation-play-state: paused !important; }
+/* The light is on what happens now. */
+.art { display: block; width: calc(100% + 3.2rem); height: 9rem; margin: 0 -1.6rem 0.9rem; mask: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.4) 24%, #000 66%, #000 78%, transparent); }
+.art[data-art="random"] { mask: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent); }
+.art[data-art="prices"] { mask: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.45) 20%, #000 84%); }
 output.live { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
 
 /* Tables */
