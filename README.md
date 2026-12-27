@@ -22,10 +22,11 @@ Stellar takes it, and an app can take its record home without the operator.
 - **Open ended.** A record is just bytes. Flyby knows nothing about the apps on
   it; ordinary Thruput contracts run on a session unchanged.
 - **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. Its contract
-  and page use only what every other app gets.
+  and page use only what every other app gets, but for one thing: the calls that take money out of our own apps
+  still pass when the session is nearly full.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
-  Its garden grows on a timer and random values, and the top 20 players are
-  written to Stellar after every round won.
+  Its garden grows on a timer and random values, and the top 20 players, computer players
+  among them, are written to Stellar after every round won.
 - **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
   Its contract always holds what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
@@ -80,7 +81,7 @@ No Rust? `docker compose up` does the same in a container.
 `npm start` installs Thruput's own release, and everything works on it. Much of its
 work for a block is the same for one call as for thousands, though, and a session makes a block
 for a few calls. [`fast-engine`](fast-engine) has patches that make those cheaper, for Linux on x86-64.
-What each one does, and what it means for a power cut, stands at its top. Docker builds it:
+What each one does, and where it matters what it means for a power cut, stands at its top. Docker builds it:
 
 ```sh
 docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
@@ -138,7 +139,7 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 2. `stellar/counter` and `engine/counter`: the smallest app, both halves.
 3. `engine/port`, then `gateway/src/sent.ts`, `bridge.ts` and `stellar.ts`: the way of a commit.
 4. `gateway/src/member.ts`: what a council member checks before it signs.
-5. `gateway/test/crash.test.ts` kills the gateway and its engine while people use them, and counts every
+5. `gateway/test/crash.test.ts` kills the gateway five times, twice with its engine, while a scripted player uses them, and counts every
    token after. `gateway/test/council.test.ts` has an operator that lies.
 
 ## How it works
@@ -153,7 +154,7 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 ```
 
 A session is one engine, run by one operator. It aims for a block every
-10 ms while anyone is there. With our engine a call does not wait for the next one: it gets a
+10 ms while people use it. With our engine a call does not wait for the next one: it gets a
 block at once, at least 2 ms after the last. With a council, which has to run every block, our
 engine makes one for each call and about ten a second without.
 
@@ -176,6 +177,8 @@ silent, your contract can take its record back, about an hour after asking.
 - **The page** (`site`) reads the hub's events from a Stellar node, not from the gateway.
 
 ## On Stellar testnet
+
+These are from sessions on 22 and 23 December 2026, with an earlier version of the hub.
 
 | What | Transaction |
 |---|---|
@@ -244,8 +247,8 @@ The site has the same in fewer words, at `/security/` and `/docs/council/`.
 - **Prices** are posted by the operator. BTC/USD is Binance's public
   BTC/USDT mid price, and XLM/USD the average of five exchanges that agree, with a USDT
   counted as a dollar. The gateway stops
-  posting one while [Stellar Index](https://stellarindex.io), which averages many
-  exchanges, is over 1% away. If Stellar Index is silent, only the looser check that
+  posting one while [Stellar Index](https://stellarindex.io), a price service of ours that
+  averages many exchanges, is over 1% away. If Stellar Index is silent, only the looser check that
   follows is left, and with neither nothing is posted. Either stops while it
   is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
   behind; the check is skipped while that has no price from the last 15 minutes.

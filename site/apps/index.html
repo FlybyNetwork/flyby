@@ -46,7 +46,7 @@
           <p>The garden grows four times a second with nobody pressing anything: a timer calls the contract. It holds no money at all.</p>
           <dl class="terms">
             <div><dt>Uses</dt><dd>A timer, random values, computer players that use the same calls as you</dd></div>
-            <div><dt>On Stellar</dt><dd>The best twenty players, written after every round won</dd></div>
+            <div><dt>On Stellar</dt><dd>The best twenty players, computer players among them, written after every round won</dd></div>
           </dl>
           <p class="see"><a class="button" data-app="overgrow">Open Overgrow</a></p>
           <p class="see">Source: <code>apps/overgrow</code></p>
@@ -63,7 +63,7 @@
           <p>The contract knows every container of the dock, the running speed and the rifle. It checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw them, up to half a second ago.</p>
           <dl class="terms">
             <div><dt>Uses</dt><dd>Many calls a second from every player, events, computer players that use the same calls as you</dd></div>
-            <div><dt>On Stellar</dt><dd>The best twenty players, written after every round won</dd></div>
+            <div><dt>On Stellar</dt><dd>The best twenty players, computer players among them, written after every round won</dd></div>
           </dl>
           <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
           <p class="see">Source of the contract: <code>apps/holdfast</code></p>
@@ -179,7 +179,7 @@
         <div>
           <h2><a href="/prices/">Oracle</a></h2>
           <p class="line">Not an app to play, but a service for yours: the session's prices, for any contract on Stellar to read.</p>
-          <p>It writes a price home when it has moved 0.1%, or after 45 seconds. It answers as Reflector does, so a contract made for one can read the other.</p>
+          <p>It writes a price home when it has moved 0.1%, or after 45 seconds. It answers as Reflector does: a contract that asks for the last price by symbol, and for the decimals, can read either.</p>
           <dl class="terms">
             <div><dt>Uses</dt><dd>Live prices, a repeating timer, commits that the app decides on itself</dd></div>
             <div><dt>On Stellar</dt><dd>The last price of Bitcoin and XLM, with its time</dd></div>

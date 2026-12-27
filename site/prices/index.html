@@ -38,7 +38,7 @@
         </div>
         <div>
           <h2>And on Stellar</h2>
-          <p>The oracle writes a price home when it has moved 0.1%, or after 45 seconds. It answers through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the interface Reflector has too, so contracts made for one can read the other.</p>
+          <p>The oracle writes a price home when it has moved 0.1%, or after 45 seconds. It answers through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the interface Reflector has too. A contract that asks for the last price by symbol, and for the decimals, can read either.</p>
           <p>It is an ordinary Flyby app: two small contracts and a timer. Run your own with other rules.</p>
           <p class="onward"><a href="/docs/prices/#from-a-contract-on-stellar">Read it from Stellar</a></p>
         </div>
@@ -48,7 +48,7 @@
         <h2>When it says nothing</h2>
         <p>A wrong price is worse than none. So a feed stops when its sources disagree, and keeps its last price with the time it had. Your contract should check that time.</p>
         <dl class="terms">
-          <div><dt>Bitcoin</dt><dd>Binance's mid price. It stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, an average of other exchanges, is over 1% away.</dd></div>
+          <div><dt>Bitcoin</dt><dd>Binance's mid price. It stops half a second after Binance goes quiet, and while <a href="https://stellarindex.io">Stellar Index</a>, our own average of many exchanges, is over 1% away.</dd></div>
           <div><dt>XLM</dt><dd>The average of Binance, OKX, Bybit, Kraken and Bitstamp, without any that is far from the others, and with the same checks.</dd></div>
           <div><dt>Both</dt><dd>Stop while they are over 10% from <a href="https://reflector.network">Reflector</a>, an oracle on Stellar.</dd></div>
           <div><dt>Any other pair</dt><dd>An operator can add one that Binance trades. A price in dollars is checked against Reflector, if Reflector knows it.</dd></div>
