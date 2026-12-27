@@ -3,7 +3,7 @@
 
 :root {
   color-scheme: dark;
-  --bg: #08090a; --line: #212327; --edge-line: #34363c; --ink: #f7f8f8; --text: #b4b8c0; --soft: #8a8f98; --own: #6ea8ff;
+  --bg: #08090a; --line: #212327; --edge-line: #34363c; --ink: #f7f8f8; --text: #b4b8c0; --soft: #8a8f98; --buy: #45b082; --sell: #e0686f;
   --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --side: max(1.25rem, (100vw - 65rem) / 2);
   color: var(--text); background: var(--bg); -webkit-text-size-adjust: 100%;
@@ -35,14 +35,14 @@ p + p { margin-top: 0.9rem; }
 .first { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: 5rem; }
 .lede { max-width: 27rem; margin-top: 1.25rem; font-size: 1.0625rem; }
 
-figure { font: 450 0.8125rem var(--mono); }
-figure li { display: flex; align-items: center; gap: 0.7rem; height: 2rem; color: var(--soft); white-space: nowrap; }
-figure li > :first-child { color: var(--text); }
-/* A cell is 18 px wide. */
-figure i { width: calc(var(--n) * 18px); height: 20px; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='20'><path d='M9 1l7.800 4.500v9L9 19l-7.800-4.500v-9z' fill='none' stroke='%23b4b8c0'/></svg>"); }
-figure .buy i { background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='20'><path d='M9 1l7.800 4.500v9L9 19l-7.800-4.500v-9z' fill='%235a606b'/></svg>"); }
-figure .taken { background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='20'><path d='M9 1l7.800 4.500v9L9 19l-7.800-4.500v-9z' fill='%236ea8ff'/></svg>"); }
-figure .price { height: 4rem; padding-left: 4.4rem; font: 400 2.25rem var(--mono); letter-spacing: -0.05em; color: var(--ink); }
+figure ul { width: min(20rem, 80vw); font: 450 0.8125rem var(--mono); }
+figure li { position: relative; display: flex; align-items: center; justify-content: space-between; height: 2rem; padding: 0 0.8rem; color: var(--text); }
+figure li::before { content: ""; position: absolute; inset: 1px 0 1px auto; width: calc(var(--part, 0) * 100%); opacity: 0.13; }
+figure .sell::before { background: var(--sell); }
+figure .buy::before { background: var(--buy); }
+figure .sell > :first-child { color: var(--sell); }
+figure .buy > :first-child { color: var(--buy); }
+figure .price { height: 3.25rem; font: 400 1.75rem var(--mono); letter-spacing: -0.05em; color: var(--ink); }
 figcaption { max-width: 20rem; margin-top: 1rem; font: 0.8125rem/1.45 "Geist Variable", system-ui, sans-serif; color: var(--soft); }
 
 .equation { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; margin: 1.4rem 0; color: var(--ink); font-size: 0.9375rem; }
