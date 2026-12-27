@@ -11,6 +11,8 @@ import { LOOKS, type Market, multiplier, ROWS } from "../src/odds.ts";
 const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "agreed", every = "3"] = process.argv.slice(2).filter((arg) => arg !== "--write");
 const height = BigInt(given);
 const pair = { row: height, more: BigInt(more) };
+/** Milliseconds before a column at which its sales end. */
+const shut = Number(feed === "btc" || feed === "fut" ? PAIRS.btc.lead : PAIRS.xlm.lead) * 1000;
 const FROM = { xlm: ["kraken", "coinbase"], agreed: ["agreed"], btc: ["btc"], fut: ["fut"] }[feed]!;
 /** Who is ahead of the feed: a player may watch this one. */
 const LEADER = feed === "btc" ? "binfut" : "btc,binfut";
@@ -74,7 +76,7 @@ function tick(at: number) {
   let count = 0;
   for (let c = Math.ceil((at + 1000) / 1000 / COLUMN), end = Math.floor(second / COLUMN) + COLUMNS; c <= end; c++) {
     const wait = c * COLUMN * 1000 - at;
-    if (wait < Number(PAIRS.xlm.lead) * 1000) continue;
+    if (wait < shut) continue;
     for (let row = middle - ROWS; row <= middle + ROWS; row++) {
       const pays = multiplier(market, c, wait, row, pair);
       if (!pays) continue;

@@ -23,6 +23,8 @@ const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator } = flyby.status;
 /** Of Bitcoin's market the files are older than there were others. */
 const fileOf = (kind: string, name: string) => join(values.dir, `${kind}-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`);
+/** A file is there from before its contract is. */
+const isMade = (file: string) => existsSync(file) && !!JSON.parse(readFileSync(file, "utf8")).app;
 const ending = new Set<Awaited<ReturnType<typeof startKeeper>>>();
 /** Bets that are open in a market that was replaced still have to be settled, whether or not the new one gets its pool. */
 async function end(old: string, pair: Pair) {
@@ -50,7 +52,7 @@ async function end(old: string, pair: Pair) {
 }
 for (const [name, pair] of Object.entries(PAIRS)) {
   const old = fileOf("keeper", name);
-  if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) await end(old, pair);
+  if (isMade(old)) await end(old, pair);
 }
 
 const page = new URL("../public/", import.meta.url);
@@ -78,7 +80,7 @@ await open("btc", btc);
 // One after the other, as all pools come from the same faucet. Bitcoin's bets are settled meanwhile.
 for (const [name, pair] of Object.entries(others)) {
   // Nobody could reach one that the page does not know, and it would take a pool all the same.
-  if (isOld && !existsSync(fileOf("market", name))) {
+  if (isOld && !isMade(fileOf("market", name))) {
     rmSync(new URL(pair.file, page), { force: true });
     continue;
   }

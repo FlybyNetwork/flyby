@@ -1,4 +1,4 @@
-import { COLUMN, COLUMNS, columnAt } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, type Pair } from "./market.ts";
 
 /** Seconds of past price shown to the left of now. */
 export const PAST = 14;
@@ -69,7 +69,7 @@ export class Chart {
   private now = 0;
   private colours: Record<"paper" | "ink" | "faint" | "rule" | "mark" | "win" | "loss", string>;
 
-  constructor(canvas: HTMLCanvasElement, row: bigint, tapped: (column: number, row: number) => void) {
+  constructor(canvas: HTMLCanvasElement, { row, lead }: Pair, tapped: (column: number, row: number) => void) {
     this.canvas = canvas;
     this.step = Number(row) / 1e8;
     this.pen = canvas.getContext("2d")!;
@@ -98,7 +98,7 @@ export class Chart {
     // Reached only where the canvas can take focus.
     canvas.addEventListener("keydown", (e) => {
       const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
-      const at = this.aimed ?? { column: columnAt(this.now) + 2, row: Math.floor(this.middle / this.step) };
+      const at = this.aimed ?? { column: columnAt(this.now) + 1 + Math.ceil(Number(lead) / COLUMN), row: Math.floor(this.middle / this.step) };
       if (move) {
         const next = columnAt(this.now) + 1;
         this.aim = {

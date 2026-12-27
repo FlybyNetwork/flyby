@@ -79,7 +79,7 @@ export function startPractice() {
     showPoints();
   }
 
-  const chart = new Chart(canvas, PAIRS.btc.row, tap);
+  const chart = new Chart(canvas, PAIRS.btc, tap);
   canvas.addEventListener("keydown", (e) => {
     if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
   });

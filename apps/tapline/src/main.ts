@@ -78,7 +78,7 @@ const say = (text: string) => {
 };
 
 const play = startSounds($<HTMLButtonElement>("mute"));
-const chart = new Chart($<HTMLCanvasElement>("chart"), pair.row, tap);
+const chart = new Chart($<HTMLCanvasElement>("chart"), pair, tap);
 $("chart").addEventListener("keydown", (e) => {
   if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
 });
