@@ -9,7 +9,7 @@ import { lately } from "../../lately.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { xlm } from "../../money.ts";
-import { Breaks } from "./breaks.ts";
+import { Breaks, LATE, POOL, RACING } from "./breaks.ts";
 import { passkey } from "../../passkey.ts";
 import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
@@ -374,11 +374,9 @@ const DOWN = "The game is not running right now";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
-const LATE = "Short break: the price is late. Your squares stay.";
-const RACING = "Short break: the price moves too fast. Your squares stay.";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
-  const text = breaks.show(why, performance.now(), why === LATE || why === RACING);
+  const text = breaks.show(why, performance.now());
   if ($("closed").textContent !== text) $("closed").textContent = text;
   $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && !why.startsWith("Too many calls");
 }
@@ -472,8 +470,6 @@ async function open() {
     },
   });
 
-  /** Since when a column that should be open is not. */
-  let missing = 0;
   // The contract sells nothing until it has a minute of unbroken prices.
   const whyClosed = async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
@@ -490,9 +486,7 @@ async function open() {
     if (unsold) return unsold;
     // The keeper opens each column well before, unless the contract says that the pool loses too fast.
     const { value: room } = await Tapline.v0_1.room.view({ client, address: app, args: { column: BigInt(next + 1) } });
-    // It may come a moment late, as after a break.
-    missing = room === null ? missing || performance.now() : 0;
-    return missing && performance.now() - missing > 2000 ? "No new squares for now: the pool lost too much lately, or its keeper is away" : "No square is open right now";
+    return room === null ? POOL : "No square is open right now";
   };
 
   let asking = false;
@@ -518,9 +512,7 @@ async function open() {
       const args = { column: BigInt(column), columns: BigInt(COLUMNS), row: BigInt(row), rows: BigInt(ROWS) };
       const { value } = await Tapline.v0_1.board.view({ client, address: app, args });
       board = { column, row, pays: value.map(Number) };
-      const isOpen = prices.length && board.pays.some(Boolean);
-      if (isOpen) missing = 0;
-      closed(isOpen ? "" : await whyClosed());
+      closed(prices.length && board.pays.some(Boolean) ? "" : await whyClosed());
       answered = performance.now();
       failed = undefined;
     } catch (e) {

@@ -1,3 +1,9 @@
+export const LATE = "Short break: the price is late. Your squares stay.";
+export const RACING = "Short break: the price moves too fast. Your squares stay.";
+/** Columns may also just come a moment late. */
+export const POOL = "No new squares for now: the pool lost too much lately, or its keeper is away";
+const SHORT = [LATE, RACING, POOL];
+
 /** Most breaks are over before anyone could read of them, and what is shown stays as long as it takes to read. */
 const READ_MS = 1500;
 /** One that comes back this soon is the same. */
@@ -13,9 +19,9 @@ export class Breaks {
   #told = "";
 
   /** What to show at `now`, if nobody can tap because of `why`. */
-  show(why: string, now: number, short: boolean) {
+  show(why: string, now: number) {
     this.why = why;
-    if (short) {
+    if (SHORT.includes(why)) {
       // Nobody asked for a while, as with the page hidden.
       if (now - this.#last > SAME_MS) this.#began = this.#shown = undefined;
       this.#began ??= now;

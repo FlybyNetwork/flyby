@@ -9,7 +9,7 @@ hands a piece of its state to a *session*: a fast chain running
 every tap, is committed to Stellar when the app asks, and goes
 home when the app is done. Stellar stays the record's owner throughout. A call was signed, run and
 confirmed in 15 ms on our server while it ran all our apps, with [our patches to the engine](#the-quicker-engine).
-The release that `npm start` installs takes about 9 ms more. A tap from a home 47 ms away, there and back, took 76 ms
+The release that `npm start` installs takes about 8 ms more. A tap from a home 47 ms away, there and back, took 76 ms
 ([how we measured](#on-stellar-testnet)).
 
 Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
@@ -23,8 +23,7 @@ Stellar takes it, and an app can take its record home without the operator.
 - **Open ended.** A record is just bytes. Flyby knows nothing about the apps on
   it; ordinary Thruput contracts run on a session unchanged.
 - **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. Its contract
-  and page use only what every other app gets, but for one thing: the calls that take money out of our own apps
-  still pass when the session is nearly full.
+  and page use only what every other app can use.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
   Its garden grows on a timer and random values, and the top 20 players, computer players
   among them, are written to Stellar after every round won.
