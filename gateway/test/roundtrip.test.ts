@@ -428,9 +428,13 @@ test("timers run and dice are rolled, also across a restart", async () => {
   // The key is the same after a restart, and a player's own check agrees with the contract.
   await run(wallet, roll.invocation(game, gas(), { delegation, seed: randomSeed() }));
   await until("another die", async () => (await read()) > start + 25n + rolled + 30n);
-  const { events: drawn } = await readEvents(session.client, allOf([session.random]), 1n);
-  const asked = drawn.flatMap((e) => RandomRequestEvent.decode(e.event) ?? []);
-  const answered = drawn.flatMap((e) => RandomEvent.decode(e.event) ?? []);
+  // The engine lists events a moment after their block.
+  const { asked, answered } = await until("both answers' events", async () => {
+    const { events: drawn } = await readEvents(session.client, allOf([session.random]), 1n);
+    const asked = drawn.flatMap((e) => RandomRequestEvent.decode(e.event) ?? []);
+    const answered = drawn.flatMap((e) => RandomEvent.decode(e.event) ?? []);
+    return answered.length >= 2 ? { asked, answered } : undefined;
+  });
   assert.deepEqual([asked.length, answered.length], [2, 2]);
   const { value: key } = await FlybyRandom.v0_1.key.view({ client: session.client, address: session.random });
   assert(await checkRandom(asked[0]!, answered[0]!, key));

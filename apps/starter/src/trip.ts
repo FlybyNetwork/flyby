@@ -16,7 +16,7 @@ export class Trip {
   readonly contracts;
   /** Whose counter it is. */
   readonly owner;
-  /** Of its player on the session. With it and the owner a page finds the counter again after a reload. */
+  /** Of its player on the session. */
   readonly key;
   #ready?: Promise<void>;
   #user;

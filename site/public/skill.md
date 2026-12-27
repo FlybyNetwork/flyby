@@ -131,7 +131,8 @@ if it is not away already (`joined`). `apps/overgrow` is a whole game on one.
 - Timers: `schedule`, every 50 ms or slower. One that was dropped still reads as set, so let any call that finds its
   work overdue do it and schedule again. [More](https://flyby.network/docs/timers/)
 - Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value as soon as
-  you ask for it, so take no more bets from then on.
+  you ask for it, so take no more bets from then on. Where players share a value, the operator can also work it out
+  early and steer it with a last bet of its own: say so on your page, or give each player a value of their own.
 - Prices: `quote` and `range`, for BTC/USD and XLM/USD
 - Tokens: `exit` to cash out
 
