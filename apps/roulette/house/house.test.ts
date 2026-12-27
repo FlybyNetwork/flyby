@@ -27,7 +27,7 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
 });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; refuse?: number; stop?: number } = {}) {
+async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; thrown?: number; refuse?: number; stop?: number } = {}) {
   let now = at;
   t.mock.method(Date, "now", () => now);
   const dir = mkdtempSync(join(tmpdir(), "house-"));
@@ -46,7 +46,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   t.mock.method(bank, "view", async () => ({ value: banked }));
   t.mock.method(ball, "view", async ({ args }: { args: { round: bigint } }) => {
     const stage = balls[Number(args.round)];
-    return { value: stage === undefined ? null : { stage, number: 0 } };
+    return { value: stage === undefined ? null : { stage, number: 0, since: BigInt(world.thrown ?? closes(Number(args.round))) } };
   });
   t.mock.method(betsOf, "view", async ({ args }: { args: { round: bigint; player: ContractAddress } }) => ({
     value: bets.get(`${args.round}/${args.player[0]}`) ?? Array(SPOTS).fill(0n),
@@ -196,6 +196,16 @@ test("it throws a ball that nobody threw, and gives a round back whose ball neve
   await it.house.act();
   await it.house.act();
   assert.deepEqual(it.calls, [`spin ${ROUND}`, `void ${ROUND} of 7`]);
+});
+
+test("a ball that was thrown late is not given up before its own two minutes are over", async (t) => {
+  const thrown = closes(ROUND) + 100_000;
+  const it = await house(t, thrown + LOST_MS - 100, {}, { balls: { [ROUND]: ROLLING }, thrown });
+  await it.house.act();
+  assert.ok(!it.calls.includes(`void ${ROUND} of 7`));
+  it.to(thrown + LOST_MS + 100);
+  await it.house.act();
+  assert.ok(it.calls.includes(`void ${ROUND} of 7`));
 });
 
 test("after a stop it still finds a ball that is stuck, whoever bet on it", async (t) => {

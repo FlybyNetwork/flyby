@@ -23,13 +23,12 @@ const { PriceEvent } = flyby_engine.v0_1;
 
 interface Round extends Bets {
   isThrown: boolean;
-  isVoid: boolean;
   run?: Run;
   /** The ball was seen to rest, or it did before this page came. */
   isTold: boolean;
 }
 const nothing = Array<bigint>(SPOTS).fill(0n);
-const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, isThrown: false, isVoid: false, isTold: false });
+const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, isThrown: false, isTold: false });
 
 const play = startSounds($<HTMLButtonElement>("mute"));
 const clock = sessionClock();
@@ -98,8 +97,6 @@ function draw() {
     ? [staked ? `${dollars(staked)} on the table` : "Tap the table to bet", staked ? "Add more, or wait for the ball." : "One table for everyone. Test dollars, no wallet."]
     : hasLanded
     ? [called(number), !staked ? "The next round is about to open." : won > staked ? `You won ${dollars(won - staked)}` : won ? `${dollars(won)} of your ${dollars(staked)} came back` : "Nothing for you this time"]
-    : seen.isVoid
-    ? ["This ball never landed", "Every bet is given back."]
     : ["No more bets", staked ? `${dollars(staked)} of yours rides on this ball.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
   put(state, head);
   put(detail, more);
@@ -109,7 +106,7 @@ function draw() {
   put($("all"), dollars(total(seen.all)));
   put($("result"), signed(result));
   $("result").className = result > 0n ? "up" : "";
-  put($("balance"), money ? dollars(money) : "–");
+  put($("balance"), money === undefined ? "–" : dollars(money));
 
   // The session knows the number before the ball shows it.
   const latest = table?.numbers.slice(now < rests(table.round) ? 1 : 0) ?? [];
@@ -234,7 +231,6 @@ const joined = join().then(({ flyby, contracts }) => {
         const seen = known ?? fresh();
         rounds.set(of, seen);
         seen.isThrown ||= !!ball;
-        seen.isVoid = ball?.stage === 3n;
         // A ball that is on its way here goes on from where it is.
         if (ball?.number !== undefined) seen.run ??= runTo(ball.number, known?.isThrown ? clock.now() - closes(of) : 0);
       }

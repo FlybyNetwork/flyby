@@ -72,7 +72,10 @@ impl Roulette {
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &table(&env));
-        env.storage().instance().set(&Key::Last, &state);
+        // A session can commit anything. If it is no table, the one it was lent stays.
+        if decode(&state).is_ok() {
+            env.storage().instance().set(&Key::Last, &state);
+        }
     }
 
     /// The latest numbers, once a ball has landed.

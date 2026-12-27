@@ -126,9 +126,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   async function isOver(of: string, round: number) {
     const address = engineAddress(of);
     const args = { round: BigInt(round) };
-    const stage = (await ball.view({ client, address, args })).value?.stage;
-    if (stage === undefined || stage === LANDED || stage === VOID) return true;
-    const late = Date.now() - closes(round);
+    const on = (await ball.view({ client, address, args })).value;
+    const stage = on?.stage;
+    if (!on || stage === LANDED || stage === VOID) return true;
+    const late = Date.now() - Number(on.since);
     const help = late > LOST_MS ? giveBack : late > LATE_MS && stage === WAITING ? spin : undefined;
     if (help) await run(owner, help.invocation(address, gas(), args), help);
     return false;

@@ -77,6 +77,20 @@ fn a_silent_session_loses_the_table() {
 }
 
 #[test]
+fn a_state_that_is_no_table_is_not_kept_when_it_is_taken_back() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.table(6, &[1]), true));
+    let id = w.open();
+    assert!(w.commit(id, 1, &Bytes::from_array(&w.chain, &[1, 2, 3]), false));
+    let ready = w.game.close();
+    w.chain.ledger().set_sequence_number(ready);
+    w.game.rollback();
+    assert_eq!(w.game.last().unwrap().spins, 6);
+    w.open();
+}
+
+#[test]
 fn a_number_that_is_not_on_the_wheel_does_not_come_home() {
     let w = world();
     let id = w.open();
