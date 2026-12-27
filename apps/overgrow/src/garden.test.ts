@@ -33,3 +33,10 @@ test("a seed has room while ground is bare, and in a full garden only beside eno
   assert.equal(garden.hasRoom(cells(100, 0), 0), true);
   assert.equal(garden.hasRoom(cells(100, 0), 3), false);
 });
+
+test("the most cells lead, and nobody does if two have as many", () => {
+  const cells = (...held: number[]) => Uint8Array.from(held.flatMap((n, seat) => Array(n).fill(seat + 1)));
+  assert.equal(garden.leader(cells(3, 5, 4)), 1);
+  assert.equal(garden.leader(cells(5, 5, 4)), undefined);
+  assert.equal(garden.leader(new Uint8Array(garden.SIDE ** 2)), undefined);
+});
