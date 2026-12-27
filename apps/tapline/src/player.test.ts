@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { type Flyby, NotTaken } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
-import { address, localStorage, session } from "../../pretend.ts";
+import { address, session } from "../../pretend.ts";
 import { DOLLAR, inUnits, STAKES } from "./market.ts";
 import { Player } from "./player.ts";
 import { tapline } from "./tapline.ts";
@@ -117,22 +116,13 @@ test("a faucet that refuses is asked again by the next tap, and one that is out 
   assert.equal(asked, 3);
 });
 
-test("dollars go to the account the player named, and XLM from before to the one it came from", async () => {
-  const { flyby, asked, balances } = fresh();
-  const [wallet, mine] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
-  localStorage.setItem("tapline-account-hub", wallet);
-  balances[XLMS] = 87n * DOLLAR;
+test("one who cashed out gets new dollars with the next tap", async () => {
+  const { flyby, balances } = fresh();
   const player = new Player(flyby, address(1));
-  assert.equal(player.payee, undefined);
   await player.ready();
-  player.payee = mine;
-  const reopened = new Player(flyby, address(1));
-  assert.equal(await reopened.cashOutDollars(reopened.payee!), 1000n * DOLLAR);
-  assert.deepEqual([balances[XLMS], balances[DOLLARS]], [87n * DOLLAR, 0n]);
-  assert.equal(await reopened.cashOut(reopened.account), 87n * DOLLAR);
-  assert.deepEqual(asked.exits, [mine, wallet]);
-  // The next tap brings new dollars, though they were cashed out and not lost.
-  assert.equal(await reopened.ready(), true);
+  assert.equal(await player.cashOutDollars(), 1000n * DOLLAR);
+  assert.equal(balances[DOLLARS], 0n);
+  assert.equal(await player.ready(), true);
 });
 
 /** A session after some taps, 20 to a column: all but the last `open` are settled, latest first. */
