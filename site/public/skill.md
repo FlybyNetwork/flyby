@@ -1,6 +1,6 @@
 ---
 name: flyby
-description: Build a Stellar contract whose state runs at 10 ms blocks in a Flyby session and settles back on Stellar. Use for games, live markets or anything on Stellar that has to react faster than a ledger.
+description: Build a Stellar contract whose state runs in a Flyby session, which aims for a block every 10 ms while in use, and settles back on Stellar. Use for games, live markets or anything on Stellar that has to react faster than a ledger.
 ---
 
 # Build on Flyby

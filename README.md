@@ -8,7 +8,7 @@ hands a piece of its state to a *session*: a fast chain running
 [Thruput](https://github.com/thruputchain) contracts. The state changes there with
 every tap, is committed to Stellar when the app asks, and goes
 home when the app is done. Stellar stays the record's owner throughout. A call was signed, run and
-confirmed in 15 ms on our server while it ran all our apps, with [our patches to the engine](#the-quicker-engine).
+confirmed in 15 ms at the median on our server while it ran all our apps, with [our patches to the engine](#the-quicker-engine).
 In a fresh session it takes 12 ms, and 20 with the release that `npm start` installs. A tap from a home 47 ms away, there and back, took 76 ms
 ([how we measured](#on-stellar-testnet)).
 
@@ -26,8 +26,8 @@ Stellar takes it, and an app can take its record home without the operator.
   and page use only what every other app can use. When a session is nearly full, only cash-outs and the ways out
   that its operator lists still pass, and the public session lists those of our own apps.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
-  Its garden grows on a timer and random values, and the top 20 players, computer players
-  among them, are written to Stellar after every round won.
+  Its garden grows on a timer and random values, and the top 20 players are
+  written to Stellar after every round won. Computer players can get into it too.
 - **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
   Its contract always holds what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
@@ -194,7 +194,7 @@ Hub: [`CDD427BK…HGXI`](https://stellar.expert/explorer/testnet/contract/CDD427
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
 Signing a call that adds one to a counter, to seeing it confirmed, took 15 ms at the median in the session
-that runs all our apps, with the player on the same server. Far away it takes at least one trip there and
+that runs all our apps, on our engine, with the player on the same server. Far away it takes at least one trip there and
 back longer: 33 taps on Tapline from a home 47 ms away, there and back, took 76 ms at the median and 158 ms at worst.
 
 A fresh session is a little faster. These are medians, with the 95th percentile in brackets, for players who
