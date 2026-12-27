@@ -139,3 +139,10 @@ test("each player has rounds of their own, and the first one those from before t
   assert.deepEqual((await player.owed(9, closes(9))).map(({ round }) => round), [1, 2]);
   assert.equal(localStorage.getItem(another), "[7]");
 });
+
+test("a round that an old tab still adds to the list from before is not lost", () => {
+  const { player } = playing([1, 2], {});
+  localStorage.setItem(`roulette-rounds-${app}`, "[2,3]");
+  assert.deepEqual(player["rounds"](address(1)), [1, 2, 3]);
+  assert.equal(localStorage.getItem(`roulette-rounds-${app}`), null);
+});
