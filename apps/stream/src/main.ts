@@ -75,7 +75,7 @@ async function read() {
 function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
   [balance, ready, now] = [mine, approved && mine >= TOKEN, found];
   draw();
-  list().catch((e) => console.warn("Could not read what was sent:", e));
+  void list();
 }
 
 let listing = false;
@@ -86,7 +86,12 @@ async function list() {
   try {
     for (let of: typeof now | null = null; of !== now; ) {
       of = now;
-      const sent = of ? await payouts(of) : [];
+      const sent = of ? await payouts(of).catch((e) => console.warn("Could not read what was sent:", e)) : [];
+      if (!sent) {
+        await new Promise((done) => setTimeout(done, 2000));
+        of = null;
+        continue;
+      }
       if (of?.id !== now?.id) continue;
       $("payouts").replaceChildren(...sent.slice(0, SHOWN).map((amount) => {
         const row = document.createElement("li");

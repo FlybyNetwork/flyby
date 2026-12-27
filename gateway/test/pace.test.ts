@@ -46,6 +46,21 @@ test("an engine that makes blocks on demand makes them steadily while someone is
   assert.equal(pace.blockMs(), 500);
 });
 
+test("after a pause the steady blocks are back with the first who comes", async (t) => {
+  const { url, said, becomes } = await engine(t);
+  const pace = startPace(url, 10, failed, 60_000, undefined, true);
+  t.after(pace.stop);
+  for (const comes of [pace.called, pace.shown]) {
+    await becomes(GAP_MS, 9);
+    for (let i = 0; i < 160 && said.heartbeatMilliseconds === 9; i++) await sleep(50);
+    // Right after the look of each second, so that the next cannot be what does it.
+    assert.equal(said.heartbeatMilliseconds, HEARTBEAT_MS);
+    void comes();
+    await sleep(300);
+    assert.equal(said.heartbeatMilliseconds, 9);
+  }
+});
+
 test("once calls make the blocks no empty ones come between, and none come steadily for nobody", async (t) => {
   const { url, said, becomes } = await engine(t);
   let [calls, each, at] = [0, 0, performance.now()];

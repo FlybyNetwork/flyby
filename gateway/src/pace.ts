@@ -81,6 +81,14 @@ export function startPace(
     return change;
   }
 
+  /** Notes that someone is there, and says whether nobody was. */
+  function arrives() {
+    const now = performance.now();
+    const alone = now >= here;
+    here = now + HERE_MS;
+    return alone && onDemand;
+  }
+
   /** Those who ask meanwhile share the answer, or a silent engine would keep the last of them waiting for all. */
   const hurry = () => (speedUp ??= set(quickMs).finally(() => (speedUp = undefined)));
 
@@ -111,17 +119,17 @@ export function startPace(
     blockMs: () => blockMs,
     /** Someone made a call or began to follow events. */
     async called() {
-      here = performance.now() + HERE_MS;
+      const first = arrives();
       until = Math.max(until, performance.now() + lingerMs);
-      if (sparing || (blockMs === quickMs && !unsure)) return;
+      if (sparing || (blockMs === quickMs && !unsure && !first)) return;
       const faster = hurry();
       if (!onDemand) await faster;
     },
     /** A page shows the height to someone. */
     shown() {
-      here = performance.now() + HERE_MS;
+      const first = arrives();
       until = Math.max(until, here);
-      if (!sparing && blockMs !== quickMs) void hurry();
+      if (!sparing && (blockMs !== quickMs || first)) void hurry();
     },
     /** Whether to run slowly even with someone there. */
     spare(yes: boolean) {
