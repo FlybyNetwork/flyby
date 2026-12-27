@@ -2,6 +2,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { addressOf, type ContractSigner, engineAddress, type Flyby, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { playAs } from "./names.ts";
 import { STORAGE } from "./storage.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
@@ -56,6 +57,7 @@ export class Account {
     this.stellar = Keypair.fromRawEd25519Seed(stellar);
     this.wallet = flyby.wallet(engine);
     this.address = this.wallet.account.address;
+    playAs(flyby, this.wallet);
   }
 
   /** The wallet's account, if the player chose one. */

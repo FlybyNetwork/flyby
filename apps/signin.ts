@@ -4,6 +4,7 @@
 import { type ContractSigner, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim } from "./account.ts";
+import { copyButton, nameField, offerName } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { brief, signedIn, site, type Who, whoIs } from "./who.ts";
@@ -104,7 +105,7 @@ function whyNot(e: unknown, way: Way) {
   return way === "wallet" ? "The wallets did not load. Check your connection and try again." : "That did not work. Check your connection and try again.";
 }
 
-/** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. Gives what closes it. */
+/** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. */
 function ask({ name, line, network }: SignInOptions, done: (who: Who) => string | undefined, closed: () => void) {
   /** What was asked for last. Once it is over, nothing more of it may start, and an answer comes too late. */
   let asked = new AbortController();
@@ -133,8 +134,9 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
     el("div", { className: "sign-ways" }, ...ways.map(({ button }) => button)));
   const second = el("div", { className: "sign-view" },
     el("h2", {}, back, "Connect Wallet"), el("p", { className: "sign-line" }, "Pick yours. It only tells us your address."), list);
+  const views = el("div", { className: "sign-views" }, first, second);
   const dialog: HTMLDialogElement = el("dialog", { id: "sign" },
-    el("div", { className: "sign-box" }, el("div", { className: "sign-views" }, first, second), fine,
+    el("div", { className: "sign-box" }, views, fine,
       el("button", { type: "button", className: "sign-round sign-close", ariaLabel: "Close", innerHTML: CROSS, onclick: () => dialog.close() })));
   dialog.setAttribute("aria-labelledby", "sign-title");
 
@@ -142,7 +144,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
     begin();
     busy();
     say("");
-    for (const one of [first, second]) one.inert = one !== view;
+    for (const one of views.children) (one as HTMLElement).inert = one !== view;
     focus?.focus();
   }
 
@@ -283,7 +285,14 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
   }, () => {});
   loadWallets().catch(() => {});
   if (!whyNoPasskey()) loadPasskeys().catch(() => {});
-  return end;
+  return {
+    end,
+    /** In place of the ways to sign in. */
+    put(view: HTMLElement) {
+      views.append(view);
+      show(view, view.querySelector("input") ?? undefined);
+    },
+  };
 }
 
 /** As in signin.css. */
@@ -291,12 +300,8 @@ const WIDE = 288;
 
 /** The address, and the way out. */
 function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean) {
-  const copy = el("button", { type: "button", onclick: () => {
-    navigator.clipboard.writeText(address).then(() => {
-      copy.textContent = "Copied";
-      setTimeout(() => { copy.textContent = "Copy address"; }, 1500);
-    }, () => { copy.textContent = "Select it above to copy"; });
-  } }, "Copy address");
+  const name = nameField();
+  const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
     const left = stays();
     if (!left) return out();
@@ -309,7 +314,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   const actions = el("div", {}, copy, look, leave);
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
-  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, el("p", { className: "sign-address" }, address), actions, sure);
+  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), actions, sure);
   menu.popover = "auto";
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
@@ -317,6 +322,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     actions.hidden = false;
     sure.hidden = true;
     look.hidden = !isPublic();
+    name.show();
     // Below the button, and on the page also where that is narrow.
     const { bottom, right } = button.getBoundingClientRect();
     const wide = document.documentElement.clientWidth;
@@ -338,7 +344,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   const told: ((who: SignedIn | undefined) => void)[] = [];
   let who: SignedIn | undefined;
   /** While the dialog is open. */
-  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; close: () => void; wanted?: string } | undefined;
+  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; dialog: ReturnType<typeof ask>; wanted?: string; isIn?: true } | undefined;
   /** False in a browser that keeps nothing for us: then only this page knows who signed in. */
   let isKept = true;
   let net: StellarNetwork | undefined;
@@ -385,10 +391,11 @@ export function startSignIn(options: SignInOptions): SignIn {
       location.reload();
       return;
     }
-    asking = undefined;
-    now.close();
     for (const tell of told) tell(who);
-    now.done(who!);
+    now.isIn = true;
+    const offer = offerName(now.dialog.end);
+    if (offer) now.dialog.put(offer);
+    else now.dialog.end();
   }
 
   function need(wanted?: string): Promise<SignedIn> {
@@ -397,12 +404,13 @@ export function startSignIn(options: SignInOptions): SignIn {
     let done!: (who: SignedIn) => void;
     let fail!: (why: Error) => void;
     const answer = new Promise<SignedIn>((then, or) => ([done, fail] = [then, or]));
-    const close = ask(options, here, () => {
-      if (!asking) return;
+    const dialog = ask(options, here, () => {
+      const isIn = asking?.isIn;
       asking = undefined;
-      fail(new NotSignedIn("The dialog was closed"));
+      if (isIn) done(who!);
+      else fail(new NotSignedIn("The dialog was closed"));
     });
-    asking = { answer, done, close, wanted };
+    asking = { answer, done, dialog, wanted };
     return answer;
   }
 
@@ -428,7 +436,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if ((who && !isKept) || now?.address === who?.address) return;
     if (who || !now || !enter(now)) return location.reload();
     // What was pressed in this tab was pressed before, and maybe nobody looks at it.
-    asking?.close();
+    asking?.dialog.end();
     for (const tell of told) tell(who);
   }
 

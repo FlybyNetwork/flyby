@@ -12,15 +12,15 @@
 [data-sign="in"][data-sign][data-sign] { padding: 0 12px; color: var(--sign-ink); background: transparent; border-color: var(--sign-line); }
 [data-sign="in"][data-sign][data-sign]:hover, [data-sign="in"][data-sign][data-sign][aria-expanded="true"] { border-color: var(--sign-quiet); }
 
-#sign, #sign-menu {
+#sign, :is(#sign-menu, .sign-card) {
   color: var(--sign-ink); background: var(--sign-ground); border: 1px solid var(--sign-line); font: 400 14px/20px var(--sign-font); letter-spacing: 0; text-align: left;
 }
-#sign *, #sign-menu * { box-sizing: border-box; margin: 0; }
-#sign :is(button, a), #sign-menu :is(button, a) {
+#sign *, :is(#sign-menu, .sign-card) * { box-sizing: border-box; margin: 0; }
+#sign :is(button, a), :is(#sign-menu, .sign-card) :is(button, a) {
   all: unset; box-sizing: border-box; color: var(--sign-ink); font: 500 14px/20px var(--sign-font); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
-#sign [hidden], #sign-menu [hidden] { display: none !important; }
-#sign :focus-visible, #sign-menu :focus-visible, [data-sign][data-sign][data-sign]:focus-visible { outline: 2px solid var(--sign-accent); outline-offset: 2px; }
+#sign [hidden], :is(#sign-menu, .sign-card) [hidden] { display: none !important; }
+#sign :focus-visible, :is(#sign-menu, .sign-card) :focus-visible, [data-sign][data-sign][data-sign]:focus-visible { outline: 2px solid var(--sign-accent); outline-offset: 2px; }
 
 /* Held at its top, so that it does not move when the text in it gets longer. */
 #sign {
@@ -82,18 +82,45 @@
 #sign .sign-fine { min-height: 36px; margin-top: 20px; font-size: 13px; line-height: 18px; color: var(--sign-quiet); text-wrap: pretty; }
 #sign .sign-wrong { font-weight: 500; color: var(--sign-ink); }
 
-#sign-menu { position: fixed; inset: auto; width: min(288px, 100vw - 32px); margin: 0; padding: 6px; border-radius: min(var(--sign-radius), 14px); box-shadow: 0 12px 32px rgb(0 0 0 / 0.28); }
-#sign-menu:popover-open { animation: sign-in 0.12s ease-out; }
-#sign-menu p { padding: 8px 10px; font-size: 13px; line-height: 18px; color: var(--sign-quiet); }
-#sign-menu .sign-address { margin: 0 0 6px; padding-bottom: 12px; font-size: 13px; overflow-wrap: anywhere; user-select: all; border-bottom: 1px solid var(--sign-line); border-radius: 0; }
-#sign-menu :is(button, a) { display: block; width: 100%; padding: 8px 10px; border-radius: calc(min(var(--sign-radius), 14px) * 0.6); }
-#sign-menu :is(button, a):hover { background: color-mix(in srgb, var(--sign-ink) 6%, transparent); }
-#sign-menu :focus-visible { outline-offset: -2px; }
+/* What a player is called, wherever one is named. */
+.player.player.player {
+  all: unset; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.player.player.player:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.player.player.player:focus-visible { outline: 2px solid var(--sign-accent); outline-offset: 2px; }
+
+:is(#sign, #sign-menu) .sign-name { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: end; }
+:is(#sign, #sign-menu) label { display: block; font-size: 13px; line-height: 18px; color: var(--sign-quiet); }
+:is(#sign, #sign-menu) input {
+  all: unset; box-sizing: border-box; display: block; width: 100%; height: 40px; margin-top: 4px; padding: 0 12px; font: 400 16px/20px var(--sign-font); color: var(--sign-ink);
+  border: 1px solid var(--sign-line); border-radius: calc(min(var(--sign-radius), 14px) * 0.6);
+}
+:is(#sign, #sign-menu) input::placeholder { color: var(--sign-quiet); opacity: 1; }
+:is(#sign, #sign-menu) input[aria-invalid="true"] { border-color: var(--sign-ink); }
+:is(#sign, #sign-menu) .sign-name button {
+  display: grid; place-items: center; width: 72px; height: 40px; padding: 0; text-align: center; color: var(--sign-on-accent); background: var(--sign-accent); border-radius: calc(min(var(--sign-radius), 14px) * 0.6);
+}
+:is(#sign, #sign-menu) .sign-name button:hover { background: color-mix(in srgb, var(--sign-accent) 88%, var(--sign-ink)); }
+:is(#sign, #sign-menu) .sign-name [aria-busy="true"] { opacity: 0.6; }
+:is(#sign, #sign-menu) .sign-name p { grid-column: 1 / -1; padding: 8px 0 0; font-size: 13px; line-height: 18px; color: var(--sign-ink); }
+#sign .sign-name { margin-top: 20px; }
+#sign .sign-skip { align-self: start; margin-top: 12px; padding: 10px 0; color: var(--sign-quiet); }
+#sign .sign-skip:hover { color: var(--sign-ink); }
+#sign-menu .sign-name { padding: 8px 10px 14px; }
+
+:is(#sign-menu, .sign-card) { position: fixed; inset: auto; width: min(288px, 100vw - 32px); margin: 0; padding: 6px; border-radius: min(var(--sign-radius), 14px); box-shadow: 0 12px 32px rgb(0 0 0 / 0.28); }
+:is(#sign-menu, .sign-card):popover-open { animation: sign-in 0.12s ease-out; }
+:is(#sign-menu, .sign-card) > b { display: block; padding: 8px 10px 0; font: 500 14px/20px var(--sign-font); }
+:is(#sign-menu, .sign-card) p { padding: 8px 10px; font-size: 13px; line-height: 18px; color: var(--sign-quiet); }
+:is(#sign-menu, .sign-card) .sign-address { margin: 0 0 6px; padding-bottom: 12px; font-size: 13px; overflow-wrap: anywhere; user-select: all; border-bottom: 1px solid var(--sign-line); border-radius: 0; }
+:is(#sign-menu, .sign-card) :is(button, a) { display: block; width: 100%; padding: 8px 10px; border-radius: calc(min(var(--sign-radius), 14px) * 0.6); }
+:is(#sign-menu, .sign-card) :is(button, a):hover { background: color-mix(in srgb, var(--sign-ink) 6%, transparent); }
+:is(#sign-menu, .sign-card) :focus-visible { outline-offset: -2px; }
 
 @media (max-width: 480px) {
   [data-sign][data-sign][data-sign] { padding: 0 12px; }
   [data-sign="in"][data-sign][data-sign] { padding: 0 9px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #sign, #sign *, #sign::backdrop, #sign *::after, #sign-menu, [data-sign][data-sign][data-sign] { animation: none !important; transition: none !important; }
+  #sign, #sign *, #sign::backdrop, #sign *::after, :is(#sign-menu, .sign-card), [data-sign][data-sign][data-sign] { animation: none !important; transition: none !important; }
 }
