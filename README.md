@@ -325,9 +325,12 @@ The rest is for who builds on it or runs one.
   those: XFS made with `mkfs.xfs -b size=1024` took 3 KB a block for them where its usual 4 KB
   units took 8, at the same speed.
   `/status` says how many GB are left, and the gateway warns in its log below 10.
-- **It starts again by itself.** What was written over stays in the engine's memory until a
-  start. So the public site ends its session, and Docker starts it, once a tenth of that memory
-  has filled up while nobody was there for five minutes, or a fifth in any case.
+- **It starts again by itself.** Beside what contracts store, the engine keeps about a
+  kilobyte for each block and call until a start. So the public site ends its session, and
+  Docker starts it, once the engine has grown by 1 GB and nobody was there for five minutes.
+  Thruput's stock engine also keeps what was written over until nine tenths of its memory are
+  in use, by when the session takes no more calls: restart that one before 35%. Ours
+  (`fast-engine`) clears it after every tenth.
 - **A new session starts empty.** When an operator stops one for good, its records can
   be taken home after an hour, if their app's contract asks for it. All here do
   but the auction, which could pay a seller twice. Tokens can only be cashed out while it

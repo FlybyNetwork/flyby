@@ -136,3 +136,14 @@ test("pages that go on asking of a silent engine do not make a caller wait longe
   // The question that is out, and one of the loop's own before it, each given up after three seconds.
   assert(Date.now() - from < 7000, `${Date.now() - from} ms`);
 });
+
+test("one who only looked counts as there for as long as one who called", async (t) => {
+  const { url } = await engine(t);
+  const pace = startPace(url, 10, failed, 8000, undefined, true);
+  t.after(pace.stop);
+  pace.shown();
+  await sleep(6000);
+  assert.equal(pace.alone(), false);
+  await sleep(2500);
+  assert.equal(pace.alone(), true);
+});

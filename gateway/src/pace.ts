@@ -39,6 +39,7 @@ export function startPace(
   // By a clock that nobody sets.
   let until = performance.now() + lingerMs;
   let here = performance.now() + HERE_MS;
+  let seen = performance.now();
   let sparing = false;
   let busy = false;
   let counted = { calls: sent(), at: performance.now() };
@@ -86,6 +87,7 @@ export function startPace(
     const now = performance.now();
     const alone = now >= here;
     here = now + HERE_MS;
+    seen = now;
     return alone && onDemand;
   }
 
@@ -117,8 +119,8 @@ export function startPace(
 
   return {
     blockMs: () => blockMs,
-    /** Whether nobody was there for a while. */
-    alone: () => performance.now() >= until,
+    /** Whether nobody was there for a while, not even to look. */
+    alone: () => performance.now() >= seen + lingerMs,
     /** Someone made a call or began to follow events. */
     async called() {
       const first = arrives();

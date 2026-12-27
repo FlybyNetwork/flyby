@@ -11,7 +11,7 @@
 <li>A session without a council makes a block every 10 ms while someone calls it, not only as calls come. A page that shows the height can ask for the same with <a href="/docs/reference/http/#status"><code>/status?shown</code></a>.</li>
 <li><b>Look at your app:</b> the docs did not say that a plain <code>set</code> of a value read before can lose one of <a href="/docs/session/#one-block">two calls in one block</a>. Write such a value with <code>set_exclusive</code>.</li>
 <li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> counts a request with <code>stellar</code> as half of one if it asks for 10 tokens or fewer. Our apps ask for 6, so about twice as many newcomers behind one address get in.</li>
-<li>A public session <a href="/docs/operator/">starts again by itself</a> to clear the engine's memory, before that fills up and slows it down. Without <code>--live</code>, run the gateway with <code>--rests</code>.</li>
+<li>A public session <a href="/docs/operator/">starts again by itself</a> when its engine has grown and nobody is there, and our engine clears what was written over long before that fills its memory. For one that you run yourself there is <code>--rests</code>.</li>
 <li>Opening a session takes one trip to the gateway instead of four, and Holdfast lets you in about twice as fast.</li>
 <li>Tapline zooms to the squares and prices there are, and shows the line from before you came. Overgrow shows a made-up garden, and says so, while nobody plays.</li>
 </ul>
