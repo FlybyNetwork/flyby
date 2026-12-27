@@ -1,5 +1,5 @@
 // Plays the odds against recorded offers of two exchanges, as the contract would sell them, and says what players got back.
-// Usage: node backtest/replay.ts FILE [row height in feed units] [extra margin in thousandths] [feed: xlm, btc or fut] [seconds between bets] [--write]
+// Usage: node backtest/replay.ts FILE [row height in feed units] [extra margin in thousandths] [feed: xlm, agreed, btc or fut] [seconds between bets] [--write]
 // --write keeps some of the squares for the contract's tests and the page's.
 // FILE has a line for each change of the best offers: time in ms, source, bid, ask.
 
@@ -11,7 +11,7 @@ import { LOOKS, type Market, multiplier, ROWS } from "../src/odds.ts";
 const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "xlm", every = "3"] = process.argv.slice(2).filter((arg) => arg !== "--write");
 const height = BigInt(given);
 const pair = { row: height, more: BigInt(more) };
-const FROM = { xlm: ["kraken", "coinbase"], btc: ["btc"], fut: ["fut"] }[feed]!;
+const FROM = { xlm: ["kraken", "coinbase"], agreed: ["agreed"], btc: ["btc"], fut: ["fut"] }[feed]!;
 /** Who is ahead of the feed: a player may watch this one. */
 const LEADER = feed === "btc" ? "binfut" : "btc,binfut";
 const rows = readFileSync(file!, "utf8").trim().split("\n").map((line) => line.split(","));
