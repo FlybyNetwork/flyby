@@ -128,10 +128,12 @@ if it is not away already (`joined`). `apps/overgrow` is a whole game on one.
 
 ### Also there
 
-Timers (`schedule`, every 50 ms or slower): a timer that was dropped still reads as set, so let any call that finds its
-work overdue do it and schedule again ([more](https://flyby.network/docs/timers/)). Random values (`request`, with a seed from the player and a tag of their own),
-for which you take no more bets once you asked, as the operator knows the value at once. BTC/USD and XLM/USD prices
-(`quote`, `range`). Tokens (`exit` to cash out).
+- Timers: `schedule`, every 50 ms or slower. One that was dropped still reads as set, so let any call that finds its
+  work overdue do it and schedule again. [More](https://flyby.network/docs/timers/)
+- Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value as soon as
+  you ask for it, so take no more bets from then on.
+- Prices: `quote` and `range`, for BTC/USD and XLM/USD
+- Tokens: `exit` to cash out
 
 ## Client
 
@@ -141,7 +143,7 @@ import { clientOptions, engineAddress, gas, openFlyby, run } from "@flyby/sdk";
 const flyby = await openFlyby("http://127.0.0.1:8787");
 const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
 await flyby.faucet(player.account.address); // test networks only
-// `Counter` comes from src/garden.ts, which the build writes, and `app` from public/app.json, which `dev` writes.
+// `Counter` comes from src/garden.ts, which the build writes; `app` and `home` are in public/app.json, which `dev` writes.
 const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { delegation });
 await run(player, call);                    // signs, sends, waits
 ```
@@ -155,8 +157,8 @@ To show what Stellar holds, nobody has to sign:
 import { Client as Home } from "@flyby/sdk/bindings/stellar/garden/index.js";
 import { readOptions } from "@flyby/sdk";
 
-const home = new Home({ ...readOptions(flyby.status.network), contractId: app.home }); // from public/app.json
-const { result } = await home.count({ user });
+const onStellar = new Home({ ...readOptions(flyby.status.network), contractId: home });
+const { result } = await onStellar.count({ user });
 ```
 
 To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call its `again()`
