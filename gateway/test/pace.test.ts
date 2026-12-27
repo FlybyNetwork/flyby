@@ -30,8 +30,10 @@ test("an engine that makes blocks on demand makes them steadily while someone is
   t.after(pace.stop);
   await becomes(GAP_MS, 500);
   assert.equal(pace.blockMs(), 500);
+  assert.equal(pace.alone(), true);
   // A page that shows the height is someone, for as long as it goes on asking.
   pace.shown();
+  assert.equal(pace.alone(), false);
   await becomes(GAP_MS, 9);
   assert.equal(pace.blockMs(), 10);
   // Calls end sooner than that here, and must not cut it short.
