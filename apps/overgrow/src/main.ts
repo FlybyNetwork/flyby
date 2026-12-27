@@ -1,6 +1,3 @@
-import "@fontsource-variable/figtree";
-import "@fontsource/caprasimo";
-import "./style.css";
 import { engineAddress, type Flyby, NotTaken, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
@@ -14,29 +11,35 @@ import {
   around,
   Gardener,
   hasRoom,
+  leader,
   leaders,
   type Players,
   REST,
   ROUND,
+  SEATS,
   SEED_MS,
   SIDE,
   sizes,
   watch,
 } from "./garden.ts";
 import { Overgrow } from "./overgrow.ts";
-import { Painter, PLANTS } from "./painter.ts";
+import { letter, Painter, swatch } from "./painter.ts";
 import { Pretend } from "./pretend.ts";
 import { startSounds } from "./sounds.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const KEY = "overgrow-test-key";
-const FIRST = ["Bold", "Shy", "Wild", "Late", "Mossy", "Sunny", "Tall", "Stray", "Quiet", "Greedy", "Lucky", "Dusty", "Sweet", "Tangled", "Brave", "Sleepy"];
+const FIRST = ["Bold", "Cold", "Dark", "Far", "Fast", "High", "Late", "Lone", "Low", "Odd", "Prime", "Quiet", "Sharp", "Still", "Thin", "Wide"];
 /** A press this long before the next seed is ready counts, and waits for it. */
 const EARLY_MS = 400;
-const LAST = ["Bramble", "Clover", "Fern", "Poppy", "Thistle", "Nettle", "Marrow", "Ivy", "Sorrel", "Gourd", "Dahlia", "Radish", "Teasel", "Bindweed", "Yarrow", "Turnip"];
+const LAST = ["Array", "Beacon", "Carrier", "Cipher", "Delta", "Lattice", "Mesh", "Node", "Orbit", "Phase", "Prism", "Pulse", "Relay", "Sector", "Vector", "Vertex"];
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("garden");
+const start = $<HTMLButtonElement>("play");
+/** Whether a seat is being taken, and why the last try failed. */
+let taking = false;
+let denied = "";
 const painter = new Painter(canvas);
 const play = startSounds($<HTMLButtonElement>("mute"));
 /** The session, and what takes a seat in its garden, once both are here. */
@@ -47,13 +50,15 @@ let wins = 0;
 const signIn = startSignIn({
   app: "overgrow",
   name: "Overgrow",
-  line: "You get a garden name and a seat. The 20 best players are kept on Stellar.",
+  line: "You get a name and a seat. The 20 best players are kept on Stellar.",
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => (wins ? `Your ${wins === 1 ? "win" : `${wins} wins`}` : undefined),
 });
 let board: Board | undefined;
 let grownAt = 0;
+/** When this player last asked for a board that stopped to go on. */
+let wokenAt = Number.NEGATIVE_INFINITY;
 /** When the session was last out of reach: the garden is read again right after. */
 let lostAt = Number.NEGATIVE_INFINITY;
 /** When the garden was first read. */
@@ -75,6 +80,12 @@ let planted = false;
 /** The least that a seed took, there and back. */
 let quickest = Infinity;
 let noticeTimer = 0;
+/** Until when the page says that a press came too early. */
+let refusedAt = Number.NEGATIVE_INFINITY;
+/** Why there is no session, if so. */
+let trouble = "";
+/** Since when each place in the list of players stands. */
+let rankedAt = 0;
 
 const seatOf = (name?: string) => (name ? players.indexOf(name) : -1);
 
@@ -84,8 +95,14 @@ function called(address: string): string {
   return `${FIRST[a! % 16]} ${LAST[b! % 16]} ${c! + 1}`;
 }
 
-function notice(text: string, ms = 2500) {
+/** Only what has changed: most of this is asked for in every frame. */
+function put(id: string, text: string) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+
+function notice(text: string, ms = 2500, isBad = false) {
   $("notice").textContent = text;
+  $("notice").classList.toggle("bad", isBad);
   $("notice").classList.add("on");
   clearTimeout(noticeTimer);
   noticeTimer = window.setTimeout(() => $("notice").classList.remove("on"), ms);
@@ -99,62 +116,118 @@ const say = (text: string) => {
 };
 
 function describe(cell: number) {
-  if (pretending) return "The garden is asleep. Take a seat to wake it.";
+  if (pretending) return "Nobody is playing. Take a seat to start a round.";
   const plant = board?.cells[cell];
   const holder = plant && players[plant - 1];
-  const held = !plant ? "bare ground" : !holder ? "left by someone who is gone" : holder === me?.name ? "yours" : called(holder);
+  const held = !plant ? "empty" : !holder ? "held by someone who left" : holder === me?.name ? "yours" : called(holder);
   return `Row ${Math.floor(cell / SIDE) + 1}, column ${(cell % SIDE) + 1}: ${held}.`;
 }
 
 function person(address: string) {
   const name = document.createElement("span");
   name.textContent = called(address);
-  const tag = address === me?.name ? " you" : bots.includes(address) ? " computer" : "";
-  const small = document.createElement("small");
-  small.textContent = tag;
-  name.append(small);
+  const tag = address === me?.name ? "you" : bots.includes(address) ? "bot" : "";
+  if (tag) name.append(" ", Object.assign(document.createElement("small"), { textContent: tag }));
   return name;
 }
 
 function showPlayers() {
-  const list = $("players");
-  list.replaceChildren(
+  $("players").replaceChildren(
     ...players.flatMap((address, seat) => {
       if (!address) return [];
       const row = document.createElement("li");
       row.classList.toggle("me", address === me?.name);
       row.dataset.seat = String(seat);
-      row.style.setProperty("--plant", PLANTS[seat]![0]);
-      row.append(person(address), document.createElement("b"), document.createElement("i"));
+      row.append(swatch(seat, 20, 2, "#8a8f98", "#121316"), Object.assign(document.createElement("em"), { textContent: letter(seat) }), person(address), document.createElement("b"));
       return [row];
     }),
   );
+  rankedAt = 0;
   const seat = seatOf(me?.name);
   painter.mine = seat < 0 ? undefined : seat;
   // A seat is lost by sitting a round out.
   $("intro").hidden = seat >= 0;
   $("hand").hidden = seat < 0;
-  if (seat >= 0) $("you").innerHTML = `You are <b>${called(me!.name)}</b>`;
+  const taken = players.filter(Boolean).length;
+  $("players").style.setProperty("--count", String(taken));
+  $("nobody").hidden = taken > 0;
+  put("seats", `${taken} of ${SEATS} seats taken`);
+  if (!taking) {
+    start.disabled = seat < 0 && taken === SEATS;
+    start.textContent = start.disabled ? "All 8 seats taken" : "Take a seat";
+    put("why", denied || (start.disabled ? "One frees up when a player sits a round out." : "No money in this one."));
+    $("why").classList.toggle("bad", !!denied);
+  }
   showSizes();
 }
 
+const percent = (cells: number) => `${Math.round((100 * cells) / (SIDE * SIDE))}%`;
+
 function showSizes() {
   if (!board) return;
-  const held = sizes(board.cells);
-  for (const row of $("players").children as HTMLCollectionOf<HTMLElement>) {
-    const share = held[Number(row.dataset.seat)]! / (SIDE * SIDE);
-    row.style.setProperty("--share", String(share));
-    row.querySelector("b")!.textContent = `${Math.round(share * 100)}%`;
+  const held = sizes(board.cells), now = performance.now();
+  const rows = [...($("players").children as HTMLCollectionOf<HTMLElement>)];
+  // Two that are level would change places with every beat.
+  const isDue = now - rankedAt > 1000;
+  if (isDue) rankedAt = now;
+  const order = rows.map((row) => Number(row.dataset.seat)).sort((a, b) => held[b]! - held[a]!);
+  for (const row of rows) {
+    const seat = Number(row.dataset.seat);
+    if (isDue) row.style.setProperty("--place", String(order.indexOf(seat)));
+    row.classList.toggle("hot", seat === painter.watched);
+    row.style.setProperty("--share", String(held[seat]! / (SIDE * SIDE)));
+    row.querySelector("b")!.textContent = percent(held[seat]!);
   }
+}
+
+/** The round of somebody who sits, in a number and a line. */
+function showHand(seat: number, step: number, isStill: boolean) {
+  const held = sizes(board!.cells), mine = held[seat]!;
+  const first = leader(board!.cells), isOver = step >= ROUND, won = isOver && first === seat;
+  const place = held.filter((other) => other > mine).length + 1;
+  const [th, count] = [["st", "nd", "rd"][place - 1] ?? "th", players.filter(Boolean).length];
+  const by = first === undefined ? undefined : players[first];
+  put("share", !isOver ? percent(mine) : won ? "You won" : first === undefined ? "A draw" : by ? `${called(by)} won` : "Round over");
+  put("place", !isOver
+    ? count > 1 ? `of the board is yours, ${place}${th} of ${count}` : "of the board is yours"
+    : won ? `with ${percent(mine)} of the board` : first === undefined ? "Two shared the lead, so nobody won" : `with ${percent(held[first]!)}. You held ${percent(mine)}`);
+  $("hand").className = !isOver ? "" : won ? "won" : "over";
+
+  const wait = (readyAt - performance.now()) / 1000, isFull = !isOver && !hasRoom(board!.cells, seat), isKept = painter.kept !== undefined;
+  const isRefused = performance.now() - refusedAt < 900;
+  painter.ready = Math.max(0, Math.min(1, 1 - (wait * 1000) / SEED_MS));
+  $("seed").style.setProperty("--ready", String(isOver || isStill ? 0 : painter.ready));
+  $("seed").classList.toggle("bad", isRefused);
+  put("wait", isStill ? "Waiting for the board" : isOver ? (isKept ? "First seed set" : "Next round") : isRefused ? "Not ready yet" : wait > 0 ? `Next seed in ${wait.toFixed(1)} s` : "Seed ready");
+  const opens = `${Math.ceil((ROUND + REST - step) * (BEAT_MS / 1000))} s`;
+  put("hint", isStill ? "" : isKept
+    ? isFull ? `The board is full, so your seed goes in again on the empty one, in ${opens}.` : "It goes in when the empty board opens."
+    : isFull ? `The board is full, and a new seed is soon pushed out. Tap where yours goes on the empty one, in ${opens}.`
+    : isOver ? "The board starts empty. Tap where your first seed goes."
+    : planted ? "" : step > ROUND * 0.8 ? `Tap the board. This round is nearly over: an empty board opens in ${opens}.` : `Tap the board. A seed takes 9 cells, and you get one every ${SEED_MS / 1000} seconds.`);
+}
+
+const frame = [...document.querySelectorAll<SVGPathElement>("#frame path")];
+new ResizeObserver(([entry]) => {
+  const { width: size } = entry!.contentRect, [near, far] = [1, size - 1];
+  for (const path of frame) path.setAttribute("d", `M${size / 2} ${near}H${far}V${far}H${near}V${near}Z`);
+}).observe($("frame"));
+/** The time that is left runs around the board. */
+function showTime(step: number | undefined) {
+  const isOver = step !== undefined && step >= ROUND;
+  const part = step === undefined ? 0 : isOver ? (step - ROUND) / REST : 1 - step / ROUND;
+  $("frame").classList.toggle("over", isOver);
+  frame.at(-1)!.style.strokeDashoffset = (1 - Math.min(1, part)).toFixed(4);
 }
 
 const pretend = new Pretend();
 /** For those who want nothing to move, a picture of one half grown. */
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-if (still) for (let beat = 0; beat < ROUND / 2; beat++) pretend.step();
+if (still) for (let beat = 0; beat < ROUND / 2; beat++) pretend.grow();
 let pretending = false;
 /** Instead of an empty garden, or one that stopped, one the page makes up. Not for a player, who has to see the real one. */
 function showPretend(on: boolean) {
+  if (pretending !== on) document.body.classList.toggle("example", on);
   if (on && still) {
     if (!pretending) painter.show(pretend.cells);
   } else if (on) {
@@ -175,32 +248,21 @@ function showClock() {
   const asleep = !!board && !isLost && (sleptAt === grownAt || now - Math.max(grownAt || firstAt, lookedAt, lostAt) > (grownAt ? 3000 : 1000));
   sleptAt = asleep ? grownAt : undefined;
   showPretend(asleep && players.every((player) => !player));
-  const step = Number(board?.step ?? 0);
+  const isStill = !board || isLost || (asleep && !pretending);
+  const step = pretending ? pretend.step : Number(board?.step ?? 0), cells = pretending ? pretend.cells : board?.cells;
   const left = Math.ceil(((step < ROUND ? ROUND : ROUND + REST) - step) * (BEAT_MS / 1000));
-  $("left").textContent = asleep || isLost || !board ? "" : `${left} s`;
-  if (board) {
-    $("phase").textContent = isLost ? "The garden cannot be reached. Trying again." : asleep
-      ? pretending ? "The garden is asleep, so this one is made up. Take a seat to wake the real one." : "The garden is asleep. Take a seat to wake it."
-      : step < ROUND ? "left in this round" : "to the next round";
-  }
-  const ready = Math.min(1, 1 - (readyAt - performance.now()) / SEED_MS);
-  $("seed").style.setProperty("--ready", `${ready * 100}%`);
-  $("seed").lastElementChild!.textContent = ready >= 1 ? "Seed ready" : "Next seed";
+  painter.over = !isStill && step >= ROUND && cells ? { seat: leader(cells) } : undefined;
+  document.body.classList.toggle("still", isStill);
+  // A picture of a round has no time that goes by.
+  const isPicture = pretending && still;
+  put("left", isStill ? "\u2013" : isPicture ? "60" : String(left));
+  put("phase", isLost || trouble ? "Trying again" : !board ? "Connecting" : isStill ? "The board has stopped" : isPicture ? "seconds a round" : `${left === 1 ? "second" : "seconds"} ${step < ROUND ? "left" : "to the next round"}`);
+  // Between two beats it goes on, and never back.
+  const beat = pretending || still ? 0 : Math.min(1, (now - grownAt) / BEAT_MS);
+  showTime(isStill ? undefined : step < ROUND ? Math.min(ROUND - 0.01, step + beat) : step + beat);
   const seat = seatOf(me?.name);
-  const full = !!board && seat >= 0 && step < ROUND && !hasRoom(board.cells, seat);
-  const kept = painter.kept !== undefined;
-  $("hint").hidden = (planted && !full && !kept) || asleep || isLost || !board || seat < 0;
-  if (!$("hint").hidden) {
-    const opens = `${Math.ceil((ROUND + REST - step) * (BEAT_MS / 1000))} s`;
-    const hint = full && kept
-      ? `This garden is full, so your seed goes in again when an empty one opens, in ${opens}.`
-      : full ? `This garden is full, and a new seed is soon crowded out. Tap where yours goes in the empty one that opens in ${opens}.`
-      : kept ? `Your seed goes in when a new, empty garden opens, in ${opens}.`
-      : step >= ROUND
-      ? `A new, empty garden opens in ${left} s. Tap it to plant.`
-      : step > ROUND * 0.8 ? `Tap the garden to plant. This round is nearly over: an empty garden opens in ${left + (REST * BEAT_MS) / 1000} s.` : `Tap the garden to plant. You get a seed every ${SEED_MS / 1000} seconds.`;
-    if ($("hint").textContent !== hint) $("hint").textContent = hint;
-  }
+  put("tag", isLost ? "Can't reach the session. Trying again." : trouble || (!asleep ? "" : pretending ? "Example round. Nobody is playing right now." : seat < 0 ? "The board has stopped. Take a seat to start it." : "Starting the board."));
+  if (board && seat >= 0) showHand(seat, step, isStill);
   requestAnimationFrame(showClock);
 }
 requestAnimationFrame(showClock);
@@ -212,12 +274,14 @@ async function plant(cell: number) {
   const over = Number(board.step) >= ROUND;
   if (over || !hasRoom(board.cells, seat)) {
     painter.kept = cell;
-    say("Your seed goes in when a new, empty garden opens.");
+    say("Your seed goes in when an empty board opens.");
     // In a full garden it goes in now as well: a seat is lost by planting nothing for a round.
     if (over || planting || early > EARLY_MS) return play("plant");
   }
   if (planting || early > EARLY_MS) {
     play("refused");
+    refusedAt = performance.now();
+    painter.refuse(cell);
     return say("Your next seed is not ready yet.");
   }
   planting = true;
@@ -249,19 +313,20 @@ async function plant(cell: number) {
     }
     taken = planted = true;
     say("Planted.");
-    $("speed").textContent = `Last seed confirmed in ${Math.round(performance.now() - from)} ms`;
+    put("speed", `Last seed confirmed in ${Math.round(performance.now() - from)} ms`);
   } catch (e) {
     console.warn(e);
     // Nothing was planted, so the next one can go at once.
     if (refusal(e) || e instanceof NotTaken) {
       play("refused");
+      painter.refuse(cell);
       // By the session's clock it may be a little longer still.
       readyAt = e instanceof Error && e.message === "TooSoon" ? performance.now() + BEAT_MS : before;
     }
-    if (e instanceof Error && e.message === "RoundOver") notice("The round ended first");
-    if (e instanceof Error && e.message === "TooSoon") notice("Your next seed is not ready yet.");
-    else if (e instanceof NotTaken) notice(`${e.message}.`);
-    else if (!refusal(e)) notice("No answer. If your seed took, it will show in the garden.");
+    if (e instanceof Error && e.message === "RoundOver") notice("The round ended before your seed got there.", 2500, true);
+    if (e instanceof Error && e.message === "TooSoon") notice("Your next seed isn't ready yet.", 2500, true);
+    else if (e instanceof NotTaken) notice(`${e.message}.`, 5000, true);
+    else if (!refusal(e)) notice("No answer. If your seed was placed, it shows on the board.", 5000, true);
   } finally {
     answered(taken);
     planting = false;
@@ -288,6 +353,7 @@ async function press(cell?: number) {
     throw e;
   }
   if (cell !== undefined && seatOf(me?.name) >= 0) return plant(cell);
+  if (start.disabled && !taking) return notice("All 8 seats are taken. Try again next round.", 2500, true);
   painter.kept = cell ?? painter.kept;
   // Whoever is about to sit down plants the last cell they pressed.
   if (!start.disabled) await plantKept();
@@ -300,6 +366,9 @@ canvas.onpointerleave = () => {
   painter.aim = undefined;
 };
 // Unlike "pointerdown", never a right-click or a pinch.
+canvas.onfocus = () => {
+  if (canvas.matches(":focus-visible")) painter.aim ??= (SIDE * SIDE + SIDE) / 2;
+};
 canvas.onclick = (e) => void press(painter.cellAt(e));
 canvas.onkeydown = (e) => {
   const aim = painter.aim ?? (SIDE * SIDE + SIDE) / 2;
@@ -319,10 +388,11 @@ const key = () => Uint8Array.from(JSON.parse(playerKeys(KEY, () => JSON.stringif
 // From the start: a page from before a new session must not go on with it.
 whenMoved("/game.json", () => location.reload());
 
-const start = $<HTMLButtonElement>("play");
 /** Takes a seat, once the session is here. A press before that waits for it. */
 async function take() {
-  start.disabled = true;
+  taking = start.disabled = true;
+  start.ariaBusy = "true";
+  denied = "";
   start.textContent = "Taking a seat";
   await (await joined).sit();
 }
@@ -339,6 +409,7 @@ async function open() {
   const player = new Gardener(flyby, game.app, key());
   whenClosing(flyby);
   me = player;
+  trouble = "";
   const { network } = flyby.status;
   const home = new StellarOvergrow({
     contractId: game.home,
@@ -364,11 +435,8 @@ async function open() {
     $("standings").replaceChildren(
       ...leaders(winners, player.name).map((w) => {
         const row = document.createElement("li");
-        const name = person(toBase58(w.player));
-        name.prepend(`${w.place}. `);
-        const wins = document.createElement("b");
-        wins.textContent = String(w.wins);
-        row.append(name, wins);
+        row.classList.toggle("me", toBase58(w.player) === player.name);
+        row.append(Object.assign(document.createElement("em"), { textContent: w.place }), person(toBase58(w.player)), Object.assign(document.createElement("b"), { textContent: w.wins }));
         return row;
       }),
     );
@@ -395,10 +463,10 @@ async function open() {
       const took = performance.now() - from;
       if (session && Number(session.stateBlockHeight) >= (win?.block ?? 0)) wanted = listed(session.value);
       if (wanted) {
-        if (win && !wanted.includes(win.winner)) return say("That win is not enough for the standings yet.");
+        if (win && !wanted.includes(win.winner)) return say("That win isn't enough for the top 20 yet.");
         if (stellar && listed(stellar) === wanted) {
           if (win) return say(`Last win on Stellar in ${(took / 1000).toFixed(1)} s`);
-          return say(shown === "[]" ? "Nobody has won a round in this session yet." : "");
+          return say(shown === "[]" ? "Nobody has won a round yet." : "");
         }
       }
       const late = took > 30_000;
@@ -418,7 +486,7 @@ async function open() {
       // The first reading may be old: a sleeping garden is not growing.
       if (board && next.step !== board.step) grownAt = performance.now();
       const isNew = !!board && next.round !== board.round;
-      if (isNew && seatOf(player.name) >= 0) (notice("Grow!", 1200), play("grow"));
+      if (isNew && seatOf(player.name) >= 0) (notice("New round", 1200), play("grow"));
       board = next;
       if (isNew && painter.kept !== undefined && !start.disabled) void plantKept();
       firstAt ||= performance.now();
@@ -426,6 +494,7 @@ async function open() {
       showSizes();
     },
     seats: (next) => {
+      if (seatOf(player.name) >= 0 && !next.includes(player.name)) notice("You sat a round out, so your seat is free again.", 6000);
       players = next;
       showPlayers();
       found();
@@ -434,38 +503,37 @@ async function open() {
     round: (winner, block) => {
       const isMine = winner === player.name;
       if (seatOf(player.name) >= 0) play(isMine ? "won" : "over");
-      if (!winner) return notice("Nobody wins this round.", 4000);
-      if (isMine && painter.mine !== undefined) painter.cheer(painter.mine);
-      notice(isMine ? "You win the round" : `${called(winner)} wins the round`, 4000);
+      if (!winner) return;
+      if (seatOf(winner) >= 0) painter.cheer(seatOf(winner));
       void standings({ winner, block });
     },
   });
 
   // Whoever is seated keeps the garden awake.
   setInterval(() => {
-    if (seatOf(player.name) >= 0 && performance.now() - grownAt > 3000) {
-      player.wake().catch((e) => console.warn("Could not wake the garden:", e));
-      grownAt = performance.now();
+    if (seatOf(player.name) >= 0 && performance.now() - Math.max(grownAt, wokenAt) > 3000) {
+      player.wake().catch((e) => console.warn("Could not wake the board:", e));
+      wokenAt = performance.now();
     }
   }, 500);
 
   const sit = async () => {
     let unfunded: NotTaken | undefined;
     try {
-      // A press can be quicker than the garden.
+      // A press can be quicker than the board.
       if (!players.length) await Promise.race([here, sleep(8000)]);
-      if (!players.length) return notice("The garden is not here yet. Try again in a moment.");
+      if (!players.length) return void (denied = "The board isn't here yet. Try again in a moment.");
       // Or an early press asks for a second one.
       if (seatOf(player.name) >= 0) return;
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
-      if (!free.length) return notice("All eight seats are taken. Try again next round.");
+      if (!free.length) return void (denied = "All 8 seats are taken. Try again next round.");
       // One who was here before has funds, and `join` tells if not.
       await player.fund().catch((e) => {
         console.warn("No new funds:", e);
         if (!(e instanceof NotTaken)) return;
         unfunded = e;
         // Without tokens, it takes the next call many seconds to fail.
-        notice("No new tokens for your network right now. Trying anyway.", 8000);
+        notice("No new tokens for your network right now. Trying anyway.", 8000, true);
       });
       for (;;) {
         const [seat] = free.splice(Math.floor((Math.random() * free.length) / 2), 1);
@@ -477,17 +545,18 @@ async function open() {
           if (!free.length || !(e instanceof Error) || e.message !== "SeatTaken") throw e;
         }
       }
-      grownAt = Number.NEGATIVE_INFINITY;
+      grownAt = wokenAt = Number.NEGATIVE_INFINITY;
       say("You have a seat.");
       // Not from someone who went elsewhere meanwhile.
       if (document.activeElement === document.body || document.activeElement === start) canvas.focus({ preventScroll: true });
     } catch (e) {
       console.warn(e);
-      if (unfunded && !refusal(e) && /session tokens/.test(String(e))) notice(unfunded.message.startsWith("Too many faucet") ? "Too many new players from your network. Try again in a few minutes." : `${unfunded.message}.`, 8000);
-      else notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");
+      if (unfunded && !refusal(e) && /session tokens/.test(String(e))) denied = unfunded.message.startsWith("Too many faucet") ? "Too many new players from your network. Try again in a few minutes." : `${unfunded.message}.`;
+      else denied = e instanceof NotTaken ? `${e.message}.` : "Couldn't take a seat. Try again.";
     } finally {
-      start.disabled = false;
-      start.textContent = "Grow something";
+      taking = false;
+      start.ariaBusy = null;
+      showPlayers();
     }
   };
   isHere({ flyby, sit });
@@ -495,8 +564,8 @@ async function open() {
 
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
-  $("phase").textContent = failure instanceof DOMException && failure.name === "SecurityError"
+  trouble = failure instanceof DOMException && failure.name === "SecurityError"
     ? "Your browser blocks this site from storing your key, so you cannot play. Allow site data and reload."
-    : silent(failure, "The garden cannot be reached");
+    : silent(failure, "Can't reach the session");
   await new Promise((done) => setTimeout(done, 3000));
 }

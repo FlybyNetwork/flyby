@@ -4,36 +4,54 @@ import { around, SIDE } from "./garden.ts";
 
 let clock = 0;
 let frame = (_: number) => {};
-/** The plants of one color in the last frame, and how large each is. */
-let bodies = new Map<string, Map<string, number>>();
-let fill = "", path: [number, number, number][] = [];
+class Path {
+  loops: [number, number][][] = [];
+  moveTo(x: number, y: number) { this.loops.push([[x, y]]); }
+  lineTo(x: number, y: number) { this.loops.at(-1)!.push([x, y]); }
+  closePath() {}
+  /** By how often a line to the right crosses the outline. */
+  has(x: number, y: number) {
+    let isIn = false;
+    for (const loop of this.loops) {
+      loop.forEach(([ax, ay], i) => {
+        const [bx, by] = loop[(i + 1) % loop.length]!;
+        if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) isIn = !isIn;
+      });
+    }
+    return isIn;
+  }
+}
+/** The outlines in the last frame, by their colour. */
+let zones = new Map<string, Path>();
+let line = "";
 const pen = new Proxy({} as Record<string, unknown>, {
-  set: (_, name, value) => (name === "fillStyle" && (fill = value), true),
+  set: (_, name, value) => (name === "strokeStyle" && (line = value), true),
   get: (_, name) => ({
-    beginPath: () => (path = []),
-    arc: (x: number, y: number, r: number) => path.push([x, y, r]),
-    fill: () => {
-      const seen = bodies.get(fill) ?? new Map<string, number>();
-      for (const [x, y, r] of path) seen.set(`${Math.floor(x / 10)},${Math.floor(y / 10)}`, r);
-      bodies.set(fill, seen);
-    },
+    stroke: (path?: Path) => path && zones.set(line, path),
+    createPattern: () => ({ setTransform() {} }),
+    measureText: () => ({ width: 10 }),
   } as Record<string | symbol, unknown>)[name] ?? (() => {}),
 });
 Object.assign(globalThis, {
   matchMedia: () => ({ matches: false }),
   ResizeObserver: class { observe() {} },
+  Path2D: Path,
+  devicePixelRatio: 1,
+  document: { createElement: () => ({ getContext: () => pen }) },
   requestAnimationFrame: (next: typeof frame) => (frame = next),
 });
 performance.now = () => clock;
-const { Painter, PLANTS } = await import("./painter.ts");
+const { HOT, Painter } = await import("./painter.ts");
 
 const CELL = 5 * SIDE + 5;
-/** What is drawn of a seat at that time. */
-function drawn(time: number, seat: number) {
+/** Which cells are drawn as this player's at that time, and in what shape. */
+function drawn(time: number) {
   clock = time;
-  bodies = new Map();
+  zones = new Map();
   frame(time);
-  return bodies.get(PLANTS[seat]![0]) ?? new Map<string, number>();
+  const zone = zones.get(HOT) ?? new Path();
+  const cells = Array.from({ length: SIDE * SIDE }, (_, cell) => cell).filter((cell) => zone.has((cell % SIDE) + 0.501, Math.floor(cell / SIDE) + 0.502));
+  return { cells, shape: JSON.stringify(zone.loops) };
 }
 const garden = (seat: number) => new Uint8Array(SIDE * SIDE).fill(seat + 1);
 function planted(cells: Uint8Array) {
@@ -46,28 +64,30 @@ function start() {
   const painter = new Painter({ width: 10 * SIDE, getContext: () => pen } as unknown as HTMLCanvasElement);
   painter.mine = 0;
   painter.show(garden(1));
+  // Until it stands out in full.
+  for (let time = 0; time < 1000; time += 100) frame(time);
   clock = 1000;
   return { painter, answered: painter.sow(0, CELL, around(CELL, 1)) };
 }
 
 test("a seed is drawn from the press on, and does not start over when the garden has it", () => {
   const { painter, answered } = start();
-  assert.equal(drawn(1100, 0).size, 9);
-  const full = [...drawn(1300, 0).values()];
+  assert.deepEqual(drawn(1100).cells, around(CELL, 1));
+  const full = drawn(1300).shape;
   answered(true);
   // A board from just before it was planted.
   painter.show(garden(1));
-  assert.deepEqual([...drawn(1310, 0).values()], full);
+  assert.equal(drawn(1310).shape, full);
   painter.show(planted(garden(1)));
-  assert.deepEqual([...drawn(1311, 0).values()], full);
-  assert.deepEqual([...drawn(1900, 0).values()], full);
+  assert.equal(drawn(1311).shape, full);
+  assert.equal(drawn(1900).shape, full);
 });
 
 test("a seed that was refused goes at once", () => {
   const { answered } = start();
-  assert.equal(drawn(1100, 0).size, 9);
+  assert.deepEqual(drawn(1100).cells, around(CELL, 1));
   answered(false);
-  assert.equal(drawn(1101, 0).size, 0);
+  assert.deepEqual(drawn(1101).cells, []);
 });
 
 test("the garden's word stands also while a seed has no answer", () => {
@@ -76,17 +96,17 @@ test("the garden's word stands also while a seed has no answer", () => {
   // Somebody took it all back.
   clock = 1250;
   painter.show(garden(1));
-  assert.equal([...drawn(1900, 0).values()].length, 0);
+  assert.equal(drawn(1900).cells.length, 0);
 });
 
 test("a seed that is never heard of does not stay", () => {
   const { painter } = start();
   clock = 2900;
   painter.show(garden(1));
-  assert.equal(drawn(2901, 0).size, 9);
+  assert.deepEqual(drawn(2901).cells, around(CELL, 1));
   clock = 3100;
   painter.show(garden(1));
-  assert.equal(drawn(3101, 0).size, 0);
+  assert.deepEqual(drawn(3101).cells, []);
 });
 
 test("a neighbour's growth on an older board does not end it", () => {
@@ -96,5 +116,5 @@ test("a neighbour's growth on an older board does not end it", () => {
   grown[around(CELL, 1)[0]!] = 1;
   clock = 1300;
   painter.show(grown);
-  assert.equal(drawn(1301, 0).size, 9);
+  assert.deepEqual(drawn(1301).cells, around(CELL, 1));
 });

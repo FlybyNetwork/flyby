@@ -29,14 +29,19 @@ export class Pretend {
     this.random = random;
   }
 
+  /** How far its round is, counted as the contract does. */
+  get step() {
+    return Math.max(0, this.beat - 1);
+  }
+
   /** The garden at `now`, if it has changed, with the seeds planted since. */
   at(now: number) {
     if (now < this.next) return;
     this.next = now + BEAT_MS;
-    return this.step();
+    return this.grow();
   }
 
-  step() {
+  grow() {
     if (this.beat++ === ROUND + REST) {
       this.beat = 1;
       this.cells = new Uint8Array(SIDE * SIDE);
