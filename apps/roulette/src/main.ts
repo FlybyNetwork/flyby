@@ -11,10 +11,11 @@ import { startSignIn } from "../../signin.ts";
 import { startCash } from "./cash.ts";
 import { startWheel } from "./draw.ts";
 import { layTable } from "./grid.ts";
+import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { seated, tappedBefore } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { type Bets, BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, roundAt, SPOTS, taken, toneOf, total } from "./table.ts";
+import { type Bets, BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** A chip put down later than this before bets close would hardly get there. */
@@ -56,6 +57,7 @@ const isStill = matchMedia("(prefers-reduced-motion: reduce)");
 let me: Player | undefined;
 let again = async () => {};
 let showCash = (_: bigint) => {};
+let look: ReturnType<typeof startLook> | undefined;
 let table: Awaited<ReturnType<Player["table"]>>;
 /** Undefined until it is read for the first time. */
 let money: bigint | undefined;
@@ -68,6 +70,11 @@ const played = new Set<number>();
 /** Those of them that `result` has, as the contract paid them. */
 const counted = new Set<number>();
 let chip = 1;
+/** The first dollars were asked for and are not shown yet. */
+let isGetting = false;
+/** What the row of numbers shows: a table, without its newest number while that ball runs. */
+let shown: Latest | undefined;
+let shownFrom = 0;
 /** The players that the operator's own computers are, once their list is there. */
 let computers: ContractAddress[] = [];
 
@@ -126,23 +133,51 @@ function draw() {
   put(state, head);
   put(detail, more);
 
-  showBets(seen, hasLanded ? number : undefined);
+  showBets(seen, seen.asked, hasLanded ? number : undefined);
   put($("mine"), dollars(staked + waits));
   put($("all"), dollars(total(seen.all)));
   put($("result"), signed(result));
   $("result").className = result > 0n ? "up" : "";
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
-  put($("balance"), money === undefined ? "–" : dollars(money > 0n ? money : 0n));
+  // A chip can be down before the dollars it is paid with are here.
+  const comes = money !== undefined && (money < 0n || (isGetting && money < LEAST));
+  $("balance").classList.toggle("comes", comes);
+  put($("balance"), money === undefined ? "–" : comes ? "Getting test dollars" : dollars(money));
 
   // The session knows the number before the ball shows it.
-  const latest = table?.numbers.slice(now < rests(table.round) ? 1 : 0) ?? [];
-  const list = $("latest").querySelector("ol")!;
-  const written = latest.join();
-  if (list.dataset.written !== written) {
-    list.dataset.written = written;
-    list.replaceChildren(...latest.map((number) => Object.assign(document.createElement("li"), { textContent: String(number), className: toneOf(number) })));
+  const from = table && now < rests(table.round) ? 1 : 0;
+  const latest = table?.numbers.slice(from) ?? [];
+  if (table && shown?.numbers.slice(shownFrom).join() !== latest.join()) {
+    const before = [...$("numbers").children];
+    const at = before.findIndex((li) => li.contains(document.activeElement));
+    [shown, shownFrom] = [table, from];
+    $("numbers").replaceChildren(...latest.map((number, i) => {
+      const li = Object.assign(document.createElement("li"), { className: toneOf(number) });
+      const button = Object.assign(document.createElement("button"), { type: "button", textContent: String(number), ariaLabel: `${called(number)}: look at its round`, tabIndex: i ? -1 : 0 });
+      button.onclick = () => void look?.number(from + i, shown!);
+      li.append(button);
+      return li;
+    }));
+    // The keyboard stays on the number it was on, which moves by one when a ball rests.
+    if (at >= 0) toNumber(at + (latest.length > before.length ? 1 : 0));
   }
 }
+
+/** One stop for the keyboard, like the table. Only the first row of them is in sight. */
+function toNumber(to: number) {
+  const all = [...$("numbers").querySelectorAll("button")];
+  const seen = all.filter((one) => one.getBoundingClientRect().top === all[0]!.getBoundingClientRect().top);
+  const next = seen[Math.max(0, Math.min(to, seen.length - 1))];
+  all.forEach((one) => (one.tabIndex = one === next ? 0 : -1));
+  next?.focus();
+}
+$("numbers").addEventListener("keydown", (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
+  e.preventDefault();
+  toNumber([...$("numbers").querySelectorAll("button")].indexOf(e.target as HTMLButtonElement) + step);
+});
+$("stellar").onclick = () => void look?.stellar();
 
 const paint = startWheel($("disc").querySelector("canvas")!);
 let heard = 0;
@@ -231,8 +266,7 @@ async function settle() {
 
 const joined = join().then(({ flyby, contracts }) => {
   me = new Player(flyby, contracts);
-  const { passphrase } = flyby.status.network;
-  if (passphrase.startsWith("Test")) $<HTMLAnchorElement>("stellar").href = `https://testnet.steexp.com/contract/${contracts.home}`;
+  look = startLook(flyby, contracts, (round) => clock.now() >= rests(round));
   showCash = startCash(flyby, me, signIn, say, () => {
     play("cashed");
     again().catch(console.warn);
@@ -295,7 +329,8 @@ const joined = join().then(({ flyby, contracts }) => {
     removeEventListener("pointermove", early);
     removeEventListener("keydown", early);
     document.removeEventListener("visibilitychange", early);
-    player.ready().then(again, console.warn);
+    isGetting = true;
+    player.ready().then(again).catch(console.warn).finally(() => (isGetting = false));
   };
   addEventListener("pointermove", early);
   addEventListener("keydown", early);
@@ -323,6 +358,10 @@ async function bet(spot: number) {
     return say("No more bets for this ball. The next round opens in a moment.");
   }
   const amount = inUnits(chip);
+  if ((rounds.get(round)?.mine[spot] ?? 0n) + amount > most(spot)) {
+    play("refused");
+    return say(`No more than ${dollars(most(spot))} on ${spoken(spot)} in one round.`);
+  }
   const on = (bets: readonly bigint[], more: bigint) => bets.map((bet, i) => (i === spot ? bet + more : bet));
   // One who has less than any chip gets new dollars.
   if (money !== undefined && money < amount && money >= LEAST) {
@@ -347,22 +386,28 @@ async function bet(spot: number) {
       if (await player.ready()) say("Here are more test dollars.");
       isReady = true;
       played.add(round);
+      const from = performance.now();
       await player.bet(round, spot, amount);
+      put($("took"), `Your chip: final in ${Math.round(performance.now() - from)} ms`);
       const seen = rounds.get(round);
       if (seen) Object.assign(seen, { isThrown: true, asked: on(seen.asked, -amount) });
     }, () => add(-amount), () => again());
   } catch (e) {
     console.warn(e);
     play("refused");
-    say(why(e, isReady));
+    refused = { why: e, sum: amount + (refused.why === e ? refused.sum : 0n) };
+    say(why(e, isReady, dollars(refused.sum)));
   }
 }
 
-function why(e: unknown, isReady: boolean) {
+/** Chips that went out together fail with the same error, and are told of in one sum. */
+let refused: { why: unknown; sum: bigint } = { why: undefined, sum: 0n };
+
+function why(e: unknown, isReady: boolean, sum: string) {
   if (e instanceof NotTaken) return `${e.message}.`;
-  if (refusal(e)) return whyNot((e as Error).message);
+  if (refusal(e)) return whyNot((e as Error).message, sum);
   if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was bet. Wait a few seconds, then tap again.";
-  return isReady ? "No answer to that chip. If it is down, it shows on the table." : "The table did not answer, so nothing was bet. Tap again.";
+  return isReady ? `No answer for your last ${sum}. What is down shows on the table.` : "The table did not answer, so nothing was bet. Tap again.";
 }
 
 let current = -1;

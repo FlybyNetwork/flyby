@@ -10,6 +10,8 @@ export const SPOTS = 49;
 /** A test dollar, in its smallest unit, and the smallest bet. */
 export const DOLLAR = 10_000_000n;
 export const LEAST = DOLLAR / 10n;
+/** The most that a player can have on a spot in one round. */
+export const most = (spot: number) => (spot <= 36 ? 50n : 100n) * DOLLAR;
 /** What a chip can be, in dollars. */
 export const CHIPS = [0.1, 1, 5, 25];
 export const inUnits = (dollars: number) => BigInt(Math.round(dollars * Number(DOLLAR)));
