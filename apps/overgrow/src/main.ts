@@ -286,7 +286,7 @@ async function open() {
   });
   const link = $<HTMLAnchorElement>("contract");
   if (network.passphrase.startsWith("Test")) {
-    link.href = `https://stellar.expert/explorer/testnet/contract/${game.home}`;
+    link.href = `https://testnet.steexp.com/contract/${game.home}`;
   } else link.hidden = true;
 
   const at = { client: flyby.client, address: engineAddress(game.app), args: undefined };

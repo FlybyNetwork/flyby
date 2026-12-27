@@ -360,7 +360,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 20,
-                    "description": "How many tokens for storage, 20 if left out. Without `stellar`, fewer count for less of the hourly limit"
+                    "description": "How many tokens for storage, 20 if left out. Fewer count for less of the hourly limit: 6 as six twentieths of a request, or as half with `stellar`"
                   }
                 }
               }

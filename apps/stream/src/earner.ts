@@ -2,6 +2,7 @@ import { type Flyby, gas, lateBy, needsMemo, openRpc, run, sendOnce, TOKEN } fro
 import type { ContractAddress } from "@thruputchain/client";
 import { Asset, Keypair, Operation, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { keys } from "../../account.ts";
+import { fund } from "../../storage.ts";
 import { Streams } from "./stream.ts";
 
 const { collect } = Streams.v0_1;
@@ -28,10 +29,8 @@ export class Earner {
   }
 
   /** Gets it what its calls cost on the session, and an account on Stellar to be paid into. */
-  async ready() {
-    const { address } = this.#wallet.account;
-    const { rawBalance } = await this.#flyby.client.getBalance({ address });
-    if (rawBalance < TOKEN) await this.#flyby.faucet(address, this.account);
+  ready() {
+    return fund(this.#flyby, this.#wallet.account.address, this.account);
   }
 
   /** Sends what stream `id` owes to Stellar. The contract lets anyone ask, as it pays only who earned it. */

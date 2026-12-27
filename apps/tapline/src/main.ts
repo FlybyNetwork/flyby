@@ -415,7 +415,7 @@ const onTestnet = ({ status }: Flyby) => status.network.passphrase.startsWith("T
 
 function explorer(flyby: Flyby, kind: string, id: string) {
   if (!onTestnet(flyby)) return;
-  return `https://stellar.expert/explorer/testnet/${kind}/${id}`;
+  return `https://testnet.steexp.com/${kind}/${id}`;
 }
 
 const DOWN = "The game is not running right now";

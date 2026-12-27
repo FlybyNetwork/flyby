@@ -183,14 +183,14 @@ These are from sessions on 22 and 23 December 2026, with an earlier version of t
 
 | What | Transaction |
 |---|---|
-| A record is handed over | [7f4fed56…](https://stellar.expert/explorer/testnet/tx/7f4fed56ecc9507e77fa9440b87bbff1365f4ef17802cb765b66222b6052f693) |
-| Its new state is committed, and an action runs | [8cf94b90…](https://stellar.expert/explorer/testnet/tx/8cf94b901328a33628053332931025514c737a10249d17c93581f34bc96e3590) |
-| It goes home | [8d047848…](https://stellar.expert/explorer/testnet/tx/8d0478482fa7a7df8268d3540eea854ff2de11e134b450509ccb2475c9333e75) |
-| 50 XLM is deposited | [15bc8653…](https://stellar.expert/explorer/testnet/tx/15bc86539caa4c2469c36530eb72cf4cddf56a29abf9eb35c9404e6f4cf73076) |
-| 20 XLM is cashed out to someone else | [beea81ef…](https://stellar.expert/explorer/testnet/tx/beea81ef23ae24f5a0c1553db58bc9f5260b194a21ef013ddc7d5478ba719469) |
-| A round of Overgrow is won (another session) | [942948b0…](https://stellar.expert/explorer/testnet/tx/942948b0d4d98bd446d12c3e2107d2b88a16c2e948a4198ed95155b07c702447) |
+| A record is handed over | [7f4fed56…](https://testnet.steexp.com/tx/7f4fed56ecc9507e77fa9440b87bbff1365f4ef17802cb765b66222b6052f693) |
+| Its new state is committed, and an action runs | [8cf94b90…](https://testnet.steexp.com/tx/8cf94b901328a33628053332931025514c737a10249d17c93581f34bc96e3590) |
+| It goes home | [8d047848…](https://testnet.steexp.com/tx/8d0478482fa7a7df8268d3540eea854ff2de11e134b450509ccb2475c9333e75) |
+| 50 XLM is deposited | [15bc8653…](https://testnet.steexp.com/tx/15bc86539caa4c2469c36530eb72cf4cddf56a29abf9eb35c9404e6f4cf73076) |
+| 20 XLM is cashed out to someone else | [beea81ef…](https://testnet.steexp.com/tx/beea81ef23ae24f5a0c1553db58bc9f5260b194a21ef013ddc7d5478ba719469) |
+| A round of Overgrow is won (another session) | [942948b0…](https://testnet.steexp.com/tx/942948b0d4d98bd446d12c3e2107d2b88a16c2e948a4198ed95155b07c702447) |
 
-Hub: [`CDD427BK…HGXI`](https://stellar.expert/explorer/testnet/contract/CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI).
+Hub: [`CDD427BK…HGXI`](https://testnet.steexp.com/contract/CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI).
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
 Signing a call that adds one to a counter, to seeing it confirmed, took 15 ms at the median in the session

@@ -82,7 +82,7 @@ async function step(waiting: string, work: () => Promise<void>, failed: (e: unkn
     $("notice").textContent =
       e instanceof WalletError
         ? "Your wallet did not sign, so nothing was sent. Try again."
-        : `That did not work: ${why.slice(0, 160)}. Try again.`;
+        : e instanceof NotTaken ? `${why}.` : `That did not work: ${why.slice(0, 160)}. Try again.`;
   } finally {
     clearInterval(clock);
     $("waited").textContent = "";

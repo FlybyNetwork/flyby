@@ -7,7 +7,8 @@ const ACCOUNT = "GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSWXYZ";
 const GOING = "95 XLM is on its way to GABC…WXYZ on Stellar.";
 const THERE = "95 XLM has arrived at GABC…WXYZ on Stellar.";
 const testnet = { status: { network: { passphrase: "Test SDF Network ; September 2015" } } } as never;
-const turn = () => new Promise((done) => setTimeout(done, 5));
+/** Timers of the same length go off in order, so the second is after any that the page has set. */
+const turn = () => new Promise((done) => setTimeout(() => setTimeout(done)));
 
 const notice = { textContent: "", links: [] as { href: string }[], append(_: string, link: { href: string }) { this.links.push(link); } };
 beforeEach(() => {
@@ -29,7 +30,7 @@ test("says that a cash-out has arrived, with a link, once Stellar has paid it", 
   me.paid();
   await turn();
   assert.equal(notice.textContent, THERE);
-  assert.deepEqual(notice.links.map(({ href }) => href), [`https://stellar.expert/explorer/testnet/account/${ACCOUNT}`]);
+  assert.deepEqual(notice.links.map(({ href }) => href), [`https://testnet.steexp.com/account/${ACCOUNT}`]);
 });
 
 test("says so too when Stellar was quicker than the page", async () => {

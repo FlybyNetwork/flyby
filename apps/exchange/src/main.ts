@@ -345,7 +345,7 @@ function log(text: string, link?: string) {
 const onTestnet = ({ status }: Flyby) => status.network.passphrase.startsWith("Test");
 
 function explorer(flyby: Flyby, kind: string, id: string) {
-  if (onTestnet(flyby)) return `https://stellar.expert/explorer/testnet/${kind}/${id}`;
+  if (onTestnet(flyby)) return `https://testnet.steexp.com/${kind}/${id}`;
 }
 
 async function begin(flyby: Flyby, how: How) {
@@ -537,7 +537,7 @@ async function open() {
     button.disabled = true;
     try {
       const to = cashTo;
-      const account = explorer(flyby, "account", to);
+      const account = explorer(flyby, to.startsWith("C") ? "contract" : "account", to);
       let line: Node | undefined;
       const sent = await player.cashOut(to, () => {
         if (line) line.textContent = `${count(units(sent), 2)} XLM back on Stellar`;

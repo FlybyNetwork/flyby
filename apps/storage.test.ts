@@ -13,6 +13,8 @@ test("a player asks for a small gift, and only without what a call needs", async
   assert.deepEqual(asked, []);
   await fund(holding(5n * TOKEN), player);
   assert.deepEqual(asked, [[player, undefined, 6]]);
+  await fund(holding(0n), player, "GNEW");
+  assert.deepEqual(asked.pop(), [player, "GNEW", 6]);
   const crowded = holding(20n * TOKEN);
   crowded.client.getBalance = async () => { throw new Error("Too many calls"); };
   await fund(crowded, player);

@@ -25,7 +25,7 @@ export async function ownContracts() {
 }
 
 export async function learnNames(status: Status) {
-  if (isTestnet(status)) explorer = "https://stellar.expert/explorer/testnet";
+  if (isTestnet(status)) explorer = "https://testnet.steexp.com";
   for (const { stellar, symbol } of status.tokens) known.set(stellar, symbol);
   const contracts = await ownContracts();
   known.set(contracts.home, "The counter on this site");

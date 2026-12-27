@@ -58,7 +58,7 @@ async function showOracle() {
   const age = Math.max(0, Math.round(Date.now() / 1000 - Number(result.timestamp)));
   const name = document.createElement(isTestnet(status) ? "a" : "code");
   name.textContent = `${home.slice(0, 4)}…${home.slice(-4)}`;
-  if (name instanceof HTMLAnchorElement) name.href = `https://stellar.expert/explorer/testnet/contract/${home}`;
+  if (name instanceof HTMLAnchorElement) name.href = `https://testnet.steexp.com/contract/${home}`;
   line!.replaceChildren("On Stellar now, ", name, ` says a bitcoin was worth $${dollars}, ${age} seconds ago.`);
   line!.hidden = false;
 }
