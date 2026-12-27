@@ -276,11 +276,11 @@ fn port() -> FlybyPortClient {
     FlybyPortClient::new(&who("port"))
 }
 
-/// What a call told Stellar: taps, staked, paid and held.
+/// What a call told Stellar: taps, staked, paid and held. Since when is the same each time.
 fn told(result: &TransactResult) -> Vec<[i128; 4]> {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let read = |state: &[u8]| {
-        assert_eq!(state.len(), 64);
+        assert_eq!(state.len(), 72);
         std::array::from_fn(|i| i128::from_be_bytes(state[i * 16..][..16].try_into().unwrap()))
     };
     sent.iter()
@@ -341,6 +341,11 @@ impl Game {
         let told = self.run("anyone", || app().report());
         self.next_block();
         told
+    }
+
+    /// Whether a report would send nothing.
+    fn is_told(&self) -> bool {
+        self.run("anyone", || app().is_told()).assert_return_as()
     }
 
     fn totals(&self) -> Totals {
@@ -419,8 +424,10 @@ fn money_that_the_owner_moves_is_told_without_another_tap() {
     g.close(2).assert_success();
     g.next_block();
     assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
+    assert!(g.is_told());
     g.run("owner", || app().withdraw(FUND / 2)).assert_success();
     g.next_block();
+    assert!(!g.is_told());
     assert_eq!(told(&g.report()), [[1, 100, 100, FUND / 2]]);
     assert!(told(&g.report()).is_empty());
     let more = || {
@@ -429,6 +436,7 @@ fn money_that_the_owner_moves_is_told_without_another_tap() {
     };
     g.run("owner", more).assert_success();
     g.next_block();
+    assert!(!g.is_told());
     assert_eq!(told(&g.report()), [[1, 100, 100, FUND / 2 + 7]]);
     // What others can move is not worth a commit.
     g.run("alice", || token().transfer(&who("tapline"), 1))
@@ -436,6 +444,7 @@ fn money_that_the_owner_moves_is_told_without_another_tap() {
     g.open(6);
     g.tap("bob", 6, ROW_NOW + 3, 100, 0);
     g.next_block();
+    assert!(g.is_told());
     assert!(told(&g.report()).is_empty());
 }
 
@@ -470,6 +479,19 @@ fn a_record_that_was_taken_back_is_told_again() {
     g.next_block();
     assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
     assert!(told(&g.report()).is_empty());
+}
+
+#[test]
+fn the_totals_say_since_when_they_count() {
+    let g = Game::kept();
+    let made = g.totals().since;
+    // The game begins with a pool, 70 seconds before time zero of its first column or more.
+    assert!(made > 0 && made < g.column * COLUMN);
+    let first = g.report();
+    let sent = first.filter_events::<CommitEvent>(&who("port"));
+    let state = &sent[0].payload().state;
+    assert_eq!(state.as_slice()[64..], made.to_be_bytes());
+    assert_eq!(g.totals().since, made);
 }
 
 #[test]

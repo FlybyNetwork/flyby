@@ -90,6 +90,7 @@ td.n { font-family: "Martian Mono Variable", ui-monospace, monospace; font-weigh
   .life li { border-right-width: 2px; border-bottom-width: 0; }
   .life li:last-child { border-bottom-width: 2px; }
   #session th { width: 8rem; }
+  #totals :is(th, td) { padding-right: 0.6rem; font-size: 0.85rem; }
 }
 
 /* A month of days */
