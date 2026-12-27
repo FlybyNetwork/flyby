@@ -11,10 +11,6 @@ export declare const Error: {
  */
 export interface Totals {
     /**
-     * The column of the last tap settled. It starts this many times five seconds after 1970.
-     */
-    column: bigint;
-    /**
      * The tokens in the market's contract: the pool, and the stakes of open taps.
      */
     held: bigint;

@@ -132,20 +132,15 @@ pub struct Totals {
     pub paid: i128,
     /// The tokens in this contract: the pool, and the stakes of open taps.
     pub held: i128,
-    /// The column of the last tap settled. Of several in one block it can be any.
-    pub column: u64,
 }
 
 impl Totals {
     fn encode(&self) -> State {
-        let mut bytes = [0; 72];
-        for (i, n) in [self.taps, self.staked, self.paid, self.held]
-            .iter()
-            .enumerate()
-        {
-            bytes[i * 16..][..16].copy_from_slice(&n.to_be_bytes());
+        let mut bytes = [0; 64];
+        let numbers = [self.taps, self.staked, self.paid, self.held];
+        for (place, n) in bytes.chunks_mut(16).zip(numbers) {
+            place.copy_from_slice(&n.to_be_bytes());
         }
-        bytes[64..].copy_from_slice(&self.column.to_be_bytes());
         let state = bytes.as_slice().try_into().ok();
         state.or_throw(TaplineError::WrongRecord)
     }
@@ -191,11 +186,10 @@ pub struct Tapline {
     owing: Map<u64, Balance>,
     /// The column whose taps a place in `owing` is for.
     places: Map<u64, Value<u64>>,
+    /// Every settlement adds to these, so any other write than an increase would make two in one block clash.
     settled: Balance,
     staked: Balance,
     paid: Balance,
-    /// The column of the last tap settled.
-    last: Value<u64>,
     book: Value<Book>,
     /// The delegation of the record on Stellar, while it is here.
     record: Value<u64>,
@@ -534,8 +528,6 @@ impl Tapline {
         }
         self.settled.lazy_increase(1);
         self.staked.lazy_increase(stake);
-        // Not exclusive, so that any number of settlements fit in one block.
-        self.last.set(&column);
         if paid > 0 {
             self.paid.lazy_increase(paid);
             config.token.client().transfer(player, paid);
@@ -556,7 +548,6 @@ impl Tapline {
             staked: self.staked.get(),
             paid: self.paid.get(),
             held: token.client().get_balance_of(&get_current_address()),
-            column: self.last.try_get().none_if_missing().unwrap_or(0),
         }
     }
 
@@ -564,6 +555,11 @@ impl Tapline {
     pub fn keep(&mut self, book: &Book) {
         self.owned();
         self.book.set_exclusive(book);
+    }
+
+    /// Tells anyone where to read the totals on Stellar.
+    pub fn book(&self) -> Option<Book> {
+        self.book.try_get().none_if_missing()
     }
 
     /// Writes the totals to Stellar, if a tap was settled since the last time.
@@ -591,18 +587,20 @@ impl FlybyApp for Tapline {
         _state: State,
         _data: Data,
     ) {
-        let book = self.book.try_get().none_if_missing();
-        let book = book.or_throw(TaplineError::NotAllowed);
+        let book = self.book().or_throw(TaplineError::NotAllowed);
         ensure(book.port == get_caller(), TaplineError::NotAllowed);
         ensure(*app == book.home, TaplineError::Stranger);
         ensure(self.record().is_none(), TaplineError::WrongRecord);
         self.record.set_exclusive(&delegation);
+        // Stellar may have taken the record back without the last commit.
+        if self.told.try_get().none_if_missing().is_some() {
+            self.told.delete_exclusive();
+        }
     }
 
     /// The market goes on without its record.
     fn flyby_release(&mut self, delegation: u64) {
-        let book = self.book.try_get().none_if_missing();
-        let port = book.or_throw(TaplineError::NotAllowed).port;
+        let port = self.book().or_throw(TaplineError::NotAllowed).port;
         ensure(
             get_caller() == port.client().operator(),
             TaplineError::NotAllowed,

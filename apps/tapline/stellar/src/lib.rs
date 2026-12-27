@@ -26,8 +26,6 @@ pub struct Totals {
     pub paid: i128,
     /// The tokens in the market's contract: the pool, and the stakes of open taps.
     pub held: i128,
-    /// The column of the last tap settled. It starts this many times five seconds after 1970.
-    pub column: u64,
 }
 
 #[contracttype]
@@ -116,7 +114,7 @@ fn decode(state: &Bytes) -> Result<Option<Totals>, Error> {
     if state.is_empty() {
         return Ok(None);
     }
-    let bytes: BytesN<72> = state.try_into().map_err(|_| Error::BadState)?;
+    let bytes: BytesN<64> = state.try_into().map_err(|_| Error::BadState)?;
     let bytes = bytes.to_array();
     let number = |i: usize| i128::from_be_bytes(bytes[i * 16..][..16].try_into().unwrap());
     Ok(Some(Totals {
@@ -124,6 +122,5 @@ fn decode(state: &Bytes) -> Result<Option<Totals>, Error> {
         staked: number(1),
         paid: number(2),
         held: number(3),
-        column: u64::from_be_bytes(bytes[64..].try_into().unwrap()),
     }))
 }

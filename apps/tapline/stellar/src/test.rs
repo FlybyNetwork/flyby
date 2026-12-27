@@ -32,7 +32,6 @@ impl World {
         for n in [taps, 200, 190, 5010] {
             state.extend_from_array(&n.to_be_bytes());
         }
-        state.extend_from_array(&77u64.to_be_bytes());
         state
     }
 
@@ -60,7 +59,6 @@ fn the_totals_follow_the_session_and_come_home() {
         staked: 200,
         paid: 190,
         held: 5010,
-        column: 77,
     };
     assert_eq!(w.book.totals(), Some(written));
     w.book.close();

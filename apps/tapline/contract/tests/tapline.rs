@@ -276,14 +276,12 @@ fn port() -> FlybyPortClient {
     FlybyPortClient::new(&who("port"))
 }
 
-/// What a call told Stellar: taps, staked, paid and held, then the last column.
-fn told(result: &TransactResult) -> Vec<([i128; 4], u64)> {
+/// What a call told Stellar: taps, staked, paid and held.
+fn told(result: &TransactResult) -> Vec<[i128; 4]> {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let read = |state: &[u8]| {
-        assert_eq!(state.len(), 72);
-        let number = |i: usize| i128::from_be_bytes(state[i * 16..][..16].try_into().unwrap());
-        let column = u64::from_be_bytes(state[64..].try_into().unwrap());
-        (std::array::from_fn(number), column)
+        assert_eq!(state.len(), 64);
+        std::array::from_fn(|i| i128::from_be_bytes(state[i * 16..][..16].try_into().unwrap()))
     };
     sent.iter()
         .map(|e| read(e.payload().state.as_slice()))
@@ -353,7 +351,7 @@ impl Game {
 #[test]
 fn stellar_is_told_what_was_staked_and_paid_once_there_is_something_new() {
     let g = Game::kept();
-    assert_eq!(told(&g.report()), [], "no tap was settled yet");
+    assert!(told(&g.report()).is_empty(), "no tap was settled yet");
     g.open(2);
     g.open(4);
     let hit = ROW_NOW + 2;
@@ -362,7 +360,8 @@ fn stellar_is_told_what_was_staked_and_paid_once_there_is_something_new() {
     g.tap("carol", 4, hit, 50, 0).assert_success();
     g.next_block();
     let payout = g.tap_of("alice", 2, hit).unwrap().payout;
-    assert_eq!(told(&g.report()), [], "a tap that is open does not count");
+    let open = g.report();
+    assert!(told(&open).is_empty(), "a tap that is open does not count");
     g.price(9_500, PRICE);
     g.price(10_100, PRICE + 2 * ROW);
     for second in 11..=15 {
@@ -374,15 +373,14 @@ fn stellar_is_told_what_was_staked_and_paid_once_there_is_something_new() {
     g.next_block();
     g.settle("alice", 2, hit).fails(TaplineError::NoTap);
     let held = FUND + 251 - payout;
-    let both = ([2, 201, payout, held], g.column + 2);
-    assert_eq!(told(&g.report()), [both]);
-    assert_eq!(told(&g.report()), [], "nothing is new");
+    assert_eq!(told(&g.report()), [[2, 201, payout, held]]);
+    assert!(told(&g.report()).is_empty(), "nothing is new");
 
     // Carol's column has no prices, so the stake comes back.
     g.price(26_000, PRICE);
     g.settle("carol", 4, hit).assert_success();
     g.next_block();
-    let all = ([3, 251, payout + 50, held - 50], g.column + 4);
+    let all = [3, 251, payout + 50, held - 50];
     assert_eq!(told(&g.report()), [all]);
     for ahead in [2, 4] {
         g.close(ahead).assert_success();
@@ -391,6 +389,41 @@ fn stellar_is_told_what_was_staked_and_paid_once_there_is_something_new() {
     // What the players lost is what the pool won.
     assert_eq!(g.free(), FUND + 251 - (payout + 50));
     assert_eq!(g.totals().held, g.free());
+}
+
+#[test]
+fn taps_of_two_columns_settle_in_one_block() {
+    let g = Game::kept();
+    g.open(2);
+    g.open(3);
+    let row = ROW_NOW + 3;
+    g.tap("alice", 2, row, 100, 0).assert_success();
+    g.tap("bob", 3, row, 100, 0).assert_success();
+    // Neither column has prices, so both stakes come back.
+    g.price(21_000, PRICE);
+    g.settle("alice", 2, row).assert_success();
+    g.settle("bob", 3, row).assert_success();
+    g.next_block();
+    assert_eq!([g.balance("alice"), g.balance("bob")], [FUND, FUND]);
+    assert_eq!(told(&g.report())[0], [2, 200, 200, FUND]);
+}
+
+#[test]
+fn a_record_that_was_taken_back_is_told_again() {
+    let g = Game::kept();
+    g.open(2);
+    g.tap("alice", 2, ROW_NOW + 3, 100, 0).assert_success();
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, ROW_NOW + 3).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()).len(), 1);
+    // That commit may never have reached Stellar.
+    g.release("owner", 1).assert_success();
+    g.next_block();
+    g.receive(2, HOME).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
+    assert!(told(&g.report()).is_empty());
 }
 
 #[test]
@@ -410,9 +443,9 @@ fn a_report_and_settlements_fit_in_one_block() {
     let second = g.run("anyone", || app().report());
     g.settle("carol", 2, row).assert_success();
     g.next_block();
-    assert_eq!(told(&first)[0].0[0], 1);
+    assert_eq!(told(&first)[0][0], 1);
     assert!(!second.is_success(), "one commit in a block");
-    assert_eq!(told(&g.report())[0].0, [3, 300, 300, FUND]);
+    assert_eq!(told(&g.report())[0], [3, 300, 300, FUND]);
 }
 
 #[test]
@@ -426,8 +459,7 @@ fn a_market_goes_on_without_its_record() {
     g.price(16_000, PRICE);
     g.settle("alice", 2, row).assert_success();
     g.next_block();
-    let last = g.column + 2;
-    let totals = |taps: i128, open: i128| ([taps, taps * 100, taps * 100, FUND + open * 100], last);
+    let totals = |taps: i128, open: i128| [taps, taps * 100, taps * 100, FUND + open * 100];
     let released = g.release("owner", 1);
     assert_eq!(told(&released), [totals(1, 2)]);
     g.next_block();

@@ -19,6 +19,7 @@ const __gh_entrypoints = {
   Tapline: {
     v0_1: {
       board: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("785065468a1a16f0")),
+      book: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("66aa69a15aed7dba")),
       close: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("72d513776671f789")),
       config: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("caa4f2fbf9e4250d")),
       free: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("6d0fc166becc075c")),
@@ -59,7 +60,7 @@ export namespace tapline {
 
     export type TaplineError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n | 14n | 15n | 16n | 17n | 18n | 19n;
 
-    export interface Totals { "taps": bigint; "staked": bigint; "paid": bigint; "held": bigint; "column": bigint; }
+    export interface Totals { "taps": bigint; "staked": bigint; "paid": bigint; "held": bigint; }
 
     export interface CloseEvent extends __gh_client_contract.DecodedContractEvent<
       "CloseEvent",
@@ -133,6 +134,9 @@ export namespace Tapline {
       rows: bigint;
     }
     export type BoardResult = bigint[];
+
+    export type BookArgs = void;
+    export type BookResult = __gh_codegen.tapline$v0_1$Book | null;
 
     export interface CloseArgs {
       column: bigint;
@@ -266,6 +270,13 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("rows"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U32 }, max_len: 4294967295n } },
+          effect: null,
+        },
+        {
+          name: __gh_s("book"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline"), declared: __gh_s("Book") }, args: [] } } },
           effect: null,
         },
         {
@@ -487,7 +498,6 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("staked"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("paid"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("held"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-          { name: __gh_s("column"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -660,6 +670,29 @@ export const Tapline = {
       ],
       codecs: __gh_codecs,
     }),
+    book: __gh_client_contract.defineContractMethod<
+      Tapline.v0_1.BookArgs,
+      Tapline.v0_1.BookResult,
+      Tapline.v0_1.DeclaredException
+    >({
+      interfaceName: "Tapline",
+      interfaceVersion: "0.1.0",
+      abiName: "book",
+      publicName: "book",
+      entrypoint: __gh_entrypoints.Tapline.v0_1.book,
+      effect: spec.interfaces[1]!.methods[1]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[1]!.methods[1]!.return_type,
+      throws: [
+        {
+          selector: 0x24166f923cdae47n,
+          name: "TaplineError",
+          type: spec.interfaces[1]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     close: __gh_client_contract.defineContractMethod<
       Tapline.v0_1.CloseArgs,
       Tapline.v0_1.CloseResult,
@@ -670,15 +703,15 @@ export const Tapline = {
       abiName: "close",
       publicName: "close",
       entrypoint: __gh_entrypoints.Tapline.v0_1.close,
-      effect: spec.interfaces[1]!.methods[1]!.effect,
+      effect: spec.interfaces[1]!.methods[2]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[1]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[2]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[1]!.return_type,
+      returnType: spec.interfaces[1]!.methods[2]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -698,10 +731,10 @@ export const Tapline = {
       abiName: "config",
       publicName: "config",
       entrypoint: __gh_entrypoints.Tapline.v0_1.config,
-      effect: spec.interfaces[1]!.methods[2]!.effect,
+      effect: spec.interfaces[1]!.methods[3]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[1]!.methods[2]!.return_type,
+      returnType: spec.interfaces[1]!.methods[3]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -721,10 +754,10 @@ export const Tapline = {
       abiName: "free",
       publicName: "free",
       entrypoint: __gh_entrypoints.Tapline.v0_1.free,
-      effect: spec.interfaces[1]!.methods[3]!.effect,
+      effect: spec.interfaces[1]!.methods[4]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[1]!.methods[3]!.return_type,
+      returnType: spec.interfaces[1]!.methods[4]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -744,15 +777,15 @@ export const Tapline = {
       abiName: "fund",
       publicName: "fund",
       entrypoint: __gh_entrypoints.Tapline.v0_1.fund,
-      effect: spec.interfaces[1]!.methods[4]!.effect,
+      effect: spec.interfaces[1]!.methods[5]!.effect,
       args: [
         {
           abiName: "amount",
           publicName: "amount",
-          type: spec.interfaces[1]!.methods[4]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[5]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[4]!.return_type,
+      returnType: spec.interfaces[1]!.methods[5]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -772,45 +805,45 @@ export const Tapline = {
       abiName: "initialize",
       publicName: "initialize",
       entrypoint: __gh_entrypoints.Tapline.v0_1.initialize,
-      effect: spec.interfaces[1]!.methods[5]!.effect,
+      effect: spec.interfaces[1]!.methods[6]!.effect,
       args: [
         {
           abiName: "owner",
           publicName: "owner",
-          type: spec.interfaces[1]!.methods[5]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[0]!.ty,
         },
         {
           abiName: "token",
           publicName: "token",
-          type: spec.interfaces[1]!.methods[5]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[1]!.ty,
         },
         {
           abiName: "feed",
           publicName: "feed",
-          type: spec.interfaces[1]!.methods[5]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[2]!.ty,
         },
         {
           abiName: "row",
           publicName: "row",
-          type: spec.interfaces[1]!.methods[5]!.args[3]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[3]!.ty,
         },
         {
           abiName: "more",
           publicName: "more",
-          type: spec.interfaces[1]!.methods[5]!.args[4]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[4]!.ty,
         },
         {
           abiName: "lead",
           publicName: "lead",
-          type: spec.interfaces[1]!.methods[5]!.args[5]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[5]!.ty,
         },
         {
           abiName: "least_stake",
           publicName: "leastStake",
-          type: spec.interfaces[1]!.methods[5]!.args[6]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[6]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[5]!.return_type,
+      returnType: spec.interfaces[1]!.methods[6]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -830,15 +863,15 @@ export const Tapline = {
       abiName: "keep",
       publicName: "keep",
       entrypoint: __gh_entrypoints.Tapline.v0_1.keep,
-      effect: spec.interfaces[1]!.methods[6]!.effect,
+      effect: spec.interfaces[1]!.methods[7]!.effect,
       args: [
         {
           abiName: "book",
           publicName: "book",
-          type: spec.interfaces[1]!.methods[6]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[7]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[6]!.return_type,
+      returnType: spec.interfaces[1]!.methods[7]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -858,15 +891,15 @@ export const Tapline = {
       abiName: "open",
       publicName: "open",
       entrypoint: __gh_entrypoints.Tapline.v0_1.open,
-      effect: spec.interfaces[1]!.methods[7]!.effect,
+      effect: spec.interfaces[1]!.methods[8]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[7]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[8]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[7]!.return_type,
+      returnType: spec.interfaces[1]!.methods[8]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -886,10 +919,10 @@ export const Tapline = {
       abiName: "report",
       publicName: "report",
       entrypoint: __gh_entrypoints.Tapline.v0_1.report,
-      effect: spec.interfaces[1]!.methods[8]!.effect,
+      effect: spec.interfaces[1]!.methods[9]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[1]!.methods[8]!.return_type,
+      returnType: spec.interfaces[1]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -909,15 +942,15 @@ export const Tapline = {
       abiName: "room",
       publicName: "room",
       entrypoint: __gh_entrypoints.Tapline.v0_1.room,
-      effect: spec.interfaces[1]!.methods[9]!.effect,
+      effect: spec.interfaces[1]!.methods[10]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[9]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[10]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[9]!.return_type,
+      returnType: spec.interfaces[1]!.methods[10]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -937,25 +970,25 @@ export const Tapline = {
       abiName: "settle",
       publicName: "settle",
       entrypoint: __gh_entrypoints.Tapline.v0_1.settle,
-      effect: spec.interfaces[1]!.methods[10]!.effect,
+      effect: spec.interfaces[1]!.methods[11]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[10]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[11]!.args[0]!.ty,
         },
         {
           abiName: "row",
           publicName: "row",
-          type: spec.interfaces[1]!.methods[10]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[11]!.args[1]!.ty,
         },
         {
           abiName: "player",
           publicName: "player",
-          type: spec.interfaces[1]!.methods[10]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[11]!.args[2]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[10]!.return_type,
+      returnType: spec.interfaces[1]!.methods[11]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -975,30 +1008,30 @@ export const Tapline = {
       abiName: "tap",
       publicName: "tap",
       entrypoint: __gh_entrypoints.Tapline.v0_1.tap,
-      effect: spec.interfaces[1]!.methods[11]!.effect,
+      effect: spec.interfaces[1]!.methods[12]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[11]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[12]!.args[0]!.ty,
         },
         {
           abiName: "row",
           publicName: "row",
-          type: spec.interfaces[1]!.methods[11]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[12]!.args[1]!.ty,
         },
         {
           abiName: "stake",
           publicName: "stake",
-          type: spec.interfaces[1]!.methods[11]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[12]!.args[2]!.ty,
         },
         {
           abiName: "least",
           publicName: "least",
-          type: spec.interfaces[1]!.methods[11]!.args[3]!.ty,
+          type: spec.interfaces[1]!.methods[12]!.args[3]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[11]!.return_type,
+      returnType: spec.interfaces[1]!.methods[12]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1018,25 +1051,25 @@ export const Tapline = {
       abiName: "tap_of",
       publicName: "tapOf",
       entrypoint: __gh_entrypoints.Tapline.v0_1.tapOf,
-      effect: spec.interfaces[1]!.methods[12]!.effect,
+      effect: spec.interfaces[1]!.methods[13]!.effect,
       args: [
         {
           abiName: "column",
           publicName: "column",
-          type: spec.interfaces[1]!.methods[12]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[13]!.args[0]!.ty,
         },
         {
           abiName: "row",
           publicName: "row",
-          type: spec.interfaces[1]!.methods[12]!.args[1]!.ty,
+          type: spec.interfaces[1]!.methods[13]!.args[1]!.ty,
         },
         {
           abiName: "player",
           publicName: "player",
-          type: spec.interfaces[1]!.methods[12]!.args[2]!.ty,
+          type: spec.interfaces[1]!.methods[13]!.args[2]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[12]!.return_type,
+      returnType: spec.interfaces[1]!.methods[13]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1056,10 +1089,10 @@ export const Tapline = {
       abiName: "totals",
       publicName: "totals",
       entrypoint: __gh_entrypoints.Tapline.v0_1.totals,
-      effect: spec.interfaces[1]!.methods[13]!.effect,
+      effect: spec.interfaces[1]!.methods[14]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[1]!.methods[13]!.return_type,
+      returnType: spec.interfaces[1]!.methods[14]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,
@@ -1079,15 +1112,15 @@ export const Tapline = {
       abiName: "withdraw",
       publicName: "withdraw",
       entrypoint: __gh_entrypoints.Tapline.v0_1.withdraw,
-      effect: spec.interfaces[1]!.methods[14]!.effect,
+      effect: spec.interfaces[1]!.methods[15]!.effect,
       args: [
         {
           abiName: "amount",
           publicName: "amount",
-          type: spec.interfaces[1]!.methods[14]!.args[0]!.ty,
+          type: spec.interfaces[1]!.methods[15]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[1]!.methods[14]!.return_type,
+      returnType: spec.interfaces[1]!.methods[15]!.return_type,
       throws: [
         {
           selector: 0x24166f923cdae47n,

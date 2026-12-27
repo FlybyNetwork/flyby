@@ -3,7 +3,7 @@
 import { loadTape } from "./feed.ts";
 import type { Status } from "@flyby/sdk";
 
-const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
+export const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 
 export function loadStatus() {
   return fetch(`${GATEWAY}/status`).then((r) => {
