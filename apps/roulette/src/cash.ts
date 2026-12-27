@@ -6,6 +6,7 @@ import { pageOf, type SignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
+import { isShort } from "./gift.ts";
 import type { Player } from "./player.ts";
 import { DOLLAR, dollars } from "./table.ts";
 
@@ -77,6 +78,7 @@ export function startCash(flyby: Flyby, me: Player, signIn: SignIn, say: (text: 
 }
 
 function whyNotSent(e: unknown) {
+  if (isShort(e)) return "Your account needs a free top-up first, so nothing was sent. Try again in a minute.";
   if (e instanceof NotTaken) return `${e.message}.`;
   if (refusal(e)) return "The cash-out was refused. Your balance is untouched.";
   return "No answer to the cash-out. Your balance will show whether it went through.";
