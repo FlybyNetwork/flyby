@@ -12,6 +12,7 @@ import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
+import { exchanges } from "./exchanges.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { roomIn, shortOf } from "./space.ts";
@@ -169,14 +170,14 @@ const noticed = (name: string, source: PriceSource, gone = "without one of the s
   parts.push(() => clearInterval(timer));
   return source;
 };
-/** Binance is quick, and Stellar Index, an average of other exchanges, has to agree. */
-const agreed = (name: string, symbol: string, asset: string, code: string) => {
+/** An exchange is quick, and Stellar Index, a slower average of many, has to agree. */
+const agreed = (name: string, quick: PriceSource, asset: string, code: string) => {
   const [average, oracle] = [noticed(name, stellarIndex(asset)), noticed(name, reflector(code))];
-  return backed(checked(checked(binance(symbol), average, 0.01), oracle, FAR), average, oracle);
+  return backed(checked(checked(quick, average, 0.01), oracle, FAR), average, oracle);
 };
-post("BTC/USD", agreed("BTC/USD", "btcusdt", "crypto:BTC", "BTC"));
+post("BTC/USD", agreed("BTC/USD", binance("btcusdt"), "crypto:BTC", "BTC"));
 // Every price is history kept on disk, so the others are only as quick as most apps need.
-post("XLM/USD", agreed("XLM/USD", "xlmusdt", "native", "XLM"), EACH_SECOND_MS, 100);
+post("XLM/USD", agreed("XLM/USD", exchanges("XLM"), "native", "XLM"), EACH_SECOND_MS, 100);
 for (const { name, symbol } of extra) {
   const [of, inside] = name.split("/") as [string, string];
   // Reflector has prices in dollars only.
