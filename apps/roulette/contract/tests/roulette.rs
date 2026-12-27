@@ -11,7 +11,7 @@ const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const DOLLARS: StellarAddress = StellarAddress::Contract([8; 32]);
 /// A dollar.
 const ONE: i128 = 10_000_000;
-const BANK: i128 = 5000;
+const BANK: i128 = 20_000;
 const PLAYERS: [&str; 3] = ["alice", "bob", "bank"];
 /// Deliveries number everything that arrives, so the table is the fourth.
 const ID: u64 = 4;
@@ -46,6 +46,10 @@ struct Table {
 impl Table {
     /// The table is here, its bank holds 5,000 dollars, and alice and bob have 10,000 each.
     fn new() -> Self {
+        Self::with_bank(BANK)
+    }
+
+    fn with_bank(bank: i128) -> Self {
         let env = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
@@ -76,15 +80,8 @@ impl Table {
             .assert_success();
         t.env.advance_block();
         for (n, name) in PLAYERS.into_iter().enumerate() {
-            t.run("operator", move || {
-                port().credit(n as u64 + 1, &DOLLARS, &who(name), 10_000 * ONE)
-            })
-            .assert_success();
-            t.env.advance_block();
-            t.run(name, || {
-                token().adjust_allowance(&who("roulette"), 10_000 * ONE)
-            })
-            .assert_success();
+            let more = if name == "bank" { bank } else { 0 };
+            t.gift(n as u64 + 1, name, 10_000 + more);
         }
         let now = t
             .run("operator", get_block_timepoint)
@@ -93,11 +90,28 @@ impl Table {
         t.first = *now / round + 1;
         t.start = t.first * round;
         t.at(0);
+        t.env.set_block_time_step(Some(TimeSpan::new(1_000_000)));
         t.receive(ID, HOME).assert_success();
         t.env.advance_block();
-        t.run("bank", || game().fund(BANK * ONE)).assert_success();
+        t.run("bank", move || game().fund(bank * ONE))
+            .assert_success();
         t.env.advance_block();
         t
+    }
+
+    /// Dollars from Stellar, that the table may take. `arrival` numbers them.
+    fn gift(&self, arrival: u64, name: &str, dollars: i128) {
+        let to = who(name);
+        self.run("operator", move || {
+            port().credit(arrival, &DOLLARS, &to, dollars * ONE)
+        })
+        .assert_success();
+        self.env.advance_block();
+        self.run(name, move || {
+            token().adjust_allowance(&who("roulette"), dollars * ONE)
+        })
+        .assert_success();
+        self.env.advance_block();
     }
 
     fn run<R: xdr::WriteXDR + 'static>(
@@ -138,7 +152,21 @@ impl Table {
     }
 
     fn try_bet(&self, name: &str, round: u64, spot: u32, amount: i128) -> TransactResult {
-        self.run(name, move || game().bet(round, spot, amount, 5))
+        self.try_bets(name, round, vec![Bet { spot, amount }])
+    }
+
+    fn try_bets(&self, name: &str, round: u64, bets: Vec<Bet>) -> TransactResult {
+        self.run(name, move || game().bet(round, &bets, 5))
+    }
+
+    fn pots(&self, round: u64) -> Vec<i128> {
+        self.run("operator", move || game().pots(round))
+            .assert_return_as()
+    }
+
+    /// What the bank has set aside for the first round, if that is the only one that is not over.
+    fn aside(&self) -> i128 {
+        BANK * ONE - self.bank()
     }
 
     /// Bets on the first round.
@@ -171,7 +199,11 @@ impl Table {
                 (0..5000u64).map(with).find(lands).unwrap()
             })
             .assert_return_as::<(u64, Proof)>();
-        self.run("bank", move || game().bet(round, RED, LEAST, salt))
+        let red = vec![Bet {
+            spot: RED,
+            amount: LEAST,
+        }];
+        self.run("bank", move || game().bet(round, &red, salt))
             .assert_success();
         proof
     }
@@ -297,48 +329,286 @@ fn bets_of_one_block_all_count() {
     let t = Table::new();
     let round = t.first;
     t.bet("bob", 3, 1);
-    for name in ["alice", "bob", "alice"] {
+    for name in ["alice", "bob", "bank"] {
         t.try_bet(name, round, 17, ONE).assert_success();
     }
     t.env.advance_block();
-    let pots: Vec<i128> = t
-        .run("operator", move || game().pots(round))
-        .assert_return_as();
-    assert_eq!(pots[17], 3 * ONE);
-    let bets: Vec<i128> = t
-        .run("operator", move || game().bets_of(round, &who("alice")))
-        .assert_return_as();
-    assert_eq!(bets[17], 2 * ONE);
-    assert_eq!(t.bank(), (BANK - 4 * 35) * ONE);
-}
-
-#[test]
-fn the_first_bets_of_a_round_share_a_block() {
-    let t = Table::new();
-    let proof = t.aim(4);
-    t.land(proof).assert_success();
-    t.at(ROUND_MS);
-    for name in ["alice", "bob", "alice"] {
-        t.try_bet(name, t.first + 1, RED, ONE).assert_success();
+    assert_eq!(t.pots(round)[17], 3 * ONE);
+    for (name, bet) in [("alice", 1), ("bob", 1), ("bank", 1)] {
+        let bets: Vec<i128> = t
+            .run("operator", move || game().bets_of(round, &who(name)))
+            .assert_return_as();
+        assert_eq!(bets[17], bet * ONE);
     }
-    t.at(ROUND_MS + BETS_MS + 1);
-    t.tick(t.first + 1).assert_success();
+    // The first bet opened the round, and the others take nothing more from the bank.
+    assert_eq!(t.aside(), 4 * SEAT);
 }
 
 #[test]
-fn the_bank_never_promises_more_than_it_holds() {
+fn of_first_bets_in_one_block_one_opens_the_round() {
     let t = Table::new();
-    // Each could win 3,500 of its 5,000, in one block and in the next.
+    let bet = |name| t.try_bet(name, t.first, 17, ONE).is_success();
+    assert_eq!(PLAYERS.map(bet), [true, false, false]);
+    t.env.advance_block();
+    // The bank paid for it once, and the others get in now.
+    assert_eq!(t.aside(), 4 * SEAT);
+    assert_eq!(["bob", "bank"].map(bet), [true, true]);
+    t.at(BETS_MS + 1);
+    t.tick(t.first).assert_success();
+}
+
+/// What the first round has to pay if the ball lands on `number`.
+fn to_pay(pots: &[i128], number: u32) -> i128 {
+    let won = (0..SPOTS).filter(|spot| wins(*spot, number));
+    won.map(|spot| pots[spot as usize] * pays(spot)).sum()
+}
+
+#[test]
+fn one_player_cannot_shut_the_numbers_to_others() {
+    let t = Table::with_bank(100_000);
+    // A thousand dollars, all there is in a gift, on as many numbers as they go.
+    for spot in 1..=20 {
+        t.bet("alice", spot, 50);
+    }
+    for spot in 0..SPOTS {
+        t.bet("bob", spot, most(spot) / ONE);
+    }
+}
+
+#[test]
+fn a_full_table_can_all_bet_the_most_on_the_same_number() {
+    let t = Table::with_bank(100_000);
+    let round = t.first;
+    let names: Vec<String> = (0..SEATS).map(|n| format!("newcomer {n}")).collect();
+    for (n, name) in names.iter().enumerate() {
+        t.gift(n as u64 + ID + 1, name, 1000);
+    }
+    // The six spots that 1 wins on: 550 dollars for each player, all in one block.
+    let spots = [1, RED, 39, 41, 43, 46];
+    let all = || {
+        spots
+            .map(|spot| Bet {
+                spot,
+                amount: most(spot),
+            })
+            .to_vec()
+    };
+    t.bet("bob", RED, 1);
+    for name in &names[1..] {
+        t.try_bets(name, round, all()).assert_success();
+    }
+    t.env.advance_block();
+    // Red has a dollar less left, and the number is still open to the last of them.
+    fails(t.try_bets(&names[0], round, all()), RouletteError::SpotFull);
+    t.try_bet(&names[0], round, 1, most(1)).assert_success();
+    t.env.advance_block();
+    fails(t.try_bet("bob", round, 1, LEAST), RouletteError::SpotFull);
+    t.try_bet("bob", round, 2, most(2)).assert_success();
+    t.env.advance_block();
+    let before = t.bank();
+    let pots = t.pots(round);
+    t.salt.set(5 * (SEATS as u64 + 2));
+    let proof = t.aim(1);
+    t.land(proof).assert_success();
+    let staked: i128 = pots.iter().sum();
+    let back = t.bank() - before;
+    assert_eq!(
+        back,
+        SEATS * SEAT + staked + LEAST - to_pay(&pots, 1) - 2 * LEAST
+    );
+    assert!(back >= 0);
+}
+
+#[test]
+fn a_spot_takes_no_more_in_one_block_than_the_bank_covers() {
+    let t = Table::with_bank(5000);
+    let round = t.first;
+    t.bet("bank", RED, 1);
+    // There is room for one of them.
+    let both = ["alice", "bob"].map(|name| t.try_bet(name, round, 17, most(17)));
+    assert_eq!(both.iter().filter(|r| r.is_success()).count(), 1);
+    t.env.advance_block();
+    assert_eq!(t.pots(round)[17], most(17));
+    for name in ["alice", "bob"] {
+        let more = t.try_bet(name, round, 17, LEAST);
+        assert!(!more.is_success());
+    }
+    // Nobody else's bet on 17 takes anything from 18.
+    t.bet("bob", 18, 50);
+}
+
+#[test]
+fn a_player_has_no_more_than_the_most_on_a_spot() {
+    let t = Table::with_bank(100_000);
     let round = t.first;
     t.bet("bob", RED, 1);
-    let both = ["alice", "bob"].map(|name| t.try_bet(name, round, 17, 100 * ONE));
+    // In one block, neither sees the other.
+    let both = [(); 2].map(|()| t.try_bet("alice", round, 17, 30 * ONE));
     assert_eq!(both.iter().filter(|r| r.is_success()).count(), 1);
     t.env.advance_block();
     fails(
-        t.try_bet("bob", round, 3, 100 * ONE),
+        t.try_bet("alice", round, 17, 30 * ONE),
+        RouletteError::TooMuch,
+    );
+    let twice = vec![
+        Bet {
+            spot: 17,
+            amount: 11 * ONE
+        };
+        2
+    ];
+    fails(t.try_bets("alice", round, twice), RouletteError::TooMuch);
+    t.bet("alice", 17, 20);
+    fails(t.try_bet("alice", round, 17, LEAST), RouletteError::TooMuch);
+    t.bet("bob", 17, 50);
+}
+
+#[test]
+fn bets_of_one_call_all_count_or_none_does() {
+    let t = Table::new();
+    let round = t.first;
+    let bets = |last| {
+        vec![
+            Bet {
+                spot: 17,
+                amount: ONE,
+            },
+            Bet {
+                spot: RED,
+                amount: 2 * ONE,
+            },
+            last,
+        ]
+    };
+    let before = t.held("alice");
+    fails(
+        t.try_bets(
+            "alice",
+            round,
+            bets(Bet {
+                spot: SPOTS,
+                amount: ONE,
+            }),
+        ),
+        RouletteError::NoSuchSpot,
+    );
+    fails(t.try_bets("alice", round, vec![]), RouletteError::BadAmount);
+    assert_eq!((t.held("alice"), t.aside()), (before, 0));
+    let taken = t.try_bets(
+        "alice",
+        round,
+        bets(Bet {
+            spot: 17,
+            amount: ONE,
+        }),
+    );
+    taken.assert_success();
+    assert_eq!(taken.filter_events::<BetEvent>(&who("roulette")).len(), 3);
+    t.env.advance_block();
+    assert_eq!(t.held("alice"), before - 4 * ONE);
+    let pots = t.pots(round);
+    assert_eq!((pots[17], pots[RED as usize]), (2 * ONE, 2 * ONE));
+}
+
+#[test]
+fn a_ball_that_is_stuck_leaves_half_of_the_bank_for_the_next_round() {
+    let t = Table::with_bank(100_000);
+    t.bet("alice", 17, 50);
+    assert_eq!(t.bank(), 100_000 * ONE - 20 * SEAT);
+    t.at(ROUND_MS);
+    t.try_bet("alice", t.first + 1, 17, most(17))
+        .assert_success();
+    t.env.advance_block();
+    assert_eq!(t.bank(), 100_000 * ONE - (20 + 10) * SEAT);
+}
+
+#[test]
+fn a_bank_with_too_little_for_one_player_opens_no_round() {
+    let t = Table::with_bank(4899);
+    fails(
+        t.try_bet("alice", t.first, RED, LEAST),
         RouletteError::BankTooSmall,
     );
-    assert_eq!(t.bank(), 1499 * ONE);
+    t.run("bank", || game().fund(ONE)).assert_success();
+    t.env.advance_block();
+    t.bet("alice", RED, 1);
+}
+
+#[test]
+fn the_table_always_holds_what_it_owes() {
+    let t = Table::with_bank(30_000);
+    const ROUNDS: u64 = 8;
+    // Not random, so that a failure can be had again.
+    let mut state = 7u64;
+    let mut any = move |below: u64| {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 33) % below
+    };
+    for n in 0..ROUNDS {
+        let round = t.first + n;
+        t.at(n * ROUND_MS + 50);
+        let bank = t.bank();
+        assert_eq!(t.held("roulette"), bank, "round {n}");
+        let mut salt = 0;
+        for _ in 0..6 {
+            for name in PLAYERS {
+                let bets: Vec<Bet> = (0..1 + any(6))
+                    .map(|_| {
+                        let spot = if any(3) == 0 {
+                            7
+                        } else {
+                            any(SPOTS as u64) as u32
+                        };
+                        Bet {
+                            spot,
+                            amount: LEAST * (1 + any(600) as i128),
+                        }
+                    })
+                    .collect();
+                let bet = t.try_bets(name, round, bets);
+                salt += if bet.is_success() { 5 } else { 0 };
+            }
+            t.env.advance_block();
+            let pots = t.pots(round);
+            let staked: i128 = pots.iter().sum();
+            let aside = bank - t.bank();
+            assert_eq!(t.held("roulette"), t.bank() + aside + staked);
+            for number in 0..37 {
+                assert!(
+                    to_pay(&pots, number) <= aside + staked,
+                    "round {n}, {number}"
+                );
+            }
+        }
+        // The last ball never lands.
+        if n == ROUNDS - 1 {
+            t.at(n * ROUND_MS + BETS_MS + LOST_MS);
+            t.run("bob", move || game().void(round)).assert_success();
+            t.env.advance_block();
+            assert_eq!(t.bank(), bank);
+        } else {
+            let number = if n % 2 == 0 { 7 } else { any(37) as u32 };
+            let proof = t.aim_in(round, salt, number);
+            t.at(n * ROUND_MS + BETS_MS + 60);
+            t.run("bob", move || game().spin(round)).assert_success();
+            t.env.advance_block();
+            let landed = t.land_in(round, proof);
+            assert_eq!(
+                landed.filter_events::<BallEvent>(&who("roulette"))[0]
+                    .payload()
+                    .ball
+                    .number,
+                number
+            );
+        }
+        for name in PLAYERS {
+            t.run(name, move || game().collect(round, &(0..SPOTS).collect()));
+        }
+        t.env.advance_block();
+        t.assert_settled();
+    }
 }
 
 #[test]
@@ -365,8 +635,11 @@ fn odd_bets_are_refused() {
     let t = Table::new();
     let bet = |spot, amount| t.try_bet("alice", t.first, spot, amount);
     fails(bet(SPOTS, ONE), RouletteError::NoSuchSpot);
-    for amount in [0, -ONE, LEAST - 1, MOST + 1, i128::MAX, i128::MIN] {
+    for amount in [0, -ONE, LEAST - 1, i128::MIN] {
         fails(bet(RED, amount), RouletteError::BadAmount);
+    }
+    for amount in [most(RED) + 1, i128::MAX] {
+        fails(bet(RED, amount), RouletteError::TooMuch);
     }
 }
 
@@ -424,8 +697,7 @@ fn a_ball_that_was_not_thrown_in_time_gives_every_bet_back() {
     let t = Table::new();
     t.bet("alice", 17, 10);
     let round = t.first;
-    t.run("bank", move || game().bet(round, RED, LEAST, 1))
-        .assert_success();
+    t.try_bet("bank", round, RED, LEAST).assert_success();
     t.at(BETS_MS + LOST_MS);
     let spin = move || game().spin(round);
     fails(t.run("bob", spin), RouletteError::NotNow);
