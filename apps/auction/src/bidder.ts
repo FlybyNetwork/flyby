@@ -87,9 +87,9 @@ export class Bidder extends Account {
     const amounts = new Map(shown.events.map(({ fields }) => [String(fields.bidder), fields.amount]));
     return sealed.events.reverse().map(({ fields: { bidder, deposit } }) => {
       const isMine = String(bidder) === String(this.address);
-      const name = toBase58(bidder);
+      const address = toBase58(bidder);
       // It breaks there in a narrow column.
-      return { name: isMine ? "You" : computers.includes(name) ? "Com\u00adputer" : name.slice(0, 4), isMine, deposit, amount: amounts.get(String(bidder)) };
+      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : undefined, isMine, deposit, amount: amounts.get(String(bidder)) };
     });
   }
 

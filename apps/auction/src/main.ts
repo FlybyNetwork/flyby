@@ -1,11 +1,13 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { toBase58 } from "@thruputchain/client";
 import { $, buttons, guesses } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
+import { nameTag } from "../../names.ts";
 import { ended, unsure } from "../../send.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -168,14 +170,14 @@ const COLUMNS = 10;
 /** A column for each bid, as high as its deposit. What is sealed is somewhere in it. */
 function columns() {
   const { bids, bid, secret, sale } = seen;
-  const all = bid && !bids.some((b) => b.isMine) ? [...bids, { name: "You", isMine: true, deposit: bid.deposit, amount: undefined }] : bids;
+  const all = bid && !bids.some((b) => b.isMine) ? [...bids, { address: toBase58(me.address), name: "You", isMine: true, deposit: bid.deposit, amount: undefined }] : bids;
   const least = [...all].sort((a, b) => Number(b.isMine) - Number(a.isMine) || Number(b.deposit - a.deposit))[COLUMNS - 1]?.deposit ?? 0n;
   const some = all.filter((b) => b.isMine || b.deposit >= least).slice(-COLUMNS);
   const most = Number(some.reduce((high, { deposit }) => (deposit > high ? deposit : high), 1n));
   const best = sale?.best?.amount;
   while ($("bids").children.length > some.length) $("bids").lastChild!.remove();
   while ($("bids").children.length < some.length) $("bids").append(document.createElement("li"));
-  some.forEach(({ name, isMine, deposit, amount }, i) => {
+  some.forEach(({ address, name, isMine, deposit, amount }, i) => {
     const column = $("bids").children[i] as HTMLElement;
     const inside = amount ?? (isMine ? secret?.amount : undefined);
     column.className = [isMine && "mine", amount !== undefined && "shown", amount !== undefined && amount === best && "best"].filter(Boolean).join(" ");
@@ -183,7 +185,9 @@ function columns() {
     column.style.setProperty("--amount", String(inside === undefined ? 1 : Number(inside) / Number(deposit)));
     if (!column.firstChild) column.innerHTML = "<i><b></b></i><span></span>";
     column.querySelector("b")!.textContent = amount === undefined ? `≤${xlm(deposit)}` : xlm(amount);
-    column.lastChild!.textContent = name;
+    const whose = column.lastElementChild!;
+    if (name) whose.textContent = name;
+    else if (whose.querySelector<HTMLElement>("button")?.dataset.player !== address) whose.replaceChildren(nameTag(address));
   });
 }
 
