@@ -416,7 +416,7 @@ async function open() {
   const elsewhere = other && new Player(flyby, engineAddress(other.app));
   const told = new Set<string>();
   const wins = purse(
-    ({ paid, squares }) => notice(`Your ${squares > 1 ? `${squares} squares` : "square"} on ${otherPair.name}'s board paid ${dollars(paid)}.`),
+    ({ paid, squares }) => notice(`You got ${dollars(paid)} back from ${squares > 1 ? `${squares} squares` : "a square"} on ${otherPair.name}'s board.`),
     () => !document.hidden,
   );
   document.addEventListener("visibilitychange", wins.show);
