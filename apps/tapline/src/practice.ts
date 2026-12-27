@@ -1,4 +1,4 @@
-import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
+import { type Board, Chart, firstOnSale, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
 import { COLUMN, COLUMNS, columnAt, PAIRS } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
@@ -7,7 +7,7 @@ import { startSounds } from "./sounds.ts";
 const START = 100;
 const STAKE = 5;
 /** Taps on a column end this long before it starts, as in the contract. */
-const LEAD_MS = 1000;
+const LEAD_MS = Number(PAIRS.btc.lead) * 1000;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const dollars = (n: number, digits = 0) =>
@@ -49,7 +49,7 @@ export function startPractice() {
 
   function finish(mark: Mark, state: "won" | "lost" | "back") {
     mark.state = state;
-    mark.ended = performance.now();
+    mark.ended = mark.sure = performance.now();
     points += state === "won" ? mark.payout : state === "back" ? mark.stake : 0;
     say(
       state === "won"
@@ -65,7 +65,7 @@ export function startPractice() {
   function tap(column: number, row: number) {
     const key = `${column}/${row}`;
     if (marks.has(key)) return;
-    const pays = payAt(board, column, row);
+    const pays = column < firstOnSale(prices.now(), LEAD_MS) ? 0 : payAt(board, column, row);
     if (!pays || points < STAKE) {
       play("refused");
       return say(pays ? "Not enough points left for a tap." : "Tap a square with a number in it.");
@@ -146,6 +146,7 @@ export function startPractice() {
       board,
       marks: marks.values(),
       marked: (c, r) => marks.has(`${c}/${r}`),
+      lead: LEAD_MS,
     });
   });
 }

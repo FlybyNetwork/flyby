@@ -59,6 +59,12 @@ export class Book {
     for (let second = from; second < from + seconds; second++) if (!this.bars.has(second)) this.bars.set(second, { low, high });
   }
 
+  /** What the contract has of a second, of which this page may have heard a part. */
+  widen(second: number, low: number, high: number) {
+    const bar = this.bars.get(second);
+    this.bars.set(second, { ...bar, low: Math.min(low, bar?.low ?? low), high: Math.max(high, bar?.high ?? high) });
+  }
+
   /** The price in the middle of that second, or of those `near` seconds before and after it. */
   middle(second: number, near: number) {
     const bar = this.bars.get(second);

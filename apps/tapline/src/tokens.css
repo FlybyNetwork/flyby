@@ -1,12 +1,20 @@
+/* Night colours. A part that keeps the paper of old sets the same names again, see "site.css". */
 :root {
-  --paper: #f3f0e6;
-  --ink: #1a2b34;
-  --faint: #5d6f73;
-  --rule: #c6d2cf;
+  color-scheme: dark;
+  --paper: #0a0f12;
+  --panel: #0e1518;
+  --band: #111a1f;
+  --ink: #f3f0e6;
+  --faint: #8b9ba0;
+  --rule: #1b262b;
+  --edge: #2c3a40;
   --mark: #ffdc3d;
-  --win: #14804c;
-  --loss: #b8402a;
+  --on-mark: #12191d;
+  --win: #35c98a;
+  --loss: #ff7d66;
   --dim: #6f868c;
+  --cell: #0f171b;
+  --cell-high: #24353c;
   font-family: "Bricolage Grotesque Variable", system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
