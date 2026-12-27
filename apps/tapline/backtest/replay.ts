@@ -1,30 +1,32 @@
 // Plays the odds against recorded offers of two exchanges, as the contract would sell them, and says what players got back.
-// Usage: node backtest/replay.ts FILE [row height in feed units] [extra margin in thousandths] [feed: agreed, which is the session's own, btc, fut, or the average of kraken and coinbase, xlm] [seconds between bets] [--write]
+// Usage: node backtest/replay.ts FILE [row height in feed units] [extra margin in thousandths] [feed: agreed, which is the session's own, btc, fut, or the average of kraken and coinbase, xlm] [seconds between bets] [closing time in seconds] [--write]
 // --write keeps some of the squares for the contract's tests and the page's.
 // FILE has a line for each change of the best offers: time in ms, source, bid, ask.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { Book, UNIT } from "../src/feed.ts";
-import { COLUMN, COLUMNS, outcome, PAIRS } from "../src/market.ts";
+import { COLUMN, COLUMNS, ENOUGH, outcome, PAIRS } from "../src/market.ts";
 import { LOOKS, type Market, multiplier, ROWS } from "../src/odds.ts";
 
-const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "agreed", every = "3"] = process.argv.slice(2).filter((arg) => arg !== "--write");
+const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "agreed", every = "3", closing = String(feed === "btc" || feed === "fut" ? PAIRS.btc.lead : PAIRS.xlm.lead)] = process.argv.slice(2).filter((arg) => arg !== "--write");
 const height = BigInt(given);
 const pair = { row: height, more: BigInt(more) };
 /** Milliseconds before a column at which its sales end. */
-const shut = Number(feed === "btc" || feed === "fut" ? PAIRS.btc.lead : PAIRS.xlm.lead) * 1000;
+const shut = Number(closing) * 1000;
 const FROM = { xlm: ["kraken", "coinbase"], agreed: ["agreed"], btc: ["btc"], fut: ["fut"] }[feed]!;
-/** Who is ahead of the feed: a player may watch this one. */
-const LEADER = feed === "btc" ? "binfut" : "btc,binfut";
+/** Who is ahead of the feed: a player may watch these. For Bitcoin `spot` is its own source, as it is before the feed has it. */
+const LEADER = feed === "btc" ? "spot,binfut" : "btc,binfut";
 const rows = readFileSync(file!, "utf8").trim().split("\n").map((line) => line.split(","));
 
 const book = new Book();
 const mids = new Map<string, number>();
 const leads = new Map<string, { at: number; price: number }[]>();
 let posted = { price: 0, at: 0 };
+/** `first` is what it got if prices end after one second of its column, `second` after two. */
+interface Got { got: number; void: boolean; first: number; second: number }
 interface Bet { column: number; row: number; pays: number; wait: number; way: number; hint: number; at: number; fast: number }
 let open: Bet[] = [];
-const done: (Bet & { got: number })[] = [];
+const done: (Bet & Got)[] = [];
 const sold: number[] = [];
 const kept: string[] = [];
 let next = 0;
@@ -62,8 +64,13 @@ function tick(at: number) {
   // Settled two seconds after the end, when all prices are in.
   open = open.filter((bet) => {
     if (second < (bet.column + 1) * COLUMN + 2) return true;
-    const end = outcome((from, seconds) => book.range(from, seconds), bet.column, bet.row * Number(height), Number(height));
-    if (end !== "back") done.push({ ...bet, got: end === "won" ? bet.pays / 100 : 0 });
+    const until = (seconds: number) => {
+      const seen = (from: number, n: number) => (from < bet.column * COLUMN + seconds ? book.range(from, n) : { low: 0, high: 0, complete: false });
+      const end = outcome(seen, bet.column, bet.row * Number(height), Number(height));
+      return end === "won" ? bet.pays / 100 : end === "back" ? 1 : 0;
+    };
+    const seen = Array.from({ length: COLUMN }, (_, i) => book.range(bet.column * COLUMN + i, 1)).filter(({ complete }) => complete).length;
+    done.push({ ...bet, got: until(COLUMN), void: seen < ENOUGH, first: until(1), second: until(2) });
     return false;
   });
   if (second < next) return;
@@ -127,12 +134,17 @@ const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
 console.log(`${feed}, rows of ${Number(height) / UNIT} dollars, ${more} thousandths more, ${hours.toFixed(1)} hours. Squares on sale: ${mean(sold).toFixed(0)} on average; none ${((100 * sold.filter((n) => !n).length) / sold.length).toFixed(0)}% of the time`);
 show("all", done);
 for (const [low, high] of [[105, 150], [150, 300], [300, 800], [800, 2501]] as const) show(`pays ${low / 100} to ${high / 100}`, done.filter(({ pays }) => pays >= low && pays < high));
-for (const [low, high] of [[1, 6], [6, 16], [16, 41]] as const) show(`starts in ${low} to ${high} s`, done.filter(({ wait }) => wait >= low * 1000 && wait < high * 1000));
+for (const [low, high] of [[1, 5], [5, 10], [10, 15], [15, 25], [25, 41]] as const) show(`starts in ${low} to ${high} s`, done.filter(({ wait }) => wait >= low * 1000 && wait < high * 1000));
 for (const most of [0.5, 1, 2]) {
   show(`the leader went ${most}+ bp, with it`, done.filter(({ hint, way }) => Math.abs(hint) >= most && Math.sign(hint) === way));
   show(`   and among the soonest on sale`, done.filter(({ hint, way, wait }) => wait < shut + 5000 && Math.abs(hint) >= most && Math.sign(hint) === way));
 }
 for (const [low, high] of [[0, 0.2], [0.2, 0.5], [0.5, 1], [1, 99]] as const) show(`5 s moves of ${low} to ${high} bp`, done.filter(({ fast }) => fast >= low && fast < high));
+// Touches are paid at once, and the rest of a column with too few prices comes back: what does that give away?
+show("if such columns were void", done.filter((bet) => !bet.void));
+show("in those columns", done.filter((bet) => bet.void));
+show("if prices ended after a second", done.map((bet) => ({ ...bet, got: bet.first })));
+show("   after two", done.map((bet) => ({ ...bet, got: bet.second })));
 if (process.argv.includes("--write")) {
   const each = Math.ceil(kept.length / 150);
   writeFileSync(new URL("../contract/tests/xlm.txt", import.meta.url), `${kept.filter((_, i) => i % each === 0).join("\n")}\n`);
