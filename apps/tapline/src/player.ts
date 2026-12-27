@@ -3,12 +3,12 @@ import type { ContractAddress } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { past } from "../../past.ts";
 import { STORAGE } from "../../storage.ts";
-import { COLUMNS, DOLLAR, dollarOf, STAKES } from "./market.ts";
+import { COLUMNS, DOLLAR, dollarOf, inUnits, STAKES } from "./market.ts";
 import { Tapline, tapline } from "./tapline.ts";
 import { decodeTap } from "./taps.ts";
 
-const LEAST = BigInt(Math.min(...STAKES)) * DOLLAR;
-const MOST = BigInt(Math.max(...STAKES)) * DOLLAR;
+const LEAST = inUnits(Math.min(...STAKES));
+const MOST = inUnits(Math.max(...STAKES));
 /** What the game may take before it has to be allowed again. */
 const LEAVE = 100_000n * DOLLAR;
 /** After this long, what the faucet was asked for does not come any more. */

@@ -30,7 +30,8 @@ export const PAIRS = {
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
 /** What a tap can cost, in dollars. */
-export const STAKES = [1, 2, 5];
+export const STAKES = [0.1, 1, 5];
+export const inUnits = (dollars: number) => BigInt(Math.round(dollars * Number(DOLLAR)));
 
 /** The token the game is played in. */
 export function dollarOf({ status }: { status: Pick<Status, "tokens"> }) {

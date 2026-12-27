@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { lasting, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
-import { DOLLAR, type Pair, PAIRS } from "../src/market.ts";
+import { DOLLAR, inUnits, type Pair, PAIRS, STAKES } from "../src/market.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
 
@@ -65,7 +65,7 @@ async function open(name: string, pair: Pair) {
   const keeper = await startKeeper(flyby, {
     file: fileOf("market", name),
     pool: BigInt(values.pool) * DOLLAR,
-    leastStake: DOLLAR / 10n,
+    leastStake: inUnits(Math.min(...STAKES)),
     pair,
     report: (event) => {
       isOld ||= event.kind === "old contract";

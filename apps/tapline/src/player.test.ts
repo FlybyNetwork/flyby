@@ -6,7 +6,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { address, localStorage, session } from "../../pretend.ts";
-import { DOLLAR } from "./market.ts";
+import { DOLLAR, inUnits, STAKES } from "./market.ts";
 import { Player } from "./player.ts";
 import { tapline } from "./tapline.ts";
 
@@ -47,7 +47,12 @@ test("a player who ran out gets more and is told so, and one who lost only the l
   const { flyby, balances, done } = fresh();
   const player = new Player(flyby, address(1));
   await player.ready();
-  balances[DOLLARS] = DOLLAR - 1n;
+  // Enough for the smallest stake is enough.
+  balances[DOLLARS] = inUnits(STAKES[0]!);
+  await player.funds();
+  assert.equal(await player.ready(), false);
+  assert.equal(done.gifts, 1);
+  balances[DOLLARS] = inUnits(STAKES[0]!) - 1n;
   await player.funds();
   assert.equal(await player.ready(), true);
   assert.deepEqual([done.gifts, done.leaves], [2, 1]);
