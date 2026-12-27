@@ -20,10 +20,18 @@ let lots: Lot[] = [];
 /** How many times twenty lots to list, and whether there are older ones still. */
 let pages = 1;
 let more = false;
+/** Stellar has said what there is. */
+let listed = false;
 /** The lot in the page's address, which a seller can send to bidders. */
 const linked = /^#\d+$/.test(location.hash) ? BigInt(location.hash.slice(1)) : undefined;
 let chosen: bigint | undefined;
-let seen: Awaited<ReturnType<Bidder["look"]>> = { sale: undefined, bid: undefined };
+type Seen = Awaited<ReturnType<Bidder["look"]>> & {
+  bids: Awaited<ReturnType<Bidder["bids"]>>;
+  /** What this browser sealed. */
+  secret: Awaited<ReturnType<Bidder["secret"]>>;
+};
+const NOTHING: Seen = { sale: undefined, bid: undefined, secret: undefined, bids: [] };
+let seen = NOTHING;
 /** Whether `seen` is of the chosen auction yet. */
 let looked = false;
 const guess = guesses();
@@ -56,7 +64,7 @@ function phase() {
   if (elsewhere()) return "elsewhere";
   if (!sale) return !lot()?.over ? "coming" : looked ? "gone" : "looking";
   if (sale.over) return "over";
-  const now = BigInt(Math.floor(clock.now())) * 1_000_000n;
+  const now = time();
   if (now > sale.ends + 5_000_000_000n) return "late";
   return now < sale.shows ? "bidding" : now < sale.ends ? "showing" : "ending";
 }
@@ -81,68 +89,117 @@ const { on, say, draw } = buttons(() => {
   $("older").hidden = !more;
   $("start").hidden = ready;
   $("out").hidden = balance < TOKEN;
+  $("forfeit").textContent = (Number(value("deposit")) / 10).toLocaleString("en", { maximumFractionDigits: 7 });
   const open = lot();
-  $("lot").hidden = !open;
-  if (!open) return;
+  const now = open && phase();
+  const { bid } = seen;
+  $("terms").hidden = $("bid").hidden = now !== "bidding" || !!bid;
+  $("show").hidden = !bid || bid.shown || now === "over";
+  $("settle").hidden = now !== "late";
+  $("refund").hidden = !bid || now !== "over";
+  $("cancel").hidden = !open || !me.isSeller(open) || open.over || now === "over" || now === "elsewhere";
+  // Whoever can do nothing about this one can sell something.
+  document.querySelector<HTMLElement>(".own")!.hidden = !(lots.length ? !bid && ["over", "gone", "elsewhere"].includes(now!) : listed);
+  if (!open) {
+    if (listed) $("title").textContent = "Nothing for sale yet";
+    return;
+  }
   $("title").textContent = open.title.toString();
   $("phase").textContent = told();
-  announce();
-  const { bid } = seen;
-  $("mine").textContent = !bid ? "" : `Your deposit is ${xlm(bid.deposit)} XLM. ${bid.shown ? "Your bid is shown." : "Your bid is sealed."}`;
-  picture();
-});
-
-/** Draws the envelope, and leaves out the buttons that this bid has no use for. */
-function picture() {
-  const { sale, bid } = seen;
-  const now = phase();
-  const state = bid && !bid.shown ? "sealed" : bid || sale?.best ? "shown" : now === "bidding" ? "writing" : "empty";
-  const slip = (label: string, amount: string) => {
-    document.querySelector(".slip span")!.textContent = label;
-    document.querySelector(".slip b")!.textContent = amount;
-  };
-  if (state === "writing") slip("Your bid", `${value("amount") || "?"} XLM`);
-  if (state === "shown" && sale?.best) {
-    const { best, over } = sale;
-    const mine = String(best.bidder) === String(me.address);
-    slip(mine ? (over ? "You won with" : "Yours is the highest") : over ? "Sold for" : "Highest shown", `${xlm(best.amount)} XLM`);
-  } else if (state === "shown" && sale?.over) slip("Nobody bought it", "Called off");
-  else if (state === "shown") slip("Your bid", "On its way");
-  const drawn = document.querySelector<HTMLElement>(".envelope")!;
-  const was = drawn.dataset.state;
-  drawn.dataset.state = state;
-  // On a phone the button that closes or opens it is a screen further down.
-  if ((was === "writing" && state === "sealed") || (was === "sealed" && state === "shown")) drawn.scrollIntoView({ block: "nearest" });
+  $("mine").textContent = mine();
+  document.body.dataset.phase = now;
   for (const step of document.querySelectorAll<HTMLElement>(".steps li")) {
     if (step.dataset.phase === now) step.setAttribute("aria-current", "step");
     else step.removeAttribute("aria-current");
   }
-  document.querySelector<HTMLElement>(".past")!.hidden = !!bid || !["over", "gone"].includes(now);
-  $("terms").hidden = $("bid").hidden = state !== "writing";
-  $("show").hidden = !bid || bid.shown || now === "over";
-  $("settle").hidden = now !== "late";
-  $("refund").hidden = !bid || !(bid.shown || now === "over");
-  $("cancel").hidden = !me.isSeller(lot()!) || lot()!.over || now === "over" || now === "elsewhere";
+  announce();
+  columns();
+  tick();
+});
+
+/** The time on the session, as its contract counts it. */
+const time = () => BigInt(Math.floor(clock.now())) * 1_000_000n;
+
+/** The clock, and how far each half of the sale is. Once it is over, what it was sold for. */
+function tick() {
+  const now = lot() && phase();
+  const { sale } = seen;
+  const [bidding, showing] = document.querySelectorAll<HTMLElement>(".steps li");
+  const done = (from: bigint, to: bigint) => String(Math.min(1, Math.max(0, Number(time() - from) / Number(to - from))));
+  bidding!.style.setProperty("--done", sale ? done(sale.shows - (sale.ends - sale.shows), sale.shows) : "0");
+  showing!.style.setProperty("--done", sale ? done(sale.shows, sale.ends) : "0");
+  const tenths = !sale ? 0 : Math.max(0, Math.ceil(Number((now === "bidding" ? sale.shows : sale.ends) - time()) / 1e8));
+  const price = sale?.over ? sale.best?.amount : lot()?.buyer ? lot()!.price : undefined;
+  const isOver = now === "over" || now === "elsewhere" || now === "gone";
+  const text = !now || now === "looking" || now === "coming" ? "–:––" : isOver ? (price === undefined ? "Not sold" : `${xlm(price)} XLM`)
+    : `${Math.floor(tenths / 600)}:${(tenths % 600 / 10).toFixed(1).padStart(4, "0")}`;
+  $("clock").textContent = text;
+  $("clock").classList.toggle("soon", !isOver && !!sale && tenths < 100);
+  $("clock").classList.toggle("won", now === "over" && isBest());
+  // Whoever looks at another tab has to come back in time.
+  document.title = now === "showing" && seen.bid && !seen.bid.shown ? `${text} Show your bid` : "Sealed bids";
+}
+
+/** The most columns there is room for. */
+const COLUMNS = 10;
+/** A column for each bid, as high as its deposit. What is sealed is somewhere in it. */
+function columns() {
+  const { bids, bid, secret, sale } = seen;
+  const all = bid && !bids.some((b) => b.isMine) ? [...bids, { name: "You", isMine: true, deposit: bid.deposit, amount: undefined }] : bids;
+  const least = [...all].sort((a, b) => Number(b.isMine) - Number(a.isMine) || Number(b.deposit - a.deposit))[COLUMNS - 1]?.deposit ?? 0n;
+  const some = all.filter((b) => b.isMine || b.deposit >= least).slice(-COLUMNS);
+  const most = Number(some.reduce((high, { deposit }) => (deposit > high ? deposit : high), 1n));
+  const best = sale?.best?.amount;
+  while ($("bids").children.length > some.length) $("bids").lastChild!.remove();
+  while ($("bids").children.length < some.length) $("bids").append(document.createElement("li"));
+  some.forEach(({ name, isMine, deposit, amount }, i) => {
+    const column = $("bids").children[i] as HTMLElement;
+    const inside = amount ?? (isMine ? secret?.amount : undefined);
+    column.className = [isMine && "mine", amount !== undefined && "shown", amount !== undefined && amount === best && "best"].filter(Boolean).join(" ");
+    column.style.setProperty("--deposit", String(Number(deposit) / most));
+    column.style.setProperty("--amount", String(inside === undefined ? 1 : Number(inside) / Number(deposit)));
+    if (!column.firstChild) column.innerHTML = "<i><b></b></i><span></span>";
+    column.querySelector("b")!.textContent = amount === undefined ? `≤${xlm(deposit)}` : xlm(amount);
+    column.lastChild!.textContent = name;
+  });
+}
+
+const isBest = () => String(seen.sale?.best?.bidder) === String(me.address);
+/** What this player has in it, and what that asks of them. */
+function mine() {
+  const { sale, bid, secret } = seen;
+  if (!bid) return "";
+  const amount = secret ? `${xlm(secret.amount)} XLM` : "an amount this browser no longer knows";
+  const deposit = xlm(bid.deposit), tenth = xlm(bid.deposit / 10n);
+  if (sale?.over) {
+    if (isBest()) return `You won it for ${xlm(sale.best!.amount)} XLM. The other ${deposit} XLM of your deposit is yours to take back.`;
+    if (!bid.shown && sale.best && !sale.stalls) return `You did not show your bid. That costs ${tenth} of your ${deposit} XLM deposit.`;
+    return `${sale.best ? "Someone bid more. " : ""}Your deposit of ${deposit} XLM is yours to take back.`;
+  }
+  if (bid.shown) return isBest() ? `Your bid is shown. If nobody shows more in time, you buy it for ${amount}.` : sale?.best ? `Someone has shown more than your ${amount}. You get your whole deposit back once the clock runs out.` : "Your bid is on its way.";
+  return phase() === "bidding"
+    ? `You sealed ${amount}. Others see only your deposit. Come back to show it when the clock runs out, or it does not count and can cost ${tenth} XLM.`
+    : `You sealed ${amount}. Show it before the clock runs out, or it does not count and can cost ${tenth} XLM.`;
 }
 
 function told() {
-  const { sale } = seen;
+  const { sale, bids } = seen;
+  const count = bids.length === 1 ? "1 bid is" : `${bids.length || "No"} bids are`;
   const best = sale?.best ? `${xlm(sale.best.amount)} XLM` : undefined;
-  const left = (until: bigint) => `${Math.max(0, Math.ceil(Number(until / 1_000_000n - BigInt(Math.floor(clock.now()))) / 1000))} s`;
   switch (phase()) {
     case "looking": return "Looking it up.";
     case "elsewhere": {
-      const { over, buyer, price } = lot()!;
+      const { over, buyer } = lot()!;
       if (!over) return "It was put up on an earlier session, and cannot be bid on here.";
-      return buyer ? `Sold for ${xlm(price)} XLM.` : "Nobody bought it.";
+      return buyer ? "Sold on an earlier session." : "Nobody bought it.";
     }
     case "gone": return "It never reached the session, so nobody could bid.";
     case "coming": return "On its way to the session.";
-    case "bidding": return `Bidding is open for ${left(sale!.shows)}.`;
-    case "showing": return `Show your bid within ${left(sale!.ends)}. ${best ? `Highest so far: ${best}.` : "None shown yet."}`;
-    case "ending":
-    case "late": return "Time is up.";
-    default: return best ? `Sold for ${best}.` : "Nobody bought it.";
+    case "bidding": return `Bidding is open.${bids.length ? ` ${count} sealed, each somewhere below its deposit.` : ""}`;
+    case "showing": return `Bidding is closed. ${!best ? `${count} sealed, none shown yet.` : isBest() ? `Yours is the highest shown so far: ${best}.` : `The highest shown so far is ${best}.`}`;
+    case "ending": return "Time is up.";
+    case "late": return "Time is up, but the timer is late. Anyone can end it.";
+    default: return !best ? "Nobody bought it." : isBest() ? "You won." : "Sold to the highest bid shown.";
   }
 }
 
@@ -158,14 +215,18 @@ function announce() {
 }
 
 function list() {
-  const others = lots.some((l) => !l.over && l.id !== chosen && l.operator === flyby.status.operator);
-  $("then").textContent = others ? "Pick an open one from the list, or sell something of your own." : "You can sell something of your own.";
+  const open = lots.filter((l) => !l.over && l.operator === flyby.status.operator).length;
+  $("open").textContent = open ? String(open) : "";
   $("lots").replaceChildren(...lots.map((l) => {
     const pick = document.createElement("button");
     pick.setAttribute("aria-pressed", String(l.id === chosen));
-    const state = !l.over ? "open" : l.buyer ? `sold for ${xlm(l.price)} XLM` : "not sold";
-    pick.textContent = `${l.title.toString()} (${state})`;
-    pick.addEventListener("click", () => choose(l.id));
+    const state = document.createElement("b");
+    state.textContent = !l.over ? "open" : l.buyer ? `${xlm(l.price)} XLM` : "not sold";
+    pick.append(l.title.toString(), " ", state);
+    pick.addEventListener("click", () => {
+      $("sales").hidePopover();
+      choose(l.id);
+    });
     const row = document.createElement("li");
     row.append(pick);
     return row;
@@ -173,7 +234,7 @@ function list() {
 }
 
 function choose(id: bigint) {
-  if (id !== chosen) [seen, looked] = [{ sale: undefined, bid: undefined }, false];
+  if (id !== chosen) [seen, looked] = [NOTHING, false];
   chosen = id;
   history.replaceState(null, "", `#${id}`);
   list();
@@ -181,10 +242,15 @@ function choose(id: bigint) {
   again().catch(console.warn);
 }
 
+async function look(auction: bigint): Promise<Seen> {
+  const [found, bids] = await Promise.all([me.look(auction), me.bids(auction)]);
+  return { ...found, bids, secret: found.bid && await me.secret(auction, found.bid.seal) };
+}
+
 /** Reads what the session says: the balance and the chosen auction. */
 async function read() {
   const auction = elsewhere() ? undefined : lot()?.auction, { mark } = guess;
-  const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : me.look(auction)]);
+  const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : look(auction)]);
   return { mark, auction, held, approved, found };
 }
 
@@ -203,6 +269,7 @@ async function stellar() {
   const read = await me.lots(pages, chosen ?? linked);
   const changed = JSON.stringify(read.lots, plain) !== JSON.stringify(lots, plain);
   ({ lots, more } = read);
+  listed = true;
   if (changed) list();
   const first = lots.find((l) => l.id === linked) ?? lots[0];
   if (chosen === undefined && first) choose(first.id);
@@ -249,6 +316,7 @@ on("out", "Cashing out", async () => {
   return cashOut(me, flyby, again);
 });
 on("sell", "Putting it up for sale on Stellar", async () => {
+  $("selling").hidePopover();
   const [title, time] = [value("what").trim(), Number(value("time"))];
   const id = await asSeller((seller) => me.sell(seller, title, time));
   await stellar().catch(unsure);
@@ -261,9 +329,9 @@ on("older", "Looking further back", async () => {
   return "Older ones are in the list.";
 });
 /** Shows a change to this player's bid at once, and puts it back if the session refuses. */
-async function hoping(bid: NonNullable<typeof seen.bid>, call: () => Promise<unknown>, cost = 0n) {
+async function hoping(now: Pick<Seen, "bid" | "secret">, call: () => Promise<unknown>, cost = 0n) {
   const [was, had] = [seen, balance];
-  const hope = seen = { ...seen, bid }, left = balance -= cost;
+  const hope = seen = { ...seen, ...now }, left = balance -= cost;
   draw();
   await guess.until(call, () => {
     if (seen === hope) seen = was;
@@ -282,11 +350,11 @@ on("bid", "Sealing your bid", async () => {
   const call = () => me.bid(lot()!, amount, deposit);
   // One that cannot go through keeps its form in view.
   if (deposit < amount || deposit > balance || deposit < LEAST) await call().then(again);
-  else await hoping({ deposit, shown: false } as NonNullable<typeof seen.bid>, call, deposit);
-  return "Sealed. Come back to show it when bidding is over, or it does not count and can cost a tenth of the deposit.";
+  else await hoping({ bid: { deposit, shown: false }, secret: { amount } } as Pick<Seen, "bid" | "secret">, call, deposit);
+  return "Your bid is sealed.";
 });
 on("show", "Showing your bid", async () => {
-  await hoping({ ...seen.bid!, shown: true }, () => me.show(lot()!.auction));
+  await hoping({ bid: { ...seen.bid!, shown: true }, secret: seen.secret }, () => me.show(lot()!.auction));
   return "Your bid is shown. The highest one shown buys when the time is up.";
 });
 on("settle", "Ending the auction", async () => {
@@ -328,6 +396,7 @@ const { again } = flyby.watch({
 
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
+setInterval(tick, 50);
 setInterval(() => again().catch(console.warn), 3000);
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 4000));
 often();

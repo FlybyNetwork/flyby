@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
-import { Auction } from "./auction.ts";
+import { Auction, auction } from "./auction.ts";
 
 /** As the contract: ids count up from nought, and a page is twenty lots at most. */
 let count = 0n;
@@ -90,6 +90,21 @@ test("a bid is not sent to be shown while the session still takes bids, whatever
   now = 10_000n;
   await bidder.show(4n);
   assert.equal(sent.length, 2);
+});
+
+test("the bids of others come without an amount until they are shown", async () => {
+  const { flyby } = session();
+  const event = (bidder: number, more: object) => ({ fields: { bidder: address(bidder), ...more } });
+  // The newest first.
+  const sealed = [event(2, { deposit: 45n }), event(6, { deposit: 20n }), event(5, { deposit: 50n })];
+  const shown = [event(5, { amount: 31n })];
+  Object.assign(flyby.client, { getContractEvents: async ({ event }: { event: unknown }) => ({ events: event === auction.v0_1.BidEvent ? sealed : shown }) });
+  const name = (bidder: number) => toBase58(address(bidder)).slice(0, 4);
+  assert.deepEqual(await new Bidder(flyby, { home, app }).bids(4n), [
+    { name: name(5), isMine: false, deposit: 50n, amount: 31n },
+    { name: name(6), isMine: false, deposit: 20n, amount: undefined },
+    { name: "You", isMine: true, deposit: 45n, amount: undefined },
+  ]);
 });
 
 test("nothing is approved if Stellar's server asks for more than the sale", async () => {
