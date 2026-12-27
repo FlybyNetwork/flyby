@@ -1,6 +1,7 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
-//   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
+//   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing] [--rests]
+// --rests ends it now and then to clear the engine's memory, for whatever runs it to start it again.
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
-import { roomIn, shortOf } from "./space.ts";
+import { needsRest, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 
@@ -33,6 +34,7 @@ const { values } = parseArgs({
     threshold: { type: "string" },
     "behind-proxy": { type: "boolean", default: false },
     closing: { type: "boolean", default: false },
+    rests: { type: "boolean", default: false },
   },
 });
 const { network } = values;
@@ -134,7 +136,16 @@ parts.push(pace.stop);
 if (room!.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
 // Slow blocks take a fiftieth of the room.
 pace.spare(!!short.low);
-const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
+const fresh = room!.memory;
+async function look() {
+  await checkRoom();
+  pace.spare(!!short.low);
+  const { memory } = room;
+  if (!values.rests || !needsRest({ memory, fresh, alone: pace.alone(), stellarAway: session.link().heard > 60 })) return;
+  log({ kind: "note", why: `${Math.round(memory! * 100)}% of the engine's memory is in use, so the session starts again to clear it` });
+  void shutDown(0);
+}
+const checking = setInterval(() => void look().catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;

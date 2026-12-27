@@ -325,6 +325,9 @@ The rest is for who builds on it or runs one.
   those: XFS made with `mkfs.xfs -b size=1024` took 3 KB a block for them where its usual 4 KB
   units took 8, at the same speed.
   `/status` says how many GB are left, and the gateway warns in its log below 10.
+- **It starts again by itself.** What was written over stays in the engine's memory until a
+  start. So the public site ends its session, and Docker starts it, once a tenth of that memory
+  has filled up while nobody was there for five minutes, or a fifth in any case.
 - **A new session starts empty.** When an operator stops one for good, its records can
   be taken home after an hour, if their app's contract asks for it. All here do
   but the auction, which could pay a seller twice. Tokens can only be cashed out while it

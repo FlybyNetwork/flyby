@@ -117,6 +117,8 @@ export function startPace(
 
   return {
     blockMs: () => blockMs,
+    /** Whether nobody was there for a while. */
+    alone: () => performance.now() >= until,
     /** Someone made a call or began to follow events. */
     async called() {
       const first = arrives();

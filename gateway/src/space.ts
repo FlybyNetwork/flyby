@@ -93,3 +93,11 @@ export const shortOf = ({ freeGb, memory = 0 }: Room) => ({
   ].filter(Boolean).join(" and ") || undefined,
   full: freeGb < FULL_GB || memory > FULL_MEMORY,
 });
+
+/** How much of the engine's memory may fill up since a start before it starts again: while nobody is there, and at all. */
+const GROWN_ALONE = 0.1;
+const GROWN = 0.2;
+/** The engine keeps what was written over until nine tenths of its memory are in use, by when the session takes no more calls, and
+ * uses several times as much beside it. A start clears both, and one while Stellar is away would wait for it. */
+export const needsRest = ({ memory, fresh, alone, stellarAway }: { memory?: number; fresh?: number; alone: boolean; stellarAway: boolean }) =>
+  memory !== undefined && fresh !== undefined && !stellarAway && memory - fresh >= (alone ? GROWN_ALONE : GROWN);

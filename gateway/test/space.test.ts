@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bytesOf, mappingsOf, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
+import { bytesOf, mappingsOf, needsRest, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
 
 /** As Linux writes it. */
 const maps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
@@ -65,4 +65,17 @@ test("a session slows down before it takes only cash-outs, for its disk and for 
 test("memory is given as the engine takes it", () => {
   assert.deepEqual(["512M", "4G", "4g", "8589934592", "0x100000000", "1GB", "512MiB"].map(bytesOf), [512 * 1024 ** 2, 4 * 1024 ** 3, 4 * 1024 ** 3, 8 * 1024 ** 3, 4 * 1024 ** 3, 1024 ** 3, 512 * 1024 ** 2]);
   assert.throws(() => bytesOf("lots"), /ENGINE_MEMORY/);
+});
+
+test("a session starts again once its memory has grown, sooner while nobody is there, and never over and over", () => {
+  const at = (memory: number | undefined, alone: boolean, fresh: number | undefined = 0.024, stellarAway = false) => needsRest({ memory, fresh, alone, stellarAway });
+  assert.deepEqual([at(0.12, true), at(0.13, true)], [false, true]);
+  assert.deepEqual([at(0.22, false), at(0.23, false)], [false, true]);
+  // Before the session slows down for it, from the fullest start that leaves room for this.
+  assert.equal(at(0.34, false, 0.14), true);
+  assert.equal(shortOf({ freeGb: 100, memory: 0.34 }).low, undefined);
+  // What is stored stays after a start.
+  assert.equal(at(0.5, true, 0.5), false);
+  assert.equal(at(0.5, true, 0.024, true), false);
+  assert.deepEqual([at(undefined, true), needsRest({ memory: 0.5, fresh: undefined, alone: true, stellarAway: false })], [false, false]);
 });
