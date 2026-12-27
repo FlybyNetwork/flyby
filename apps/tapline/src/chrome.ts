@@ -12,13 +12,16 @@ export function loadStatus() {
   });
 }
 
-export function hubLink({ network, hub }: Status) {
-  const short = `${hub.slice(0, 8)}…${hub.slice(-4)}`;
+export const hubLink = (status: Status) => stellarLink(status, status.hub);
+
+/** A contract on Stellar. */
+export function stellarLink({ network }: Status, contract: string) {
+  const short = `${contract.slice(0, 8)}…${contract.slice(-4)}`;
   if (!network.passphrase.startsWith("Test")) {
     return Object.assign(document.createElement("span"), { textContent: `${short}, on a private Stellar network` });
   }
   return Object.assign(document.createElement("a"), {
-    href: `https://testnet.steexp.com/contract/${hub}`,
+    href: `https://testnet.steexp.com/contract/${contract}`,
     target: "_blank",
     rel: "noreferrer",
     textContent: short,

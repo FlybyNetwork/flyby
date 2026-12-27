@@ -25,6 +25,8 @@ Stellar takes it, and an app can take its record home without the operator.
 - **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. Its contract
   and page use only what every other app can use. When a session is nearly full, only cash-outs and the ways out
   that its operator lists still pass, and the public session lists those of our own apps.
+  Single taps stay on the session. About once a minute, if a tap was settled, its contract commits the market's totals
+  to `apps/tapline/stellar`: taps settled, staked, paid out, and what the market holds. Anyone can read them there with `totals`.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
   Its garden grows on a timer and random values, and the top 20 players are
   written to Stellar after every round won. Computer players can get into it too.

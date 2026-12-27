@@ -855,6 +855,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-tapline"
+version = "0.1.0"
+dependencies = [
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

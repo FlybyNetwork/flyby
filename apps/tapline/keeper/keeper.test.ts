@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { type Flyby, gas, NoAnswer } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
@@ -296,6 +297,99 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   await keeper.stop();
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
+});
+
+/** A keeper of a market that is up, with the calls it makes. Stellar does not answer. */
+async function keeping(t: TestContext, saved: object, record: object | undefined) {
+  // Ten past the hour, as no column is opened just after one.
+  const clock = Date.now;
+  const ahead = 600_000 - (clock() % 3_600_000);
+  t.mock.method(Date, "now", () => clock() + ahead);
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market.json");
+  const app = toBase58(address(1));
+  writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app, funded: true, ...saved }));
+  const calls: string[] = [];
+  const said: Record<string, unknown>[] = [];
+  const kept: string[] = [];
+  const state = { fails: false };
+  let tip = 0n;
+  let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
+  const names = new Map((["open", "close", "settle", "keep", "report"] as const).map((name) => [toBase58(Tapline.v0_1[name].entrypoint), name]));
+  const network = { passphrase: "nowhere", rpc: "http://127.0.0.1:1", friendbot: "http://127.0.0.1:1" };
+  const flyby = {
+    status: {
+      feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }],
+      port: toBase58(address(6)), operator: 1, hub: HOME, network,
+    },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => {
+        const name = names.get(toBase58(invocation.entrypoint))!;
+        calls.push(name);
+        if (state.fails) throw new Error("not now");
+        return { receipt: { blockHeight: 9n } };
+      },
+    }),
+    record: async () => record,
+    faucet: async () => {},
+    client: { getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, {
+    file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: (event) => said.push(event), kept: (home) => kept.push(home),
+  });
+  t.after(async () => {
+    await keeper.stop();
+    rmSync(dir, { recursive: true });
+  });
+  const settled = () => stream.take([{ contract: app, ...event("SettleEvent", 1, 5n).event, block: 8, tx: "t" }]);
+  const minute = async () => {
+    t.mock.timers.tick(60_000);
+    await new Promise((done) => setTimeout(done, 300));
+  };
+  const reports = () => calls.filter((name) => name === "report").length;
+  await new Promise((done) => setTimeout(done, 50));
+  return { calls, said, kept, state, settled, minute, reports };
+}
+const HOME = StrKey.encodeContract(Buffer.alloc(32, 7));
+const OWNER = { owner: "33".repeat(32) };
+
+test("the totals are reported once a minute while taps are settled, and again after one that failed", async (t) => {
+  const { calls, kept, state, settled, minute, reports } = await keeping(t, { ...OWNER, home: HOME }, { commits: 1n });
+  assert.deepEqual(kept, [HOME]);
+  assert(!calls.includes("keep"), "its record is on the session already");
+  await minute();
+  assert.equal(reports(), 1, "one that an earlier start did not get to");
+  await minute();
+  assert.equal(reports(), 1, "nothing is new");
+  settled();
+  state.fails = true;
+  await minute();
+  state.fails = false;
+  await minute();
+  assert.equal(reports(), 3);
+  await minute();
+  assert.equal(reports(), 3);
+});
+
+test("a market goes on while Stellar does not answer, and a restart does not make a second contract there", async (t) => {
+  const { calls, said, kept, minute, reports } = await keeping(t, { ...OWNER, home: HOME }, undefined);
+  for (let i = 0; !said.some(({ job }) => job === "keep on Stellar") && i < 200; i++) await new Promise((done) => setTimeout(done, 50));
+  assert(said.some(({ job }) => job === "keep on Stellar"));
+  assert.equal(calls.filter((name) => name === "keep").length, 1);
+  await minute();
+  assert(calls.includes("open"), "columns still open");
+  assert.deepEqual([kept, reports()], [[], 0]);
+});
+
+test("a market from before there were totals gets no calls that its contract does not know", async (t) => {
+  const { calls, said, kept, settled, minute } = await keeping(t, {}, undefined);
+  settled();
+  await minute();
+  assert(!calls.includes("report") && !calls.includes("keep"));
+  assert.deepEqual([kept, said.filter(({ job }) => job === "keep on Stellar")], [[], []]);
 });
 
 test("a program that goes on with a contract made from other code says so", () => {

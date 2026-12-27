@@ -62,6 +62,9 @@ const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
 let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
 async function open(name: string, pair: Pair) {
+  let app: string | undefined;
+  let home: string | undefined;
+  const tell = () => writeFileSync(new URL(pair.file, page), JSON.stringify({ hub, operator, home, app, waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }));
   const keeper = await startKeeper(flyby, {
     file: fileOf("market", name),
     pool: BigInt(values.pool) * DOLLAR,
@@ -71,9 +74,15 @@ async function open(name: string, pair: Pair) {
       isOld ||= event.kind === "old contract";
       log({ ...event, market: name });
     },
+    kept: (made) => {
+      home = made;
+      log({ kind: "kept", home, market: name });
+      if (app) tell();
+    },
   });
   keepers.push(keeper);
-  writeFileSync(new URL(pair.file, page), JSON.stringify({ hub, operator, app: toBase58(keeper.app), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }));
+  app = toBase58(keeper.app);
+  tell();
 }
 const { btc, ...others } = PAIRS;
 await open("btc", btc);
