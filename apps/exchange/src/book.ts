@@ -1,5 +1,5 @@
 import { DefaultWallet } from "@thruputchain/client/contracts";
-import type { Level } from "./chart.ts";
+import type { Level } from "./comb.ts";
 import { Exchange } from "./exchange.ts";
 
 /** What became of each order of a `place`. An account made the call, so the answer is inside its own. */

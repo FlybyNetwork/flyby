@@ -90,13 +90,14 @@ export class Trader extends Account {
     return bids.length + asks.length > 0;
   }
 
+  /** What became of the order, and the block it was matched in. */
   place({ buy, price, lots, rest }: NewOrder) {
     const { place } = Exchange.v0_1;
     const orders = [{ buy, price: BigInt(price), lots: BigInt(lots), rest, until: 0n }];
     return this.inTurn(async () => {
       const { receipt } = await run(this.wallet, place.invocation(this.app, gas(), { orders, replace: false }), place);
       this.changed(receipt.blockHeight);
-      return answers(receipt)[0]!;
+      return { ...answers(receipt)[0]!, block: receipt.blockHeight };
     });
   }
 
