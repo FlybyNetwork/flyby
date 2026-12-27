@@ -71,7 +71,7 @@ impl Tapline {
         env.storage().instance().set(&Key::Totals, &state);
     }
 
-    /// As the market last wrote them. Nothing before its first tap was settled.
+    /// As the market last wrote them. Nothing before the first time.
     pub fn totals(env: Env) -> Result<Option<Totals>, Error> {
         let away = hub(&env).record(&env.current_contract_address(), &record(&env));
         decode(&away.map_or_else(|| stored(&env), |r| r.state))

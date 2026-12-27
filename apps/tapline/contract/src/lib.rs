@@ -193,7 +193,7 @@ pub struct Tapline {
     book: Value<Book>,
     /// The delegation of the record on Stellar, while it is here.
     record: Value<u64>,
-    /// How many settled taps Stellar was told of.
+    /// How many settled taps Stellar was told of. None once something else changed that it should know.
     told: Value<i128>,
 }
 
@@ -356,6 +356,7 @@ impl Tapline {
         let config = self.owned();
         ensure(amount > 0, TaplineError::BadAmount);
         self.free.increase(amount);
+        self.told.delete_exclusive();
         config
             .token
             .client()
@@ -368,6 +369,7 @@ impl Tapline {
         self.free
             .try_decrease(amount)
             .or_throw(TaplineError::PoolTooSmall);
+        self.told.delete_exclusive();
         config.token.client().transfer(&config.owner, amount);
     }
 
@@ -562,12 +564,12 @@ impl Tapline {
         self.book.try_get().none_if_missing()
     }
 
-    /// Writes the totals to Stellar, if a tap was settled since the last time.
-    /// Anyone may call this.
+    /// Writes the totals to Stellar, if a tap was settled or the owner moved
+    /// money since the last time. Anyone may call this.
     pub fn report(&mut self) {
         let record = self.record().or_throw(TaplineError::WrongRecord);
         let totals = self.totals();
-        if totals.taps == self.told.try_get().none_if_missing().unwrap_or(0) {
+        if self.told.try_get().none_if_missing() == Some(totals.taps) {
             return;
         }
         self.told.set_exclusive(&totals.taps);
@@ -593,9 +595,7 @@ impl FlybyApp for Tapline {
         ensure(self.record().is_none(), TaplineError::WrongRecord);
         self.record.set_exclusive(&delegation);
         // Stellar may have taken the record back without the last commit.
-        if self.told.try_get().none_if_missing().is_some() {
-            self.told.delete_exclusive();
-        }
+        self.told.delete_exclusive();
     }
 
     /// The market goes on without its record.

@@ -317,10 +317,13 @@ async function keeping(t: TestContext, saved: object) {
     /** What the hub holds, and what the market's contract on the session has. */
     lent: undefined as bigint | undefined, here: undefined as bigint | undefined,
     refuses: false, full: false, stellarIsDown: false, fails: false,
+    /** Stellar's server does not know of a new record yet. */
+    isBehind: false, slow: 0,
   };
   const did = (call: string) => calls.filter((name) => name === call).length;
   t.mock.method(onStellar, "make", async () => {
     calls.push("make");
+    await new Promise((done) => setTimeout(done, world.slow));
     if (world.stellarIsDown) throw new Error("Stellar does not answer");
     return HOME;
   });
@@ -348,10 +351,11 @@ async function keeping(t: TestContext, saved: object) {
         return { receipt: { blockHeight: 9n } };
       },
     }),
-    record: async (home: string) => (assert.equal(home, HOME), world.lent === undefined ? undefined : { delegation: world.lent }),
-    arrived: async (delegation: bigint, left: () => Promise<boolean>) => {
+    record: async (home: string) => (assert.equal(home, HOME), world.lent === undefined || world.isBehind ? undefined : { delegation: world.lent }),
+    arrived: async (delegation: bigint, left?: () => Promise<boolean>) => {
       if (world.refuses) world.lent = undefined;
-      if (await left()) return false;
+      if (await left?.()) return false;
+      if (world.refuses) throw new Error("This is taking longer than it should");
       world.here = delegation;
       return true;
     },
@@ -362,7 +366,7 @@ async function keeping(t: TestContext, saved: object) {
     client: { getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: tip++ }) },
     follow: (options: typeof stream) => ((stream = options), () => {}),
   } as unknown as Flyby;
-  const start = () => startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: (event) => said.push(event) });
+  const start = (ending: boolean) => startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, ending, report: (event) => said.push(event) });
   const settled = () => stream.take([{ contract: app, ...event("SettleEvent", 1, 5n).event, block: 8, tx: "t" }]);
   // It waits for the session a few times a second at most.
   const pause = () => new Promise((done) => setTimeout(done, 500));
@@ -374,8 +378,11 @@ async function keeping(t: TestContext, saved: object) {
   };
   const kept = () => said.filter(({ kind }) => kind === "kept").length;
   t.after(() => rmSync(dir, { recursive: true }));
-  const begin = async () => {
-    const keeper = await start();
+  const begin = async (ending = false) => {
+    const keeper = await start(ending);
+    stream.connected!();
+    // The stream has come past all that it was told.
+    stream.take([{ contract: toBase58(address(9)), topics: [], data: new Uint8Array(), block: 10, tx: "t" }]);
     t.after(keeper.stop);
     await pause();
     return keeper;
@@ -427,6 +434,38 @@ test("a record that goes home while the keeper runs is lent again", async (t) =>
   assert.deepEqual([did("lend"), did("report"), kept()], [2, 3, 2]);
   await minutes();
   assert.equal(did("report"), 3);
+});
+
+test("a new record counts as lent while Stellar's server is behind", async (t) => {
+  const { did, kept, world, begin } = await keeping(t, { ...OWNER, home: HOME });
+  world.isBehind = true;
+  await begin();
+  assert.deepEqual([did("lend"), kept(), did("report")], [1, 1, 1]);
+});
+
+test("a stop waits for the contract that is being made on Stellar, and writes it down", async (t) => {
+  const { world, begin, file } = await keeping(t, OWNER);
+  world.slow = 1500;
+  const keeper = await begin();
+  await keeper.stop();
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).home, HOME);
+});
+
+test("a market that is ending tells its last settlements first, but does not wait for ever", async (t) => {
+  const { did, world, begin, settled, minutes } = await keeping(t, { ...OWNER, home: HOME });
+  const keeper = await begin(true);
+  assert(keeper.isDone());
+  settled();
+  assert(!keeper.isDone(), "one more to tell");
+  await minutes();
+  assert.equal(did("report"), 2);
+  assert(keeper.isDone());
+  settled();
+  world.fails = true;
+  await minutes(4);
+  assert(!keeper.isDone());
+  await minutes();
+  assert(keeper.isDone(), "it gave up");
 });
 
 test("nothing is lent to a session without room", async (t) => {

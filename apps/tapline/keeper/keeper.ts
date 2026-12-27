@@ -23,6 +23,8 @@ const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url)
 const RECORD = new TextEncoder().encode("totals");
 /** The totals go to Stellar this often, if a tap was settled since. */
 const REPORT_MS = 60_000;
+/** After this many tries in a row, a market that is ending ends without its last totals. */
+const MOST_TRIES = 5;
 /** Settlements under way at once. The gateway answers only so many calls a second,
  * and a rush of taps must leave room to open and close columns. */
 const MOST_SETTLING = 32;
@@ -236,7 +238,9 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const saver = setInterval(store, 5000);
   let kept = false;
   let telling = false;
+  /** Failures in a row, and those of the hand-over. */
   let tries = 0;
+  let refused = 0;
   let rest = 0;
   /** Has the totals written to Stellar. The market goes on meanwhile, and without it if Stellar or the session refuses. */
   async function tell() {
@@ -250,8 +254,9 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       }
       if (news) {
         news = false;
-        await run(wallet, Tapline.v0_1.report.invocation(app, gas()), Tapline.v0_1.report);
-        tries = 0;
+        const { receipt } = await run(wallet, Tapline.v0_1.report.invocation(app, gas()), Tapline.v0_1.report);
+        reached(receipt.blockHeight);
+        tries = refused = 0;
       }
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
@@ -259,13 +264,15 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       // The record went home, so it has to be handed over again.
       if (why.includes("WrongRecord")) kept = false;
       // Each time later, up to an hour: a hand-over costs a transaction on Stellar.
-      if (!kept) rest = Math.min(2 ** tries++, 60) - 1;
+      if (!kept) rest = Math.min(2 ** refused++, 60) - 1;
+      tries++;
       report({ kind: "retrying", job: "tell Stellar", why });
     } finally {
       telling = false;
     }
   }
-  const keeps = !!saved.owner && !options.ending;
+  const keeps = !!(options.ending ? saved.home : saved.owner);
+  const isTold = () => !keeps || (!news && !telling) || tries >= MOST_TRIES;
   const teller = keeps ? setInterval(() => void tell(), REPORT_MS) : undefined;
   if (keeps) void tell();
 
@@ -281,16 +288,17 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   return {
     app,
     openTaps: () => taps.size,
-    /** Whether there is no tap to settle and no column to close. A stream that is down may hold a tap back, so it has
+    /** Whether there is no tap to settle, no column to close and nothing to tell Stellar. A stream that is down may hold a tap back, so it has
      * to have come past all that is known. */
-    isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size,
+    isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size && isTold(),
     stop: async () => {
       clearInterval(teller);
       unfollow();
       streams++;
       clearInterval(timer);
       clearInterval(saver);
-      while (busy.size) await sleep(20);
+      // Else a contract that was just made on Stellar would not be written down.
+      while (busy.size || telling) await sleep(20);
       store();
     },
   };
@@ -367,6 +375,7 @@ async function keepOnStellar(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, 
   }
   const home = saved.home!;
   let delegation = (await flyby.record(home, RECORD))?.delegation;
+  const isNew = delegation === undefined;
   if (delegation === undefined) {
     await flyby.hasRoom();
     const book = { port: engineAddress(flyby.status.port), home: toEngine(home) };
@@ -375,7 +384,8 @@ async function keepOnStellar(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, 
     delegation = await onStellar.open(flyby, owner, home, app);
   }
   const left = async () => (await flyby.record(home, RECORD))?.delegation !== delegation;
-  if (!(await flyby.arrived(delegation, left))) throw new Error("The session sent the record home");
+  // A server of Stellar's that is behind does not know a new one yet, and would say that it left.
+  if (!(await flyby.arrived(delegation, isNew ? undefined : left))) throw new Error("The session sent the record home");
   return home;
 }
 

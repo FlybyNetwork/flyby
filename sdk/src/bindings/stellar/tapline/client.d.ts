@@ -14,7 +14,7 @@ export interface Client {
      */
     close(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
-     * As the market last wrote them. Nothing before its first tap was settled.
+     * As the market last wrote them. Nothing before the first time.
      */
     totals(options?: MethodOptions): Promise<AssembledTransaction<Result<Totals | null, Error>>>;
     /**

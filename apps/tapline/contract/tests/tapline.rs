@@ -351,7 +351,8 @@ impl Game {
 #[test]
 fn stellar_is_told_what_was_staked_and_paid_once_there_is_something_new() {
     let g = Game::kept();
-    assert!(told(&g.report()).is_empty(), "no tap was settled yet");
+    // It starts with its pool.
+    assert_eq!(told(&g.report()), [[0, 0, 0, FUND]]);
     g.open(2);
     g.open(4);
     let hit = ROW_NOW + 2;
@@ -406,6 +407,51 @@ fn taps_of_two_columns_settle_in_one_block() {
     g.next_block();
     assert_eq!([g.balance("alice"), g.balance("bob")], [FUND, FUND]);
     assert_eq!(told(&g.report())[0], [2, 200, 200, FUND]);
+}
+
+#[test]
+fn money_that_the_owner_moves_is_told_without_another_tap() {
+    let g = Game::kept();
+    g.open(2);
+    g.tap("alice", 2, ROW_NOW + 3, 100, 0).assert_success();
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, ROW_NOW + 3).assert_success();
+    g.close(2).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
+    g.run("owner", || app().withdraw(FUND / 2)).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [[1, 100, 100, FUND / 2]]);
+    assert!(told(&g.report()).is_empty());
+    let more = || {
+        token().adjust_allowance(&who("tapline"), 7);
+        app().fund(7)
+    };
+    g.run("owner", more).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [[1, 100, 100, FUND / 2 + 7]]);
+    // What others can move is not worth a commit.
+    g.run("alice", || token().transfer(&who("tapline"), 1))
+        .assert_success();
+    g.open(6);
+    g.tap("bob", 6, ROW_NOW + 3, 100, 0);
+    g.next_block();
+    assert!(told(&g.report()).is_empty());
+}
+
+#[test]
+fn a_withdrawal_beside_the_first_report_is_told_by_the_next() {
+    let g = Game::kept();
+    let first = g.run("anyone", || app().report());
+    let withdrawn = g.run("owner", || app().withdraw(FUND / 2));
+    g.next_block();
+    // The two wait for each other, or the next report says what the first could not see.
+    if !withdrawn.is_success() {
+        g.run("owner", || app().withdraw(FUND / 2)).assert_success();
+        g.next_block();
+    }
+    assert_eq!(told(&first), [[0, 0, 0, FUND]]);
+    assert_eq!(told(&g.report()), [[0, 0, 0, FUND / 2]]);
 }
 
 #[test]
