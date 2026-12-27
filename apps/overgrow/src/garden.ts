@@ -118,3 +118,8 @@ export function around(cell: number, reach: number) {
   }
   return cells;
 }
+
+/** The first five of the standings, and `me` wherever they are, with their places. */
+export function leaders<T extends { player: Uint8Array }>(winners: T[], me: string) {
+  return winners.map((w, i) => ({ ...w, place: i + 1 })).filter(({ place, player }) => place <= 5 || toBase58(player) === me);
+}

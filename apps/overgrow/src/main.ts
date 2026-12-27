@@ -11,6 +11,7 @@ import {
   type Board,
   around,
   Gardener,
+  leaders,
   type Players,
   REST,
   ROUND,
@@ -308,11 +309,13 @@ async function open() {
     if (listed(winners) === shown) return;
     shown = listed(winners);
     $("standings").replaceChildren(
-      ...winners.slice(0, 5).map((w) => {
+      ...leaders(winners, player.name).map((w) => {
         const row = document.createElement("li");
+        const name = person(toBase58(w.player));
+        name.prepend(`${w.place}. `);
         const wins = document.createElement("b");
         wins.textContent = String(w.wins);
-        row.append(person(toBase58(w.player)), wins);
+        row.append(name, wins);
         return row;
       }),
     );
