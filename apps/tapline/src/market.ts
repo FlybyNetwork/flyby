@@ -23,9 +23,9 @@ export interface Pair {
 }
 export const PAIRS = {
   /** The odds were fitted on this one, with rows of this height. */
-  btc: { feed: "BTC/USD", name: "Bitcoin", row: 5n * 100_000_000n, more: 0n, lead: 5n, digits: 2, square: "five dollars", file: "market.json" },
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 5n * 100_000_000n, more: 0n, lead: 5n, digits: 2, square: "$5", file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 300n, lead: 5n, digits: 6, square: "a thousandth of a cent", file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 300n, lead: 5n, digits: 6, square: "$0.00001", file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;

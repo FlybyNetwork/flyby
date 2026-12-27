@@ -1,5 +1,5 @@
-import "@fontsource-variable/bricolage-grotesque";
-import "@fontsource-variable/martian-mono";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { addressOf, engineAddress, type Flyby, needsMemo, NotTaken, openFlyby, refusal } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -27,16 +27,16 @@ import { decodeTap, undone } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const WALLET_LOOK = {
-  background: "#0e1518",
-  "background-secondary": "#111a1f",
-  "foreground-strong": "#f3f0e6",
-  foreground: "#f3f0e6",
-  "foreground-secondary": "#8b9ba0",
-  primary: "#f3f0e6",
-  "primary-foreground": "#0a0f12",
-  border: "#2c3a40",
-  "border-radius": "4px",
-  "font-family": '"Bricolage Grotesque Variable", sans-serif',
+  background: "#0f1011",
+  "background-secondary": "#1a1b1e",
+  "foreground-strong": "#f7f8f8",
+  foreground: "#f7f8f8",
+  "foreground-secondary": "#8a8f98",
+  primary: "#f7f8f8",
+  "primary-foreground": "#08090a",
+  border: "#34363c",
+  "border-radius": "6px",
+  "font-family": '"Geist Variable", sans-serif',
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -106,22 +106,22 @@ requestAnimationFrame(function frame() {
   const oldest = now - 30_000;
   while (prices.length && prices[0]!.at < oldest) prices.shift();
   bets.sweep(now);
-  chart.draw({ now, prices, board, marks: bets.mine.values(), marked: (c, r) => bets.has(c, r), others: bets.others.values(), lead: closing() });
+  chart.draw({ now, prices, board, marks: bets.mine.values(), marked: (c, r) => bets.has(c, r), others: bets.others.values(), lead: closing(), stake, hint: !$("start").hidden });
   requestAnimationFrame(frame);
 });
 const panel = startPanel((row) => `${chart.label(row)}–${chart.label(row + 1)}`);
-const showOpen = () => panel.open(bets.running, engineNow());
+/** Less than any stake is left, and nothing is on its way: the next tap asks for more. */
+const LEAST = inUnits(Math.min(...STAKES));
+const isBroke = () => isIn && money !== undefined && money + bets.coming < LEAST;
+const showOpen = () => panel.open(bets.running, engineNow(), isBroke(), new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
 setInterval(showOpen, 200);
 
 for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair === PAIRS.xlm ? "?xlm" : "")) link.ariaCurrent = "page";
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("line").textContent = `The line is ${pair.name}'s price, live.`;
-  $("square").textContent = `Each square is five seconds and ${pair.square} of ${pair.name}'s price.`;
-  $("keeps").textContent = "In tests on one day the pool kept 12 to 18 of every 100 staked, three to four times what it keeps on Bitcoin's.";
-  // Who has played before does not see that.
-  $("terms").prepend("These squares pay less than Bitcoin's. ");
+  $("square").textContent = `Each is 5 seconds by ${pair.square} of ${pair.name}'s price, and the number is what it pays.`;
+  $("keeps").textContent = "In one day's tests the pool kept 12 to 18 of every 100 staked. Bitcoin's keeps about 4.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;
@@ -168,7 +168,7 @@ async function tap(column: number, row: number) {
   }
   const cost = inUnits(stake);
   // One who has less than any stake gets new dollars.
-  if (money !== undefined && money < cost && money >= inUnits(Math.min(...STAKES))) {
+  if (money !== undefined && money < cost && money >= LEAST) {
     play("refused");
     return notice(money + bets.coming >= cost ? "Your last win is still on its way. Tap again in a moment." : "Not enough left for that stake.");
   }
@@ -192,13 +192,15 @@ async function tap(column: number, row: number) {
     $("speed").textContent = `Last tap confirmed in ${Math.round(performance.now() - from)} ms`;
   } catch (e) {
     console.warn(e);
+    const isKnown = !ready || refusal(e) || e instanceof NotTaken;
+    if (!isKnown) mark.why = "no reply";
     bets.drop(mark);
-    if (isTaken && (!ready || refusal(e) || e instanceof NotTaken)) {
+    if (isTaken && isKnown) {
       money! += cost;
       showMoney();
     }
     notice(ready ? why(e) : whyNotReady(e));
-    if (!ready || refusal(e) || e instanceof NotTaken) play("refused");
+    if (isKnown) play("refused");
     if (ready && !refusal(e)) resync().catch(console.warn);
     // Also if what else was missed cannot be read: the stake is off the balance.
     void showBalance();
@@ -285,9 +287,10 @@ export function showWho(signedIn: boolean) {
 function showMoney(none = false) {
   const sum = $("balance").querySelector("b")!;
   $("balance").classList.toggle("out", !isIn);
+  $("balance").classList.toggle("new", isIn && none);
   const total = (money ?? 0n) + bets.coming;
   $("coming").classList.toggle("on", isIn && bets.coming > 0n);
-  if (bets.coming) $("coming").textContent = `+$${exactly(units(bets.coming))} on its way`;
+  if (bets.coming) $("coming").textContent = `+$${exactly(units(bets.coming))}`;
   cancelAnimationFrame(counting);
   if (!isIn || none || money === undefined) {
     sum.textContent = isIn ? "–" : "Sign in to play";
@@ -302,6 +305,7 @@ function showMoney(none = false) {
       if (part < 1) counting = requestAnimationFrame(count);
     });
   }
+  [...$("stakes").children].forEach((chip, i) => chip.classList.toggle("over", isIn && money !== undefined && money >= LEAST && money < inUnits(STAKES[i]!)));
   showCash();
 }
 
@@ -361,6 +365,7 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
   if (event.name === "SettleEvent") {
     const { paid } = event.fields;
     const end = bets.settle(event);
+    panel.ended({ column: Number(column), row: Number(row), stake: units(stake), paid: units(paid) });
     // It ended while the other board was open, or none.
     if (!bets.mine.has(`${column}/${row}`)) wins!.add(pair.name, [event]);
     if (!end) return;
@@ -369,7 +374,6 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     if (money !== undefined && (live || wasHit)) money += paid;
     showMoney();
     showOpen();
-    panel.ended({ row: mark.row, stake: mark.stake, paid: units(paid) });
     const isFirst = live && paid > stake && !hasWon && !player!.payee && !document.hidden;
     if (isFirst) wins!.shown(pair.name, event);
     // Whoever looks sees it on the board, unless this is late news of a square that has left it. A page that stood still
@@ -635,7 +639,7 @@ async function open() {
 
   Tapline.v0_1.config.view({ client, address: app, args: undefined }).then(({ value }) => {
     lead = Number(value.lead);
-    $("ahead").textContent = `Its sales end ${lead > 1 ? `${lead} seconds` : "a second"} before it starts.`;
+    $("ahead").textContent = `It closes ${lead > 1 ? `${lead} seconds` : "a second"} before it starts.`;
   }, console.warn);
   /** The seconds of the running column, of which this page may have missed some. */
   const recall = async () => {
@@ -728,7 +732,9 @@ async function open() {
   let answered = 0;
   let failed: unknown;
   const ask = async () => {
-    $("of").textContent = `${pair.name} ${$("price").textContent && performance.now() - heard > 3000 ? "was" : "now"}`;
+    const isOld = !!$("price").textContent && performance.now() - heard > 3000;
+    $("of").textContent = `${pair.name} ${isOld ? "was" : "now"}`;
+    $("market").classList.toggle("old", isOld);
     // The first price takes a moment. After that, no price is something to say.
     if (document.hidden || (!prices.length && performance.now() - heard < 3000)) {
       answered = performance.now();
@@ -737,6 +743,7 @@ async function open() {
     // A stuck session may leave a question open for a minute.
     if (performance.now() - answered > 3000) {
       board = undefined;
+      $("trip").textContent = "";
       closed(navigator.onLine ? silent(failed, DOWN) : OFFLINE);
     }
     if (asking) return;

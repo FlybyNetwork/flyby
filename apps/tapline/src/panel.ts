@@ -1,13 +1,14 @@
-// The lists beside the board: the player's open taps, and how the last ones ended. A phone has one line for both.
+// The bar below the board: what the player has open, and how the last ones ended. All of those are one press away.
 
-import { type Mark, onChip } from "./chart.ts";
+import type { Mark } from "./chart.ts";
 import { COLUMN, exactly } from "./market.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const RESULTS = 5;
-const FADE_MS = 240;
+/** Results beside the board, and in the list. */
+const [NEAR, MOST] = [4, 100];
 
 export interface Result {
+  column: number;
   row: number;
   stake: number;
   /** What came back: nothing for a miss. */
@@ -15,6 +16,7 @@ export interface Result {
 }
 
 export const resultOf = ({ stake, paid }: Result) => (paid === 0 ? `−$${stake.toFixed(2)}` : paid === stake ? "returned" : `+$${exactly(paid)}`);
+const kindOf = ({ stake, paid }: Result) => (paid === 0 ? "lost" : paid === stake ? "back" : "won");
 
 /** How long until a square's column begins, or how long it still runs. */
 export function countdown(column: number, now: number) {
@@ -22,70 +24,76 @@ export function countdown(column: number, now: number) {
   return left > 0 ? `in ${Math.ceil(left)} s` : `${Math.max(0, Math.ceil(left + COLUMN))} s left`;
 }
 
-function line(...cells: [name: string, text: string][]) {
-  const item = document.createElement("li");
-  item.append(...cells.map(([className, textContent]) => Object.assign(document.createElement("span"), { className, textContent })));
-  return item;
+/** Puts a result where it belongs, the newest column first. Undefined if it is there. */
+export function file(results: Result[], one: Result) {
+  if (results.some(({ column, row }) => column === one.column && row === one.row)) return;
+  const at = results.findIndex(({ column }) => column <= one.column);
+  return results.toSpliced(at < 0 ? results.length : at, 0, one).slice(0, MOST);
 }
+
+/** What all of them cost and brought. */
+export function sums(results: Result[]) {
+  const add = (of: (one: Result) => number) => exactly(results.reduce((sum, one) => sum + of(one), 0));
+  return `${results.length} ${results.length === 1 ? "square" : "squares"}. Staked $${add(({ stake }) => stake)}, got back $${add(({ paid }) => paid)}.`;
+}
+
+const part = (className: string, textContent: string) => Object.assign(document.createElement("span"), { className, textContent });
 
 /** Sets a text only when it is another, as each time costs the browser a layout. */
 const put = (element: Element, text: string) => {
   if (element.textContent !== text) element.textContent = text;
 };
 
-/** Fades and folds a line away. */
-function leave(item: Element) {
-  if (item.classList.contains("gone")) return;
-  item.classList.add("gone");
-  setTimeout(() => item.remove(), FADE_MS);
-}
-
 /** `rowOf` names a row by its prices. */
 export function startPanel(rowOf: (row: number) => string) {
-  const lines = new Map<Mark, HTMLElement>();
-  let last: Result | undefined;
+  let results: Result[] = [];
+  const list = $("history");
+  const button = $("past");
 
-  function open(marks: Mark[], now: number) {
-    put($("count"), String(marks.length));
-    const there = new Set(marks);
-    for (const [mark, item] of lines) {
-      if (there.has(mark)) continue;
-      // The session's answer replaces the tap as it was sent, and is the same line.
-      const next = marks.find((one) => !lines.has(one) && one.column === mark.column && one.row === mark.row);
-      lines.delete(mark);
-      if (next) lines.set(next, item);
-      else leave(item);
-    }
-    marks.forEach((mark, i) => {
-      let item = lines.get(mark);
-      if (!item) {
-        item = line(["chip-small", onChip(mark.stake)], ["where", rowOf(mark.row)], ["pays", ""], ["when", ""]);
-        lines.set(mark, item);
-        const after = marks.slice(i + 1).map((one) => lines.get(one)).find(Boolean);
-        $("taps").insertBefore(item, after ?? null);
-      }
-      const isHit = mark.state === "hit";
-      item.className = isHit ? "hit" : now / 1000 >= mark.column * COLUMN ? "on" : "";
-      put(item.children[2]!, `${isHit ? "+" : ""}$${exactly(mark.payout)}`);
-      put(item.children[3]!, isHit ? "paying" : mark.state === "sending" ? "sending" : countdown(mark.column, now));
-    });
-    $("nothing").hidden = marks.length > 0 || !$("start").hidden;
-    const most = marks.reduce((sum, { payout }) => sum + payout, 0);
+  function show(isOpen: boolean) {
+    list.hidden = !isOpen;
+    button.ariaExpanded = String(isOpen);
+    if (isOpen) fill();
+  }
+  function fill() {
+    $("sums").textContent = sums(results);
+    $("results").replaceChildren(...results.map((one) => {
+      const item = document.createElement("li");
+      const when = new Date(one.column * COLUMN * 1000).toLocaleTimeString("en-GB");
+      item.append(part("when", when), part("where", rowOf(one.row)), part("stake", `$${one.stake.toFixed(2)}`), part(kindOf(one), resultOf(one)));
+      return item;
+    }));
+  }
+  button.onclick = () => show(!!list.hidden);
+  $("shut").onclick = () => {
+    show(false);
+    button.focus();
+  };
+  list.onkeydown = (e) => {
+    if (e.key === "Escape") $("shut").click();
+  };
+
+  /** `isBroke`: too little is left for any stake. `others` have squares open too. */
+  function open(marks: Mark[], now: number, isBroke: boolean, others: number) {
     const [first, second] = $("brief").children;
-    $("brief").classList.toggle("idle", !marks.length && !last);
-    put(first!, marks.length ? `${marks.length} open, up to $${exactly(most)}` : last ? "Tap a square" : "Tap a square. If the line touches it, you win.");
-    put(second!, marks.length ? `${marks[0]!.column * COLUMN > now / 1000 ? "Next " : ""}${countdown(marks[0]!.column, now)}` : last ? `Last square: ${resultOf(last)}` : "The number is what it pays.");
+    const most = marks.reduce((sum, { payout }) => sum + payout, 0);
+    const next = marks[0];
+    if (next) {
+      put(first!, `${marks.length} open, up to $${exactly(most)}`);
+      put(second!, next.state === "hit" ? "Touched, being paid" : `${next.column * COLUMN > now / 1000 ? "Next starts " : "Running, "}${countdown(next.column, now)}`);
+    } else {
+      put(first!, isBroke ? "You are out of test dollars" : "Tap a square");
+      put(second!, isBroke ? "Your next tap brings 1,000 more." : others ? `${others} ${others === 1 ? "other plays" : "others play"} here now. Theirs are the small squares.` : "The number is what it pays.");
+    }
   }
 
   function ended(result: Result) {
-    last = result;
-    const kind = result.paid === 0 ? "lost" : result.paid === result.stake ? "back" : "won";
-    const item = line(["chip-small", onChip(result.stake)], ["where", rowOf(result.row)], ["pays", resultOf(result)]);
-    item.className = kind;
-    $("results").prepend(item);
-    const all = [...$("results").children].filter((one) => !one.classList.contains("gone"));
-    for (const old of all.slice(RESULTS)) leave(old);
-    $("ended").hidden = false;
+    const now = file(results, result);
+    if (!now) return;
+    results = now;
+    $("latest").replaceChildren(...results.slice(0, NEAR).map((one) => part(kindOf(one), resultOf(one))));
+    button.hidden = false;
+    if (!list.hidden) fill();
   }
 
   return { open, ended };

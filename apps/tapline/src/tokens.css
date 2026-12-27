@@ -1,21 +1,23 @@
-/* Night colours. A part that keeps the paper of old sets the same names again, see "site.css". */
+/* Yellow is only for what the player has on the board, green for a touch, red for a miss. */
 :root {
   color-scheme: dark;
-  --paper: #0a0f12;
-  --panel: #0e1518;
-  --band: #111a1f;
-  --ink: #f3f0e6;
-  --faint: #8b9ba0;
-  --rule: #1b262b;
-  --edge: #2c3a40;
+  --paper: #08090a;
+  --panel: #0f1011;
+  --raised: #1a1b1e;
+  --ink: #f7f8f8;
+  --text: #b4b8c0;
+  --faint: #8a8f98;
+  --rule: #17181b;
+  --line: #212327;
+  --edge: #34363c;
   --mark: #ffdc3d;
-  --on-mark: #12191d;
+  --on-mark: #08090a;
   --win: #35c98a;
   --loss: #ff7d66;
-  --dim: #6f868c;
-  --cell: #0f171b;
-  --cell-high: #24353c;
-  font-family: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --cell: #0e0f11;
+  --cell-high: #3a3e48;
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: "Geist Variable", system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
 }
