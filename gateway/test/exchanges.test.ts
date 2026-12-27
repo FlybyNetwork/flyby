@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { average, EXCHANGES, exchanges } from "../src/exchanges.ts";
 
 test("an exchange that is far from the others does not count, and one alone is no price", () => {
@@ -11,6 +10,8 @@ test("an exchange that is far from the others does not count, and one alone is n
   near(of(0.1, 0.1002, 0.2), 0.1001, 0);
   near(of(0.1, 0.1002, 0.1001, 0), 0.1001, 1);
   assert.equal(of(0.1, 0.11), undefined, "nobody can tell which is right");
+  assert.equal(of(0.1, 0.1005), undefined, "half a percent apart");
+  assert.equal(of(0.1, 0.1, 0.1005, 0.1005), undefined, "two against two");
   assert.equal(of(0.1), undefined);
   assert.equal(of(), undefined);
 });
@@ -25,8 +26,7 @@ const says: Record<string, (bid: string, bids: string, ask: string, asks: string
 };
 
 function lines(t: TestContext) {
-  // The timer that gives a line up is left out, as a mocked one cannot be put off.
-  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000 });
   const sockets: (Partial<WebSocket> & { url: string; sent: string[] })[] = [];
   t.mock.property(globalThis, "WebSocket", class {
     sent: string[] = [];
@@ -70,7 +70,7 @@ test("each exchange is understood, and the price leans to the side with less on 
   assert.equal(to("bybit").sent.at(-1), '{"op":"ping"}');
 });
 
-test("offers stand while the exchange is heard, a minute at most, and end with the line", async (t) => {
+test("offers stand while the exchange is heard, a minute at most, and end with the line", (t) => {
   const { sockets, hear, say, price, to } = lines(t);
   const quiet = () => {
     for (const name of ["binance", "kraken"]) hear(name, { s: "BTCUSDT", channel: "heartbeat" });
@@ -96,10 +96,33 @@ test("offers stand while the exchange is heard, a minute at most, and end with t
   const before = sockets.length;
   to("kraken").onclose!.call(null as never, {} as CloseEvent);
   assert.equal(price(), undefined, "one line is gone");
-  await sleep(1100);
+  t.mock.timers.tick(1000);
   assert.equal(sockets.length, before + 1);
   quiet();
   assert.equal(price(), undefined, "a new line starts from nothing");
   say("kraken", "0.1000", "2", "0.1002", "2");
+  assert.equal(price(), 0.1001);
+});
+
+test("a line that stays open without a word is opened anew", (t) => {
+  const { sockets, names, hear } = lines(t);
+  t.mock.timers.tick(5000);
+  hear("kraken", { channel: "heartbeat" });
+  t.mock.timers.tick(5000);
+  assert.equal(sockets.length, 2 * names.length - 1, "all but the one that was heard");
+  t.mock.timers.tick(5000);
+  assert.equal(sockets.length, 2 * names.length);
+});
+
+test("a price is never older than the one told before", (t) => {
+  const { hear, say, price, to } = lines(t);
+  for (const name of ["okx", "kraken", "binance"]) {
+    say(name, "0.1000", "1", "0.1002", "1");
+    t.mock.timers.tick(100);
+  }
+  assert.equal(price(), 0.1001);
+  to("binance").onclose!.call(null as never, {} as CloseEvent);
+  assert.equal(price(), undefined);
+  hear("okx", { arg: { instId: "BTC-USDT" }, data: [] });
   assert.equal(price(), 0.1001);
 });

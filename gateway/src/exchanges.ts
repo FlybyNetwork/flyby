@@ -60,7 +60,7 @@ const DEAD_MS = 10_000;
 const AWAY_MS = 2000;
 /** And so is one whose offers have not changed for this long: trade there may have been halted. */
 const STANDS_MS = 60_000;
-/** One further than this from the middle one is left out. */
+/** One further than this from the middle one, or from either of the middle two, is left out. */
 const FAR = 0.003;
 /** Fewer that agree than this make no price. */
 const ENOUGH = 2;
@@ -75,18 +75,22 @@ function follow(exchange: Exchange, coin: string) {
   let heard = 0;
   let socket: WebSocket | undefined;
   let retry: NodeJS.Timeout;
+  const reopen = (after: number) => {
+    clearTimeout(retry);
+    retry = setTimeout(open, after);
+  };
   const open = () => {
     socket?.close();
     const mine = (socket = new WebSocket(exchange.url(coin)));
     // What it said before may have changed since.
     offers = undefined;
-    retry = setTimeout(open, DEAD_MS);
+    reopen(DEAD_MS);
     mine.onopen = () => {
       for (const ask of exchange.hello?.(coin) ?? []) mine.send(JSON.stringify(ask));
     };
     mine.onmessage = ({ data }) => {
       if (mine !== socket) return;
-      retry.refresh();
+      reopen(DEAD_MS);
       heard = Date.now();
       let said: number[] | undefined;
       try {
@@ -107,8 +111,7 @@ function follow(exchange: Exchange, coin: string) {
     mine.onclose = () => {
       if (mine !== socket) return;
       offers = undefined;
-      clearTimeout(retry);
-      retry = setTimeout(open, 1000);
+      reopen(1000);
     };
   };
   open();
@@ -129,8 +132,8 @@ function follow(exchange: Exchange, coin: string) {
 export function average(said: { price: number; at: number }[]) {
   const sorted = said.map(({ price }) => price).sort((a, b) => a - b);
   const half = sorted.length >> 1;
-  const mid = sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
-  const agreed = said.filter(({ price }) => Math.abs(price / mid - 1) <= FAR);
+  const mids = [sorted[half]!, sorted[sorted.length - 1 - half]!];
+  const agreed = said.filter(({ price }) => mids.every((mid) => Math.abs(price / mid - 1) <= FAR));
   if (agreed.length < ENOUGH) return;
   const at = agreed.map((one) => one.at).sort((a, b) => b - a)[ENOUGH - 1]!;
   return { price: agreed.reduce((sum, { price }) => sum + price, 0) / agreed.length, at };
@@ -138,10 +141,14 @@ export function average(said: { price: number; at: number }[]) {
 
 export function exchanges(coin: string): PriceSource {
   const all = Object.values(EXCHANGES).map((exchange) => follow(exchange, coin));
+  let told = 0;
   return {
     latest: () => {
       const now = average(all.map((one) => one.said()).filter((said) => said !== undefined));
-      return now && Date.now() - now.at < SILENT_MS ? now : undefined;
+      // Once an exchange is lost the others may have been heard before what was told last, and the feed takes nothing older.
+      if (!now || now.at < told || Date.now() - now.at >= SILENT_MS) return;
+      told = now.at;
+      return now;
     },
     stop: () => all.forEach((one) => one.stop()),
   };
