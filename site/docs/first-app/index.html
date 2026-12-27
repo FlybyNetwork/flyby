@@ -53,8 +53,10 @@ npm run dev -w @flyby/garden</code></pre>
           </p>
           <p>
             Any number of <code>increment</code> calls fit in one block, because they only add.
-            <code>double</code> has to read the count first, so two calls that change the same count cannot
-            run side by side. One of them waits for a later block.
+            <code>double</code> reads the count first, and calls of one block all see it as it was before that
+            block: two of them turn 5 into 15, not 20. Where that matters, keep the number in a
+            <code>Value</code> and write it with <code>set_exclusive</code>. One of the two then waits for a
+            later block and sees what the other did. <a href="/docs/session/#one-block">More about this</a>
           </p>
         </section>
 

@@ -52,6 +52,7 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
 <li>A release in the middle of something. The operator can ask at any moment, so <code>flyby_release</code> must always work.</li>
 <li>The same record twice: home, then handed over again under a new number.</li>
 <li>State of the wrong size, and the largest state your contract can reach. 4,096 bytes is the limit.</li>
+<li>Two players in <a href="/docs/session/#one-block">one block</a>: both calls count, or one is refused.</li>
 <li>Money: after any order of calls, what your contract holds is what it owes.</li>
 </ul>
 </section>

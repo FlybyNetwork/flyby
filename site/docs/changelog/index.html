@@ -8,6 +8,7 @@
 <ul>
 <li><b>Changes your app:</b> <a href="/docs/prices/">XLM/USD</a> is the average of five exchanges, no longer Binance's price alone. It moves several times a second and is missing less often. At least two of them were heard in the half second before it is posted, and the others in the second before.</li>
 <li>A session without a council makes a block every 10 ms while someone calls it, not only as calls come. A page that shows the height can ask for the same with <a href="/docs/reference/http/#status"><code>/status?shown</code></a>.</li>
+<li><b>Look at your app:</b> the docs did not say that a plain <code>set</code> of a value read before can lose one of <a href="/docs/session/#one-block">two calls in one block</a>. Write such a value with <code>set_exclusive</code>.</li>
 <li>Opening a session takes one trip to the gateway instead of four, and Holdfast lets you in about twice as fast.</li>
 <li>Tapline zooms to the squares and prices there are, and shows the line from before you came. Overgrow shows a made-up garden, and says so, while nobody plays.</li>
 </ul>

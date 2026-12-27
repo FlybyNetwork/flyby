@@ -80,4 +80,21 @@ fn flyby_release(&amp;mut self, delegation: u64) {
     self.players.at_mut(&amp;delegation).delete_exclusive();
     port.client().release(delegation, state);
 }</code></pre>
+<section id="one-block">
+<h2>Two calls in one block</h2>
+          <p>
+            Calls of one block run side by side, and each sees the state as it was before that block. This is where
+            a session differs most from Soroban, and the wrong kind of write loses changes without an error.
+          </p>
+          <ul>
+            <li>To count, use a <code>Balance</code> and <code>increase</code>. Any number of those fit in one block, and all count.</li>
+            <li>To read a value and then change it, write it with <code>set_exclusive</code>. Of two such calls one waits for a later block by itself, and then sees what the other did.</li>
+            <li>Plain <code>set</code> is only for what does not depend on the value from before. When two calls read 4 and both <code>set</code> 5, both succeed, and one of the two is lost.</li>
+          </ul>
+          <p>The dice game writes each game like this:</p>
+          <pre data-src="apps/dice/contract/src/lib.rs"><code>/// Exclusive, so a roll and a bank in one block cannot both count.
+fn put(&amp;mut self, delegation: u64, game: &amp;Game) {
+    self.games.at_mut(&amp;delegation).set_exclusive(game);
+}</code></pre>
+</section>
 </article>

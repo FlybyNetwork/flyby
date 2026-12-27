@@ -102,16 +102,22 @@ Then call the port: `commit(delegation, state)` saves and carries on,
 `release(delegation, state)` saves and sends the record home, and
 `act(delegation, contract, data)` asks for a Stellar contract to be called with the commit.
 
-Two calls that only add (`increase`) fit in one block. Of two that read the same value and then set it, one waits for
-a later block by itself. So keep apart what different players change.
+Calls of one block run side by side, and each sees the state from before that block. So:
+
+- To count, use a `Balance` and `increase`: any number of those fit in one block, and all count.
+- To read a value and then change it, write it with `set_exclusive`, or `delete_exclusive`. Of two such calls one waits
+  for a later block by itself, and then sees what the other did.
+- Plain `set` is only for what does not depend on the value from before. When two calls read 4 and both `set` 5, both
+  succeed, and one of the two is lost without an error.
+- Keep apart what different players change, such as in a `Map` by player, and nobody waits for anybody.
 
 A page hears of a change only if your contract logs an event: `#[derive(Event)]` on a struct, `log_event(&…)` where the
 state changes, and its name in `#[contract(emits(…))]`. The counter has none; `apps/dice/contract/src/lib.rs` does.
 
 ### One record that everybody changes
 
-A board, a match or a garden has no player who owns it. Give it a fixed key, such as `b"room"`, and let the app's own
-operator hand it over, once when you deploy and again after it came home. On the session, `get_caller()` says who
+A board, a match or a garden has no player who owns it. Give it a fixed key, such as `b"room"`, and let whoever
+deploys the app hand it over, once when you deploy and again after it came home. On the session, `get_caller()` says who
 plays: a page makes a key with `flyby.wallet`, and nobody signs up. A key costs nothing, so one person can be many
 players. `apps/overgrow` works like this, both contracts and the page.
 
@@ -134,7 +140,8 @@ const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { dele
 await run(player, call);                    // signs, sends, waits
 ```
 
-Every whole number of a contract is a `bigint` here, `u32` and `i32` too.
+Every whole number of the contract on the session is a `bigint` here, `u32` and `i32` too. In the client of the one on
+Stellar, `u32` and `i32` are a `number`.
 
 To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call its `again()`
 after your own calls. It reads again after each event that your contracts log, never overlaps reads and retries failed ones.
