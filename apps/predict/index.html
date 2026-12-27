@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Up or down: where is bitcoin in 30 seconds?</title>
     <meta name="description" content="Stake test money on whether bitcoin rises or falls over 30 seconds, with a Stellar wallet or a passkey made in one tap." />
-    <meta name="theme-color" content="#a9d8ee" />
+    <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Up or down" />
     <meta property="og:title" content="Up or down: where is bitcoin in 30 seconds?" />
@@ -15,89 +15,68 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="An arrow up and an arrow down beside a price line" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='16' fill='%23a9d8ee'/><rect y='16' width='32' height='16' fill='%2386c46b'/><path d='M8 14l8-10 8 10zM8 18l8 10 8-10z' fill='%230f2a33'/></svg>" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2308090a'/><path d='M4 16h24' stroke='%238a8f98'/><path d='M10 12l6-7 6 7' fill='none' stroke='%238fd3ff' stroke-width='2.5'/><path d='M10 20l6 7 6-7' fill='none' stroke='%23f7f8f8' stroke-width='2.5'/></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <header>
+      <h1>Up or down</h1>
+      <p id="balance" aria-label="Balance" hidden><b id="has"></b> XLM</p>
+      <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
+      <button id="account" type="button">Sign up / Log in</button>
+    </header>
+
     <main>
-      <div id="field">
-        <header>
-          <h1>Up or down</h1>
-          <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
-          <p>Will bitcoin rise or fall over the next round of 30 seconds? Winners take what the other side matched. Test money only.</p>
-          <p id="price" aria-label="Bitcoin's price">–</p>
-          <p id="running"></p>
-          <button id="account" type="button">Sign up / Log in</button>
-        </header>
+      <h2>Will bitcoin rise or fall in 30 seconds?</h2>
+      <div class="price"><p><b id="price">–</b> bitcoin now</p><p id="running"></p></div>
+      <div class="price"><p><b id="left">–</b> <span id="next">seconds until bets close</span></p><p>Press Up or Down to bet on the next round. Test money only.</p></div>
 
-        <div class="chart" aria-hidden="true">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="area" /><path class="line" /></svg>
-          <span class="closes">Staking closes</span>
-          <b class="head" hidden></b>
-        </div>
-
-        <section class="account" aria-label="Your money">
-          <p id="balance"></p>
-          <div class="row">
-            <button id="out" disabled>Cash out</button>
-            <button id="claim" disabled>Collect</button>
-          </div>
-          <p id="notice" role="status">Looking for the session</p>
-        </section>
-
-        <section class="next" aria-labelledby="next">
-          <h2 id="next"></h2>
-          <button id="stakeup" disabled>Up</button>
-          <label>Stake, in XLM <input id="amount" type="number" min="0.1" step="any" value="5" /></label>
-          <button id="stakedown" disabled>Down</button>
-          <dl>
-            <div class="onup"><dt>On up</dt><dd id="up">0</dd></div>
-            <div class="ondown"><dt>On down</dt><dd id="down">0</dd></div>
-          </dl>
-          <p id="mine"></p>
-        </section>
+      <div class="chart" aria-hidden="true">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="gone" /><path class="ahead" /><path class="area" /><path class="line" /></svg>
+        <b class="head" hidden><span></span></b>
       </div>
+      <section id="sides" aria-label="Your bet on the next round">
+        <button id="stakeup" disabled><strong>Up</strong><span><b id="up">0</b> XLM on up</span><span id="ifup"></span></button>
+        <label>Your bet <input id="amount" type="number" inputmode="decimal" min="0.1" step="any" value="5" /> XLM</label>
+        <button id="stakedown" disabled><strong>Down</strong><span><b id="down">0</b> XLM on down</span><span id="ifdown"></span></button>
+      </section>
 
-      <div class="page">
-        <section>
-          <h2>How it works</h2>
-          <p>One round takes stakes while the one before it runs. Rounds start on the minute and the half minute. The price in that second, halfway between its lowest and highest, is the start price: the line where the grass meets the sky. The price 30 seconds later, taken the same way, is above it or below it. The session keeps the price of every second, so if it is slow you may wait for a result, but the result stays the same.</p>
-          <p>Only what the other side matches is at risk. With 30 XLM on up and 10 on down, 10 on each side are in play: if the price rises, those on up share the 10 from down, and if it falls, they lose 10 of their 30 and get the rest back. If the price has not moved or one side is empty, everyone gets their own stake back. So that you need not play alone, our computer may take the empty side, for up to 25 XLM. If a second has no price, the next one that has counts. Only after half a minute without any do stakes go back.</p>
-        </section>
-
-        <div class="rounds" role="img" aria-label="Each round takes stakes for 30 seconds, then runs for 30 seconds while the next one takes stakes.">
-          <span>12:00:00</span><i>takes stakes</i><i class="runs">runs</i>
-          <span>12:00:30</span><i class="second">takes stakes</i><i class="runs">runs</i>
-          <span>12:01:00</span><i class="third">takes stakes</i>
-        </div>
-
-        <section>
-          <h2>Last rounds</h2>
-          <ol id="past"></ol>
-        </section>
-
-        <section>
-          <h2>What is kept where</h2>
-          <p><b>On the session,</b> which aims for a block every 10 milliseconds while people use it: the price, the stakes, the pots, and your balance while you play.</p>
-          <p><b>On Stellar:</b> the result of the last round anyone staked on, and the test XLM behind every balance. Cashing out sends yours to the account you logged in with.</p>
-          <p><b>In this browser:</b> a key for each account you log in with, which plays its rounds without asking you each time. What you win waits for you here, so come back with the same browser and account.</p>
-        </section>
-
-        <section>
-          <h2>What you have to trust</h2>
-          <p>One operator runs the session. It brings the price, puts the calls in order and signs your cash-out, and Stellar does not check its work. You trust it to be honest. Where a computer takes an empty side, that is the operator's too. It plays by the same rules as everyone, but there it does bet against you. With stakes worth something you would not want that.</p>
-          <p>It also holds your money while that is on the session. If the operator goes silent or the session is cleared, the money is stuck.</p>
-          <p>This is a prototype on a test network and has not been audited. The XLM is test money, worth nothing.</p>
-        </section>
-
-        <section>
-          <h2>Make your own</h2>
-          <p>This market is a template: two small contracts and this page. Start from a copy:</p>
-          <pre><code>npm run new -- mygame --from predict</code></pre>
-          <p><a href="http://localhost:5172/docs/templates/predict/">Read how the code works</a></p>
-        </section>
+      <div id="said">
+        <p id="notice" role="status">Looking for the session</p>
+        <button id="claim" disabled hidden>Collect</button>
+        <button id="out" disabled hidden>Cash out</button>
       </div>
+      <ol id="past" aria-label="Last rounds, newest first"></ol>
     </main>
+
+    <article>
+      <section>
+        <h2>Rounds</h2>
+        <p>One round takes bets while the one before it runs. They start on the minute and the half minute. The start price is halfway between the lowest and highest of that second, and the end price is taken the same way 30 seconds later.</p>
+        <p>A slow session can delay a result but not change it, as it keeps the price of every second. If a second has no price, the next one that has counts. After half a minute without any, bets go back.</p>
+      </section>
+      <section>
+        <h2>What you can win</h2>
+        <p>Only what the other side matches is at risk. With 30 XLM on up and 10 on down, 10 on each side are in play. If the price rises, those on up share the 10 from down. If it falls, they lose 10 of their 30 and get the rest back.</p>
+        <p>If the price hasn't moved or one side is empty, everyone gets their bet back. So that you needn't play alone, our computer may take the empty side, for up to 25 XLM.</p>
+      </section>
+      <section>
+        <h2>What you have to trust</h2>
+        <p>One operator runs the session. It brings the price, orders the calls, holds your money while it's there and signs your cash-out. Stellar doesn't check its work. If the operator goes silent or the session is cleared, the money is stuck.</p>
+        <p>The computer that takes an empty side is the operator's too, so there it bets against you, by the same rules. With money of worth you wouldn't want that.</p>
+        <p>This is a prototype on a test network and hasn't been audited. The XLM is worth nothing.</p>
+      </section>
+      <section>
+        <h2>What is kept where</h2>
+        <p>The session has the price, the bets and your balance. Stellar has the result of the last round anyone bet on, and the test XLM behind every balance. Cashing out sends yours to the account you logged in with.</p>
+        <p>This browser keeps a key for each account you log in with, which places its bets without asking you each time. What you win waits here, so come back with the same browser and account.</p>
+      </section>
+      <section>
+        <h2>Make your own</h2>
+        <p>This is a template: two small contracts and this page. <a href="http://localhost:5172/docs/templates/predict/">Read how the code works</a>, or start from a copy:</p>
+        <pre tabindex="0"><code>npm run new -- mygame --from predict</code></pre>
+      </section>
+    </article>
     <footer><a href="http://localhost:5172">Built on Flyby</a></footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
