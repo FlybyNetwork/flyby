@@ -17,40 +17,37 @@
       <section class="pitch">
         <p class="over">High-frequency applications on Stellar</p>
         <h1>Build for the real&#8209;time economy</h1>
-        <p class="lede">Your contracts run beside Stellar, in blocks that aim for 10&nbsp;milliseconds, and settle on it.</p>
+        <p class="lede">Stellar closes a ledger every 5&nbsp;seconds. Flyby runs your contract in 10&#8209;millisecond blocks, then settles it back on Stellar.</p>
         <p class="doors"><a class="button main" href="#agents">Start building</a> <a class="button" href="/apps/">See the apps</a></p>
         <div class="passage">
           <canvas role="img" aria-label="Two layers around a planet, drawn to scale. Above, a Flyby block every 10 milliseconds. Below, a Stellar ledger every 5 seconds. A record rises from a ledger to the session, changes there, drops a copy straight down to Stellar, and comes back down into a later ledger. Then it starts again."></canvas>
-          <p class="layer" id="session"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="21" cy="16" r="5" fill="#fdda24" /><path d="M2 9c8-4 12-4 19-4a11 11 0 0 1 0 22c-7 0-11 0-19-4" fill="none" stroke="currentColor" stroke-width="2.6" /></svg><span><b>Flyby</b> <small>every 10 ms</small></span></p>
-          <p class="layer" id="stellar"><svg viewBox="0 0 47.3 40" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M40.6 5.23017L34.908 8.13017L7.422 22.1302C7.32906 21.4213 7.28229 20.7071 7.282 19.9922C7.28576 17.1395 8.0347 14.3374 9.45464 11.8633C10.8746 9.38919 12.9163 7.32896 15.3774 5.8867C17.8386 4.44444 20.6338 3.67018 23.4863 3.64062C26.3388 3.61106 29.1495 4.32722 31.64 5.71817L34.898 4.05817L35.384 3.81017C32.3995 1.64394 28.8741 0.345091 25.1975 0.0571559C21.521 -0.230779 17.8364 0.503418 14.551 2.1786C11.2656 3.85379 8.5074 6.40472 6.58114 9.54948C4.65488 12.6942 3.63562 16.3104 3.636 19.9982C3.636 20.5075 3.65533 21.0148 3.694 21.5202C3.74815 22.2358 3.58944 22.9514 3.23784 23.5771C2.88623 24.2027 2.35744 24.7104 1.718 25.0362L0 25.9122V29.9982L5.058 27.4202L6.696 26.5842L8.31 25.7622L37.286 10.9982L40.542 9.34017L47.272 5.91017V1.82617L40.6 5.23017ZM47.272 10L9.956 29L6.7 30.662L0 34.076V38.158L6.654 34.768L12.346 31.868L39.86 17.848C39.953 18.5616 39.9998 19.2804 40 20C39.9982 22.8559 39.2495 25.6617 37.8282 28.1388C36.4069 30.6159 34.3624 32.6782 31.8976 34.1209C29.4329 35.5637 26.6337 36.3366 23.7779 36.3631C20.9221 36.3896 18.1091 35.6687 15.618 34.272L15.418 34.378L11.886 36.178C14.8699 38.3443 18.3945 39.6435 22.0705 39.9322C25.7465 40.2208 29.4307 39.4876 32.7161 37.8135C36.0014 36.1395 38.7601 33.5898 40.6872 30.4461C42.6143 27.3025 43.6348 23.6873 43.636 20C43.636 19.486 43.616 18.972 43.578 18.464C43.5239 17.7486 43.6825 17.0332 44.0337 16.4077C44.3849 15.7821 44.9131 15.2743 45.552 14.948L47.272 14.072V10Z" /></svg><span><b>Stellar</b> <small>every 5 s</small></span></p>
+          <svg class="names" aria-hidden="true">
+            <g id="session"><g><svg viewBox="0 3 34 26"><circle cx="21" cy="16" r="5" fill="currentColor" /><path d="M2 9c8-4 12-4 19-4a11 11 0 0 1 0 22c-7 0-11 0-19-4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" /></svg></g><path class="arc" id="session-arc" /><text><textPath href="#session-arc">Flyby <tspan>every 10 ms</tspan></textPath></text></g>
+            <g id="stellar"><g><svg viewBox="0 0 47.3 40"><path fill="currentColor" fill-rule="evenodd" d="M40.6 5.23017L34.908 8.13017L7.422 22.1302C7.32906 21.4213 7.28229 20.7071 7.282 19.9922C7.28576 17.1395 8.0347 14.3374 9.45464 11.8633C10.8746 9.38919 12.9163 7.32896 15.3774 5.8867C17.8386 4.44444 20.6338 3.67018 23.4863 3.64062C26.3388 3.61106 29.1495 4.32722 31.64 5.71817L34.898 4.05817L35.384 3.81017C32.3995 1.64394 28.8741 0.345091 25.1975 0.0571559C21.521 -0.230779 17.8364 0.503418 14.551 2.1786C11.2656 3.85379 8.5074 6.40472 6.58114 9.54948C4.65488 12.6942 3.63562 16.3104 3.636 19.9982C3.636 20.5075 3.65533 21.0148 3.694 21.5202C3.74815 22.2358 3.58944 22.9514 3.23784 23.5771C2.88623 24.2027 2.35744 24.7104 1.718 25.0362L0 25.9122V29.9982L5.058 27.4202L6.696 26.5842L8.31 25.7622L37.286 10.9982L40.542 9.34017L47.272 5.91017V1.82617L40.6 5.23017ZM47.272 10L9.956 29L6.7 30.662L0 34.076V38.158L6.654 34.768L12.346 31.868L39.86 17.848C39.953 18.5616 39.9998 19.2804 40 20C39.9982 22.8559 39.2495 25.6617 37.8282 28.1388C36.4069 30.6159 34.3624 32.6782 31.8976 34.1209C29.4329 35.5637 26.6337 36.3366 23.7779 36.3631C20.9221 36.3896 18.1091 35.6687 15.618 34.272L15.418 34.378L11.886 36.178C14.8699 38.3443 18.3945 39.6435 22.0705 39.9322C25.7465 40.2208 29.4307 39.4876 32.7161 37.8135C36.0014 36.1395 38.7601 33.5898 40.6872 30.4461C42.6143 27.3025 43.6348 23.6873 43.636 20C43.636 19.486 43.616 18.972 43.578 18.464C43.5239 17.7486 43.6825 17.0332 44.0337 16.4077C44.3849 15.7821 44.9131 15.2743 45.552 14.948L47.272 14.072V10Z" /></svg></g><path class="arc" id="stellar-arc" /><text><textPath href="#stellar-arc">Stellar <tspan>every 5 s</tspan></textPath></text></g>
+          </svg>
         </div>
       </section>
 
       <section id="agents">
-        <h2>Start with one sentence. <span>Give it to your coding agent.</span></h2>
+        <h2>Tell your coding agent what to build</h2>
         <div class="prompt" data-prompt><p>Build me a multiplayer snake game using flyby.network on Stellar</p></div>
-        <ol class="steps">
-          <li><b>Paste</b><span>Your agent reads <a href="/skill.md">skill.md</a>, which has all it needs.</span></li>
-          <li><b>Build</b><span>It starts from a working app: two contracts, tests and a page.</span></li>
-          <li><b>Open</b><span>Your app runs on a session of your own, on Stellar testnet.</span></li>
-        </ol>
-        <p class="onward">Rather do it by hand? <a href="/docs/quickstart/">Follow the quickstart</a></p>
+        <p class="after">It reads <a href="/skill.md">our guide</a>, copies a working app and puts yours on testnet. We tried it with two agents, and each had a multiplayer app running in under 20&nbsp;minutes. Prefer to write it yourself? <a href="/docs/quickstart/">Here's the quickstart</a>.</p>
       </section>
 
       <section id="included">
-        <h2>What a session gives you. <span>No game server to write.</span></h2>
+        <h2>The parts you don't have to write</h2>
         <div class="kit">
           <a href="/docs/tokens/">
             <svg class="art tokens" viewBox="0 0 240 120" aria-hidden="true"><path d="M50 60H190" /><rect x="30" y="40" width="40" height="40" rx="2" /><rect x="170" y="40" width="40" height="40" rx="2" /><g><rect class="go" x="45" y="55" width="10" height="10" rx="1" /><rect class="go" x="45" y="55" width="10" height="10" rx="1" /><rect class="go" x="45" y="55" width="10" height="10" rx="1" /></g></svg>
-            <h3>Tokens</h3><p>Deposit on Stellar, move them in every block, cash out to any address.</p>
+            <h3>Tokens</h3><p>People deposit on Stellar, spend in any block and cash out to whatever address they like.</p>
           </a>
           <a href="/docs/timers/">
             <svg class="art timers" viewBox="0 0 240 120" aria-hidden="true"><g></g></svg>
-            <h3>Timers</h3><p>Your contract is called every 50&nbsp;ms, with no program of yours calling it.</p>
+            <h3>Timers</h3><p>Your contract gets called every 50&nbsp;ms. You don't need a server to poke it.</p>
           </a>
           <a href="/docs/random/">
             <svg class="art random" viewBox="0 0 240 120" aria-hidden="true"><g></g></svg>
-            <h3>Random values</h3><p>One possible value for each request, with a proof you can check.</p>
+            <h3>Randomness</h3><p>For dice, cards and loot. Every roll comes with a proof that anyone can check.</p>
           </a>
           <a href="/docs/prices/">
             <svg class="art prices" viewBox="0 0 240 120" preserveAspectRatio="none" aria-hidden="true"><polyline id="line" /></svg>
@@ -58,60 +55,60 @@
           </a>
           <a href="/docs/commits/">
             <svg class="art actions" viewBox="0 0 240 120" aria-hidden="true"><path d="M44 60H102" /><path d="M138 60C160 60 160 28 190 28M138 60H190M138 60C160 60 160 92 190 92" /><path class="run" pathLength="100" d="M44 60H102" /><path class="run late" pathLength="100" d="M138 60C160 60 160 28 190 28" /><path class="run late" pathLength="100" d="M138 60H190" /><path class="run late" pathLength="100" d="M138 60C160 60 160 92 190 92" /><rect x="102" y="42" width="36" height="36" rx="2" /><circle cx="38" cy="60" r="6" /><circle cx="196" cy="28" r="6" /><circle cx="196" cy="60" r="6" /><circle cx="196" cy="92" r="6" /></svg>
-            <h3>Actions</h3><p>Call any Stellar contract that agrees, in the same transaction as a commit.</p>
+            <h3>Actions on Stellar</h3><p>A commit can set off a payout or a mint in the same transaction, in any contract that accepts it.</p>
           </a>
           <a href="/security/#way-out">
             <svg class="art out" viewBox="0 0 240 120" aria-hidden="true"><rect x="30" y="34" width="52" height="52" rx="2" /><g class="fades"><rect x="158" y="34" width="52" height="52" rx="2" /></g><path d="M82 60H158" /><rect class="back" x="49" y="53" width="14" height="14" rx="1" /></svg>
-            <h3>A way out</h3><p>If the operator goes quiet, your contract can take its record back, about an hour after asking.</p>
+            <h3>A way out</h3><p>If the server disappears, your contract asks for its data back and has it about an hour later.</p>
           </a>
         </div>
       </section>
 
       <section id="apps">
-        <h2>Ten apps run on it now. <span>Play one, or copy one.</span></h2>
+        <h2>We built ten apps to see if it holds up</h2>
         <a class="app tapline" data-app="tapline">
           <img src="/src/shots/tapline.jpg" width="1800" height="1140" loading="lazy" alt="Tapline: a live Bitcoin price line running towards a grid of squares, each with what it pays." />
           <strong>Tapline</strong>
-          <span>Tap the square the Bitcoin price will touch next. Test money.</span>
+          <span>Where is Bitcoin going in the next few seconds? Tap that square.</span>
         </a>
         <a class="app holdfast" data-app="holdfast">
           <img src="/src/shots/holdfast.jpg" width="1800" height="1140" loading="lazy" alt="Holdfast: the view over a rifle with a red dot sight, between rusty containers at a dock." />
           <strong>Holdfast</strong>
-          <span>A shooter for eight. A contract checks every step and decides every shot. Needs a mouse.</span>
+          <span>An eight-player shooter where a contract decides if you hit. You'll want a mouse.</span>
         </a>
         <a class="app overgrow" data-app="overgrow">
           <img src="/src/shots/overgrow.jpg" width="1800" height="1140" loading="lazy" alt="Overgrow: coloured gardens spreading over a dark bed, with the players' shares beside it." />
           <strong>Overgrow</strong>
-          <span>A garden game for eight. The best players are written to Stellar.</span>
+          <span>Eight people fight over one garden. The best scores end up on Stellar.</span>
         </a>
         <a class="app exchange" data-app="exchange">
           <img src="/src/shots/exchange.jpg" width="1800" height="1140" loading="lazy" alt="Exchange: the XLM price as a line, with the offers to buy and sell as bars beside it on the same scale." />
           <strong>Exchange</strong>
-          <span>An order book where every offer and trade is a contract call. Test money.</span>
+          <span>A real order book. Every offer and every trade is a contract call.</span>
         </a>
-        <p class="onward">Also a <a data-app="roulette">roulette table</a> for everyone at once, in test dollars. Smaller, and ready to copy: <a data-app="dice">Dice</a>, a sealed-bid <a data-app="auction">auction</a>, <a data-app="predict">Up or down</a>, a <a data-app="budget">budget</a> for a program and <a data-app="stream">pay by the second</a>. <a href="/apps/">See all ten</a></p>
+        <p class="after">There's also <a data-app="roulette">roulette</a>, <a data-app="dice">dice</a>, a sealed-bid <a data-app="auction">auction</a>, <a data-app="predict">Up or down</a>, a <a data-app="budget">spending limit for bots</a> and <a data-app="stream">pay by the second</a>. All of it runs on test money. <a href="/apps/">See all ten</a></p>
       </section>
 
       <section id="trust">
-        <h2>What you are trusting. <span>In plain words.</span></h2>
+        <h2>Before you trust it with money</h2>
         <div class="could">
           <div>
-            <h3>Rules are public</h3>
-            <p>Both contracts are yours, and anyone can read them. Hand-overs and commits arrive as Stellar transactions. <a href="/explorer/">See them arrive</a></p>
+            <h3>You can check what happened</h3>
+            <p>The contracts are yours and public. Every lock and every commit is a transaction on Stellar. <a href="/explorer/">Watch them come in</a></p>
           </div>
           <div>
-            <h3>One operator runs a session</h3>
-            <p>It orders the calls and signs the commits, and Stellar does not check its work. <a href="/docs/council/">A council</a> of others can. <span id="alone" hidden>This session has none.</span></p>
+            <h3>You're trusting one server</h3>
+            <p>It decides the order of calls and signs the results, and Stellar doesn't redo the maths. You can have <a href="/docs/council/">other people check it</a>. <span id="alone" hidden>Nobody does on this one yet.</span></p>
           </div>
           <div>
-            <h3>A prototype, on testnet</h3>
-            <p>Nobody has audited it yet. Use test money only. <a href="/security/">What could go wrong</a></p>
+            <h3>Nobody has audited it</h3>
+            <p>It's a prototype on testnet, so stick to test money for now. <a href="/security/">Here's what could go wrong</a></p>
           </div>
         </div>
       </section>
 
       <section id="start">
-        <h2>Build something fast on Stellar.</h2>
+        <h2>What would you build?</h2>
         <p class="doors"><a class="button main" href="/docs/quickstart/">Start building</a></p>
       </section>
     </main>

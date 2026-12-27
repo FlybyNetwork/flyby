@@ -8,7 +8,7 @@ import { GATEWAY } from "./pulse.ts";
 if (location.hash === "#flight") location.replace("/fly/");
 
 const box = document.querySelector<HTMLElement>(".passage")!;
-const view = new Passage(box.querySelector("canvas")!, "horizon", { session: document.getElementById("session")!, stellar: document.getElementById("stellar")! }, () => parseFloat(getComputedStyle(document.querySelector(".pitch .doors")!.parentElement!).paddingLeft));
+const view = new Passage(box, () => parseFloat(getComputedStyle(document.querySelector(".pitch")!).paddingLeft));
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let seen = true;
 new ResizeObserver(() => view.fit()).observe(box);
