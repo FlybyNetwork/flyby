@@ -7,7 +7,7 @@
   <p>On the page, a small program buys bitcoin's price from a shop, over and over, for 0.05 test XLM each. Copy it for an agent that pays for what it uses, for a subscription, or for anything paid by the second or by the request.</p>
   <section id="terms">
     <h2>The owner signs the limits on Stellar</h2>
-    <p>Each budget is one record. The contract on Stellar checks that the owner signed, and sends the limits along when it hands the record over. No one can change them on the session.</p>
+    <p>Each budget is one record. The contract on Stellar checks that the owner signed, and sends the limits along when it hands the record over. No one can change them on the session. On the page the owner is whoever logged in, with a Stellar wallet or a passkey.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(agent.clone());
 data.extend_from_array(&amp;per_minute.to_be_bytes());
 data.extend_from_array(&amp;ends.to_be_bytes());
