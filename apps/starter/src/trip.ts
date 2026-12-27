@@ -5,6 +5,7 @@ import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import { send } from "../../send.ts";
+import { STORAGE } from "../../storage.ts";
 
 const { count, increment, countEvery, roll, commit } = Counter.v0_1;
 export const TIMER = { ms: 50n, times: 20n };
@@ -43,7 +44,7 @@ export class Trip {
 
   async #prepare() {
     const exists = await openRpc(this.flyby.status.network).getAccount(this.#user).then(() => true, () => false);
-    await this.flyby.faucet(this.#player.account.address, exists ? undefined : this.#user);
+    await this.flyby.faucet(this.#player.account.address, exists ? undefined : this.#user, STORAGE);
     // Left on the session by an earlier visit, whose key is gone.
     if (exists) await this.bringHome();
   }

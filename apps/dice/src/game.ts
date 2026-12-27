@@ -5,6 +5,7 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import type { Guesses } from "../../buttons.ts";
 import { send } from "../../send.ts";
+import { STORAGE } from "../../storage.ts";
 import { Dice, dice } from "./dice.ts";
 
 const { play, roll, bank } = Dice.v0_1;
@@ -37,7 +38,7 @@ export class Game {
   async start() {
     if (!this.#ready) {
       const exists = await openRpc(this.#flyby.status.network).getAccount(this.user).then(() => true, () => false);
-      await this.#flyby.faucet(this.#player.account.address, exists ? undefined : this.user).catch((e) => {
+      await this.#flyby.faucet(this.#player.account.address, exists ? undefined : this.user, STORAGE).catch((e) => {
         // One who was here before has what it takes, and may have a pot waiting.
         if (!exists) throw e;
         console.warn("No new funds:", e);
