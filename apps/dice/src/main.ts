@@ -1,6 +1,8 @@
 import { $, buttons, guesses } from "../../buttons.ts";
 import { keys } from "../../account.ts";
+import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
+import { startSignIn } from "../../signin.ts";
 import { Game } from "./game.ts";
 import { startSounds } from "./sounds.ts";
 
@@ -37,10 +39,27 @@ function replay(id: string, name: "up" | "down") {
 /** The rolls since the pot was last empty. */
 let rolls: number[] = [];
 
-const { flyby, contracts } = await join();
+let now: Awaited<ReturnType<Game["now"]>>;
+/** The last score that reached Stellar. */
+let kept = 0n;
+
+const joined = join();
+/** Before the player's keys are read. */
+const signIn = startSignIn({
+  app: "dice",
+  name: "Dice",
+  line: "Your score and your best pot are kept on Stellar.",
+  network: async () => (await joined).flyby.status.network,
+  button: $("account"),
+  stays: () => {
+    const [score, pot] = [now?.score ?? kept, now?.pot ?? 0n];
+    return [score ? `Your score of ${score}` : "", pot ? `${score ? "a" : "A"} pot of ${pot}` : ""].filter(Boolean).join(" and ") || undefined;
+  },
+});
+
+const { flyby, contracts } = await joined;
 const game = new Game(flyby, contracts, keys("dice-test-keys"));
 
-let now: Awaited<ReturnType<Game["now"]>>;
 /** A roll was pressed, and its side is not known yet. */
 let rolling = false;
 const guess = guesses();
@@ -69,6 +88,11 @@ const { on, say, draw } = buttons(
   },
 );
 
+/** For an open game of somebody who is signed in. */
+function refill() {
+  if (signIn.who && game.delegation !== undefined) game.refill().catch((e) => console.warn("No new funds:", e));
+}
+
 let goingOn = false;
 /** After a reload, or on a later visit, an open game goes on with its pot. "Open a game" finds the same one meanwhile. */
 async function goOn() {
@@ -76,7 +100,7 @@ async function goOn() {
   goingOn = true;
   try {
     if (!(await game.resume())) return;
-    void game.refill().catch((e) => console.warn("No new funds:", e));
+    refill();
     await again();
     if (now && $("notice").textContent === HELLO) say("Your game is still open.");
   } finally {
@@ -91,7 +115,8 @@ async function stellar() {
   // It was taken home from another page, or just before this one was opened.
   if (now && (lent.asked || lent.delegation !== game.delegation)) void again();
   if (!now && lent.away && !lent.asked) void goOn().catch(console.warn);
-  $("there").textContent = String(score.total);
+  kept = score.total;
+  $("there").textContent = String(kept);
   $("table").replaceChildren(
     ...table.map(({ user, best }) => {
       const row = document.createElement("li");
@@ -103,6 +128,10 @@ async function stellar() {
   );
   $("nobody").hidden = table.length > 0;
 }
+
+// An account that has a game of its own here gets no roll that was meant for another one.
+signInFirst(signIn, $("buttons"), "button", (id) => (id === "start" ? id : undefined), () => {});
+signIn.onChange(refill);
 
 on("start", "Opening a game. Stellar takes about 10 seconds.", async () => {
   await game.start();
@@ -170,3 +199,4 @@ const often = () => stellar().catch(console.warn).finally(() => setTimeout(often
 often();
 say(HELLO);
 draw();
+if (signIn.wanted()) pressAgain($("start"), () => {});

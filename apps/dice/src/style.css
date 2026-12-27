@@ -1,4 +1,15 @@
+@import "../../signin.css";
+
 :root {
+  --sign-ground: #fff7ea;
+  --sign-ink: #2b0d12;
+  --sign-quiet: #7a5550;
+  --sign-line: #e2c6b4;
+  --sign-accent: #c3142b;
+  --sign-on-accent: #fff7ea;
+  --sign-radius: 14px;
+  --sign-font: Rockwell, "Rockwell Nova", "Roboto Slab", "DejaVu Serif", "Sitka Small", serif;
+  --sign-title-font: Rockwell, "Rockwell Nova", "Roboto Slab", "DejaVu Serif", "Sitka Small", serif;
   --table: #f2b5a7;
   --ink: #2b0d12;
   --ivory: #fff7ea;
@@ -20,8 +31,10 @@ a { color: inherit; text-underline-offset: 0.2em; }
   min-height: min(100dvh, 54rem); padding: 2.5rem max(1.25rem, 50vw - 36rem) 3rem;
   background: var(--table); transition: background-color 0.2s 0.25s, color 0.2s 0.25s;
 }
-.lost #game { color: var(--ivory); background: var(--red); }
+.lost #game { --sign-ink: #fff7ea; --sign-quiet: #fff7ea; --sign-line: #f2b5a7; --sign-accent: #fff7ea; --sign-on-accent: #c3142b; color: var(--ivory); background: var(--red); }
 #game header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.5rem; }
+#account { --sign-line: rgb(43 13 18 / 0.35); align-self: center; margin-left: -0.75rem; }
+.lost #account { --sign-line: var(--table); }
 h1 { font-size: 3rem; line-height: 1; letter-spacing: -0.03em; }
 #game header p { font-size: 1.25rem; }
 
@@ -94,7 +107,9 @@ footer { padding: 1.5rem max(1.25rem, 50vw - 36rem); color: var(--ivory); backgr
 @media (max-width: 48rem) {
   #game { display: block; min-height: 0; padding-block: 1.25rem 1.5rem; }
   h1 { font-size: 2.25rem; }
-  #game header p { font-size: 1.0625rem; }
+  #game header { align-items: center; column-gap: 0.5rem; }
+  #account { margin-left: 0; }
+  #game header p { order: 1; flex: 1 0 100%; font-size: 1.0625rem; }
   #die { --side: 6rem; margin: 0 auto; }
   .play { gap: 0.9rem; }
   #game dl { grid-template-columns: 1fr auto auto; align-items: end; gap: 0 1.5rem; }
@@ -105,6 +120,10 @@ footer { padding: 1.5rem max(1.25rem, 50vw - 36rem); color: var(--ivory); backgr
   #bank, #home { flex: 1; padding-inline: 0.5rem; font-size: 1.1rem; }
   .paper { grid-template-columns: minmax(0, 1fr); padding-block: 3rem; }
   .best { position: static; max-width: none; }
+}
+@media (max-width: 22rem) {
+  h1 { font-size: 1.6rem; }
+  #mute { width: 2.25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before { animation: none !important; transition: none !important; }
