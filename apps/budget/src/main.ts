@@ -6,29 +6,46 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { ended } from "../../send.ts";
+import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
+import { payable } from "../../trust.ts";
 import { Owner } from "./owner.ts";
 import { PRICE, Shop } from "./shop.ts";
 
 const SHOWN = 8;
 
-const { flyby, contracts } = await join();
+/** What the player has, and the last budget they opened. Nothing while nobody is signed in. */
+let balance = 0n;
+/** The deposit and the approval are both done: a reload can come between them. */
+let ready = false;
+let now: Awaited<ReturnType<Owner["look"]>>;
+
+const joined = join();
+/** Before the player's keys are read. */
+const signIn = startSignIn({
+  app: "budget",
+  name: "Pocket money",
+  line: "You get 100 test XLM to hand out.",
+  network: async () => (await joined).flyby.status.network,
+  button: $("account"),
+  stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", now && !now.over ? "the open budget" : ""].filter(Boolean).join(" and ") || undefined,
+});
+const { flyby, contracts } = await joined;
 const app = engineAddress(contracts.app);
 const me = new Owner(flyby, contracts);
-const till = flyby.wallet(shopKey()).account.address;
+const till = flyby.wallet(me.shopKey).account.address;
 const shop = new Shop(flyby, contracts.app, till);
 const feed = engineAddress(flyby.status.feeds[0]!.engine);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 
-let balance = 0n;
-/** The deposit and the approval are both done: a reload can come between them. */
-let ready = false;
 let earned = 0n;
-let now: Awaited<ReturnType<Owner["look"]>>;
 let price: bigint | undefined;
 let running = false;
 /** The loop that spends. One that was stopped may still be asleep when the next starts. */
 let working: symbol | undefined;
+/** The test XLM to begin with, on their way. */
+let coming: Promise<void> | undefined;
+const money = () => (coming ??= me.start(() => {}, () => {}).finally(() => { coming = undefined; }));
 
 /** Seconds until the program has to stop. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
@@ -37,15 +54,14 @@ const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) 
 const late = () => left() < -5;
 
 const { on, say, draw } = buttons(() => [
-  ...(ready ? [] : ["start"]),
   ...(balance >= TOKEN ? ["out"] : []),
-  ...(ready && (!now || now.over) ? ["open"] : []),
+  ...(!now || now.over ? ["open"] : []),
   ...(ready && left() > 0 ? ["add"] : []),
   ...(running || (left() > 0 && now!.left >= PRICE) ? ["run"] : []),
   ...(left() > 0 ? ["end"] : []),
   ...(late() ? ["close"] : []),
 ], () => {
-  $("balance").textContent = xlm(balance);
+  $("balance").textContent = !signIn.who ? "100 test XLM to begin with" : coming && !ready ? "100 test XLM on the way" : `You have ${xlm(balance)} test XLM`;
   $("run").textContent = running ? "Stop the program" : "Start the program";
   $("state").textContent = !now
     ? "No budget yet."
@@ -71,24 +87,14 @@ function picture() {
   document.querySelector(".most")!.textContent = open ? `Full at ${xlm(now!.per_minute)} XLM` : "";
   document.querySelector<HTMLElement>(".water")!.style.setProperty("--full", String(open ? can / Number(now!.per_minute) : 0));
   for (const label of document.querySelectorAll<HTMLElement>(".limit")) label.hidden = open;
-  $("start").hidden = ready;
   $("out").hidden = balance < TOKEN;
   $("open").hidden = open;
   $("add").hidden = $("end").hidden = left() <= 0;
   $("close").hidden = !late();
 }
 
-/** The shop's own key, kept in this browser. */
-function shopKey() {
-  const place = "budget-key-shop";
-  const saved = localStorage.getItem(place);
-  if (saved) return Uint8Array.from(JSON.parse(saved));
-  const fresh = crypto.getRandomValues(new Uint8Array(32));
-  localStorage.setItem(place, JSON.stringify([...fresh]));
-  return fresh;
-}
-
 async function read() {
+  if (!signIn.who) return { mine: 0n, approved: false, shops: 0n, found: undefined, stored: undefined };
   const place = me.place;
   const [mine, approved, shops, found, , quote] = await Promise.all([
     me.balance(),
@@ -149,19 +155,45 @@ function line(what: string, much: string, tag = "span") {
   return row;
 }
 
+/** What they fill in before they press "open". */
+const FIELDS = ["amount", "limit", "time"];
+const RUNS = "You are in. A budget of yours is open already.";
 const value = (id: string) => $<HTMLInputElement>(id).value;
 
-on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
-  await me.start(() => {}, () => {});
-  await again();
-  return "Your test money is here.";
+const { network, tokens } = flyby.status;
+const xlmOnStellar = tokens[0]!.stellar;
+const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your wallet." : "confirm it with your passkey.");
+
+on("out", "Cashing out", async () => {
+  await payable(network, await signIn.need(), xlmOnStellar, say);
+  return cashOut(me, flyby, again);
 });
-on("out", "Cashing out", () => cashOut(me, flyby, again));
-on("open", "Signing the limits on Stellar", async () => {
+on("open", "", async () => {
   const [amount, perMinute] = [typed(value("amount")), typed(value("limit"))];
-  if (amount > balance) throw new Error("You do not have that much");
+  const time = Number(value("time"));
   if (perMinute < PRICE) throw new Error(`One purchase costs ${xlm(PRICE)} XLM, so allow at least that`);
-  const id = await me.open(perMinute, Math.floor(clock.now() / 1000) + Number(value("time")));
+  if (!signIn.who) {
+    // Before anything else: who does not sign in leaves nothing behind.
+    try {
+      await signIn.need(JSON.stringify(FIELDS.map(value)));
+    } catch (e) {
+      if (e instanceof NotSignedIn) return "";
+      throw e;
+    }
+    await again();
+    if (now && !now.over) return RUNS;
+  }
+  const who = await signIn.need();
+  if (!ready) {
+    say("Getting your test money. Stellar takes about 10 seconds.");
+    await money();
+    await again();
+  }
+  if (amount > balance) throw new Error(`That is more than the ${xlm(balance)} XLM you have. Cash out, and the next budget starts with 100 again`);
+  await payable(network, who, xlmOnStellar, say);
+  say(`Signing the limits on Stellar: ${confirm(who)}`);
+  const id = await me.open(who, perMinute, Math.floor(clock.now() / 1000) + time);
+  say("Putting the money in");
   await me.fund(id, amount);
   await again();
   return "The program can spend now, within your limits.";
@@ -184,8 +216,10 @@ on("close", "Taking back what is left", async () => {
   return "What was left is on its way to you on Stellar.";
 });
 on("end", "Asking Stellar to end it", async () => {
-  const { id, session } = me.place!;
-  await me.end(id);
+  const { session } = me.place!;
+  const who = await signIn.need();
+  say(`Asking Stellar to end it: ${confirm(who)}`);
+  await me.end(who);
   say("Stellar has your request. Waiting for the session to act on it.");
   if (!(await ended(() => me.look(session)))) {
     return "Stellar has your request, but the session has not acted on it. Until it does, the program can go on spending within your limits.";
@@ -213,6 +247,20 @@ const { again } = flyby.watch({
   },
 });
 
+signIn.onChange(() => {
+  // One that signed in elsewhere gets it there, or with the first press here.
+  if (!document.hidden) money().then(again).catch(console.warn);
+  void again();
+});
 setInterval(draw, 250);
 $("notice").textContent = "";
 draw();
+
+// The page started over for whoever signed in, so what they pressed is pressed again.
+const wanted = signIn.wanted();
+if (wanted !== undefined) {
+  await again();
+  FIELDS.forEach((id, i) => { $<HTMLInputElement>(id).value = JSON.parse(wanted)[i]; });
+  if (now && !now.over) say(RUNS);
+  else $("open").click();
+}

@@ -8,24 +8,38 @@ import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
 import { ended } from "../../send.ts";
-import { Earner } from "./earner.ts";
+import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
+import { payable } from "../../trust.ts";
 import { earned, Payer } from "./payer.ts";
 import { stream } from "./stream.ts";
 
 const SHOWN = 6;
 
-const { flyby, contracts } = await join();
-const app = engineAddress(contracts.app);
-const me = new Payer(flyby, contracts);
-const earner = new Earner(flyby, app);
-const clock = sessionClock();
-const { PriceEvent } = flyby_engine.v0_1;
-const { CollectEvent } = stream.v0_1;
-
+/** What the player has, and the last stream they opened. Nothing while nobody is signed in. */
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
 let now: Awaited<ReturnType<typeof read>>["found"];
+
+const joined = join();
+/** Before the player's keys are read. */
+const signIn = startSignIn({
+  app: "stream",
+  name: "Stream",
+  line: "You get 100 test XLM to pay with.",
+  network: async () => (await joined).flyby.status.network,
+  button: $("account"),
+  stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", now && !now.over ? "the pay that is running" : ""].filter(Boolean).join(" and ") || undefined,
+});
+const { flyby, contracts } = await joined;
+const app = engineAddress(contracts.app);
+const me = new Payer(flyby, contracts);
+const clock = sessionClock();
+const { PriceEvent } = flyby_engine.v0_1;
+const { CollectEvent } = stream.v0_1;
+/** The test XLM to begin with, on their way. */
+let coming: Promise<void> | undefined;
+const money = () => (coming ??= me.start(() => {}, () => {}).finally(() => { coming = undefined; }));
 
 /** Seconds until it ends. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
@@ -34,20 +48,24 @@ const late = () => left() < -5;
 /** What it holds and ever held. */
 const all = () => (now ? now.left + now.owed + now.paid : 0n);
 const total = () => (now?.over ? now.paid : now ? earned(now, clock.now()) : 0n);
+const { network, tokens } = flyby.status;
+const xlmOnStellar = tokens[0]!.stellar;
+const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your wallet." : "confirm it with your passkey.");
+/** What they fill in before they press "open". */
+const FIELDS = ["rate", "time", "to"];
+const RUNS = "You are in. A stream of yours is running already.";
 const value = (id: string) => $<HTMLInputElement>(id).value;
 
 const { on, say, draw } = buttons(() => [
-  ...(ready ? [] : ["start"]),
   ...(balance >= TOKEN ? ["out"] : []),
-  ...(ready && (!now || now.over) ? ["open"] : []),
+  ...(!now || now.over ? ["open"] : []),
   ...(ready && left() > 0 && all() === 0n ? ["fund"] : []),
   ...(left() > 0 && total() - now!.paid >= TOKEN / 10n ? ["collect"] : []),
   ...(left() > 0 ? ["end"] : []),
   ...(late() ? ["close"] : []),
-  "sendon",
 ], () => {
   $("close").hidden = !late();
-  $("balance").textContent = xlm(balance);
+  $("balance").textContent = !signIn.who ? "" : coming && !ready ? "100 XLM on the way." : `You have ${xlm(balance)} XLM.`;
   $("fund").hidden = !(left() > 0 && all() === 0n);
   $("state").textContent = !now
     ? "Nobody is being paid yet."
@@ -68,6 +86,7 @@ function count() {
 }
 
 async function read() {
+  if (!signIn.who) return { mine: 0n, approved: false, found: undefined };
   const place = me.place;
   const [mine, approved, found] = await Promise.all([me.balance(), me.approved(), place && me.look(place.session)]);
   return { mine, approved, found: found && { ...found, id: place!.session } };
@@ -129,22 +148,39 @@ async function payouts({ id, paid, over }: NonNullable<typeof now>) {
   return final.sent;
 }
 
-on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
-  await me.start(() => {}, () => {});
-  await again();
-  return "Your test money is here.";
+on("out", "Cashing out", async () => {
+  await payable(network, await signIn.need(), xlmOnStellar, say);
+  return cashOut(me, flyby, again);
 });
-on("out", "Cashing out", () => cashOut(me, flyby, again));
-on("open", "Signing the terms on Stellar", async () => {
+on("open", "", async () => {
   const [rate, time] = [typed(value("rate")), Math.round(Number(value("time")))];
   if (!(time > 0)) throw new Error("Enter how long it runs");
   // The contract takes three days, by a clock that can be some seconds behind.
   if (time > 259_000) throw new Error("Pay runs for 259,000 seconds at most, just under three days");
-  if (rate * BigInt(time) > balance) throw new Error("You do not have that much");
-  const to = value("to").trim() || earner.account;
-  if (await needsMemo(flyby.status.network, to)) throw new Error("That address needs a memo, as an exchange's does, which this pay cannot carry");
-  await earner.ready();
-  const id = await me.open(to, rate, Math.floor(clock.now() / 1000) + time);
+  const named = value("to").trim();
+  if (!signIn.who) {
+    // Before anything else: who does not sign in leaves nothing behind.
+    try {
+      await signIn.need(JSON.stringify(FIELDS.map(value)));
+    } catch (e) {
+      if (e instanceof NotSignedIn) return "";
+      throw e;
+    }
+    await again();
+    if (now && !now.over) return RUNS;
+  }
+  const who = await signIn.need();
+  if (!ready) {
+    say("Getting your test money. Stellar takes about 10 seconds.");
+    await money();
+    await again();
+  }
+  if (rate * BigInt(time) > balance) throw new Error(`That is more than the ${xlm(balance)} XLM you have. Cash out, and the next stream starts with 100 again`);
+  if (named && (await needsMemo(network, named))) throw new Error("That address needs a memo, as an exchange's does, which this pay cannot carry");
+  await payable(network, who, xlmOnStellar, say);
+  say(`Signing the terms on Stellar: ${confirm(who)}`);
+  const id = await me.open(who, named || who.address, rate, Math.floor(clock.now() / 1000) + time);
+  say("Adding the money");
   await again();
   await me.fund(id, clock.now());
   await again();
@@ -156,17 +192,15 @@ on("fund", "Adding the money", async () => {
   return "The money is in, and the pay is running.";
 });
 on("collect", "Sending it to Stellar", async () => {
-  await earner.collect(me.place!.session);
+  await me.collect(me.place!.session);
   await again();
   return "On its way to the worker's Stellar account. The pay keeps running.";
 });
-on("sendon", "Sending it on Stellar", async () => {
-  const to = value("away").trim();
-  return `Sent ${xlm(await earner.sendOn(to))} XLM to ${to.slice(0, 4)}…${to.slice(-4)}.`;
-});
 on("end", "Asking Stellar to end it", async () => {
-  const { id, session } = me.place!;
-  await me.end(id);
+  const { session } = me.place!;
+  const who = await signIn.need();
+  say(`Asking Stellar to end it: ${confirm(who)}`);
+  await me.end(who);
   say("Stellar has your request. Waiting for the session to act on it.");
   const over = await ended(() => me.look(session));
   if (!over) return "Stellar has your request, but the session has not acted on it. Until it does, the worker goes on earning.";
@@ -195,8 +229,21 @@ const { again } = flyby.watch({
   },
 });
 
+signIn.onChange(() => {
+  // One that signed in elsewhere gets it there, or with the first press here.
+  if (!document.hidden) money().then(again).catch(console.warn);
+  void again();
+});
 setInterval(draw, 250);
 $("notice").textContent = "";
-$<HTMLInputElement>("to").placeholder = `${earner.account.slice(0, 6)}…${earner.account.slice(-6)}, made for this page`;
 draw();
 count();
+
+// The page started over for whoever signed in, so what they pressed is pressed again.
+const wanted = signIn.wanted();
+if (wanted !== undefined) {
+  await again();
+  FIELDS.forEach((id, i) => { $<HTMLInputElement>(id).value = JSON.parse(wanted)[i]; });
+  if (now && !now.over) say(RUNS);
+  else $("open").click();
+}

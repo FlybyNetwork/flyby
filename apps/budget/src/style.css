@@ -1,4 +1,15 @@
+@import "../../signin.css";
+
 :root {
+  --sign-ground: #f3fcfa;
+  --sign-ink: #062f36;
+  --sign-quiet: #1d525a;
+  --sign-line: #6fa8a2;
+  --sign-accent: #0b6f74;
+  --sign-on-accent: #f3fcfa;
+  --sign-radius: 16px;
+  --sign-font: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sign-title-font: "DIN Alternate", Bahnschrift, "Roboto Condensed", "Avenir Next", system-ui, sans-serif;
   --aqua: #a3e2d6;
   --glass: #f3fcfa;
   --water: #2fb3ad;
@@ -32,8 +43,10 @@ label { display: grid; gap: 0.25rem; }
 .small { font-size: 1rem; color: var(--soft); }
 
 header, main, footer, article > section { max-width: 86rem; margin: auto; padding: 1.5rem clamp(1.25rem, 4vw, 3.5rem); }
-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem 2rem; }
-.purse { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 1rem 1.25rem; }
+/* The button comes and goes beside the balance, and moves nothing. */
+.purse { display: flex; flex-direction: row-reverse; align-items: center; gap: 1rem; min-height: 36px; white-space: nowrap; }
+.purse button { min-height: 36px; padding: 0 0.9rem; font-size: 0.9375rem; }
 .strip { position: sticky; top: 0; z-index: 9; padding: 0.55rem 1.25rem; background: var(--coral); font-weight: 600; text-align: center; overflow-wrap: anywhere; }
 #notice:not(:empty) + .idle { display: none; }
 
@@ -90,6 +103,11 @@ pre { max-width: 100%; overflow-x: auto; padding: 0.9rem 1.4rem; background: #ff
 footer { font-weight: 700; }
 
 @media (max-width: 72rem) {
+  header { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem 1rem; }
+  header > div:first-child { display: contents; }
+  header p { grid-column: 1 / -1; }
+  #account { grid-area: 1 / 2; }
+  .purse { grid-column: 1 / -1; flex-direction: row; }
   main { grid-template-columns: 16rem 1fr; }
   .shop { grid-column: 1 / -1; }
 }
@@ -107,5 +125,11 @@ footer { font-weight: 700; }
   pre { padding-inline: 0.8rem; font-size: 0.88rem; }
   /* Once a budget is open, its tank matters more than the form. */
   main:has(.limit[hidden]) .works { order: -1; }
+}
+/* As wide as either of the button's two texts, or the title would wrap anew after the sign-in. */
+@media (max-width: 24rem) {
+  header { grid-template-columns: minmax(0, 1fr) 8.25rem; }
+  #account { justify-self: end; }
+  .purse { gap: 0.4rem; font-size: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }
