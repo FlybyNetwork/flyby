@@ -73,7 +73,7 @@ With the session running, `npm run example` takes one record and one token all t
 transaction on Stellar.
 
 - No Rust? `docker compose up` does the same in a container.
-- `npm start -- --network local` uses a private Stellar network in Docker, and `-- --hub C…` joins a hub that exists.
+- `npm start -- --network local` uses a private Stellar network in Docker, where you log in with "Use a Test Account", and `-- --hub C…` joins a hub that exists.
 - `live/compose.yaml` serves it all to the public over HTTPS, under names of your own.
 
 ## How it works
