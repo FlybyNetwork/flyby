@@ -293,7 +293,7 @@ async function bet(spot: number) {
     rounds.set(round, seen);
     const on = (bets: readonly bigint[]) => bets.map((bet, i) => (i === spot ? bet + more : bet));
     Object.assign(seen, { all: on(seen.all), mine: on(seen.mine) });
-    if (money) money -= more;
+    if (money !== undefined) money -= more;
     draw();
   };
   play("chip");

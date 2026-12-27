@@ -215,14 +215,20 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     busy = false;
   }
 
-  // A table without a bank takes no bets, so there is nothing to play before.
-  while (saved.app !== app || !(await banked().catch(() => 0n))) {
-    stocked = 0;
-    await stock();
-    if (saved.app !== app || !(await banked().catch(() => 0n))) await sleep(5000);
-  }
+  const hasBank = async () => saved.app === app && !!(await banked().catch(() => 0n));
+  let isOpen = false;
+  /** A table without a bank takes no bets, so there is nothing to play before. */
+  const opened = (async () => {
+    while (!stopped && !(await hasBank())) {
+      stocked = 0;
+      await stock();
+      if (!(await hasBank())) await sleep(5000);
+    }
+    isOpen = true;
+  })();
   let played = 0;
   const tick = setInterval(() => {
+    if (!isOpen) return;
     void act();
     const { round, into } = roundAt(Date.now());
     // Of a round that is half over, it leaves the rest to others.
@@ -234,7 +240,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     stopped = true;
     clearInterval(tick);
   };
-  return Object.assign(stop, { act, play, stock, bots: players.map(({ account }) => toBase58(account.address)) });
+  return Object.assign(stop, { opened, act, play, stock, bots: players.map(({ account }) => toBase58(account.address)) });
 }
 
 type Wallet = ReturnType<Flyby["wallet"]>;

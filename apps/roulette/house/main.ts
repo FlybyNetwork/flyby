@@ -2,6 +2,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
 import { load } from "../../saved.ts";
@@ -24,6 +25,8 @@ const stop = await startHouse(flyby, app!, join(values.dir, `house-${flyby.statu
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 writeFileSync(new URL("house.json", page), JSON.stringify({ app, bots: stop.bots }));
+// A faucet that is low fills the bank later, and the other apps do not wait for that.
+await Promise.race([stop.opened, sleep(60_000)]);
 log({ kind: "ready", app, bots: stop.bots });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

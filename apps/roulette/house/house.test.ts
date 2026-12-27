@@ -27,7 +27,7 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
 });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; thrown?: number; refuse?: number; stop?: number } = {}) {
+async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; thrown?: number; isPoor?: boolean; refuse?: number; stop?: number } = {}) {
   let now = at;
   t.mock.method(Date, "now", () => now);
   const dir = mkdtempSync(join(tmpdir(), "house-"));
@@ -102,6 +102,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   } as unknown as Flyby;
   const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]));
   t.after(stop);
+  if (!world.isPoor) await stop.opened;
   return {
     calls, said, balls, bets, held, house: stop, to: (time: number) => void (now = time),
     banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
@@ -123,6 +124,13 @@ test("a start that is cut short is made up for, and asks only for the rest", { t
   const { gifts, said, banked } = await house(t, ROUND * ROUND_MS + BETS_MS, {}, { banked: 0n, stop: 8 });
   assert.match(said[0]!.why!, /gateway stopped/);
   assert.deepEqual([gifts(), banked()], [21, POOL]);
+});
+
+test("a faucet that cannot fill a new bank holds up nobody else, and no bets are made meanwhile", async (t) => {
+  const it = await house(t, ROUND * ROUND_MS + 1000, {}, { banked: 0n, faucet: 99_000n * DOLLAR, isPoor: true });
+  assert.equal(it.house.bots.length, 3);
+  await new Promise((done) => setTimeout(done, 700));
+  assert.deepEqual(it.calls.filter((call) => !call.startsWith("approve")), []);
 });
 
 test("it tops the bank up below half, but only when no bet has part of it set aside", async (t) => {
