@@ -56,14 +56,14 @@ Flyby knows nothing about the apps on it: a record is just bytes, and any Thrupu
   container with 3 GB ten of them came up, in 5 min 5 s, and then its memory ran full. The first run also installs the engine, which takes a few minutes.
 - **A small part:** `npm start -- --apps site,tapline` starts only those two pages. With less memory, use this.
 - **Ports:** 5171 to 5179, 5181, 5182, 8787 and 8788 have to be free.
-- **Money:** a built-in faucet pays for everything. Roulette asks for a Stellar wallet or a passkey before the
-  first chip. Elsewhere no wallet is needed, though the page, Tapline and Exchange take one, and the last two a passkey. What `npm audit` reports all comes with the wallet kit they use.
+- **Money:** a built-in faucet pays for everything. Roulette and Overgrow ask for a Stellar wallet or a passkey before the
+  first chip or seed. Elsewhere no wallet is needed, though the page, Tapline and Exchange take one, and the last two a passkey. What `npm audit` reports all comes with the wallet kit they use.
 
 | Page | |
 |---|---|
 | <http://localhost:5172> | Flies a counter to the session and back, with a link to each transaction. The docs are here too |
 | <http://localhost:5173> | Tapline. Test dollars come with the first tap. Squares go on sale after a minute of prices |
-| <http://localhost:5174> | Overgrow. Labelled computer players join until enough people do |
+| <http://localhost:5174> | Overgrow. Log in with a wallet or a passkey to take a seat. Labelled computer players join until enough people do |
 | <http://localhost:5175> | Exchange. Press "Trade with test money", then tap a price |
 | <http://localhost:5182> | Roulette. Tap the table to bet, and log in with a wallet or a passkey. Test dollars come with the first chip |
 | <http://localhost:5181> | Holdfast's arena. It says that the page is missing |
