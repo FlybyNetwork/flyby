@@ -2,31 +2,35 @@
 <meta name="description" content="How the prediction market template works: rounds on the clock, stakes that share a block, a price from the feed's history, and winners who take what the other side matched." />
 <article>
   <h1>Up or down</h1>
-  <p class="lede">A new round every 30 seconds. Players stake on bitcoin going up or down, and the side that was right wins as much from the other as it put up itself.</p>
+  <p class="lede">Every 30 seconds, players stake on bitcoin going up or down. The side that was right wins as much from the other as it put up itself.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/predict</code></pre>
-  <p>Players bet against each other, and the contract never owes more than it was given. So that nobody has to play alone, <code>house/main.ts</code> is one more player: a program that takes the side nobody is on, with up to 25 test XLM. <code>npm run dev</code> does not start it. Once that has the page up, run it beside it, and again when you have changed the contract:</p>
+  <p>Players bet against each other, so the contract never owes more than it was given. If you're alone, a program can take the empty side, with up to 25 test XLM. Start it once the page is up, and again after you change the contract:</p>
   <pre data-name="In a second terminal"><code>npm run house -w @flyby/predict</code></pre>
   <p>Leave it out where stakes are worth something, as whoever runs it may also run the session.</p>
   <section id="rounds">
-    <h2>One round takes stakes while another runs</h2>
-    <p>The clock makes the rounds: one starts on every minute and half minute. No call has to come at the right moment, so a session that stalls cannot make a round longer or shorter.</p>
-    <p>Staking closes four seconds before a round starts, so nobody stakes on a price they have already seen.</p>
+    <h2>Rounds</h2>
+    <p>A round starts on every minute and half minute, and takes stakes while the one before it runs. A session that stalls can't make a round longer or shorter.</p>
+    <p>Staking closes four seconds before the start, so nobody stakes on a price they've seen.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>let open = round == now / ROUND_MS &amp;&amp; now % ROUND_MS &lt; ROUND_MS - CLOSED_MS;
 ensure(open, PredictError::Closed);</code></pre>
   </section>
   <section id="many">
-    <h2>Any number of stakes in one block</h2>
-    <p>Everyone adds to the same two pots. They are balances, and calls that only add to a balance do not get in each other's way.</p>
+    <h2>Concurrent stakes</h2>
+    <p>Any number of stakes fit in one block. The two pots are balances, and calls that only add to a balance don't conflict.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>self.pots.at_mut(&amp;(round, up)).increase(amount);</code></pre>
   </section>
   <section id="price">
-    <h2>The feed's history decides</h2>
-    <p>The <a href="/docs/prices/">price feed</a> keeps the lowest and highest price of every second for a week. The contract takes the middle of the two for the second in which a round started, and for the one in which it ended. So the result is the same whoever works it out, and however late. A round that nobody ended for almost a week gives all stakes back, as its prices are about to go.</p>
+    <h2>Prices</h2>
+    <p>The <a href="/docs/prices/">price feed</a> keeps each second's lowest and highest price for a week. The contract takes the middle of the two at the start and at the end of a round, so it doesn't matter who works out the result, or when.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>let middle = |r: Range| r.low + (r.high - r.low) / 2;
 if let Some(range) = feed.range(from, 1) {
     return Some(middle(range));
 }</code></pre>
-    <p>If that second has no price, the next one that has counts, for up to half a minute. Were stakes to go back at once, a player who is about to lose could hold the session up for that second. The operator can hold it up for longer, and so choose which price counts: that much trust in them stays. A round without any price has no winner, and neither has one with an unchanged price or an empty side. Everyone then claims their own stake back.</p>
+    <ul>
+      <li>If that second has no price, the next one within half a minute counts. Otherwise a losing player could hold the session up to get their stake back.</li>
+      <li>The operator can hold it up for longer, and so choose which price counts. You have to trust it on that.</li>
+      <li>If there's no price, an unchanged price or an empty side, everyone claims their own stake back.</li>
+    </ul>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>fn outcome(start: u64, end: u64, up: i128, down: i128) -> Outcome {
     if start == 0 || end == 0 || start == end || up == 0 || down == 0 {
         Outcome::Void
@@ -38,25 +42,27 @@ if let Some(range) = feed.range(from, 1) {
 }</code></pre>
   </section>
   <section id="claim">
-    <h2>Winners collect</h2>
-    <p>Only what the other side matches is at risk. Winners get their stake back and share what was matched, and losers get back what was not. Were the whole pot at stake, someone could put next to nothing on an empty side in the last second and win everything on the other. Shares are rounded down.</p>
+    <h2>Payouts</h2>
+    <p>Winners get their stake back and share what was matched, rounded down. Losers get back what wasn't. If the whole pot were at risk, someone could put next to nothing on an empty side in the last second and win it all.</p>
     <pre data-src="apps/predict/contract/src/lib.rs"><code>let matched = right.min(wrong);
 won + won * matched / right + lost * (wrong - matched) / wrong</code></pre>
-    <p>A round's first stake sets a <a href="/docs/timers/">timer</a> for its end, which writes the result down and sends it to Stellar. Should the timer never come, the first <code>claim</code> does the same.</p>
-    <p>The contract does not pay a list of players, because a long list would not fit in one call. Each one calls <code>claim</code> once.</p>
+    <ul>
+      <li>A round's first stake sets a <a href="/docs/timers/">timer</a> for its end, which sends the result to Stellar. If the timer never comes, the first <code>claim</code> does it.</li>
+      <li>Each player calls <code>claim</code> once, as paying a long list wouldn't fit in one call.</li>
+    </ul>
   </section>
   <section id="storage">
-    <h2>A round can always end</h2>
-    <p>The contract pays for the storage of every stake, and strangers can use that up. So a stake is at least 0.1 XLM, <code>claim</code> deletes it, also a lost one, and the page claims those by itself. A round's result has its place from the first stake on, so that it can be written down even if nothing is left.</p>
+    <h2>Storage</h2>
+    <p>The contract pays to store every stake, and strangers could use that up. So a stake is at least 0.1 XLM, and <code>claim</code> deletes it, lost ones too. A round's result gets its place with the first stake.</p>
   </section>
   <section id="limits">
-    <h2>What to know before you copy it</h2>
+    <h2>Limits</h2>
     <ul>
-      <li>The market is one record and belongs to the contract's owner, who can bring it home. Stakes can still be claimed on the session afterwards.</li>
-      <li>If you replace the contracts, the old ones still pay what they owe. The page looks for its player's rounds there too, as long as the session is the same.</li>
-      <li>Only the last round is kept on Stellar.</li>
-      <li>A round that nobody ends within a week has lost its prices, and gives every stake back.</li>
-      <li>The operator brings the price and chooses the order of calls. Someone who can do both should not bet against players for stakes that are worth something.</li>
+      <li>The market is one record, and the contract's owner can release it. Stakes can still be claimed on the session.</li>
+      <li>If you replace the contracts, the old ones still pay what they owe, as long as the session is the same.</li>
+      <li>Stellar keeps only the last round.</li>
+      <li>A round that nobody ends for almost a week gives every stake back, as its prices are about to go.</li>
+      <li>The operator brings the price and chooses the order of calls. Someone who can do both shouldn't bet against players for real stakes.</li>
     </ul>
   </section>
 </article>
