@@ -47,7 +47,7 @@ export function whyUnsold(column: number, now: number) {
   let next = column;
   while (!isSold(next)) next++;
   const back = (next - COLUMNS) * COLUMN - Math.floor(now / 1000);
-  if (next - column >= COLUMNS) return `No squares now, as prices often jump at this time. Back in ${back} s`;
+  if (back > 0) return `No squares now, as prices often jump at this time. Back in ${back} s`;
 }
 
 /** Nothing is sold while an average five-second move is above this many rows. */
