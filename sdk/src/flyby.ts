@@ -130,17 +130,15 @@ function hasRoom({ full }: Status) {
 
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
-  const status = await statusOf(url);
-  if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
-    throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
-  }
+  const answer = statusOf(url);
   const page = globalThis.document as Document | undefined;
   const touch = page && !background ? touchesOf(page) : undefined;
   /** The last call that keeps the session at full speed. */
   let called = Number.NEGATIVE_INFINITY;
   // A page that nobody is at must not keep the engine at full speed.
   const alone = () => background || !!touch && (page!.hidden || Date.now() > touch.at + ALONE_MS);
-  const client = await connect(`${url}/rpc?receipt`, {
+  // Asked at the same time, as someone far away waits for every trip.
+  const opening = connect(`${url}/rpc?receipt`, {
     // Sent as JSON, a browser asks the gateway's leave first, which is a whole trip more, and some do so each time.
     headers: { "Content-Type": "text/plain" },
     // One lost answer must not hold up all that comes after it.
@@ -153,6 +151,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   }).catch((e) => {
     throw isCrowded(e) ? new NotTaken(CROWDED, { cause: e }) : e;
   });
+  opening.catch(() => {});
+  const status = await answer;
+  if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
+    throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
+  }
+  const client = await opening;
   // Any call wakes the engine, and this page may have none to make.
   touch?.wake.set(url, () => {
     if (!alone() && Date.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});

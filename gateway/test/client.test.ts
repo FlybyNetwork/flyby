@@ -51,6 +51,22 @@ async function gateway(t: TestContext, events: (response: ServerResponse) => voi
 
 const event = `data: ${JSON.stringify([{ contract: "x", topics: [], data: "0a", block: 7, tx: "t" }])}\n\n`;
 
+test("a session is opened in one trip there and back", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  const all = Promise.withResolvers<void>();
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (asked.push(at.endsWith("/status") ? "status" : JSON.parse(String(request!.body)).method) === 4) all.resolve();
+    // Nothing is answered until everything was asked.
+    await all.promise;
+    return real(at, request);
+  });
+  const flyby = await Promise.race([openFlyby(url), sleep(2000)]);
+  assert.deepEqual(asked.sort(), ["getNetworkInfo", "getServerLimits", "getVersionInfo", "status"]);
+  assert.equal(flyby?.status.operator, 3);
+});
+
 test("events are followed in a browser whose streams cannot be looped over", async (t) => {
   // Safari before 27. Only for what is piped, as Node's own requests loop over theirs.
   const { pipeThrough } = ReadableStream.prototype;

@@ -81,7 +81,7 @@ Object.defineProperty(navigator, "locks", {
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem() {} }, fetch: async () => ({ json: async () => ({ app: "app", bots: [] }) }) });
 const plain = fetch;
 
-const { enter } = await import("./session.ts");
+const { enter, ready } = await import("./session.ts");
 let stop: (() => void) | undefined;
 const play = async () => ({ stop } = await enter("gateway", {}));
 
@@ -99,6 +99,30 @@ beforeEach(() => {
 test("a player sits down in the free seat and stands up", async () => {
   await play();
   assert.deepEqual([joined, spawned, me()?.seat], [[7], 1, 7]);
+});
+
+test("a session opened ahead is the one that is entered, and one that failed is opened again", async () => {
+  let opened = 0;
+  let funded = 0;
+  fund = () => void funded++;
+  opens = async () => {
+    if (++opened === 1) throw new Error("Nobody answers.");
+    return {};
+  };
+  ready("gateway");
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual([opened, held], [1, false]);
+  ready("gateway");
+  await play();
+  assert.deepEqual([opened, funded, me()?.seat], [2, 1, 7]);
+  await play();
+  assert.deepEqual([opened, funded], [2, 2]);
+});
+
+test("nobody waits longer to get in than the session takes to tell of it", async () => {
+  const start = performance.now();
+  await play();
+  assert.ok(performance.now() - start < 90, `${performance.now() - start} ms`);
 });
 
 test("a page whose first try fails can try again", async () => {
@@ -134,9 +158,10 @@ test("whoever got in twice hears of everything by both, until one is done with",
   const [one, two] = await Promise.all([get("one"), get("two")]);
   ({ stop } = one);
   match.watcher.spawned!(3);
+  assert.deepEqual(heard.splice(0).sort(), ["one", "two"]);
   two.unhear();
   match.watcher.spawned!(3);
-  assert.deepEqual(heard, ["one", "two", "one"]);
+  assert.deepEqual(heard, ["one"]);
 });
 
 test("a page that stopped starts afresh and lets another window play", async () => {
