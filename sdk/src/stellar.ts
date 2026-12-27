@@ -1,4 +1,4 @@
-import { Address, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -325,7 +325,11 @@ export function isCall(net: StellarNetwork, kept: string, { spec, options }: con
 export async function friendbot(net: StellarNetwork, address: string) {
   const answer = await fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`);
   if (answer.ok) return;
-  const exists = await openRpc(net).getAccount(address).then(() => true, () => false);
+  const server = openRpc(net);
+  const found = StrKey.isValidContract(address)
+    ? server.getLedgerEntries(new Contract(address).getFootprint()).then(({ entries }) => entries.length > 0)
+    : server.getAccount(address).then(() => true);
+  const exists = await found.catch(() => false);
   if (!exists) throw new Error(`Friendbot refused: ${answer.status}`);
 }
 
