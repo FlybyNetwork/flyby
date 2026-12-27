@@ -1,11 +1,10 @@
 import "./shell.ts";
-import { addressOf, type Flyby, engineAddress, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
+import { type Flyby, engineAddress, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { hero } from "./hero.ts";
-import { EVERY_MS, forget, keep, kept, seek, SURE } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
@@ -66,7 +65,7 @@ function show() {
 }
 
 /** Runs one step at a time and says what went wrong if it fails. */
-async function step(waiting: string, work: () => Promise<void>, failed: (e: unknown) => void, sorry?: string) {
+async function step(waiting: string, work: () => Promise<void>, failed: (e: unknown) => void) {
   if (busy) return;
   busy = true;
   $("notice").textContent = waiting;
@@ -83,7 +82,7 @@ async function step(waiting: string, work: () => Promise<void>, failed: (e: unkn
     $("notice").textContent =
       e instanceof WalletError
         ? "Your wallet did not sign, so nothing was sent. Try again."
-        : e instanceof NotTaken ? `${why}.` : sorry ?? `That did not work: ${why.slice(0, 160)}. Try again.`;
+        : e instanceof NotTaken ? `${why}.` : `That did not work: ${why.slice(0, 160)}. Try again.`;
   } finally {
     clearInterval(clock);
     $("waited").textContent = "";
@@ -139,45 +138,6 @@ async function choose() {
   }
 }
 
-/** Goes on with the test counter that this tab had up before a reload, or tells how it came home. The other buttons wait. */
-function pickUp(found: Trip, sent: number) {
-  return step(
-    "Looking for the counter you sent up",
-    async () => {
-      const seen = await seek(found, sent);
-      if (!seen) throw new Error("The counter was not found in time");
-      [onStellar, onSessionNow] = [seen.count, seen.now];
-      if (!seen.isUp) {
-        forget();
-        // One whose hand-over never landed was not away.
-        if (!sent) log(`Home with ${onStellar}`, "");
-        return;
-      }
-      trip = found;
-      keep(found, 0);
-      hero.leave(String(onStellar));
-      hero.away();
-      hero.change(String(onSessionNow));
-      lastFlight = found.delegation;
-      // How many ledgers closed since it left is not known.
-      leftAt = Infinity;
-      log("Your counter is still on the session", String(onSessionNow));
-      recent.forEach(logFlight);
-      aboard(found);
-      // The reload may have come just after it was asked home.
-      void landLate(found);
-    },
-    () => {},
-    "The counter you sent up does not answer. Reload to look again. A new one takes its place.",
-  );
-}
-
-function aboard(flying: Trip) {
-  $("go").hidden = true;
-  $("aboard").hidden = false;
-  void watchCount(flying);
-}
-
 /** Made for a visitor whose pointer is on the button, so that it is ready when they press it. */
 let spare: Trip | undefined;
 /** One for each visit, as the faucet makes only a few accounts for a network in an hour. */
@@ -201,16 +161,16 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       // What Stellar still tells of the last flight is not about this one.
       lastFlight = undefined;
       hero.leave(String(onStellar));
-      const leaving = trip;
-      await trip.handOver(() => keep(leaving, Date.now()));
+      await trip.handOver();
       hero.away();
-      keep(trip, 0);
       lastFlight = trip.delegation;
       // Stellar's events may have told of it before the call returned.
       recent.forEach(logFlight);
       leftAt = ledger;
       log("Counter handed over", spent(performance.now() - start));
-      aboard(trip);
+      $("go").hidden = true;
+      $("aboard").hidden = false;
+      void watchCount(trip);
       $("add").focus({ preventScroll: true });
     },
     (e) => {
@@ -250,11 +210,10 @@ function bringHome(flying: Trip) {
   );
 }
 
-function landed(count: bigint, start?: number) {
+function landed(count: bigint, start: number) {
   onStellar = count;
-  if (kept(trip!.contracts.home)?.owner.publicKey() === addressOf(trip!.owner)) forget();
   hero.land(String(count));
-  log(`Home with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
+  log(`Home with ${onStellar}`, spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
   // Stellar closes a ledger about every five seconds. For a few changes the way there and back takes as long.
   if (changes >= 10) log(`On Stellar alone, sent one by one, these ${changes} changes take about`, spent(changes * 5000));
@@ -266,14 +225,15 @@ function landed(count: bigint, start?: number) {
   $("go").focus({ preventScroll: true });
 }
 
-/** A counter that was given up on, or asked home before a reload, may still land. */
-async function landLate(flying: Trip, start?: number) {
+/** A counter that was given up on may still come home. */
+async function landLate(flying: Trip, start: number) {
   for (let gone = 0; trip === flying; ) {
-    await new Promise((done) => setTimeout(done, EVERY_MS));
+    await new Promise((done) => setTimeout(done, 2000));
     if (busy || document.hidden) continue;
     const isAway = await flying.isAway().catch(() => true);
     gone = isAway ? 0 : gone + 1;
-    if (gone < SURE) continue;
+    // A server of Stellar's may be a ledger behind another.
+    if (gone < 3) continue;
     const count = await flying.there().catch(() => undefined);
     if (count === undefined || busy || trip !== flying) continue;
     landed(count, start);
@@ -379,8 +339,6 @@ async function start() {
   $("home").onclick = () => trip && void bringHome(trip);
   show();
   $("notice").textContent = "";
-  const flying = kept(contracts.home);
-  if (flying) void pickUp(new Trip(flyby, contracts, flying.owner, flying.key), flying.sent);
 }
 
 $("still").onclick = () => {
