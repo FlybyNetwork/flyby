@@ -49,7 +49,7 @@ canvas:focus-visible { outline-offset: -4px; }
 .solid, .line { min-height: 2.75rem; padding: 0 1.1rem; font-weight: 650; border: 2px solid var(--ink); }
 .solid { background: var(--ink); color: var(--paper); }
 .line { background: none; }
-button:disabled { opacity: 0.5; cursor: progress; }
+button:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; cursor: progress; }
 
 #start {
   position: absolute; left: max(1rem, 3vw); bottom: max(1rem, 5vh); width: min(27rem, calc(100% - 2rem));

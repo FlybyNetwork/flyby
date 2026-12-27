@@ -7,7 +7,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { type How, TooLittle } from "../../account.ts";
 import { past } from "../../past.ts";
 import { foresee, forget, inTheWay, limit, meet, type Offer, rejoin } from "./book.ts";
-import { choices, guesses } from "../../buttons.ts";
+import { able, choices, guesses } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
@@ -286,9 +286,9 @@ function drawMine() {
   amountIn("dollars", dollars);
   $("cash").textContent = isChosen ? `Cash out XLM to ${short(cashTo)}` : "Cash out XLM";
   $("open").hidden = !mine.length;
-  const held = [...$("offers").children].findIndex((item) => item.contains(document.activeElement));
+  const held = [...$("offers").children].find((item) => item.contains(document.activeElement))?.id;
   $("offers").replaceChildren(...mine.map((order) => {
-    const item = document.createElement("li");
+    const item = Object.assign(document.createElement("li"), { id: `offer-${order.id}` });
     const cancel = Object.assign(document.createElement("button"), { type: "button", textContent: "Cancel" });
     cancel.ariaLabel = `Cancel ${order.buy ? "buying" : "selling"} ${xlmOf(order.lots)} XLM at ${label(order.price)}`;
     // One that is on its way has no number to cancel it by.
@@ -303,7 +303,7 @@ function drawMine() {
       mine = mine.map((o) => (o === order ? leaving : o));
       const back = order.buy ? moved(0, order.lots * order.price) : moved(order.lots, 0);
       guess.begin();
-      await trader!.cancel(order.id).then(() => ($("said").textContent = "Offer cancelled."), (e) => {
+      await trader!.cancel(order.id).then(() => ($("said").textContent = `${order.buy ? "Buy" : "Sell"} offer at ${label(order.price)} cancelled.`), (e) => {
         console.warn(e);
         notice(why(e));
         mine = mine.map((o) => (o === leaving ? order : o));
@@ -315,11 +315,8 @@ function drawMine() {
     item.append(word(order.buy ? "buy" : "sell"), span(`${xlmOf(order.lots)} XLM`), span(label(order.price)), cancel);
     return item;
   }));
-  // The list is made anew, and the keyboard's place in it is lost.
-  if (held >= 0) {
-    const next = $("offers").querySelectorAll<HTMLButtonElement>("button")[Math.min(held, mine.length - 1)];
-    (next && !next.disabled ? next : $("chart")).focus({ preventScroll: true });
-  }
+  // The list is made anew. The keyboard's place stays with its offer, never with another that moved up.
+  if (held) ($(held)?.querySelector<HTMLButtonElement>("button:enabled") ?? $("chart")).focus({ preventScroll: true });
   showNow();
 }
 
@@ -541,8 +538,9 @@ async function open() {
   $("passkey").onclick = () => void begin(flyby, "passkey");
   $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
   $("cash").onclick = async () => {
-    const button = $<HTMLButtonElement>("cash"), held = button === document.activeElement;
-    button.disabled = true;
+    const button = $<HTMLButtonElement>("cash");
+    if (button.ariaDisabled === "true" || !money.xlm) return;
+    able(button, false);
     try {
       const to = cashTo;
       const account = explorer(flyby, to.startsWith("C") ? "contract" : "account", to);
@@ -552,6 +550,8 @@ async function open() {
       });
       line = log(`${count(units(sent), 2)} XLM on its way back to Stellar`, account);
       notice(`${count(units(sent), 2)} XLM is on its way back to Stellar.`);
+      money = { ...money, xlm: 0n };
+      drawMine();
     } catch (e) {
       console.error(e);
       notice(
@@ -560,8 +560,7 @@ async function open() {
           : "No answer to the cash-out. Your balance will show whether it went through.",
       );
     } finally {
-      button.disabled = false;
-      if (held && document.activeElement === document.body) button.focus({ preventScroll: true });
+      able(button, true);
       void showMine();
     }
   };
