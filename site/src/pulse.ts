@@ -63,7 +63,10 @@ export function blockNow(now = performance.now()) {
 /** A page left open must not keep the session making blocks, each of which stays on its disk. */
 const LEFT_MS = 120_000;
 let touched = performance.now();
-for (const kind of ["pointermove", "pointerdown", "scroll", "keydown"]) addEventListener(kind, () => (touched = performance.now()), { passive: true });
+// Coming back to it is a touch too.
+for (const kind of ["pointermove", "pointerdown", "wheel", "scroll", "keydown", "visibilitychange"]) {
+  document.addEventListener(kind, () => (touched = performance.now()), { capture: true, passive: true });
+}
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 

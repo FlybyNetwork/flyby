@@ -78,6 +78,9 @@ export function startPace(
     return change;
   }
 
+  /** Those who ask meanwhile share the answer, or a silent engine would keep the last of them waiting for all. */
+  const hurry = () => (speedUp ??= set(quickMs).finally(() => (speedUp = undefined)));
+
   async function wait() {
     const blocks = await behind?.().catch(onError);
     if (blocks === undefined) quickMs = fastMs;
@@ -107,13 +110,13 @@ export function startPace(
     async called() {
       until = Math.max(until, Date.now() + lingerMs);
       if (sparing || (blockMs === quickMs && !unsure)) return;
-      speedUp ??= set(quickMs).finally(() => (speedUp = undefined));
-      if (!onDemand) await speedUp;
+      const faster = hurry();
+      if (!onDemand) await faster;
     },
     /** A page shows the height to someone. */
     shown() {
       until = Math.max(until, Date.now() + SHOWS_MS);
-      if (!sparing && blockMs !== quickMs) void set(quickMs);
+      if (!sparing && blockMs !== quickMs) void hurry();
     },
     /** Whether to run slowly even with someone there. */
     spare(yes: boolean) {

@@ -89,3 +89,25 @@ test("a council has to run each block, so none comes without need, and it is wai
   behind = 0;
   await becomes(GAP_MS, 500);
 });
+
+test("pages that go on asking of a silent engine do not make a caller wait longer", async (t) => {
+  let hangs = false;
+  const server = createServer(async (req, res) => {
+    await req.toArray();
+    if (!hangs) res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: null }));
+  }).listen(0, "127.0.0.1");
+  await new Promise((ok) => server.once("listening", ok));
+  const pace = startPace(`http://127.0.0.1:${(server.address() as { port: number }).port}`, 10, () => {}, 1);
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await pace.stop();
+  });
+  while (pace.blockMs() !== 500) await sleep(20);
+  hangs = true;
+  for (let i = 0; i < 10; i++) pace.shown();
+  const from = Date.now();
+  await pace.called();
+  // The question that is out, and one of the loop's own before it, each given up after three seconds.
+  assert(Date.now() - from < 7000, `${Date.now() - from} ms`);
+});

@@ -32,7 +32,7 @@ if (process.send) {
     node,
     journal,
     client: await connect(node, { fetch: journal.fetch }),
-    pace: startPace(node, BLOCK_MS, console.error, undefined, undefined, onDemand === "true"),
+    pace: startPace(node, BLOCK_MS, console.error, undefined, undefined, onDemand === "true", () => journal.sent),
     behindProxy: true,
     onError: console.error,
     status: { network: NETWORKS.local, hub: "", operator: 0, account: "", port: "", tokens: [], feeds: [], tasks: "", random: "", keys: "", blockMs: BLOCK_MS },
