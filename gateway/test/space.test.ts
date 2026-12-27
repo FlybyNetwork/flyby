@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bytesOf, heldBy, mappingsOf, needsRest, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
+import { bytesOf, mappingsOf, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
 
 /** As Linux writes it. */
 const maps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
@@ -67,21 +65,4 @@ test("a session slows down before it takes only cash-outs, for its disk and for 
 test("memory is given as the engine takes it", () => {
   assert.deepEqual(["512M", "4G", "4g", "8589934592", "0x100000000", "1GB", "512MiB"].map(bytesOf), [512 * 1024 ** 2, 4 * 1024 ** 3, 4 * 1024 ** 3, 8 * 1024 ** 3, 4 * 1024 ** 3, 1024 ** 3, 512 * 1024 ** 2]);
   assert.throws(() => bytesOf("lots"), /ENGINE_MEMORY/);
-});
-
-test("a session starts again once its engine has grown, but not with somebody there, without Stellar, or over and over", () => {
-  const grown = { held: 3.1e9, fresh: 1.1e9, alone: true, heard: 5 };
-  assert.equal(needsRest(grown), true);
-  for (const but of [{ held: 3e9 }, { fresh: 3.1e9 }, { alone: false }, { heard: 6 }, { held: undefined }, { fresh: undefined }]) assert.equal(needsRest({ ...grown, ...but }), false, JSON.stringify(but));
-});
-
-test("what an engine holds is what Linux says of its process", { skip: process.platform !== "linux" }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-  t.after(() => rmSync(dir, { recursive: true }));
-  assert.equal(await heldBy(dir), undefined);
-  mkdirSync(join(dir, "chain"));
-  writeFileSync(join(dir, "chain", "hog-devnode.pid"), `${process.pid}\n`);
-  const before = (await heldBy(dir))!;
-  const more = Buffer.alloc(64 * MB, 1);
-  assert(Math.abs((await heldBy(dir))! - before - more.length) < 8 * MB);
 });

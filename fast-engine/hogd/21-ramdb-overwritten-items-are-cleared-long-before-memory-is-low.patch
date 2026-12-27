@@ -1,0 +1,522 @@
+ramdb: overwritten items are cleared long before memory is low
+
+An item of another size than before is written anew, and the old one stays
+until a compaction, which ran only when a tenth of memory was left. So a
+node that writes the same few megabytes over and over came to hold nine
+tenths of all it was given, and whoever watches its memory cannot tell
+that from data. One now runs also when a tenth of memory has filled up
+since the last. It takes only loglets with room to gain, and only when
+memory is low does it still go on to all of them, or fail writes.
+
+A compaction also held every loglet it had taken on until its end, so with
+more live data in them than there was free it used up the reserve and
+crashed. Each is now freed once its own items have moved.
+It looks up dead items as well now, as whoever replaced one may still be
+counting it in a loglet that would otherwise be in use again.
+
+diff --git a/hogd/ramdb/CMakeLists.txt b/hogd/ramdb/CMakeLists.txt
+index cebaaa1..10d9681 100644
+--- a/hogd/ramdb/CMakeLists.txt
++++ b/hogd/ramdb/CMakeLists.txt
+@@ -49,6 +49,7 @@ target_link_libraries(
+ # create test binary
+ add_executable(
+   ramdb_test
++  $<TARGET_OBJECTS:alloc_fault_test_support>
+   db_test.cc
+ )
+ target_link_libraries(
+diff --git a/hogd/ramdb/constants.h b/hogd/ramdb/constants.h
+index 91daeeb..8756927 100644
+--- a/hogd/ramdb/constants.h
++++ b/hogd/ramdb/constants.h
+@@ -18,6 +18,9 @@ inline constexpr size_t kDiskLogFileThreshold = 128_MiB;
+ inline constexpr size_t kDiskLogCleanupRatio = 4;
+ // The min fraction of available memory before compaction is automatically run.
+ inline constexpr float kLowMemoryRatio = 0.1F;
++// The fraction of all memory that may fill up after a compaction before the
++// next one runs, so that dead items never take much more than this.
++inline constexpr float kCompactGrowthRatio = 0.1F;
+ // the min fraction of a loglet's memory utilization before it can be compacted.
+ inline constexpr float kMinCompactUtilization = 0.8F;
+ // the fraction of available cores that can be used for BG activity when active.
+diff --git a/hogd/ramdb/db.cc b/hogd/ramdb/db.cc
+index 12e9d6d..0152e69 100644
+--- a/hogd/ramdb/db.cc
++++ b/hogd/ramdb/db.cc
+@@ -252,12 +252,14 @@ Database::background_worker(const std::stop_token &stoken)
+     // run item compactor if needed.
+     if (compact) {
+       size_t freed_bytes = item_allocator_.compact(kMinCompactUtilization);
+-      if (freed_bytes == 0) {
++      const bool low = loglet_allocator_->is_low();
++      if (freed_bytes == 0 && low) {
+         // compact all loglets if threshold didn't work.
+         warn("still out of memory; compacting all loglets (no threshold)");
+         freed_bytes = item_allocator_.compact(1.0F);
+       }
+-      bool not_oom = freed_bytes > 0 || disk_writer_.bytes_buffered() > 0;
++      bool not_oom =
++          !low || freed_bytes > 0 || disk_writer_.bytes_buffered() > 0;
+       loglet_allocator_->low_mem_done(not_oom);
+     }
+ 
+diff --git a/hogd/ramdb/db_test.cc b/hogd/ramdb/db_test.cc
+index ee5a77c..77d9d56 100644
+--- a/hogd/ramdb/db_test.cc
++++ b/hogd/ramdb/db_test.cc
+@@ -9,6 +9,7 @@
+ #include <chrono>
+ #include <cstddef>
+ #include <cstring>
++#include <filesystem>
+ #include <format>
+ #include <future>
+ #include <latch>
+@@ -29,6 +30,7 @@
+ #include "hogd/base/random_bytes.h"
+ #include "hogd/base/span.h"
+ #include "hogd/base/status.h"
++#include "hogd/base/test_support/alloc_fault.h"
+ #include "hogd/base/time.h"
+ #include "hogd/base/types.h"
+ #include "hogd/base/worker_pool.h"
+@@ -827,6 +829,227 @@ TEST_F(DatabaseTest, Compact)
+   }
+ }
+ 
++TEST(LogletAllocatorTest, OnlyMoreItemsAskForACompaction)
++{
++  int asked = 0;
++  auto la = LogletAllocator::create(100 * kLogletRegionSize, 1,
++                                    [&asked] { ++asked; });
++  using Loglets = std::vector<Loglet *>;
++  auto take = [&la](Loglets &to, LogletMode mode, int n) {
++    for (int i = 0; i < n; ++i)
++      to.push_back(la->alloc(mode));
++  };
++  auto give_back = [&la](Loglets &from) {
++    for (Loglet *ll : from)
++      la->free(ll);
++    from.clear();
++  };
++  Loglets items;
++  Loglets buffers;
++
++  // Buffers for the disk come and go.
++  take(buffers, LogletMode::kDiskBuffer, 40);
++  EXPECT_EQ(asked, 0);
++  // The eleventh finds a tenth in use.
++  take(items, LogletMode::kMemoryItems, 10);
++  EXPECT_EQ(asked, 0);
++  take(items, LogletMode::kMemoryItems, 1);
++  EXPECT_EQ(asked, 1);
++  la->low_mem_done(true);
++  give_back(buffers);
++  // What is still in use then is no reason for another.
++  take(items, LogletMode::kMemoryItems, 9);
++  take(buffers, LogletMode::kDiskBuffer, 40);
++  EXPECT_EQ(asked, 1);
++  take(items, LogletMode::kMemoryItems, 2);
++  EXPECT_EQ(asked, 2);
++  la->low_mem_done(true);
++  give_back(buffers);
++  give_back(items);
++}
++
++TEST(ItemAllocatorTest, FailedCompactionKeepsItsItems)
++{
++  if constexpr (HOGD_SANITIZER_OWNS_OPERATOR_NEW)
++    GTEST_SKIP() << "the sanitizer owns operator new";
++  ErrnoStatus<Directory> dir = Directory::open_temporary();
++  ASSERT_TRUE(static_cast<bool>(dir));
++  auto la = LogletAllocator::create(64 * kLogletRegionSize, 1, [] {});
++  struct Stack {
++    WorkerPool pool{1};
++    ItemAllocator ia;
++    DiskWriter dw;
++    ScalableMap map;
++    Stack(LogletAllocator &la, Directory &dir)
++      : ia(la, pool, &map), dw(la, dir, 0, [] {}), map(ia, dw, 4, 7)
++    {}
++  } stack(*la, *dir);
++  constexpr size_t kKeys = 3000;
++  auto put = [&stack](size_t i, size_t len) {
++    const std::string key = std::format("key-{}", i);
++    const std::string value = make_value(i, len);
++    return static_cast<bool>(stack.map.put(std::as_bytes(std::span(key)), 0,
++                                           std::as_bytes(std::span(value))));
++  };
++  auto len_of = [](size_t i) { return i % 3 == 0 ? 3900U : 4000U; };
++  for (size_t i = 0; i < kKeys; ++i)
++    ASSERT_TRUE(put(i, 4000));
++  for (size_t i = 0; i < kKeys; i += 3)
++    ASSERT_TRUE(put(i, len_of(i)));
++
++  // The pool's only thread runs out of memory in the middle of a loglet.
++  std::unique_ptr<test::ScopedAllocationFailure> failure;
++  stack.pool
++      .submit([&failure] {
++        failure = std::make_unique<test::ScopedAllocationFailure>(100);
++      })
++      .get();
++  EXPECT_EQ(stack.ia.compact(1.0F), 0U);
++  stack.pool.submit([&failure] { failure.reset(); }).get();
++
++  // Whatever was freed is written over.
++  for (size_t i = kKeys; i < 2 * kKeys; ++i)
++    ASSERT_TRUE(put(i, len_of(i)));
++  for (size_t i = 0; i < 2 * kKeys; ++i) {
++    const std::string key = std::format("key-{}", i);
++    auto got = stack.map.get(std::as_bytes(std::span(key)));
++    ASSERT_TRUE(static_cast<bool>(got));
++    ASSERT_EQ(to_string(got->value), make_value(i, len_of(i)));
++  }
++}
++
++TEST_F(DatabaseTest, CompactsLongBeforeMemoryIsLow)
++{
++  constexpr size_t kHeap = 1_GiB;
++  // Few, as each may be written by another head with a loglet of its own.
++  constexpr size_t kKeys = 50;
++  constexpr int kRounds = 500;
++  ErrnoStatus<Directory> dir = Directory::open_temporary();
++  ASSERT_TRUE(static_cast<bool>(dir));
++  DBStatus<std::unique_ptr<Database>> opened =
++      Database::open(dir->get_path(), kHeap, kBucketOrder);
++  ASSERT_TRUE(static_cast<bool>(opened));
++  Database &db = **opened;
++  Metrics::instance().clear();
++  db.register_metrics();
++  auto loglets = [&db](std::string_view kind) {
++    db.record_metrics();
++    const std::string dump = Metrics::instance().dump_to_prometheus_string();
++    const std::string line = "\ndb_ramdb_loglet_" + std::string(kind) + " ";
++    const size_t pos = dump.find(line);
++    EXPECT_NE(pos, std::string::npos);
++    return std::stoll(dump.substr(pos + line.size()));
++  };
++
++  // Another size each round, as one of the same size is written in place.
++  auto value_of = [](int round, size_t i) {
++    return make_value((static_cast<uint64_t>(round) * kKeys) + i,
++                      32768 - (static_cast<size_t>(round % 2) * 64));
++  };
++
++  // Writes 800 MB over the same 2 MB.
++  long long most = 0;
++  for (int round = 0; round < kRounds; ++round) {
++    for (size_t i = 0; i < kKeys; ++i) {
++      const std::string key = std::format("key-{}", i);
++      const std::string value = value_of(round, i);
++      ASSERT_TRUE(db.put(std::as_bytes(std::span(key)), 0,
++                         std::as_bytes(std::span(value))));
++    }
++    ASSERT_TRUE(db.sync());
++    most = std::max(most, loglets("memory_items"));
++  }
++  // A third leaves room for what is written while a compaction runs.
++  EXPECT_LT(most, static_cast<long long>(kHeap / kLogletRegionSize / 3));
++
++  size_t found = 0;
++  db.get_each([&](std::span<const std::byte> k, int /* type */,
++                  std::span<const std::byte> val) {
++    const size_t i = std::stoull(to_string(k).substr(4));
++    EXPECT_EQ(to_string(val), value_of(kRounds - 1, i));
++    ++found;
++  });
++  EXPECT_EQ(found, kKeys);
++  std::filesystem::remove_all(dir->get_path());
++}
++
++TEST_F(DatabaseTest, CompactsMoreLiveDataThanIsFree)
++{
++  constexpr size_t kKeys = 300_MiB / 4096;
++  ErrnoStatus<Directory> dir = Directory::open_temporary();
++  ASSERT_TRUE(static_cast<bool>(dir));
++  DBStatus<std::unique_ptr<Database>> opened =
++      Database::open(dir->get_path(), Database::estimate_heap_size(512_MiB),
++                     kBucketOrder);
++  ASSERT_TRUE(static_cast<bool>(opened));
++  Database &db = **opened;
++  auto put = [&db](size_t i, size_t len) {
++    const std::string key = std::format("key-{}", i);
++    const std::string value = make_value(i, len);
++    return static_cast<bool>(db.put(std::as_bytes(std::span(key)), 0,
++                                    std::as_bytes(std::span(value))));
++  };
++  for (size_t i = 0; i < kKeys; ++i)
++    ASSERT_TRUE(put(i, 4000));
++  // Half of them again, spread out, so that every loglet keeps live items and
++  // all of them are due at about the same time.
++  constexpr size_t kStep = 7919;
++  for (size_t i = 0; i < kKeys / 2; ++i)
++    ASSERT_TRUE(put(i * kStep % kKeys, 3900));
++
++  std::vector<size_t> sizes(kKeys);
++  db.get_each([&](std::span<const std::byte> k, int /* type */,
++                  std::span<const std::byte> val) {
++    const size_t i = std::stoull(to_string(k).substr(4));
++    EXPECT_EQ(to_string(val), make_value(i, val.size()));
++    sizes[i] = val.size();
++  });
++  for (size_t i = 0; i < kKeys; ++i)
++    ASSERT_EQ(sizes[i * kStep % kKeys], i < kKeys / 2 ? 3900 : 4000);
++  std::filesystem::remove_all(dir->get_path());
++}
++
++TEST_F(DatabaseTest, CompactsBesideManyWriters)
++{
++  constexpr size_t kWriters = 4;
++  constexpr size_t kKeys = 500;
++  constexpr size_t kRounds = 200;
++  ErrnoStatus<Directory> dir = Directory::open_temporary();
++  ASSERT_TRUE(static_cast<bool>(dir));
++  DBStatus<std::unique_ptr<Database>> opened =
++      Database::open(dir->get_path(), Database::estimate_heap_size(64_MiB),
++                     kBucketOrder);
++  ASSERT_TRUE(static_cast<bool>(opened));
++  Database &db = **opened;
++  // Each writes its own keys, in another size each time.
++  auto value_of = [](size_t writer, size_t i, size_t round) {
++    return make_value((writer * kKeys) + i + round, 500 + ((i + round) % 7 * 64));
++  };
++  {
++    std::vector<std::jthread> writers;
++    for (size_t w = 0; w < kWriters; ++w)
++      writers.emplace_back([&db, &value_of, w] {
++        for (size_t round = 0; round < kRounds; ++round) {
++          for (size_t i = 0; i < kKeys; ++i) {
++            const std::string key = std::format("{}-{}", w, i);
++            const std::string value = value_of(w, i, round);
++            EXPECT_TRUE(db.put(std::as_bytes(std::span(key)), 0,
++                               std::as_bytes(std::span(value))));
++          }
++        }
++      });
++  }
++  for (size_t w = 0; w < kWriters; ++w) {
++    for (size_t i = 0; i < kKeys; ++i) {
++      const std::string key = std::format("{}-{}", w, i);
++      auto got = db.get(std::as_bytes(std::span(key)));
++      ASSERT_TRUE(static_cast<bool>(got));
++      EXPECT_EQ(to_string(got->value), value_of(w, i, kRounds - 1));
++    }
++  }
++  std::filesystem::remove_all(dir->get_path());
++}
++
+ TEST_F(DatabaseTest, Active)
+ {
+   insert_n(kInsertions);
+diff --git a/hogd/ramdb/item_allocator.cc b/hogd/ramdb/item_allocator.cc
+index ab85610..d1982e5 100644
+--- a/hogd/ramdb/item_allocator.cc
++++ b/hogd/ramdb/item_allocator.cc
+@@ -118,29 +118,32 @@ ItemAllocator::compact(float utilization_thresh)
+ 
+     for (auto &ll : claimed) {
+       in_flight.push_back(std::make_shared<UniqueLoglet>(std::move(ll)));
+-      completions.emplace_back(pool_.submit(
+-          [this, l = in_flight.back()] { return compact_one(std::move(*l)); }));
++      // Each is freed as soon as its items have moved, so that all of them need
++      // no more than the reserved loglets. One that fails keeps its items.
++      completions.emplace_back(pool_.submit([this, l = in_flight.back()] {
++        CompactionStats moved = compact_one(**l);
++        l->reset();
++        return moved;
++      }));
+     }
+ 
+     // wait for the compactions to finish.
+     for (std::future<CompactionStats> &f : completions)
+       stats += f.get();
+   } catch (const std::bad_alloc &) {
+-    // Drain any submitted workers so their std::move(*l) settles before
+-    // we inspect in_flight. compactable_loglets_'s emplace_back below
++    // Drain any submitted workers so that each has freed its loglet or failed
++    // before we inspect in_flight. compactable_loglets_'s emplace_back below
+     // cannot throw because the ItemAllocator constructor reserved capacity
+     // to LogletAllocator::loglet_count() — the maximum possible occupancy.
+     for (std::future<CompactionStats> &f : completions) {
+       try {
+-        // We call get() only to drain the worker and let its std::move(*l)
+-        // settle before we inspect in_flight; the [[nodiscard]] stats are
+-        // intentionally unused here.
++        // We call get() only to drain the worker before we inspect in_flight;
++        // the [[nodiscard]] stats are intentionally unused here.
+         [[maybe_unused]] auto stats = f.get();
+       } catch (...) { // NOLINT(bugprone-empty-catch)
+         // Drain only — a worker exception here is suppressed because we are
+         // already unwinding compact() on bad_alloc and have no useful path
+-        // to surface it. compact_one is allocation-free post the ctor's
+-        // reserve, so this catch is not expected to fire in practice.
++        // to surface it.
+       }
+     }
+     std::scoped_lock guard(lock_);
+@@ -179,7 +182,7 @@ ItemAllocator::compact(float utilization_thresh)
+ }
+ 
+ detail::CompactionStats
+-ItemAllocator::compact_one(UniqueLoglet &&src)
++ItemAllocator::compact_one(Loglet &src)
+ {
+   CompactionStats stats{};
+   size_t bytes_moved = 0;
+@@ -194,23 +197,17 @@ ItemAllocator::compact_one(UniqueLoglet &&src)
+   };
+ 
+   // compact items in this loglet: move live items and skip dead items.
+-  for (ItemHeader &h : *src) {
++  for (ItemHeader &h : src) {
+     stats.items++;
+     ItemHeader *src_item = std::addressof(h);
+ 
+     // loglet compaction is finished if every live item has been moved.
+-    if (src->live_size() == bytes_moved)
++    if (src.live_size() == bytes_moved)
+       break;
+ 
+-    // optimization: skip dead items that can be detected without locking. The
+-    // atomic_ref must not outlive this check — Loglet::clone(src_item) below
+-    // performs a plain copy of src_item->storage, and [atomics.ref.generic]/3
+-    // forbids ordinary access to an object while an atomic_ref to it exists.
+-    if (std::atomic_ref<ItemStorage>(src_item->storage)
+-            .load(std::memory_order_acquire) == ItemStorage::kTombstone)
+-      continue;
+-
+-    // try to move the item to the new loglet.
++    // try to move the item to the new loglet. A dead one is looked up as well:
++    // whoever replaced it may still be at Loglet::free() with the bucket
++    // locked, and must be done with this loglet before it is freed.
+     [[maybe_unused]] bool found = map_->modify_locked(
+         src_item->get_key(),
+         [this, alloc_loglet, src_item, &bytes_moved,
+@@ -222,7 +219,7 @@ ItemAllocator::compact_one(UniqueLoglet &&src)
+           // then the new live header, and cloning src_item over it would
+           // clobber the live value with stale bytes. src_item is already
+           // dead, so skip it; its memory is reclaimed when this source
+-          // loglet is freed at the end of the pass.
++          // loglet is freed after its pass.
+           if (*hptr != src_item)
+             return;
+ 
+diff --git a/hogd/ramdb/item_allocator.h b/hogd/ramdb/item_allocator.h
+index 8c7af1f..422fd07 100644
+--- a/hogd/ramdb/item_allocator.h
++++ b/hogd/ramdb/item_allocator.h
+@@ -152,8 +152,9 @@ private:
+   // each thread gets its own loglet head.
+   PerThread<detail::ItemHead> head_;
+ 
+-  // compact_one is a helper function that compacts a single loglet.
+-  CompactionStats compact_one(UniqueLoglet &&src);
++  // compact_one is a helper function that compacts a single loglet. The caller
++  // frees it.
++  CompactionStats compact_one(Loglet &src);
+ };
+ 
+ template<bool Rewind>
+diff --git a/hogd/ramdb/loglet.cc b/hogd/ramdb/loglet.cc
+index d442338..74fa6b1 100644
+--- a/hogd/ramdb/loglet.cc
++++ b/hogd/ramdb/loglet.cc
+@@ -166,6 +166,7 @@ void
+ LogletAllocator::low_mem_done(bool success)
+ {
+   std::unique_lock ul(lock_);
++  compacted_loglets_ = item_loglets_;
+ 
+   // if reclamation was unsuccessful, trigger OOM failures.
+   if (free_loglets_.size() <= static_cast<size_t>(reserved_count_) &&
+@@ -194,7 +195,8 @@ LogletAllocator::alloc(LogletMode mode, bool use_reserved)
+   std::unique_lock ul(lock_);
+ 
+   // provide low memory notifications (allow only one in flight at a time).
+-  if (!low_mem_in_service_ && mem_is_low()) {
++  const bool for_items = mode == LogletMode::kMemoryItems;
++  if (!low_mem_in_service_ && (mem_is_low() || (for_items && has_grown()))) {
+     low_mem_in_service_ = true;
+     ul.unlock();
+     low_mem_observer_();
+@@ -215,6 +217,8 @@ LogletAllocator::alloc(LogletMode mode, bool use_reserved)
+   assert(!free_loglets_.empty());
+   Loglet *ll = free_loglets_.back();
+   free_loglets_.pop_back();
++  if (for_items)
++    ++item_loglets_;
+   if constexpr (is_debug_build())
+     ll->poison();
+   ll->mode_.store(mode, std::memory_order_relaxed);
+@@ -226,6 +230,7 @@ void
+ LogletAllocator::free(Loglet *ll)
+ {
+   // reset the loglet to empty.
++  const bool had_items = ll->get_usage_mode() == LogletMode::kMemoryItems;
+   ll->reset();
+ 
+   // add the loglet to the free list.
+@@ -233,6 +238,8 @@ LogletAllocator::free(Loglet *ll)
+     std::lock_guard guard(lock_);
+     oom_ = false;
+     free_loglets_.push_back(ll);
++    if (had_items)
++      --item_loglets_;
+     if (free_loglets_.size() > static_cast<size_t>(reserved_count_))
+       alloc_cv_.notify_one();
+   }
+diff --git a/hogd/ramdb/loglet.h b/hogd/ramdb/loglet.h
+index 39985a8..bcfb65f 100644
+--- a/hogd/ramdb/loglet.h
++++ b/hogd/ramdb/loglet.h
+@@ -404,6 +404,13 @@ public:
+   // pending attempts to allocate loglets.
+   void low_mem_done(bool success);
+ 
++  // is_low returns true if memory is low, not just due for a compaction.
++  bool is_low()
++  {
++    std::scoped_lock guard(lock_);
++    return mem_is_low();
++  }
++
+   // get_loglet returns the loget the item is stored in.
+   Loglet &get_loglet(ItemHeader *item)
+   {
+@@ -451,6 +458,10 @@ private:
+   // the number of free loglets that are not backed by the OS.
+   size_t not_needed_loglets_;
+ 
++  // the number of loglets that hold items, now and after the last compaction.
++  size_t item_loglets_{0};
++  size_t compacted_loglets_{0};
++
+   // true if low_mem_observer_ is currently triggered.
+   bool low_mem_in_service_{false};
+   // this function is called to notify when memory is low and loglets must be
+@@ -468,6 +479,9 @@ private:
+ 
+   // mem_is_low returns true if memory is low (and should be reclaimed).
+   bool mem_is_low() const;
++  // has_grown returns true if enough was allocated for items since the last
++  // compaction for another one to be worthwhile.
++  bool has_grown() const;
+ };
+ 
+ inline bool
+@@ -490,6 +504,14 @@ LogletAllocator::mem_is_low() const
+   return false;
+ }
+ 
++inline bool
++LogletAllocator::has_grown() const
++{
++  return item_loglets_ > compacted_loglets_ &&
++         static_cast<float>(item_loglets_ - compacted_loglets_) >=
++             kCompactGrowthRatio * static_cast<float>(loglets_.size());
++}
++
+ // UniqueLoglet provides ownership of a Loglet, automatically freeing it.
+ class UniqueLoglet {
+ public:
