@@ -30,6 +30,8 @@ export interface Place {
   /** XLM on the session, and its price. */
   xlm: ContractAddress;
   feed: ContractAddress;
+  /** Another of its tokens. */
+  token: (symbol: string) => ContractAddress;
   /** The app's contract on Stellar. */
   home: ReturnType<typeof toEngine>;
 }
@@ -124,6 +126,10 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
       random: engineAddress(random),
       xlm: engineAddress(tokens[0]!.engine),
       feed: engineAddress(feeds[0]!.engine),
+      token: (symbol: string) => {
+        const found = tokens.find((token) => token.symbol === symbol);
+        return found ? engineAddress(found.engine) : fail(`This session has no ${symbol}`);
+      },
       home: toEngine(saved.home),
     };
     const app = await deploy(wallet, code, 10n * TOKEN, (at) => initialize(at, place));

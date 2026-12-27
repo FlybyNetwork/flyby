@@ -48,6 +48,7 @@ export const FOOTER = `<footer class="ground">
       <a data-app="overgrow">Overgrow</a>
       <a data-app="exchange">Exchange</a>
       <a data-app="holdfast">Holdfast</a>
+      <a data-app="roulette">Roulette</a>
       <a data-app="dice">Dice</a>
       <a data-app="auction">Auction</a>
       <a data-app="predict">Up or down</a>

@@ -58,3 +58,9 @@ import region.Caddyfile
 	root {$DIST:/dist}/stream
 	import page
 }
+
+{$VITE_ROULETTE} {
+	import door
+	root {$DIST:/dist}/roulette
+	import page
+}

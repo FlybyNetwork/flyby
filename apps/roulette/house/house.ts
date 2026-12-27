@@ -1,0 +1,239 @@
+// Keeps the table's bank, and plays at it as three computers, so that nobody sits there alone. What it does for a round
+// that is stuck, anyone may do.
+
+import { randomBytes, randomInt } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { engineAddress, type Flyby, gas, lasting, NoAnswer, run } from "@flyby/sdk";
+import { type ContractAddress, derivePubkeyAccountAddress, pubkeyAccountPreimage, toBase58 } from "@thruputchain/client";
+import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
+import { load, save } from "../../saved.ts";
+import { fund as supply, STORAGE } from "../../storage.ts";
+import { dollarOf } from "../../tapline/src/market.ts";
+import { Roulette } from "../src/roulette.ts";
+import { BETS_MS, closes, DOLLAR, inUnits, LOST_MS, ROUND_MS, roundAt, SPOTS } from "../src/table.ts";
+
+const { table, ball, bank, betsOf, fund, bet, spin, collect, void: giveBack } = Roulette.v0_1;
+/** As in contract/src/lib.rs. */
+const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
+export const POOL = 20_000n * DOLLAR;
+/** A computer gets new dollars when it has less than this. */
+const PURSE = 100n * DOLLAR;
+/** What the faucet keeps for others. */
+const SPARE = 100_000n * DOLLAR;
+const FOREVER = 1n << 60n;
+/** Between two looks at the bank and the purses, as also one that fails may take from the faucet. */
+const STOCK_MS = 60_000;
+/** The timer throws the ball at once. If it has not by now, it will not. */
+const LATE_MS = 1500;
+/** After a stop it looks for stuck balls in this many rounds: an hour's. */
+const LOOK_BACK = 200;
+/** No bet is sent when less than this is left. */
+const SPARE_MS = 500;
+
+interface Saved {
+  bank: string;
+  players: string[];
+  /** The table that may take their dollars. */
+  app?: string;
+  /** All rounds before this one are over. */
+  next?: number;
+  /** What may still have to be collected, also at a table that this one replaced. */
+  bets: { app: string; round: number; player: number }[];
+}
+
+/** A computer's bets on a round: small ones, on two or three spots. A number pays 36 times the bet, so those are smaller. */
+export function choose() {
+  const spots = new Set<number>();
+  for (const many = randomInt(2, 4); spots.size < many; ) spots.add(randomInt(SPOTS));
+  return [...spots].map((spot) => {
+    const chips = spot <= 36 ? [0.1, 0.5, 1] : [0.5, 1, 2, 5];
+    return { spot: BigInt(spot), amount: inUnits(chips[randomInt(chips.length)]!) };
+  });
+}
+
+export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
+  const seed = () => randomBytes(32).toString("hex");
+  const saved = load<Saved>(file, () => ({ bank: seed(), players: [seed(), seed(), seed()], bets: [] }));
+  const store = () => save(file, saved);
+  const { client } = flyby;
+  const [owner, ...players] = [saved.bank, ...saved.players].map((key) => flyby.wallet(Buffer.from(key, "hex"))) as [Wallet, ...Wallet[]];
+  const at = { client, address: engineAddress(app) };
+  const coin = engineAddress(dollarOf(flyby).engine);
+  /** The status has the operator's key, and the faucet gives from its account. */
+  const faucet = derivePubkeyAccountAddress(pubkeyAccountPreimage({ scheme: CryptographicScheme.Ed25519, ed25519: ed25519PublicKey(engineAddress(flyby.status.account)) }));
+  let failures = 0;
+  function failed(job: string, e: unknown) {
+    failures++;
+    report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
+  }
+  const banked = async () => (await bank.view({ ...at, args: undefined })).value;
+  let stopped = false;
+
+  /** Has the faucet give dollars until `who` holds `least`. What an earlier try was given counts. */
+  async function draw(who: ContractAddress, least: bigint) {
+    let held = await flyby.balance(coin, who);
+    for (let empty = 0; held < least; ) {
+      if ((await flyby.balance(coin, faucet)) < SPARE) throw new Error("The faucet has few TESTUSD left");
+      await flyby.faucet(who, undefined, STORAGE);
+      const now = await flyby.balance(coin, who);
+      // It may answer without dollars while it waits for more itself.
+      if (now > held) empty = 0;
+      else if (++empty === 10) throw new Error("The faucet gives no TESTUSD");
+      else await sleep(1000);
+      held = now;
+    }
+  }
+
+  async function approve() {
+    if (saved.app === app) return;
+    for (const wallet of [owner, ...players]) await flyby.approve(wallet, coin, at.address, FOREVER);
+    await lasting(flyby);
+    saved.app = app;
+    store();
+  }
+
+  /** Whether no bet is open, so that the bank has back all it set aside. */
+  let isQuiet = false;
+  async function fill() {
+    const held = await banked();
+    if (held >= POOL / 2n || (held && !isQuiet)) return;
+    const amount = POOL - held;
+    await draw(owner.account.address, amount);
+    await run(owner, fund.invocation(at.address, gas(), { amount }), fund);
+    await lasting(flyby);
+    report({ kind: "stocked", bank: Number(POOL / DOLLAR) });
+  }
+
+  let stocked = 0;
+  let isStocking = false;
+  /** Beside the game, which goes on with what there is. */
+  async function stock() {
+    if (isStocking || Date.now() - stocked < STOCK_MS) return;
+    isStocking = true;
+    stocked = Date.now();
+    try {
+      for (const { account } of [owner, ...players]) await supply(flyby, account.address);
+      for (const { account } of players) await draw(account.address, PURSE);
+      await approve();
+      await fill();
+    } catch (e) {
+      failed("stock", e);
+    }
+    isStocking = false;
+  }
+
+  /** Whether a round is over at a table. One that is stuck is helped along. */
+  async function isOver(of: string, round: number) {
+    const address = engineAddress(of);
+    const args = { round: BigInt(round) };
+    const stage = (await ball.view({ client, address, args })).value?.stage;
+    if (stage === undefined || stage === LANDED || stage === VOID) return true;
+    const late = Date.now() - closes(round);
+    const help = late > LOST_MS ? giveBack : late > LATE_MS && stage === WAITING ? spin : undefined;
+    if (help) await run(owner, help.invocation(address, gas(), args), help);
+    return false;
+  }
+
+  /** Looks after every round at this table, whoever bet on it. */
+  async function watch() {
+    const last = Math.floor((Date.now() - BETS_MS - LATE_MS) / ROUND_MS);
+    let stuck: number | undefined;
+    for (let round = Math.max(saved.next ?? 0, last - LOOK_BACK); round <= last; round++) {
+      const over = await isOver(app, round).catch((e) => failed(`end ${round}`, e));
+      if (!over) stuck ??= round;
+    }
+    saved.next = stuck ?? last + 1;
+    const { round, isOpen } = roundAt(Date.now());
+    isQuiet = stuck === undefined && round === last && !isOpen;
+  }
+
+  async function gather() {
+    for (const one of [...saved.bets]) {
+      if (Date.now() - closes(one.round) < LATE_MS) continue;
+      try {
+        if (!(await isOver(one.app, one.round))) continue;
+        const address = engineAddress(one.app);
+        const wallet = players[one.player]!;
+        const args = { round: BigInt(one.round) };
+        const { value } = await betsOf.view({ client, address, args: { ...args, player: wallet.account.address } });
+        const spots = [...value].flatMap((amount, spot) => (amount ? [BigInt(spot)] : []));
+        if (spots.length) {
+          // Also those that lost, for the contract to forget them.
+          await run(wallet, collect.invocation(address, gas(), { ...args, spots }), collect);
+          await lasting(flyby);
+        }
+        saved.bets = saved.bets.filter((other) => other !== one);
+        store();
+      } catch (e) {
+        failed(`collect ${one.round}`, e);
+      }
+    }
+  }
+
+  async function sit(player: number, round: number) {
+    const isOpen = () => !stopped && Date.now() >= round * ROUND_MS && Date.now() < closes(round) - SPARE_MS;
+    if (!isOpen()) return;
+    // Kept before they are sent, as bets that nobody remembers are never collected.
+    saved.bets.push({ app, round, player });
+    store();
+    for (const chip of choose()) {
+      for (let tries = 0; tries < 3 && isOpen(); tries++) {
+        try {
+          const salt = randomBytes(8).readBigUInt64BE();
+          await run(players[player]!, bet.invocation(at.address, gas(), { round: BigInt(round), ...chip, salt }), bet);
+          break;
+        } catch (e) {
+          failed(`bet on ${round}`, e);
+          // It may be on the table already.
+          if (e instanceof NoAnswer) break;
+          await sleep(300);
+        }
+      }
+    }
+  }
+
+  /** One sits down at once and the others later. So a round's first bet comes by itself: of several in one block that
+   * each set the round's timer, only one gets through. */
+  async function play(round: number) {
+    const { value } = await table.view({ ...at, args: undefined });
+    // The table went home.
+    if (!value) return;
+    players.forEach((_, i) => i && setTimeout(() => void sit(i, round), i * 3000 - 1500 + randomInt(2500)).unref());
+    await sit(0, round);
+  }
+
+  let busy = false;
+  async function act() {
+    if (busy) return;
+    busy = true;
+    const before = failures;
+    await watch();
+    await gather();
+    if (isQuiet) void stock();
+    if (failures > before) await sleep(2000);
+    busy = false;
+  }
+
+  // A table without a bank takes no bets, so there is nothing to play before.
+  while (saved.app !== app || !(await banked().catch(() => 0n))) {
+    stocked = 0;
+    await stock();
+    if (saved.app !== app || !(await banked().catch(() => 0n))) await sleep(5000);
+  }
+  let played = 0;
+  const tick = setInterval(() => {
+    void act();
+    const { round, into } = roundAt(Date.now());
+    // Of a round that is half over, it leaves the rest to others.
+    if (round === played || into > BETS_MS / 2) return;
+    played = round;
+    play(round).catch((e) => failed(`play ${round}`, e));
+  }, 200);
+  const stop = () => {
+    stopped = true;
+    clearInterval(tick);
+  };
+  return Object.assign(stop, { act, play, stock, bots: players.map(({ account }) => toBase58(account.address)) });
+}
+
+type Wallet = ReturnType<Flyby["wallet"]>;

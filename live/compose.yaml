@@ -15,6 +15,7 @@ x-names: &names
   VITE_PREDICT: https://predict.flyby.network
   VITE_BUDGET: https://budget.flyby.network
   VITE_STREAM: https://stream.flyby.network
+  VITE_ROULETTE: https://roulette.flyby.network
   VITE_HOLDFAST: https://holdfast.flyby.network
   VITE_GATEWAY: https://session.flyby.network
   # Every region Holdfast runs in, for a player to get the nearest. The same on each server, and where its page is built.
@@ -46,6 +47,7 @@ services:
       - predict:/flyby/apps/predict/data
       - budget:/flyby/apps/budget/data
       - stream:/flyby/apps/stream/data
+      - roulette:/flyby/apps/roulette/data
       - holdfast:/flyby/apps/holdfast/data
       - site:/flyby/site/data
       - dist:/flyby/dist
@@ -76,6 +78,7 @@ volumes:
   predict:
   budget:
   stream:
+  roulette:
   holdfast:
   site:
   dist:

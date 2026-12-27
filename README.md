@@ -34,6 +34,10 @@ Stellar takes it, and an app can take its record home without the operator.
 - **Holdfast**, a first-person shooter for eight in `apps/holdfast`. The contract checks every
   step and decides every shot. Its page is not in this repository; see
   [Credits](#credits).
+- **Roulette**, one table for everyone in `apps/roulette`, is played in test dollars. Its number comes from a
+  verifiable random value that is asked for once bets are closed. The operator sees it first and could hold it back;
+  then, after two minutes, every bet can be taken back. Labelled computer players keep you company. No outsider
+  has audited it.
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
   or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.
   `/prices/` on the session's page draws both prices side by side.
@@ -41,7 +45,7 @@ Stellar takes it, and an app can take its record home without the operator.
 ## How to run
 
 You need Node 22.18 or newer and Rust. One command starts a session on Stellar
-testnet, with its page and nine apps:
+testnet, with its page and ten apps:
 
 ```sh
 npm start
@@ -49,7 +53,7 @@ npm start
 
 The first run installs the session engine, which takes a few minutes. A built-in
 faucet pays for everything; no wallet is needed, though the page, Tapline and the
-exchange take one, and the last two a passkey. It needs ports 5171 to 5179, 5181, 8787
+exchange take one, and the last two a passkey. It needs ports 5171 to 5179, 5181, 5182, 8787
 and 8788 free. `npm start -- --apps site,dice` starts only those two pages. What `npm audit`
 reports all comes with the wallet kit that these pages use.
 
@@ -59,7 +63,7 @@ tap a square, and the faucet's test dollars come with it. Squares go on sale aft
 first minute of prices. Overgrow is at <http://localhost:5174>; labelled computer
 players keep you company until enough people join. Holdfast's arena opens too, but its page and
 its computer players are [not in this repository](#credits). Exchange is at
-<http://localhost:5175>: press "Trade with test money", then tap a price.
+<http://localhost:5175>: press "Trade with test money", then tap a price. Roulette is at <http://localhost:5182>.
 Five smaller apps are templates for your own: dice at <http://localhost:5176>, a sealed-bid
 auction at <http://localhost:5177>, up or down at <http://localhost:5178>, a budget for a
 program at <http://localhost:5179>, and pay by the second at <http://localhost:5171>.

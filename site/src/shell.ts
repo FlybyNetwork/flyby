@@ -17,6 +17,7 @@ export const APPS: Record<string, string> = {
   predict: import.meta.env.VITE_PREDICT ?? "http://localhost:5178",
   budget: import.meta.env.VITE_BUDGET ?? "http://localhost:5179",
   stream: import.meta.env.VITE_STREAM ?? "http://localhost:5171",
+  roulette: import.meta.env.VITE_ROULETTE ?? "http://localhost:5182",
   holdfast: import.meta.env.VITE_HOLDFAST ?? "http://localhost:5181",
 };
 const TOKENS =

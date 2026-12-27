@@ -17,7 +17,7 @@ the app is done. An app is two contracts and a client.
 Needs Node 22.18 or newer, and Rust with `rustup`, which fetches the pinned version by itself. From the root of the Flyby repository:
 
 ```sh
-npm start          # a session on Stellar testnet, its page and nine apps. Goes on until you stop it
+npm start          # a session on Stellar testnet, its page and ten apps. Goes on until you stop it
 npm run example    # in a second terminal: one record and one token, all the way through
 ```
 
