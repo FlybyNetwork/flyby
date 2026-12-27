@@ -171,7 +171,7 @@ another session, `await findSession(flyby.status, app, key)` asks Stellar and op
 
 - Do not treat `blockMs` in `/status` as a measurement. It is the target or, where `onDemand`
   is true, the least time between two blocks, as a call does not wait for the next one. Work out the
-  pace from how fast `block` rises: about 100 a second while calls come and for five seconds after (ten with a council, and more as calls come), then about ten, and 2 after five idle minutes.
+  pace from how fast `block` rises: about 100 a second while calls come and for five seconds after (fewer while a council is behind), then about ten, and 2 after five idle minutes.
 - A programme that runs all day should open with `{ background: true }`, so it does not
   keep the session awake.
 - Commits may be skipped once there is a newer one. Send whole state, not differences.

@@ -158,8 +158,8 @@ takes 10 to 15 minutes and is used first; `npm start` has installed the rest. Fo
 
 A session is one engine, run by one operator. It aims for a block every
 10 ms while people use it. With our engine a call does not wait for the next one: it gets a
-block at once, at least 2 ms after the last. With a council, which has to run every block, our
-engine makes one for each call and about ten a second without.
+block at once, at least 2 ms after the last. A council has to run every block. While its members keep up the
+pace is the same, and the session waits for them when they do not.
 
 Why not a server of your own that signs its results? Here the rules are public contracts, and players
 sign their calls. Anyone can fetch the blocks, [run them again](site/docs/reference/http/index.html) on an

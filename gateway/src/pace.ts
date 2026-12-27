@@ -11,7 +11,7 @@ const FAR_BEHIND = 300;
 const WAIT_MS = 100;
 /** An engine that makes a block when a call comes leaves this much between two. */
 export const GAP_MS = 2;
-/** Without calls it makes one this often: slowly for a council, which has to run each, and while calls make them. */
+/** Without calls it makes one this often: slowly for a council that is behind, as it has to run each, and while calls make them. */
 export const HEARTBEAT_MS = 100;
 /** Calls a second from which they make the blocks, as an empty one in between holds up the next call, and below which they no longer do. */
 const [BUSY, CALM] = [90, 60];
@@ -57,7 +57,7 @@ export function startPace(
     // Calls of background programs come while it rests too, and a council that is behind has to be waited for then as well.
     const gap = sparing ? ms : quickMs > fastMs ? quickMs : GAP_MS;
     // An empty block takes a little time too, so that one asked for every 9 ms comes every 10.
-    const steady = ms === fastMs && performance.now() < here && !sparing && !busy && !behind;
+    const steady = ms === fastMs && performance.now() < here && !sparing && !busy && quickMs === fastMs;
     return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: steady ? Math.ceil(ms * 0.9) : Math.max(ms, HEARTBEAT_MS) };
   }
 

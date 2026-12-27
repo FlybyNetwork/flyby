@@ -97,18 +97,28 @@ test("once calls make the blocks no empty ones come between, and none come stead
   await becomes(GAP_MS, 9);
 });
 
-test("a council has to run each block, so none comes without need, and it is waited for while it rests too", async (t) => {
+test("a council that keeps up has the steady blocks, and one that is behind is waited for, while it rests too", async (t) => {
   let behind = 0;
   const { url, said, becomes } = await engine(t);
   const pace = startPace(url, 10, failed, 800, async () => behind, true);
+  const waits = (heartbeat: number) => assert(said.minGapMilliseconds >= 15 && said.heartbeatMilliseconds === heartbeat, JSON.stringify(said));
   t.after(pace.stop);
-  await becomes(GAP_MS, 500);
   await pace.called();
-  await becomes(GAP_MS, HEARTBEAT_MS);
+  await becomes(GAP_MS, 9);
+  behind = 5000;
+  for (let i = 0; i < 100 && said.minGapMilliseconds < 15; i++) {
+    await pace.called();
+    await sleep(50);
+  }
+  waits(HEARTBEAT_MS);
+  behind = 0;
+  const calling = setInterval(() => void pace.called(), 50);
+  await becomes(GAP_MS, 9);
+  clearInterval(calling);
   await becomes(GAP_MS, 500);
   behind = 5000;
   for (let i = 0; i < 100 && said.minGapMilliseconds < 15; i++) await sleep(50);
-  assert(said.minGapMilliseconds >= 15 && said.heartbeatMilliseconds === 500, JSON.stringify(said));
+  waits(500);
   behind = 0;
   await becomes(GAP_MS, 500);
 });
