@@ -118,11 +118,14 @@ canvas:focus-visible { outline-offset: -2px; }
 #spread { font-size: 0.75rem; color: var(--soft); }
 #whose, #share { padding: 0.4rem 1rem 0; }
 #share { padding: 0 1rem 0.5rem; }
-#trades { flex: 1; min-height: 0; overflow: hidden; }
-#trades li { grid-template-columns: 4.6rem 2.2rem 1fr 1fr; height: 1.5rem; color: var(--text); white-space: nowrap; }
+#trades { flex: 1; min-height: 0; overflow: hidden; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; align-content: start; }
+#trades li { position: relative; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: 0.6rem; height: 1.5rem; color: var(--text); white-space: nowrap; }
 #trades li > :first-child { color: var(--soft); }
-#trades li > :nth-child(n + 3) { text-align: right; }
-#trades .mine > :nth-child(2n + 1), #trades .mine > :last-child { color: var(--own); }
+#trades li > :nth-child(n + 4) { text-align: right; }
+#trades .player { font-family: "Geist Variable", system-ui, sans-serif; }
+#trades .mine > :not(.buy, .sell) { color: var(--own); }
+/* No room for the word in the narrow column: the price has its colour, as in the book above. */
+@media (min-width: 48.01rem) { #trades li > :nth-child(2) { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); } #trades { grid-template-columns: auto minmax(0, 1fr) auto auto; } }
 
 aside { grid-area: trade; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge-line) transparent; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 aside > * { padding: 1rem; }
