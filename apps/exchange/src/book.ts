@@ -47,11 +47,12 @@ export const limit = (buy: boolean, worst: number) => (buy ? Math.ceil(worst * 1
 export const inTheWay = (own: Offer[], { buy, price }: { buy: boolean; price: number }) =>
   own.filter((o) => o.buy !== buy && (buy ? o.price <= price : o.price >= price));
 
-/** The trades to show after reading the past again. One shown `before` that is no
- * longer listed was undone by a restart. */
-export function rejoin<T extends { id: string }>(listed: T[], before: Set<T>, now: T[]) {
+/** The trades to show after reading the past again, which reads as far back as the first one `listed`. One shown
+ * `before` that is no longer there was undone by a restart. */
+export function rejoin<T extends { id: string; block: number }>(listed: T[], before: Set<T>, now: T[]) {
   const known = new Set(listed.map((t) => t.id));
-  return [...listed, ...now.filter((t) => !before.has(t) && !known.has(t.id))];
+  const older = now.filter((t) => before.has(t) && !known.has(t.id) && t.block < (listed[0]?.block ?? 0));
+  return [...older, ...listed, ...now.filter((t) => !before.has(t) && !known.has(t.id))];
 }
 
 /** Drops what is older than `since`, but for the last of it, which still held then. */

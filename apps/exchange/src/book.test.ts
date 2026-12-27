@@ -39,7 +39,7 @@ test("the past is read over many pages, empty ones too, and joined to what came 
       };
     },
   } as unknown as Parameters<typeof past>[0];
-  const read = (_: unknown, block: bigint) => (block % 2n ? { id: `${block}` } : undefined);
+  const read = (_: unknown, block: bigint) => (block % 2n ? { id: `${block}`, block: Number(block) } : undefined);
   const all = await past(client, [], read, () => false);
   assert.equal(all.length, 90);
   assert.equal(new Set(all.map((t) => t.id)).size, 90);
@@ -56,12 +56,13 @@ test("the past is read over many pages, empty ones too, and joined to what came 
   assert.deepEqual(await past(nothing, [], read, () => true), []);
   assert.equal(empty, 20);
 
-  const undone = { id: "gone" };
-  const shown = [{ id: "177" }, { id: "179" }, undone];
-  const now = [...shown, { id: "179" }, { id: "181" }];
+  const trade = (block: number, id = `${block}`) => ({ id, block });
+  const shown = [trade(7), trade(177), trade(178, "undone"), trade(179)];
+  const now = [...shown, trade(179), trade(181)];
   const joined = rejoin([...some].reverse(), new Set(shown), now).map((t) => t.id);
   assert.deepEqual(joined.slice(-3), ["177", "179", "181"]);
-  assert.equal(joined.length, some.length + 1);
+  assert.deepEqual(joined.slice(0, 2), ["7", some.at(-1)!.id], "one from before what was read stays");
+  assert.equal(joined.length, some.length + 2);
 });
 
 test("a price holds until the next, so the last old one stays", () => {

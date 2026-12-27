@@ -472,7 +472,7 @@ async function open() {
     prices.splice(0, prices.length, ...points.reverse(), ...later);
     if (!heard && points.length) ahead = Math.max(ahead, points.at(-1)!.at - Date.now());
     // Trades can be rare, and the chart does not wait for them.
-    const seen = await past(client, [TradeEvent.filter({ addresses: [app] })], (e, block) => readTrade(e, Number(block), 0), (t) => t.length >= LISTED);
+    const seen = await past(client, [TradeEvent.filter({ addresses: [app] })], (e, block) => readTrade(e, Number(block), 0), (t) => t.length >= LISTED && t.at(-1)!.block < (points[0]?.block ?? Infinity));
     // An event says only its block, and the prices around it say when that was.
     let next = 0;
     const old = seen.slice(0, COUNTED).reverse();

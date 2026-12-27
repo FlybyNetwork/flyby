@@ -244,7 +244,7 @@ The site has the same in fewer words, at `/security/` and `/docs/council/`.
 - **Prices** are posted by the operator. BTC/USD is Binance's public
   BTC/USDT mid price, and XLM/USD the average of five exchanges that agree, with a USDT
   counted as a dollar. The gateway stops
-  posting one while [Stellar Index](https://stellarindex.io), which averages other
+  posting one while [Stellar Index](https://stellarindex.io), which averages many
   exchanges, is over 1% away. If Stellar Index is silent, only the looser check that
   follows is left, and with neither nothing is posted. Either stops while it
   is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes

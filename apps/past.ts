@@ -8,8 +8,8 @@ type Answer = Awaited<ReturnType<Client["getEvents"]>>;
 /** The most that the engine gives at once. Unasked it gives 50, and each page is a trip there and back. */
 const PER_PAGE = 200;
 
-/** The newest events `filters` let through, newest first, until `enough` or `most` pages. A page where little
- * is found covers half an hour or more of blocks, and a session has weeks of them. */
+/** The newest events `filters` let through, newest first, until `enough` or `most` pages. The engine looks
+ * through a thousand events of a contract for one page, and a contract can have millions. */
 export async function past<T>(
   client: Pick<Client, "getEvents">,
   filters: Asked["filters"],
