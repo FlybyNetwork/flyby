@@ -25,6 +25,13 @@
           Each session has one. It orders the calls and signs the commits, and Stellar does not check its work:
           there are no fraud proofs. The hub limits what a bad one can reach, and <a href="#council">a council</a> limits it further.
         </p>
+        <p>
+          A session is one node, run by that one operator, not a network of validators. Its engine is Thruput's development node:
+          <code>thruput node</code>, which its own help calls "a local development node". The public session runs it with our patches.
+          Whatever that node does, the hub on Stellar takes commits only with the operator's signature, in order and once each,
+          keeps other operators' records and tokens out of its reach, never pays out more of a token than was deposited with
+          it, and lets your contract take its record back about an hour after asking.
+        </p>
         <div class="wide" tabindex="0" role="region" aria-label="Who can do what">
         <table class="plain reach">
           <thead><tr><th>Could a bad operator</th><th></th><th>Why</th></tr></thead>
@@ -83,7 +90,7 @@
           <div><dt>History is never trimmed</dt><dd>Every block stays on disk, some 4&nbsp;GB an hour in use, and more with many calls. A restart reads it all back. Within three days of full speed that takes longer than the hour in which users can take their records home, so a new session must start before then.</dd></div>
           <div><dt>Anyone can use an operator</dt><dd>It pays the Stellar fees of every app that hands it a record, up to 1 XLM a transaction, and cannot turn one away. With real money it needs a list of apps, or a price.</dd></div>
           <div><dt>The deposit cap is shared</dt><dd>One player who deposits up to the cap keeps the others out until the operator raises it.</dd></div>
-          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the longest waiting and the largest of each token. Ones that Stellar refused before get one turn in ten.</dd></div>
+          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the longest waiting and the largest of each token. Ones that Stellar refused before get one turn in ten. The operator pays the fee and there is no smallest amount, so with real money a session needs a fee on them.</dd></div>
           <div><dt>Slow apps are sent home</dt><dd>An app that gives no answer for a record within nine seconds gets that one and those behind it sent home. Other apps' records do not wait for it.</dd></div>
           <div><dt>Operator accounts</dt><dd>They pay Stellar's fees, and refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps are not charged, so one that means harm can still spend up to that each ledger.</dd></div>
           <div><dt>Long outages</dt><dd>Stellar keeps events for about seven days. A session that was off for longer does not start again, as it cannot know what it missed. Its records can be taken home, but what was deposited stays in the hub.</dd></div>

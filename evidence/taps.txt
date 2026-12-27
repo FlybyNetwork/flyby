@@ -1,0 +1,8 @@
+26 December 2026, 23:49 UTC. Chrome on a Mac at a home, Tapline's page on our server, reached through an SSH tunnel.
+40 clicks, one a second. The page printed a time for the 33 that were confirmed. Only this summary was kept, not each time:
+
+taps 40 confirmed 33 median 76 worst 158
+
+27 December 2026, 05:45 UTC, the same way, 30 clicks:
+
+taps 30 confirmed 29 median 69 worst 158
