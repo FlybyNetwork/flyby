@@ -146,7 +146,7 @@ const { events } = await rpc.getEvents({
   filters: [{ type: "contract", contractIds: [hubId] }],
   limit: 100,
 });
-const link = (tx: string) => (testnet ? `https://stellar.expert/explorer/testnet/tx/${tx}` : tx);
+const link = (tx: string) => (testnet ? `https://testnet.steexp.com/tx/${tx}` : tx);
 for (const e of events) {
   console.log(`${String(scValToNative(e.topic[0]!)).padEnd(24)} ${link(e.txHash)}`);
 }

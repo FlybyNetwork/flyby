@@ -345,7 +345,7 @@ function log(text: string, link?: string) {
 const onTestnet = ({ status }: Flyby) => status.network.passphrase.startsWith("Test");
 
 function explorer(flyby: Flyby, kind: string, id: string) {
-  if (onTestnet(flyby)) return `https://stellar.expert/explorer/testnet/${kind}/${id}`;
+  if (onTestnet(flyby)) return `https://testnet.steexp.com/${kind}/${id}`;
 }
 
 async function begin(flyby: Flyby, how: How) {

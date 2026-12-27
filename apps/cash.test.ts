@@ -29,7 +29,7 @@ test("says that a cash-out has arrived, with a link, once Stellar has paid it", 
   me.paid();
   await turn();
   assert.equal(notice.textContent, THERE);
-  assert.deepEqual(notice.links.map(({ href }) => href), [`https://stellar.expert/explorer/testnet/account/${ACCOUNT}`]);
+  assert.deepEqual(notice.links.map(({ href }) => href), [`https://testnet.steexp.com/account/${ACCOUNT}`]);
 });
 
 test("says so too when Stellar was quicker than the page", async () => {

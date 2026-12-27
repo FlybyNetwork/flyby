@@ -18,7 +18,7 @@ export function hubLink({ network, hub }: Status) {
     return Object.assign(document.createElement("span"), { textContent: `${short}, on a private Stellar network` });
   }
   return Object.assign(document.createElement("a"), {
-    href: `https://stellar.expert/explorer/testnet/contract/${hub}`,
+    href: `https://testnet.steexp.com/contract/${hub}`,
     target: "_blank",
     rel: "noreferrer",
     textContent: short,
