@@ -483,6 +483,7 @@ async function open() {
             play(paid > event.fields.stake ? "won" : "back", { row: 0, times: Number(paid) / Number(event.fields.stake) });
             notice(`Your square on ${otherPair.name}'s board paid ${dollars(paid)}.`);
           }
+          player!.changed(BigInt(e.block));
           mine = true;
           continue;
         }

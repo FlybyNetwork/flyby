@@ -56,6 +56,8 @@ for (const [name, pair] of Object.entries(PAIRS)) {
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
+/** Whether the page that is up stays, as Bitcoin's market is older than this code. */
+let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
 async function open(name: string, pair: Pair) {
   const keeper = await startKeeper(flyby, {
@@ -63,7 +65,10 @@ async function open(name: string, pair: Pair) {
     pool: BigInt(values.pool) * DOLLAR,
     leastStake: DOLLAR / 10n,
     pair,
-    report: (event) => log({ ...event, market: name }),
+    report: (event) => {
+      isOld ||= event.kind === "old contract";
+      log({ ...event, market: name });
+    },
   });
   keepers.push(keeper);
   writeFileSync(new URL(pair.file, page), JSON.stringify({ hub, operator, app: toBase58(keeper.app), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }));
@@ -72,11 +77,23 @@ const { btc, ...others } = PAIRS;
 await open("btc", btc);
 // One after the other, as all pools come from the same faucet. The first market runs already, and goes on without them.
 for (const [name, pair] of Object.entries(others)) {
-  await open(name, pair).catch((e) => {
-    // One of an earlier session would send players nowhere.
-    rmSync(new URL(pair.file, page), { force: true });
-    log({ kind: "warning", why: `There is no market for ${pair.name} until the next start: ${e}` });
-  });
+  // Nobody could reach one that the page does not know, and it would take a pool all the same.
+  if (isOld && !existsSync(fileOf("market", name))) continue;
+  // Each try goes on where the last one stopped. One call that fails must not cost the market.
+  for (let tries = 1; ; tries++) {
+    try {
+      await open(name, pair);
+      break;
+    } catch (e) {
+      log({ kind: "warning", why: `No market for ${pair.name} yet: ${e}` });
+      if (tries === 5) {
+        // One of an earlier session would send players nowhere.
+        rmSync(new URL(pair.file, page), { force: true });
+        break;
+      }
+      await new Promise((done) => setTimeout(done, 5000));
+    }
+  }
 }
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
