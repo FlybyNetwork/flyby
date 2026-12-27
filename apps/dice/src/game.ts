@@ -1,6 +1,6 @@
 // One player's game: their score lives on Stellar, and is lent to the session while they play.
 
-import { checkRandom, clientOptions, engineAddress, type Flyby, gas, openRpc, randomSeed, readOptions, run, until } from "@flyby/sdk";
+import { checkRandom, clientOptions, engineAddress, type Flyby, gas, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
@@ -25,7 +25,8 @@ export class Game {
   #player;
   #app;
   #home;
-  #ready = false;
+  /** Whether this player can pay for calls. */
+  isFunded = false;
   #key?: Uint8Array;
 
   constructor(
@@ -45,16 +46,6 @@ export class Game {
 
   /** Lends the score to the session. */
   async start() {
-    if (!this.#ready) {
-      const exists = await openRpc(this.#flyby.status.network).getAccount(this.user).then(() => true, () => false);
-      const { address } = this.#player.account;
-      await (exists ? fund(this.#flyby, address) : this.#flyby.faucet(address, this.user, STORAGE)).catch((e) => {
-        // One who was here before has what it takes, and may have a pot waiting.
-        if (!exists) throw e;
-        console.warn("No new funds:", e);
-      });
-      this.#ready = true;
-    }
     // An earlier try may have worked without an answer.
     if (await this.resume()) return;
     const id = await this.#delegate();
@@ -77,8 +68,18 @@ export class Game {
     return true;
   }
 
-  /** For one who comes back: calls cost a little, and only `start` looks at what is left. */
-  refill = () => fund(this.#flyby, this.#player.account.address);
+  /** Has the test faucet give this player what calls take, and an account on Stellar. Throws if it has nothing for now and they need it. */
+  async fund() {
+    if (this.isFunded) return;
+    const { client, status } = this.#flyby;
+    const { address } = this.#player.account;
+    const exists = await openRpc(status.network).getAccount(this.user).then(() => true, () => false);
+    await (exists ? fund(this.#flyby, address) : this.#flyby.faucet(address, this.user, STORAGE)).catch(async (e) => {
+      // One who was here before may have enough left.
+      if (!exists || (await client.getBalance({ address })).rawBalance <= 5n * TOKEN) throw e;
+    });
+    this.isFunded = true;
+  }
 
   /** The game as it stands on the session, or nothing once it is on its way home. */
   async now() {
@@ -124,6 +125,9 @@ export class Game {
 
   /** The number behind the last roll, and whether it is the only one there could be, and says this face. */
   async proof(face: number) {
+    if (!this.asked) throw new Error("this page did not roll it");
+    // Another roll can begin during the wait.
+    const { seed, key } = this.asked;
     const { client, status } = this.#flyby;
     const about = {
       addresses: [engineAddress(status.random)], topics: { app: this.#app },
@@ -133,7 +137,6 @@ export class Game {
       client.getContractEvents({ event: RandomRequestEvent, ...about }),
       client.getContractEvents({ event: RandomEvent, ...about }),
     ]);
-    const { seed, key } = this.asked!;
     const asked = asks.events.find(({ fields }) => hex(fields.seed) === seed);
     const answered = answers.events.find(({ fields }) => fields.tag === asked?.fields.tag && fields.count === asked.fields.count);
     if (!asked || !answered) throw new Error("too many others rolled since");

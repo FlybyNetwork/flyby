@@ -39,6 +39,11 @@ test("the proof is of the last roll, and holds only with its face and the operat
   assert.equal((await game.proof(last.face % 6 + 1)).isRight, false);
   game.asked = { seed, key: new Uint8Array(32).fill(4) };
   assert.equal((await game.proof(last.face)).isRight, false);
+  // Rolled again while the proof is on its way.
+  game.asked = { seed, key };
+  const proof = game.proof(last.face);
+  game.asked = { seed: "03".repeat(32), key };
+  assert.deepEqual(await proof.then(({ isRight, asked }) => [isRight, asked]), [true, 20n]);
   game.asked = { seed: "aa".repeat(32), key };
   await assert.rejects(game.proof(last.face), /too many others/);
 });

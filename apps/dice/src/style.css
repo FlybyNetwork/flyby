@@ -85,6 +85,8 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 .ring g:first-of-type text { fill: var(--bad); }
 [data-state="landed"] .ring .on { stroke: var(--mine); filter: drop-shadow(0 0 5px var(--mine)); }
 [data-state="lost"] .ring .on { stroke: var(--bad); filter: drop-shadow(0 0 5px var(--bad)); }
+/* What it gave or took. */
+:is([data-state="landed"], [data-state="lost"]) .ring .on text { font-size: 17px; translate: 0 -8px; }
 [data-state="landed"] .ring .on text { fill: var(--mine); }
 [data-state="rolling"] .ring g { animation: pass 0.48s calc(var(--i) * 0.08s) linear infinite; }
 [data-state="opening"] .ring g { animation: fill 0.3s calc(var(--i) * 1.7s) both; }
@@ -107,7 +109,8 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 
 .do { grid-area: do; position: relative; text-align: center; }
 #buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
-#notice { max-width: 36rem; min-height: 3em; margin: 1rem auto 0; color: var(--ink); text-wrap: balance; }
+#notice { max-width: 36rem; min-height: 1.5em; margin: 1rem auto 0; color: var(--ink); text-wrap: balance; }
+#again { min-height: 1.5em; font-family: var(--mono); font-size: 0.8125rem; color: var(--flying); }
 nav { display: flex; align-items: center; gap: 0.5rem; min-height: 3rem; padding: 0 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
 nav button { padding: 0 1rem; font-size: inherit; font-weight: 400; }
 nav a { margin-left: auto; padding: 0.75rem 1rem; color: var(--soft); text-decoration: none; }

@@ -55,6 +55,8 @@ function replay(id: string, name: "up" | "down") {
 
 /** The rolls since the pot was last empty. */
 let rolls: number[] = [];
+/** What the last roll did to the pot. */
+let change = "";
 
 let now: Awaited<ReturnType<Game["now"]>>;
 /** The last score that reached Stellar. */
@@ -91,7 +93,7 @@ const { on, say, draw } = buttons(
     if (!now) return ["start", ...(loan.away ? ["home"] : []), ...back];
     // The operator may never answer. The score can still go home.
     if (now.rolling) return ["home", ...back];
-    return [...(now.pot > 0n ? ["roll", "bank", "home"] : ["roll", "home"]), ...back];
+    return [...(signIn.who && !game.isFunded ? [] : now.pot > 0n ? ["roll", "bank"] : ["roll"]), "home", ...back];
   },
   () => {
     $("start").hidden = !!now;
@@ -99,8 +101,11 @@ const { on, say, draw } = buttons(
     $("home").hidden = !now && !loan.away;
     $("back").hidden = !loan.late;
     const pot = Number(now?.pot ?? 0);
-    const lost = rolls.at(-1) === 1;
-    $("game").dataset.state = opening ? "opening" : rolling || now?.rolling ? "rolling" : lost ? "lost" : rolls.length ? "landed" : "";
+    const state = opening ? "opening" : rolling || now?.rolling ? "rolling" : rolls.at(-1) === 1 ? "lost" : rolls.length ? "landed" : "";
+    $("game").dataset.state = state;
+    document.querySelectorAll(".ring text").forEach((label, i) => {
+      label.textContent = i === face - 1 && ["landed", "lost"].includes(state) ? change : String(i + 1);
+    });
     $("pot").textContent = String(pot);
     $("risk").textContent = pot ? `loses the ${pot}` : "loses the pot";
     // Five faces add 20 in all, and the sixth takes the pot.
@@ -117,9 +122,37 @@ const { on, say, draw } = buttons(
   },
 );
 
-/** For an open game of somebody who is signed in. */
-function refill() {
-  if (signIn.who && game.delegation !== undefined) game.refill().catch((e) => console.warn("No new funds:", e));
+/** How long to leave an empty faucet alone. */
+const REST_S = 30;
+let funding: Promise<void> | undefined;
+/** Waits until this player can pay for calls. The faucet gives only so much an hour, so it can be empty. */
+function funded() {
+  return funding ??= (async () => {
+    for (;;) {
+      try {
+        return await game.fund();
+      } catch (e) {
+        console.warn(e);
+        say(`${/faucet/i.test((e as Error).message) ? "The test faucet is empty for now" : "The session does not answer"}. We'll keep trying.`);
+        for (let left = REST_S; left > 0; left--) {
+          $("again").textContent = `Next try in 0:${String(left).padStart(2, "0")}`;
+          await new Promise((done) => setTimeout(done, 1000));
+        }
+      }
+    }
+  })().finally(() => {
+    funding = undefined;
+    $("again").textContent = "";
+    draw();
+  });
+}
+
+/** For an open game of somebody who is signed in. Others are asked to sign in first. */
+async function refill() {
+  if (!signIn.who || !now || game.isFunded) return;
+  say("Getting your game ready");
+  await funded();
+  if (now) say("Your game is still open. Roll.");
 }
 
 let goingOn = false;
@@ -129,9 +162,9 @@ async function goOn() {
   goingOn = true;
   try {
     if (!(await game.resume())) return;
-    refill();
     await again();
     if (now && $("notice").textContent === HELLO) say("Your game is still open.");
+    await refill();
   } finally {
     goingOn = false;
   }
@@ -150,7 +183,7 @@ async function stellar() {
       const row = document.createElement("li");
       const pot = document.createElement("b");
       pot.textContent = String(best);
-      row.append(`${user.slice(0, 4)}…${user.slice(-4)}${user === game.user ? " (you)" : ""} `, pot);
+      row.append(user === game.user ? "You" : `${user.slice(0, 4)}…${user.slice(-4)}`, " ", pot);
       return row;
     }),
   );
@@ -159,9 +192,11 @@ async function stellar() {
 
 // An account that has a game of its own here gets no roll that was meant for another one.
 signInFirst(signIn, $("buttons"), "button", (id) => (id === "start" ? id : undefined), () => {});
-signIn.onChange(refill);
+signIn.onChange(() => refill().catch(console.warn));
 
-on("start", "Starting a game. Stellar takes about 10 seconds.", async () => {
+on("start", "Getting your game ready", async () => {
+  await funded();
+  say("Starting a game. Stellar takes about 10 seconds.");
   opening = true;
   draw();
   await game.start().finally(() => { opening = false; });
@@ -182,6 +217,11 @@ on("roll", "Rolling", async () => {
   } catch (e) {
     if (!rolls.length) rolls = had;
     land(face);
+    if (/session tokens/.test((e as Error).message)) {
+      game.isFunded = false;
+      void funded().then(() => say("Ready again. Roll."));
+      return "Getting your game ready";
+    }
     throw e;
   } finally {
     rolling = false;
@@ -200,6 +240,8 @@ on("bank", "", async () => {
   return `${was.pot} banked. It reaches Stellar in a few seconds.`;
 });
 on("home", "Ending the game and taking your score home", async () => {
+  if (rolls.at(-1) === 1) rolls = [];
+  draw();
   if (!(await game.bringHome())) {
     return "Stellar has your request, but the session doesn't answer. Keep this page open: about an hour after you first asked, a button here takes back the last score that reached Stellar.";
   }
@@ -219,6 +261,7 @@ const { again } = game.watch(guess, (side, pot) => {
   if (rolls.at(-1) === 1) rolls = [];
   rolls.push(side);
   land(side);
+  change = side === 1 ? `−${now?.pot ?? 0}` : `+${side}`;
   play(face === 1 ? "gone" : "landed", { face });
   replay("pot", face === 1 ? "down" : "up");
   say(face === 1 ? `A one. ${now?.pot ? `The ${now.pot} is gone` : "The pot was empty"}.` : `${face}. The pot is ${pot}.`);
@@ -234,14 +277,17 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     $("proof").dataset.state = state;
   };
   tell("Checking", "");
+  // The next roll can land before this one is checked.
+  const side = face, roll = game.asked;
   try {
-    const { value, first, seed, key, asked, answered, isRight } = await game.proof(face);
+    const { value, first, seed, key, asked, answered, isRight } = await game.proof(side);
+    if (game.asked !== roll) return tell("You have rolled again. Open the proof of the new roll.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("sum").innerHTML = `<b>${value.slice(0, 8)}</b> is ${first.toLocaleString("en")}. Divided by 6 it leaves ${first % 6}, and one more is <b>${1 + first % 6}</b>.`;
     $("seed").textContent = seed;
     $("key").textContent = key;
     $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}`;
-    if (isRight) tell(`This ${face} checks out. Your seed and the operator's key could give no other number. Your browser worked it out just now.`, "right");
+    if (isRight) tell(`This ${side} checks out. Your seed and the operator's key could give no other number. Your browser worked it out just now.`, "right");
     else tell("This roll does not check out. Your seed and the operator's key do not give this number.", "wrong");
   } catch (why) {
     tell(`It could not be checked: ${(why as Error).message}`, "");
