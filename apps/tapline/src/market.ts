@@ -13,6 +13,8 @@ export interface Pair {
   row: bigint;
   /** Asked on top of what the odds ask, in thousandths of a square's chance. */
   more: bigint;
+  /** Seconds before a column starts at which its sales end. */
+  lead: bigint;
   /** Decimals its price is shown with. */
   digits: number;
   /** How the page says what a square is, and where it finds the market's contract. */
@@ -21,9 +23,9 @@ export interface Pair {
 }
 export const PAIRS = {
   /** The odds were fitted on this one, with rows of this height. */
-  btc: { feed: "BTC/USD", name: "Bitcoin", row: 5n * 100_000_000n, more: 0n, digits: 2, square: "five dollars", file: "market.json" },
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 5n * 100_000_000n, more: 0n, lead: 1n, digits: 2, square: "five dollars", file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 100n, digits: 6, square: "a thousandth of a cent", file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 200n, lead: 6n, digits: 6, square: "a thousandth of a cent", file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;

@@ -263,6 +263,7 @@ async function setUp(
         feed,
         row: pair.row,
         more: pair.more,
+        lead: pair.lead,
         leastStake,
       }),
     );

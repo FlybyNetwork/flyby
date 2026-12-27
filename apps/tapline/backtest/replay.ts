@@ -74,6 +74,7 @@ function tick(at: number) {
   let count = 0;
   for (let c = Math.ceil((at + 1000) / 1000 / COLUMN), end = Math.floor(second / COLUMN) + COLUMNS; c <= end; c++) {
     const wait = c * COLUMN * 1000 - at;
+    if (wait < Number(PAIRS.xlm.lead) * 1000) continue;
     for (let row = middle - ROWS; row <= middle + ROWS; row++) {
       const pays = multiplier(market, c, wait, row, pair);
       if (!pays) continue;

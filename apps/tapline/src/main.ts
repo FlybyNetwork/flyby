@@ -95,8 +95,9 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
+  $("line").textContent = `The line is ${pair.name}'s price, live.`;
   $("square").textContent = `Each square is five seconds and ${pair.square} of ${pair.name}'s price.`;
-  $("keeps").textContent = "These odds are newer than Bitcoin's and ask more, so expect to get less back.";
+  $("keeps").textContent = "In a short test the pool kept about 8 of every 100 staked, twice what it keeps on Bitcoin's.";
   // Who has played before does not see that.
   $("terms").prepend("These squares pay less than Bitcoin's. ");
 }
@@ -418,8 +419,8 @@ async function open() {
   let isBefore = true;
   /** What the stream may have missed of the other board. What ended before this page opened is no news. */
   const missed = async () => {
-    const [, settlements] = await elsewhere!.history();
-    const found = news(told, settlements!);
+    const { settlements } = await elsewhere!.history();
+    const found = news(told, settlements);
     if (!isBefore) tell(found);
     isBefore = false;
   };
@@ -534,7 +535,7 @@ async function open() {
   let answered = 0;
   let failed: unknown;
   const ask = async () => {
-    $("of").textContent = `Bitcoin ${$("price").textContent && performance.now() - heard > 3000 ? "was" : "now"}`;
+    $("of").textContent = `${pair.name} ${$("price").textContent && performance.now() - heard > 3000 ? "was" : "now"}`;
     // The first price takes a moment. After that, no price is something to say.
     if (document.hidden || (!prices.length && performance.now() - heard < 3000)) {
       answered = performance.now();

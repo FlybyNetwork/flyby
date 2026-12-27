@@ -49,11 +49,11 @@ struct Game {
 impl Game {
     /// A funded pool and a price that wobbles by a row each second.
     fn new() -> Self {
-        Self::asking(0)
+        Self::asking(0, 1)
     }
 
-    /// One that asks `more` on top of the odds, in thousandths.
-    fn asking(more: u64) -> Self {
+    /// One that asks `more` on top of the odds, in thousandths, and ends its sales `lead` seconds ahead.
+    fn asking(more: u64, lead: u64) -> Self {
         let env = TestEnvironment::no_cost();
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
@@ -77,6 +77,7 @@ impl Game {
                 &Address::new(who("feed")),
                 ROW,
                 more,
+                lead,
                 10,
             );
         })
@@ -482,7 +483,7 @@ fn a_column_that_is_not_open_shows_no_prices() {
 #[test]
 fn a_market_that_asks_more_pays_less_for_the_same_square() {
     let [plain, asking] = [0, 100].map(|more| {
-        let g = Game::asking(more);
+        let g = Game::asking(more, 1);
         g.open(2);
         let pays = g.board(2);
         g.tap("alice", 2, ROW_NOW + 2, 100, 0).assert_success();
@@ -496,13 +497,35 @@ fn a_market_that_asks_more_pays_less_for_the_same_square() {
 }
 
 #[test]
+fn a_market_can_end_its_sales_earlier() {
+    let g = Game::asking(0, 6);
+    g.open(2);
+    for second in 1..=4 {
+        g.price(second * 1000, PRICE);
+    }
+    let row = ROW_NOW + 1;
+    assert!(g.board(2).iter().any(|pays| *pays > 0));
+    g.tap("alice", 2, row, 100, 0).assert_success();
+    g.at(g.now.get() + 1);
+    assert!(g.board(2).iter().all(|pays| *pays == 0));
+    g.tap("bob", 2, row, 100, 0)
+        .fails(TaplineError::ColumnClosed);
+}
+
+#[test]
 fn it_does_not_start_without_a_row_or_a_least_stake() {
     let chain = TestEnvironment::no_cost();
     tapline::register_mock_contract(&chain).deploy_contract_to(&who("tapline"));
-    for (row, more, least) in [(0, 0, 10), (ROW, 0, 0), (0, 0, 0), (ROW, 1001, 10)] {
+    for (row, more, lead, least) in [
+        (0, 0, 1, 10),
+        (ROW, 0, 1, 0),
+        (ROW, 1001, 1, 10),
+        (ROW, 0, 0, 10),
+        (ROW, 0, 40, 10),
+    ] {
         let start = move || {
             let (token, feed) = (Address::new(who("token")), Address::new(who("feed")));
-            app().initialize(&who("owner"), &token, &feed, row, more, least)
+            app().initialize(&who("owner"), &token, &feed, row, more, lead, least)
         };
         let done = chain.transact(|tx| tx.call(&who("owner")).run(start));
         done.fails(TaplineError::BadAmount);

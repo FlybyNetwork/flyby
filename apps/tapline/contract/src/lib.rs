@@ -26,8 +26,6 @@ pub const COLUMN: u64 = 5;
 pub const COLUMNS: u64 = 8;
 const SECOND: u64 = 1_000_000_000;
 const MS: u64 = 1_000_000;
-/// A column takes no taps in the last second before it starts.
-const LEAD: u64 = SECOND;
 /// Taps stop when the last price is older than this.
 const STALE: u64 = SECOND / 2;
 /// Taps wait until prices have run unbroken this many seconds.
@@ -85,6 +83,8 @@ pub struct Config {
     pub row: u64,
     /// Asked for a box on top of its chance and the odds' own margin, in thousandths of the chance.
     pub more: u64,
+    /// A column takes no taps in this many seconds before it starts.
+    pub lead: u64,
     pub least_stake: i128,
 }
 
@@ -151,8 +151,8 @@ fn starts(column: u64) -> u64 {
     column.saturating_mul(COLUMN * SECOND)
 }
 
-fn on_sale(column: u64, now: u64) -> bool {
-    starts(column) >= now + LEAD
+fn on_sale(config: &Config, column: u64, now: u64) -> bool {
+    starts(column) >= now + config.lead * SECOND
 }
 
 impl Tapline {
@@ -236,6 +236,7 @@ impl Tapline {
         feed: &Address<FlybyFeedClient>,
         row: u64,
         more: u64,
+        lead: u64,
         least_stake: i128,
     ) {
         ensure(
@@ -243,7 +244,7 @@ impl Tapline {
             TaplineError::AlreadyInitialized,
         );
         ensure(
-            row > 0 && more <= MOST_MORE && least_stake > 0,
+            row > 0 && more <= MOST_MORE && (1..COLUMN * COLUMNS).contains(&lead) && least_stake > 0,
             TaplineError::BadAmount,
         );
         self.config.set_exclusive(&Config {
@@ -252,6 +253,7 @@ impl Tapline {
             feed: *feed,
             row,
             more,
+            lead,
             least_stake,
         });
     }
@@ -284,7 +286,7 @@ impl Tapline {
         let market = self.market(&config, now);
         let mut board = Vec::new();
         for column in column..column.saturating_add(columns as u64) {
-            let open = on_sale(column, now) && self.is_open(column);
+            let open = on_sale(&config, column, now) && self.is_open(column);
             for row in row..row.saturating_add(rows as u64) {
                 let pays = market
                     .as_ref()
@@ -320,7 +322,7 @@ impl Tapline {
     pub fn open(&mut self, column: u64) {
         let now = *get_block_timepoint();
         ensure(
-            on_sale(column, now) && column <= now / (COLUMN * SECOND) + COLUMNS,
+            on_sale(&self.config.get(), column, now) && column <= now / (COLUMN * SECOND) + COLUMNS,
             TaplineError::ColumnClosed,
         );
         ensure(odds::is_sold(column * COLUMN), TaplineError::ColumnClosed);
@@ -356,7 +358,7 @@ impl Tapline {
     /// ended. Anyone may call this.
     pub fn close(&mut self, column: u64) {
         ensure(
-            !on_sale(column, *get_block_timepoint()),
+            !on_sale(&self.config.get(), column, *get_block_timepoint()),
             TaplineError::TooEarly,
         );
         ensure(self.is_open(column), TaplineError::ColumnClosed);
@@ -374,7 +376,7 @@ impl Tapline {
         let player = get_caller();
         ensure(stake >= config.least_stake, TaplineError::StakeTooSmall);
         ensure(
-            on_sale(column, now) && self.is_open(column),
+            on_sale(&config, column, now) && self.is_open(column),
             TaplineError::ColumnClosed,
         );
         let market = self.market(&config, now).or_throw(TaplineError::Paused);
