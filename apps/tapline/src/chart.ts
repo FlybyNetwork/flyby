@@ -356,8 +356,6 @@ export class Chart {
     for (const { at, price } of prices) pen.lineTo(this.x(at), this.y(price));
     pen.lineTo(tip.x, tip.y);
     pen.stroke();
-    // The line goes through a square that it touched, but not through its words.
-    for (const mark of mine) if (mark.state === "hit" || mark.state === "won") this.caption(mark, columnWidth, rowHeight, text, at, true);
     pen.fillStyle = colours.ink;
     pen.beginPath();
     pen.arc(tip.x, tip.y, small ? 4 : 5, 0, 7);
@@ -369,6 +367,8 @@ export class Chart {
     pen.arc(tip.x, tip.y, small ? 8 : 10, 0, 7);
     pen.stroke();
     pen.globalAlpha = 1;
+    // The line goes through a square that it touched, but not through its words.
+    for (const mark of mine) if (mark.state === "hit" || mark.state === "won") this.caption(mark, columnWidth, rowHeight, text, at, true);
     pen.restore();
     this.scales(first, end, last.price, tip.y, tip.x, gate);
   }
@@ -463,7 +463,8 @@ export class Chart {
     const { pen, colours, now, lead } = this;
     if (!on || this.hover || this.aim) return;
     const next = firstOnSale(now, lead);
-    if (!this.hinted || this.hinted.column < next || !payAt(this.board, this.hinted.column, this.hinted.row)) this.hinted = { column: next + 1, row: Math.floor(price / this.step) };
+    const level = Math.floor(price / this.step);
+    if (!this.hinted || this.hinted.column < next || Math.abs(this.hinted.row - level) > 1) this.hinted = { column: next + 1, row: level };
     const { column, row } = this.hinted;
     if (!payAt(this.board, column, row)) return;
     const x = this.x(column * COLUMN * 1000);
@@ -702,7 +703,7 @@ export class Chart {
     const wide = sum.length * this.figure(size);
     // On a narrow screen a square that ended is half off the edge.
     const left = isOver ? Math.max(4, x + (width - wide) / 2) : x + (width - wide) / 2;
-    const small = Math.min(Math.max(10, text * 0.72), (width - 6) / (words.length * 0.61));
+    const small = Math.min(Math.max(10, text * 0.72), (width - 9) / (words.length * 0.61));
     if (plate) {
       const wider = Math.max(wide, hasWords ? words.length * this.figure(small) : 0) + 6;
       pen.globalAlpha = alpha;

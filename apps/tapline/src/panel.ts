@@ -73,8 +73,8 @@ export function startPanel(rowOf: (row: number) => string) {
     if (e.key === "Escape") $("shut").click();
   };
 
-  /** `isBroke`: too little is left for any stake. `others` have squares open too. */
-  function open(marks: Mark[], now: number, isBroke: boolean, others: number) {
+  /** `gift`: what the next tap brings, to someone who never had test dollars or has none left. `others` have squares open too. */
+  function open(marks: Mark[], now: number, gift: "first" | "more" | undefined, others: number) {
     const [first, second] = $("brief").children;
     const most = marks.reduce((sum, { payout }) => sum + payout, 0);
     const next = marks[0];
@@ -82,8 +82,8 @@ export function startPanel(rowOf: (row: number) => string) {
       put(first!, `${marks.length} open, up to $${exactly(most)}`);
       put(second!, next.state === "hit" ? "Touched, being paid" : `${next.column * COLUMN > now / 1000 ? "Next starts " : "Running, "}${countdown(next.column, now)}`);
     } else {
-      put(first!, isBroke ? "You are out of test dollars" : "Tap a square");
-      put(second!, isBroke ? "Your next tap brings 1,000 more." : others ? `${others} ${others === 1 ? "other plays" : "others play"} here now. Theirs are the small squares.` : "The number is what it pays.");
+      put(first!, gift === "more" ? "You are out of test dollars" : "Tap a square");
+      put(second!, gift === "more" ? "Your next tap brings 1,000 more." : gift ? "Your first tap comes with 1,000 test dollars." : others ? `${others} ${others === 1 ? "other plays" : "others play"} here now. Theirs are the small squares.` : "The number is what it pays.");
     }
   }
 

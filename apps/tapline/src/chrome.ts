@@ -1,6 +1,5 @@
-// What every page of the site shares: the footer, and the line that parts its sections.
+// What every page of the site shares: the session, and its hub in the footer.
 
-import { loadTape } from "./feed.ts";
 import type { Status } from "@flyby/sdk";
 
 export const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -29,8 +28,6 @@ export function stellarLink({ network }: Status, contract: string) {
 }
 
 export function startChrome() {
-  const edges = [...document.querySelectorAll<SVGElement>("svg.edge")];
-  if (edges.length) void loadTape().then(({ points }) => edges.forEach((edge, i) => drawEdge(edge, points, i)), () => {});
   const hub = document.getElementById("hub");
   if (hub) {
     loadStatus().then(
@@ -38,20 +35,4 @@ export function startChrome() {
       () => (hub.textContent = "shown here while a session runs"),
     );
   }
-}
-
-/** Cuts the border between two sections along a minute and a half of the recorded price. */
-function drawEdge(edge: SVGElement, points: [number, number][], index: number) {
-  const from = 3000 + index * 9000;
-  const part = points.filter(([at]) => at >= from && at < from + 9000);
-  const prices = part.map(([, price]) => price);
-  const [low, high] = [Math.min(...prices), Math.max(...prices)];
-  if (part.length < 2 || low === high) return;
-  let line = "";
-  for (const [at, price] of part) {
-    const x = (((at - from) / 9000) * 1000).toFixed(1);
-    line += `H${x}V${(94 - ((price - low) / (high - low)) * 86).toFixed(1)}`;
-  }
-  const start = (94 - ((prices[0]! - low) / (high - low)) * 86).toFixed(1);
-  edge.innerHTML = `<path class="fill" d="M0 ${start}${line}H1000V101H0Z"/><path class="line" d="M0 ${start}${line}H1000"/>`;
 }

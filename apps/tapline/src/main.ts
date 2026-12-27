@@ -74,6 +74,8 @@ let player: Player | undefined;
 let wins: ReturnType<typeof missedWins> | undefined;
 /** What the session holds for the player. Undefined until it is read for the first time. */
 let money: bigint | undefined;
+/** They never had any: the first tap brings it. */
+let isFresh = false;
 /** What is left from when the game was played in XLM. */
 let oldMoney = 0n;
 /** Someone who has won, or seen a few taps end, may want to know how to cash out. */
@@ -110,10 +112,10 @@ requestAnimationFrame(function frame() {
   requestAnimationFrame(frame);
 });
 const panel = startPanel((row) => `${chart.label(row)}–${chart.label(row + 1)}`);
-/** Less than any stake is left, and nothing is on its way: the next tap asks for more. */
 const LEAST = inUnits(Math.min(...STAKES));
-const isBroke = () => isIn && money !== undefined && money + bets.coming < LEAST;
-const showOpen = () => panel.open(bets.running, engineNow(), isBroke(), new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
+/** Also once less than any stake is left and nothing is on its way, the next tap asks for test dollars. */
+const gift = () => (!isIn || money === undefined || money + bets.coming >= LEAST ? undefined : isFresh ? "first" : "more");
+const showOpen = () => panel.open(bets.running, engineNow(), gift(), new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
 setInterval(showOpen, 200);
 
 for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair === PAIRS.xlm ? "?xlm" : "")) link.ariaCurrent = "page";
@@ -268,7 +270,9 @@ async function showBalance() {
   // Taps on their way are not in it yet.
   const sending = [...bets.mine.values()].filter((mark) => mark.state === "sending" && !mark.dropped && !landed.has(mark)).reduce((sum, { stake }) => sum + inUnits(stake), 0n);
   money = answer.held > sending ? answer.held - sending : 0n;
-  showMoney(!answer.held && !answer.may);
+  isFresh = !answer.held && !answer.may;
+  showMoney();
+  showOpen();
 }
 
 const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -283,16 +287,16 @@ export function showWho(signedIn: boolean) {
   showMoney();
 }
 
-/** `none`: before a first tap there is nothing to tell yet. A win counts up, everything else is there at once. */
-function showMoney(none = false) {
+/** Before a first tap there is nothing to tell yet. A win counts up, everything else is there at once. */
+function showMoney() {
   const sum = $("balance").querySelector("b")!;
   $("balance").classList.toggle("out", !isIn);
-  $("balance").classList.toggle("new", isIn && none);
+  $("balance").classList.toggle("new", isIn && isFresh);
   const total = (money ?? 0n) + bets.coming;
   $("coming").classList.toggle("on", isIn && bets.coming > 0n);
   if (bets.coming) $("coming").textContent = `+$${exactly(units(bets.coming))}`;
   cancelAnimationFrame(counting);
-  if (!isIn || none || money === undefined) {
+  if (!isIn || isFresh || money === undefined) {
     sum.textContent = isIn ? "–" : "Sign in to play";
     shown = 0n;
   } else if (total <= shown || !shown || isCalm.matches || document.hidden) sum.textContent = dollars((shown = total));
