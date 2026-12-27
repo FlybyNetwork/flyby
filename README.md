@@ -169,7 +169,8 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
 - `contracts/`: the built contracts, so running Flyby needs no contract build.
 - `fast-engine/`: our engine patches. `live/`: how we serve the public session.
 
-Holdfast's page isn't here, because its bought models may not be passed on as files.
+Some of Holdfast's models, moves and sounds are bought and may not be passed on as files, so they aren't here. Without them, plain
+shapes stand in for its soldiers and guns.
 
 ### Tests
 

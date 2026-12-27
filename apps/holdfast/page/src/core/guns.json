@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "body": "/models/arberry-slim.glb",
+  "handSets": {
+    "arberry-03": { "model": "/models/arberry-arms.glb", "source": "Arberry Tactical Spec-Ops 03" }
+  },
+  "weapons": [
+    {
+      "id": "g17",
+      "label": "G17",
+      "firstPerson": "/models/fp_infima_pistol2.glb",
+      "magazine": "/models/fp_infima_mag2.glb",
+      "thirdPerson": "/models/guns/infima_pistol.glb",
+      "hold": "pistol",
+      "handSet": "arberry-03",
+      "clips": {
+        "firstPerson": "/anim/infima.hfa",
+        "thirdPerson": "/anim/mms.hfa",
+        "armsPrefix": "A_TFA_FP_Pistol_",
+        "modelPrefix": "A_TFA_FP_WEP_Pistol_",
+        "reload": "Reload_Quick",
+        "emptyReload": "Reload_Empty",
+        "hip": "Fire_Stiff",
+        "aimed": "Fire_Aimed"
+      },
+      "hud": "/hud/guns/g17.png",
+      "sources": ["41286088"]
+    },
+    {
+      "id": "warden",
+      "label": "Warden",
+      "firstPerson": "/models/fp_infima_rifle.glb",
+      "magazine": "/models/fp_infima_rifle_mag.glb",
+      "thirdPerson": "/models/guns/infima_rifle.glb",
+      "hold": "rifle",
+      "handSet": "arberry-03",
+      "clips": {
+        "firstPerson": "/anim/infima_rifle.hfa",
+        "thirdPerson": "/anim/mms.hfa",
+        "armsPrefix": "A_TFA_FP_AR_",
+        "modelPrefix": "A_TFA_FP_WEP_AR_",
+        "reload": "Reload",
+        "emptyReload": "Reload_Empty",
+        "hip": "Fire_Semi",
+        "automatic": "Fire_Auto",
+        "aimed": "Fire_Aimed"
+      },
+      "hud": "/hud/guns/warden.png",
+      "sources": ["1ae386ab"]
+    },
+    {
+      "id": "pathfinder",
+      "label": "Pathfinder",
+      "firstPerson": "/models/guns/bundle/sharp/sniper.glb",
+      "rigModel": "/models/fp_infima_rifle.glb",
+      "magazine": "/models/fp_infima_rifle_mag.glb",
+      "thirdPerson": "/models/guns/bundle/sniper.glb",
+      "hold": "sniper",
+      "scope": "4x",
+      "handSet": "arberry-03",
+      "clips": {
+        "firstPerson": "/anim/infima_rifle.hfa",
+        "thirdPerson": "/anim/mms.hfa",
+        "armsPrefix": "A_TFA_FP_AR_",
+        "modelPrefix": "A_TFA_FP_WEP_AR_",
+        "hip": "Fire_Semi",
+        "aimed": "Fire_Aimed",
+        "actions": "/anim/pathfinder.hfa",
+        "reload": "PathfinderReload",
+        "emptyReload": "PathfinderReload",
+        "cycle": "PathfinderCycle",
+        "bodyActions": "/anim/pathfinder-body.hfa",
+        "bodyAction": "PathfinderBody"
+      },
+      "hud": "/hud/guns/pathfinder.png",
+      "sources": ["eb4258b3", "1ae386ab"]
+    },
+    {
+      "id": "vesper",
+      "label": "Vesper",
+      "firstPerson": "/models/guns/bundle/sharp/smg.glb",
+      "thirdPerson": "/models/guns/bundle/smg.glb",
+      "hold": "rifle",
+      "handSet": "arberry-03",
+      "clips": { "thirdPerson": "/anim/mms.hfa" },
+      "hud": "/hud/guns/smg.png",
+      "sources": ["eb4258b3"]
+    }
+  ]
+}

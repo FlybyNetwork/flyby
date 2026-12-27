@@ -21,7 +21,7 @@ x-names: &names
   VITE_HOLDFAST: https://holdfast.flyby.network
   VITE_GATEWAY: https://session.flyby.network
   # Every region Holdfast runs in, for a player to get the nearest. The same on each server, and where its page is built.
-  VITE_HOLDFAST_REGIONS: '[{"name":"eu","gateway":"https://session.flyby.network","site":"https://holdfast.flyby.network"}]'
+  VITE_HOLDFAST_REGIONS: '[{"name":"eu","title":"Europe","gateway":"https://session.flyby.network","site":"https://holdfast.flyby.network"}]'
 services:
   flyby:
     build: ..
