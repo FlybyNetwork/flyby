@@ -3,6 +3,12 @@ const READ_MS = 1500;
 /** One that comes back this soon is the same. */
 const SAME_MS = 3000;
 
+/** The seconds until squares are back, if what is said of a break names them. */
+export function secondsLeft(why: string) {
+  const left = / in (\d+) s$/.exec(why)?.[1];
+  return left === undefined ? undefined : Number(left);
+}
+
 /** Says when to tell of a break in the sale. */
 export class Breaks {
   /** Why nothing is on sale, also while it is not shown yet. */

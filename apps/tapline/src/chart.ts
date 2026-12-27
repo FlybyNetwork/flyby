@@ -67,6 +67,8 @@ export interface Scene {
   stake?: number;
   /** Shows someone new a square to tap. */
   hint?: boolean;
+  /** Seconds until squares are sold again, in a break that has an end. */
+  back?: number;
 }
 
 /** The first column still on sale that many milliseconds before it starts. */
@@ -116,6 +118,9 @@ interface Cell {
   /** How much of it shows, from 0 to 1. */
   shown: number;
 }
+
+/** What a longer break shows: every square, all alike and without its odds. */
+const EMPTY: Board = { column: 0, row: 0, pays: Array<number>(ROWS * COLUMNS).fill(800) };
 
 export class Chart {
   private canvas: HTMLCanvasElement;
@@ -292,7 +297,7 @@ export class Chart {
     return this.wide * size;
   }
 
-  draw({ now, prices, board, marked, marks, lead, others = [], stake, hint }: Scene) {
+  draw({ now, prices, board, marked, marks, lead, others = [], stake, hint, back }: Scene) {
     this.board = board;
     this.lead = lead;
     const { canvas, pen, colours } = this;
@@ -339,9 +344,10 @@ export class Chart {
     pen.clip();
     this.grid(first, end, tip.x, this.x(firstOnSale(now, lead) * COLUMN * 1000), width, height);
     const text = Math.max(11, Math.min(16, columnWidth / 7.4, rowHeight / 3));
-    this.squares(first, end, columnWidth, rowHeight, text, width, step, marked, mine, at, stake);
+    this.squares(first, end, columnWidth, rowHeight, text, width, step, marked, mine, at, stake, back);
     this.fade(width, height);
     this.closing(tip.x, gate, height);
+    if (back !== undefined) this.countdown(back, (gate + width) / 2, height);
     this.hint(hint, last.price, columnWidth, rowHeight, text, at);
     for (const mark of mine) this.mark(mark, columnWidth, rowHeight, text, at);
     for (const there of others) this.others(there, columnWidth, rowHeight, at);
@@ -394,6 +400,16 @@ export class Chart {
       pen.lineTo(Math.min(width, to), y);
     }
     pen.stroke();
+  }
+
+  /** Large, in the middle of the squares. */
+  private countdown(seconds: number, x: number, height: number) {
+    const { pen, colours } = this;
+    this.font(Math.min(88, height / 5), 350);
+    pen.textAlign = "center";
+    pen.textBaseline = "middle";
+    pen.fillStyle = colours.ink;
+    pen.fillText(String(seconds), x, height / 2);
   }
 
   /** The board runs out into the ground at its edges. */
@@ -490,10 +506,12 @@ export class Chart {
   private squares(
     first: { row: number }, end: { column: number; row: number },
     columnWidth: number, rowHeight: number, text: number, width: number, step: number,
-    marked: Scene["marked"], mine: Mark[], at: number, stake?: number,
+    marked: Scene["marked"], mine: Mark[], at: number, stake?: number, back?: number,
   ) {
     const { pen, colours, board, now } = this;
-    if (board?.pays.some(Boolean)) this.sold = board;
+    // Before a longer break the squares go column by column. During it, all of them show where they will be.
+    if (back !== undefined) this.sold = EMPTY;
+    else if (board?.pays.some(Boolean)) this.sold = board;
     const { sold, bottom } = this;
     const shut = sold && sold !== board ? sold : undefined;
     this.grey = within(this.grey + (shut ? step : -step));
@@ -551,7 +569,7 @@ export class Chart {
         const from = x + (columnWidth - (cell.label.length + 1) * figure) / 2;
         const middle = y + rowHeight / 2;
         // Rather gone than cut off at the edge.
-        const alpha = cell.shown * within((middle - 6) / 8) * within((this.size.height - 6 - middle) / 8) * within((width - from - (cell.label.length + 1) * figure) / 14) * (1 - 0.7 * this.grey) * (sign ? 0.8 : 1);
+        const alpha = cell.shown * within((middle - 6) / 8) * within((this.size.height - 6 - middle) / 8) * within((width - from - (cell.label.length + 1) * figure) / 14) * (1 - 0.7 * this.grey) * (sold === EMPTY ? 0 : 1) * (sign ? 0.8 : 1);
         if (alpha <= 0) continue;
         pen.globalAlpha = alpha;
         if (!sign) pen.fillStyle = picked && isOver(cell.column, cell.row) ? colours.ink : this.inks[heat]!;
@@ -738,7 +756,9 @@ export class Chart {
     if (gone >= 1 || x + width < 0 || x > this.size.width || y > this.size.height || y + height < 0) return;
     const side = width < 60 ? 5 : 6;
     const inset = width < 60 ? 5 : 7;
-    for (let i = 0; i < Math.min(SHOWN, there.length); i++) {
+    // In a low row more would run into the odds.
+    const room = height < 44 ? 2 : SHOWN;
+    for (let i = 0; i < Math.min(room, there.length); i++) {
       const one = there[i]!;
       const left = x + inset + i * (side + 3);
       pen.globalAlpha = within((at - one.at) / FADE) * (1 - gone);
@@ -756,7 +776,7 @@ export class Chart {
         pen.strokeRect(left - out, y + inset - out, side + 2 * out, side + 2 * out);
       }
     }
-    if (there.length > SHOWN) {
+    if (there.length > room && room === SHOWN) {
       this.font(8);
       pen.globalAlpha = 1 - gone;
       pen.textAlign = "left";

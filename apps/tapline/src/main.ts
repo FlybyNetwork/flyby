@@ -9,7 +9,7 @@ import { lately } from "../../lately.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { xlm } from "../../money.ts";
-import { Breaks } from "./breaks.ts";
+import { Breaks, secondsLeft } from "./breaks.ts";
 import { passkey } from "../../passkey.ts";
 import { past } from "../../past.ts";
 import { isTrusting, trust } from "../../trust.ts";
@@ -108,14 +108,16 @@ requestAnimationFrame(function frame() {
   const oldest = now - 30_000;
   while (prices.length && prices[0]!.at < oldest) prices.shift();
   bets.sweep(now);
-  chart.draw({ now, prices, board, marks: bets.mine.values(), marked: (c, r) => bets.has(c, r), others: bets.others.values(), lead: closing(), stake, hint: !$("start").hidden });
+  chart.draw({ now, prices, board, marks: bets.mine.values(), marked: (c, r) => bets.has(c, r), others: bets.others.values(), lead: closing(), stake, hint: !$("start").hidden, back: secondsLeft($("closed").textContent) });
   requestAnimationFrame(frame);
 });
 const panel = startPanel((row) => `${chart.label(row)}–${chart.label(row + 1)}`);
 const LEAST = inUnits(Math.min(...STAKES));
 /** Also once less than any stake is left and nothing is on its way, the next tap asks for test dollars. */
 const gift = () => (!isIn || money === undefined || money + bets.coming >= LEAST ? undefined : isFresh ? "first" : "more");
-const showOpen = () => panel.open(bets.running, engineNow(), gift(), new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
+/** When the faucet is asked again, if a tap or this page had no luck. */
+let nextAsk: number | undefined;
+const showOpen = () => panel.open(bets.running, engineNow(), gift(), gift() && nextAsk && Math.max(0, Math.ceil((nextAsk - performance.now()) / 1000)), new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
 setInterval(showOpen, 200);
 
 for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair === PAIRS.xlm ? "?xlm" : "")) link.ariaCurrent = "page";
@@ -158,6 +160,28 @@ function tapped() {
   localStorage.setItem(TAPPED, "yes");
 }
 
+/** Asks for the test dollars again until they are here. Nothing is staked by that: the odds have moved since the tap. */
+async function bring() {
+  if (nextAsk) return;
+  let isLate = true;
+  for (let wait = 15_000; ; wait = Math.min(60_000, 2 * wait)) {
+    nextAsk = performance.now() + wait;
+    await new Promise((done) => setTimeout(done, wait));
+    if (document.hidden) continue;
+    // A tap of theirs may have brought them meanwhile.
+    isLate = !!gift();
+    try {
+      await player!.ready();
+      break;
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+  nextAsk = undefined;
+  await showBalance();
+  if (isLate && $("start").hidden) notice("Your test dollars are here. Tap a square.");
+}
+
 async function tap(column: number, row: number) {
   if (!player || bets.has(column, row)) return;
   const pays = column < firstOnSale(engineNow(), closing()) ? 0 : payAt(board, column, row);
@@ -195,7 +219,8 @@ async function tap(column: number, row: number) {
   } catch (e) {
     console.warn(e);
     const isKnown = !ready || refusal(e) || e instanceof NotTaken;
-    if (!isKnown) mark.why = "no reply";
+    if (!ready) mark.why = "not yet";
+    else if (!isKnown) mark.why = "no reply";
     bets.drop(mark);
     if (isTaken && isKnown) {
       money! += cost;
@@ -203,6 +228,7 @@ async function tap(column: number, row: number) {
     }
     notice(ready ? why(e) : whyNotReady(e));
     if (isKnown) play("refused");
+    if (!ready) void bring();
     if (ready && !refusal(e)) resync().catch(console.warn);
     // Also if what else was missed cannot be read: the stake is off the balance.
     void showBalance();
@@ -210,9 +236,9 @@ async function tap(column: number, row: number) {
 }
 
 function whyNotReady(e: unknown) {
-  if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was staked. Wait a few seconds, then tap again.";
-  if (!(e instanceof NotTaken)) return "The game did not answer, so nothing was staked. Tap again.";
-  if (e.message.startsWith("Too many")) return "Too many people behind your network's address have just started. Tap again in a minute.";
+  if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was staked. This page asks again by itself.";
+  if (!(e instanceof NotTaken)) return "The game did not answer, so nothing was staked. This page asks again by itself.";
+  if (e.message.startsWith("Too many")) return "Many people on your network have just started, so your test dollars are late. This page asks again by itself.";
   return `${e.message}.`;
 }
 
@@ -522,7 +548,7 @@ function showTrip(took: number) {
   $("trip").textContent = `${Math.round(trip)} ms`;
 }
 
-const MINUTES = [1, 5, 15];
+const MINUTES = [1, 5];
 /** What the price was that many minutes ago, if the session has it. */
 const then = new Map<number, number | undefined>();
 $("changes").append(...MINUTES.map((minutes) => {
@@ -611,7 +637,10 @@ async function open() {
     removeEventListener("pointermove", early);
     removeEventListener("keydown", early);
     document.removeEventListener("visibilitychange", early);
-    player!.ready().then(showBalance, console.warn);
+    player!.ready().then(showBalance, (e) => {
+      console.warn(e);
+      void bring();
+    });
   };
   addEventListener("pointermove", early);
   addEventListener("keydown", early);

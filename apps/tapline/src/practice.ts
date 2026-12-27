@@ -1,5 +1,6 @@
 import { type Board, Chart, firstOnSale, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
+import { secondsLeft } from "./breaks.ts";
 import { COLUMN, COLUMNS, columnAt, PAIRS } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
@@ -21,6 +22,7 @@ export function startPractice() {
   let points = START;
   let priced = 0;
   let isClosed = false;
+  let back: number | undefined;
   let hasTapped = false;
   let drawn = 0;
   let away = false;
@@ -115,6 +117,7 @@ export function startPractice() {
     hint.textContent = why ?? (hasTapped ? "Practice round" : invitation);
     if (!!why !== isClosed) say(why ?? "Squares are back on sale.");
     isClosed = !!why;
+    back = why ? secondsLeft(why) : undefined;
     $("quote").textContent = dollars(market.price / UNIT, 2);
   }
 
@@ -147,6 +150,7 @@ export function startPractice() {
       marked: (c, r) => marks.has(`${c}/${r}`),
       lead: LEAD_MS,
       hint: !hasTapped && !isClosed,
+      back,
     });
   });
 }
