@@ -303,7 +303,7 @@ function drawMine() {
       mine = mine.map((o) => (o === order ? leaving : o));
       const back = order.buy ? moved(0, order.lots * order.price) : moved(order.lots, 0);
       guess.begin();
-      await trader!.cancel(order.id).then(() => ($("said").textContent = `${order.buy ? "Buy" : "Sell"} offer at ${label(order.price)} cancelled.`), (e) => {
+      await trader!.cancel(order.id).then(() => ($("said").textContent = `${order.buy ? "Buy" : "Sell"} offer for ${xlmOf(order.lots)} XLM at ${label(order.price)} cancelled.`), (e) => {
         console.warn(e);
         notice(why(e));
         mine = mine.map((o) => (o === leaving ? order : o));
@@ -539,7 +539,7 @@ async function open() {
   $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
   $("cash").onclick = async () => {
     const button = $<HTMLButtonElement>("cash");
-    if (button.ariaDisabled === "true" || !money.xlm) return;
+    if (button.ariaDisabled === "true" || money.xlm <= 0n) return;
     able(button, false);
     try {
       const to = cashTo;
@@ -550,7 +550,7 @@ async function open() {
       });
       line = log(`${count(units(sent), 2)} XLM on its way back to Stellar`, account);
       notice(`${count(units(sent), 2)} XLM is on its way back to Stellar.`);
-      money = { ...money, xlm: 0n };
+      money = { ...money, xlm: money.xlm - sent };
       drawMine();
     } catch (e) {
       console.error(e);
