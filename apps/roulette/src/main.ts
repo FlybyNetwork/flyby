@@ -145,7 +145,7 @@ function draw() {
       ? waiting(gift.waits, money !== undefined && money >= LEAST)
       : before
       ? [called(before.number), `${before.brought}. Bets are open again.`]
-      : ["Tap the table to bet", "Test dollars only. A chip can't be taken back."]
+      : ["Tap the table to bet", "A chip can't be taken back."]
     : waits
     ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded

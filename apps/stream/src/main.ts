@@ -139,7 +139,6 @@ function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
   }
   [balance, ready, now] = [mine, approved && mine >= TOKEN, found];
   if (now && !now.over && put !== all()) localStorage.setItem(`stream-put-${now.id}`, String((put = all())));
-  if (!ready && !coming && (!now || now.over) && !$("notice").textContent) say("Starting brings 100 test XLM, worth nothing");
   draw();
   void list();
 }

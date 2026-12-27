@@ -168,7 +168,6 @@ const { on, say, draw } = buttons(() => [
   $("claim").hidden = !due;
   $("claim").textContent = `Collect ${xlm(due)} XLM`;
   $("out").hidden = balance + due < TOKEN;
-  if (!$("notice").textContent && !ready && !coming && (isLooked || !signIn.who)) say(`Your ${signIn.who ? "next" : "first"} bet brings ${START} test XLM, worth nothing`);
   $("notice").className = $("notice").textContent === ended.text ? ended.how : "";
 });
 
