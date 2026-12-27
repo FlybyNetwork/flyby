@@ -99,6 +99,9 @@ export class Bidder extends Account {
     (await this.#send(seller, (home) => home.cancel({ id }))).unwrap();
   }
 
+  /** Whether this player sold it here, or bid on it. */
+  has = (id: bigint) => this.#mine.includes(id);
+
   isSeller = (lot: { seller: string }) => lot.seller === this.account;
 
   async bid({ id, auction }: { id: bigint; auction: bigint }, amount: bigint, deposit: bigint) {

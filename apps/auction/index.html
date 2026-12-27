@@ -33,7 +33,7 @@
         <p id="clock" aria-hidden="true"></p>
         <p id="phase"></p>
         <p id="said" role="status"></p>
-        <ol class="steps">
+        <ol class="steps" aria-hidden="true">
           <li data-phase="bidding">Seal a bid</li>
           <li data-phase="showing">Show it</li>
           <li data-phase="over">Highest buys</li>
@@ -41,21 +41,37 @@
         <ol id="bids" aria-label="Bids"></ol>
       </section>
 
-      <section class="act" aria-label="Your bid">
-        <div id="terms" hidden>
-          <label>Your bid, in XLM <input id="amount" type="number" min="0" step="any" value="10" /></label>
-          <label>Deposit, everyone sees it <input id="deposit" type="number" min="1" step="any" value="20" /></label>
-          <p>The deposit has to cover the bid and be at least 1 XLM. A larger one gives less away.</p>
-          <p>When bidding closes, come back and show your bid. If you don't and someone else buys, you lose <b id="forfeit"></b> XLM.</p>
+      <section class="act" aria-label="Your part">
+        <div id="yours">
+          <div id="terms" hidden>
+            <label>Your bid, in XLM <input id="amount" type="number" min="0" step="any" value="10" /></label>
+            <label>Deposit, everyone sees it <input id="deposit" type="number" min="1" step="any" value="20" /></label>
+            <p>At least 1 XLM and no less than your bid. More of it hides the bid better.</p>
+            <p>Come back to show your bid when bidding closes. If you don't and someone else buys, you lose <b id="forfeit"></b> XLM.</p>
+          </div>
+          <p id="mine"></p>
+          <div class="row">
+            <button id="bid" class="main" disabled hidden>Seal the bid</button>
+            <button id="show" class="main" disabled hidden>Show my bid</button>
+            <button id="settle" class="main" disabled hidden>End the auction</button>
+            <button id="refund" class="main" disabled hidden>Take back the deposit</button>
+            <button id="cancel" disabled hidden>Call it off</button>
+          </div>
         </div>
-        <p id="mine"></p>
-        <div class="row">
-          <button id="bid" class="main" disabled hidden>Seal the bid</button>
-          <button id="show" class="main" disabled hidden>Show my bid</button>
-          <button id="settle" class="main" disabled hidden>End the auction</button>
-          <button id="refund" class="main" disabled hidden>Take back the deposit</button>
-          <button type="button" class="main own" popovertarget="selling" hidden>Sell something</button>
-          <button id="cancel" disabled hidden>Call it off</button>
+        <button type="button" class="main next" hidden></button>
+        <div id="offer" hidden>
+          <h2>Sell something</h2>
+          <label>What it is <input id="what" maxlength="40" value="A postcard" /></label>
+          <label>Time to bid
+            <select id="time">
+              <option value="20000">20 seconds</option>
+              <option value="60000" selected>1 minute</option>
+              <option value="600000">10 minutes</option>
+            </select>
+          </label>
+          <p>Then as long again to show the bids. You can bid too. The price is paid to you on Stellar, in test XLM.</p>
+          <button id="sell" class="main" disabled>Put it up for sale</button>
+          <button type="button" class="back">Back</button>
         </div>
         <p id="notice" role="status">Looking for the session</p>
       </section>
@@ -63,7 +79,7 @@
 
     <nav>
       <button type="button" popovertarget="sales">For sale <b id="open"></b></button>
-      <button type="button" popovertarget="selling">Sell something</button>
+      <button type="button" class="offer">Sell something</button>
       <button type="button" popovertarget="about">How it works</button>
       <a href="http://localhost:5172">Built on Flyby</a>
     </nav>
@@ -76,46 +92,27 @@
       <button id="older" disabled hidden>Show older ones</button>
     </aside>
 
-    <aside id="selling" popover aria-labelledby="selling-name">
-      <button type="button" class="close" popovertarget="selling" aria-label="Close"></button>
-      <h2 id="selling-name">Sell something</h2>
-      <label>What it is <input id="what" maxlength="40" value="A postcard" /></label>
-      <label>Time to bid
-        <select id="time">
-          <option value="20000">20 seconds</option>
-          <option value="60000">1 minute</option>
-          <option value="600000">10 minutes</option>
-        </select>
-      </label>
-      <p>Bidders then get as long again to show their bids. You are paid in test XLM on Stellar.</p>
-      <button id="sell" class="main" disabled>Put it up for sale</button>
-    </aside>
-
     <aside id="about" popover aria-labelledby="about-name">
       <button type="button" class="close" popovertarget="about" aria-label="Close"></button>
       <h2 id="about-name">How it works</h2>
       <ol>
-        <li><strong>The seller puts it up on Stellar</strong> and approves that with their wallet or passkey. The auction goes to a fast session, which aims for a block every 10 milliseconds while people use it.</li>
-        <li><strong>You send a seal and a deposit.</strong> The seal is a hash of your bid and a secret number. It says nothing about the amount.</li>
-        <li><strong>Bidding ends, and you show your bid.</strong> The contract checks it against the seal, so you cannot change it. Show it even if you were outbid: one that is not shown costs a tenth of its deposit if someone buys.</li>
-        <li><strong>A timer ends the auction.</strong> The highest bid shown buys. The seller is paid on Stellar, and the result is kept there.</li>
-        <li><strong>You take back your deposit,</strong> less the price if you won. A tenth kept for a bid that was not shown stays with the contract. The seller does not get it.</li>
+        <li><strong>Seal.</strong> You send a hash of your bid and a secret number, and a deposit. The hash says nothing about the amount.</li>
+        <li><strong>Show.</strong> When bidding ends you show the bid, and the contract checks it against the hash. Show it even if you were outbid: one that is not shown costs a tenth of its deposit if someone buys.</li>
+        <li><strong>Settle.</strong> The highest bid shown buys. The seller is paid on Stellar, and you take back your deposit, less the price if you won.</li>
       </ol>
-      <h3>When time is lost</h3>
-      <p>If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most, and keeping a bid back costs nothing. Bidding never opens again once its time is up: then there is only more time to show.</p>
-      <p>If over a thousand auctions run at once, the newest may get no timer. A button here then ends it, once the sale has gone on for the time it had no timer. What is lost after someone pressed it counts only once the timer is back.</p>
-      <h3>What lives where</h3>
+      <p>If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most, and keeping a bid back costs nothing.</p>
+      <h3>What is kept where</h3>
       <dl>
-        <div><dt>On Stellar</dt><dd>What is for sale and who sells it. Afterwards who bought it, for how much, and the seller's money, in the account they logged in with.</dd></div>
-        <div><dt>On the session</dt><dd>The seals, the deposits, the clock, and the highest bid shown so far.</dd></div>
-        <div><dt>In your browser</dt><dd>For each account: the amounts you sealed, their secret numbers, and the keys to what you have on the session. Another browser does not have them. Clear this browser's data and you can neither show the bid, nor take back the deposit, nor cash out the rest.</dd></div>
+        <div><dt>On Stellar</dt><dd>What is for sale, who bought it, and the seller's money.</dd></div>
+        <div><dt>On the session</dt><dd>The seals, the deposits and the clock. It aims for a block every 10 milliseconds while people use it.</dd></div>
+        <div><dt>In your browser</dt><dd>What you sealed, and the keys to your money on the session. Clear its data and you can neither show a bid nor get a deposit back.</dd></div>
       </dl>
       <h3>What you have to trust</h3>
       <ul>
-        <li><strong>The operator.</strong> One operator runs the session and holds the deposits. It cannot read a sealed bid, but it could leave one out, or a call to show one, or call a sale off that the seller did not. If it goes silent, deposits cannot leave without it.</li>
-        <li><strong>The seller.</strong> They can call the sale off until it is settled, even after bids were shown. Everyone then gets their deposit back. The contract does not deliver what was sold.</li>
-        <li><strong>The other bidders, a little.</strong> One person can seal several bids and choose which to show. Each one kept back costs a tenth of its deposit if someone buys, and nothing if nobody does.</li>
-        <li><strong>The code.</strong> It is a prototype and nobody has audited it. Use it with test money only.</li>
+        <li><strong>The operator.</strong> It holds the deposits. It cannot read a sealed bid, but it could leave one out or call off a sale. If it goes silent, deposits cannot leave without it.</li>
+        <li><strong>The seller.</strong> They can call it off until it is settled, and everyone gets their deposit back. The contract does not deliver what was sold.</li>
+        <li><strong>Other bidders.</strong> One person can seal several bids and choose which to show.</li>
+        <li><strong>The code.</strong> It is a prototype and nobody has audited it. Use test money only.</li>
       </ul>
       <h3>Build your own</h3>
       <p>This page is a template. One command in the Flyby repository copies the page and both contracts:</p>

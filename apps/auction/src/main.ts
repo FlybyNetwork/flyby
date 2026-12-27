@@ -15,6 +15,8 @@ import { Bidder, LEAST, NAME, type Owner, START } from "./bidder.ts";
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 
+const part = (name: string) => document.querySelector<HTMLElement>(name)!;
+
 type Lot = Awaited<ReturnType<Bidder["lots"]>>["lots"][number];
 let lots: Lot[] = [];
 /** How many times twenty lots to list, and whether there are older ones still. */
@@ -58,6 +60,13 @@ const me = new Bidder(flyby, contracts);
 const lot = () => lots.find((l) => l.id === chosen);
 /** Whether it went to a session before this one, where its number now is another sale's. */
 const elsewhere = () => !!lot() && lot()!.operator !== flyby.status.operator;
+const isOpen = (l: Lot) => !l.over && l.operator === flyby.status.operator;
+/** The player asked for the form to sell with. */
+let selling = false;
+/** Another one to bid on, once the chosen one is over. */
+let next: { id: bigint; title: string; shows: bigint } | undefined;
+/** Whether there is nothing more for this player to do with the chosen one. */
+const isDone = () => listed && (!lot() || (!seen.bid && ["over", "gone", "elsewhere"].includes(phase())));
 /** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
 function phase() {
   const { sale } = seen;
@@ -98,10 +107,16 @@ const { on, say, draw } = buttons(() => {
   $("settle").hidden = now !== "late";
   $("refund").hidden = !bid || now !== "over";
   $("cancel").hidden = !open || !me.isSeller(open) || open.over || now === "over" || now === "elsewhere";
-  // Whoever can do nothing about this one can sell something.
-  document.querySelector<HTMLElement>(".own")!.hidden = !(lots.length ? !bid && ["over", "gone", "elsewhere"].includes(now!) : listed);
+  const offers = selling || isDone();
+  $("offer").hidden = !offers;
+  $("yours").hidden = offers;
+  part(".back").hidden = !selling || isDone();
+  part(".next").hidden = !next || !isDone();
   if (!open) {
-    if (listed) $("title").textContent = "Nothing for sale yet";
+    if (listed) {
+      $("title").textContent = "Nothing is open right now";
+      $("phase").textContent = "Put something up for sale. Bidding on it opens in about 10 seconds.";
+    }
     return;
   }
   $("title").textContent = open.title.toString();
@@ -134,6 +149,7 @@ function tick() {
   const text = !now || now === "looking" || now === "coming" ? "–:––" : isOver ? (price === undefined ? "Not sold" : `${xlm(price)} XLM`)
     : `${Math.floor(tenths / 600)}:${(tenths % 600 / 10).toFixed(1).padStart(4, "0")}`;
   $("clock").textContent = text;
+  if (next) part(".next").textContent = `Bid on ${next.title}, ${Math.max(0, Math.ceil(Number(next.shows - time()) / 1e9))} s left`;
   $("clock").classList.toggle("soon", !isOver && !!sale && tenths < 100);
   $("clock").classList.toggle("won", now === "over" && isBest());
   // Whoever looks at another tab has to come back in time.
@@ -176,10 +192,10 @@ function mine() {
     if (!bid.shown && sale.best && !sale.stalls) return `You did not show your bid. That costs ${tenth} of your ${deposit} XLM deposit.`;
     return `${sale.best ? "Someone bid more. " : ""}Your deposit of ${deposit} XLM is yours to take back.`;
   }
-  if (bid.shown) return isBest() ? `Your bid is shown. If nobody shows more in time, you buy it for ${amount}.` : sale?.best ? `Someone has shown more than your ${amount}. You get your whole deposit back once the clock runs out.` : "Your bid is on its way.";
+  if (bid.shown) return isBest() ? `Your bid is shown. If nobody shows more in time, you buy it for ${amount}.` : sale?.best ? `Someone has shown more than your ${amount}. Your whole deposit comes back once the clock runs out.` : "Your bid is on its way.";
   return phase() === "bidding"
-    ? `You sealed ${amount}. Others see only your deposit. Come back to show it when the clock runs out, or it does not count and can cost ${tenth} XLM.`
-    : `You sealed ${amount}. Show it before the clock runs out, or it does not count and can cost ${tenth} XLM.`;
+    ? `You sealed ${amount}. Come back to show it when the clock runs out. Unshown it does not count, and can cost ${tenth} XLM.`
+    : `Show your ${amount} before the clock runs out. Unshown it does not count, and can cost ${tenth} XLM.`;
 }
 
 function told() {
@@ -215,7 +231,7 @@ function announce() {
 }
 
 function list() {
-  const open = lots.filter((l) => !l.over && l.operator === flyby.status.operator).length;
+  const open = lots.filter(isOpen).length;
   $("open").textContent = open ? String(open) : "";
   $("lots").replaceChildren(...lots.map((l) => {
     const pick = document.createElement("button");
@@ -236,10 +252,19 @@ function list() {
 function choose(id: bigint) {
   if (id !== chosen) [seen, looked] = [NOTHING, false];
   chosen = id;
+  selling = false;
   history.replaceState(null, "", `#${id}`);
   list();
   draw();
   again().catch(console.warn);
+}
+
+/** The first other lot that still takes bids. */
+async function another() {
+  for (const { id, title, auction } of lots.filter((l) => isOpen(l) && l.id !== chosen).slice(0, 5)) {
+    const { sale } = await me.look(auction);
+    if (sale && !sale.over && time() < sale.shows) return { id, title: title.toString(), shows: sale.shows };
+  }
 }
 
 async function look(auction: bigint): Promise<Seen> {
@@ -251,6 +276,7 @@ async function look(auction: bigint): Promise<Seen> {
 async function read() {
   const auction = elsewhere() ? undefined : lot()?.auction, { mark } = guess;
   const [held, approved, found] = await Promise.all([me.balance(), me.approved(), auction === undefined ? undefined : look(auction)]);
+  next = isDone() ? await another() : undefined;
   return { mark, auction, held, approved, found };
 }
 
@@ -271,7 +297,7 @@ async function stellar() {
   ({ lots, more } = read);
   listed = true;
   if (changed) list();
-  const first = lots.find((l) => l.id === linked) ?? lots[0];
+  const first = lots.find((l) => l.id === linked) ?? lots.find(isOpen) ?? lots.find(({ id }) => me.has(id));
   if (chosen === undefined && first) choose(first.id);
 }
 const plain = (_: string, value: unknown) => (typeof value === "bigint" ? String(value) : value);
@@ -281,14 +307,16 @@ const FORM = ["amount", "deposit", "what", "time"];
 const off = (id: string) => say(id === "bid" ? "You are in. This one takes no bid from you now." : "You are in.");
 // What concerns a bid that is there already is not pressed again for an account with other keys.
 signInFirst(signIn, document, "#start, #sell, #bid, #show, #settle, #refund, #cancel, #out", (id) =>
-  ["start", "sell", "bid"].includes(id) ? JSON.stringify({ id, form: FORM.map(value) }) : undefined, off);
+  ["start", "sell", "bid"].includes(id) ? JSON.stringify({ id, on: String(chosen), form: FORM.map(value) }) : undefined, off);
 /** What was pressed before the page started over for whoever signed in. */
 async function goOn(wanted: string) {
-  const { id, form }: { id: string; form: string[] } = JSON.parse(wanted);
-  FORM.forEach((field, i) => { $<HTMLInputElement>(field).value = form[i]!; });
+  const { id, on, form }: { id: string; on: string; form: string[] } = JSON.parse(wanted);
   await stellar();
   await again();
-  pressAgain($(id), off);
+  FORM.forEach((field, i) => { $<HTMLInputElement>(field).value = form[i]!; });
+  // A bid is for the lot it was pressed on.
+  if (id === "bid" && String(chosen) !== on) off(id);
+  else pressAgain($(id), off);
 }
 
 /** What they have to approve on Stellar themselves. */
@@ -305,9 +333,14 @@ async function asSeller<T>(work: (seller: Owner) => Promise<T>) {
   }
 }
 
-on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
-  await me.start(() => {}, () => {});
+async function fund() {
+  await me.start(() => {}, () => {}).catch((e) => {
+    throw /faucet|session tokens/i.test(e.message) ? new Error("the test faucet is empty for now. Try again in a minute") : e;
+  });
   await again();
+}
+on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
+  await fund();
   return "Your test money is here.";
 });
 on("out", "Cashing out", async () => {
@@ -316,12 +349,12 @@ on("out", "Cashing out", async () => {
   return cashOut(me, flyby, again);
 });
 on("sell", "Putting it up for sale on Stellar", async () => {
-  $("selling").hidePopover();
   const [title, time] = [value("what").trim(), Number(value("time"))];
   const id = await asSeller((seller) => me.sell(seller, title, time));
   await stellar().catch(unsure);
   choose(id);
-  return "It is for sale. You are paid on Stellar if someone buys it. Send bidders this page's address, which now leads to it.";
+  part(".stage").scrollIntoView();
+  return "It is for sale. Send bidders this page's address, which now leads to it.";
 });
 on("older", "Looking further back", async () => {
   pages++;
@@ -339,28 +372,31 @@ async function hoping(now: Pick<Seen, "bid" | "secret">, call: () => Promise<unk
   }, again);
 }
 on("bid", "Sealing your bid", async () => {
+  // Another lot can be chosen while the money is on its way.
+  const { id, auction, title } = lot()!;
   const [amount, deposit] = [typed(value("amount")), typed(value("deposit"))];
   if (!ready) {
     say("Getting your test money first. Stellar takes about 10 seconds.");
-    await me.start(() => {}, () => {});
-    await again();
-    if (phase() !== "bidding") return "Your test money is here, but bidding on this one is over.";
+    await fund();
+    const { sale } = await me.look(auction);
+    if (!sale || sale.over || time() >= sale.shows) return `Your test money is here, but bidding on ${title} has closed. Nothing was bid.`;
     say("Sealing your bid");
   }
-  const call = () => me.bid(lot()!, amount, deposit);
-  // One that cannot go through keeps its form in view.
-  if (deposit < amount || deposit > balance || deposit < LEAST) await call().then(again);
+  const call = () => me.bid({ id, auction }, amount, deposit);
+  // One that cannot go through keeps its form in view, and one on another lot is not in view.
+  if (chosen !== id || deposit < amount || deposit > balance || deposit < LEAST) await call().then(again);
   else await hoping({ bid: { deposit, shown: false }, secret: { amount } } as Pick<Seen, "bid" | "secret">, call, deposit);
-  return "Your bid is sealed.";
+  return chosen === id ? "Your bid is sealed." : `Your bid on ${title} is sealed.`;
 });
 on("show", "Showing your bid", async () => {
   await hoping({ bid: { ...seen.bid!, shown: true }, secret: seen.secret }, () => me.show(lot()!.auction));
   return "Your bid is shown. The highest one shown buys when the time is up.";
 });
 on("settle", "Ending the auction", async () => {
-  await me.settle(lot()!.auction);
-  await again();
-  return seen.sale?.over ? "The auction is over." : "The sale's timer had stopped, so the sale goes on for the time it lost.";
+  const { auction } = lot()!;
+  await me.settle(auction);
+  const [{ sale }] = await Promise.all([me.look(auction), again()]);
+  return sale?.over ? "The auction is over." : "The sale's timer had stopped, so the sale goes on for the time it lost.";
 });
 on("refund", "Taking back your deposit", async () => {
   await me.refund(lot()!.auction);
@@ -394,6 +430,16 @@ const { again } = flyby.watch({
   },
 });
 
+part(".offer").onclick = () => {
+  selling = true;
+  draw();
+  $("what").focus();
+};
+part(".back").onclick = () => {
+  selling = false;
+  draw();
+};
+part(".next").onclick = () => choose(next!.id);
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(tick, 50);
