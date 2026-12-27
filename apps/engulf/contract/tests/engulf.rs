@@ -1,0 +1,756 @@
+use engulf::arena::*;
+use engulf::*;
+use flyby_engine::*;
+use flyby_token::ERC20Client;
+use thruput_sdk::stats::gas_remaining;
+use thruput_sdk::*;
+
+const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
+const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
+const ROOM: u64 = 1;
+const PURSE: i128 = 100 * STAKE as i128;
+
+fn who(name: &str) -> ContractAddress {
+    ContractAddress::named(name)
+}
+
+fn port() -> FlybyPortClient {
+    FlybyPortClient::new(&who("port"))
+}
+
+fn token() -> ERC20Client {
+    ERC20Client::new(&who("token"))
+}
+
+fn game() -> EngulfClient {
+    EngulfClient::new(&who("game"))
+}
+
+struct Session {
+    chain: TestEnvironmentHandle,
+    now: std::cell::Cell<u64>,
+}
+
+impl Session {
+    fn new() -> Self {
+        let chain = TestEnvironment::no_cost();
+        flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
+        flyby_token::register_mock_contract(&chain).deploy_contract_to(&who("token"));
+        flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
+        // `BUILT=1 cargo test` plays what is shipped, in the memory it has there.
+        if std::env::var("BUILT").is_ok() {
+            let contract = load_rv32_contract(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine/engulf.rv32a"));
+            chain.setup_create_contract(&contract);
+            chain.setup_create_deployment(&who("game"), &contract);
+        } else {
+            engulf::register_mock_contract(&chain).deploy_contract_to(&who("game"));
+        }
+        let now = chain
+            .transact(|tx| tx.call(&who("anyone")).run(get_block_timepoint))
+            .assert_return_as::<TimePoint>();
+        let s = Session { chain, now: std::cell::Cell::new(*now) };
+        s.run("operator", || {
+            port().initialize(&who("operator"));
+            token().initialize(&who("port"));
+            game().initialize(&Config {
+                port: Address::new(who("port")),
+                home: HOME,
+                tasks: Address::new(who("tasks")),
+                token: Address::new(who("token")),
+            });
+        })
+        .assert_success();
+        s.pass(10);
+        s.run("operator", || port().add_token(&XLM, &who("token"))).assert_success();
+        s.pass(10);
+        s
+    }
+}
+
+impl Session {
+    /// The room is here, and everyone of `names` has a purse that the game may take from.
+    fn open(names: &[&str]) -> Self {
+        let s = Self::new();
+        s.receive(HOME, &[]).assert_success();
+        s.pass(10);
+        for (n, name) in names.iter().enumerate() {
+            s.fill_purse(n as u64 + 2, name);
+        }
+        s
+    }
+
+    fn fill_purse(&self, arrival: u64, name: &str) {
+        let to = who(name);
+        self.run("operator", move || port().credit(arrival, &XLM, &to, PURSE)).assert_success();
+        self.pass(10);
+        self.run(name, || token().adjust_allowance(&who("game"), PURSE)).assert_success();
+        self.pass(10);
+    }
+
+    fn receive(&self, home: StellarAddress, state: &[u8]) -> TransactResult {
+        let state: State = state.try_into().unwrap();
+        self.run("operator", move || {
+            let key = b"room".as_slice().try_into().unwrap();
+            let data = [].as_slice().try_into().unwrap();
+            port().receive(ROOM, &who("game"), &home, key, state, data)
+        })
+    }
+
+    fn run<R: xdr::WriteXDR + 'static>(
+        &self,
+        caller: &str,
+        f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
+    ) -> TransactResult {
+        self.chain.transact(|tx| tx.call(&who(caller)).run(f))
+    }
+
+    /// Runs as the contract itself, with its storage at hand.
+    fn put(&self, change: impl FnOnce(&mut Arena, &mut Clock, &mut Vec<Dot>) + std::panic::UnwindSafe + 'static) {
+        self.run("game", move || Engulf::put(change)).assert_success();
+        self.pass(1);
+    }
+
+    fn pass(&self, ms: u64) {
+        self.now.set(self.now.get() + ms * 1_000_000);
+        self.chain.advance_block_at(TimePoint::new(self.now.get()));
+    }
+
+    fn enter(&self, name: &str, seat: u32) -> TransactResult {
+        let entered = self.run(name, move || game().enter(seat));
+        self.pass(5);
+        entered
+    }
+
+    fn steer(&self, name: &str, seat: u32, call: u32, wish: Wish) -> TransactResult {
+        let Wish { aim, splits, shots, leaves } = wish;
+        let steered = self.run(name, move || game().steer(seat, call, aim, splits, shots, leaves));
+        self.pass(1);
+        steered
+    }
+
+    /// The timer's next step.
+    fn tick(&self) -> TransactResult {
+        self.pass(BEAT_MS as u64);
+        let ran = self.run("operator", || {
+            FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM)
+        });
+        self.pass(1);
+        ran
+    }
+
+    fn books(&self) -> Books {
+        self.run("anyone", || game().books()).assert_return_as()
+    }
+
+    fn held(&self, name: &'static str) -> i128 {
+        self.run("anyone", move || token().get_balance_of(&who(name))).assert_return_as()
+    }
+}
+
+const NAMES: [&str; SEATS] = [
+    "ann", "bob", "cat", "dan", "eve", "fay", "gus", "hal", "ida", "jon", "kim", "leo", "mia", "ned", "ora", "pat",
+];
+
+/// `BUILT=1 cargo test -p engulf -- --ignored --nocapture` prints them.
+#[test]
+#[ignore = "a measurement"]
+fn costs() {
+    let s = Session::open(&NAMES);
+    let measure = |what: &str, by: &str, call: Box<dyn FnOnce() + std::panic::UnwindSafe>| {
+        let ran = s.run(by, move || {
+            let before = gas_remaining();
+            call();
+            before - gas_remaining()
+        });
+        if !ran.is_success() {
+            println!("{what}: {:?} {:?}", ran.fault_message(), ran.exec_result());
+        }
+        let stack = ran.rv32_stack_usage().and_then(|stack| stack.bytes_used());
+        println!("{what}: {} gas, {stack:?} bytes of stack, {} events", ran.assert_return_as::<u64>(), ran.events().len());
+        s.pass(BEAT_MS as u64);
+    };
+    let look = || {
+        let books = s.books();
+        println!("    {books:?} {:?}", s.run("anyone", || game().round()).assert_return_as::<(u32, u64, bool)>());
+    };
+    let step = || Box::new(|| FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM));
+    measure("enter", "ann", Box::new(|| game().enter(0)));
+    measure("first step", "operator", step());
+    look();
+    measure("one player", "operator", step());
+    look();
+    for n in 1..SEATS {
+        s.enter(NAMES[n], n as u32).assert_success();
+    }
+    measure("fifteen come in", "operator", step());
+    measure("sixteen players", "operator", step());
+    let aim = Spot { x: 9000, y: 500 };
+    measure("steer", "ann", Box::new(move || game().steer(0, 1, aim, 0, 0, false)));
+    for (name, close) in [("spread out", 1), ("in a heap", 12)] {
+        s.put(move |arena, _, dots| {
+            arena.pieces.clear();
+            for id in 0..(SEATS * PIECES) as i32 {
+                let at = Spot { x: (id % 12 - 6) * 3000 / close, y: (id / 12 - 5) * 3400 / close };
+                let worth = STAKE + id as u64 * 3000;
+                arena.pieces.push(Piece { id: id as u32, at, worth, apart: 9000, lunges: 300, lunge: Spot { x: 99, y: 99 } });
+            }
+            while arena.viruses.len() < MOST_VIRUSES {
+                arena.viruses.push(Virus { at: Spot { x: 20_000, y: 0 }, ..Virus::default() });
+            }
+            arena.shots = vec![Shot { from: Spot::default(), way: aim, worth: SHOT, left: 400 }; 40];
+            for (n, dot) in dots.iter_mut().enumerate() {
+                *dot = Dot { at: Spot { x: (n as i32 % 14 - 7) * 3000, y: (n as i32 / 14 - 7) * 2800 }, worth: DOT as u32 };
+            }
+        });
+        measure(&format!("everyone in eight pieces, {name}"), "operator", step());
+        measure("and the step after that", "operator", step());
+    }
+    s.put(move |_, clock, _| clock.ends = clock.at + 10);
+    measure("the end of a round", "operator", step());
+    look();
+    measure("one is paid", "operator", step());
+}
+
+fn fails(result: TransactResult, with: EngulfError) {
+    assert_eq!(result.assert_abort_as::<EngulfError>(), with);
+}
+
+fn aim(x: i32, y: i32) -> Wish {
+    Wish { aim: Spot { x, y }, ..Wish::default() }
+}
+
+/// Of a test alone: small and always the same.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, most: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 20) % most
+    }
+}
+
+impl Session {
+    /// Every token that the contract holds is somewhere in its books.
+    fn assert_whole(&self) {
+        let Books { arena, dots, waiting, owed } = self.books();
+        assert_eq!(self.held("game"), (arena + dots + waiting + owed) as i128, "{:?}", self.books());
+    }
+
+    fn sitters(&self) -> Vec<Option<Sitter>> {
+        self.run("anyone", || game().sitters()).assert_return_as()
+    }
+
+    fn round(&self) -> (u32, u64, bool) {
+        self.run("anyone", || game().round()).assert_return_as()
+    }
+
+    fn standings(&self) -> Vec<Winner> {
+        self.run("anyone", || game().standings()).assert_return_as()
+    }
+
+    fn outs(ran: &TransactResult) -> Vec<Out> {
+        ran.filter_events::<OutEvent>(&who("game")).iter().map(|e| e.payload().out).collect()
+    }
+
+    /// Ticks until somebody is out.
+    fn tick_to_out(&self) -> Out {
+        for _ in 0..400 {
+            if let Some(out) = Self::outs(&self.tick()).first() {
+                return *out;
+            }
+        }
+        panic!("nobody got out");
+    }
+}
+
+/// Alice has `mine` in one piece and bob `theirs`, right beside each other, with nothing else there.
+fn face(s: &Session, mine: u64, theirs: u64) {
+    s.put(move |arena, _, dots| {
+        for (n, dot) in dots.iter_mut().enumerate() {
+            arena.pool += core::mem::take(dot).worth as u64 * (n < DOTS) as u64;
+        }
+        arena.viruses.clear();
+        arena.pool += arena.pieces.iter().map(|p| p.worth).sum::<u64>() - mine - theirs;
+        arena.pieces.clear();
+        for (id, worth, x) in [(0, mine, 0), (PIECES as u32, theirs, 5 * 16)] {
+            arena.pieces.push(Piece { id, at: Spot { x, y: 0 }, worth, ..Piece::default() });
+        }
+        for life in &mut arena.lives {
+            life.safe = 0;
+        }
+    });
+}
+
+#[test]
+fn money_only_moves() {
+    let mut dice = Dice(7);
+    let mut arena = Arena::new(3);
+    let mut ground = Ground::new(vec![Dot::default(); DOTS]);
+    let mut wishes = [Wish::default(); SEATS];
+    let (mut put_in, mut taken_out, mut seen) = (0, 0, [0u32; 4]);
+    for step in 0..60_000 {
+        for (n, wish) in wishes.iter_mut().enumerate() {
+            if arena.worths()[n] == 0 {
+                if dice.roll(40) == 0 {
+                    *wish = Wish::default();
+                    arena.enter(n, ARENA);
+                    put_in += STAKE;
+                }
+                continue;
+            }
+            match dice.roll(200) {
+                0..8 => wish.aim = Spot { x: dice.roll(9000) as i32 - 4500, y: dice.roll(9000) as i32 - 4500 },
+                8..11 => wish.splits += 1,
+                11..20 => wish.shots += 1,
+                20 if dice.roll(20) == 0 => wish.leaves = true,
+                _ => {}
+            }
+        }
+        let side = if step % 3000 > 2500 { ARENA / 3 } else { ARENA };
+        let mut outs = arena.step(&mut ground, &wishes, 20 + dice.roll(180) as u32, side);
+        if step % 3000 == 2999 {
+            outs.extend(arena.finish(&mut ground));
+        }
+        for out in outs {
+            seen[out.why as usize] += 1;
+            if out.why != Why::Eaten {
+                taken_out += out.worth;
+            }
+        }
+        seen[3] += arena.viruses.iter().filter(|v| v.worth > 0).count() as u32;
+        let dots: u64 = ground.dots.iter().map(|d| d.worth as u64).sum();
+        assert_eq!(arena.money() + dots + taken_out, put_in, "step {step}");
+        assert!(arena.pieces.iter().all(|p| p.worth > 0 && inside(p.at, side) == p.at), "step {step}");
+        for n in 0..SEATS {
+            let mut ids: Vec<_> = arena.pieces.iter().filter(|p| seat(p) == n).map(|p| p.id).collect();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), arena.pieces.iter().filter(|p| seat(p) == n).count(), "a piece each has its own number");
+        }
+        assert_eq!(Arena::decode(&arena.encode()), arena, "step {step}");
+    }
+    assert!(seen.iter().all(|n| *n > 50), "{seen:?} is too little of something to say much");
+}
+
+/// `src/rules.test.ts` plays the same game with the page's copy of the rules, and has to come to the same rows.
+/// `ROWS=1 cargo test -p engulf` writes them anew.
+#[test]
+fn the_page_can_check_its_rules_against_these() {
+    let mut dice = Dice(21);
+    let mut arena = Arena::new(5);
+    let mut ground = Ground::new(vec![Dot::default(); DOTS]);
+    let mut wishes = [Wish::default(); SEATS];
+    let mut rows = String::new();
+    for step in 1..=8000 {
+        for n in 0..SEATS {
+            let (kind, x, y) = (dice.roll(200), dice.roll(40_000) as i32 - 20_000, dice.roll(40_000) as i32 - 20_000);
+            if arena.worths()[n] == 0 {
+                if kind < 5 {
+                    wishes[n] = Wish::default();
+                    arena.enter(n, ARENA);
+                }
+                continue;
+            }
+            match kind {
+                0..8 => wishes[n].aim = Spot { x, y },
+                8..11 => wishes[n].splits += 1,
+                11..20 => wishes[n].shots += 1,
+                20 if x > 18_000 => wishes[n].leaves = true,
+                _ => {}
+            }
+        }
+        let left = 40_000 - step % 4000 * 10;
+        let outs = arena.step(&mut ground, &wishes, 30 + dice.roll(60) as u32, side(left));
+        let outs = if step % 4000 == 0 { arena.finish(&mut ground).len() } else { outs.len() };
+        if step % 100 == 0 {
+            let at = arena.pieces.iter().fold((0, 0), |sum, p| (sum.0 + p.at.x, sum.1 + p.at.y));
+            let dots: u64 = ground.dots.iter().map(|d| d.worth as u64 * (d.at.x + 30_000) as u64).sum();
+            let hits: u32 = arena.viruses.iter().map(|v| v.hits).sum();
+            let all = (arena.pieces.len(), arena.shots.len(), arena.viruses.len());
+            rows += &format!("{step} {} {} {} {} {} {hits} {} {} {dots} {outs}\n", arena.random, arena.pool, all.0, all.1, all.2, at.0, at.1);
+        }
+    }
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/steps.txt");
+    if std::env::var("ROWS").is_ok() {
+        std::fs::write(file, &rows).unwrap();
+    }
+    assert_eq!(rows, std::fs::read_to_string(file).unwrap());
+}
+
+#[test]
+fn the_contract_holds_what_its_books_say_through_whole_rounds() {
+    let s = Session::open(&NAMES);
+    let mut dice = Dice(11);
+    let mut wishes = [Wish::default(); SEATS];
+    let (mut calls, mut paid, mut rounds) = (0, 0, 0);
+    for step in 0..450 {
+        // Short rounds.
+        if step % 150 == 100 {
+            s.put(|_, clock, _| clock.ends = clock.ends.min(clock.at + 100));
+        }
+        // Not all in every step, as each is a call of its own.
+        for _ in 0..2 {
+            let n = dice.roll(SEATS as u64) as usize;
+            let (name, seat) = (NAMES[n], n as u32);
+            if s.sitters()[n].is_none() {
+                wishes[n] = Wish::default();
+                s.enter(name, seat).assert_success();
+            } else {
+                let wish = &mut wishes[n];
+                wish.aim = Spot { x: dice.roll(9000) as i32 - 4500, y: dice.roll(9000) as i32 - 4500 };
+                wish.splits += (dice.roll(8) == 0) as u32;
+                wish.shots += (dice.roll(4) == 0) as u32;
+                wish.leaves = dice.roll(30) == 0;
+                calls += 1;
+                s.steer(name, seat, calls, *wish).assert_success();
+            }
+        }
+        let ran = s.tick();
+        ran.assert_success();
+        paid += Session::outs(&ran).iter().filter(|o| o.why != Why::Eaten).count();
+        rounds += ran.filter_events::<RoundEvent>(&who("game")).len();
+        s.assert_whole();
+    }
+    assert!(paid > 20 && rounds > 4, "{paid} paid in {rounds} rounds");
+    let worth = s.books().arena + s.books().dots + s.books().waiting + s.books().owed;
+    let before: i128 = NAMES.iter().map(|name| s.held(name)).sum();
+    s.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(ROOM)).assert_success();
+    s.pass(10);
+    assert_eq!(s.books(), Books { arena: 0, dots: 0, waiting: 0, owed: 0 });
+    assert_eq!(s.held("game"), 0);
+    assert_eq!(NAMES.iter().map(|name| s.held(name)).sum::<i128>(), before + worth as i128);
+}
+
+#[test]
+fn a_stake_becomes_a_cell_and_comes_back_three_seconds_after_the_wish() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 3).assert_success();
+    assert_eq!(s.held("ann"), PURSE - STAKE as i128);
+    assert_eq!(s.books().waiting, STAKE);
+    s.tick();
+    assert_eq!(s.sitters()[3].unwrap().is_in, true);
+    assert_eq!(s.books().waiting, 0);
+    s.steer("ann", 3, 1, Wish { leaves: true, ..aim(0, 0) });
+    let start = s.now.get();
+    let out = s.tick_to_out();
+    let took = (s.now.get() - start) / 1_000_000;
+    assert!((LEAVE_MS as u64..LEAVE_MS as u64 + 3 * BEAT_MS as u64).contains(&took), "{took}");
+    assert_eq!((out.seat, out.why), (3, Why::Left));
+    s.tick();
+    assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
+    assert_eq!(s.standings(), vec![Winner { player: who("ann"), worth: (out.worth / CENT) as u32 }]);
+    s.assert_whole();
+}
+
+#[test]
+fn whoever_changes_their_mind_stays() {
+    let s = Session::open(&["ann"]);
+    s.enter("ann", 0);
+    s.tick();
+    s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
+    for _ in 0..40 {
+        s.tick();
+    }
+    s.steer("ann", 0, 2, aim(0, 0));
+    for _ in 0..80 {
+        assert!(Session::outs(&s.tick()).is_empty());
+    }
+}
+
+#[test]
+fn whoever_falls_silent_is_paid_after_fifteen_seconds() {
+    let s = Session::open(&["ann"]);
+    s.enter("ann", 0);
+    let start = s.now.get();
+    let out = s.tick_to_out();
+    let took = (s.now.get() - start) / 1_000_000;
+    assert_eq!(out.why, Why::Left);
+    assert!((15_000..15_300).contains(&took), "{took}");
+    s.tick();
+    assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
+}
+
+#[test]
+fn the_bigger_eats_the_smaller_and_has_all_of_its_money() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0);
+    s.enter("bob", 1);
+    s.tick();
+    // Not quite a quarter bigger is not enough.
+    face(&s, 40_000_000, 33_000_000);
+    assert!(Session::outs(&s.tick()).is_empty());
+    face(&s, 40_000_000, 32_000_000);
+    let out = s.tick_to_out();
+    assert_eq!((out.seat, out.why, out.by), (1, Why::Eaten, 0));
+    s.assert_whole();
+    let held = s.held("bob");
+    s.tick();
+    assert_eq!(s.held("bob"), held, "nothing is owed to whoever was eaten");
+    s.enter("bob", 1).assert_success();
+}
+
+#[test]
+fn nobody_eats_whoever_just_came_nor_is_eaten_by_them() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0);
+    s.enter("bob", 1);
+    s.tick();
+    for safe in [0, 1] {
+        face(&s, 60_000_000, 20_000_000);
+        s.put(move |arena, _, _| arena.lives[safe].safe = SAFE_MS);
+        assert!(Session::outs(&s.tick()).is_empty());
+    }
+}
+
+#[test]
+fn only_its_player_steers_a_seat_and_an_old_call_changes_nothing() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0);
+    fails(s.steer("bob", 0, 1, aim(0, 0)), EngulfError::NotAllowed);
+    fails(s.enter("bob", 0), EngulfError::SeatTaken);
+    fails(s.enter("bob", SEATS as u32), EngulfError::SeatTaken);
+    fails(s.enter("ann", 1), EngulfError::AlreadyIn);
+    s.tick();
+    fails(s.enter("ann", 1), EngulfError::AlreadyIn);
+    s.steer("ann", 0, 5, aim(0, 0)).assert_success();
+    s.steer("ann", 0, 4, Wish { leaves: true, splits: 9, ..aim(0, 0) }).assert_success();
+    s.tick();
+    let arena = |s: &Session| s.books().arena;
+    let before = arena(&s);
+    for _ in 0..70 {
+        s.tick();
+    }
+    assert!(s.sitters()[0].is_some() && arena(&s) <= before + SCATTER);
+}
+
+#[test]
+fn a_far_pointer_makes_nobody_faster() {
+    let far = |x: i32| {
+        let s = Session::open(&["ann"]);
+        s.enter("ann", 0);
+        s.tick();
+        s.put(|arena, _, _| {
+            arena.pieces[0].at = Spot::default();
+            arena.viruses.clear();
+        });
+        s.steer("ann", 0, 1, aim(x, 0)).assert_success();
+        let at = std::rc::Rc::new(std::cell::Cell::new(0));
+        s.tick();
+        let ran = s.run("game", || {
+            let game = thruput_sdk::storage::contract_state_root::<Engulf>();
+            game.look().pieces[0].at.x
+        });
+        at.set(ran.assert_return_as::<i32>());
+        at.get()
+    };
+    assert_eq!(far(FAR), far(i32::MAX));
+    assert!(far(FAR) <= speed(radius(STAKE - SCATTER)) * 60 / 1000);
+}
+
+#[test]
+fn a_round_ends_by_itself_and_pays_everyone() {
+    let s = Session::open(&["ann", "bob", "cat"]);
+    for (n, name) in ["ann", "bob"].into_iter().enumerate() {
+        s.enter(name, n as u32);
+    }
+    s.tick();
+    face(&s, 60_000_000, 30_000_000);
+    s.put(|arena, clock, _| {
+        arena.pieces[1].at.x = 9000;
+        clock.ends = clock.at + SHUT_MS;
+    });
+    // Too late for this round.
+    s.enter("cat", 2).assert_success();
+    s.tick();
+    assert_eq!(s.sitters()[2].unwrap().is_in, false);
+    s.put(|_, clock, _| clock.ends = clock.at + 1);
+    let last = s.tick();
+    let mut outs = Session::outs(&last);
+    outs.sort_by_key(|o| o.seat);
+    assert_eq!(outs.iter().map(|o| (o.seat, o.why)).collect::<Vec<_>>(), [(0, Why::Over), (1, Why::Over)]);
+    let winner = last.filter_events::<RoundEvent>(&who("game"))[0].payload().winner.clone().unwrap();
+    assert_eq!((winner.player, winner.worth), (who("ann"), (outs[0].worth / CENT) as u32));
+    s.assert_whole();
+    s.tick();
+    s.tick();
+    s.assert_whole();
+    assert_eq!(s.held("ann"), PURSE - STAKE as i128 + outs[0].worth as i128);
+    assert_eq!(s.held("bob"), PURSE - STAKE as i128 + outs[1].worth as i128);
+    assert_eq!((s.round().0, s.round().2), (1, true));
+    s.pass(REST_MS);
+    s.tick();
+    assert_eq!((s.round().0, s.round().2), (2, false));
+    assert!(s.sitters()[2].unwrap().is_in);
+    // What lay about is in the new round.
+    assert!(s.books().arena + s.books().dots > STAKE);
+}
+
+#[test]
+fn a_stake_that_waits_can_be_taken_back() {
+    let s = Session::open(&["ann", "bob"]);
+    s.enter("ann", 0);
+    s.tick();
+    s.put(|_, clock, _| clock.ends = clock.at + SHUT_MS);
+    s.enter("bob", 1);
+    s.tick();
+    s.steer("bob", 1, 1, Wish { leaves: true, ..aim(0, 0) }).assert_success();
+    s.tick();
+    s.tick();
+    assert_eq!(s.held("bob"), PURSE);
+    assert!(s.sitters()[1].is_none());
+    s.assert_whole();
+}
+
+#[test]
+fn a_payment_that_the_token_refuses_stays_owed() {
+    let s = Session::open(&["ann"]);
+    s.enter("ann", 0);
+    s.tick();
+    // More than there is, so that it has to refuse.
+    s.put(|arena, _, _| arena.pieces[0].worth += STAKE);
+    s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
+    let out = s.tick_to_out();
+    assert_eq!(s.books().owed, out.worth);
+    fails(s.run("bob", || game().collect(&who("ann"))), EngulfError::NothingOwed);
+    s.pass(5);
+    s.fill_purse(3, "bob");
+    s.run("bob", || token().transfer(&who("game"), STAKE as i128)).assert_success();
+    s.pass(5);
+    s.run("bob", || game().collect(&who("ann"))).assert_success();
+    s.pass(5);
+    assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
+    assert_eq!(s.books().owed, 0);
+    fails(s.run("bob", || game().collect(&who("ann"))), EngulfError::NothingOwed);
+}
+
+#[test]
+fn a_big_cell_bursts_on_a_virus_and_a_small_one_hides_there() {
+    for (worth, pieces) in [(STAKE, 1), (5 * STAKE, PIECES)] {
+        let mut arena = Arena::new(1);
+        let mut ground = Ground::new(vec![Dot::default(); DOTS]);
+        arena.viruses.truncate(1);
+        arena.viruses[0] = Virus { worth: SHOT, ..Virus::default() };
+        arena.pieces.push(Piece { worth, ..Piece::default() });
+        arena.step(&mut ground, &[Wish::default(); SEATS], 50, ARENA);
+        assert_eq!(arena.pieces.len(), pieces);
+        let is_there = arena.viruses.iter().any(|v| v.at == Spot::default());
+        assert_eq!(is_there, pieces == 1);
+        let dots: u64 = ground.dots.iter().map(|d| d.worth as u64).sum();
+        assert_eq!(arena.money() + dots, worth + SHOT);
+    }
+}
+
+#[test]
+fn five_shots_into_a_virus_send_out_another_with_their_money() {
+    let mut arena = Arena::new(1);
+    let mut ground = Ground::new(vec![Dot::default(); DOTS]);
+    arena.viruses = vec![Virus { at: Spot { x: 250 * 16, y: 0 }, ..Virus::default() }];
+    arena.pieces.push(Piece { worth: STAKE, ..Piece::default() });
+    let mut wishes = [Wish::default(); SEATS];
+    // Far enough to point at it, too near to walk there meanwhile.
+    wishes[0].aim = Spot { x: 160, y: 0 };
+    for shots in 1..=HITS {
+        wishes[0].shots = shots;
+        for _ in 0..8 {
+            arena.step(&mut ground, &wishes, 50, ARENA);
+        }
+    }
+    let sent = arena.viruses.iter().find(|v| v.worth == HITS as u64 * SHOT).expect("a new one with the money");
+    assert!(sent.at.x > 400 * 16 && sent.at.y == 0, "{sent:?}");
+    // As many as were there, the one that was hit among them.
+    assert!(arena.viruses.iter().any(|v| v.at.x == 250 * 16 && v.worth == 0 && v.hits == 0));
+}
+
+#[test]
+fn pieces_stay_apart_and_join_after_a_while() {
+    let mut arena = Arena::new(1);
+    let mut ground = Ground::new(vec![Dot::default(); DOTS]);
+    arena.viruses.clear();
+    arena.pieces.push(Piece { worth: 2 * STAKE, ..Piece::default() });
+    let mut wishes = [Wish::default(); SEATS];
+    wishes[0].splits = 1;
+    wishes[0].aim = Spot { x: 100 * 16, y: 0 };
+    let mut joined = None;
+    for step in 0..400 {
+        arena.viruses.clear();
+        arena.step(&mut ground, &wishes, 50, ARENA);
+        if step == 40 {
+            let [a, b] = arena.pieces[..] else { panic!("{:?}", arena.pieces) };
+            let far = ((a.at.x - b.at.x) as f64).hypot((a.at.y - b.at.y) as f64);
+            assert!(far > (radius(a.worth) + radius(b.worth)) as f64 * 0.9, "{far}");
+        }
+        if arena.pieces.len() == 1 {
+            joined = joined.or(Some(step * 50));
+        }
+        wishes[0].aim = Spot::default();
+    }
+    let joined = joined.expect("they join");
+    assert!((APART_MS..APART_MS + 6000).contains(&joined), "{joined}");
+}
+
+#[test]
+fn a_big_one_leaks_and_a_stake_does_not() {
+    let mut arena = Arena::new(1);
+    let mut ground = Ground::new(vec![Dot::default(); DOTS]);
+    for (id, worth, x) in [(0, 10 * STAKE, 0), (PIECES as u32, STAKE, 15_000)] {
+        arena.pieces.push(Piece { id, worth, at: Spot { x, y: 9000 }, ..Piece::default() });
+    }
+    for _ in 0..20 {
+        arena.viruses.clear();
+        arena.step(&mut ground, &[Wish::default(); SEATS], 50, ARENA);
+    }
+    let worths = arena.worths();
+    assert!(worths[0] < 10 * STAKE && worths[0] > 9 * STAKE, "{worths:?}");
+    assert!(worths[1] >= STAKE);
+}
+
+#[test]
+fn the_standings_keep_the_most_that_each_got_out_with() {
+    let mut state = Vec::new();
+    for n in 0..20u32 {
+        state.extend(who(&format!("winner {n}")).as_slice());
+        state.extend((3000 - n * 100).to_be_bytes());
+    }
+    let s = Session::new();
+    s.receive(HOME, &state).assert_success();
+    s.pass(10);
+    s.fill_purse(2, "ann");
+    let go = |worth: u64| {
+        s.enter("ann", 0).assert_success();
+        s.tick();
+        s.put(move |arena, _, _| {
+            arena.viruses.clear();
+            arena.pieces[0].worth = worth;
+        });
+        s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
+        let ran = loop {
+            let ran = s.tick();
+            if !Session::outs(&ran).is_empty() {
+                break ran;
+            }
+        };
+        ran.filter_events::<CommitEvent>(&who("port")).len()
+    };
+    assert_eq!(go(STAKE / 5), 0, "not enough for a place");
+    assert_eq!(go(STAKE * 4), 1);
+    let mine = |s: &Session| s.standings().iter().position(|w| w.player == who("ann"));
+    let at = mine(&s).unwrap();
+    assert_eq!(s.standings().len(), BEST);
+    assert_eq!(go(STAKE), 0, "less than before changes nothing");
+    assert_eq!(mine(&s), Some(at));
+}
+
+#[test]
+fn strangers_and_a_second_room_are_refused() {
+    let s = Session::new();
+    assert!(!s.receive(StellarAddress::Contract([9; 32]), &[]).is_success());
+    s.pass(10);
+    fails(s.enter("ann", 0), EngulfError::WrongRoom);
+    s.receive(HOME, &[]).assert_success();
+    s.pass(10);
+    fails(s.run("ann", || FlybyTickClient::new(&who("game")).flyby_tick(ROOM)), EngulfError::NotAllowed);
+    s.pass(10);
+    fails(s.run("ann", || FlybyAppClient::new(&who("game")).flyby_release(ROOM)), EngulfError::NotAllowed);
+}
