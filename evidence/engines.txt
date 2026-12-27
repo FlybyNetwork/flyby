@@ -1,0 +1,20 @@
+Sun Dec 27 07:02:53 AM UTC 2026
+Model name:                              AMD EPYC-Genoa Processor
+pub3, round 1, players taps programs 1 1000 1: 1000 of 1000 taps by 1 players, 84 a second, 110 blocks/s sign to confirmed: median 11.6 ms, p95 16.2 ms, worst 37.6 ms 
+pub3, round 1, players taps programs 50 100 4: 5000 of 5000 taps by 50 players, 1070 a second, 122 blocks/s sign to confirmed: median 40.1 ms, p95 68.7 ms, worst 156.2 ms 
+pub3, round 1, players taps programs 200 60 6: 12000 of 12000 taps by 200 players, 1189 a second, 73 blocks/s sign to confirmed: median 144.6 ms, p95 197.1 ms, worst 2611.9 ms 
+release, round 1, players taps programs 1 1000 1: 1000 of 1000 taps by 1 players, 48 a second, 97 blocks/s sign to confirmed: median 20.3 ms, p95 26.7 ms, worst 45.6 ms 
+release, round 1, players taps programs 50 100 4: 5000 of 5000 taps by 50 players, 659 a second, 57 blocks/s sign to confirmed: median 68.5 ms, p95 104.5 ms, worst 202.5 ms 
+release, round 1, players taps programs 200 60 6: 12000 of 12000 taps by 200 players, 916 a second, 52 blocks/s sign to confirmed: median 156.8 ms, p95 231.0 ms, worst 5146.7 ms 
+pub3, round 2, players taps programs 1 1000 1: 1000 of 1000 taps by 1 players, 88 a second, 109 blocks/s sign to confirmed: median 10.9 ms, p95 15.9 ms, worst 32.9 ms 
+pub3, round 2, players taps programs 50 100 4: 5000 of 5000 taps by 50 players, 1144 a second, 122 blocks/s sign to confirmed: median 37.5 ms, p95 66.5 ms, worst 178.7 ms 
+pub3, round 2, players taps programs 200 60 6: 12000 of 12000 taps by 200 players, 1437 a second, 81 blocks/s sign to confirmed: median 125.9 ms, p95 175.9 ms, worst 306.5 ms 
+release, round 2, players taps programs 1 1000 1: 1000 of 1000 taps by 1 players, 49 a second, 99 blocks/s sign to confirmed: median 20.1 ms, p95 23.8 ms, worst 33.9 ms 
+release, round 2, players taps programs 50 100 4: 5000 of 5000 taps by 50 players, 751 a second, 63 blocks/s sign to confirmed: median 60.3 ms, p95 88.5 ms, worst 201.3 ms 
+release, round 2, players taps programs 200 60 6: 12000 of 12000 taps by 200 players, 940 a second, 56 blocks/s sign to confirmed: median 157.0 ms, p95 219.1 ms, worst 4692.9 ms 
+pub3, round 3, players taps programs 1 1000 1: 1000 of 1000 taps by 1 players, 84 a second, 105 blocks/s sign to confirmed: median 11.5 ms, p95 16.5 ms, worst 24.6 ms 
+pub3, round 3, players taps programs 50 100 4: 5000 of 5000 taps by 50 players, 1069 a second, 118 blocks/s sign to confirmed: median 40.2 ms, p95 66.8 ms, worst 152.0 ms 
+pub3, round 3, players taps programs 200 60 6: 12000 of 12000 taps by 200 players, 1305 a second, 74 blocks/s sign to confirmed: median 133.7 ms, p95 184.8 ms, worst 1998.1 ms 
+release, round 3, players taps programs 1 1000 1: 1000 of 1000 taps by 1 players, 49 a second, 99 blocks/s sign to confirmed: median 20.1 ms, p95 24.6 ms, worst 40.3 ms 
+release, round 3, players taps programs 50 100 4: 5000 of 5000 taps by 50 players, 749 a second, 66 blocks/s sign to confirmed: median 61.7 ms, p95 85.2 ms, worst 167.6 ms 
+release, round 3, players taps programs 200 60 6: not confirmed: {   'NoAnswer: No answer to the call: The engine dropped the transaction: expired': 6 } 
