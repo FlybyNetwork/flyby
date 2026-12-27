@@ -6,10 +6,10 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
+import { patient } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { patient } from "./patient.ts";
 import { earned, Payer } from "./payer.ts";
 import { stream } from "./stream.ts";
 

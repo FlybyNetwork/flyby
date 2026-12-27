@@ -3,7 +3,7 @@
    The ids keep an app's own rules for buttons out. */
 
 [data-sign][data-sign][data-sign] {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 36px; height: 36px; margin: 0; padding: 0 14px;
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 36px; height: 36px; margin: 0; padding: 0 14px;
   font: 500 14px/1 var(--sign-font); letter-spacing: 0; text-transform: none; white-space: nowrap; font-variant-numeric: tabular-nums;
   color: var(--sign-on-accent); background: var(--sign-accent); border: 1px solid var(--sign-accent); border-radius: min(var(--sign-radius) * 0.7, 18px);
   box-shadow: none; cursor: pointer; touch-action: manipulation; transition: background-color 0.12s, border-color 0.12s;
@@ -35,7 +35,10 @@
 #sign .sign-box { position: relative; padding: 24px; }
 #sign h2 { display: flex; align-items: center; gap: 8px; min-height: 24px; padding-right: 32px; font: 600 18px/24px var(--sign-title-font); letter-spacing: -0.01em; text-transform: none; text-wrap: balance; color: inherit; }
 #sign .sign-line { margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--sign-quiet); }
-#sign .sign-round { display: grid; place-items: center; width: 32px; height: 32px; color: var(--sign-quiet); border-radius: min(var(--sign-radius), 16px); }
+#sign .sign-round { position: relative; display: grid; place-items: center; width: 32px; height: 32px; color: var(--sign-quiet); border-radius: min(var(--sign-radius), 16px); }
+/* A thumb gets 44 px. */
+[data-sign]::after, #sign .sign-round::after { content: ""; position: absolute; inset: -5px; }
+#sign .sign-round::after { inset: -6px; }
 #sign .sign-round:hover { color: var(--sign-ink); }
 #sign .sign-round svg { width: 20px; height: 20px; }
 #sign .sign-close { position: absolute; top: 20px; right: 16px; }

@@ -5,11 +5,11 @@ import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
+import { patient } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { Owner } from "./owner.ts";
-import { patient } from "./patient.ts";
 import { PRICE, Shop } from "./shop.ts";
 
 const SHOWN = 8;
