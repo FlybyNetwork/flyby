@@ -42,6 +42,7 @@ if (process.send) {
     isLow: () => false,
     isFull: () => false,
     waysOut: () => new Map(),
+    names: { of: () => ({}), set: async () => "", ban: () => {}, stop: async () => {} },
     faucet: async () => {},
   });
   process.on("message", () => process.send!(process.cpuUsage()));
