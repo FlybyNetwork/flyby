@@ -537,7 +537,7 @@ async function open() {
     button.disabled = true;
     try {
       const to = cashTo;
-      const account = explorer(flyby, "account", to);
+      const account = explorer(flyby, to.startsWith("C") ? "contract" : "account", to);
       let line: Node | undefined;
       const sent = await player.cashOut(to, () => {
         if (line) line.textContent = `${count(units(sent), 2)} XLM back on Stellar`;
