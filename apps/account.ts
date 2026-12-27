@@ -2,7 +2,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { addressOf, type ContractSigner, engineAddress, type Flyby, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractAddress } from "@thruputchain/client";
-import { STORAGE } from "./storage.ts";
+import { fund, STORAGE } from "./storage.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
 export type How = "test" | "wallet" | "passkey";
@@ -126,7 +126,8 @@ export class Account {
     // A contract is not listed as an account; a passkey's was made and filled just before.
     const contract = !!wallet && "payer" in wallet;
     const exists = contract || (await stellar.getAccount(account).then(() => true, () => false));
-    await this.flyby.faucet(this.address, exists ? undefined : account, STORAGE).catch((e) => {
+    const funded = exists ? fund(this.flyby, this.address) : this.flyby.faucet(this.address, account, STORAGE);
+    await funded.catch((e) => {
       // One who was here before may need nothing more, and the next steps tell if not.
       if (!exists) throw e;
       console.warn("No new funds:", e);
