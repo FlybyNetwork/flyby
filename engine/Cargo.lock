@@ -901,6 +901,7 @@ version = "0.1.0"
 dependencies = [
  "flyby-engine",
  "flyby-feed",
+ "flyby-port",
  "flyby-token",
  "tapline",
  "thruput-erc20-if",

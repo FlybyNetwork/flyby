@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tapline: tap where the line goes next</title>
     <meta name="description" content="Tap a square on Bitcoin's chart. If the line touches it, you win." />
-    <meta name="theme-color" content="#f3f0e6" />
+    <meta name="theme-color" content="#0a0f12" />
     <link rel="icon" href="/favicon.svg" />
     <link rel="preload" href="/market.json" as="fetch" crossorigin />
     <meta property="og:type" content="website" />
@@ -22,44 +22,69 @@
     <header>
       <h1><a href="/about/" title="What Tapline is">Tapline</a></h1>
       <nav id="pairs" aria-label="Price to play on"><a href="/">BTC</a><a href="/?xlm">XLM</a></nav>
-      <p aria-live="off"><small id="of">Bitcoin now</small><span id="price"></span></p>
-      <div id="stakes" role="radiogroup" aria-label="Stake per tap"></div>
-      <p id="balance"><span>Balance</span> <b>–</b></p>
-      <button id="cash" type="button" hidden>Cash out</button>
+      <div id="market" aria-live="off">
+        <p><small id="of">Bitcoin now</small> <span id="price"></span>
+          <svg id="way" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 9 8.5H1z" /></svg></p>
+        <p id="changes"></p>
+      </div>
+      <p id="trip" title="How long the page's calls to the session take, there and back"></p>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
+      <button id="sign" type="button" hidden>Sign up / Log in</button>
     </header>
     <main>
       <canvas
         id="chart" tabindex="0" role="application"
-        aria-label="Bitcoin's price with squares you can tap. Arrow keys choose a square, Enter taps it."
+        aria-label="Bitcoin's price with squares you can tap. Arrow keys choose a square, Enter taps it, 1 to 3 pick the stake."
       ></canvas>
       <p id="said" role="status"></p>
+      <p id="closed" role="status"></p>
+    </main>
+    <aside aria-label="Your game">
+      <section id="money">
+        <p id="balance"><span>Balance</span> <b>–</b></p>
+        <p id="coming" aria-hidden="true"></p>
+        <button id="cash" type="button" hidden>Cash out</button>
+      </section>
+      <section id="stake">
+        <h2>Stake</h2>
+        <div id="stakes" role="radiogroup" aria-label="Stake per tap"></div>
+      </section>
+      <p id="brief" aria-hidden="true"><b></b> <span></span></p>
       <section id="start">
         <h2>Tap a square. If the line touches it, you win.</h2>
         <p id="line">The line is Bitcoin's price, live.</p>
-        <p><span class="wide" id="square">Each square is five seconds and five dollars of Bitcoin's price.</span> The number is what it pays. Your first tap comes with 1,000 test dollars.</p>
+        <p><span id="square">Each square is five seconds and five dollars of Bitcoin's price.</span> The number is what it pays. <span id="ahead"></span></p>
+        <p>Your first tap comes with 1,000 test dollars.</p>
         <p><span id="keeps">In our test on past prices the pool kept about 4 of every 100 staked.</span> <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
-        <p id="meanwhile" hidden><a href="/about/#practice">Play a practice round</a> until it is back.</p>
       </section>
-      <section id="out" role="dialog" aria-labelledby="sum" hidden>
-        <h2 id="sum">Cash out</h2>
-        <button id="again" type="button" hidden></button>
-        <div id="new">
-          <p>These are test dollars, worth nothing. They go to an account of your own on Stellar's test network. <span id="none">If you have none, your device makes one now.</span></p>
-          <button id="passkey" type="button" hidden>Use your fingerprint, face or device PIN</button>
-          <button id="connect" type="button" hidden>Use a Stellar wallet you have</button>
-          <button id="test" type="button" hidden>Use a test account</button>
-        </div>
-        <button id="old" type="button" hidden></button>
-        <p id="step" role="status"></p>
-        <button id="stay" type="button">Keep playing</button>
+      <p id="meanwhile" hidden><a href="/about/#practice">Play a practice round</a> until it is back.</p>
+      <section id="now">
+        <h2>Open <span id="count">0</span></h2>
+        <p id="nothing" hidden>Tap a square to place a bet.</p>
+        <ul id="taps"></ul>
       </section>
-      <p id="notice" role="status"></p>
-      <p id="closed" role="status"></p>
-    </main>
+      <section id="ended" hidden>
+        <h2>Last results</h2>
+        <ul id="results"></ul>
+      </section>
+    </aside>
+    <section id="out" role="dialog" aria-labelledby="sum" hidden>
+      <h2 id="sum">Cash out</h2>
+      <button id="again" type="button" hidden></button>
+      <div id="new">
+        <p>These are test dollars, worth nothing. They go to an account of your own on Stellar's test network. <span id="none">If you have none, your device makes one now.</span></p>
+        <button id="passkey" type="button" hidden>Use your fingerprint, face or device PIN</button>
+        <button id="connect" type="button" hidden>Use a Stellar wallet you have</button>
+        <button id="test" type="button" hidden>Use a test account</button>
+      </div>
+      <button id="old" type="button" hidden></button>
+      <p id="step" role="status"></p>
+      <button id="stay" type="button">Keep playing</button>
+    </section>
+    <p id="notice" role="status"></p>
     <footer>
       <p id="terms">Test dollars, worth nothing. <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
-      <p><span id="speed"></span> <span id="on">Each tap is a contract call on <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar.</span></p>
+      <p id="calls"><span id="speed"></span> <span id="on">Each tap is a contract call on <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar.</span></p>
       <ul id="log"></ul>
     </footer>
     <script type="module" src="/src/main.ts"></script>

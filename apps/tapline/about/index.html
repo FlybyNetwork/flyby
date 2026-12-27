@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tapline: tap where the line goes next</title>
     <meta name="description" content="Bitcoin's price draws a line across a grid. Tap a square, and if the line touches it, you win. Test money only, on a test network." />
-    <meta name="theme-color" content="#f3f0e6" />
+    <meta name="theme-color" content="#0a0f12" />
     <link rel="icon" href="/favicon.svg" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tapline" />
@@ -76,7 +76,7 @@
         <ol id="steps">
           <li><button type="button">Tap</button><p>Your browser signs a call to Tapline's contract with a key it made for you. The stake moves and the full payout is set aside.</p></li>
           <li><button type="button">Confirmed</button><p>The session puts it in a block. Signing a tap to seeing it confirmed took 76&nbsp;ms at the median from a home 47&nbsp;ms away, there and back. On the server itself a simple call took 15&nbsp;ms at the median, with our own patches to the engine.</p></li>
-          <li><button type="button">Settled</button><p>Once the price touches your square, anyone may call for it to be paid, from the column's third second on. If the column ends untouched, the stake goes to the pool.</p></li>
+          <li><button type="button">Settled</button><p>Once the price touches your square, anyone may call for it to be paid, and our keeper does so at once. If the column ends untouched, the stake goes to the pool.</p></li>
           <li><button type="button">Cashed out</button><p>Your balance goes back to Stellar as a real transaction. Cash-outs leave one per ledger, so a queue takes longer.</p></li>
         </ol>
         <p class="note">An example tap. In the drawing, only the 76&nbsp;ms is a measurement. The rest depends on the price, on you, and on Stellar.</p>
@@ -93,10 +93,10 @@
           </figure>
           <dl>
             <div><dt>1.05× to 25×</dt><dd>What a square can pay. Anything likelier or less likely than that is not sold.</dd></div>
-            <div><dt>1 second</dt><dd>How long before a column starts that taps on it close. On XLM's board it is six.</dd></div>
-            <div><dt>8 columns</dt><dd>The most on sale at once. That is as far ahead as you can tap.</dd></div>
+            <div><dt>5 seconds</dt><dd>How long before a column starts that taps on it close. So the next column is never on sale.</dd></div>
+            <div><dt>40 seconds</dt><dd>As far ahead as you can tap. That leaves seven columns on sale.</dd></div>
             <div><dt>1/20</dt><dd>The most of its free pool the game can lose on one column. That share is set aside first.</dd></div>
-            <div><dt>4 of 100</dt><dd>About what the pool kept of each stake in our test on Bitcoin's real prices, from 2 to 7 by quarter. On XLM's board about 12, in a test of eight hours. Expect to get back less than you stake.</dd></div>
+            <div><dt>4 of 100</dt><dd>About what the pool kept of each stake in our test on Bitcoin's real prices, from 2 to 7 by quarter. On XLM's board 12 to 18, in tests on one day. Expect to get back less than you stake.</dd></div>
           </dl>
         </div>
       </section>
@@ -130,7 +130,7 @@
               <path d="M0 150H40V138H76V146H110V134H140" /><path class="gone" d="M150 134H250" /><path d="M260 128H284" /><circle cx="284" cy="128" r="6" />
             </svg>
             <h3>Nobody can tell</h3>
-            <p>More than two of the column's five seconds had no price. The column is void, and everyone gets their stake back, touched or not.</p>
+            <p>No price touched it, but more than two of the column's five seconds had none. You get your stake back.</p>
           </li>
         </ul>
       </section>

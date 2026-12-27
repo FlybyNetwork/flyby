@@ -2,15 +2,17 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { type Flyby, gas, NoAnswer } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
 import { PAIRS } from "../src/market.ts";
 import { Tapline, tapline } from "../src/tapline.ts";
 import { startKeeper } from "./keeper.ts";
+import { onStellar } from "./stellar.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
@@ -141,7 +143,7 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
 });
 
-test("a square is settled as soon as its own pair's price is in it, before its column ends", async (t) => {
+test("a square is settled as soon as its own pair's price is in it, in the column's first second too", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const app = toBase58(address(1));
   const column = Math.floor(Date.now() / 5000) + 1000;
@@ -167,18 +169,17 @@ test("a square is settled as soon as its own pair's price is in it, before its c
       stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8 }]);
     };
     const settled = () => tried.filter((job) => job.startsWith("settle"));
-    for (const second of [1, 2, 3]) quote(11_999n, second);
+    for (const second of [-1, 0]) quote(11_999n, second);
     await new Promise((done) => setTimeout(done, 50));
     assert.deepEqual(settled(), [], `${pair.name}: one row below`);
-    quote(12_000n, 3);
+    quote(12_000n, 0);
     await new Promise((done) => setTimeout(done, 50));
     assert.equal(settled().length, 1, `${pair.name}: in it`);
   }
   t.after(() => rmSync(dir, { recursive: true }));
 });
 
-// Sales of XLM's columns end earlier, so one less is worth opening.
-for (const [pair, columns] of [[PAIRS.btc, 7], [PAIRS.xlm, 6]] as const) {
+for (const pair of [PAIRS.btc, PAIRS.xlm]) {
   test(`a rush of ended taps leaves room to open the columns that ${pair.name} sells, and a pool that loses fast is left to rest`, async (t) => {
     // Ten past the hour, as no column is opened just after one.
     const clock = Date.now;
@@ -216,7 +217,7 @@ for (const [pair, columns] of [[PAIRS.btc, 7], [PAIRS.xlm, 6]] as const) {
     await new Promise((done) => setTimeout(done, 3000));
     await keeper.stop();
     assert.ok(most <= 32 + 7, `${most} at once`);
-    assert.equal(tried.filter((job) => job.startsWith("open")).length, columns, "each column once, then a rest");
+    assert.equal(tried.filter((job) => job.startsWith("open")).length, 7, "each column once, then a rest");
     assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
   });
 }
@@ -296,6 +297,240 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   await keeper.stop();
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
+});
+
+/** A keeper of a market that is up, on a session and a Stellar that are made up here. */
+async function keeping(t: TestContext, saved: object) {
+  // Ten past the hour, as no column is opened just after one.
+  const clock = Date.now;
+  const ahead = 600_000 - (clock() % 3_600_000);
+  t.mock.method(Date, "now", () => clock() + ahead);
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market.json");
+  const app = toBase58(address(1));
+  writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app, funded: true, ...saved }));
+  const calls: string[] = [];
+  const said: Record<string, unknown>[] = [];
+  const world = {
+    /** What the hub holds, and what the market's contract on the session has. */
+    lent: undefined as bigint | undefined, here: undefined as bigint | undefined,
+    refuses: false, full: false, stellarIsDown: false, fails: false,
+    /** What the market's contract says of itself: the pool that is free, and whether a report would send nothing. */
+    free: 5n, told: false,
+    /** Stellar's server does not know of a new record yet. */
+    isBehind: false, slow: 0,
+  };
+  const did = (call: string) => calls.filter((name) => name === call).length;
+  t.mock.method(onStellar, "make", async () => {
+    calls.push("make");
+    await new Promise((done) => setTimeout(done, world.slow));
+    if (world.stellarIsDown) throw new Error("Stellar does not answer");
+    return HOME;
+  });
+  t.mock.method(onStellar, "open", async () => {
+    calls.push("lend");
+    if (world.stellarIsDown) throw new Error("Stellar does not answer");
+    world.lent = BigInt(did("lend"));
+    return world.lent;
+  });
+  t.mock.method(onStellar, "renew", async () => void calls.push("renew"));
+  t.mock.method(Tapline.v0_1.isTold, "view", async () => ({ value: world.told }));
+  t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: world.free }));
+  let tip = 0n;
+  let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
+  const names = new Map((["open", "close", "settle", "keep", "report"] as const).map((name) => [toBase58(Tapline.v0_1[name].entrypoint), name]));
+  const flyby = {
+    status: {
+      feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }],
+      port: toBase58(address(6)),
+    },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => {
+        const name = names.get(toBase58(invocation.entrypoint))!;
+        calls.push(name);
+        if (world.fails) throw new Error("not now");
+        if (name === "report") {
+          await new Promise((done) => setTimeout(done, world.slow));
+          if (world.here === undefined) throw new Error("WrongRecord");
+          world.told = true;
+        }
+        return { receipt: { blockHeight: 9n } };
+      },
+    }),
+    record: async (home: string) => (assert.equal(home, HOME), world.lent === undefined || world.isBehind ? undefined : { delegation: world.lent }),
+    arrived: async (delegation: bigint, left?: () => Promise<boolean>) => {
+      if (world.refuses) world.lent = undefined;
+      if (await left?.()) return false;
+      if (world.refuses) throw new Error("This is taking longer than it should");
+      world.here = delegation;
+      return true;
+    },
+    hasRoom: async () => {
+      if (world.full) throw new Error("no room");
+    },
+    faucet: async () => void calls.push("faucet"),
+    client: { getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const start = (ending: boolean) => startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, ending, report: (event) => said.push(event) });
+  const settled = () => {
+    world.told = false;
+    stream.take([{ contract: app, ...event("SettleEvent", 1, 5n).event, block: 8, tx: "t" }]);
+  };
+  /** The owner withdraws or adds to the pool, which the contract logs no event for. */
+  const moves = (amount: bigint) => {
+    world.told = false;
+    world.free += amount;
+  };
+  // It waits for the session a few times a second at most.
+  const pause = () => new Promise((done) => setTimeout(done, 500));
+  const minutes = async (count = 1) => {
+    for (; count > 0; count--) {
+      t.mock.timers.tick(60_000);
+      await pause();
+    }
+  };
+  const kept = () => said.filter(({ kind }) => kind === "kept").length;
+  t.after(() => rmSync(dir, { recursive: true }));
+  const begin = async (ending = false) => {
+    const keeper = await start(ending);
+    stream.connected!();
+    // The stream has come past all that it was told.
+    stream.take([{ contract: toBase58(address(9)), topics: [], data: new Uint8Array(), block: 10, tx: "t" }]);
+    t.after(keeper.stop);
+    await pause();
+    return keeper;
+  };
+  return { calls, did, kept, world, begin, settled, moves, minutes, file };
+}
+const HOME = StrKey.encodeContract(Buffer.alloc(32, 7));
+const OWNER = { owner: "33".repeat(32) };
+
+test("a market's contract on Stellar is made and its record lent once, and then it is told each minute if there is something new", async (t) => {
+  const { calls, did, kept, world, begin, settled, moves, minutes, file } = await keeping(t, OWNER);
+  await begin();
+  assert.deepEqual(calls.filter((name) => !["open", "close"].includes(name)), ["faucet", "make", "keep", "lend", "report", "renew"]);
+  assert.equal(kept(), 1);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).home, HOME);
+  await minutes(2);
+  assert.equal(did("report"), 1, "nothing is new");
+  settled();
+  world.fails = true;
+  await minutes();
+  world.fails = false;
+  await minutes(2);
+  assert.equal(did("report"), 3, "one that failed is made up for once");
+  // Nobody plays, and no event says that the owner moved money.
+  for (const [amount, reports] of [[-3n, 4], [2n, 5]] as const) {
+    moves(amount);
+    await minutes(3);
+    assert.equal(did("report"), reports, `${amount} once`);
+  }
+
+  // A restart finds all of it done.
+  await begin();
+  assert.deepEqual([did("make"), did("lend"), did("report"), kept()], [1, 1, 5, 2]);
+});
+
+test("a record that the session refuses is lent again, each time later, and never said to be there", async (t) => {
+  const { did, kept, world, begin, minutes } = await keeping(t, { ...OWNER, home: HOME });
+  world.refuses = true;
+  await begin();
+  assert.deepEqual([did("lend"), kept(), did("report")], [1, 0, 0]);
+  await minutes(7);
+  assert.equal(did("lend"), 4, "after 1, 2 and 4 minutes");
+  world.refuses = false;
+  await minutes(8);
+  assert.deepEqual([did("lend"), kept(), did("report")], [5, 1, 1]);
+});
+
+test("a record that goes home while the keeper runs is lent again", async (t) => {
+  const { did, kept, world, begin, settled, minutes } = await keeping(t, { ...OWNER, home: HOME });
+  await begin();
+  assert.deepEqual([did("lend"), did("report")], [1, 1]);
+  world.lent = world.here = undefined;
+  settled();
+  await minutes(2);
+  assert.deepEqual([did("lend"), did("report"), kept()], [2, 3, 2]);
+  await minutes();
+  assert.equal(did("report"), 3);
+});
+
+test("a new record counts as lent while Stellar's server is behind", async (t) => {
+  const { did, kept, world, begin } = await keeping(t, { ...OWNER, home: HOME });
+  world.isBehind = true;
+  await begin();
+  assert.deepEqual([did("lend"), kept(), did("report")], [1, 1, 1]);
+});
+
+test("a stop waits for the contract that is being made on Stellar, and writes it down", async (t) => {
+  const { world, begin, file } = await keeping(t, OWNER);
+  world.slow = 1500;
+  const keeper = await begin();
+  await keeper.stop();
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).home, HOME);
+});
+
+test("a market that is ending is watched until its owner took the pool out and Stellar was told", async (t) => {
+  const { did, world, begin, settled, moves, minutes } = await keeping(t, { ...OWNER, home: HOME });
+  const keeper = await begin(true);
+  settled();
+  await minutes(3);
+  assert.equal(did("report"), 2, "its last settlement");
+  assert(!keeper.isDone(), "the pool is still there");
+  world.fails = true;
+  moves(-5n);
+  await minutes(2);
+  assert(!keeper.isDone(), "not told");
+  world.fails = false;
+  await minutes(2);
+  assert(keeper.isDone());
+  assert(world.told);
+});
+
+test("a stop tells what is untold, but does not wait long for it", async (t) => {
+  const { did, world, begin, settled } = await keeping(t, { ...OWNER, home: HOME });
+  const keeper = await begin();
+  settled();
+  await keeper.stop();
+  assert.equal(did("report"), 2);
+  assert(world.told);
+  const next = await begin();
+  settled();
+  world.slow = 15_000;
+  const from = performance.now();
+  await next.stop();
+  const took = performance.now() - from;
+  assert(took > 9000 && took < 12_000, `${took} ms`);
+});
+
+test("nothing is lent to a session without room", async (t) => {
+  const { did, world, begin } = await keeping(t, { ...OWNER, home: HOME });
+  world.full = true;
+  await begin();
+  assert.deepEqual([did("keep"), did("lend")], [0, 0]);
+});
+
+test("a market goes on while Stellar does not answer, and asks the faucet once", async (t) => {
+  const { did, kept, world, begin, minutes } = await keeping(t, OWNER);
+  world.stellarIsDown = true;
+  const keeper = await begin();
+  await minutes(3);
+  assert(did("open") > 0, "columns still open");
+  assert.deepEqual([did("make"), did("faucet"), kept()], [3, 1, 0]);
+  await keeper.stop();
+  await begin();
+  assert.equal(did("faucet"), 1, "nor after a restart");
+});
+
+test("a market from before there were totals gets no calls that its contract does not know", async (t) => {
+  const { did, begin, settled, minutes } = await keeping(t, {});
+  await begin();
+  settled();
+  await minutes();
+  assert.deepEqual(["faucet", "make", "keep", "lend", "report"].map(did), [0, 0, 0, 0, 0]);
 });
 
 test("a program that goes on with a contract made from other code says so", () => {
