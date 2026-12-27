@@ -53,6 +53,9 @@ h1 { flex: 1; font-size: 1rem; }
 .money:has(.comes) span { display: none; }
 .money .comes { font: 400 0.8125rem "Geist Variable", system-ui, sans-serif; color: var(--soft); }
 .money b { margin-left: 0.35rem; font: 500 0.9375rem var(--mono); color: var(--ink); }
+/* As high for a finger as the header. */
+#mute, #cash { position: relative; }
+#mute::after, #cash::after { content: ""; position: absolute; inset: -0.4rem -0.25rem; }
 #mute { display: grid; place-items: center; width: 2.25rem; padding: 0; color: var(--soft); }
 #mute svg { width: 1.1rem; }
 
@@ -61,7 +64,7 @@ main {
   min-height: calc(100dvh - 3.5rem); padding: 1.5rem var(--edge);
 }
 
-#wheel { width: min(100%, 100dvh - 6.5rem); position: relative; aspect-ratio: 1; }
+#wheel { grid-area: 1 / 1; width: min(100%, 100dvh - 6.5rem); position: relative; aspect-ratio: 1; }
 #disc { container-type: inline-size; position: absolute; width: 100%; aspect-ratio: 1; }
 #disc canvas { display: block; width: 100%; height: 100%; }
 #hub { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; }
@@ -77,7 +80,11 @@ main {
 #state h2 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.035em; }
 #state h2::first-letter { text-transform: uppercase; }
 #state p { min-height: 1.5em; margin-top: 0.4rem; font-size: 1.0625rem; color: var(--soft); }
+#state.told p { color: var(--ink); }
 #state.won p { color: var(--hot); }
+#state { position: relative; }
+#left { position: absolute; top: 0.2rem; right: 0; font-size: 0.8125rem; color: var(--soft); }
+#left b { display: inline-block; min-width: 2ch; font: 500 1.375rem/1 var(--mono); text-align: right; color: var(--hot); }
 
 dl { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--line); }
 dl div { padding: 0.7rem 0 0.75rem; }
@@ -166,7 +173,7 @@ dd.up { color: var(--hot); }
 #grid:has(:focus-visible) + #keys { display: block; }
 #grid:has(:focus-visible) ~ #notice:empty { display: none; }
 
-#look { position: fixed; inset: auto; padding: 1rem 1.1rem 1.1rem; color: var(--text); background: var(--panel); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 12px 40px #000; max-height: calc(100dvh - 1rem); overflow-y: auto; }
+#look { grid-area: 1 / 1; z-index: 2; justify-self: center; width: min(100%, 36rem); padding: 1rem 1.1rem 1.1rem; color: var(--text); background: var(--panel); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 12px 40px #000; max-height: calc(100dvh - 6.5rem); overflow-y: auto; }
 #look .top { display: flex; align-items: center; gap: 0.35rem; }
 #look h2 { flex: 1; font-size: 1.0625rem; }
 #look h2::first-letter { text-transform: uppercase; }
@@ -200,17 +207,20 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   :root { --disc: min(22rem, 100vw - 2 * var(--edge)); --column: min(34rem, 100vw - 2 * var(--edge)); }
   header { height: 3rem; }
   main {
-    grid-template: "state state" "wheel sums" 1fr "wheel latest" auto "bet bet" "grid grid" "notice notice" "trust trust" / calc(var(--disc) / 2) minmax(0, 1fr);
+    grid-template: "state state" 3.3rem "wheel sums" 1fr "wheel latest" auto "bet bet" "grid grid" "notice notice" "trust trust" "look look" / calc(var(--disc) / 2) minmax(0, 1fr);
     justify-content: center; align-items: start; gap: 0.6rem 1rem; width: calc(var(--column) + 2 * var(--edge)); min-height: 0; margin: 0 auto; padding-block: 0.6rem 1.5rem;
   }
   #play { display: contents; }
   #wheel { grid-area: wheel; z-index: 3; width: calc(var(--disc) / 2); }
   #disc { width: var(--disc); scale: 0.5; transform-origin: 0 0; transition: scale 0.45s cubic-bezier(0.3, 0, 0.1, 1), translate 0.45s cubic-bezier(0.3, 0, 0.1, 1); }
-  .spins #disc { scale: 1; translate: calc((var(--column) - var(--disc)) / 2) 0; }
+  .spins #disc { scale: 1; translate: calc((var(--column) - var(--disc)) / 2) var(--down, 0px); }
   dl, #latest, #bet, #grid { transition: opacity 0.3s; }
-  .spins :is(dl, #latest, #bet) { opacity: 0; }
+  .spins :is(#play dl, #latest, #bet) { opacity: 0; }
   .spins #grid:not(:has(:focus-visible)) { opacity: 0.18; }
-  #state { grid-area: state; }
+  /* All of the table is under it, or it would not stay in sight to the end. */
+  #state { grid-area: 1 / 1 / -1 / -1; align-self: start; position: sticky; top: 0; z-index: 4; margin: -0.6rem calc(-1 * var(--edge)) 0; padding: 0.6rem var(--edge) 0.35rem; background: var(--bg); }
+  #state.stuck { box-shadow: 0 1px var(--line); }
+  #left { top: 0.6rem; right: var(--edge); }
   #state h2 { font-size: 1.5rem; }
   #state p { margin-top: 0.1rem; font-size: 0.9375rem; }
   #hub small, #hub span { font-size: 6.4cqw; }
@@ -221,15 +231,45 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   dd { font-size: 0.875rem; }
   #latest { grid-area: latest; }
   #latest h3 { display: none; }
+  /* The numbers look as before, and take a press from above and below them, too. */
+  #latest ol { height: 2.75rem; }
+  #latest li { position: relative; margin-block: 0.575rem; }
+  #latest button { position: absolute; inset: -0.575rem -2px; width: auto; height: auto; }
   #latest ol { justify-content: space-between; }
   #bet { grid-area: bet; justify-content: space-between; }
   #chips button { width: 2.9rem; height: 2.9rem; font-size: 0.75rem; }
   #bet p { font-size: 0.75rem; }
-  #grid { grid-area: grid; grid-template: repeat(14, 1.95rem) / 1fr 0.8fr repeat(3, 1.15fr); }
+  #grid { grid-area: grid; grid-template: repeat(14, 2.75rem) / 1fr 0.8fr repeat(3, 1.15fr); }
   #grid button { grid-area: var(--tall); }
   #notice, #keys { grid-area: notice; }
+  /* The table is longer than the screen, so what is told lies at the bottom of that. */
+  #notice { min-height: 0; }
+  #notice:not(:empty) {
+    position: fixed; inset: auto 0 calc(0.75rem + env(safe-area-inset-bottom)); z-index: 6; width: fit-content; max-width: min(34rem, 100vw - 2rem); margin: 0 auto;
+    padding: 0.6rem 0.9rem; font-size: 0.875rem; background: var(--raised); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 8px 28px #000;
+  }
   #trust { grid-area: trust; }
+  #look .top button { width: 2.75rem; min-height: 2.75rem; }
+  #look dd button { min-height: 2.75rem; }
+  #look { grid-area: look; width: 100%; max-height: none; scroll-margin-top: 4.5rem; box-shadow: none; }
   #how { grid-template-columns: minmax(0, 34rem); justify-content: center; padding-block: 2.5rem; }
+}
+/* A phone on its side: the table lies, and the small wheel, what is going on and the chips share a row above it. */
+@media (min-width: 40rem) and (max-width: 64rem) and (max-height: 30rem) {
+  :root { --edge: max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right)); --disc: 20rem; --column: calc(100vw - 2 * var(--edge)); }
+  main { grid-template: "wheel state bet" 5.6rem "grid grid grid" "notice notice notice" "sums sums sums" "latest latest latest" "trust trust trust" "look look look" / 5.6rem minmax(0, 1fr) auto; }
+  #wheel { width: 5.6rem; }
+  #disc { scale: 0.28; }
+  .spins #disc { translate: calc(var(--column) - var(--disc)) var(--down, 0px); }
+  /* Too small to read there. The time stands beside it. */
+  body:not(.spins) #hub { visibility: hidden; }
+  #state { grid-area: state; position: relative; margin: 0; padding: 0.35rem 0 0; background: none; }
+  #state.stuck { box-shadow: none; }
+  #left { position: static; }
+  #bet { flex-direction: column; align-items: flex-end; justify-content: start; gap: 0.35rem; }
+  #grid { grid-template: repeat(5, 2.75rem) / 1fr repeat(12, 1fr) 1fr; }
+  #grid button { grid-area: var(--wide); }
+  dl { grid-template-columns: repeat(3, 1fr); column-gap: 2rem; }
 }
 @media (max-width: 30rem) {
   #look dl div { grid-template-columns: 1fr; }

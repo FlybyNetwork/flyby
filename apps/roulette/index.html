@@ -46,7 +46,8 @@
       <section id="play" aria-label="The table">
         <div id="state" role="status">
           <h2>Tap the table to bet</h2>
-          <p>One table for everyone. Test dollars only.</p>
+          <p>Test dollars only. A chip can't be taken back.</p>
+          <span id="left" aria-hidden="true" hidden>Closes in <b></b></span>
         </div>
 
         <dl>
@@ -62,33 +63,32 @@
 
         <div id="bet">
           <div id="chips" role="radiogroup" aria-label="Chip"></div>
-          <p><span id="took" title="From the chip to the session's receipt for it, measured on this page">Chips are final once down.</span><br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
+          <p><span id="took" title="Your last chip, from the press to the session's receipt for it, measured on this page">Chips are final once down.</span><br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
         </div>
         <div id="grid" role="group" aria-label="The table" aria-describedby="keys"></div>
         <p id="keys">Arrows move, Enter bets. Or type 0–36, R red, B black, O odd, E even, L low, H high, D dozen, C column.</p>
         <p id="notice" role="status"></p>
 
         <p id="trust">
-          The number is drawn after bets close, from a random value whose proof a contract checks. Open one above to check it. The
-          latest 20 are <button id="stellar" type="button">on Stellar</button>. The money is test money, for a reason: the session's
-          operator could steer the number or withhold it. <a href="#how">What you have to trust</a>
+          Test money, as the session's operator could steer the number or withhold it. <a href="#how">What you have to trust</a>.
+          Press a number above to check its proof. The latest 20 are <button id="stellar" type="button">on Stellar</button>.
         </p>
       </section>
-    </main>
 
-    <section id="look" popover aria-labelledby="look-title">
-      <div class="top">
-        <h2 id="look-title"></h2>
-        <button id="newer" type="button" aria-label="Newer number">←</button>
-        <button id="older" type="button" aria-label="Older number">→</button>
-        <button id="look-close" type="button" aria-label="Close">×</button>
-      </div>
-      <p id="look-about"></p>
-      <p id="look-verdict" role="status"></p>
-      <ol id="look-numbers" class="numbers"></ol>
-      <p id="look-limits"></p>
-      <dl id="look-facts"></dl>
-    </section>
+      <section id="look" hidden aria-labelledby="look-title">
+        <div class="top">
+          <h2 id="look-title"></h2>
+          <button id="newer" type="button" aria-label="Newer number">←</button>
+          <button id="older" type="button" aria-label="Older number">→</button>
+          <button id="look-close" type="button" aria-label="Close">×</button>
+        </div>
+        <p id="look-about"></p>
+        <p id="look-verdict" role="status"></p>
+        <ol id="look-numbers" class="numbers"></ol>
+        <p id="look-limits"></p>
+        <dl id="look-facts"></dl>
+      </section>
+    </main>
 
     <div id="how">
       <section>

@@ -10,6 +10,7 @@ import { join } from "../../join.ts";
 import { startSignIn } from "../../signin.ts";
 import { startCash } from "./cash.ts";
 import { startWheel } from "./draw.ts";
+import { askingAgain, isShort, waiting } from "./gift.ts";
 import { layTable } from "./grid.ts";
 import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
@@ -69,6 +70,8 @@ const told = new Set<number>();
 const played = new Set<number>();
 /** Those of them that `result` has, as the contract paid them. */
 const counted = new Set<number>();
+/** The last ball that this player had chips on, to be told while the next bets are open. */
+let last: { round: number; number: number; brought: string; isWon: boolean } | undefined;
 let chip = 1;
 /** The first dollars were asked for and are not shown yet. */
 let isGetting = false;
@@ -88,6 +91,16 @@ function say(text: string, link?: { href: string; text: string }) {
 function put(element: Element, text: string) {
   if (element.textContent !== text) element.textContent = text;
 }
+
+/** What a round's chips came to. */
+const brought = (staked: bigint, won: bigint) =>
+  won > staked ? `You won ${dollars(won - staked)}` : won === staked ? `You got your ${dollars(won)} back` : `You lost ${dollars(staked - won)}${won ? ` of ${dollars(staked)}` : ""}`;
+const inLine = (text: string) => text[0]!.toLowerCase() + text.slice(1);
+
+const gift = askingAgain(async () => (me ?? (await joined).player).ready(), () => {
+  say("Your account is ready. Tap the table to bet.");
+  again().catch(console.warn);
+});
 
 /** When a round's ball rests, as far as is known. */
 const rests = (round: number) => closes(round) + (rounds.get(round)?.run?.lands ?? LANDS_MS);
@@ -120,18 +133,27 @@ function draw() {
   $("grid").classList.toggle("shut", !isOpen || isClosed);
   document.body.classList.toggle("spins", !isOpen);
   $("whose").hidden = !total(seen.computers);
-  $("state").className = won > staked && !waits ? "won" : "";
+  const before = isOpen && last?.round === round - 1 ? last : undefined;
+  $("state").classList.toggle("won", before ? before.isWon : won > staked && !waits);
+  $("state").classList.toggle("told", !!before || (hasLanded && !!staked && !waits));
   const [head, more] = isClosed
-    ? ["The table is closed", "It is not on the session right now. It opens here by itself."]
+    ? ["The table is closed", "It opens here by itself once it is back."]
     : isOpen
-    ? [staked ? `${dollars(staked)} on the table` : "Tap the table to bet", staked ? "Add more, or wait for the ball." : "One table for everyone. Test dollars only."]
+    ? staked
+      ? [`${dollars(staked)} on the table`, before ? `Last ball ${inLine(called(before.number))}: ${inLine(before.brought)}.` : "Add more, or wait for the ball."]
+      : gift.waits
+      ? waiting(gift.waits, money !== undefined && money >= LEAST)
+      : before
+      ? [called(before.number), `${before.brought}. Bets are open again.`]
+      : ["Tap the table to bet", "Test dollars only. A chip can't be taken back."]
     : waits
     ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded
-    ? [called(number), !staked ? "The next round is about to open." : won > staked ? `You won ${dollars(won - staked)}` : won ? `${dollars(won)} of your ${dollars(staked)} came back` : "Nothing for you this time"]
+    ? [called(number), staked ? `${brought(staked, won)}.` : "The next round is about to open."]
     : ["No more bets", staked ? `${dollars(staked)} of yours rides on this ball.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
   put(state, head);
   put(detail, more);
+  follow(isOpen, left);
 
   showBets(seen, seen.asked, hasLanded ? number : undefined);
   put($("mine"), dollars(staked + waits));
@@ -161,6 +183,18 @@ function draw() {
     // The keyboard stays on the number it was on, which moves by one when a ball rests.
     if (at >= 0) toNumber(at + (latest.length > before.length ? 1 : 0));
   }
+}
+
+/** Keeps the time, and the running ball, in sight of someone who scrolled down the table or reads about a number. */
+function follow(isOpen: boolean, left: number) {
+  const [bar, wheel, count, grid] = [$("state"), $("wheel"), big, $("grid")].map((one) => one.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect, DOMRect];
+  // Beside the wheel it covers nothing.
+  const top = bar.left < wheel.right ? bar.bottom : 0;
+  $("state").classList.toggle("stuck", bar.top <= 0 && scrollY > 0);
+  put($("left").lastElementChild!, String(Math.ceil(left / 1000)));
+  $("left").hidden = !isOpen || !(count.top < bar.bottom || look?.covers(count));
+  const isBeside = !look?.isOpen && grid.bottom > top + 100;
+  $("wheel").style.setProperty("--down", `${isOpen || !isBeside ? 0 : Math.max(0, Math.round(top + 8 - wheel.top))}px`);
 }
 
 /** One stop for the keyboard, like the table. Only the first row of them is in sight. */
@@ -218,8 +252,9 @@ function land(round: number, seen: Round) {
   const won = due(seen.mine, seen.run!.number);
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
   told.add(round);
-  // By then the next round has the wheel's place on the page, or the table is closed.
-  if (roundAt(clock.now()).round !== round || !table) say(`${called(seen.run!.number)}: ${won > staked ? `you won ${dollars(won - staked)}` : won ? `${dollars(won)} of your ${dollars(staked)} came back` : "nothing for you this time"}.`);
+  const { number } = seen.run!;
+  last = { round, number, brought: brought(staked, won), isWon: won > staked };
+  if (!table) say(`${called(number)}: ${inLine(last.brought)}.`);
 }
 
 let settling = false;
@@ -330,7 +365,7 @@ const joined = join().then(({ flyby, contracts }) => {
     removeEventListener("keydown", early);
     document.removeEventListener("visibilitychange", early);
     isGetting = true;
-    player.ready().then(again).catch(console.warn).finally(() => (isGetting = false));
+    gift.ready().then(again).catch(console.warn).finally(() => (isGetting = false));
   };
   addEventListener("pointermove", early);
   addEventListener("keydown", early);
@@ -383,12 +418,12 @@ async function bet(spot: number) {
     await guess.until(async () => {
       add(amount);
       const player = me ?? (await joined).player;
-      if (await player.ready()) say("Here are more test dollars.");
+      if (await gift.ready()) say("Here are more test dollars.");
       isReady = true;
       played.add(round);
       const from = performance.now();
       await player.bet(round, spot, amount);
-      put($("took"), `Your chip: final in ${Math.round(performance.now() - from)} ms`);
+      put($("took"), `Chips are final in ${Math.round(performance.now() - from)} ms`);
       const seen = rounds.get(round);
       if (seen) Object.assign(seen, { isThrown: true, asked: on(seen.asked, -amount) });
     }, () => add(-amount), () => again());
@@ -397,6 +432,7 @@ async function bet(spot: number) {
     play("refused");
     refused = { why: e, sum: amount + (refused.why === e ? refused.sum : 0n) };
     say(why(e, isReady, dollars(refused.sum)));
+    if (isReady && isShort(e)) gift.ready().then(() => say("Your account is topped up. Tap again."), console.warn);
   }
 }
 
@@ -404,6 +440,7 @@ async function bet(spot: number) {
 let refused: { why: unknown; sum: bigint } = { why: undefined, sum: 0n };
 
 function why(e: unknown, isReady: boolean, sum: string) {
+  if (isShort(e)) return isReady ? "Your account needs a free top-up first, so nothing was bet. Getting it now." : "Nothing was bet, as you have no test dollars yet.";
   if (e instanceof NotTaken) return `${e.message}.`;
   if (refusal(e)) return whyNot((e as Error).message, sum);
   if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was bet. Wait a few seconds, then tap again.";
@@ -435,7 +472,10 @@ setInterval(() => {
   if (!isOpen && spun !== round && into < 12_000 && seen?.isThrown) {
     spun = round;
     play("spin");
+    // It lies over the wheel, and this ball is theirs.
+    if (total(seen.mine) && look?.covers(big.getBoundingClientRect())) look.close();
   }
+  if (!document.hidden) gift.tick();
   draw();
 }, 100);
 draw();
