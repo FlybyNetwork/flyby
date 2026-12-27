@@ -288,14 +288,14 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return shown(token, await run(wallet, exit));
     },
 
-    /** Waits until Stellar has paid a cash-out, for ten minutes at most. Takes the token and the
+    /** Waits until Stellar has paid a cash-out, for ten minutes at most, not counting those the computer sleeps. Takes the token and the
      * receipt that `withdraw` gave. */
     async paidOut(token: ContractAddress, receipt: Awaited<ReturnType<typeof run>>["receipt"]) {
       const { stellar } = status.tokens.find((t) => t.engine === toBase58(token))!;
       const { topics, fields } = flyby_engine.v0_1.ExitEvent.singleFromReceipt(receipt, { address: token });
       const paid = { operator: status.operator, token: stellar, player: topics.player, to: fromEngine(fields.to) };
       let why: unknown;
-      for (const end = Date.now() + 600_000; Date.now() < end; await new Promise((done) => setTimeout(done, 2000))) {
+      for (let looks = 300; looks > 0; looks--, await new Promise((done) => setTimeout(done, 2000))) {
         try {
           // Both count everything this player ever sent there.
           if ((await hub.paid(paid)).result >= fields.total) return;

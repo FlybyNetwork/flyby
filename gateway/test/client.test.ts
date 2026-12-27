@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, toBase58 } from "@thruputchain/client";
 import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 
@@ -32,7 +33,7 @@ async function rpc(request: IncomingMessage, response: ServerResponse) {
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
-async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; cashOuts?: object } = { operator: 3 }) {
+async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; cashOuts?: object; tokens?: object[] } = { operator: 3 }) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", ...says, block: 1, blockMs: 10 }));
@@ -262,6 +263,33 @@ async function deposit(t: TestContext, asks: { theft?: boolean; fee?: string }) 
   const done = flyby.deposit(key, token, contract, 100n, { get: () => kept, set: (tx) => { kept = tx; } });
   return { done, sent, kept: () => kept };
 }
+
+test("a cash-out that Stellar paid while the computer slept is heard of after it wakes", async (t) => {
+  const [hub, token] = [1, 2].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string];
+  const { url } = await gateway(t, () => {}, { operator: 3, hub, tokens: [{ stellar: token, engine: toBase58(contract) }] });
+  const flyby = await openFlyby(url);
+  let [paid, asked, awake] = [0n, 0, true];
+  t.mock.method(flyby_engine.v0_1.ExitEvent, "singleFromReceipt", () => ({ topics: { player: contract }, fields: { to: { case: "Contract", value: [new Uint8Array(32).fill(3)] }, total: 100n } }));
+  t.mock.method(stellar.Server.prototype, "simulateTransaction", async () => {
+    asked++;
+    if (!awake) throw new Error("offline");
+    return { _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder(), result: { auth: [], retval: nativeToScVal(paid, { type: "i128" }) } };
+  });
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const turns = async () => { for (let i = 0; i < 50; i++) await new Promise((done) => setImmediate(done)); };
+  let there = false;
+  const wait = flyby.paidOut(contract, {} as never).then(() => (there = true));
+  await turns();
+  assert.deepEqual([asked, there], [1, false]);
+  // It sleeps for an hour, and its network comes back a moment after it does.
+  [paid, awake] = [100n, false];
+  t.mock.timers.tick(3_600_000);
+  await turns();
+  awake = true;
+  t.mock.timers.tick(2000);
+  await wait;
+  assert.equal(asked, 3);
+});
 
 test("a deposit is not signed if the Stellar server asks for more than it", async (t) => {
   const { done, sent, kept } = await deposit(t, { theft: true });

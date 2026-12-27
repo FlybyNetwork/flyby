@@ -49,6 +49,18 @@ test("leaves alone what the page says by then", async () => {
   assert.equal(notice.textContent, "It ended up. You won.");
 });
 
+test("an earlier cash-out of as much does not count as this one", async () => {
+  const [first, second] = [player(), player()];
+  notice.textContent = await cashOut(first, testnet, async () => {});
+  notice.textContent = await cashOut(second, testnet, async () => {});
+  first.paid();
+  await turn();
+  assert.equal(notice.textContent, GOING);
+  second.paid();
+  await turn();
+  assert.equal(notice.textContent, THERE);
+});
+
 test("has no link to an explorer that does not know the network", async () => {
   const me = player();
   notice.textContent = await cashOut(me, { status: { network: { passphrase: "Standalone Network ; February 2017" } } } as never, async () => {});
