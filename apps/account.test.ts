@@ -116,7 +116,7 @@ test("a wallet's money already in play goes back to the wallet after a start wit
   flyby.approve = async () => ({}) as never;
   await player.start(none, none);
   await player.cashOut(player.account);
-  assert.deepEqual(asked, { deposits: [wallet], exits: [wallet], funded: [undefined, undefined] });
+  assert.deepEqual(asked, { deposits: [wallet], exits: [wallet], funded: [undefined] });
 });
 
 test("money from a passkey's account goes back there, never to the account that paid the fee", async () => {
