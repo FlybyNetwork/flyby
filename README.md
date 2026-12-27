@@ -39,8 +39,8 @@ Flyby knows nothing about the apps on it: a record is just bytes, and any Thrupu
 - **Overgrow** (`apps/overgrow`) is a garden game for eight, without money. The top 20 are written to Stellar after
   every round won. Computer players can get in too.
 - **Holdfast** (`apps/holdfast`) is a first-person shooter for eight. The contract checks every step and decides every
-  shot. Its page's code is not in this repository, because the page uses bought models that may not be passed on. Its contract,
-  the program that runs its arena and the code that joins a page to it are ([more](#earlier-work)).
+  shot. The page and its labelled computer players are here too, with plain shapes in place of the bought models, which may
+  not be passed on ([more](#earlier-work)).
 - **Roulette** (`apps/roulette`) is one table for everyone, in test dollars. Its number comes from a verifiable random
   value that is asked for once bets are closed. The operator could still hold it back, and then every bet can be taken back after
   two minutes, or steer it with a last bet of its own. Labelled computer players play too.
@@ -66,7 +66,7 @@ Flyby knows nothing about the apps on it: a record is just bytes, and any Thrupu
 | <http://localhost:5174> | Overgrow. Labelled computer players join until enough people do |
 | <http://localhost:5175> | Exchange. Press "Trade with test money", then tap a price |
 | <http://localhost:5182> | Roulette. Tap the table to bet. Test dollars come with the first chip |
-| <http://localhost:5181> | Holdfast's arena. It says that the page is missing |
+| <http://localhost:5181> | Holdfast. Its soldiers and guns are plain shapes here, and it says so |
 | <http://localhost:5176> to 5179, and 5171 | Dice, auction, up or down, budget, and pay by the second |
 
 With the session running, `npm run example` takes one record and one token all the way through and prints each
@@ -281,8 +281,8 @@ on a Mac with Apple silicon, which gives the same bytes. On Linux (arm64) all co
 
 ## Credits
 
-Holdfast's models are bought or freely licensed: they may be played with but not passed on as files. So the built page and
-its computer players go into `apps/holdfast/game`, which is not in this repository. The game names the makers in its credits.
+Some of Holdfast's models, moves and sounds are bought: they may be played with but not passed on as files. They go into
+`apps/holdfast/game`, which is not in this repository, and a build without them uses plain stand-ins. The game names the makers in its credits.
 
 ## Licence
 
