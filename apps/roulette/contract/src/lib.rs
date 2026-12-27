@@ -1,8 +1,9 @@
 //! Roulette: one table for everyone, with a single zero. The clock makes the rounds: chips go
 //! down, bets close, and one random value lands the ball. Its Stellar half is `apps/roulette/stellar`.
 //!
-//! The bank sets aside what each bet could win at most before it takes it, so the tokens held
-//! always cover the bank and every bet that is not collected yet.
+//! A round's first bet has the bank set aside what a full table can win from it on one number, as only one lands. From
+//! then on every spot has room for so many tokens of its own. So the tokens held always cover the bank and every bet that is
+//! not collected yet, and nobody can use up the room of a spot without betting on it.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -22,9 +23,16 @@ pub const ROUND_MS: u64 = 18_000;
 pub const BETS_MS: u64 = 11_000;
 /// A ball that has not landed this long after bets closed never will: every bet of the round goes back.
 pub const LOST_MS: u64 = 120_000;
-/// The smallest and the largest bet, in the token's smallest unit: ten cents and 100 dollars.
-pub const LEAST: i128 = 1_000_000;
-pub const MOST: i128 = 1_000_000_000;
+const DOLLAR: i128 = 10_000_000;
+/// The smallest bet, in the token's smallest unit: ten cents.
+pub const LEAST: i128 = DOLLAR / 10;
+/// So many players can have the most on the same spot, if the bank is full. Of smaller bets, a spot takes more.
+pub const SEATS: i128 = 20;
+/// What the bank can lose to a player with the most on all six spots that a number wins on: the number, three of those
+/// that pay double, a dozen and a column.
+pub const SEAT: i128 = most(0) * 35 + 3 * most(37) + 2 * most(43) * 2;
+/// A round gets no more than this part of the bank, so that one whose ball is stuck leaves room for the next.
+const SHARE: i128 = 2;
 /// The numbers 0 to 36, then red, black, odd, even, low, high, three dozens and three columns.
 pub const SPOTS: u32 = 49;
 /// How many numbers the table on Stellar remembers.
@@ -47,11 +55,15 @@ pub enum RouletteError {
     Closed = 5,
     BadAmount = 6,
     NoSuchSpot = 7,
-    /// The bank could not pay this bet if it won.
+    /// The bank has too little to open a round.
     BankTooSmall = 8,
     /// Bets are still open, the ball has not landed, or it was too late for it.
     NotNow = 9,
     NothingToCollect = 10,
+    /// It would make more than a player can have on one spot.
+    TooMuch = 11,
+    /// The others have bet all that the bank covers on this spot.
+    SpotFull = 12,
 }
 
 #[contract_type]
@@ -86,6 +98,13 @@ pub struct Ball {
     pub number: u32,
 }
 
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bet {
+    pub spot: u32,
+    pub amount: i128,
+}
+
 #[derive(Event, Clone, Debug)]
 pub struct BetEvent {
     #[topic]
@@ -115,16 +134,15 @@ pub struct Roulette {
     here: Value<bool>,
     /// What no bet can win yet.
     bank: Balance,
-    /// By round. Balances, so any number of bets fit in one block.
-    staked: Map<u64, Balance>,
-    /// What the bank has set aside for a round's bets.
-    risked: Map<u64, Balance>,
+    /// How many times `SEAT` the bank has set aside, by round.
+    seats: Map<u64, Balance>,
+    /// What can still be bet, by round and spot. Balances, so any number of players can bet in one block.
+    rooms: Map<(u64, u32), Balance>,
     /// What the players' browsers added to the seed, so that no player knows the number before bets close. The operator,
     /// who has the random key, can still work out what a last bet of its own would make of it.
     salt: Map<u64, Balance>,
     balls: Map<u64, Value<Ball>>,
     /// By round and spot.
-    pots: Map<(u64, u32), Balance>,
     bets: Map<(u64, u32), Map<ContractAddress, Balance>>,
     /// The table as Stellar keeps it.
     last: Value<State>,
@@ -140,6 +158,14 @@ pub fn pays(spot: u32) -> i128 {
         0..=36 => 36,
         37..=42 => 2,
         _ => 3,
+    }
+}
+
+/// The most that a player can have on a spot in one round: 50 dollars on a number, 100 on any other.
+pub const fn most(spot: u32) -> i128 {
+    match spot {
+        0..=36 => 50 * DOLLAR,
+        _ => 100 * DOLLAR,
     }
 }
 
@@ -259,6 +285,27 @@ impl Roulette {
         self.end(round, None);
     }
 
+    /// Has the bank set aside what the bets of `round` can win. Of several first bets in one block one gets through, and
+    /// the engine tries the others again in the next, where the round is open.
+    fn open(&mut self, round: u64) {
+        let seats = (self.bank.get() / SHARE / SEAT).min(SEATS);
+        ensure(seats > 0, RouletteError::BankTooSmall);
+        self.bank
+            .try_decrease(seats * SEAT)
+            .or_throw(RouletteError::BankTooSmall);
+        self.seats.at_mut(&round).increase(seats);
+        for spot in 0..SPOTS {
+            self.rooms
+                .at_mut(&(round, spot))
+                .increase(seats * most(spot));
+        }
+        self.balls.at_mut(&round).set_exclusive(&Ball {
+            stage: Stage::Waiting,
+            number: 0,
+        });
+        self.set_timer(round);
+    }
+
     /// Ends a round: what its bets cannot win any more goes back to the bank.
     fn end(&mut self, round: u64, landed: Option<u32>) {
         let mut ball = self.balls.at(&round).get();
@@ -266,23 +313,22 @@ impl Roulette {
             Some(number) => (Stage::Landed, number),
             None => (Stage::Void, 0),
         };
-        let (staked, risked) = (self.staked.at(&round).get(), self.risked.at(&round).get());
-        let mut paid = if landed.is_none() { staked } else { 0 };
+        let seats = self.seats.at(&round).get();
+        let (mut staked, mut paid) = (0, 0);
         for spot in 0..SPOTS {
-            let mut pots = self.pots.at_mut(&(round, spot));
-            let pot = pots.get();
-            if pot == 0 {
-                continue;
-            }
-            if landed.is_some_and(|number| wins(spot, number)) {
-                paid += pot * pays(spot);
-            }
-            pots.delete_exclusive();
+            let mut room = self.rooms.at_mut(&(round, spot));
+            let pot = seats * most(spot) - room.get();
+            room.delete_exclusive();
+            staked += pot;
+            paid += match landed {
+                Some(number) if wins(spot, number) => pot * pays(spot),
+                Some(_) => 0,
+                None => pot,
+            };
         }
         self.balls.at_mut(&round).set_exclusive(&ball);
-        self.staked.at_mut(&round).delete_exclusive();
-        self.risked.at_mut(&round).delete_exclusive();
-        self.bank.increase(staked + risked - paid);
+        self.seats.at_mut(&round).delete_exclusive();
+        self.bank.increase(seats * SEAT + staked - paid);
         log_event(&BallEvent {
             round,
             ball,
@@ -303,8 +349,6 @@ impl Roulette {
         let state = table.encode();
         self.last.set_exclusive(&state);
         self.config.get().port.client().commit(delegation, state);
-        // Of bets that each set a timer, a block lets one through. With this one set, all get in.
-        self.set_timer((now_ms() + ROUND_MS - BETS_MS) / ROUND_MS);
     }
 }
 
@@ -334,8 +378,9 @@ impl Roulette {
 
     /// What everyone has on each spot of a round, until its ball lands.
     pub fn pots(&self, round: u64) -> Vec<i128> {
+        let seats = self.seats.at(&round).get();
         (0..SPOTS)
-            .map(|spot| self.pots.at(&(round, spot)).get())
+            .map(|spot| seats * most(spot) - self.rooms.at(&(round, spot)).get())
             .collect()
     }
 
@@ -356,51 +401,48 @@ impl Roulette {
             .transfer_from(&get_caller(), &get_current_address(), amount);
     }
 
-    /// Bets on a spot of the round that is open. `salt` is any random number of the player's.
-    pub fn bet(&mut self, round: u64, spot: u32, amount: i128, salt: u64) {
+    /// Bets on spots of the round that is open: on all of them or on none. `salt` is any random number of the player's.
+    pub fn bet(&mut self, round: u64, bets: &Vec<Bet>, salt: u64) {
         ensure(self.here().is_some(), RouletteError::WrongTable);
         let now = now_ms();
         ensure(
             round == now / ROUND_MS && !Self::is_closed(round),
             RouletteError::Closed,
         );
-        ensure(spot < SPOTS, RouletteError::NoSuchSpot);
-        ensure((LEAST..=MOST).contains(&amount), RouletteError::BadAmount);
+        ensure(!bets.is_empty(), RouletteError::BadAmount);
         match self.stage(round) {
             Some(stage) => ensure(stage == Stage::Waiting, RouletteError::Closed),
-            None => {
-                self.balls.at_mut(&round).set(&Ball {
-                    stage: Stage::Waiting,
-                    number: 0,
-                });
-                self.set_timer(round);
-            }
+            None => self.open(round),
         }
-        // Bets in one block all see the same bank. The engine checks their sum when the block
-        // commits, and drops any that do not fit.
-        let risk = amount * (pays(spot) - 1);
-        self.bank
-            .try_decrease(risk)
-            .or_throw(RouletteError::BankTooSmall);
-        self.risked.at_mut(&round).increase(risk);
-        self.staked.at_mut(&round).increase(amount);
         self.salt.at_mut(&round).increase(salt as i128);
-        self.pots.at_mut(&(round, spot)).increase(amount);
         let player = get_caller();
-        self.bets
-            .at_mut(&(round, spot))
-            .at_mut(&player)
-            .increase(amount);
+        let mut staked = 0;
+        for Bet { spot, amount } in bets.iter().copied() {
+            ensure(spot < SPOTS, RouletteError::NoSuchSpot);
+            ensure(amount >= LEAST, RouletteError::BadAmount);
+            let mut all = self.bets.at_mut(&(round, spot));
+            // Exclusive, as two bets in one block would not see each other and could pass the limit.
+            let mut mine = all.at_mut_exclusive(&player);
+            ensure(amount <= most(spot) - mine.get(), RouletteError::TooMuch);
+            mine.increase(amount);
+            // Bets in one block all see the same room. The engine checks their sum when the block
+            // commits, and drops any that do not fit.
+            self.rooms
+                .at_mut(&(round, spot))
+                .try_decrease(amount)
+                .or_throw(RouletteError::SpotFull);
+            staked += amount;
+            log_event(&BetEvent {
+                round,
+                player,
+                spot,
+                amount,
+            });
+        }
         let token = self.config.get().token;
         token
             .client()
-            .transfer_from(&player, &get_current_address(), amount);
-        log_event(&BetEvent {
-            round,
-            player,
-            spot,
-            amount,
-        });
+            .transfer_from(&player, &get_current_address(), staked);
     }
 
     /// Throws the ball of a round whose bets are closed, should the timer not have done it.
@@ -417,10 +459,8 @@ impl Roulette {
     /// Gives all bets of a round back whose ball never landed.
     pub fn void(&mut self, round: u64) {
         ensure(
-            matches!(
-                self.stage(round),
-                Some(Stage::Waiting | Stage::Rolling)
-            ) && Self::is_over(round),
+            matches!(self.stage(round), Some(Stage::Waiting | Stage::Rolling))
+                && Self::is_over(round),
             RouletteError::NotNow,
         );
         self.give_back(round);

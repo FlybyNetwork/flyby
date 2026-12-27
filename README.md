@@ -43,7 +43,10 @@ Flyby knows nothing about the apps on it: a record is just bytes, and any Thrupu
   the program that runs its arena and the code that joins a page to it are ([more](#earlier-work)).
 - **Roulette** (`apps/roulette`) is one table for everyone, in test dollars. Its number comes from a verifiable random
   value that is asked for once bets are closed. The operator could still hold it back, and then every bet can be taken back after
-  two minutes, or steer it with a last bet of its own. Labelled computer players play too.
+  two minutes, or steer it with a last bet of its own. The page checks the proof behind each of the latest numbers in the
+  browser, and shows what Stellar has of them. Before a round's first bet, the contract sets aside what the bank could lose on any
+  one number: enough for 20 players with the most on the same spot, 50 dollars on a number and 100 elsewhere. Labelled computer
+  players play too.
 - **Oracle** (`apps/oracle`) commits the session's prices to Stellar when one moves 0.1%, or about every 45 seconds. Any
   Stellar contract can read them through SEP-40.
 - **Dice, a sealed-bid auction, up or down, a budget for a program** and **pay by the second** are templates for your own.

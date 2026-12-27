@@ -50,6 +50,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 var(--edge); border-bottom: 1px solid var(--line); }
 h1 { flex: 1; font-size: 1rem; }
 .money span { color: var(--soft); font-size: 0.8125rem; }
+.money:has(.comes) span { display: none; }
+.money .comes { font: 400 0.8125rem "Geist Variable", system-ui, sans-serif; color: var(--soft); }
 .money b { margin-left: 0.35rem; font: 500 0.9375rem var(--mono); color: var(--ink); }
 #mute { display: grid; place-items: center; width: 2.25rem; padding: 0; color: var(--soft); }
 #mute svg { width: 1.1rem; }
@@ -85,14 +87,19 @@ dd { font: 500 1.0625rem/1.4 var(--mono); color: var(--ink); }
 dd.up { color: var(--hot); }
 
 #latest { display: flex; align-items: center; gap: 0.9rem; }
-#latest ol { display: flex; flex: 1; flex-wrap: wrap; gap: 3px; height: 1.6rem; overflow: hidden; list-style: none; }
-#latest li {
+.numbers { display: flex; flex-wrap: wrap; gap: 3px; list-style: none; }
+#latest ol { flex: 1; height: 1.6rem; overflow: hidden; }
+.numbers li {
   display: grid; place-items: center; width: 1.75rem; height: 1.6rem; font: 500 0.75rem var(--mono); color: var(--ink);
   background: var(--black); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line);
 }
-#latest .red { background: var(--red); box-shadow: none; }
-#latest .zero { background: var(--zero); box-shadow: none; }
-#latest li:first-child { outline: 1px solid var(--ink); outline-offset: -1px; }
+.numbers .red { background: var(--red); box-shadow: none; }
+.numbers .zero { background: var(--zero); box-shadow: none; }
+.numbers li:first-child { outline: 1px solid var(--ink); outline-offset: -1px; }
+.numbers button { width: 100%; height: 100%; min-height: 0; padding: 0; font: inherit; background: none; border: 0; border-radius: 3px; }
+.numbers button:hover { background: rgb(247 248 248 / 0.14); }
+/* The row is cut off at its edge. */
+.numbers button:focus-visible { outline-offset: -2px; }
 #latest ol:empty::before { content: "None yet"; font-size: 0.8125rem; color: var(--soft); }
 
 #bet { display: flex; align-items: center; gap: 1rem; }
@@ -127,7 +134,7 @@ dd.up { color: var(--hot); }
 #grid button:focus-visible { z-index: 2; }
 #grid.shut button { cursor: default; }
 #grid.shut button:not(.won) > span { opacity: 0.55; }
-#grid .over { opacity: 0.4; }
+#grid .over:not(:focus-visible) { opacity: 0.4; }
 #grid .won { z-index: 1; box-shadow: 0 0 0 1.5px var(--hot); }
 
 .chip {
@@ -143,14 +150,39 @@ dd.up { color: var(--hot); }
   right: -0.2rem; bottom: 0.1rem; z-index: 2; min-width: 1.65rem; height: 1.65rem; padding: 0 0.3rem; font-size: 0.6875rem; font-weight: 600;
   color: var(--bg); background: var(--hot); box-shadow: 0 0 0 2px var(--bg);
 }
+.chip.mine.asked { opacity: 0.6; }
 #bet p { white-space: nowrap; }
+#took { font-variant-numeric: tabular-nums; }
 #whose i { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.15rem; vertical-align: -0.05rem; border-radius: 50%; }
 #whose .computers { margin-left: 0.5rem; }
 
 #notice { min-height: 1.5em; color: var(--ink); }
 #trust { padding-top: 1rem; font-size: 0.8125rem; color: var(--soft); border-top: 1px solid var(--line); }
 #trust a { color: var(--text); }
-#stellar:not([href]) { text-decoration: none; color: inherit; }
+#stellar { min-height: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline var(--edge-line); text-underline-offset: 0.25em; background: none; border: 0; border-radius: 2px; }
+#stellar:hover { text-decoration-color: var(--ink); }
+/* In the place of the notice, and only for who comes by keyboard. */
+#keys { display: none; min-height: 1.5rem; font-size: 0.8125rem; color: var(--soft); }
+#grid:has(:focus-visible) + #keys { display: block; }
+#grid:has(:focus-visible) ~ #notice:empty { display: none; }
+
+#look { position: fixed; inset: auto; padding: 1rem 1.1rem 1.1rem; color: var(--text); background: var(--panel); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 12px 40px #000; max-height: calc(100dvh - 1rem); overflow-y: auto; }
+#look .top { display: flex; align-items: center; gap: 0.35rem; }
+#look h2 { flex: 1; font-size: 1.0625rem; }
+#look h2::first-letter { text-transform: uppercase; }
+#look .top button { width: 1.9rem; min-height: 1.9rem; padding: 0; color: var(--soft); }
+#look p { font-size: 0.8125rem; color: var(--soft); }
+#look #look-verdict { margin-top: 0.7rem; font-size: 0.875rem; color: var(--ink); }
+#look :empty { display: none; }
+#look .wrong { padding-left: 0.6rem; border-left: 2px solid var(--red); }
+#look-limits { margin-top: 0.3rem; }
+#look-numbers { margin: 0.6rem 0; }
+#look dl { display: block; margin-top: 0.8rem; border-bottom: 0; }
+#look dl div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); padding: 0.5rem 0; border: 0; border-bottom: 1px solid var(--line); }
+#look dl div:last-child { padding-bottom: 0; border: 0; }
+#look dd { font: 0.8125rem/1.5 "Geist Variable", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); }
+#look code { display: block; font: 0.75rem/1.55 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+#look dd button { min-height: 1.8rem; font-size: 0.8125rem; }
 
 #out { position: absolute; top: 4rem; right: var(--edge); z-index: 5; display: grid; gap: 0.6rem; width: min(22rem, 100vw - 2rem); padding: 1.1rem; background: var(--panel); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 12px 40px #000; }
 #out h2 { font-size: 1.125rem; }
@@ -177,7 +209,7 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   .spins #disc { scale: 1; translate: calc((var(--column) - var(--disc)) / 2) 0; }
   dl, #latest, #bet, #grid { transition: opacity 0.3s; }
   .spins :is(dl, #latest, #bet) { opacity: 0; }
-  .spins #grid { opacity: 0.18; }
+  .spins #grid:not(:has(:focus-visible)) { opacity: 0.18; }
   #state { grid-area: state; }
   #state h2 { font-size: 1.5rem; }
   #state p { margin-top: 0.1rem; font-size: 0.9375rem; }
@@ -195,11 +227,12 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   #bet p { font-size: 0.75rem; }
   #grid { grid-area: grid; grid-template: repeat(14, 1.95rem) / 1fr 0.8fr repeat(3, 1.15fr); }
   #grid button { grid-area: var(--tall); }
-  #notice { grid-area: notice; }
+  #notice, #keys { grid-area: notice; }
   #trust { grid-area: trust; }
   #how { grid-template-columns: minmax(0, 34rem); justify-content: center; padding-block: 2.5rem; }
 }
 @media (max-width: 30rem) {
+  #look dl div { grid-template-columns: 1fr; }
   header { flex-wrap: wrap; gap: 0.5rem; height: auto; min-height: 3rem; }
   .money span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
   .money b { margin: 0; font-size: 0.8125rem; }

@@ -6,12 +6,13 @@ import { Account } from "../../account.ts";
 import { STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
 import { Roulette } from "./roulette.ts";
-import { CHIPS, closes, DOLLAR, due, inUnits, LEAST, LOST_MS, readTable, total } from "./table.ts";
+import { closes, DOLLAR, due, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
 
 const { table, ball, pots, betsOf, bet, spin, collect, ...calls } = Roulette.v0_1;
 /** What the table may take before it has to be allowed again, and when that is. */
 const LEAVE = 100_000n * DOLLAR;
-const MOST = inUnits(Math.max(...CHIPS));
+/** All that one player can bet in a round. */
+const MOST = total(Array.from({ length: SPOTS }, (_, spot) => most(spot)));
 /** After this long, what the faucet was asked for does not come any more. */
 const ASKED_MS = 5000;
 /** The timer throws the ball at once. If it has not by now, a player may. */
@@ -44,6 +45,9 @@ export class Player extends Account {
   /** In bets that have no answer yet. A read may still count it as held. */
   private going = 0n;
   private readying?: Promise<boolean>;
+  /** Chips that go out together once the ones before them have their answer. */
+  private waiting: { round: number; spot: number; amount: bigint; done: () => void; failed: (why: unknown) => void }[] = [];
+  private isSending = false;
   /** The dollar's contract on Stellar. */
   readonly token: string;
 
@@ -147,18 +151,46 @@ export class Player extends Account {
     return this.cashOut(this.account, paid, this.dollar);
   }
 
+  /** Done once the table took the chip. Of those that went out together, all are taken or none, and each fails with the same error. */
   async bet(round: number, spot: number, amount: bigint) {
     // Kept before it is sent, as winnings that nobody remembers are never collected.
     this.keep(this.app, [...new Set([...this.rounds(this.app), round])]);
-    const [salt] = crypto.getRandomValues(new BigUint64Array(1));
     // So that a tap right after the last dollar gets new ones.
     this.going += amount;
     try {
-      await this.call(bet.invocation(this.app, gas(), { round: BigInt(round), spot: BigInt(spot), amount, salt: salt! }), bet);
+      await new Promise<void>((done, failed) => {
+        this.waiting.push({ round, spot, amount, done, failed });
+        void this.send();
+      });
       if (this.known) this.known.held -= amount;
     } finally {
       this.going -= amount;
     }
+  }
+
+  /** One call after another, as two in one block would clash over the balance. What is tapped meanwhile shares the next. */
+  private async send() {
+    if (this.isSending) return;
+    this.isSending = true;
+    for (let first; (first = this.waiting[0]); ) {
+      const { round } = first;
+      const chips = this.waiting.filter((chip) => chip.round === round);
+      this.waiting = this.waiting.filter((chip) => chip.round !== round);
+      await this.put(round, chips).then(() => chips.forEach(({ done }) => done()), async (e) => {
+        // A spot that is full must not turn the others away.
+        if (chips.length === 1 || !(e instanceof Error && ["SpotFull", "TooMuch"].includes(e.message))) return chips.forEach(({ failed }) => failed(e));
+        for (const chip of chips) await this.put(round, [chip]).then(chip.done, chip.failed);
+      });
+    }
+    this.isSending = false;
+  }
+
+  private async put(round: number, chips: { spot: number; amount: bigint }[]) {
+    const sums = new Map<number, bigint>();
+    for (const { spot, amount } of chips) sums.set(spot, (sums.get(spot) ?? 0n) + amount);
+    const [salt] = crypto.getRandomValues(new BigUint64Array(1));
+    const bets = [...sums].map(([spot, amount]) => ({ spot: BigInt(spot), amount }));
+    return this.call(bet.invocation(this.app, gas(), { round: BigInt(round), bets, salt: salt! }), bet);
   }
 
   /** The rounds up to `last` that are over and still have bets of this player, also on tables that this one replaced.
@@ -227,10 +259,13 @@ export class Player extends Account {
   }
 }
 
-/** Why a bet was not taken, for people to read. */
-export function whyNot(name: string) {
-  if (name.includes("Closed")) return "Bets closed first. Your chip is back.";
-  if (name.includes("BankTooSmall")) return "The bank cannot cover that bet right now. Your chip is back: try again in a round or two.";
-  if (name.includes("WrongTable")) return "The table is not open right now. Your chip is back.";
-  return "That bet was not taken. Your chip is back.";
+/** Why the table did not take a bet of `back`, for people to read. */
+export function whyNot(name: string, back: string) {
+  const isBack = `Your ${back} is back`;
+  if (name.includes("Closed")) return `Bets closed first. ${isBack}.`;
+  if (name.includes("SpotFull")) return `The others have bet all that the bank covers there. ${isBack}: try another spot.`;
+  if (name.includes("TooMuch")) return `That is over the most for one spot. ${isBack}.`;
+  if (name.includes("BankTooSmall")) return `The bank is too small to open a round right now. ${isBack}: try again in a round or two.`;
+  if (name.includes("WrongTable")) return `The table is not open right now. ${isBack}.`;
+  return `That bet was not taken. ${isBack}.`;
 }

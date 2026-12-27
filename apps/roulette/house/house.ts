@@ -15,7 +15,12 @@ import { BETS_MS, closes, DOLLAR, inUnits, LOST_MS, ROUND_MS, roundAt, SPOTS } f
 const { table, ball, bank, betsOf, fund, bet, spin, collect, void: giveBack } = Roulette.v0_1;
 /** As in contract/src/lib.rs. */
 const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
-export const POOL = 20_000n * DOLLAR;
+/** A bank of 98,000 has room for 20 players with the most on the same spot, as contract/src/lib.rs counts it. Between these
+ * two it has that also after a run of bad luck. */
+export const POOL = 120_000n * DOLLAR;
+const LOW = 100_000n * DOLLAR;
+/** The bank is filled by this much at a time, as the faucet may be slow. It is enough to open a round. */
+const PART = 5_000n * DOLLAR;
 /** A computer gets new dollars when it has less than this. */
 const PURSE = 100n * DOLLAR;
 /** What the faucet keeps for others. */
@@ -96,12 +101,15 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   let isQuiet = false;
   async function fill() {
     const held = await banked();
-    if (held >= POOL / 2n || (held && !isQuiet)) return;
-    const amount = POOL - held;
-    await draw(owner.account.address, amount);
-    await run(owner, fund.invocation(at.address, gas(), { amount }), fund);
-    await lasting(flyby);
-    report({ kind: "stocked", bank: Number(POOL / DOLLAR) });
+    if (held >= LOW || (held && !isQuiet)) return;
+    for (let short = POOL - held; short > 0n; ) {
+      const amount = short < PART ? short : PART;
+      await draw(owner.account.address, amount);
+      await run(owner, fund.invocation(at.address, gas(), { amount }), fund);
+      await lasting(flyby);
+      short -= amount;
+      report({ kind: "stocked", bank: Number((POOL - short) / DOLLAR) });
+    }
   }
 
   let stocked = 0;
@@ -176,24 +184,23 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     // Kept before they are sent, as bets that nobody remembers are never collected.
     saved.bets.push({ app, round, player });
     store();
-    for (const chip of choose()) {
-      for (let tries = 0; tries < 3 && isOpen(); tries++) {
-        try {
-          const salt = randomBytes(8).readBigUInt64BE();
-          await run(players[player]!, bet.invocation(at.address, gas(), { round: BigInt(round), ...chip, salt }), bet);
-          break;
-        } catch (e) {
-          failed(`bet on ${round}`, e);
-          // It may be on the table already.
-          if (e instanceof NoAnswer) break;
-          await sleep(300);
-        }
+    const bets = choose();
+    for (let tries = 0; tries < 3 && isOpen(); tries++) {
+      try {
+        const salt = randomBytes(8).readBigUInt64BE();
+        await run(players[player]!, bet.invocation(at.address, gas(), { round: BigInt(round), bets, salt }), bet);
+        break;
+      } catch (e) {
+        failed(`bet on ${round}`, e);
+        // It may be on the table already.
+        if (e instanceof NoAnswer) break;
+        await sleep(300);
       }
     }
   }
 
-  /** One sits down at once and the others later. So a round's first bet comes by itself: of several in one block that
-   * each set the round's timer, only one gets through. */
+  /** One sits down at once and the others later. So a round's first bet comes by itself: of several in one block, each of
+   * which would open the round, only one gets through at once. */
   async function play(round: number) {
     const { value } = await table.view({ ...at, args: undefined });
     // The table went home.
@@ -218,10 +225,13 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   let isOpen = false;
   /** A table without a bank takes no bets, so there is nothing to play before. */
   const opened = (async () => {
-    while (!stopped && !(await hasBank())) {
-      stocked = 0;
-      await stock();
-      if (!(await hasBank())) await sleep(5000);
+    // Not until the bank is full: the first part of it is enough. One that fails is tried again after 5 s.
+    for (let i = 0; !stopped && !(await hasBank()); i++) {
+      if (i % 25 === 0) {
+        stocked = 0;
+        void stock();
+      }
+      await sleep(200);
     }
     isOpen = true;
   })();

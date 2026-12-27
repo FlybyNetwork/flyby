@@ -57,23 +57,38 @@
 
         <div id="latest">
           <h3>Latest</h3>
-          <ol aria-label="Latest numbers, newest first"></ol>
+          <ol id="numbers" class="numbers" aria-label="Latest numbers, newest first"></ol>
         </div>
 
         <div id="bet">
           <div id="chips" role="radiogroup" aria-label="Chip"></div>
-          <p>Chips are final once down.<br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
+          <p><span id="took" title="From the chip to the session's receipt for it, measured on this page">Chips are final once down.</span><br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
         </div>
-        <div id="grid"></div>
+        <div id="grid" role="group" aria-label="The table" aria-describedby="keys"></div>
+        <p id="keys">Arrows move, Enter bets. Or type 0–36, R red, B black, O odd, E even, L low, H high, D dozen, C column.</p>
         <p id="notice" role="status"></p>
 
         <p id="trust">
-          The number is drawn after bets close, from a random value whose proof a contract checks. The latest 20 are
-          <a id="stellar" target="_blank" rel="noopener">on Stellar</a>. The money is test money, for a reason: the session's
+          The number is drawn after bets close, from a random value whose proof a contract checks. Open one above to check it. The
+          latest 20 are <button id="stellar" type="button">on Stellar</button>. The money is test money, for a reason: the session's
           operator could steer the number or withhold it. <a href="#how">What you have to trust</a>
         </p>
       </section>
     </main>
+
+    <section id="look" popover aria-labelledby="look-title">
+      <div class="top">
+        <h2 id="look-title"></h2>
+        <button id="newer" type="button" aria-label="Newer number">←</button>
+        <button id="older" type="button" aria-label="Older number">→</button>
+        <button id="look-close" type="button" aria-label="Close">×</button>
+      </div>
+      <p id="look-about"></p>
+      <p id="look-verdict" role="status"></p>
+      <ol id="look-numbers" class="numbers"></ol>
+      <p id="look-limits"></p>
+      <dl id="look-facts"></dl>
+    </section>
 
     <div id="how">
       <section>
@@ -84,9 +99,9 @@
       </section>
       <section>
         <h2>The number</h2>
-        <p>When bets close, the table's contract asks for a verifiable random value. Each player's browser adds a random part to the question, so no player can work the answer out before. Another contract checks the proof that comes with the answer, and the answer is the number. It is there in about a tenth of a second. The ball only takes its time to show it.</p>
+        <p>When bets close, the table's contract asks for a verifiable random value. Each player's browser adds a random part to the question, so no player can work the answer out before. Another contract checks the proof that comes with the answer, and the answer is the number. Your browser can check it too: open any of the latest numbers. It is there in about a tenth of a second. The ball only takes its time to show it.</p>
         <p>So that you need not play alone, a few of our computers bet too, by the same rules. Their chips have a dashed edge. The bank is ours as well.</p>
-        <p>The table's contract holds what every open bet could win before it takes the bet.</p>
+        <p>Before the first bet of a round, the table's contract sets aside what the bank could lose on any one number. You can have up to $50 on a number and $100 on every other spot, and 20 players can do so on the same spot while the bank is full.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
