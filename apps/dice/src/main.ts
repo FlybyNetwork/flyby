@@ -151,9 +151,3 @@ const often = () => stellar().catch(console.warn).finally(() => setTimeout(often
 often();
 say("Your score is kept on Stellar. Open a game to roll for it.");
 draw();
-// After a reload, or on a later visit, the pot is still there.
-game.resume().then(async (isOpen) => {
-  if (!isOpen || now) return;
-  await again();
-  say("Your game is still open.");
-}).catch(console.warn);

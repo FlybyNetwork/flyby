@@ -22,12 +22,10 @@ export class Trip {
     readonly contracts: { home: string; app: string },
     /** Whose counter it is: a throwaway test account, unless a wallet signs. */
     readonly owner: Keypair | StellarSigner = Keypair.random(),
-    /** The key of the player on the session. Keep it to find the counter there after a reload. */
-    player = crypto.getRandomValues(new Uint8Array(32)),
   ) {
     const { network } = flyby.status;
     this.#user = addressOf(owner);
-    this.#player = flyby.wallet(player);
+    this.#player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
     this.#app = engineAddress(contracts.app);
     this.#home = new StellarCounter({
       ...clientOptions(network, owner),
@@ -51,20 +49,14 @@ export class Trip {
   }
 
   async handOver() {
-    // An earlier try may have worked without an answer.
-    if (await this.resume()) return;
-    const id = await this.#delegate();
-    await this.flyby.arrived(id);
-    this.delegation = id;
-  }
-
-  /** Goes on with a counter that is still on the session. False if it is home, or gets there meanwhile. */
-  async resume() {
-    const id = (await this.#record())?.delegation;
+    // An earlier try may have worked without an answer, or been sent home.
+    let id = (await this.#record())?.delegation;
     const isHome = async () => (await this.#record())?.delegation !== id;
-    if (id === undefined || !(await this.flyby.arrived(id, isHome))) return false;
+    if (id === undefined || !(await this.flyby.arrived(id, isHome))) {
+      id = await this.#delegate();
+      await this.flyby.arrived(id);
+    }
     this.delegation = id;
-    return true;
   }
 
   add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));
