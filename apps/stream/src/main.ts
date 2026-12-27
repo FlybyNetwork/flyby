@@ -73,6 +73,8 @@ async function read() {
 }
 
 function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
+  // The list of another stream goes at once: finding this one's can take a while.
+  if (found?.id !== now?.id) $("payouts").replaceChildren();
   [balance, ready, now] = [mine, approved && mine >= TOKEN, found];
   draw();
   void list();
@@ -105,12 +107,12 @@ async function list() {
 }
 
 /** Of a stream that is over, which changes no more: its payouts take the whole of the past to find. */
-let final: { id: bigint; sent: bigint[] } | undefined;
+let final: { id: bigint; paid: bigint; sent: bigint[] } | undefined;
 
 /** What was sent to the worker so far, newest first. */
 async function payouts({ id, paid, over }: NonNullable<typeof now>) {
   if (!paid) return [];
-  if (final?.id === id) return final.sent;
+  if (over && final?.id === id && final.paid === paid) return final.sent;
   // What none of them paid went out as it ended.
   const rest = (seen: bigint[]) => paid - seen.reduce((sum, amount) => sum + amount, 0n);
   const collected = await past(
@@ -122,7 +124,7 @@ async function payouts({ id, paid, over }: NonNullable<typeof now>) {
   );
   if (!over) return collected;
   const last = rest(collected);
-  final = { id, sent: last > 0n ? [last, ...collected] : collected };
+  final = { id, paid, sent: last > 0n ? [last, ...collected] : collected };
   return final.sent;
 }
 

@@ -34,3 +34,9 @@ test("a dry run that a busy Stellar server puts off is asked again, and one that
   await assert.rejects(wrong.ask(), { code: -32602 });
   assert.equal(wrong.asked(), 1);
 });
+
+test("a dry run that stays put off fails after five tries", async (t) => {
+  const busy = await refusing(t, -32004, Infinity);
+  await assert.rejects(busy.ask(), { code: -32004 });
+  assert.equal(busy.asked(), 5);
+});
