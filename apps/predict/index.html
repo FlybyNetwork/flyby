@@ -34,6 +34,7 @@
       <div class="chart" aria-hidden="true">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="gone" /><path class="ahead" /><path class="area" /><path class="line" /></svg>
         <b class="head" hidden><span></span></b>
+        <b id="result"></b>
       </div>
       <section id="sides" aria-label="Your bet on the next round">
         <button id="stakeup" disabled><strong>Up</strong><span><b id="up">0</b> XLM on up</span><span id="ifup"></span></button>
@@ -52,28 +53,23 @@
     <article>
       <section>
         <h2>Rounds</h2>
-        <p>One round takes bets while the one before it runs. They start on the minute and the half minute. The start price is halfway between the lowest and highest of that second, and the end price is taken the same way 30 seconds later.</p>
-        <p>A slow session can delay a result but not change it, as it keeps the price of every second. If a second has no price, the next one that has counts. After half a minute without any, bets go back.</p>
+        <p>One round takes bets while the one before it runs. The start and end price are each halfway between the lowest and highest of their second. If that second has no price, the next one that has counts. After half a minute without any, bets go back.</p>
       </section>
       <section>
         <h2>What you can win</h2>
-        <p>Only what the other side matches is at risk. With 30 XLM on up and 10 on down, 10 on each side are in play. If the price rises, those on up share the 10 from down. If it falls, they lose 10 of their 30 and get the rest back.</p>
-        <p>If the price hasn't moved or one side is empty, everyone gets their bet back. So that you needn't play alone, our computer may take the empty side, for up to 25 XLM.</p>
+        <p>Only what the other side matches is at risk. With 30 XLM on up and 10 on down, 10 on each side are in play. If the price rises, those on up share the 10 from down. If it falls, they lose 10 of their 30.</p>
+        <p>If the price hasn't moved or one side is empty, everyone gets their bet back. Our computer may take an empty side, for up to 25 XLM.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
-        <p>One operator runs the session. It brings the price, orders the calls, holds your money while it's there and signs your cash-out. Stellar doesn't check its work. If the operator goes silent or the session is cleared, the money is stuck.</p>
-        <p>The computer that takes an empty side is the operator's too, so there it bets against you, by the same rules. With money of worth you wouldn't want that.</p>
-        <p>This is a prototype on a test network and hasn't been audited. The XLM is worth nothing.</p>
+        <p>One operator runs the session. It brings the price, orders the calls, holds your money there and signs your cash-out. Stellar doesn't check its work. If it goes silent or the session is cleared, the money is stuck.</p>
+        <p>The computer on an empty side is the operator's too, and bets against you by the same rules. With real money you wouldn't want that.</p>
+        <p>This is an unaudited prototype on a test network. The XLM is worth nothing.</p>
       </section>
       <section>
-        <h2>What is kept where</h2>
-        <p>The session has the price, the bets and your balance. Stellar has the result of the last round anyone bet on, and the test XLM behind every balance. Cashing out sends yours to the account you logged in with.</p>
-        <p>This browser keeps a key for each account you log in with, which places its bets without asking you each time. What you win waits here, so come back with the same browser and account.</p>
-      </section>
-      <section>
-        <h2>Make your own</h2>
-        <p>This is a template: two small contracts and this page. <a href="http://localhost:5172/docs/templates/predict/">Read how the code works</a>, or start from a copy:</p>
+        <h2>Good to know</h2>
+        <p>What you win waits in this browser, with the key that places your bets. Come back with the same browser and account.</p>
+        <p>This page is a template. <a href="http://localhost:5172/docs/templates/predict/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- mygame --from predict</code></pre>
       </section>
     </article>

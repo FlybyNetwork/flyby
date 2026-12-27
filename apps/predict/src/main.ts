@@ -9,6 +9,7 @@ import { typed, xlm } from "../../money.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
+import { patient } from "./patient.ts";
 import { due as pays, LEAST, Player, START } from "./player.ts";
 import { type Pressed, seated } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
@@ -58,7 +59,7 @@ let ready = false;
 let isLooked = false;
 /** The test XLM to begin with, on their way. */
 let coming: Promise<void> | undefined;
-const deposit = () => (coming ??= me.start(() => {}, () => {}).finally(() => { coming = undefined; }));
+const deposit = () => (coming ??= patient(() => me.start(() => {}, () => {}), (text) => say(text)).finally(() => { coming = undefined; }));
 let price: bigint | undefined;
 /** Recent prices and their time on the session in milliseconds, to draw. */
 let trace: [at: number, price: number][] = [];
@@ -147,6 +148,7 @@ const { on, say, draw } = buttons(() => [
   const isNow = !!market && open() === Number(market.open), { pots, mine } = isNow ? riding : NOTHING;
   const down = mine[0] + mine[1], start = isNow ? market!.start : null;
   const ends = start && price !== undefined ? (price === start ? down : worth(pots, mine, price > start)) : down;
+  document.querySelector("main")!.dataset.side = down ? both(mine) : "";
   document.querySelector("main")!.dataset.how = ends > down ? "won" : ends < down ? "lost" : "";
   $("running").textContent = !market ? "" : !start ? "Waiting for the start price"
     : down ? `You bet ${both(mine)}. As it stands you ${ends ? `get ${xlm(ends)} back` : "lose it"}` : `This round started at ${dollars(start)}`;
@@ -180,6 +182,10 @@ function tell(round: bigint, gained: bigint) {
       : gained < 0n ? `You lost ${xlm(-gained)} XLM on ${named(round)}` : `You got your bet on ${named(round)} back`,
   };
   say(ended.text);
+  // Large, at the end of the line that decided it, for as long as the new one is far from there.
+  $("result").textContent = gained ? `${gained > 0n ? "+" : "−"}${xlm(gained > 0n ? gained : -gained)} XLM` : "Bet returned";
+  $("result").className = ended.how;
+  $("result").animate([{ opacity: 1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], 9000);
 }
 
 async function read() {
@@ -350,8 +356,9 @@ chart();
 const pressed = signIn.wanted();
 if (pressed !== undefined) {
   const { up, round, amount }: Pressed = JSON.parse(pressed);
-  $<HTMLInputElement>("amount").value = amount;
   await again().catch(console.warn);
+  // After the wait, in which it could be changed.
+  $<HTMLInputElement>("amount").value = amount;
   if (ready && stands(BigInt(round))) $(up ? "stakeup" : "stakedown").click();
   else say(ready ? isLate(BigInt(round)) : "You are in. Press Up or Down to bet.");
 }
