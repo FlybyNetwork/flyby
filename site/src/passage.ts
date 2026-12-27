@@ -8,15 +8,15 @@ const ROUND = 2 * LEDGER;
 const TURN = 0.95;
 const COMMIT = 2.4;
 const RELEASE = 6.1;
-const INK = "247 248 248";
-const HOT = "253 218 36";
+export const INK = "247 248 248";
+export const HOT = "253 218 36";
 /** From the edge of a lane to the middle of its name, and from there down to the feet of the letters. */
 const NAME = 28;
 
 type Spot = [x: number, y: number];
 
-const clamp = (x: number) => Math.max(0, Math.min(1, x));
-const ease = (x: number) => ((k) => k * k * k * (k * (k * 6 - 15) + 10))(clamp(x));
+export const clamp = (x: number) => Math.max(0, Math.min(1, x));
+export const ease = (x: number) => ((k) => k * k * k * (k * (k * 6 - 15) + 10))(clamp(x));
 /** How high the record is at a moment, from 0 on Stellar to 1 on the session. */
 const height = (t: number) => ((q) => ease(q / TURN) - ease((q - RELEASE) / TURN))(((t % ROUND) + ROUND) % ROUND);
 /** Whether the record changed in a block: a few times a second while it is up. */

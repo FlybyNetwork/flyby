@@ -158,6 +158,25 @@ main > #agents:not(.pitch, #flight) { position: relative; margin-top: -3rem; }
 .after { margin-top: 1.4rem; max-width: 46rem; color: var(--soft); }
 #apps > .after { grid-column: 1 / -1; }
 
+/* Construction lines on the home page: down the column's edges, dashed between sections, a dot where they cross */
+main:has(> #included) > section:not(.pitch) { position: relative; --half: calc(clamp(5rem, 11vw, 10rem) / 2); }
+main:has(> #included) > section:not(.pitch)::before {
+  --rail: calc(var(--edge) - 1.5rem); --dot: radial-gradient(circle, rgb(247 248 248 / 0.34) 1.2px, transparent 1.8px); --down: linear-gradient(rgb(247 248 248 / 0.075) 0 0);
+  content: ""; position: absolute; z-index: -1; pointer-events: none; inset: calc(-1 * var(--half) - 2px) 0 calc(-1 * var(--half));
+  background: repeating-linear-gradient(90deg, rgb(247 248 248 / 0.12) 0 3px, transparent 3px 8px) 0 2px / 100% 1px no-repeat;
+}
+main:has(> #included) > section:last-child::before { bottom: calc(-1 * clamp(4.5rem, 9vw, 7rem)); }
+/* The first ones come up out of the dark below the horizon. */
+main:has(> #included) > #agents::before { top: 0; background: none; mask: linear-gradient(transparent, #000 14rem); }
+@media (min-width: 84rem) {
+  main:has(> #included) > section:not(.pitch)::before {
+    background: var(--dot) calc(var(--rail) - 2px) 0 / 5px 5px no-repeat, var(--dot) calc(100% - var(--rail) + 2px) 0 / 5px 5px no-repeat,
+      var(--down) var(--rail) 0 / 1px 100% no-repeat, var(--down) calc(100% - var(--rail)) 0 / 1px 100% no-repeat,
+      repeating-linear-gradient(90deg, rgb(247 248 248 / 0.12) 0 3px, transparent 3px 8px) 0 2px / 100% 1px no-repeat;
+  }
+  main:has(> #included) > #agents::before { background: var(--down) var(--rail) 0 / 1px 100% no-repeat, var(--down) calc(100% - var(--rail)) 0 / 1px 100% no-repeat; }
+}
+
 /* A choice of one */
 .moments { display: inline-flex; flex-wrap: wrap; padding: 0.2rem; border: 1px solid var(--line); border-radius: 8px; }
 .moments button { min-height: 2.1rem; border: 0; background: none; color: var(--soft); font-size: 0.9rem; }
@@ -182,30 +201,10 @@ pre .note { color: #7f8794; }
 .kit > a:hover { background: #131416; }
 .kit :is(h3, dt) { font-size: 1.02rem; font-weight: 550; }
 .kit :is(p, dd) { margin: 0.25rem 0 0; font-size: 0.94rem; color: var(--soft); }
-.art { display: block; width: 100%; height: 9rem; margin-bottom: 0.9rem; }
-.art :is(path, circle, rect, polyline) { fill: none; stroke: #4a4d55; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.art :is(circle, rect) { fill: var(--panel); }
-.art .cell { stroke: var(--edge-line); }
-.tokens .go { fill: #2a260d; stroke: var(--hot); animation: over 2.4s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
-.tokens .go:nth-child(2) { animation-delay: 0.3s; }
-.tokens .go:nth-child(3) { animation-delay: 0.6s; }
-@keyframes over { 0%, 8% { translate: 0; opacity: 0; } 20%, 60% { opacity: 1; } 72%, 100% { translate: 140px; opacity: 0; } }
-.timers .cell { animation: tick 1.2s linear infinite; animation-delay: calc(var(--i) * 50ms); }
-@keyframes tick { 0%, 100% { stroke: var(--edge-line); fill: transparent; } 4% { stroke: var(--hot); fill: rgb(253 218 36 / 0.25); } 45% { stroke: var(--edge-line); fill: transparent; } }
-.random .cell { animation: roll 3.2s steps(1) infinite; animation-delay: calc(var(--i) * -470ms); }
-@keyframes roll { 0% { stroke: var(--edge-line); } 21% { stroke: var(--soft); } 34% { stroke: var(--edge-line); } 55% { stroke: var(--ink); fill: rgb(247 248 248 / 0.12); } 63% { stroke: var(--soft); } 82% { stroke: var(--edge-line); } }
-.random .cell.won { animation: won 3.2s infinite; }
-@keyframes won { 0%, 50% { stroke: var(--edge-line); fill: transparent; } 60%, 92% { stroke: var(--hot); fill: rgb(253 218 36 / 0.25); } }
-.prices polyline { stroke: var(--hot); stroke-width: 1.25; stroke-linejoin: round; }
-.actions .run { stroke: var(--ink); stroke-dasharray: 0 100; animation: send 2.8s infinite; }
-.actions .late { animation-name: sent; }
-@keyframes send { 0% { stroke-dasharray: 0 100; } 25%, 80% { stroke-dasharray: 100 0; opacity: 1; } 95%, 100% { stroke-dasharray: 100 0; opacity: 0; } }
-@keyframes sent { 0%, 30% { stroke-dasharray: 0 100; opacity: 1; } 60%, 80% { stroke-dasharray: 100 0; opacity: 1; } 95%, 100% { stroke-dasharray: 100 0; opacity: 0; } }
-.out .back { fill: #2a260d; stroke: var(--hot); animation: back 5s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
-.out .fades { animation: fades 5s infinite; }
-@keyframes back { 0%, 8% { translate: 0; } 28%, 62% { translate: 128px; } 80%, 100% { translate: 0; } }
-@keyframes fades { 0%, 38% { opacity: 1; } 50%, 86% { opacity: 0.25; } 100% { opacity: 1; } }
-.art:not(.on) * { animation-play-state: paused !important; }
+/* The light is on what happens now. */
+.art { display: block; width: calc(100% + 3.2rem); height: 9rem; margin: 0 -1.6rem 0.9rem; mask: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.4) 24%, #000 66%, #000 78%, transparent); }
+.art[data-art="random"] { mask: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent); }
+.art[data-art="prices"] { mask: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.45) 20%, #000 84%); }
 output.live { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
 
 /* Tables */
