@@ -6,6 +6,8 @@ export interface Who {
   how: "wallet" | "passkey";
   /** What opens it again: the wallet's name in our list, or the passkey's credential. */
   id: string;
+  /** Of a passkey: its public key. With it any app can make the account on Stellar, should it not be there. */
+  key?: string;
 }
 
 /** An address as people compare it. */
@@ -21,9 +23,12 @@ const isShared = () => site() === SHARED;
 
 function read(text: string | null | undefined): Who | undefined {
   try {
-    const { address, how, id } = JSON.parse(text!);
+    const { address, how, id, key } = JSON.parse(text!);
     const isRight = how === "wallet" ? StrKey.isValidEd25519PublicKey(address) : how === "passkey" && StrKey.isValidContract(address);
-    if (isRight && typeof id === "string" && /^[\w-]{1,1400}$/.test(id)) return { address, how, id };
+    if (!isRight || typeof id !== "string" || !/^[\w-]{1,1400}$/.test(id)) return;
+    if (how === "wallet") return { address, how, id };
+    // 65 bytes, the first of them a 4.
+    if (typeof key === "string" && /^B[\w-]{86}$/.test(key)) return { address, how, id, key };
   } catch {
     // Broken, or not ours: nobody is signed in.
   }
@@ -42,11 +47,16 @@ export function whoIs(): Who | undefined {
   }
 }
 
-/** Notes who is signed in, or that nobody is. */
+/** Notes who is signed in, or that nobody is. False if this browser does not keep it. */
 export function signedIn(who?: Who) {
-  if (isShared()) {
-    const value = who ? encodeURIComponent(JSON.stringify(who)) : "";
-    document.cookie = `${PLACE}=${value}; Domain=${SHARED}; Path=/; Max-Age=${who ? YEAR : 0}; Secure; SameSite=Lax`;
-  } else if (who) localStorage.setItem(PLACE, JSON.stringify(who));
-  else localStorage.removeItem(PLACE);
+  try {
+    if (isShared()) {
+      const value = who ? encodeURIComponent(JSON.stringify(who)) : "";
+      document.cookie = `${PLACE}=${value}; Domain=${SHARED}; Path=/; Max-Age=${who ? YEAR : 0}; Secure; SameSite=Lax`;
+    } else if (who) localStorage.setItem(PLACE, JSON.stringify(who));
+    else localStorage.removeItem(PLACE);
+  } catch (e) {
+    console.warn("Nothing is kept here:", e);
+  }
+  return whoIs()?.address === who?.address;
 }
