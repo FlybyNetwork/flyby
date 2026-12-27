@@ -1,53 +1,90 @@
 <title>Run an operator</title>
-<meta name="description" content="Run a session of your own: options, disk, restarts and fees." />
+<meta name="description" content="Run a session of your own: options, disk, memory, restarts, backups and fees." />
 <article>
   <h1>Run an operator</h1>
   <p class="lede">An operator runs the session, orders its calls and signs its commits. Anyone can be one.</p>
-          <p><code>npm start</code> already makes you one: it deploys a hub, registers your operator, funds it on testnet and starts a session. To run the gateway alone:</p>
-          <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet --port 8787</code></pre>
-          <div class="wide" tabindex="0" role="region" aria-label="Gateway options">
-          <table class="plain">
-            <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
-            <tbody>
-              <tr><td><code>--network</code></td><td><code>testnet</code> or <code>local</code></td></tr>
-              <tr><td><code>--dir</code></td><td>Where keys and the session's history are kept</td></tr>
-              <tr><td><code>--hub</code></td><td>Join this hub instead of deploying one. <code>npm start -- --hub C…</code> takes it too</td></tr>
-              <tr><td><code>--host</code>, <code>--port</code></td><td>Where the gateway listens. The engine takes the next port up</td></tr>
-              <tr><td><code>--block-ms</code></td><td>The block time to aim for. 10 if you leave it out</td></tr>
-              <tr><td><code>--feed ETH/USD=ethusdt</code></td><td>Post <a href="/docs/prices/#more">another price</a>, by its name and its pair on Binance. As often as you like</td></tr>
-              <tr><td><code>--url</code></td><td>Where everyone can reach the gateway. The hub then tells <a href="/docs/client/#find-session">whoever looks for a record</a></td></tr>
-              <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
-              <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from the proxy, for the limits above. Programs on this machine that do not come through it have no such limits. Without this, they have ten times the limits</td></tr>
-              <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>The folder of a quicker build of the engine, which <code>fast-engine</code> in the repository makes. A session can go from one to the other and back</td></tr>
-              <tr><td><code>--closing</code></td><td>Take no more deposits. See <a href="#close">how to end a session</a></td></tr>
-            </tbody>
-          </table>
-          </div>
-          <p>Joining a hub registers an operator with its own signers. Alone, the operator signs by itself. With <a href="/docs/council/">a council</a>, others check its work and sign too.</p>
-          <pre data-src="stellar/hub/src/lib.rs"><code>pub fn register_operator(
+  <p><code>npm start</code> makes you one: it deploys a hub, registers and funds your operator on testnet, and starts a session. To run the gateway alone:</p>
+  <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet --port 8787</code></pre>
+  <p>Read <a href="/security/">what users trust you with</a> before you invite any.</p>
+  <section id="options">
+    <h2>Options</h2>
+    <div class="wide" tabindex="0" role="region" aria-label="Gateway options">
+    <table class="plain">
+      <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>--network</code></td><td><code>testnet</code> or <code>local</code></td></tr>
+        <tr><td><code>--dir</code></td><td>The session's folder: keys and history</td></tr>
+        <tr><td><code>--hub</code></td><td>Join this hub instead of deploying one. <code>npm start -- --hub C…</code> works too</td></tr>
+        <tr><td><code>--host</code>, <code>--port</code></td><td>Where the gateway listens. The engine takes the next port up</td></tr>
+        <tr><td><code>--block-ms</code></td><td>Block time to aim for, 10 by default</td></tr>
+        <tr><td><code>--feed ETH/USD=ethusdt</code></td><td>Post <a href="/docs/prices/#more">another price</a>: its name and its pair on Binance. Repeatable</td></tr>
+        <tr><td><code>--url</code></td><td>The gateway's public address, for <a href="/docs/client/#find-session">anyone looking for a record</a></td></tr>
+        <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
+        <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from your proxy. Programs on this machine that skip the proxy then have no <a href="/docs/reference/limits/">limits</a>. Without this, they get ten times the usual</td></tr>
+        <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>Folder of the faster engine that <code>fast-engine</code> in the repository builds. You can switch a session back</td></tr>
+        <tr><td><code>--closing</code></td><td>Take no more deposits, to <a href="#close">end a session</a></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>Joining a hub registers an operator with your own signers: you alone, or you and <a href="/docs/council/">a council</a>.</p>
+    <pre data-src="stellar/hub/src/lib.rs"><code>pub fn register_operator(
     env: Env,
     owner: Address,
     signers: Vec&lt;BytesN&lt;32>>,
     threshold: u32,
 ) -> Result&lt;u32, Error></code></pre>
-          <ul>
-            <li>Every block stays on disk: some 2&nbsp;GB a day while idle, and 4&nbsp;GB an hour in use, which includes someone looking at a page that shows the block height, as every page of this site does. Each call adds about 6&nbsp;KB, so 100 calls a second take 2&nbsp;GB an hour more. With less than 10&nbsp;GB left the session slows down, and with less than 2 it takes only cash-outs, as a full disk would stop it for good. A block is also two small files, and an ext4 disk is made for only so many: on one of its own, use XFS, made with <code>mkfs.xfs -b size=1024</code>. In its usual units of 4&nbsp;KB the same files take more than twice the space. What is left is counted in whichever runs out first.</li>
-            <li>What contracts store at the moment has to fit in the engine's memory, or it stops, and does not start again until it has more. So on Linux, with 35% of it in use the session slows down, and with 55% it takes only cash-outs until you give it more: timers and random values wait, the faucet rests, and records that arrive go back to Stellar. Money may also sit in an app, as an offer or a bet. List the calls that bring it out in <code>ways-out.json</code> in the session's folder, and they go on too: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>, with <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code> from its bindings for a call. <code>npm start</code> does so for the apps that it runs, by <code>waysOut</code> in their <code>deploy.ts</code>. For an app of your own, copy <code>app</code> and <code>waysOut</code> from its <code>public/app.json</code>. <code>/status</code> says how much is in use. <code>ENGINE_MEMORY=8G</code> in the environment gives it 8&nbsp;GB, which lets apps store some 4&nbsp;GB. It is 2&nbsp;GB otherwise, and up to half of the machine's is fine. Council members need as much. Storing takes tokens, and the faucet gives a stranger enough for 20&nbsp;MB.</li>
-            <li>What was written over stays in that memory until the engine clears it. Our build of the engine, <code>fast-engine</code> in the repository, does so each time another tenth of it has filled up. The stock one waits until nine tenths are in use, by when the session takes only cash-outs, so start that one again before 35% are.</li>
-            <li>Once a minute the gateway compares what Stellar holds with what the session owes. If it is short twice in a row, it says so in its log and pays no cash-out until that is right.</li>
-            <li>A restart reads it all back, 5 to 7 seconds for each 40,000 blocks, and up to a minute more after busy play. Start a new session every two days at full speed.</li>
-            <li>The gateway can stop and restart at any point without losing or repeating a record, a deposit or <a href="/docs/commits/">an action</a>. Stellar keeps events for about seven days. A session that was off for longer does not start again, as it cannot know what it missed. Its records can be taken home, but what was deposited stays in the hub.</li>
-            <li>Keep a copy of <code>keys.json</code> from the session's folder somewhere safe, and nowhere else. It never changes. Without it nothing more can be committed or paid out, by you or anyone, and whoever has it can sign as you.</li>
-            <li>That copy does not replace the folder. Only the folder and the council know what each player has on the session. If its disk is lost, records can be taken home, but what was deposited stays in the hub. Use a disk that survives a failure, such as a mirrored one.</li>
-            <li>Never bring a session back from an older copy of its folder. It would not know of the cash-outs paid since, and pay them again. The gateway finds out and does not start. To move a session, stop it, move the folder, and start it there.</li>
-            <li>The operator pays Stellar's fees from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
-          </ul>
-          <p>Read <a href="/security/">what users trust you with</a> before you invite any.</p>
-          <h2 id="close">End a session</h2>
-          <p>What is left in a session when it stops for good stays in the hub, so give everyone time to leave:</p>
-          <ol>
-            <li>Start the gateway again with <code>--closing</code>. The hub then refuses deposits to this session, for good, and <code>/status</code> says <code>"closing": true</code>, as do the pages of the apps here. Playing, commits and cash-outs go on.</li>
-            <li>Tell your users to cash out. The status page shows what Stellar still holds for them.</li>
-            <li>Stop it once that no longer falls. It does not reach zero: Tapline's pool, the Exchange's market maker and the computer in Up or down keep their own test money in the session, and no program here takes it out. Then move the session's folder away, and start a new one.</li>
-          </ol>
+  </section>
+  <section id="disk">
+    <h2>Disk</h2>
+    <ul>
+      <li>Every block is kept: about 2&nbsp;GB a day idle, 4&nbsp;GB an hour in use. An open page that shows the block height, like any page of this site, counts as use.</li>
+      <li>Each call adds about 6&nbsp;KB, so 100 a second take 2&nbsp;GB an hour more.</li>
+      <li>Below 10&nbsp;GB free the session slows down. Below 2 it takes only cash-outs, as a full disk would stop it for good.</li>
+      <li>A block is also two small files, and ext4 can run out of room for files first. Use a separate XFS disk, made with <code>mkfs.xfs -b size=1024</code>. The usual 4&nbsp;KB units take more than twice the space.</li>
+    </ul>
+  </section>
+  <section id="memory">
+    <h2>Memory</h2>
+    <p>What contracts store has to fit in the engine's memory, or it stops and won't start until it has more.</p>
+    <ul>
+      <li>It gets 2&nbsp;GB. Set <code>ENGINE_MEMORY=8G</code> for 8, which lets apps store about 4&nbsp;GB. Up to half the machine's memory is fine. Council members need as much.</li>
+      <li>On Linux, the session slows down at 35% in use. At 55% it takes only cash-outs until you give it more: timers and random values wait, the faucet rests, and arriving records go back. <code>/status</code> shows the share.</li>
+      <li>Overwritten data takes up memory until the engine clears it. <code>fast-engine</code> does so each time another tenth fills up. The stock engine waits for nine tenths, so restart it before 35%.</li>
+      <li id="ways-out">Money in an app, such as a bet, can still get out of a full session if you list the calls for it in <code>ways-out.json</code> in the session's folder: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>. A call is <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code>. <code>npm start</code> does this for its apps from <code>waysOut</code> in <code>deploy.ts</code>. For yours, copy <code>app</code> and <code>waysOut</code> from <code>public/app.json</code>.</li>
+    </ul>
+  </section>
+  <section id="restarts">
+    <h2>Restarts</h2>
+    <ul>
+      <li>You can restart the gateway at any point. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
+      <li>It takes 5 to 7 seconds for each 40,000 blocks, and up to a minute more after busy play. At full speed, start a new session every two days.</li>
+      <li>After more than about seven days off, a session won't start again, because Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>
+    </ul>
+  </section>
+  <section id="backups">
+    <h2>Keys and backups</h2>
+    <ul>
+      <li>Copy <code>keys.json</code> from the session's folder to one safe place. It never changes. Without it nobody can commit or pay out, and whoever has it can sign as you.</li>
+      <li>Keep the folder on a disk that survives a failure, such as a mirrored one. Only it and the council know what each player has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
+      <li>Never go back to an older copy of the folder. It would pay again every cash-out made since. The gateway notices and doesn't start.</li>
+      <li>To move a session, stop it, move the folder and start it there.</li>
+    </ul>
+  </section>
+  <section id="fees">
+    <h2>Fees and balances</h2>
+    <ul>
+      <li>You pay Stellar's fees, from accounts that refill themselves on testnet. A call that would cost over 1 XLM is refused.</li>
+      <li>Once a minute the gateway checks that Stellar holds what the session owes. If it's short twice in a row, it logs that and pays no cash-outs until it's right.</li>
+    </ul>
+  </section>
+  <section id="close">
+    <h2>End a session</h2>
+    <p>Tokens left when a session stops for good stay in the hub, so give users time to cash out.</p>
+    <ol>
+      <li>Restart the gateway with <code>--closing</code>. The hub refuses deposits to this session from then on, for good. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>.</li>
+      <li>Tell your users to cash out. The status page shows what Stellar still holds.</li>
+      <li>Stop it once that number stops falling. It won't reach zero: Tapline's pool, the Exchange's market maker and the computer in Up or down leave their test money there.</li>
+      <li>Move the folder away and start a new session.</li>
+    </ol>
+  </section>
 </article>

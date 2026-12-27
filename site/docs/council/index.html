@@ -3,28 +3,29 @@
 <article>
   <h1>A council</h1>
   <p class="lede">Members run every block again on an engine of their own. Stellar then takes nothing the operator signs alone.</p>
-  <p>Without one, a session rests on the operator's word. With one, the hub wants several signatures under each commit and each cash-out, and a member gives its own only when its engine came to the same result.</p>
+  <p>A member signs a commit or a cash-out only if its own engine got the same result. Without a council, you take the operator's word.</p>
   <section id="what-a-member-checks">
-    <h2>What a member checks</h2>
-    <ol>
-      <li><b>Every call was really made.</b> It fetches <a href="/docs/reference/http/#blocks">the blocks</a> with the players' signatures, and its own engine checks them. The operator cannot make up a call.</li>
-      <li><b>Every record and deposit really came.</b> It reads the hub's events from a Stellar server of its own choice, and compares each arrival with them.</li>
-      <li><b>No token came from nowhere.</b> Tokens are made only for a deposit on Stellar. The port, the tokens, the contracts for timers, random values and keys, and the hub on Stellar have to run the code in this repository, byte for byte, as it was when the member first joined. So join with the version the session was opened with. A member can be updated later.</li>
-      <li><b>The past stays as it was.</b> A block it has seen cannot turn into another one later.</li>
-      <li><b>Time does not run ahead.</b> A block from more than five seconds in the future waits until the member's own clock gets there, so nobody is paid early. The session's clock can be late, though.</li>
-    </ol>
-    <p>It then signs a commit or an action only if its engine sent the very same one, and a cash-out only up to what was cashed out there. If anything differs it signs nothing more, and says why.</p>
+    <h2>Checks</h2>
+    <p>Each member checks:</p>
+    <ul>
+      <li>The players' signatures on every call in <a href="/docs/reference/http/#blocks">the blocks</a>, so the operator can't make one up.</li>
+      <li>Every record and deposit, against the hub's events on a Stellar server of its own choice.</li>
+      <li>That tokens are made only for a deposit on Stellar.</li>
+      <li>That the hub, port, tokens, timers, random values and keys run this repository's code, byte for byte, as it was when the member first joined. So join with the version the session was opened with, and update later.</li>
+      <li>That a block it has seen never changes.</li>
+      <li>The time. A block from more than five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
+    </ul>
+    <p>If anything differs, it signs nothing more and says why.</p>
   </section>
   <section id="start-one">
-    <h2>Start one</h2>
-    <p>Each member runs this on a machine of its own. It makes its key on the first start, and waits for the session:</p>
+    <h2>Setup</h2>
+    <p>Each member runs this on its own machine. It makes a key and waits for the session:</p>
     <pre data-name="A member, in the repository"><code>npm run member --workspace gateway -- --session https://my.gateway \
   --network testnet --rpc https://a.stellar.server --host 0.0.0.0 --port 8790</code></pre>
-    <p>The operator names the members when it first opens the session, itself not included:</p>
+    <p>The operator names them, but not itself, when it first opens the session:</p>
     <pre data-name="The operator, in the repository"><code>npm start --workspace gateway -- --network testnet \
   --council https://a.example,https://b.example,https://c.example,https://d.example</code></pre>
-    <p>Anyone can reach a member and see how far it is. It only looks into questions that carry the operator's signature, so strangers cannot keep it busy with made-up ones.</p>
-    <p>A dishonest operator could show its members different histories and have each signed by some of them. So the hub takes no council of two or more where the operator and one member could do that. Two members who help it still can. And it takes no council whose members need not sign at all. <code>--threshold</code> can ask for more signatures than the fewest it takes, which are these. The threshold counts the operator too:</p>
+    <p>How many have to sign:</p>
     <table class="few">
       <thead><tr><th>Members</th><th>Must sign</th><th>May be away</th><th>Threshold</th></tr></thead>
       <tbody>
@@ -35,25 +36,38 @@
         <tr><td>5</td><td>4</td><td>1</td><td>5</td></tr>
       </tbody>
     </table>
-    <p>A member watches one session for good. For a new session, start it with an empty folder. Its <code>key.json</code> may stay.</p>
-    <p>Keep its folder safe. A member that lost it, or got an older copy back, can run the session again from the first block, but it no longer knows what it has signed. An operator could then show it another history, and it would sign that one too.</p>
-    <p>The hub keeps the keys and the number for good. <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a> repeats them, and anyone can read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>.</p>
+    <p>The hub takes no fewer, and <code>--threshold</code>, which counts the operator too, can ask for more. With these numbers, a dishonest operator with one member's help can't get two different histories signed. With two members' help it can.</p>
+    <ul>
+      <li>A member watches one session for good. For a new one, start with an empty folder. <code>key.json</code> may stay.</li>
+      <li>Keep its folder safe. Without it, or with an older copy, a member forgets what it signed, and would sign another history too.</li>
+      <li>The keys and threshold can't change. Read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
+    </ul>
   </section>
   <section id="when-a-member-is-away">
-    <h2>When a member is away</h2>
-    <p>With four or more members, any one may be off for a few days: the session goes on, and the member catches up from where it stopped. With fewer than are needed, play goes on but nothing reaches Stellar until one is back. A record can still be <a href="/security/#way-out">taken back</a>.</p>
-    <p>If the members it needs fall behind, the session waits for them. It slows down, to ten blocks a second at the least, until they have caught up. On one server with 8 cores, a session with all its apps and bots made 104 blocks a second on <a href="/docs/operator/#engine">our engine</a>, and two members on the same server stayed 4 to 15 blocks behind it, about 0.05 to 0.1 seconds. Thruput's own release is slower: there the session made about 80, and they stayed one to three seconds behind.</p>
-    <p>A member needs as much memory, disk and speed as the session itself. Start it with the session.</p>
-    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten the records and deposits it missed by then, so it can never sign anything after them, and the hub cannot take another in its place. The same goes for one that loses its <code>seen.db</code> late. If too few are left, nothing reaches Stellar any more: records can still be taken back, but tokens stay in the hub. So have at least four, and look at <a href="/status/">the status page</a>.</p>
+    <h2>Downtime</h2>
+    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign anything after that, and the hub can't replace it. Losing <code>seen.db</code> in a session older than that does the same.</p>
+    <ul>
+      <li>If too few are left for good, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four, and watch <a href="/status/">the status page</a>.</li>
+      <li>With four or more, one can be off for a few days and catch up.</li>
+      <li>With too few, play goes on but nothing reaches Stellar until one is back.</li>
+      <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
+    </ul>
+    <p>A member needs as much memory, disk and speed as the session. Start them together. On one server with 8 cores, we ran a session with all its apps and bots, and two members:</p>
+    <table class="few">
+      <thead><tr><th>Engine</th><th>Blocks a second</th><th>Members behind by</th></tr></thead>
+      <tbody>
+        <tr><td><a href="/docs/operator/#engine">Flyby's build</a></td><td>104</td><td>4 to 15 blocks, about 0.05 to 0.1 seconds</td></tr>
+        <tr><td>Thruput's own release</td><td>about 80</td><td>one to three seconds</td></tr>
+      </tbody>
+    </table>
   </section>
   <section id="what-it-does-not-do">
-    <h2>What it does not do</h2>
+    <h2>Limits</h2>
     <ul>
-      <li><b>Members have to be different people.</b> If one person runs them all, they catch bugs and break-ins, but they won't catch that person lying.</li>
-      <li><b>It does not judge what the operator is trusted to say.</b> A member sees that a price was posted, not whether it was right.</li>
-      <li><b>It does not make the operator answer.</b> It can still leave a call out, or stop.</li>
-      <li><b>It does not check who asked for a record to go home.</b> The operator can send one home when nobody did. That calls off an <a href="/docs/templates/auction/">auction</a>, for example.</li>
-      <li><b>There are no stakes.</b> Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
+      <li>If one person runs all the members, they catch bugs and break-ins, but not that person lying.</li>
+      <li>Members see that a price was posted, not whether it was right.</li>
+      <li>The operator can still leave a call out, stop, or release a record when nobody asked, which calls off an <a href="/docs/templates/auction/">auction</a>, for example.</li>
+      <li>Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
     </ul>
   </section>
 </article>

@@ -1,68 +1,77 @@
-<title>When something goes wrong</title>
+<title>Troubleshooting</title>
 <meta name="description" content="What you might see while building on Flyby, why, and what to do." />
 <article>
-<h1>When something goes wrong</h1>
-<p class="lede">Start with what you see. The <a href="/docs/reference/errors/">list of errors</a> has every code.</p>
+<h1>Troubleshooting</h1>
+<p class="lede">Common problems and their fixes. Error codes are in the <a href="/docs/reference/errors/">list of errors</a>.</p>
 <section id="the-record-never-arrives">
-<h2>The record never arrives</h2>
+<h2>Missing records</h2>
+<p>A record you locked doesn't show up on the session.</p>
 <ul>
-<li><b>It went straight home.</b> Your session contract refused it, or gave no answer in nine seconds. Its <code>flyby_receive</code> must accept your own Stellar contract as <code>app</code>, and the state and data it sends.</li>
-<li><b>It went to another operator.</b> <code>record</code> on the hub says which. It must be <code>status.operator</code>, and <code>engine_app</code> your contract on this session.</li>
-<li><b>The session is new.</b> After a fresh start your session contract is gone. Deploy it again, and call <code>set_session</code> with its new address.</li>
-<li><b>The hub is new too.</b> <code>npm start</code> makes one with each new folder, unless you give it <code>--hub</code>. A Stellar contract keeps the hub it was deployed with, so deploy it again if that is not <code>status.hub</code>. Otherwise its records go to the old one, where nobody takes them, and Stellar reports no error.</li>
+<li>Your session contract refused it, or didn't answer in nine seconds, so it was sent back. <code>flyby_receive</code> must accept your Stellar contract as <code>app</code>, and the state and data it sends.</li>
+<li>It went to another operator. In <code>record</code> on the hub, the operator must be <code>status.operator</code>, and <code>engine_app</code> your contract on this session.</li>
+<li>The session is new, so your contract there is gone. Deploy it again and give <code>set_session</code> the new address.</li>
+<li>The hub is new too, as <code>npm start</code> makes one for each new folder unless you pass <code>--hub</code>. If your Stellar contract's hub isn't <code>status.hub</code>, deploy it again. Until then its records go to the old hub without an error.</li>
 </ul>
 </section>
 <section id="delegate-is-refused">
-<h2><code>delegate</code> is refused</h2>
+<h2>Refused locks</h2>
+<p><code>delegate</code> on the hub can return:</p>
 <ul>
-<li><code>AlreadyDelegated</code>: the record is still away, perhaps from an earlier visit. Ask for it back, or go on with it.</li>
-<li><code>TooLarge</code>: 4,096 bytes of state, 128 of key or 768 of data is the most.</li>
-<li><code>NoOperator</code>: no operator has that number on this hub.</li>
+<li><code>AlreadyDelegated</code>: the record is still locked. Ask for it back, or go on with it.</li>
+<li><code>TooLarge</code>: the most is 4,096 bytes of state, 128 of key and 768 of data.</li>
+<li><code>NoOperator</code>: this hub has no operator with that number.</li>
 </ul>
 </section>
 <section id="a-call-is-refused">
-<h2>A call on the session is refused</h2>
+<h2>Refused calls</h2>
 <ul>
-<li>Pass the method to <code>run</code> as the third argument, and the error's message is your contract's own name for it.</li>
-<li>An account that has never been to the faucet cannot call anything, as every call needs session tokens at hand. Call <code>flyby.faucet</code> for it once.</li>
-<li>A contract pays for its storage too. <code>deploy</code> takes an amount for that; <code>fund</code> adds to it.</li>
-<li>The port cannot be called from <code>flyby_receive</code>, nor the tasks contract from <code>flyby_tick</code>. Do that in the next call.</li>
+<li>Pass the method to <code>run</code> as the third argument to see your contract's own name for the error.</li>
+<li>A new account has no session tokens, and every call needs some. Call <code>flyby.faucet</code> once.</li>
+<li>A contract pays for its storage. Give it tokens in <code>deploy</code>, or later with <code>fund</code>.</li>
+<li>You can't call the port from <code>flyby_receive</code>, or the tasks contract from <code>flyby_tick</code>. Do it in the next call.</li>
 </ul>
 </section>
 <section id="a-commit-does-not-show">
-<h2>A commit does not show on Stellar</h2>
+<h2>Missing commits</h2>
 <ul>
-<li>Give it a ledger or two, five to ten seconds. An operator sends commits for one app a ledger, so while other apps commit too it can take up to a ledger or two more for each of them.</li>
-<li>Numbers may be skipped. A newer commit replaces one that has not left yet.</li>
-<li>If your <code>flyby_undelegate</code> refuses a record, it is tried again, at most ten minutes apart. It works as soon as you fix the contract.</li>
+<li>Wait a ledger or two, five to ten seconds. An operator commits for one app a ledger, so each other busy app can add up to a ledger or two.</li>
+<li>Numbers may skip, as a newer commit replaces one that hasn't left yet.</li>
+<li>If your <code>flyby_undelegate</code> refuses a record, fix the contract. It's tried again, at most ten minutes apart.</li>
 </ul>
 </section>
 <section id="an-action-did-not-run">
-<h2>An action did not run</h2>
-<p>Look for <code>ActionRan</code> in the hub's events. <code>ok: false</code> means your contract refused it, and it is not tried again. No event may mean it is still waiting for its commit. <a href="/docs/commits/">When an action is dropped</a>.</p>
+<h2>Missing actions</h2>
+<p>Look for <code>ActionRan</code> in the hub's events.</p>
+<ul>
+<li><code>ok: false</code>: your contract refused it. It isn't tried again.</li>
+<li>No event: it may still be waiting for its commit, or it was <a href="/docs/commits/#dropped">dropped</a>.</li>
+</ul>
 </section>
 <section id="a-timer-stopped">
-<h2>A timer stopped</h2>
-<p>After ten refused ticks in a row the operator gives up on it, though <code>task</code> still shows it. Have <code>flyby_tick</code> return false rather than fail, and schedule it again.</p>
+<h2>Stopped timers</h2>
+<p>The operator gives up on a timer after ten refused ticks in a row, though <code>task</code> still shows it. Schedule it again, and let <code>flyby_tick</code> return false rather than fail.</p>
 </section>
 <section id="a-deposit-is-refused">
-<h2>A deposit is refused</h2>
+<h2>Refused deposits</h2>
 <ul>
-<li><code>OverCap</code>: each operator limits how much of a token it holds, and a token it has set no limit for is refused.</li>
-<li><code>BadToken</code>: the token delivered less than was sent, so the hub cannot count it.</li>
+<li><code>OverCap</code>: the operator has reached its limit for this token, or never set one.</li>
+<li><code>BadToken</code>: the token delivered less than was sent.</li>
 <li>"<code>kept</code> holds a different deposit": clear it once a deposit is done.</li>
 </ul>
 </section>
 <section id="a-cash-out-is-slow">
-<h2>A cash-out is slow</h2>
-<p>They go one a ledger. A token other than XLM needs a trustline on the receiving account, and is tried again until it has one.</p>
+<h2>Slow cash-outs</h2>
+<p>Cash-outs go one a ledger. Tokens other than XLM need a trustline on the receiving account, and are tried again until it has one.</p>
 </section>
 <section id="the-session-is-slow">
-<h2>The session is slow</h2>
-<p>Five seconds after the last call our engine goes down to about ten blocks a second. After five minutes with nobody there, it rests at two. The first call wakes it. On a laptop on battery, or a busy one, blocks take longer than 10&nbsp;ms; <code>npm run latency --workspace gateway</code> measures yours.</p>
+<h2>Slow sessions</h2>
+<ul>
+<li>Our engine slows to about ten blocks a second five seconds after the last call, and to two after five minutes with nobody there. The next call wakes it.</li>
+<li>On a busy laptop, or on battery, blocks take over 10&nbsp;ms. <code>npm run latency --workspace gateway</code> measures yours.</li>
+</ul>
 </section>
 <section id="429">
-<h2>The gateway answers 429</h2>
-<p>You passed <a href="/docs/reference/limits/">a limit</a>. Use one event stream for the page in place of a view on a timer.</p>
+<h2>429 responses</h2>
+<p>Your address is over <a href="/docs/reference/limits/">a limit</a>. Use one event stream instead of reading a view on a timer.</p>
 </section>
 </article>
