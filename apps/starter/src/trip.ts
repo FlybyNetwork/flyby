@@ -61,11 +61,10 @@ export class Trip {
     if (exists) await this.bringHome();
   }
 
-  /** `sending` is called once nothing but Stellar can refuse it. */
-  async handOver(sending?: () => void) {
+  async handOver() {
     // An earlier try may have worked without an answer.
     if (await this.resume()) return;
-    const id = await this.#delegate(sending);
+    const id = await this.#delegate();
     await this.flyby.arrived(id);
     this.delegation = id;
   }
@@ -127,13 +126,12 @@ export class Trip {
     return this.there();
   }
 
-  async #delegate(sending?: () => void) {
+  async #delegate() {
     await this.flyby.hasRoom();
     const tx = await this.#home.delegate({
       user: this.#user,
       player: this.#player.account.address,
     });
-    sending?.();
     return (await send(tx)).unwrap();
   }
 
