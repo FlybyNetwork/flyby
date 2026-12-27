@@ -10,7 +10,7 @@ x-names: &names
   VITE_HOLDFAST: ${HOLDFAST:?}
 services:
   flyby:
-    command: node start.ts --host 0.0.0.0 --live --apps holdfast --council=${COUNCIL:-} ${CLOSING:-}
+    command: node start.ts --host 0.0.0.0 --live --rests --apps holdfast --council=${COUNCIL:-} ${CLOSING:-}
     environment: *names
   web:
     environment: *names

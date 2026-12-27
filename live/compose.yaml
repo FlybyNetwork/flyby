@@ -23,7 +23,7 @@ services:
   flyby:
     build: ..
     # A list would pass an empty CLOSING on as an argument.
-    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-}
+    command: node start.ts --host 0.0.0.0 --live --rests --council=${COUNCIL:-} ${CLOSING:-}
     init: true
     logging: { driver: local }
     restart: unless-stopped

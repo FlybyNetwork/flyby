@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { bytesOf, mappingsOf, needsRest, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
+import { bytesOf, heldBy, mappingsOf, needsRest, pagesIn, roomIn, shortOf, usedOf } from "../src/space.ts";
 
 /** As Linux writes it. */
 const maps = `73b0b8800000-73b104800000 rw-p 00000000 00:00 0
@@ -67,15 +69,19 @@ test("memory is given as the engine takes it", () => {
   assert.throws(() => bytesOf("lots"), /ENGINE_MEMORY/);
 });
 
-test("a session starts again once its memory has grown, sooner while nobody is there, and never over and over", () => {
-  const at = (memory: number | undefined, alone: boolean, fresh: number | undefined = 0.024, stellarAway = false) => needsRest({ memory, fresh, alone, stellarAway });
-  assert.deepEqual([at(0.12, true), at(0.13, true)], [false, true]);
-  assert.deepEqual([at(0.22, false), at(0.23, false)], [false, true]);
-  // Before the session slows down for it, from the fullest start that leaves room for this.
-  assert.equal(at(0.34, false, 0.14), true);
-  assert.equal(shortOf({ freeGb: 100, memory: 0.34 }).low, undefined);
-  // What is stored stays after a start.
-  assert.equal(at(0.5, true, 0.5), false);
-  assert.equal(at(0.5, true, 0.024, true), false);
-  assert.deepEqual([at(undefined, true), needsRest({ memory: 0.5, fresh: undefined, alone: true, stellarAway: false })], [false, false]);
+test("a session starts again once its engine has grown, but not with somebody there, without Stellar, or over and over", () => {
+  const grown = { held: 2.1e9, fresh: 1.1e9, alone: true, heard: 0 };
+  assert.equal(needsRest(grown), true);
+  for (const but of [{ held: 2e9 }, { fresh: 2.1e9 }, { alone: false }, { heard: 6 }, { held: undefined }, { fresh: undefined }]) assert.equal(needsRest({ ...grown, ...but }), false, JSON.stringify(but));
+});
+
+test("what an engine holds is what Linux says of its process", { skip: process.platform !== "linux" }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  assert.equal(await heldBy(dir), undefined);
+  mkdirSync(join(dir, "chain"));
+  writeFileSync(join(dir, "chain", "hog-devnode.pid"), `${process.pid}\n`);
+  const before = (await heldBy(dir))!;
+  const more = Buffer.alloc(64 * MB, 1);
+  assert(Math.abs((await heldBy(dir))! - before - more.length) < 8 * MB);
 });

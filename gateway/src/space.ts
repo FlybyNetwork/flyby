@@ -94,10 +94,15 @@ export const shortOf = ({ freeGb, memory = 0 }: Room) => ({
   full: freeGb < FULL_GB || memory > FULL_MEMORY,
 });
 
-/** How much of the engine's memory may fill up since a start before it starts again: while nobody is there, and at all. */
-const GROWN_ALONE = 0.1;
-const GROWN = 0.2;
-/** The engine keeps what was written over until nine tenths of its memory are in use, by when the session takes no more calls, and
- * uses several times as much beside it. A start clears both, and one while Stellar is away would wait for it. */
-export const needsRest = ({ memory, fresh, alone, stellarAway }: { memory?: number; fresh?: number; alone: boolean; stellarAway: boolean }) =>
-  memory !== undefined && fresh !== undefined && !stellarAway && memory - fresh >= (alone ? GROWN_ALONE : GROWN);
+/** All that the engine of the session in `dir` holds in memory, in bytes. Only Linux tells. */
+export async function heldBy(dir: string) {
+  const pid = (await readFile(join(dir, "chain", "hog-devnode.pid"), "utf8").catch(() => "")).trim();
+  const [, kb] = /^RssAnon:\s+(\d+) kB$/m.exec(pid && (await readFile(`/proc/${pid}/status`, "utf8").catch(() => ""))) ?? [];
+  return kb ? Number(kb) * 1024 : undefined;
+}
+
+/** What the engine may gain before it is worth a start. Beside what contracts store it keeps about a kilobyte for each block and call until then. */
+const GROWN_BYTES = 1e9;
+/** Whether to start again: never with somebody there, nor while Stellar is away, as a start waits for it. */
+export const needsRest = ({ held, fresh, alone, heard }: { held?: number; fresh?: number; alone: boolean; heard: number }) =>
+  alone && heard <= 5 && held !== undefined && fresh !== undefined && held - fresh >= GROWN_BYTES;
