@@ -346,6 +346,7 @@ onSession((s, crowded) => {
     : s.perSecond === undefined ? "Measuring its pace" : isResting(s)
       ? isLow(s.status) ? `${paceText(s)} blocks a second, to save room` : `Resting at ${paceText(s)} blocks a second. Any call wakes it`
       : `${paceText(s)} blocks a second now`;
+  if (!s && !closed) $("layer").textContent = "Its address comes from the session";
 }, 1000);
 onLedger((l) => {
   closed = l;

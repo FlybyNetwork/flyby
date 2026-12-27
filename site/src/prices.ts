@@ -54,7 +54,7 @@ function show(feed: (typeof feeds)[number]) {
   const hear = (price: bigint, ago = 0) => {
     old = undefined;
     const at = performance.now() - ago;
-    if (open && at > (run.at(-1)?.at ?? -Infinity)) run.push({ at, price: Number(price) / 1e8 });
+    if (open && at >= (run.at(-1)?.at ?? -Infinity)) run.push({ at, price: Number(price) / 1e8 });
   };
   const unfollow = flyby.follow({
     contracts: [address],

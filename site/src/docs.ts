@@ -43,16 +43,14 @@ const line = document.getElementById("oracle");
 /** What this session's oracle on Stellar says now. */
 async function showOracle() {
   const { home } = (await (await fetch("/oracle.json")).json()) as { home: string };
-  const [{ openFlyby }, { Client }] = await Promise.all([
+  const [{ openFlyby, readOptions }, { Client }] = await Promise.all([
     import("@flyby/sdk"),
     import("@flyby/sdk/bindings/stellar/oracle/index.js"),
   ]);
   const { status } = await openFlyby(GATEWAY, { background: true });
   const oracle = new Client({
+    ...readOptions(status.network),
     contractId: home,
-    rpcUrl: status.network.rpcUrl,
-    networkPassphrase: status.network.passphrase,
-    allowHttp: true,
   });
   const { result } = await oracle.lastprice({ asset: { tag: "Other", values: ["BTC"] } });
   if (!result) return;

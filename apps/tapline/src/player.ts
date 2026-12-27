@@ -117,11 +117,13 @@ export class Player extends Account {
     return this.cashOut(to, paid, this.dollar);
   }
 
-  /** This player's latest taps, oldest first, and what became of them. */
+  /** This player's latest taps, oldest first, and what became of them. `isWhole` says that no tap of theirs is
+   * missing: others can have made so many since that the look back ends before. */
   async history() {
     const { TapEvent, SettleEvent } = tapline.v0_1;
     const { client } = this.flyby;
     type Seen = { event: NonNullable<ReturnType<typeof decodeTap>>; block: bigint };
+    let isWhole = true;
     const read = (kind: typeof TapEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) =>
       past<Seen>(
         client,
@@ -131,6 +133,8 @@ export class Player extends Account {
           return event ? { event, block } : undefined;
         },
         (seen) => enough(seen.at(-1)!, seen[0]!),
+        20,
+        () => void (isWhole = false),
       );
     // Two minutes back from the newest one, which may be for a column well ahead.
     const since = (newest: Seen) => newest.event.fields.column - 24n;
@@ -138,7 +142,8 @@ export class Player extends Account {
     const recent = taps.filter(({ event }) => event.fields.column >= since(taps[0]!)).reverse();
     // Read after the taps, so one settled meanwhile counts as settled.
     const settlements = recent.length ? await read(SettleEvent, ({ block }) => block < recent[0]!.block) : [];
-    return [recent, settlements].map((seen) => seen.map(({ event }) => event));
+    const [taken, settled] = [recent, settlements].map((seen) => seen.map(({ event }) => event));
+    return { taps: taken!, settlements: settled!, isWhole };
   }
 
   tap(column: number, row: number, stake: bigint, least: bigint) {

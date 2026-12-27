@@ -63,6 +63,7 @@ test("the past is read over many pages, empty ones too, and joined to what came 
   assert.deepEqual(joined.slice(-3), ["177", "179", "181"]);
   assert.deepEqual(joined.slice(0, 2), ["7", some.at(-1)!.id], "one from before what was read stays");
   assert.equal(joined.length, some.length + 2);
+  assert.deepEqual(rejoin([], new Set(shown), now.slice(0, 4)), shown);
 });
 
 test("a price holds until the next, so the last old one stays", () => {

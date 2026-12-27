@@ -48,10 +48,10 @@ export const inTheWay = (own: Offer[], { buy, price }: { buy: boolean; price: nu
   own.filter((o) => o.buy !== buy && (buy ? o.price <= price : o.price >= price));
 
 /** The trades to show after reading the past again, which reads as far back as the first one `listed`. One shown
- * `before` that is no longer there was undone by a restart. */
+ * `before` that is no longer there was undone by a restart, unless nothing was found at all. */
 export function rejoin<T extends { id: string; block: number }>(listed: T[], before: Set<T>, now: T[]) {
   const known = new Set(listed.map((t) => t.id));
-  const older = now.filter((t) => before.has(t) && !known.has(t.id) && t.block < (listed[0]?.block ?? 0));
+  const older = now.filter((t) => before.has(t) && !known.has(t.id) && t.block < (listed[0]?.block ?? Infinity));
   return [...older, ...listed, ...now.filter((t) => !before.has(t) && !known.has(t.id))];
 }
 

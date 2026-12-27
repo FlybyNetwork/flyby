@@ -16,6 +16,8 @@ export async function past<T>(
   read: (event: Answer["events"][number]["event"], block: bigint) => T | undefined,
   enough: (seen: T[]) => boolean,
   most = 20,
+  /** Told if there was more to look through. */
+  cut = () => {},
 ) {
   const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
   const seen: T[] = [];
@@ -28,6 +30,8 @@ export async function past<T>(
     }
     cursor = page.nextCursor;
     // A page can be empty and not the last.
-  } while (cursor && --most > 0 && !(seen.length && enough(seen)));
+    if (seen.length && enough(seen)) return seen;
+  } while (cursor && --most > 0);
+  if (cursor) cut();
   return seen;
 }

@@ -273,10 +273,10 @@ async function resync() {
   if (!cashingOut) readOld().catch(console.warn);
   if (!localStorage.getItem(TAPPED)) return;
   const asked = performance.now();
-  const [taps, settlements] = await player!.history();
-  for (const event of settlements!) take(event);
-  for (const event of taps!) take(event);
-  const gone = undone(marks, taps!, asked);
+  const { taps, settlements, isWhole } = await player!.history();
+  for (const event of settlements) take(event);
+  for (const event of taps) take(event);
+  const gone = isWhole ? undone(marks, taps, asked) : [];
   for (const key of gone) marks.delete(key);
   if (gone.length) notice("The session restarted and undid your last tap. You have your stake back.");
   void showBalance();
