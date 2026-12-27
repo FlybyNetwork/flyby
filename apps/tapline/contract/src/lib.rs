@@ -47,7 +47,7 @@ const HOUR: u64 = 3600 * SECOND;
 const LATE: u64 = 2;
 /// Two columns this far apart share a place in `owing`. The later one takes it over when it opens.
 const PLACES: u64 = 64;
-/// A column counts once this many of its seconds have a price.
+/// A stake that no price touched is lost only if this many of its column's seconds have one.
 const ENOUGH: usize = 3;
 /// The most that `more` can be: with it a box is asked twice its chance.
 const MOST_MORE: u64 = 1000;
@@ -146,8 +146,8 @@ impl Totals {
     }
 }
 
-/// `paid` is the payout for a win, nothing for a loss, and the stake when
-/// most of the column's prices are missing.
+/// `paid` is the payout for a win, nothing for a loss, and the stake for a tap
+/// that nothing touched while most of the column's prices are missing.
 #[derive(Event, Clone, Debug)]
 pub struct SettleEvent {
     #[topic]
@@ -476,13 +476,11 @@ impl Tapline {
         });
     }
 
-    /// Pays a tap whose box was hit, once enough of its column has a price to
-    /// count, or closes it once its column is over. Anyone may call this for
-    /// anyone.
+    /// Pays a tap as soon as a price touched its box, or closes it once its
+    /// column is over. Anyone may call this for anyone.
     ///
-    /// Winners and losers share one rule for missing prices, so a gap is no
-    /// gift to either side: a second without a price holds no touch, and a
-    /// column with too few prices is void.
+    /// A touch is never taken back, so it can be paid at once. A second without
+    /// a price holds none, and with too few prices the others get their stake back.
     pub fn settle(&mut self, column: u64, row: u64, player: &ContractAddress) {
         let config = self.config.get();
         let now = *get_block_timepoint();
@@ -497,15 +495,13 @@ impl Tapline {
             seen += 1;
             hit |= bar.high >= low && bar.low < low + config.row;
         }
-        let counts = seen >= ENOUGH;
-        ensure(
-            hit && counts || now >= starts(column + 1),
-            TaplineError::TooEarly,
-        );
-        let paid = match (counts, hit) {
-            (false, _) => stake,
-            (true, true) => payout,
-            (true, false) => 0,
+        ensure(hit || now >= starts(column + 1), TaplineError::TooEarly);
+        let paid = if hit {
+            payout
+        } else if seen < ENOUGH {
+            stake
+        } else {
+            0
         };
         let mut taps = self.taps.at_mut(&column);
         let mut taps = taps.at_mut(&row);

@@ -12,7 +12,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ENOUGH, type OpenTap, type Pair, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, type Pair, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
@@ -155,7 +155,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     } while (cursor);
   }
 
-  let last = 0n;
+  let last = { price: 0n, second: 0 };
   /** The newest block that anything here came from. A kill can undo that one, but
    * none before it, so `next` is written only once the stream is past it: after a
    * kill, answers can come before the stream is back and all is read again. */
@@ -192,15 +192,16 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         const quote = flyby_engine.v0_1.PriceEvent.decode({ topics, data });
         if (!quote) continue;
         const { price, at } = quote.fields;
-        const [low, high] = last && last < price ? [last, price] : [price, last || price];
-        last = price;
         const second = Number(at / 1_000_000_000n);
+        // As the feed does: over a missing second no price is carried on.
+        const from = second - last.second <= 1 ? last.price : price;
+        const [low, high] = from < price ? [from, price] : [price, from];
+        last = { price, second };
         const now = BigInt(Math.floor(second / COLUMN));
         for (const tap of taps.values()) {
           if (tap.column !== now) continue;
           tap.hit ||= tap.row >= low / height && tap.row <= high / height;
-          // The contract waits until enough of the column has a price.
-          if (tap.hit && second % COLUMN >= ENOUGH - 1) settle(tap);
+          if (tap.hit) settle(tap);
         }
       }
     },

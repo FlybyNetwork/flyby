@@ -7,7 +7,7 @@ import { startSounds } from "./sounds.ts";
 const START = 100;
 const STAKE = 5;
 /** Taps on a column end this long before it starts, as in the contract. */
-const LEAD_MS = 1000;
+const LEAD_MS = Number(PAIRS.btc.lead) * 1000;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const dollars = (n: number, digits = 0) =>

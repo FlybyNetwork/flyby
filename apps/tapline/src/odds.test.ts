@@ -94,7 +94,7 @@ test("it says why nothing is sold just after an hour, and only then", () => {
   assert.match(at(3600 - 5)!, /Back in 25 s/);
   assert.match(at(3600 + 19)!, /Back in 1 s/);
   assert.equal(at(3600 + 20), undefined);
-  // Where sales end six seconds ahead, the first column to ask for is a later one.
+  // Where sales end later than a column ahead, the first column to ask for is a later one.
   const early = (second: number) => whyUnsold(Math.floor((second + 6) / 5) + 1, second * 1000);
   assert.equal(early(3600 - 12), undefined);
   assert.match(early(3600 - 11)!, /Back in 31 s/);

@@ -186,7 +186,7 @@ impl Game {
 }
 
 #[test]
-fn a_hit_pays_before_its_column_is_over_and_a_miss_pays_nothing() {
+fn a_touch_pays_at_once_and_a_miss_pays_nothing() {
     let g = Game::new();
     g.open(2);
     let above = ROW_NOW + 2;
@@ -202,17 +202,15 @@ fn a_hit_pays_before_its_column_is_over_and_a_miss_pays_nothing() {
 
     g.settle("alice", 2, above).fails(TaplineError::TooEarly);
     g.price(9_500, PRICE);
-    g.price(10_100, PRICE + 2 * ROW);
-    g.price(11_100, PRICE);
     g.settle("alice", 2, above).fails(TaplineError::TooEarly);
-    g.price(12_100, PRICE);
+    g.price(10_100, PRICE + 2 * ROW);
     g.settle("bob", 2, below).fails(TaplineError::TooEarly);
     g.settle("alice", 2, above).assert_success();
     g.next_block();
     assert_eq!(g.balance("alice"), FUND - 101 + payout);
     g.settle("alice", 2, above).fails(TaplineError::NoTap);
 
-    for second in 13..=15 {
+    for second in 11..=15 {
         g.price(second * 1000 + 100, PRICE);
     }
     g.settle("bob", 2, below).assert_success();
@@ -265,9 +263,11 @@ fn a_second_without_a_price_counts_as_no_touch_for_everyone() {
 }
 
 #[test]
-fn a_column_with_most_prices_missing_is_void_for_everyone() {
-    let [alice, bob, _] = over_a_gap(&[(10_000, 0), (14_000, 3)]);
-    assert_eq!((alice, bob), (0, 0));
+fn a_column_with_most_prices_missing_pays_what_was_touched_and_returns_the_rest() {
+    for prices in [&[(10_000, 0), (14_000, 3)][..], &[(12_000, 3)]] {
+        let [alice, bob, payout] = over_a_gap(prices);
+        assert_eq!((alice, bob), (0, payout - 100));
+    }
 }
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -787,10 +787,10 @@ fn a_market_that_asks_more_pays_less_for_the_same_square() {
 }
 
 #[test]
-fn a_market_can_end_its_sales_earlier() {
-    let g = Game::asking(0, 6);
+fn the_next_column_is_closed_when_sales_end_five_seconds_ahead() {
+    let g = Game::asking(0, COLUMN);
     g.open(2);
-    for second in 1..=4 {
+    for second in 1..=5 {
         g.price(second * 1000, PRICE);
     }
     let row = ROW_NOW + 1;

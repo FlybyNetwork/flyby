@@ -143,7 +143,7 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
 });
 
-test("a square is settled as soon as its own pair's price is in it, before its column ends", async (t) => {
+test("a square is settled as soon as its own pair's price is in it, in the column's first second too", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const app = toBase58(address(1));
   const column = Math.floor(Date.now() / 5000) + 1000;
@@ -169,18 +169,17 @@ test("a square is settled as soon as its own pair's price is in it, before its c
       stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8 }]);
     };
     const settled = () => tried.filter((job) => job.startsWith("settle"));
-    for (const second of [1, 2, 3]) quote(11_999n, second);
+    for (const second of [-1, 0]) quote(11_999n, second);
     await new Promise((done) => setTimeout(done, 50));
     assert.deepEqual(settled(), [], `${pair.name}: one row below`);
-    quote(12_000n, 3);
+    quote(12_000n, 0);
     await new Promise((done) => setTimeout(done, 50));
     assert.equal(settled().length, 1, `${pair.name}: in it`);
   }
   t.after(() => rmSync(dir, { recursive: true }));
 });
 
-// Sales of XLM's columns end earlier, so one less is worth opening.
-for (const [pair, columns] of [[PAIRS.btc, 7], [PAIRS.xlm, 6]] as const) {
+for (const pair of [PAIRS.btc, PAIRS.xlm]) {
   test(`a rush of ended taps leaves room to open the columns that ${pair.name} sells, and a pool that loses fast is left to rest`, async (t) => {
     // Ten past the hour, as no column is opened just after one.
     const clock = Date.now;
@@ -218,7 +217,7 @@ for (const [pair, columns] of [[PAIRS.btc, 7], [PAIRS.xlm, 6]] as const) {
     await new Promise((done) => setTimeout(done, 3000));
     await keeper.stop();
     assert.ok(most <= 32 + 7, `${most} at once`);
-    assert.equal(tried.filter((job) => job.startsWith("open")).length, columns, "each column once, then a rest");
+    assert.equal(tried.filter((job) => job.startsWith("open")).length, 7, "each column once, then a rest");
     assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
   });
 }
