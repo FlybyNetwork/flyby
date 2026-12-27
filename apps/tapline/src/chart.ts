@@ -102,7 +102,7 @@ export class Chart {
         const next = columnAt(this.now) + 1;
         this.aim = {
           column: Math.min(next + COLUMNS - 1, Math.max(next, at.column + move[0]!)),
-          row: Math.min(Math.floor(this.middle / STEP + this.rows / 2), Math.max(Math.floor(this.middle / STEP - this.rows / 2), at.row + move[1]!)),
+          row: Math.min(Math.floor(this.middle / STEP + this.rows / 2), Math.max(Math.floor(this.middle / STEP - this.rows / 2), this.bottom, at.row + move[1]!)),
         };
       } else if (this.aim && (e.key === "Enter" || e.key === " ")) {
         // A held key must not go on buying as the squares move past.

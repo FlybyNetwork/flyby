@@ -69,17 +69,25 @@ function count() {
 async function read() {
   const place = me.place;
   const [mine, approved, found] = await Promise.all([me.balance(), me.approved(), place && me.look(place.session)]);
-  return { mine, approved, found, sent: place && found ? await payouts(place.session, found) : [] };
+  return { mine, approved, found };
 }
 
-function show({ mine, approved, found, sent }: Awaited<ReturnType<typeof read>>) {
+function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
   [balance, ready, now] = [mine, approved && mine >= TOKEN, found];
+  draw();
+  list().catch((e) => console.warn("Could not read what was sent:", e));
+}
+
+/** Far back in the past it can take a while to find, and nothing else waits for it. */
+async function list() {
+  const of = now;
+  const sent = of ? await payouts(me.place!.session, of) : [];
+  if (of !== now) return;
   $("payouts").replaceChildren(...sent.slice(0, SHOWN).map((amount) => {
     const row = document.createElement("li");
     row.textContent = `${xlm(amount)} XLM sent to Stellar`;
     return row;
   }));
-  draw();
 }
 
 /** Of a stream that is over, which changes no more: its payouts take the whole of the past to find. */

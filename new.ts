@@ -39,7 +39,8 @@ else counter();
 execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
 
 console.log(`
-Made apps/${name}. Next, with \`npm start\` running in another terminal:
+Made apps/${name}. Building it needs \`stellar\` 30 or newer (cargo install stellar-cli --locked --root .tools)
+and \`rustup target add wasm32v1-none\`. Next, with \`npm start\` running in another terminal:
 
   npm run contracts -- ${name}       builds its contracts, and again after you change them
   npm run dev -w @flyby/${name}      deploys them and opens its page

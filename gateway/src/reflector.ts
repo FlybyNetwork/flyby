@@ -1,4 +1,4 @@
-import { NETWORKS } from "@flyby/sdk";
+import { NETWORKS, readOptions } from "@flyby/sdk";
 import { contract } from "@stellar/stellar-sdk";
 import type { PriceSource } from "./prices.ts";
 
@@ -18,8 +18,7 @@ interface Reflector {
 let client: Promise<Reflector> | undefined;
 
 async function onStellar(symbol: string): Promise<Answer> {
-  const { rpcUrl, passphrase } = NETWORKS.testnet;
-  client ??= contract.Client.from({ rpcUrl, networkPassphrase: passphrase, contractId: CONTRACT }).then(
+  client ??= contract.Client.from({ ...readOptions(NETWORKS.testnet), contractId: CONTRACT }).then(
     (found) => found as unknown as Reflector,
   );
   client.catch(() => (client = undefined));

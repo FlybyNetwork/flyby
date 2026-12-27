@@ -215,7 +215,11 @@ const { again } = flyby.watch({
         clock.heard(quote.fields.at);
         price = quote.fields.price;
         const at = Number(quote.fields.at / 1_000_000n);
-        if (!trace.length) before(at).catch((e) => console.warn("Could not read the prices before:", e));
+        // After a rest of the page, too, the line is read again.
+        if (at - (trace.at(-1)?.[0] ?? 0) > 5000) {
+          trace = [];
+          before(at).catch((e) => console.warn("Could not read the prices before:", e));
+        }
         if (at - (trace.at(-1)?.[0] ?? 0) >= 50) trace = [...trace.filter(([t]) => t > at - 2 * ROUND_MS), [at, Number(price)]];
       }
     }

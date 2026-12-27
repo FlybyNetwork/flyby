@@ -18,7 +18,7 @@ async function session() {
   $("s-hub").replaceChildren(hubLink(status));
   $("s-app").textContent = market ? short(market.app) : "not known";
   $("s-feed").textContent = status.feeds[0] ? short(status.feeds[0].engine) : "none";
-  $("s-target").textContent = status.onDemand ? "one as soon as a call comes" : `one every ${status.blockMs} ms`;
+  $("s-target").textContent = status.onDemand ? "one every 10 ms, and one as soon as a call comes" : `one every ${status.blockMs} ms`;
   $("s-state").textContent = "Read from the running session when you opened this page.";
   $("session").hidden = false;
   setTimeout(async () => {

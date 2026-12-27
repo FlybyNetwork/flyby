@@ -17,18 +17,20 @@ the app is done. An app is two contracts and a client.
 Needs Node 22.18 or newer, and Rust. From the root of the Flyby repository:
 
 ```sh
-npm start          # a session on Stellar testnet, its page and nine apps
+npm start          # a session on Stellar testnet, its page and nine apps. Goes on until you stop it
 npm run example    # in a second terminal: one record and one token, all the way through
 ```
 
-The gateway listens on `http://127.0.0.1:8787`. Make an app of your own. It starts out
+It is ready when it prints `Ctrl-C stops everything.`; the first time that takes some minutes. The gateway
+listens on `http://127.0.0.1:8787`. Add `-- --network local` to both for a private Stellar network in Docker. Make an app of your own. It starts out
 as a working counter, with both contracts, their deployment and a page:
 
 ```sh
 npm run new -- garden
 npm run contracts -- garden      # again after you change a contract; needs the stellar CLI 30
                                  # and `rustup target add wasm32v1-none`
-npm run dev -w @flyby/garden     # while `npm start` runs
+npm run dev -w @flyby/garden     # while `npm start` runs: deploys it, serves http://127.0.0.1:5180 and goes on
+(cd engine && cargo test -p garden)            # tests of its contract on the session: apps/garden/contract/tests
 ```
 
 Or start from something closer to your idea, tests included:
@@ -39,7 +41,7 @@ Or start from something closer to your idea, tests included:
 - `npm run new -- garden --from budget`: a program that spends money by itself, within a limit and an end time
 - `npm run new -- garden --from stream`: pay that builds up by the second, sent to a Stellar account at any moment
 
-[What each one does](/docs/templates/). The counter itself is also in the repository:
+[What each one does](https://flyby.network/docs/templates/). The counter itself is also in the repository:
 
 - `stellar/counter/src/lib.rs`: the contract on Stellar
 - `engine/counter/src/lib.rs`: the contract on the session
@@ -71,6 +73,9 @@ the functions people use, as the counter does.
 
 ## On the session
 
+State is in fields of the contract, such as `Map<u64, Balance>`: `.at(&key).get()`, `.at_mut(&key).increase(n)`, and
+`decrease`, which undoes the call where it would go below zero. All types: https://docs.rs/thruput-sdk (`storage`).
+
 Implement `FlybyApp`:
 
 - `flyby_receive(delegation, app, key, state, data)`: check that the caller is the port
@@ -94,8 +99,10 @@ import { clientOptions, engineAddress, gas, openFlyby, run } from "@flyby/sdk";
 
 const flyby = await openFlyby("http://127.0.0.1:8787");
 const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
-await flyby.faucet(player.account.address, stellarAddress); // test networks only
-await run(player, invocation);                              // signs, sends, waits
+await flyby.faucet(player.account.address); // test networks only
+// `Counter` comes from src/garden.ts, which the build writes, and `app` from public/app.json, which `dev` writes.
+const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { delegation });
+await run(player, call);                    // signs, sends, waits
 ```
 
 To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call its `again()`
@@ -108,7 +115,7 @@ another session, `await findSession(flyby.status, app, key)` asks Stellar and op
 
 - Do not treat `blockMs` in `/status` as a measurement. It is the target or, where `onDemand`
   is true, the least time between two blocks, as a call does not wait for the next one. Work out the
-  pace from how fast `block` rises: about 100 a second while someone is there (with a council only as many as calls need), and 2 after five idle minutes.
+  pace from how fast `block` rises: about 100 a second while someone is there (ten with a council, and more as calls come), and 2 after five idle minutes.
 - A programme that runs all day should open with `{ background: true }`, so it does not
   keep the session awake.
 - Commits may be skipped once there is a newer one. Send whole state, not differences.
@@ -119,7 +126,7 @@ another session, `await findSession(flyby.status, app, key)` asks Stellar and op
 
 ## More
 
-- [Docs](/docs/): interfaces, limits and errors
-- [Your first app](/docs/first-app/): add a rule, a test and a button to a new app
-- [What you trust](/security/)
-- [Explorer](/explorer/): events read from Stellar
+- [Docs](https://flyby.network/docs/): interfaces, limits and errors
+- [Your first app](https://flyby.network/docs/first-app/): add a rule, a test and a button to a new app
+- [What you trust](https://flyby.network/security/)
+- [Explorer](https://flyby.network/explorer/): events read from Stellar

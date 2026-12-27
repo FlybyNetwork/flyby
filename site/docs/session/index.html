@@ -12,7 +12,7 @@
             <thead><tr><th>In Soroban</th><th>On the session</th></tr></thead>
             <tbody>
               <tr><td><code>user.require_auth()</code></td><td><code>get_caller()</code>, who signed the call or the contract that made it</td></tr>
-              <tr><td><code>env.storage()</code> and a key</td><td>Fields of the contract, such as <code>Map&lt;u64, Value&lt;u64>></code>, with <code>.at(&amp;key)</code> to read and <code>.at_mut(&amp;key)</code> to write</td></tr>
+              <tr><td><code>env.storage()</code> and a key</td><td>Fields of the contract, such as <code>Map&lt;u64, Value&lt;u64>></code>, with <code>.at(&amp;key)</code> to read and <code>.at_mut(&amp;key)</code> to write. A <code>Value</code> has <code>get</code> and <code>set</code>, a <code>Balance</code> has <code>get</code>, <code>increase</code> and <code>decrease</code>, which undoes the call where it would go below zero. <a href="https://docs.rs/thruput-sdk/latest/thruput_sdk/storage/">All of them</a></td></tr>
               <tr><td><code>Err(Error::TooBig)</code></td><td><code>ensure(small, Error::TooBig)</code>, which undoes the call</td></tr>
               <tr><td><code>env.ledger().timestamp()</code></td><td><code>get_block_timepoint()</code>, in nanoseconds</td></tr>
               <tr><td><code>env.events()</code></td><td><code>log_event(&amp;event)</code></td></tr>

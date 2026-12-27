@@ -1,6 +1,6 @@
 // Both speeds of a price, side by side: the session's feed as it is posted, and the oracle's copy on Stellar.
 
-import { engineAddress, NotTaken, openFlyby } from "@flyby/sdk";
+import { engineAddress, NotTaken, openFlyby, readOptions } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { lately } from "../../apps/lately.ts";
@@ -33,7 +33,7 @@ const flyby = await (async () => {
 const { feeds, network } = flyby.status;
 const home = await fetch("/oracle.json").then(async (r) => ((await r.json()) as { home: string }).home).catch(() => undefined);
 const oracle = home
-  ? new Oracle({ contractId: home, rpcUrl: network.rpcUrl, networkPassphrase: network.passphrase, allowHttp: true })
+  ? new Oracle({ contractId: home, ...readOptions(network) })
   : undefined;
 
 /** Draws one feed until the visitor picks another. */
@@ -68,8 +68,8 @@ function show(feed: (typeof feeds)[number]) {
       if (ago > SPAN_MS) old = at;
       else if (!filled) {
         const now = performance.now() - ago;
-        const kept = await lately(flyby.client, address, at, SPAN_MS / 1000, 3);
         filled = true;
+        const kept = await lately(flyby.client, address, at, SPAN_MS / 1000, 3).catch(() => []);
         const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
         run.unshift(...before.filter((p) => p.at < (run[0]?.at ?? Infinity)));
       }

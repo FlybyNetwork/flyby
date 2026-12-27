@@ -1,8 +1,9 @@
 // Puts an app on Stellar and on a session: once per session, and again with --replace when its contracts change.
 // Usage, in the app's folder: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out public/app.json]
 
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
@@ -55,6 +56,24 @@ export interface App<Home> {
 
 const seed = () => randomBytes(32).toString("hex");
 
+const root = new URL("..", import.meta.url);
+/** Whether an app's contracts were changed after they were built. Without git there is no telling. */
+function isStale(name: string) {
+  const ask = (command: string, ...args: string[]) => execFileSync(command, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    ask("git", "rev-parse", "--git-dir");
+    const built = readFileSync(new URL("contracts/sources.txt", root), "utf8").split("\n");
+    return ask("sh", "contracts/sources.sh", `apps/${name}/contract`, `apps/${name}/stellar`).trim().split("\n").some((line) => !built.includes(line));
+  } catch {
+    return false;
+  }
+}
+
+function fail(why: string): never {
+  console.error(why);
+  process.exit(1);
+}
+
 export async function launch<Home>({ stellar, engine, Home, initialize, joined, waysOut, join: joinSession }: App<Home>) {
   const { values } = parseArgs({
     options: {
@@ -64,10 +83,21 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
       replace: { type: "boolean", default: false },
     },
   });
-  const code = readFileSync(new URL(`../contracts/engine/${engine}`, import.meta.url));
-  const wasm = readFileSync(new URL(`../contracts/stellar/${stellar}.wasm`, import.meta.url));
+  const files = [`contracts/engine/${engine}`, `contracts/stellar/${stellar}.wasm`].map((path) => new URL(path, root));
+  const name = engine.replace(".rv32a", "");
+  const build = `Build them first: npm run contracts -- ${name}`;
+  if (!files.every((file) => existsSync(file))) fail(`The contracts of ${name} are not built. ${build}`);
+  if (isStale(name)) {
+    const why = `The contracts of ${name} were changed after they were built.`;
+    if (values.replace) fail(`${why} ${build}`);
+    console.log(`${why} Using the ones that were built.`);
+  }
+  const [code, wasm] = files.map((file) => readFileSync(file)) as [Buffer, Buffer];
 
-  const flyby = await openFlyby(values.gateway, { background: true });
+  const flyby = await openFlyby(values.gateway, { background: true }).catch((e) => {
+    if ((e as { cause?: { code?: string } }).cause?.code !== "ECONNREFUSED") throw e;
+    return fail(`No session answers at ${values.gateway}. Start one in another terminal and leave it running: npm start`);
+  });
   const { network, hub, operator, port, tasks, random, tokens, feeds } = flyby.status;
   const file = join(values.dir, `app-${port}.json`);
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
