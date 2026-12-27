@@ -89,7 +89,7 @@ for (const [name, pair] of Object.entries(others)) {
       break;
     } catch (e) {
       log({ kind: "warning", why: `No market for ${pair.name} yet: ${e}` });
-      if (tries === 5) {
+      if (tries === 2) {
         // One of an earlier session would send players nowhere.
         rmSync(new URL(pair.file, page), { force: true });
         break;

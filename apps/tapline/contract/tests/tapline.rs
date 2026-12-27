@@ -506,9 +506,16 @@ fn a_market_can_end_its_sales_earlier() {
     let row = ROW_NOW + 1;
     assert!(g.board(2).iter().any(|pays| *pays > 0));
     g.tap("alice", 2, row, 100, 0).assert_success();
+    let [column, next] = [g.column + 2, g.column + 3];
+    g.run("anyone", move || app().close(column))
+        .fails(TaplineError::TooEarly);
     g.at(g.now.get() + 1);
     assert!(g.board(2).iter().all(|pays| *pays == 0));
     g.tap("bob", 2, row, 100, 0)
+        .fails(TaplineError::ColumnClosed);
+    g.run("anyone", move || app().close(column)).assert_success();
+    g.at(g.now.get() + COLUMN * SECOND);
+    g.run("anyone", move || app().open(next))
         .fails(TaplineError::ColumnClosed);
 }
 
