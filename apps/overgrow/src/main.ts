@@ -1,16 +1,20 @@
 import "@fontsource-variable/figtree";
 import "@fontsource/caprasimo";
 import "./style.css";
-import { engineAddress, NotTaken, openFlyby, openRpc, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, NotTaken, openFlyby, openRpc, refusal } from "@flyby/sdk";
 import { Client as StellarOvergrow } from "@flyby/sdk/bindings/stellar/overgrow/index.js";
 import { toBase58 } from "@thruputchain/client";
+import { playerKeys } from "../../account.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
+import { NotSignedIn, startSignIn } from "../../signin.ts";
 import {
   BEAT_MS,
   type Board,
   around,
   Gardener,
+  hasRoom,
+  leaders,
   type Players,
   REST,
   ROUND,
@@ -35,6 +39,19 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const canvas = $<HTMLCanvasElement>("garden");
 const painter = new Painter(canvas);
 const play = startSounds($<HTMLButtonElement>("mute"));
+/** The session, and what takes a seat in its garden, once both are here. */
+const { promise: joined, resolve: isHere } = Promise.withResolvers<{ flyby: Flyby; sit: () => Promise<void> }>();
+/** How many rounds this player has won, as Stellar has it. */
+let wins = 0;
+/** Before the player's key is read. */
+const signIn = startSignIn({
+  app: "overgrow",
+  name: "Overgrow",
+  line: "You get a garden name and a seat. The 20 best players are kept on Stellar.",
+  network: async () => (await joined).flyby.status.network,
+  button: $("account"),
+  stays: () => (wins ? `Your ${wins === 1 ? "win" : `${wins} wins`}` : undefined),
+});
 let board: Board | undefined;
 let grownAt = 0;
 /** When the session was last out of reach: the garden is read again right after. */
@@ -169,9 +186,17 @@ function showClock() {
   const ready = Math.min(1, 1 - (readyAt - performance.now()) / SEED_MS);
   $("seed").style.setProperty("--ready", `${ready * 100}%`);
   $("seed").lastElementChild!.textContent = ready >= 1 ? "Seed ready" : "Next seed";
-  $("hint").hidden = planted || asleep || isLost || !board || seatOf(me?.name) < 0;
+  const seat = seatOf(me?.name);
+  const full = !!board && seat >= 0 && step < ROUND && !hasRoom(board.cells, seat);
+  const kept = painter.kept !== undefined;
+  $("hint").hidden = (planted && !full && !kept) || asleep || isLost || !board || seat < 0;
   if (!$("hint").hidden) {
-    const hint = step >= ROUND
+    const opens = `${Math.ceil((ROUND + REST - step) * (BEAT_MS / 1000))} s`;
+    const hint = full && kept
+      ? `This garden is full, so your seed goes in again when an empty one opens, in ${opens}.`
+      : full ? `This garden is full, and a new seed is soon crowded out. Tap where yours goes in the empty one that opens in ${opens}.`
+      : kept ? `Your seed goes in when a new, empty garden opens, in ${opens}.`
+      : step >= ROUND
       ? `A new, empty garden opens in ${left} s. Tap it to plant.`
       : step > ROUND * 0.8 ? `Tap the garden to plant. This round is nearly over: an empty garden opens in ${left + (REST * BEAT_MS) / 1000} s.` : `Tap the garden to plant. You get a seed every ${SEED_MS / 1000} seconds.`;
     if ($("hint").textContent !== hint) $("hint").textContent = hint;
@@ -183,8 +208,14 @@ requestAnimationFrame(showClock);
 async function plant(cell: number) {
   const seat = seatOf(me?.name);
   if (!me || seat < 0 || !board) return say("Take a seat before you plant.");
-  if (Number(board.step) >= ROUND) return say("This round is over. The next one starts in a moment.");
   const early = readyAt - performance.now();
+  const over = Number(board.step) >= ROUND;
+  if (over || !hasRoom(board.cells, seat)) {
+    painter.kept = cell;
+    say("Your seed goes in when a new, empty garden opens.");
+    // In a full garden it goes in now as well: a seat is lost by planting nothing for a round.
+    if (over || planting || early > EARLY_MS) return play("plant");
+  }
   if (planting || early > EARLY_MS) {
     play("refused");
     return say("Your next seed is not ready yet.");
@@ -237,6 +268,31 @@ async function plant(cell: number) {
   }
 }
 
+/** Takes a seat for one who has none, and plants what was kept. */
+async function plantKept() {
+  if (seatOf(me?.name) < 0) {
+    await take();
+    for (let tries = 0; tries < 20 && seatOf(me?.name) < 0; tries++) await sleep(100);
+  }
+  const cell = painter.kept;
+  painter.kept = undefined;
+  if (cell !== undefined) await plant(cell);
+}
+
+/** A press on the button, or on a cell of the garden. Nothing goes out before they have signed in. */
+async function press(cell?: number) {
+  try {
+    await signIn.need(String(cell ?? ""));
+  } catch (e) {
+    if (e instanceof NotSignedIn) return;
+    throw e;
+  }
+  if (cell !== undefined && seatOf(me?.name) >= 0) return plant(cell);
+  painter.kept = cell ?? painter.kept;
+  // Whoever is about to sit down plants the last cell they pressed.
+  if (!start.disabled) await plantKept();
+}
+
 canvas.onpointermove = (e) => {
   painter.aim = e.pointerType === "mouse" ? painter.cellAt(e) : undefined;
 };
@@ -244,12 +300,12 @@ canvas.onpointerleave = () => {
   painter.aim = undefined;
 };
 // Unlike "pointerdown", never a right-click or a pinch.
-canvas.onclick = (e) => void plant(painter.cellAt(e));
+canvas.onclick = (e) => void press(painter.cellAt(e));
 canvas.onkeydown = (e) => {
   const aim = painter.aim ?? (SIDE * SIDE + SIDE) / 2;
   const [x, y] = [aim % SIDE, Math.floor(aim / SIDE)];
   const to = { ArrowLeft: [x - 1, y], ArrowRight: [x + 1, y], ArrowUp: [x, y - 1], ArrowDown: [x, y + 1] }[e.key];
-  if (e.key === "Enter" || e.key === " ") void (e.repeat || plant(aim));
+  if (e.key === "Enter" || e.key === " ") void (e.repeat || press(aim));
   else if (!to) return;
   else {
     if (to.every((n) => n! >= 0 && n! < SIDE)) painter.aim = to[1]! * SIDE + to[0]!;
@@ -258,16 +314,23 @@ canvas.onkeydown = (e) => {
   e.preventDefault();
 };
 
-function key() {
-  const saved = localStorage.getItem(KEY);
-  if (saved) return Uint8Array.from(JSON.parse(saved));
-  const fresh = crypto.getRandomValues(new Uint8Array(32));
-  localStorage.setItem(KEY, JSON.stringify([...fresh]));
-  return fresh;
-}
+const key = () => Uint8Array.from(JSON.parse(playerKeys(KEY, () => JSON.stringify([...crypto.getRandomValues(new Uint8Array(32))]))));
 
 // From the start: a page from before a new session must not go on with it.
 whenMoved("/game.json", () => location.reload());
+
+const start = $<HTMLButtonElement>("play");
+/** Takes a seat, once the session is here. A press before that waits for it. */
+async function take() {
+  start.disabled = true;
+  start.textContent = "Taking a seat";
+  await (await joined).sit();
+}
+start.onclick = () => void press();
+start.disabled = false;
+// What was pressed before the page started over for whoever signed in.
+const wanted = signIn.wanted();
+if (wanted !== undefined) void press(wanted ? Number(wanted) : undefined);
 
 async function open() {
   const game = await fetch("/game.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; home: string; bots: string[] }>);
@@ -297,12 +360,15 @@ async function open() {
   function show(winners: { player: Uint8Array; wins: number | bigint }[]) {
     if (listed(winners) === shown) return;
     shown = listed(winners);
+    wins = Number(winners.find((w) => toBase58(w.player) === player.name)?.wins ?? 0);
     $("standings").replaceChildren(
-      ...winners.slice(0, 5).map((w) => {
+      ...leaders(winners, player.name).map((w) => {
         const row = document.createElement("li");
+        const name = person(toBase58(w.player));
+        name.prepend(`${w.place}. `);
         const wins = document.createElement("b");
         wins.textContent = String(w.wins);
-        row.append(person(toBase58(w.player)), wins);
+        row.append(name, wins);
         return row;
       }),
     );
@@ -351,8 +417,10 @@ async function open() {
     grow: (next) => {
       // The first reading may be old: a sleeping garden is not growing.
       if (board && next.step !== board.step) grownAt = performance.now();
-      if (board && next.round !== board.round && seatOf(player.name) >= 0) (notice("Grow!", 1200), play("grow"));
+      const isNew = !!board && next.round !== board.round;
+      if (isNew && seatOf(player.name) >= 0) (notice("Grow!", 1200), play("grow"));
       board = next;
+      if (isNew && painter.kept !== undefined && !start.disabled) void plantKept();
       firstAt ||= performance.now();
       if (!pretending) painter.show(next.cells);
       showSizes();
@@ -381,14 +449,14 @@ async function open() {
     }
   }, 500);
 
-  const start = $<HTMLButtonElement>("play");
-  start.onclick = async () => {
-    start.disabled = true;
+  const sit = async () => {
     let unfunded: NotTaken | undefined;
     try {
       // A press can be quicker than the garden.
       if (!players.length) await Promise.race([here, sleep(8000)]);
       if (!players.length) return notice("The garden is not here yet. Try again in a moment.");
+      // Or an early press asks for a second one.
+      if (seatOf(player.name) >= 0) return;
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
       if (!free.length) return notice("All eight seats are taken. Try again next round.");
       // One who was here before has funds, and `join` tells if not.
@@ -419,8 +487,10 @@ async function open() {
       else notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");
     } finally {
       start.disabled = false;
+      start.textContent = "Grow something";
     }
   };
+  isHere({ flyby, sit });
 }
 
 let failure: unknown;

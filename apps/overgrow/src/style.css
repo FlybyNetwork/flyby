@@ -1,4 +1,17 @@
+@import "../../signin.css";
+
 :root {
+  --sign-ground: #fff6dc;
+  --sign-ink: #2a1c17;
+  --sign-quiet: #6b4a1c;
+  --sign-line: rgb(42 28 23 / 0.28);
+  --sign-accent: #2a1c17;
+  --sign-on-accent: #fff6dc;
+  --sign-radius: 20px;
+  --sign-font: "Figtree Variable", system-ui, sans-serif;
+  --sign-title-font: "Caprasimo", serif;
+  /* Caprasimo has one weight. */
+  font-synthesis: none;
   --packet: #f6c445;
   --ink: #2a1c17;
   --soft: #6b4a1c;
@@ -21,12 +34,14 @@ canvas {
   touch-action: manipulation; cursor: crosshair;
 }
 canvas:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-#side { display: grid; gap: 1.3rem; }
+/* The way in stays at the top right, whatever happens to the rest. */
+#side { position: relative; align-self: stretch; display: grid; align-content: center; gap: 1.3rem; padding-top: 3.25rem; }
 h1 { font: 400 clamp(2.8rem, 5vw, 4.2rem) / 0.95 "Caprasimo", serif; letter-spacing: -0.02em; }
-header { position: relative; }
-#mute { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; background: none; color: inherit; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+#account { position: absolute; top: 0; right: 0; }
+#mute { display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; background: none; color: inherit; }
 #mute:hover { background: rgb(42 28 23 / 0.12); }
-#clock { margin-top: 0.5rem; font-weight: 600; }
+#clock { grid-column: 1 / -1; margin-top: 0.5rem; font-weight: 600; }
 #left { font-weight: 800; font-variant-numeric: tabular-nums; }
 #intro { display: grid; gap: 1rem; line-height: 1.45; font-size: 1.05rem; }
 button {
@@ -73,9 +88,14 @@ a { color: inherit; }
 @media (max-width: 52rem) {
   main { grid-template-columns: minmax(0, 34rem); align-items: start; gap: 1.1rem; padding: 0.8rem; }
   #side { display: contents; }
-  header { order: -1; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
-  h1 { font-size: 2.1rem; }
-  #clock { margin: 0 0 0 auto; text-align: right; }
-  #mute { position: static; order: 1; align-self: center; }
+  header { order: -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.25rem; }
+  h1 { margin-right: auto; font-size: 2.1rem; }
+  #account { position: static; }
+  /* As high with one line as with two, so the garden stays where it is. */
+  #clock { order: 1; flex: 1 0 100%; min-height: 2lh; margin: 0; line-height: 1.25; }
+}
+@media (max-width: 22rem) {
+  h1 { font-size: 1.5rem; }
+  #mute { width: 2.25rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
