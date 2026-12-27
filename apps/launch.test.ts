@@ -18,17 +18,19 @@ const flyby = {
   client: { getBalance: async () => ({ rawBalance: 1000n * sdk.TOKEN }) },
   wallet: () => ({ account: { address: address(2) } }),
 };
+let stale = false;
+mock.module("./stale.ts", { namedExports: { isStale: () => stale } });
 mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
 const { launch } = await import("./launch.ts");
 
 /** Runs the setup of an app whose contracts are on Stellar and on the session already. */
-async function again(saved: object, result: () => unknown = () => null) {
+async function again(saved: object, result: () => unknown = () => null, ...flags: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "launch-"));
   const [file, out] = [join(dir, "app-port.json"), join(dir, "app.json")];
   const seeds = { stellar: "11".repeat(32), engine: "22".repeat(32) };
   writeFileSync(file, JSON.stringify({ ...seeds, home: HOME, app: toBase58(address(1)), funded: true, ...saved }));
   const args = process.argv;
-  process.argv = ["node", "deploy.ts", "--dir", dir, "--out", out];
+  process.argv = ["node", "deploy.ts", "--dir", dir, "--out", out, ...flags];
   class Home {}
   try {
     await launch({
@@ -55,4 +57,17 @@ test("an app is joined only once Stellar has done it", async () => {
   assert.equal(saved.joined, undefined);
   await again(saved);
   assert.equal(saved.joined, true);
+});
+
+test("a contract changed after its build never goes out, and one that is out stays in use", async (t) => {
+  stale = true;
+  t.after(() => { stale = false; });
+  const said: string[] = [];
+  t.mock.method(console, "error", (text: string) => void said.push(text));
+  t.mock.method(process, "exit", () => { throw new Error("exit"); });
+  await again({ hash: built, joined: true });
+  for (const [saved, ...flags] of [[{ app: undefined }], [{ hash: built, joined: true }, "--replace"]] as [object, ...string[]][]) {
+    await assert.rejects(again(saved, undefined, ...flags), /^Error: exit$/);
+    assert.equal(said.pop(), "The contracts of dice were changed after they were built. Build them first: npm run contracts -- dice");
+  }
 });

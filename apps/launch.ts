@@ -76,11 +76,6 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   const ours = existsSync(new URL(`apps/${name}/contract`, root));
   const build = `Build them first: npm run contracts${ours ? ` -- ${name}` : ""}`;
   if (!files.every((file) => existsSync(file))) fail(`The contracts of ${name} are not built. ${build}`);
-  if (ours && isStale(root, name)) {
-    const why = `The contracts of ${name} were changed after they were built.`;
-    if (values.replace) fail(`${why} ${build}`);
-    console.log(`${why} Using the ones that were built.`);
-  }
   const [code, wasm] = files.map((file) => readFileSync(file)) as [Buffer, Buffer];
 
   const flyby = await openFlyby(values.gateway, { background: true }).catch((e) => {
@@ -90,6 +85,11 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   const { network, hub, operator, port, tasks, random, tokens, feeds } = flyby.status;
   const file = join(values.dir, `app-${port}.json`);
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
+  if (ours && isStale(root, name)) {
+    const why = `The contracts of ${name} were changed after they were built.`;
+    if (values.replace || !saved.app) fail(`${why} ${build}`);
+    console.log(`${why} The session goes on with the ones it has.`);
+  }
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
 

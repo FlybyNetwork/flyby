@@ -51,8 +51,9 @@ export const inTheWay = (own: Offer[], { buy, price }: { buy: boolean; price: nu
  * `before` that is no longer there was undone by a restart, unless nothing was found at all. */
 export function rejoin<T extends { id: string; block: number }>(listed: T[], before: Set<T>, now: T[]) {
   const known = new Set(listed.map((t) => t.id));
-  const older = now.filter((t) => before.has(t) && !known.has(t.id) && t.block < (listed[0]?.block ?? Infinity));
-  return [...older, ...listed, ...now.filter((t) => !before.has(t) && !known.has(t.id))];
+  const from = listed[0]?.block ?? Infinity;
+  const rest = now.filter((t) => !known.has(t.id));
+  return [...rest.filter((t) => t.block < from), ...listed, ...rest.filter((t) => t.block >= from && !before.has(t))];
 }
 
 /** Drops what is older than `since`, but for the last of it, which still held then. */
