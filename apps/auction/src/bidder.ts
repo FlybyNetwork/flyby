@@ -3,7 +3,7 @@
 import { bytes32, checkAllowed, clientOptions, type ContractSigner, engineAddress, type Flyby, gas, readOptions, signFor, type StellarSigner, toEngine, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import type { contract } from "@stellar/stellar-sdk";
-import { toBase58 } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { unsure } from "../../send.ts";
 import { Auction, auction as events } from "./auction.ts";
@@ -20,12 +20,24 @@ const BIDS = "auction-bids-";
 /** None of two lists is lost: without its secret number a bid cannot be shown. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 /** Most lots in one answer from Stellar. */
-const PAGE = 20n;
+export const PAGE = 20n;
 
 /** What was sealed. Without it a bid cannot be shown, so it is kept before the bid is sent. */
 interface Secret {
   amount: bigint;
   salt: Uint8Array;
+}
+
+/** The same bytes as `seal` in contract/src/lib.rs. */
+export async function sealOf(auction: bigint, bidder: ContractAddress, { amount, salt }: Secret) {
+  const sealed = new Uint8Array(88);
+  const numbers = new DataView(sealed.buffer);
+  numbers.setBigUint64(0, auction);
+  sealed.set(bidder, 8);
+  numbers.setBigInt64(40, amount >> 64n);
+  numbers.setBigUint64(48, BigInt.asUintN(64, amount));
+  sealed.set(salt, 56);
+  return bytes32(new Uint8Array(await crypto.subtle.digest("SHA-256", sealed)));
 }
 
 /** Whoever signed in, ready to approve what they sell. */
@@ -61,8 +73,9 @@ export class Bidder extends Account {
     return { lots, more: from > 0n };
   }
 
-  /** Everyone's bids, or the newest two hundred, in the order they came. An amount is there only once it was shown. */
-  async bids(auction: bigint) {
+  /** Everyone's bids, or the newest two hundred, in the order they came. An amount is there only once it was shown.
+   * `computers` are ours. */
+  async bids(auction: bigint, computers: string[] = []) {
     const about = {
       addresses: [this.app], topics: { auction }, start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 200,
     } as const;
@@ -74,7 +87,9 @@ export class Bidder extends Account {
     const amounts = new Map(shown.events.map(({ fields }) => [String(fields.bidder), fields.amount]));
     return sealed.events.reverse().map(({ fields: { bidder, deposit } }) => {
       const isMine = String(bidder) === String(this.address);
-      return { name: isMine ? "You" : toBase58(bidder).slice(0, 4), isMine, deposit, amount: amounts.get(String(bidder)) };
+      const name = toBase58(bidder);
+      // It breaks there in a narrow column.
+      return { name: isMine ? "You" : computers.includes(name) ? "Com\u00adputer" : name.slice(0, 4), isMine, deposit, amount: amounts.get(String(bidder)) };
     });
   }
 
@@ -110,7 +125,7 @@ export class Bidder extends Account {
     this.#remember(id);
     const secret = { amount, salt: crypto.getRandomValues(new Uint8Array(32)) };
     this.#keep(auction, [...this.#secrets(auction), secret]);
-    const seal = await this.#seal(auction, secret);
+    const seal = await sealOf(auction, this.address, secret);
     await this.call(bid.invocation(this.app, gas(), { auction, seal, deposit }), bid);
   }
 
@@ -143,18 +158,6 @@ export class Bidder extends Account {
     await this.call(refund.invocation(this.app, gas(), { auction }), refund);
   }
 
-  /** The same bytes as `seal` in contract/src/lib.rs. */
-  async #seal(auction: bigint, { amount, salt }: Secret) {
-    const sealed = new Uint8Array(88);
-    const numbers = new DataView(sealed.buffer);
-    numbers.setBigUint64(0, auction);
-    sealed.set(this.address, 8);
-    numbers.setBigInt64(40, amount >> 64n);
-    numbers.setBigUint64(48, BigInt.asUintN(64, amount));
-    sealed.set(salt, 56);
-    return bytes32(new Uint8Array(await crypto.subtle.digest("SHA-256", sealed)));
-  }
-
   get #lots() {
     return this.mine(`auction-lots-${this.#home}`, both);
   }
@@ -177,7 +180,7 @@ export class Bidder extends Account {
 
   /** What this browser sealed as `seal`, if it still knows. */
   async secret(auction: bigint, seal?: Uint8Array) {
-    for (const secret of this.#secrets(auction)) if (String(await this.#seal(auction, secret)) === String(seal)) return secret;
+    for (const secret of this.#secrets(auction)) if (String(await sealOf(auction, this.address, secret)) === String(seal)) return secret;
   }
 
   #keep(auction: bigint, secrets: Secret[]) {

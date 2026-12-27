@@ -277,7 +277,7 @@ const parts = {
   ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, async () => {
     await setUp(name);
     letOut(`apps/${name}/public/app.json`);
-    if (name === "predict" || name === "roulette") await start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live);
+    if (["auction", "predict", "roulette"].includes(name)) await start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live);
     await page(name, `apps/${name}`, port, isOld(`apps/${name}/public/app.json`));
   }])) as Record<keyof typeof templates, () => Promise<void>>),
 };

@@ -11,7 +11,8 @@ class Part {
   disabled = false;
   ariaDisabled = "false";
   dataset = {};
-  children = [];
+  children: Part[] = [];
+  up?: Part;
   style = { setProperty() {} };
   classList = { toggle() {}, add() {}, remove() {} };
   press?: (e: object) => Promise<void>;
@@ -19,13 +20,21 @@ class Part {
     if (kind === "click") this.press = heard;
   }
   checkVisibility = () => true;
-  append() {}
+  append(...inside: unknown[]) {
+    // A lot in the list.
+    if (typeof inside[0] === "string") this.textContent = inside[0];
+    for (const one of inside) if (one instanceof Part) this.children.push(Object.assign(one, { up: this }));
+  }
+  get lastChild() { return this.children.at(-1) ?? new Part(); }
+  remove() { this.up!.children = this.up!.children.filter((one) => one !== this); }
+  querySelector = () => new Part();
   replaceChildren() {}
   setAttribute() {}
   removeAttribute() {}
   hidePopover() {}
   scrollIntoView() {}
   focus() {}
+  contains = () => false;
 }
 const parts = new Map<string, Part>();
 const part = (name: string) => parts.get(name) ?? parts.set(name, new Part()).get(name)!;
@@ -42,8 +51,14 @@ Object.assign(globalThis, {
 });
 
 const at = (inMs: number) => BigInt(Date.now() + inMs) * 1_000_000n;
-const lots = [1n, 2n].map((id) => ({ id, auction: id + 10n, operator: 1, over: false, title: `Lot ${id}`, price: 0n }));
-const sales: Record<string, { shows: bigint; ends: bigint; stalls: number; over: boolean }> = {};
+const lots = [1n, 2n].map((id) => ({ id, auction: id + 10n, operator: 1, over: false, title: `Lot ${id}`, price: 0n, seller: id === 1n ? "HOUSE" : "GOTHER" }));
+const app = "11111111111111111111111111111111";
+globalThis.fetch = (async () => ({ json: async () => ({ app, seller: "HOUSE", bots: [] }) })) as never;
+const sales: Record<string, { shows: bigint; ends: bigint; stalls: number; over: boolean; best?: object }> = {};
+/** What this player has in each. */
+const mine: Record<string, { deposit: bigint; shown: boolean }> = {};
+/** Holds up the reads of the session. */
+let slow: Promise<void> | undefined;
 let funded = false;
 /** Lets the money, or the session's answer, arrive. */
 let arrive = () => {};
@@ -53,13 +68,18 @@ mock.module("./bidder.ts", { namedExports: {
   LEAST: TOKEN, START: 100, NAME: "auction",
   Bidder: class {
     lots = async () => ({ lots, more: false });
-    look = async (auction: bigint) => ({ sale: sales[String(auction)], bid: undefined });
+    address = "me";
+    look = async (auction: bigint) => {
+      const found = { sale: sales[String(auction)], bid: mine[String(auction)] };
+      await slow;
+      return found;
+    };
     bids = async () => [];
     secret = async () => undefined;
     balance = async () => (funded ? 100n * TOKEN : 0n);
     approved = async () => funded;
     isSeller = () => false;
-    has = () => false;
+    has = () => true;
     start = async () => { await arrival(); funded = true; };
     settle = arrival;
     bid = async (...args: unknown[]) => void bids.push(args);
@@ -67,9 +87,9 @@ mock.module("./bidder.ts", { namedExports: {
 } });
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => ({ who: {}, wanted: () => undefined }), NotSignedIn: class extends Error {} } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
-  contracts: { app: "11111111111111111111111111111111" },
+  contracts: { app },
   flyby: {
-    status: { operator: 1, feeds: [{ engine: "11111111111111111111111111111111" }] },
+    status: { operator: 1, feeds: [{ engine: app }] },
     watch: ({ read, show }: { read: () => Promise<unknown>; show: (now: unknown) => void }) => ({ again: async () => show(await read()) }),
   },
 }) } });
@@ -82,14 +102,40 @@ async function choose(title: string) {
   await press(made.findLast((one) => one.textContent === title)!);
   await settled();
 }
-Object.assign(sales, { 11: open(), 12: open() });
-Part.prototype.append = function (this: Part, ...inside: unknown[]) {
-  if (typeof inside[0] === "string" && inside[0].startsWith("Lot")) this.textContent = inside[0];
-} as never;
+// The player left before the end of the older one.
+const best = { bidder: "me", amount: 36n * TOKEN };
+Object.assign(sales, { 11: { ...open(true), best }, 12: open() });
+mine["11"] = { deposit: 9n * TOKEN, shown: true };
 await import("./main.ts");
 await settled();
 
+test("whoever left before the end comes back to what they won, what it costs and what comes back", async () => {
+  assert.deepEqual([part("#title").textContent, part("#clock").textContent], ["Lot 1", "You won"]);
+  assert.equal(part("#phase").textContent, "Lot 1 is yours. You pay 36 XLM and get back 9 XLM.");
+  assert.equal(part("#seller").hidden, false);
+  delete mine["11"];
+  sales["11"] = open();
+});
+
+test("what was read about one lot is not shown for another, though they have the same number on two sessions", async () => {
+  let go = () => {};
+  slow = new Promise((done) => { go = done; });
+  mine["11"] = { deposit: 9n * TOKEN, shown: false };
+  Object.assign(lots[1]!, { operator: 2, auction: 11n });
+  await choose("Lot 1");
+  const reading = choose("Lot 2");
+  slow = undefined;
+  go();
+  await reading;
+  assert.equal(part("#phase").textContent, "It was put up on an earlier session, and cannot be bid on here.");
+  assert.equal(part("#bids").children.length, 0);
+  Object.assign(lots[1]!, { operator: 1, auction: 12n });
+  delete mine["11"];
+  assert.equal(part("#seller").hidden, true);
+});
+
 test("a first bid goes to the lot it was pressed on, whichever is chosen while the money is on its way", async () => {
+  await choose("Lot 1");
   part("#amount").value = "10";
   part("#deposit").value = "20";
   const bidding = press(part("#bid"));
@@ -113,7 +159,7 @@ test("a first bid is not sent once bidding on its lot has closed, though the one
   arrive();
   await bidding;
   assert.deepEqual(bids, []);
-  assert.match(part("#notice").textContent, /bidding on Lot 1 has closed\. Nothing was bid/);
+  assert.match(part("#notice").textContent, /Bidding on Lot 1 has closed\. Nothing was bid/);
 });
 
 test("what came of ending an auction is told of that one", async () => {

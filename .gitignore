@@ -16,6 +16,7 @@ apps/overgrow/public/game.json
 apps/holdfast/public/game.json
 apps/holdfast/game/
 apps/*/public/app.json
+apps/auction/public/house.json
 apps/roulette/public/house.json
 site/public/counter.json
 site/public/oracle.json

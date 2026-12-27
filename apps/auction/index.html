@@ -30,6 +30,7 @@
     <main>
       <section class="stage" aria-labelledby="title">
         <h2 id="title">Looking for a sale</h2>
+        <p id="seller" hidden>Sold by our own program</p>
         <p id="clock" aria-hidden="true"></p>
         <p id="phase"></p>
         <p id="said" role="status"></p>
@@ -46,7 +47,7 @@
           <div id="terms" hidden>
             <label>Your bid, in XLM <input id="amount" type="number" min="0" step="any" value="10" /></label>
             <label>Deposit, everyone sees it <input id="deposit" type="number" min="1" step="any" value="20" /></label>
-            <p>At least 1 XLM and no less than your bid. More of it hides the bid better.</p>
+            <p>A higher deposit hides your bid better.</p>
             <p>Come back to show your bid when bidding closes. If you don't and someone else buys, you lose <b id="forfeit"></b> XLM.</p>
           </div>
           <p id="mine"></p>
@@ -54,7 +55,7 @@
             <button id="bid" class="main" disabled hidden>Seal the bid</button>
             <button id="show" class="main" disabled hidden>Show my bid</button>
             <button id="settle" class="main" disabled hidden>End the auction</button>
-            <button id="refund" class="main" disabled hidden>Take back the deposit</button>
+            <button id="refund" class="main" disabled hidden>Take it back</button>
             <button id="cancel" disabled hidden>Call it off</button>
           </div>
         </div>
@@ -69,7 +70,7 @@
               <option value="600000">10 minutes</option>
             </select>
           </label>
-          <p>Then as long again to show the bids. You can bid too. The price is paid to you on Stellar, in test XLM.</p>
+          <p>Then as long again to show the bids.</p>
           <button id="sell" class="main" disabled>Put it up for sale</button>
           <button type="button" class="back">Back</button>
         </div>
@@ -87,7 +88,7 @@
     <aside id="sales" popover aria-labelledby="sales-name">
       <button type="button" class="close" popovertarget="sales" aria-label="Close"></button>
       <h2 id="sales-name">For sale</h2>
-      <p id="none">Nothing yet. Sell something, and it shows up here.</p>
+      <p id="none">Nothing yet.</p>
       <ul id="lots"></ul>
       <button id="older" disabled hidden>Show older ones</button>
     </aside>
@@ -100,6 +101,7 @@
         <li><strong>Show.</strong> When bidding ends you show the bid, and the contract checks it against the hash. Show it even if you were outbid: one that is not shown costs a tenth of its deposit if someone buys.</li>
         <li><strong>Settle.</strong> The highest bid shown buys. The seller is paid on Stellar, and you take back your deposit, less the price if you won.</li>
       </ol>
+      <p>So that there is always something for sale, a program of ours puts things up, and two computers, marked as such, bid on those and on nothing else.</p>
       <p>If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most, and keeping a bid back costs nothing.</p>
       <h3>What is kept where</h3>
       <dl>

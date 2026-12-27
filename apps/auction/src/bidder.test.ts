@@ -105,6 +105,8 @@ test("the bids of others come without an amount until they are shown", async () 
     { name: name(6), isMine: false, deposit: 20n, amount: undefined },
     { name: "You", isMine: true, deposit: 45n, amount: undefined },
   ]);
+  const computer = toBase58(address(6));
+  assert.equal((await new Bidder(flyby, { home, app }).bids(4n, [computer]))[1]!.name.replace("\u00ad", ""), "Computer");
 });
 
 test("nothing is approved if Stellar's server asks for more than the sale", async () => {
