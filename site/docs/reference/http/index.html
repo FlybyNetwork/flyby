@@ -5,7 +5,7 @@
 <p class="lede">Five endpoints. The TypeScript SDK uses only these, so a client in another language can do all it does.</p>
 <p>Bodies are JSON, and any website may call. <a href="/openapi.json">The same as an OpenAPI description</a>, for tools that read one.</p><section id="status">
 <h2><code>GET /status</code></h2>
-<p>What the session is. Asking does not wake one at rest. A page that shows the block height asks for <code>/status?shown</code> while someone is at it, which keeps blocks coming for five more seconds, unless a council has to run them all.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
+<p>What the session is. Asking does not wake one at rest. A page that shows the block height asks for <code>/status?shown</code> while someone is at it, which keeps blocks coming for five more seconds. With a council, which has to run them all, those are ten a second.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
   "network": { "rpcUrl": "https://soroban-testnet.stellar.org", "passphrase": "Test SDF Network ; September 2015", … },
   "hub": "CAWRDNEASUDTKWKZ7RCJU46CFM5KRSSNT43YPOZK3REPEPKWVURSOKIR",
   "operator": 1,

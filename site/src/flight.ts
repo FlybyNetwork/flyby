@@ -39,6 +39,7 @@ export interface Now {
   every: number;
 }
 
+const RISES = 2.1;
 const COMES_DOWN = 1.9;
 /** How far down it is while it waits for its ledger. */
 const ABOVE = 0.86;
@@ -92,9 +93,9 @@ export class Traveller {
     for (const old of this.hits) if (old < block - BLOCKS) this.hits.delete(old);
   }
 
-  /** On its way down it waits just above Stellar until the ledger is there. */
+  /** Once it is up it comes down, and waits just above Stellar until the ledger is there. */
   settle(time: number) {
-    if (this.#turn?.to !== ABOVE) this.#turn = { at: time, from: this.#down(time), to: ABOVE };
+    if (this.#turn?.to !== ABOVE) this.#turn = { at: Math.max(time, (this.#upAt ?? 0) + RISES * 1000), from: this.#down(time), to: ABOVE };
   }
 
   /** It will not come back yet, and goes back up from where it is. */
@@ -137,7 +138,7 @@ export class Traveller {
   }
 
   #up(time: number) {
-    return this.#upAt === undefined ? 0 : glide((time - this.#upAt) / 1000, 0, 2.1);
+    return this.#upAt === undefined ? 0 : glide((time - this.#upAt) / 1000, 0, RISES);
   }
 
   #down(time: number) {

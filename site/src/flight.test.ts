@@ -34,6 +34,15 @@ test("a record goes on from where it is, also when it cannot come home after all
   assert.deepEqual([last.down, last.home, last.value], [1, 104, "7"]);
 });
 
+test("one that is called home while it still rises goes up first", () => {
+  const record = new Traveller(0, 7);
+  record.leave(100, 0);
+  record.settle(800);
+  const { longest } = follow(record, 800, 9000);
+  assert(longest < 0.03, `${longest}`);
+  assert.deepEqual([record.at(2100).up, record.at(2100).down], [1, 0]);
+});
+
 test("one that wanders goes from ledger to ledger without a jump, however late they are", () => {
   const record = new Traveller(0, 1);
   let last = record.at(0), longest = 0;
