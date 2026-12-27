@@ -675,6 +675,26 @@ fn many_short_corners_are_no_faster_than_one_long_step() {
 }
 
 #[test]
+fn a_step_in_every_block_is_no_faster_than_running() {
+    let s = duel();
+    let home = s.fighter(0).pose.at;
+    s.pass(1000);
+    let (mut out, mut went) = (0, 0);
+    for _ in 0..100 {
+        // As far as it lets her, there and back.
+        for far in (1..=12).rev() {
+            let to = if out == 0 { far } else { out - far };
+            if s.step("ann", 0, at(home.x, home.y + to, 0)).is_success() {
+                (out, went) = (to, went + far);
+                break;
+            }
+        }
+        s.pass(10);
+    }
+    assert!((LEASH..=LEASH + SPEED).contains(&went), "{went}");
+}
+
+#[test]
 fn only_the_player_moves_their_seat() {
     let s = Session::open();
     s.enter("ann", 0);
@@ -799,6 +819,16 @@ fn whoever_fired_out_of_sight_of_their_last_step_goes_on_from_there() {
     }
     s.pass(1000);
     s.step("ann", 0, THERE).refused(HoldfastError::BadStep);
+}
+
+#[test]
+fn whoever_fired_out_of_sight_in_a_jump_comes_down_there() {
+    let s = duel();
+    s.put(0, BEND);
+    s.pass(1000);
+    shoot_from(&s, &[TURN, Point { z: 60, ..THERE }]).assert_success();
+    s.pass(AIR_MS);
+    s.step("ann", 0, THERE).assert_success();
 }
 
 #[test]
@@ -1434,6 +1464,18 @@ fn neither_a_step_nor_a_shot_goes_through_a_wall() {
     s.step("ann", 0, WEST).refused(HoldfastError::BadStep);
     // It is not too far.
     s.step("ann", 0, at(EAST.x + 320, EAST.y, 0)).assert_success();
+}
+
+#[test]
+fn no_corner_of_a_step_is_behind_a_wall_from_the_one_before() {
+    let s = duel();
+    s.put(0, EAST);
+    s.pass(1000);
+    let near = at(EAST.x, EAST.y - 10, 0);
+    for path in [vec![near, WEST], vec![near, WEST, at(WEST.x, WEST.y - 10, 0)]] {
+        s.walk("ann", 0, path).refused(HoldfastError::BadStep);
+    }
+    assert_eq!(s.fighter(0).pose.at, EAST);
 }
 
 #[test]
