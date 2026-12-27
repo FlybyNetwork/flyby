@@ -14,7 +14,8 @@ export interface Client {
      */
     close(options?: MethodOptions): Promise<AssembledTransaction<number>>;
     /**
-     * As the market last wrote them. Nothing before the first time.
+     * As the market last wrote them. Nothing before the first time. While its record is lent to a session, they are
+     * in the hub's copy of that.
      */
     totals(options?: MethodOptions): Promise<AssembledTransaction<Result<Totals | null, Error>>>;
     /**

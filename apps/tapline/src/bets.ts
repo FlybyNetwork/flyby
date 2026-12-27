@@ -4,7 +4,7 @@
 import { toBase58 } from "@thruputchain/client";
 import type { Mark, Other } from "./chart.ts";
 import { Book } from "./feed.ts";
-import { COLUMN, DOLLAR, inUnits } from "./market.ts";
+import { COLUMN, DOLLAR, inUnits, touches } from "./market.ts";
 import { colourOf } from "./people.ts";
 import type { decodeTap } from "./taps.ts";
 
@@ -124,13 +124,11 @@ export class Bets {
     return touched;
   }
 
-  /** The contract's rule for one second of a column; see `settle` in `contract/src/lib.rs`. */
+  /** Whether this second of its column is the first to touch a square. */
   private touch(square: Mark | Other, second: number) {
     if (Math.floor(second / COLUMN) !== square.column) return false;
     if ("state" in square ? square.state !== "open" || square.dropped : square.hit) return false;
-    const { low, high, complete } = this.book.range(second, 1);
-    const from = square.row * this.row;
-    if (!complete || high < from || low >= from + this.row) return false;
+    if (!touches(this.book.range(second, 1), square.row * this.row, this.row)) return false;
     if ("state" in square) {
       square.state = "hit";
       square.ended = this.clock();

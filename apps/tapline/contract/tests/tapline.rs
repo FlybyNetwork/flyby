@@ -186,7 +186,7 @@ impl Game {
 }
 
 #[test]
-fn a_hit_pays_before_its_column_is_over_and_a_miss_pays_nothing() {
+fn a_touch_pays_at_once_and_a_miss_pays_nothing() {
     let g = Game::new();
     g.open(2);
     let above = ROW_NOW + 2;
@@ -202,17 +202,15 @@ fn a_hit_pays_before_its_column_is_over_and_a_miss_pays_nothing() {
 
     g.settle("alice", 2, above).fails(TaplineError::TooEarly);
     g.price(9_500, PRICE);
-    g.price(10_100, PRICE + 2 * ROW);
-    g.price(11_100, PRICE);
     g.settle("alice", 2, above).fails(TaplineError::TooEarly);
-    g.price(12_100, PRICE);
+    g.price(10_100, PRICE + 2 * ROW);
     g.settle("bob", 2, below).fails(TaplineError::TooEarly);
     g.settle("alice", 2, above).assert_success();
     g.next_block();
     assert_eq!(g.balance("alice"), FUND - 101 + payout);
     g.settle("alice", 2, above).fails(TaplineError::NoTap);
 
-    for second in 13..=15 {
+    for second in 11..=15 {
         g.price(second * 1000 + 100, PRICE);
     }
     g.settle("bob", 2, below).assert_success();
@@ -265,9 +263,11 @@ fn a_second_without_a_price_counts_as_no_touch_for_everyone() {
 }
 
 #[test]
-fn a_column_with_most_prices_missing_is_void_for_everyone() {
-    let [alice, bob, _] = over_a_gap(&[(10_000, 0), (14_000, 3)]);
-    assert_eq!((alice, bob), (0, 0));
+fn a_column_with_most_prices_missing_pays_what_was_touched_and_returns_the_rest() {
+    for prices in [&[(10_000, 0), (14_000, 3)][..], &[(12_000, 3)]] {
+        let [alice, bob, payout] = over_a_gap(prices);
+        assert_eq!((alice, bob), (0, payout - 100));
+    }
 }
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -276,11 +276,11 @@ fn port() -> FlybyPortClient {
     FlybyPortClient::new(&who("port"))
 }
 
-/// What a call told Stellar: taps, staked, paid and held.
+/// What a call told Stellar: taps, staked, paid and held. Since when is the same each time.
 fn told(result: &TransactResult) -> Vec<[i128; 4]> {
     let sent = result.filter_events::<CommitEvent>(&who("port"));
     let read = |state: &[u8]| {
-        assert_eq!(state.len(), 64);
+        assert_eq!(state.len(), 72);
         std::array::from_fn(|i| i128::from_be_bytes(state[i * 16..][..16].try_into().unwrap()))
     };
     sent.iter()
@@ -341,6 +341,11 @@ impl Game {
         let told = self.run("anyone", || app().report());
         self.next_block();
         told
+    }
+
+    /// Whether a report would send nothing.
+    fn is_told(&self) -> bool {
+        self.run("anyone", || app().is_told()).assert_return_as()
     }
 
     fn totals(&self) -> Totals {
@@ -419,8 +424,10 @@ fn money_that_the_owner_moves_is_told_without_another_tap() {
     g.close(2).assert_success();
     g.next_block();
     assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
+    assert!(g.is_told());
     g.run("owner", || app().withdraw(FUND / 2)).assert_success();
     g.next_block();
+    assert!(!g.is_told());
     assert_eq!(told(&g.report()), [[1, 100, 100, FUND / 2]]);
     assert!(told(&g.report()).is_empty());
     let more = || {
@@ -429,6 +436,7 @@ fn money_that_the_owner_moves_is_told_without_another_tap() {
     };
     g.run("owner", more).assert_success();
     g.next_block();
+    assert!(!g.is_told());
     assert_eq!(told(&g.report()), [[1, 100, 100, FUND / 2 + 7]]);
     // What others can move is not worth a commit.
     g.run("alice", || token().transfer(&who("tapline"), 1))
@@ -436,6 +444,7 @@ fn money_that_the_owner_moves_is_told_without_another_tap() {
     g.open(6);
     g.tap("bob", 6, ROW_NOW + 3, 100, 0);
     g.next_block();
+    assert!(g.is_told());
     assert!(told(&g.report()).is_empty());
 }
 
@@ -470,6 +479,19 @@ fn a_record_that_was_taken_back_is_told_again() {
     g.next_block();
     assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
     assert!(told(&g.report()).is_empty());
+}
+
+#[test]
+fn the_totals_say_since_when_they_count() {
+    let g = Game::kept();
+    let made = g.totals().since;
+    // The game begins with a pool, 70 seconds before time zero of its first column or more.
+    assert!(made > 0 && made < g.column * COLUMN);
+    let first = g.report();
+    let sent = first.filter_events::<CommitEvent>(&who("port"));
+    let state = &sent[0].payload().state;
+    assert_eq!(state.as_slice()[64..], made.to_be_bytes());
+    assert_eq!(g.totals().since, made);
 }
 
 #[test]
@@ -787,10 +809,10 @@ fn a_market_that_asks_more_pays_less_for_the_same_square() {
 }
 
 #[test]
-fn a_market_can_end_its_sales_earlier() {
-    let g = Game::asking(0, 6);
+fn the_next_column_is_closed_when_sales_end_five_seconds_ahead() {
+    let g = Game::asking(0, COLUMN);
     g.open(2);
-    for second in 1..=4 {
+    for second in 1..=5 {
         g.price(second * 1000, PRICE);
     }
     let row = ROW_NOW + 1;

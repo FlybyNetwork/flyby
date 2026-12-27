@@ -47,7 +47,7 @@ const HOUR: u64 = 3600 * SECOND;
 const LATE: u64 = 2;
 /// Two columns this far apart share a place in `owing`. The later one takes it over when it opens.
 const PLACES: u64 = 64;
-/// A column counts once this many of its seconds have a price.
+/// A stake that no price touched is lost only if this many of its column's seconds have one.
 const ENOUGH: usize = 3;
 /// The most that `more` can be: with it a box is asked twice its chance.
 const MOST_MORE: u64 = 1000;
@@ -132,22 +132,25 @@ pub struct Totals {
     pub paid: i128,
     /// The tokens in this contract: the pool, and the stakes of open taps.
     pub held: i128,
+    /// When the market was made, in Unix seconds.
+    pub since: u64,
 }
 
 impl Totals {
     fn encode(&self) -> State {
-        let mut bytes = [0; 64];
+        let mut bytes = [0; 72];
         let numbers = [self.taps, self.staked, self.paid, self.held];
         for (place, n) in bytes.chunks_mut(16).zip(numbers) {
             place.copy_from_slice(&n.to_be_bytes());
         }
+        bytes[64..].copy_from_slice(&self.since.to_be_bytes());
         let state = bytes.as_slice().try_into().ok();
         state.or_throw(TaplineError::WrongRecord)
     }
 }
 
-/// `paid` is the payout for a win, nothing for a loss, and the stake when
-/// most of the column's prices are missing.
+/// `paid` is the payout for a win, nothing for a loss, and the stake for a tap
+/// that nothing touched while most of the column's prices are missing.
 #[derive(Event, Clone, Debug)]
 pub struct SettleEvent {
     #[topic]
@@ -190,6 +193,7 @@ pub struct Tapline {
     settled: Balance,
     staked: Balance,
     paid: Balance,
+    since: Value<u64>,
     book: Value<Book>,
     /// The delegation of the record on Stellar, while it is here.
     record: Value<u64>,
@@ -310,6 +314,7 @@ impl Tapline {
             lead,
             least_stake,
         });
+        self.since.set(&(*get_block_timepoint() / SECOND));
     }
 
     pub fn config(&self) -> Config {
@@ -476,13 +481,11 @@ impl Tapline {
         });
     }
 
-    /// Pays a tap whose box was hit, once enough of its column has a price to
-    /// count, or closes it once its column is over. Anyone may call this for
-    /// anyone.
+    /// Pays a tap as soon as a price touched its box, or closes it once its
+    /// column is over. Anyone may call this for anyone.
     ///
-    /// Winners and losers share one rule for missing prices, so a gap is no
-    /// gift to either side: a second without a price holds no touch, and a
-    /// column with too few prices is void.
+    /// A touch is never taken back, so it can be paid at once. A second without
+    /// a price holds none, and with too few prices the others get their stake back.
     pub fn settle(&mut self, column: u64, row: u64, player: &ContractAddress) {
         let config = self.config.get();
         let now = *get_block_timepoint();
@@ -497,15 +500,13 @@ impl Tapline {
             seen += 1;
             hit |= bar.high >= low && bar.low < low + config.row;
         }
-        let counts = seen >= ENOUGH;
-        ensure(
-            hit && counts || now >= starts(column + 1),
-            TaplineError::TooEarly,
-        );
-        let paid = match (counts, hit) {
-            (false, _) => stake,
-            (true, true) => payout,
-            (true, false) => 0,
+        ensure(hit || now >= starts(column + 1), TaplineError::TooEarly);
+        let paid = if hit {
+            payout
+        } else if seen < ENOUGH {
+            stake
+        } else {
+            0
         };
         let mut taps = self.taps.at_mut(&column);
         let mut taps = taps.at_mut(&row);
@@ -550,6 +551,7 @@ impl Tapline {
             staked: self.staked.get(),
             paid: self.paid.get(),
             held: token.client().get_balance_of(&get_current_address()),
+            since: self.since.get(),
         }
     }
 
@@ -564,14 +566,19 @@ impl Tapline {
         self.book.try_get().none_if_missing()
     }
 
-    /// Writes the totals to Stellar, if a tap was settled or the owner moved
-    /// money since the last time. Anyone may call this.
+    /// Whether a report would send nothing: no tap was settled since the last
+    /// one, and the owner moved no money.
+    pub fn is_told(&self) -> bool {
+        self.told.try_get().none_if_missing() == Some(self.settled.get())
+    }
+
+    /// Writes the totals to Stellar, unless they are told. Anyone may call this.
     pub fn report(&mut self) {
         let record = self.record().or_throw(TaplineError::WrongRecord);
-        let totals = self.totals();
-        if self.told.try_get().none_if_missing() == Some(totals.taps) {
+        if self.is_told() {
             return;
         }
+        let totals = self.totals();
         self.told.set_exclusive(&totals.taps);
         let port = self.book.get().port;
         port.client().commit(record, totals.encode());

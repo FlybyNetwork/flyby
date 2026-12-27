@@ -108,7 +108,7 @@ test("a jump over missing prices touches nothing between", (t) => {
   page.step();
   t.mock.timers.tick(3000);
   page.say(PRICE + 6 * UNIT);
-  assert.equal(page.tapped(200_000_000, 0), undefined, "two seconds are not enough to count");
+  assert.deepEqual([0, 3, 6].map((row) => page.tapped(200_000_000, row)), ["won", undefined, "won"], "a touch counts at once");
   t.mock.timers.tick(1000);
   page.say(PRICE + 6 * UNIT);
   t.mock.timers.tick(1000);
@@ -118,7 +118,7 @@ test("a jump over missing prices touches nothing between", (t) => {
   page.say(PRICE + 6 * UNIT);
   t.mock.timers.tick(1000);
   page.say(PRICE + 6 * UNIT);
-  assert.equal(page.tapped(200_000_001, 6), "back", "a column with most prices missing is void");
+  assert.deepEqual([5, 6].map((row) => page.tapped(200_000_001, row)), ["back", "won"], "a column with most prices missing takes no stake");
 });
 
 test("a touch just before the end counts, however late its price arrives", (t) => {
