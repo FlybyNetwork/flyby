@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, localStorage, session } from "../../pretend.ts";
 import { due, Player } from "./player.ts";
@@ -22,6 +23,31 @@ function playing(of: string, rounds: string[]) {
   mock.method(Predict.v0_1.claim, "invocation", (at: ContractAddress, _gas: unknown, { round }: { round: bigint }) => `${toBase58(at)} ${round}`);
   mock.method(player, "call" as never, async (call: string) => void claimed.push(call));
   return { player, claimed };
+}
+
+/** A player whose rounds each gave `amount` back, on a session that pays a claim once and only then. */
+function paying(rounds: string[], [amount, held]: [bigint, bigint]) {
+  const { flyby, balances: kept } = session();
+  const token = toBase58(address(8));
+  kept[token] = held;
+  const player = new Player(flyby, { app });
+  localStorage.setItem(`predict-rounds-${app}`, JSON.stringify(rounds));
+  const staked = new Map(rounds.map((round) => [BigInt(round), round === "3" ? 2n * amount : amount]));
+  const balances = { claims: 0, refused: undefined as bigint | undefined, elsewhere: undefined as bigint | undefined, get sum() { return kept[token]!; } };
+  mock.method(player, "market", async () => ({ open: 5n }));
+  mock.method(player, "stakes", async (round: bigint) => ({ pots: [0n, 0n], mine: [staked.get(round) ?? 0n, 0n] }));
+  mock.method(player, "result", async () => ({ outcome: 2n, up: amount, down: 0n }));
+  mock.method(Predict.v0_1.claim, "invocation", (_at: ContractAddress, _gas: unknown, { round }: { round: bigint }) => round);
+  mock.method(player, "call" as never, async (round: bigint) => {
+    if (round === balances.refused) throw new Error("Refused");
+    const due = staked.get(round);
+    if (!due) throw new Error("NothingToClaim");
+    staked.delete(round);
+    kept[token]! += due;
+    if (round === balances.elsewhere) throw new Error("NothingToClaim");
+    balances.claims++;
+  });
+  return { player, balances };
 }
 
 test("a round is remembered until it owes nothing, and one nobody staked in until it is over", async () => {
@@ -63,4 +89,31 @@ test("the page counts what a stake pays as the contract does", () => {
   assert.equal(due(closed(1n, 900n, 1n), [0n, 1n]), 2n);
   assert.equal(due(closed(0n, 900n, 1n), [0n, 1n]), 0n);
   assert.equal(due(closed(2n, 900n, 0n), [900n, 0n]), 900n);
+});
+
+test("a cash-out takes along what rounds owe, and counts none of it twice", async () => {
+  const { player, balances } = paying(["1", "3"], [5n * TOKEN, 95n * TOKEN]);
+  assert.equal(await player.collect(), 0n);
+  assert.equal(await player.cashOut("GABC"), 110n * TOKEN);
+  assert.equal(balances.sum, 0n);
+  assert.equal(await player.collect(), 0n);
+  assert.equal(balances.claims, 2, "nothing is claimed again");
+});
+
+test("what could not be collected is told, stays owed, and does not hold back the rest", async () => {
+  const { player, balances } = paying(["1", "3"], [5n * TOKEN, 95n * TOKEN]);
+  balances.refused = 1n;
+  assert.equal(await player.collect(), 5n * TOKEN);
+  assert.equal(await player.cashOut("GABC"), 105n * TOKEN);
+  assert.deepEqual((await player.owed()).map(({ round, amount }) => [round, amount]), [[1n, 5n * TOKEN]]);
+  balances.refused = undefined;
+  assert.equal(await player.collect(), 0n);
+  assert.equal(await player.cashOut("GABC"), 5n * TOKEN);
+});
+
+test("what another tab collected first is in the balance, and not said to stay", async () => {
+  const { player, balances } = paying(["1"], [5n * TOKEN, 95n * TOKEN]);
+  balances.elsewhere = 1n;
+  assert.equal(await player.collect(), 0n);
+  assert.equal(await player.cashOut("GABC"), 100n * TOKEN);
 });
