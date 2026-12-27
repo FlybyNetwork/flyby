@@ -262,7 +262,9 @@ const showMine = keeping(async () => {
   // Without XLM they can still buy some, but may rather bring more.
   if (!settingUp) $("start").hidden = ready && (xlm >= TOKEN || mine.length > 0);
   $("have").hidden = !ready;
+  const held = $("cash") === document.activeElement;
   $("cash").hidden = !ready || !xlm;
+  if (held && $("cash").hidden) $($("start").hidden ? "chart" : "play").focus({ preventScroll: true });
   cashTo = player.account;
   isChosen = !!player.chosen;
   drawMine();
@@ -284,6 +286,7 @@ function drawMine() {
   amountIn("dollars", dollars);
   $("cash").textContent = isChosen ? `Cash out XLM to ${short(cashTo)}` : "Cash out XLM";
   $("open").hidden = !mine.length;
+  const held = [...$("offers").children].findIndex((item) => item.contains(document.activeElement));
   $("offers").replaceChildren(...mine.map((order) => {
     const item = document.createElement("li");
     const cancel = Object.assign(document.createElement("button"), { type: "button", textContent: "Cancel" });
@@ -300,7 +303,7 @@ function drawMine() {
       mine = mine.map((o) => (o === order ? leaving : o));
       const back = order.buy ? moved(0, order.lots * order.price) : moved(order.lots, 0);
       guess.begin();
-      await trader!.cancel(order.id).catch((e) => {
+      await trader!.cancel(order.id).then(() => ($("said").textContent = "Offer cancelled."), (e) => {
         console.warn(e);
         notice(why(e));
         mine = mine.map((o) => (o === leaving ? order : o));
@@ -312,6 +315,11 @@ function drawMine() {
     item.append(word(order.buy ? "buy" : "sell"), span(`${xlmOf(order.lots)} XLM`), span(label(order.price)), cancel);
     return item;
   }));
+  // The list is made anew, and the keyboard's place in it is lost.
+  if (held >= 0) {
+    const next = $("offers").querySelectorAll<HTMLButtonElement>("button")[Math.min(held, mine.length - 1)];
+    (next && !next.disabled ? next : $("chart")).focus({ preventScroll: true });
+  }
   showNow();
 }
 
@@ -533,7 +541,7 @@ async function open() {
   $("passkey").onclick = () => void begin(flyby, "passkey");
   $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
   $("cash").onclick = async () => {
-    const button = $<HTMLButtonElement>("cash");
+    const button = $<HTMLButtonElement>("cash"), held = button === document.activeElement;
     button.disabled = true;
     try {
       const to = cashTo;
@@ -543,6 +551,7 @@ async function open() {
         if (line) line.textContent = `${count(units(sent), 2)} XLM back on Stellar`;
       });
       line = log(`${count(units(sent), 2)} XLM on its way back to Stellar`, account);
+      notice(`${count(units(sent), 2)} XLM is on its way back to Stellar.`);
     } catch (e) {
       console.error(e);
       notice(
@@ -552,6 +561,7 @@ async function open() {
       );
     } finally {
       button.disabled = false;
+      if (held && document.activeElement === document.body) button.focus({ preventScroll: true });
       void showMine();
     }
   };
