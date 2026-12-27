@@ -1,5 +1,20 @@
 # What every region serves: its session, and Holdfast.
 # With ONLY_FROM set to addresses, nobody else gets an answer.
+{
+	# The pages promise that nobody's address is written down.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>remote_ip delete
+				request>remote_port delete
+				request>client_ip delete
+				request>headers delete
+			}
+		}
+	}
+}
+
 (door) {
 	@stranger not remote_ip {$ONLY_FROM:0.0.0.0/0 ::/0}
 	abort @stranger

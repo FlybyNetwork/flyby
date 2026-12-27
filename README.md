@@ -6,10 +6,10 @@ Stellar closes a ledger about every five seconds. That is fine for payments and
 too slow for a game, a live market or anything you touch. With Flyby, a contract
 hands a piece of its state to a *session*: a fast chain running
 [Thruput](https://github.com/thruputchain) contracts. The state changes there with
-every tap, is committed to Stellar whenever the app likes, and goes
+every tap, is committed to Stellar when the app asks, and goes
 home when the app is done. Stellar stays the record's owner throughout. A tap was signed, run and
-confirmed in 13 ms on our server ([how we measured](#on-stellar-testnet)), and in
-76 ms from a home 47 ms away.
+confirmed in 13 ms on our server with [our patches to the engine](#the-quicker-engine), 22 ms with the
+release that `npm start` installs, and in 76 ms from a home 47 ms away ([how we measured](#on-stellar-testnet)).
 
 Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
 record. The one on the session is written with Thruput's SDK and holds the fast rules. Soroban
@@ -21,16 +21,16 @@ Stellar takes it, and an app can take its record home without the operator.
 - **For developers** whose Stellar app needs to react at the speed of a tap.
 - **Open ended.** A record is just bytes. Flyby knows nothing about the apps on
   it; ordinary Thruput contracts run on a session unchanged.
-- **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. It uses
-  only what every other app gets.
+- **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. Its contract
+  and page use only what every other app gets.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
   Its garden grows on a timer and random values, and the top 20 players are
   written to Stellar after every round won.
 - **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
   Its contract always holds what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
-- **Holdfast**, a first-person shooter for eight in `apps/holdfast`. The contract decides every
-  step and shot. Its page is not in this repository; see
+- **Holdfast**, a first-person shooter for eight in `apps/holdfast`. The contract checks every
+  step and decides every shot. Its page is not in this repository; see
   [Credits](#credits).
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
   or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.

@@ -24,4 +24,8 @@ ask() {
 }
 ask 192.0.2.1/32 no
 ask 127.0.0.1/32 yes
+# It answered for a session that is not there, which it logs.
+log=$(docker logs flyby-door 2>&1)
+echo "$log" | grep -q '"request":' || { echo "Nothing was logged to look at" >&2; exit 1; }
+if echo "$log" | grep -qE 'remote_ip|client_ip'; then echo "The log has visitors' addresses" >&2; exit 1; fi
 echo "The door holds on $(echo "$hosts" | wc -l | tr -d ' ') hosts"
