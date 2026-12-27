@@ -57,13 +57,15 @@ let hasWon = false;
 let cashingOut = false;
 let noticeTimer = 0;
 let cheering = false;
+/** The first win tells how to cash out, so no loss may take that away. */
+let explains = false;
 
 /** The engine's clock. Each price says when its block was made, and the one
  * that travelled fastest gives the closest reading. */
 const engineNow = () => Date.now() + (Number.isFinite(ahead) ? ahead : 0);
 
 function notice(text: string) {
-  cheering = false;
+  cheering = explains = false;
   $("notice").textContent = text;
   $("notice").classList.toggle("on", !!text);
   clearTimeout(noticeTimer);
@@ -257,8 +259,8 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     if (paid > stake && !hasWon) {
       hasWon = true;
       if (live && !player!.payee) notice(`You won! ${dollars(paid)} is yours. "Cash out" sends your balance to an account of your own.`);
-      cheering = true;
-    } else if (paid < stake && cheering) notice("");
+      cheering = explains = true;
+    } else if (paid < stake && cheering && !explains) notice("");
     if (live && paid) showPaid(paid);
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
     say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${dollars(paid || stake)}.`);
