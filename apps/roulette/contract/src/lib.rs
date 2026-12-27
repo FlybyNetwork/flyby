@@ -20,7 +20,8 @@ const MS: u64 = 1_000_000;
 pub const ROUND_MS: u64 = 18_000;
 /// It takes bets for this long, and spins for the rest.
 pub const BETS_MS: u64 = 11_000;
-/// A ball that has not landed this long after bets closed never will: anyone can void the round.
+/// A ball that was not thrown this long after bets closed, or has not landed this long after it was thrown, never will:
+/// anyone can void the round.
 pub const LOST_MS: u64 = 120_000;
 /// The smallest and the largest bet, in the token's smallest unit: ten cents and 100 dollars.
 pub const LEAST: i128 = 1_000_000;
@@ -30,6 +31,7 @@ pub const SPOTS: u32 = 49;
 /// How many numbers the table on Stellar remembers.
 pub const KEPT: usize = 20;
 const NONE: u8 = 255;
+const SIZE: usize = 48 + KEPT;
 const REDS: [u8; 18] = [
     1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
 ];
@@ -83,10 +85,8 @@ pub struct Ball {
     pub stage: Stage,
     /// Where it landed, and 0 until then.
     pub number: u32,
-}
-
-const fn ball(stage: Stage, number: u32) -> Ball {
-    Ball { stage, number }
+    /// When bets closed or, from then on, when it was thrown. In milliseconds since 1970.
+    pub since: u64,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -122,7 +122,8 @@ pub struct Roulette {
     staked: Map<u64, Balance>,
     /// What the bank has set aside for a round's bets.
     risked: Map<u64, Balance>,
-    /// What the players' browsers added to the seed, so that nobody knows the number before bets close.
+    /// What the players' browsers added to the seed, so that no player knows the number before bets close. The operator,
+    /// who has the random key, can still work out what a last bet of its own would make of it.
     salt: Map<u64, Balance>,
     balls: Map<u64, Value<Ball>>,
     /// By round and spot.
@@ -167,16 +168,51 @@ pub fn number(value: &[u8; 32]) -> u32 {
     (u64::from_be_bytes([a, b, c, d, e, f, g, h]) % 37) as u32
 }
 
-/// What Stellar keeps: spins so far, the last round, what was bet on it and what it paid, and the latest numbers.
-fn encode(spins: u64, round: u64, staked: i128, paid: i128, numbers: &[u8; KEPT]) -> State {
-    let mut bytes = [0; 48 + KEPT];
-    bytes[..8].copy_from_slice(&spins.to_be_bytes());
-    bytes[8..16].copy_from_slice(&round.to_be_bytes());
-    bytes[16..32].copy_from_slice(&staked.to_be_bytes());
-    bytes[32..48].copy_from_slice(&paid.to_be_bytes());
-    bytes[48..].copy_from_slice(numbers);
-    let state = bytes.as_slice().try_into().ok();
-    state.or_throw(RouletteError::WrongTable)
+/// What Stellar keeps.
+struct Table {
+    spins: u64,
+    /// The newest round whose ball landed, what was bet on it, and what it paid.
+    round: u64,
+    staked: i128,
+    paid: i128,
+    /// The latest numbers, newest first.
+    numbers: [u8; KEPT],
+}
+
+impl Table {
+    /// A table that was never played on is empty.
+    fn decode(state: &State) -> Self {
+        let bytes = <&[u8; SIZE]>::try_from(state.as_slice());
+        let Ok(bytes) = bytes else {
+            return Table {
+                spins: 0,
+                round: 0,
+                staked: 0,
+                paid: 0,
+                numbers: [NONE; KEPT],
+            };
+        };
+        let whole = |at: usize| u64::from_be_bytes(core::array::from_fn(|i| bytes[at + i]));
+        let amount = |at: usize| i128::from_be_bytes(core::array::from_fn(|i| bytes[at + i]));
+        Table {
+            spins: whole(0),
+            round: whole(8),
+            staked: amount(16),
+            paid: amount(32),
+            numbers: core::array::from_fn(|i| bytes[48 + i]),
+        }
+    }
+
+    fn encode(&self) -> State {
+        let mut bytes = [0; SIZE];
+        bytes[..8].copy_from_slice(&self.spins.to_be_bytes());
+        bytes[8..16].copy_from_slice(&self.round.to_be_bytes());
+        bytes[16..32].copy_from_slice(&self.staked.to_be_bytes());
+        bytes[32..48].copy_from_slice(&self.paid.to_be_bytes());
+        bytes[48..].copy_from_slice(&self.numbers);
+        let state = bytes.as_slice().try_into().ok();
+        state.or_throw(RouletteError::WrongTable)
+    }
 }
 
 impl Roulette {
@@ -205,9 +241,11 @@ impl Roulette {
 
     /// Asks for the value that lands the ball, once.
     fn throw(&mut self, round: u64) {
-        self.balls
-            .at_mut(&round)
-            .set_exclusive(&ball(Stage::Rolling, 0));
+        self.balls.at_mut(&round).set_exclusive(&Ball {
+            stage: Stage::Rolling,
+            number: 0,
+            since: now_ms(),
+        });
         let mut seed = [0; 32];
         seed[..8].copy_from_slice(&round.to_be_bytes());
         seed[16..].copy_from_slice(&self.salt.at(&round).get().to_be_bytes());
@@ -216,16 +254,25 @@ impl Roulette {
     }
 
     /// Ends a round: what its bets cannot win any more goes back to the bank.
-    fn end(&mut self, round: u64, ball: Ball) {
-        let landed = (ball.stage == Stage::Landed).then_some(ball.number);
-        let (staked, risked) = (self.staked.at(&round).get(), self.risked.at(&round).get());
-        let paid = match landed {
-            Some(number) => (0..SPOTS)
-                .filter(|spot| wins(*spot, number))
-                .map(|spot| self.pots.at(&(round, spot)).get() * pays(spot))
-                .sum(),
-            None => staked,
+    fn end(&mut self, round: u64, landed: Option<u32>) {
+        let mut ball = self.balls.at(&round).get();
+        (ball.stage, ball.number) = match landed {
+            Some(number) => (Stage::Landed, number),
+            None => (Stage::Void, 0),
         };
+        let (staked, risked) = (self.staked.at(&round).get(), self.risked.at(&round).get());
+        let mut paid = if landed.is_none() { staked } else { 0 };
+        for spot in 0..SPOTS {
+            let mut pots = self.pots.at_mut(&(round, spot));
+            let pot = pots.get();
+            if pot == 0 {
+                continue;
+            }
+            if landed.is_some_and(|number| wins(spot, number)) {
+                paid += pot * pays(spot);
+            }
+            pots.delete_exclusive();
+        }
         self.balls.at_mut(&round).set_exclusive(&ball);
         self.staked.at_mut(&round).delete_exclusive();
         self.risked.at_mut(&round).delete_exclusive();
@@ -236,19 +283,20 @@ impl Roulette {
             staked,
             paid,
         });
-        let (Some(number), Some(table)) = (landed, self.here()) else {
+        let (Some(number), Some(delegation)) = (landed, self.here()) else {
             return;
         };
-        let last = self.last.get();
-        let (mut spins, mut numbers) = (0, [NONE; KEPT]);
-        if let Some((count, rest)) = last.as_slice().split_first_chunk::<8>() {
-            spins = u64::from_be_bytes(*count);
-            numbers[1..].copy_from_slice(&rest[40..39 + KEPT]);
+        let mut table = Table::decode(&self.last.get());
+        table.spins += 1;
+        // Balls can land out of turn, and Stellar keeps the newest round.
+        if round > table.round {
+            (table.round, table.staked, table.paid) = (round, staked, paid);
+            table.numbers.rotate_right(1);
+            table.numbers[0] = number as u8;
         }
-        numbers[0] = number as u8;
-        let state = encode(spins + 1, round, staked, paid, &numbers);
+        let state = table.encode();
         self.last.set_exclusive(&state);
-        self.config.get().port.client().commit(table, state);
+        self.config.get().port.client().commit(delegation, state);
         // Of bets that each set a timer, a block lets one through. With this one set, all get in.
         self.set_timer((now_ms() + ROUND_MS - BETS_MS) / ROUND_MS);
     }
@@ -278,7 +326,7 @@ impl Roulette {
         self.balls.at(&round).try_get().none_if_missing()
     }
 
-    /// What everyone has on each spot of a round.
+    /// What everyone has on each spot of a round, until its ball lands.
     pub fn pots(&self, round: u64) -> Vec<i128> {
         (0..SPOTS)
             .map(|spot| self.pots.at(&(round, spot)).get())
@@ -315,7 +363,11 @@ impl Roulette {
         match self.stage(round) {
             Some(stage) => ensure(stage == Stage::Waiting, RouletteError::Closed),
             None => {
-                self.balls.at_mut(&round).set(&ball(Stage::Waiting, 0));
+                self.balls.at_mut(&round).set(&Ball {
+                    stage: Stage::Waiting,
+                    number: 0,
+                    since: round * ROUND_MS + BETS_MS,
+                });
                 self.set_timer(round);
             }
         }
@@ -357,10 +409,13 @@ impl Roulette {
 
     /// Gives all bets of a round back whose ball never landed.
     pub fn void(&mut self, round: u64) {
-        let is_open = matches!(self.stage(round), Some(Stage::Waiting | Stage::Rolling));
-        let is_lost = now_ms() >= round * ROUND_MS + BETS_MS + LOST_MS;
-        ensure(is_open && is_lost, RouletteError::TooEarly);
-        self.end(round, ball(Stage::Void, 0));
+        let is_lost = self.ball(round).is_some_and(|ball| {
+            matches!(ball.stage, Stage::Waiting | Stage::Rolling)
+                && now_ms() >= ball.since + LOST_MS
+        });
+        ensure(is_lost, RouletteError::TooEarly);
+        self.salt.at_mut(&round).delete_exclusive();
+        self.end(round, None);
     }
 
     /// Pays the caller what their bets on these spots won, and deletes them. Bets that lost can
@@ -408,7 +463,7 @@ impl FlybyApp for Roulette {
         ensure(config.port == get_caller(), RouletteError::NotAllowed);
         ensure(*app == config.home, RouletteError::Stranger);
         ensure(self.here().is_none(), RouletteError::WrongTable);
-        let is_ours = state.is_empty() || state.len() == 48 + KEPT;
+        let is_ours = state.is_empty() || state.len() == SIZE;
         ensure(is_ours, RouletteError::WrongTable);
         self.table.set_exclusive(&delegation);
         self.here.set_exclusive(&true);
@@ -451,7 +506,7 @@ impl FlybyRandomApp for Roulette {
         ensure(random == get_caller(), RouletteError::NotAllowed);
         // The round may have been voided while the ball was in the air.
         if self.stage(round) == Some(Stage::Rolling) {
-            self.end(round, ball(Stage::Landed, number(&value)));
+            self.end(round, Some(number(&value)));
         }
     }
 }

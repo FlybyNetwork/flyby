@@ -115,12 +115,14 @@ impl Table {
     }
 
     fn receive(&self, arrival: u64, app: StellarAddress) -> TransactResult {
+        self.receive_with(arrival, app, vec![])
+    }
+
+    fn receive_with(&self, arrival: u64, app: StellarAddress, state: Vec<u8>) -> TransactResult {
         self.run("operator", move || {
             let key = b"table".as_slice().try_into().unwrap();
-            let (state, data) = (
-                [].as_slice().try_into().unwrap(),
-                [].as_slice().try_into().unwrap(),
-            );
+            let state = state.as_slice().try_into().unwrap();
+            let data = [].as_slice().try_into().unwrap();
             port().receive(arrival, &who("roulette"), &app, key, state, data)
         })
     }
@@ -147,9 +149,16 @@ impl Table {
         self.salt.set(self.salt.get() + 5);
     }
 
-    /// Bets enough times on red, for the least, that the ball will land on `number`, and closes the bets.
+    /// Bets the least on red with a salt that makes the ball land on `number`, and closes the bets.
     fn aim(&self, number: u32) -> Proof {
-        let (round, so_far) = (self.first, self.salt.get());
+        let proof = self.aim_in(self.first, self.salt.get(), number);
+        self.at(BETS_MS + 1);
+        self.tick(self.first).assert_success();
+        self.env.advance_block();
+        proof
+    }
+
+    fn aim_in(&self, round: u64, so_far: u64, number: u32) -> Proof {
         let (salt, proof) = self
             .run("operator", move || {
                 let with = |more: u64| {
@@ -164,9 +173,6 @@ impl Table {
             .assert_return_as::<(u64, Proof)>();
         self.run("bank", move || game().bet(round, RED, LEAST, salt))
             .assert_success();
-        self.at(BETS_MS + 1);
-        self.tick(self.first).assert_success();
-        self.env.advance_block();
         proof
     }
 
@@ -177,7 +183,10 @@ impl Table {
     }
 
     fn land(&self, proof: Proof) -> TransactResult {
-        let round = self.first;
+        self.land_in(self.first, proof)
+    }
+
+    fn land_in(&self, round: u64, proof: Proof) -> TransactResult {
         let landed = self.run("operator", move || {
             FlybyRandomClient::new(&who("random")).fulfil(&who("roulette"), round, &proof)
         });
@@ -380,9 +389,10 @@ fn a_ball_that_never_lands_gives_every_bet_back() {
     let proof = t.aim(17);
     let round = t.first;
     let void = move || game().void(round);
-    t.at(BETS_MS + LOST_MS - 1);
-    fails(t.run("bob", void), RouletteError::TooEarly);
+    // It was thrown a millisecond after bets closed.
     t.at(BETS_MS + LOST_MS);
+    fails(t.run("bob", void), RouletteError::TooEarly);
+    t.at(BETS_MS + LOST_MS + 1);
     t.run("bob", void).assert_success();
     t.env.advance_block();
     fails(t.run("bob", void), RouletteError::TooEarly);
@@ -395,6 +405,23 @@ fn a_ball_that_never_lands_gives_every_bet_back() {
     assert_eq!(t.held("bob"), 10_000 * ONE);
     assert_eq!(t.bank(), BANK * ONE);
     t.assert_settled();
+}
+
+#[test]
+fn a_ball_thrown_late_has_its_two_minutes_too() {
+    let t = Table::new();
+    t.bet("alice", 17, 10);
+    let round = t.first;
+    let proof = t.aim_in(round, t.salt.get(), 17);
+    let late = BETS_MS + LOST_MS;
+    t.at(late);
+    t.run("bob", move || game().spin(round)).assert_success();
+    let void = move || game().void(round);
+    t.at(late + LOST_MS - 1);
+    fails(t.run("bob", void), RouletteError::TooEarly);
+    t.land(proof).assert_success();
+    t.collect("alice", &[17]).assert_success();
+    assert_eq!(t.held("alice"), (10_000 - 10 + 360) * ONE);
 }
 
 #[test]
@@ -426,6 +453,59 @@ fn stellar_gets_the_latest_numbers() {
     assert_eq!(state[16..32], (10 * ONE + LEAST).to_be_bytes());
     assert_eq!(state[32..48], (360 * ONE).to_be_bytes());
     assert_eq!(state[48..51], [17, 255, 255]);
+}
+
+/// The state that a landing sent to Stellar.
+fn sent(landed: &TransactResult) -> Vec<u8> {
+    let commits = landed.filter_events::<CommitEvent>(&who("port"));
+    commits[0].payload().state.as_slice().to_vec()
+}
+
+#[test]
+fn numbers_move_up_until_the_oldest_drops_out() {
+    let t = Table::new();
+    let mut state = vec![];
+    for n in 0..KEPT as u64 + 3 {
+        let round = t.first + n;
+        t.at(n * ROUND_MS + BETS_MS - 1);
+        let proof = t.aim_in(round, 0, n as u32 + 1);
+        t.at(n * ROUND_MS + BETS_MS + 60);
+        t.tick(round).assert_success();
+        t.env.advance_block();
+        state = sent(&t.land_in(round, proof));
+    }
+    let latest: Vec<u8> = (4..=KEPT as u8 + 3).rev().collect();
+    assert_eq!(state[..8], (KEPT as u64 + 3).to_be_bytes());
+    assert_eq!(state[48..], latest);
+
+    // It goes home and comes back with them.
+    let release = || FlybyAppClient::new(&who("roulette")).flyby_release(ID);
+    t.run("operator", release).assert_success();
+    t.env.advance_block();
+    t.receive_with(ID + 1, HOME, state.clone()).assert_success();
+    t.env.advance_block();
+    let back: Option<Vec<u8>> = t
+        .run("bob", || game().table().map(|s| s.as_slice().to_vec()))
+        .assert_return_as();
+    assert_eq!(back.unwrap(), state);
+}
+
+#[test]
+fn a_ball_that_lands_after_the_next_one_is_counted_and_not_the_latest() {
+    let t = Table::new();
+    let (first, next) = (t.first, t.first + 1);
+    let one = t.aim_in(first, 0, 9);
+    t.at(ROUND_MS + 1);
+    t.run("bob", move || game().spin(first)).assert_success();
+    let two = t.aim_in(next, 0, 21);
+    t.at(ROUND_MS + BETS_MS + 60);
+    t.tick(next).assert_success();
+    t.env.advance_block();
+    assert_eq!(sent(&t.land_in(next, two))[48..50], [21, 255]);
+    let state = sent(&t.land_in(first, one));
+    assert_eq!(state[..8], 2u64.to_be_bytes());
+    assert_eq!(state[8..16], next.to_be_bytes());
+    assert_eq!(state[48..50], [21, 255]);
 }
 
 #[test]

@@ -59,7 +59,7 @@ export namespace roulette {
 
   export namespace v0_1 {
 
-    export interface Ball { "stage": __gh_codegen.roulette$v0_1$Stage; "number": bigint; }
+    export interface Ball { "stage": __gh_codegen.roulette$v0_1$Stage; "number": bigint; "since": bigint; }
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "random": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
@@ -404,6 +404,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("stage"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("roulette"), major: __gh_s("0.1"), module_path: __gh_s("roulette"), declared: __gh_s("Stage") }, args: [] } } },
           { name: __gh_s("number"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          { name: __gh_s("since"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
