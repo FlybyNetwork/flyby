@@ -45,7 +45,7 @@ let now: Awaited<ReturnType<Game["now"]>>;
 let rolling = false;
 const guess = guesses();
 /** What Stellar says of the loan, also when the session says nothing. */
-let loan = { away: false, asked: false, late: false };
+let loan = { away: false, late: false };
 
 const { on, say, draw } = buttons(
   () => {
@@ -68,27 +68,10 @@ const { on, say, draw } = buttons(
   },
 );
 
-const HELLO = "Your score is kept on Stellar. Open a game to roll for it.";
-let isLooking = false;
-
-/** After a reload, or on a later visit, an open game goes on with its pot. */
-async function goOn() {
-  if (isLooking) return;
-  isLooking = true;
-  try {
-    if (!(await game.resume())) return;
-    await again();
-    if (now && $("notice").textContent === HELLO) say("Your game is still open.");
-  } finally {
-    isLooking = false;
-  }
-}
-
 async function stellar() {
   const [{ score, table }, lent] = await Promise.all([game.onStellar(), game.loan()]);
   loan = lent;
   draw();
-  if (loan.away && !loan.asked && !now) void goOn().catch(console.warn);
   $("there").textContent = String(score.total);
   $("table").replaceChildren(
     ...table.map(({ user, best }) => {
@@ -166,5 +149,17 @@ const { again } = game.watch(guess, (face, pot) => {
 
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
 often();
+const HELLO = "Your score is kept on Stellar. Open a game to roll for it.";
 say(HELLO);
 draw();
+/** After a reload, or on a later visit, an open game goes on with its pot. */
+const goOn = async () => {
+  if (now || !(await game.resume())) return;
+  await again();
+  if (now && $("notice").textContent === HELLO) say("Your game is still open.");
+};
+const find = () => goOn().catch((e) => {
+  console.warn(e);
+  setTimeout(find, 3000);
+});
+void find();
