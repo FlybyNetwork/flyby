@@ -1,0 +1,7 @@
+27 December 2026, 17:55 to 18:03 UTC, Apple M1 Max, commit db35e98, rustc 1.99.1. Run in a clone of the repository.
+
+$ python3 contracts/break-rules.py stellar/hub
+104 changes, 104 here
+NOT CAUGHT stellar/hub/src/lib.rs:297: if url.len() > MAX_URL {  ->  if url.len() >= MAX_URL {
+NOT CAUGHT stellar/hub/src/lib.rs:400: if c.state.len() > MAX_STATE {  ->  if c.state.len() >= MAX_STATE {
+94 caught, 2 not caught, 8 did not build

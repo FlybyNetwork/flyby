@@ -61,10 +61,11 @@ export class Trip {
     if (exists) await this.bringHome();
   }
 
-  async handOver() {
+  /** `sending` is called once nothing but Stellar can refuse it. */
+  async handOver(sending?: () => void) {
     // An earlier try may have worked without an answer.
     if (await this.resume()) return;
-    const id = await this.#delegate();
+    const id = await this.#delegate(sending);
     await this.flyby.arrived(id);
     this.delegation = id;
   }
@@ -113,19 +114,26 @@ export class Trip {
   }
 
   async bringHome() {
-    if (await this.isAway()) {
-      await send(await this.#home.request_undelegation({ user: this.#user }));
-      await until(1000, async () => !(await this.isAway()));
+    // A server of Stellar's that is behind may not know yet that it left.
+    let looks = this.delegation === undefined ? 1 : 3;
+    while (looks-- > 0) {
+      if (await this.isAway()) {
+        await send(await this.#home.request_undelegation({ user: this.#user }));
+        await until(1000, async () => !(await this.isAway()));
+        break;
+      }
+      if (looks) await new Promise((done) => setTimeout(done, 2000));
     }
     return this.there();
   }
 
-  async #delegate() {
+  async #delegate(sending?: () => void) {
     await this.flyby.hasRoom();
     const tx = await this.#home.delegate({
       user: this.#user,
       player: this.#player.account.address,
     });
+    sending?.();
     return (await send(tx)).unwrap();
   }
 

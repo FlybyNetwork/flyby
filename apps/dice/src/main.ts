@@ -76,6 +76,7 @@ async function goOn() {
   goingOn = true;
   try {
     if (!(await game.resume())) return;
+    void game.refill().catch((e) => console.warn("No new funds:", e));
     await again();
     if (now && $("notice").textContent === HELLO) say("Your game is still open.");
   } finally {

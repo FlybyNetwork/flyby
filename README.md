@@ -2,99 +2,125 @@
 
 **Run a Stellar contract's state at the speed of a tap, then settle it back on Stellar.**
 
-Stellar closes a ledger about every five seconds. That is fine for payments and
-too slow for a game, a live market or anything you touch. With Flyby, a contract
-hands a piece of its state to a *session*: a fast chain running
-[Thruput](https://github.com/thruputchain) contracts. The state changes there with
-every tap, is committed to Stellar when the app asks, and goes
-home when the app is done. Stellar stays the record's owner throughout. A call was signed, run and
-confirmed in 15 ms at the median on our server while it ran all our apps, with [our patches to the engine](#the-quicker-engine).
-In a fresh session it takes 12 ms, and 20 with the release that `npm start` installs. A tap from a home 47 ms away, there and back, took 76 ms
-([how we measured](#on-stellar-testnet)).
+![Flyby: Stellar contracts at the speed of a tap](site/public/og.png)
 
-Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
-record. The one on the session is written with Thruput's SDK and holds the fast rules. Soroban
-code does not run on a session.
+Stellar closes a ledger about every five seconds. That is fine for payments and too slow for a game, a live
+market or anything you touch. With Flyby, a contract hands a piece of its state to a *session*: a fast chain
+beside Stellar. The state changes there with every tap, is committed to Stellar when the app asks, and goes home
+when the app is done. Your app is two Rust contracts: a normal Soroban contract that owns the record, and one
+written with [Thruput](https://github.com/thruputchain)'s SDK that holds the fast rules.
 
-A commit can call a Stellar contract in the same transaction, a council can check each block before
-Stellar takes it, and an app can take its record home without the operator.
+On Stellar, Flyby lands a commit and a call of a Stellar contract in one transaction, under one public contract, the hub, that
+bounds what the operator can take.
 
-- **For developers** whose Stellar app needs to react at the speed of a tap.
-- **Open ended.** A record is just bytes. Flyby knows nothing about the apps on
-  it; ordinary Thruput contracts run on a session unchanged.
-- **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. Its contract
-  and page use only what every other app can use. When a session is nearly full, only cash-outs and the ways out
-  that its operator lists still pass, and the public session lists those of our own apps.
-- **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
-  Its garden grows on a timer and random values, and the top 20 players are
-  written to Stellar after every round won. Computer players can get into it too.
-- **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
-  Its contract always holds what the open offers promise. A market maker quotes
-  both sides around the XLM/USD feed, and the page says how much of the trading is its own.
-- **Holdfast**, a first-person shooter for eight in `apps/holdfast`. The contract checks every
-  step and decides every shot. Its page is not in this repository; see
-  [Credits](#credits).
-- **Roulette**, one table for everyone in `apps/roulette`, is played in test dollars. Its number comes from a
-  verifiable random value that is asked for once bets are closed. The operator sees it first. It could hold it back:
-  then, after two minutes, every bet can be taken back. It could also steer it, with a last bet of its own. Labelled computer players keep you company. No outsider
-  has audited it.
-- **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
-  or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.
-  `/prices/` on the session's page draws both prices side by side.
+**Run it**, with Node 22.18 or newer and Rust, or see it at <https://flyby.network>:
+
+```sh
+npm start        # then open http://localhost:5172 and send the counter up
+```
+
+**Proof**, on Stellar testnet:
+
+- A counter [goes to a session](https://testnet.steexp.com/tx/9de006a09b070c5a4eca9974cd93c8c87ae16e9e7edf9d21cabb227ef8fbc95e),
+  [is committed, with a call in the same transaction](https://testnet.steexp.com/tx/e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f),
+  and [comes home](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af). [More, by app](#on-stellar-testnet).
+- A call was signed, run and confirmed in 15 ms at the median on our server while it ran all our apps, with
+  [our patches to the engine](#the-engine). A tap from a home 47 ms away, there and back, took 76 ms ([how we measured](#how-fast-it-is), and the [raw output](evidence/)).
+
+It is a testnet prototype that nobody has audited, and [you trust the session's operator](#what-to-trust-and-what-is-unfinished).
+
+## The apps
+
+Flyby knows nothing about the apps on it: a record is just bytes, and any Thruput contract runs on a session unchanged.
+
+- **Tapline** (`apps/tapline`), a tap-trading game, is the reference app.
+- **Exchange** (`apps/exchange`) is an order book for XLM against a test dollar. Our market maker quotes both sides, and
+  the page says how much of the trading is its own.
+- **Overgrow** (`apps/overgrow`) is a garden game for eight, without money. The top 20 are written to Stellar after
+  every round won. Computer players can get in too.
+- **Holdfast** (`apps/holdfast`) is a first-person shooter for eight. The contract checks every step and decides every
+  shot. Its page's code is not in this repository, because the page uses bought models that may not be passed on. Its contract,
+  the program that runs its arena and the code that joins a page to it are ([more](#earlier-work)).
+- **Roulette** (`apps/roulette`) is one table for everyone, in test dollars. Its number comes from a verifiable random
+  value that is asked for once bets are closed. The operator could still hold it back, and then every bet can be taken back after
+  two minutes, or steer it with a last bet of its own. Labelled computer players play too.
+- **Oracle** (`apps/oracle`) commits the session's prices to Stellar when one moves 0.1%, or about every 45 seconds. Any
+  Stellar contract can read them through SEP-40.
+- **Dice, a sealed-bid auction, up or down, a budget for a program** and **pay by the second** are templates for your own.
 
 ## How to run
 
-You need Node 22.18 or newer and Rust. One command starts a session on Stellar
-testnet, with its page and ten apps:
+`npm start` starts a session on Stellar testnet with its page and ten apps, eleven pages in all.
 
-```sh
-npm start
+- **Machine:** 8 GB of memory for everything, and well over 10 GB of free disk: with less than 10 left a session slows down. In a
+  container with 3 GB all ten pages came up, in 5 min 5 s, and then its memory ran full. The first run also installs the engine, which takes a few minutes.
+- **A small part:** `npm start -- --apps site,tapline` starts only those two pages. With less memory, use this.
+- **Ports:** 5171 to 5179, 5181, 5182, 8787 and 8788 have to be free.
+- **Money:** a built-in faucet pays for everything. No wallet is needed, though the page, Tapline and Exchange take
+  one, and the last two a passkey. What `npm audit` reports all comes with the wallet kit they use.
+
+| Page | |
+|---|---|
+| <http://localhost:5172> | Flies a counter to the session and back, with a link to each transaction. The docs are here too |
+| <http://localhost:5173> | Tapline. Test dollars come with the first tap. Squares go on sale after a minute of prices |
+| <http://localhost:5174> | Overgrow. Labelled computer players join until enough people do |
+| <http://localhost:5175> | Exchange. Press "Trade with test money", then tap a price |
+| <http://localhost:5182> | Roulette. Tap the table to bet. Test dollars come with the first chip |
+| <http://localhost:5181> | Holdfast's arena. It says that the page is missing |
+| <http://localhost:5176> to 5179, and 5171 | Dice, auction, up or down, budget, and pay by the second |
+
+With the session running, `npm run example` takes one record and one token all the way through and prints each
+transaction on Stellar.
+
+- No Rust? `docker compose up` does the same in a container.
+- `npm start -- --network local` uses a private Stellar network in Docker, and `-- --hub C…` joins a hub that exists.
+- `live/compose.yaml` serves it all to the public over HTTPS, under names of your own.
+
+## How it works
+
+```
+ Stellar                    gateway                   session (fast blocks)  
+┌──────────────┐  arrivals  ┌─────────┐  receive      ┌──────────────┐
+│ your contract│──► hub ───►│ bridge  │──────────────►│ port ──► your│
+│              │◄── hub ◄───│         │◄──────────────│ port ◄── app │
+└──────────────┘  signed    └─────────┘  commits      └──────────────┘
+                  commits
 ```
 
-The first run installs the session engine, which takes a few minutes. A built-in
-faucet pays for everything; no wallet is needed, though the page, Tapline and the
-exchange take one, and the last two a passkey. It needs ports 5171 to 5179, 5181, 5182, 8787
-and 8788 free. `npm start -- --apps site,dice` starts only those two pages. What `npm audit`
-reports all comes with the wallet kit that these pages use.
+- **The hub** (`stellar/hub`) holds delegated records and deposited tokens. It accepts only commits signed by the
+  record's operator, in order, once each.
+- **The port** (`engine/port`) is its other half on the session.
+- **The gateway** (`gateway`) runs the engine, carries both directions and serves apps. It can stop and restart at any
+  point without losing or repeating a record, a deposit or an action.
+- **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for contracts, `sdk` for TypeScript.
+- **The page** (`site`) reads the hub's events from a Stellar node, not from the gateway.
 
-Start at <http://localhost:5172>. It flies a counter from Stellar to the session
-and back, with a link to each transaction. Tapline is at <http://localhost:5173>:
-tap a square, and the faucet's test dollars come with it. Squares go on sale after the
-first minute of prices. Overgrow is at <http://localhost:5174>; labelled computer
-players keep you company until enough people join. Holdfast's arena opens too, but its page and
-its computer players are [not in this repository](#credits). Exchange is at
-<http://localhost:5175>: press "Trade with test money", then tap a price. Roulette is at <http://localhost:5182>.
-Five smaller apps are templates for your own: dice at <http://localhost:5176>, a sealed-bid
-auction at <http://localhost:5177>, up or down at <http://localhost:5178>, a budget for a
-program at <http://localhost:5179>, and pay by the second at <http://localhost:5171>.
+A session aims for a block every 10 ms while people use it. With our engine a call gets a block at once, at least
+2 ms after the last. Five seconds after the last call it makes about ten a second, and after five minutes two, as every block stays on disk.
 
-With the session running, this takes one record and one token all the way through
-and prints each transaction on Stellar:
+Why not a server of your own that signs its results? Here the rules are public contracts, players sign their calls,
+and anyone can fetch the blocks, [run them again](https://flyby.network/docs/reference/http/) and compare.
 
-```sh
-npm run example
-```
+### The engine
 
-No Rust? `docker compose up` does the same in a container.
+**A session is one node, run by one operator.** The engine is Thruput's development node: `thruput node`, which its own
+help calls "a local development node". The public session runs it with our patches; `npm start` installs Thruput's release
+as it is, and everything works on that. It is not a network of validators.
 
-`npm start -- --network local` uses a private Stellar network in Docker instead.
-`npm start -- --hub C…` joins a hub that is already on the network.
-`live/compose.yaml` serves it all to the public over HTTPS, under names of your own.
+Whatever that node does, the hub on Stellar guarantees this. It takes a commit only with the signature of the record's
+operator, in order and once. No operator can touch another's records or tokens, or pay out more of a token than was
+deposited with it. And an app's contract can take its record back, at the last commit, about an hour after asking.
 
-### The quicker engine
-
-`npm start` installs Thruput's own release, and everything works on it. Much of its
-work for a block is the same for one call as for thousands, though, and a session makes a block
-for a few calls. [`fast-engine`](fast-engine) has patches that make those cheaper, for Linux on x86-64.
-What each one does, and where it matters what it means for a power cut, stands at its top. Docker builds it on
-any machine, but only Linux runs it:
+Our patches are in [`fast-engine`](fast-engine), for Linux on x86-64. They make a block for a few calls cheaper. What each
+one does, and where it matters what it means for a power cut, stands at its top. To build and use them:
 
 ```sh
 docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
 FLYBY_ENGINE=.engine npm start
 ```
 
-For `live/compose.yaml` build it first too, and set `FLYBY_ENGINE=/flyby/.engine`.
+The build takes about 6 GB of memory a job, 30 GB of disk, and hours on a small machine. For `live/compose.yaml`, build it first too
+and set `FLYBY_ENGINE=/flyby/.engine`.
 
 ## What you can build with
 
@@ -111,17 +137,14 @@ For `live/compose.yaml` build it first too, and set `FLYBY_ENGINE=/flyby/.engine
 | Faucet, calls and live events | Over HTTP, from a browser or a server |
 | Way out | If the operator goes quiet, the app's contract can take its record back, about an hour after asking |
 
-A Stellar contract hands a record over with one call and takes it back in one
-function:
+A Stellar contract hands a record over with one call and takes it back in one function. The contract on the session
+receives it, changes it, and calls `commit` or `release`.
 
 ```rust
 hub.delegate(&app, &key, &state, &operator, &engine_app, &data);
 
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) { /* it is yours again */ }
 ```
-
-The contract on the session receives it, changes it, and calls `commit` or
-`release`.
 
 ### Start your own
 
@@ -131,85 +154,52 @@ npm run contracts -- garden        # builds the contracts, and again after you c
 npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page on port 5180
 ```
 
-It starts out as a working counter, which is yours to change, or as something closer to
-your idea: add `--from dice`, `--from auction`, `--from predict`, `--from budget`
-or `--from stream` to the first line. Each comes with tests;
-`/docs/templates/` explains them. For the counter, `/docs/first-app/` on the
-session's page goes through it step by step. Building contracts needs
-the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer (`brew install stellar-cli`),
-and `rustup target add wasm32v1-none`. If an older `stellar` is in the way, `cargo install stellar-cli --locked --root .tools`
-takes 10 to 15 minutes and is used first; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
-
-## If you have an hour
-
-1. `stellar/hub/src/lib.rs`: what Stellar enforces. Its top lists what an operator can never do.
-2. `stellar/counter` and `engine/counter`: the smallest app, both halves.
-3. `engine/port`, then `gateway/src/sent.ts`, `bridge.ts` and `stellar.ts`: the way of a commit.
-4. `gateway/src/member.ts`: what a council member checks before it signs.
-5. `gateway/test/crash.test.ts` kills the gateway five times, twice with its engine, while a scripted player uses them, and counts every
-   token after. `gateway/test/council.test.ts` has an operator that lies.
-
-## How it works
-
-```
- Stellar                    gateway                   session (fast blocks)  
-┌──────────────┐  arrivals  ┌─────────┐  receive      ┌──────────────┐
-│ your contract│──► hub ───►│ bridge  │──────────────►│ port ──► your│
-│              │◄── hub ◄───│         │◄──────────────│ port ◄── app │
-└──────────────┘  signed    └─────────┘  commits      └──────────────┘
-                  commits
-```
-
-A session is one engine, run by one operator. It aims for a block every
-10 ms while people use it. With our engine a call does not wait for the next one: it gets a
-block at once, at least 2 ms after the last. A council has to run every block. While its members keep up the
-pace is the same, and the session waits for them when they do not.
-
-Why not a server of your own that signs its results? Here the rules are public contracts, and players
-sign their calls. Anyone can fetch the blocks, [run them again](site/docs/reference/http/index.html) on an
-engine of their own and compare. An operator cannot touch another's records or tokens, and if it goes
-silent, your contract can take its record back, about an hour after asking.
-
-- **The hub** (`stellar/hub`) holds delegated records and deposited tokens. It
-  accepts only commits signed by the record's operator, in order, once each.
-- **The port** (`engine/port`) is its other half on the session.
-- **The gateway** (`gateway`) runs the engine, carries both directions, and serves
-  apps. It can stop and restart at any point without losing or repeating a record, a
-  deposit or an action.
-  Every block is kept on disk, so five seconds after the last call our engine makes only
-  about ten a second and those that new prices need, and five minutes after it 2. A look at a page that shows the height counts
-  for those five seconds only.
-- **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
-  contracts, `sdk` for TypeScript.
-- **The page** (`site`) reads the hub's events from a Stellar node, not from the gateway.
+It starts out as a working counter; [your first app](https://flyby.network/docs/first-app/) goes through it step by step. Add `--from dice`, `auction`, `predict`,
+`budget` or `stream` to begin closer to [your idea](https://flyby.network/docs/templates/). Each comes with tests.
+Building contracts needs the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer
+(`brew install stellar-cli`, or `cargo install stellar-cli --locked --root .tools`, which takes 10 to 15 minutes), and
+`rustup target add wasm32v1-none`. For a client without a page, see `examples/counter.ts`.
 
 ## On Stellar testnet
 
-These are from sessions on 22 and 23 December 2026, with an earlier version of the hub.
+Hub: [`CB23WATT…O7YG3`](https://testnet.steexp.com/contract/CB23WATTEXCX6XKS6HREYE3DSBAT5LWVZIYLJUG4QZC2MREFUFEO7YG3), which runs
+`contracts/stellar/flyby_hub.wasm` byte for byte. All of these succeeded, on 27 December 2026 unless it says otherwise.
 
-| What | Transaction |
-|---|---|
-| A record is handed over | [7f4fed56…](https://testnet.steexp.com/tx/7f4fed56ecc9507e77fa9440b87bbff1365f4ef17802cb765b66222b6052f693) |
-| Its new state is committed, and an action runs | [8cf94b90…](https://testnet.steexp.com/tx/8cf94b901328a33628053332931025514c737a10249d17c93581f34bc96e3590) |
-| It goes home | [8d047848…](https://testnet.steexp.com/tx/8d0478482fa7a7df8268d3540eea854ff2de11e134b450509ccb2475c9333e75) |
-| 50 XLM is deposited | [15bc8653…](https://testnet.steexp.com/tx/15bc86539caa4c2469c36530eb72cf4cddf56a29abf9eb35c9404e6f4cf73076) |
-| 20 XLM is cashed out to someone else | [beea81ef…](https://testnet.steexp.com/tx/beea81ef23ae24f5a0c1553db58bc9f5260b194a21ef013ddc7d5478ba719469) |
-| A round of Overgrow is won (another session) | [942948b0…](https://testnet.steexp.com/tx/942948b0d4d98bd446d12c3e2107d2b88a16c2e948a4198ed95155b07c702447) |
+<!-- Replace these, the hub above and the three links under "Proof" with transactions of the final session. -->
 
-Hub: [`CDD427BK…HGXI`](https://testnet.steexp.com/contract/CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI).
+| App | Transaction | What it shows |
+|---|---|---|
+| Counter | [9de006a0…](https://testnet.steexp.com/tx/9de006a09b070c5a4eca9974cd93c8c87ae16e9e7edf9d21cabb227ef8fbc95e) | A record is handed over to the session |
+|  | [e9969b00…](https://testnet.steexp.com/tx/e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f) | The same record is committed, and a call of a Stellar contract runs in that transaction |
+|  | [06e29cdb…](https://testnet.steexp.com/tx/06e29cdb60dcfed714facbdf4c14c401581c4528b69f4c867a7c415eeb1004d0) | Its contract asks for it back |
+|  | [2f3fe275…](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af) | It comes home, two ledgers later |
+| Dice | [dbfaf420…](https://testnet.steexp.com/tx/dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4) | A score is committed, and offered to the table of best pots in that transaction |
+| Auction | [002f8d5d…](https://testnet.steexp.com/tx/002f8d5d12a68eea64adf0db6e58160cce84506724c392d34cc5e968c2a750c2) | The result goes home by itself when the sale ends: nobody asked for it on Stellar |
+| Budget | [9ce82f04…](https://testnet.steexp.com/tx/9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3) | A budget comes home, one ledger after it was asked for |
+| Pay by the second | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream comes home, one ledger after it was asked for |
+| Up or down | [782fe9fb…](https://testnet.steexp.com/tx/782fe9fb409f06978192fac715051fc98442ba0b1bf4aacb8f16968fca184a8f) | The last round is committed, and the record stays on the session |
+| Overgrow | [191a7f43…](https://testnet.steexp.com/tx/191a7f439dfeeb9ad00371026668cb7f60573aa2f30d1fb0949c82675e19bd5d) | The table of winners is committed after a round |
+| Holdfast | [a95a39c6…](https://testnet.steexp.com/tx/a95a39c65031d1076c26eeb126457447e201170609674a5d5afe0e7e01af771d) | The same for the shooter |
+| Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
+| Tapline | [1a0d3a60…](https://testnet.steexp.com/tx/1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b) | 997 test dollars are cashed out to an account that is a contract (26 December) |
+| Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
+|  | [16278e05…](https://testnet.steexp.com/tx/16278e05aeebcb6158ad59dfdeeb0df41b18589ea43013850a2531206e46ebb4) | The same player cashes it out, 15 seconds later |
+
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
+
+### How fast it is
 
 Signing a call that adds one to a counter, to seeing it confirmed, took 15 ms at the median in the session
 that runs all our apps, on our engine, with the player on the same server. Far away it takes at least one trip there and
-back longer: 33 taps on Tapline from a home 47 ms away, there and back, took 76 ms at the median and 158 ms at worst.
+back longer: of 40 taps on Tapline from a home 47 ms away, there and back, the page showed a time for 33: 76 ms at the median and
+158 ms at worst. The raw output of all this is in [`evidence/`](evidence/).
 
 A fresh session is a little faster. These are medians, with the 95th percentile in brackets, for players who
 call again as soon as they can. Measured on 27 December 2026 on 8 cores of an AMD EPYC (Genoa), three rounds of
-each engine by turns, with 1,000, 100 and 60 calls
-from each player: 108,000 in all. Ours answered all of them. The release left six
-unanswered in one round with 200 players, so its last row is from the other two.
+each engine by turns, with 1,000, 100 and 60 calls from each player: 108,000 in all. Ours answered all of them. The
+release left six unanswered in one round with 200 players, so its last row is from the other two.
 
-| Players | [Our engine](#the-quicker-engine) | Thruput's release |
+| Players | [Our engine](#the-engine) | Thruput's release |
 | --- | --- | --- |
 | 1 | 12 ms (16) | 20 ms (25) |
 | 50 | 40 ms (67), 1,070 calls a second | 62 ms (89), 750 calls a second |
@@ -224,178 +214,52 @@ node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls 
 
 ## What to trust, and what is unfinished
 
-This is a prototype on testnet. It has not been audited.
-Not built: private sessions, one session across several regions, disputes.
-The site has the same in fewer words, at `/security/` and `/docs/council/`.
+This is a prototype on testnet. It has not been audited. Not built: private sessions, one session across several
+regions, disputes. [What to trust](https://flyby.network/security/) has every limit we know of, in more detail; `npm start` serves the same
+pages at <http://localhost:5172/security/> and `/docs/`.
 
-### Trust
+- **You trust the operator, unless the session has a council.** It orders the calls and signs the commits, and Stellar
+  does not check its work: there are no fraud proofs. A bad one could commit a wrong state, or pay out wrongly what
+  was deposited with it. It sets the session's clock and posts the prices.
+- **A council** runs every block again and signs only what comes out the same, and the hub then takes nothing the operator
+  signs alone (`npm start -- --council 2`). On our server, a session with all our apps and bots made 104 blocks a second on our
+  engine, and two members stayed 4 to 15 blocks behind, about 0.05 to 0.1 s. While they keep up the pace is the same; when they do not, the
+  session waits. Members are only worth something if different people run them. The ones we run are all ours. There
+  are no stakes. [More](https://flyby.network/docs/council/).
+- **Keys are for good.** An operator's keys, and its council's, cannot be replaced or revoked. Without a council, whoever
+  steals them can take all that was deposited. If they or the session's disk are lost, deposits stay in the hub.
+- **The way out covers records, not tokens.** A silent operator costs an app what happened since the last commit.
+  Deposits need the operator's signature to leave. Every app here can take its records back but the auction, which could pay a seller twice.
+- **Random values** have one possible value for each request, which the contract takes only with a proof. The operator
+  learns it first, and could refuse to answer. Our code for this has had no outside audit. [More](https://flyby.network/docs/random/).
+- **Prices** are the operator's word: BTC/USD from Binance, XLM/USD the average of five exchanges, both checked against
+  [Stellar Index](https://stellarindex.io), a price service of ours, and [Reflector](https://reflector.network). [More](https://flyby.network/docs/prices/).
+- **An action runs once, or not at all.** If Stellar refuses a commit and its actions as one, the state goes first and the
+  actions follow. One that fails is dropped and undoes nothing. [More](https://flyby.network/docs/commits/).
+- **One transaction a ledger** carries an operator's commits, for one app at a time, and another one cash-out. Busy apps take turns.
+  Past [these limits](https://flyby.network/docs/reference/limits/) new actions, timers and random requests are dropped.
+- **Anyone can use an operator.** It pays the Stellar fees of every app that hands it a record, up to 1 XLM a
+  transaction. With real money it needs a list of apps, or a price.
+- **History is never trimmed.** It takes some 2 GB a day while idle, 4 GB an hour in use, and more with many calls. A restart
+  reads it all back, so start a new session every two days at full speed. When disk or memory is nearly full, only cash-outs
+  and the ways out that the operator lists still pass; the public session lists those of our own apps. [Running one](https://flyby.network/docs/operator/).
+- **Tapline and Exchange are for test money.** On past prices Tapline's pool kept about 4 of every 100 staked on Bitcoin's
+  board, from 2 to 7 by quarter, and about 12 on XLM's, in a test of eight hours. In the week of a crash it lost 4.9. A player
+  who sees prices before the board does, or a program that learnt from months of them, can beat it:
+  [how the odds were tested](https://tapline.trade/odds/).
+- **Holdfast** trusts a player's aim, so a changed page can aim by machine ([what else it cannot stop](https://holdfast.flyby.network/about/#cannot)).
+  Two can play at full speed behind one internet address; with more, players are held back now and then.
+- **A passkey account stays in one browser**, and the library behind it has not been audited. Clear the site's data, or
+  change device, and the apps cannot find that account again.
 
-- **You trust the operator, unless the session has a council.** Each session has one
-  operator. It orders the calls and signs the commits, and Stellar does not check its
-  work: there are no fraud proofs. A bad operator could commit a wrong state or pay
-  out wrongly what was deposited with it. It cannot touch another operator's records
-  or tokens.
-- **Keys are for good.** An operator's keys, and its council's, cannot be replaced or revoked. Without a
-  council, whoever steals them can take all that was deposited. If they or the session's disk are lost,
-  deposits stay in the hub.
-- **The operator sets the session's clock**, which can be late, and can send a record home unasked.
-- **A council** runs every block again and signs only what comes out the same, and the
-  hub then takes nothing the operator signs alone (`npm start -- --council 2` runs one
-  beside it). Its members are only worth something if different people run them. The
-  ones we run are all ours. There are no stakes and no disputes. It does not judge prices, so a false one
-  that moves money would be signed, and it cannot make an operator answer. A member that was off for more
-  than about seven days can sign nothing new, and cannot be replaced.
-- **The way out covers records, not tokens.** A silent operator costs an app what
-  happened since the last commit. Deposits need the operator's signature to leave.
-- **Random values** come from a verifiable random function, on Ristretto255 in the manner of
-  RFC 9381. The operator's key is fixed when the session begins, so each request has one
-  possible value, which the contract takes only with a proof. Nobody can pick it, and with a
-  seed from the player nobody knows it before it is asked for. The operator does learn it
-  first, and could drop a call whose value it does not like, or not answer. An app has to
-  give each player a tag of their own, or it could also move the count first. It can also tell
-  which seeds of its own would win, so it must not play for money itself. Others can read a
-  value shortly before it is delivered, so take no more bets once you have asked for one.
-  Our code for this has had no outside audit.
-- **Prices** are posted by the operator. BTC/USD is Binance's public
-  BTC/USDT mid price, and XLM/USD the average of five exchanges that agree, with a USDT
-  counted as a dollar. The gateway stops
-  posting one while [Stellar Index](https://stellarindex.io), a price service of ours that
-  averages many exchanges, is over 1% away. If Stellar Index is silent, only the looser check that
-  follows is left, and with neither nothing is posted. Either stops while it
-  is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
-  behind; the check is skipped while that has no price from the last 15 minutes.
+## If you have an hour
 
-The rest is for who builds on it or runs one.
-
-<details>
-<summary><b>What your app has to allow for</b>: sizes, refusals, actions, timers</summary>
-
-- **Your app is two contracts**, one for each chain.
-- **Sizes:** a record is up to 4 KB, the data sent along with it up to 768 bytes.
-- **A refusal parts what was sent together.** If Stellar refuses a commit and its
-  actions as one, the state goes first and the actions follow. If it refuses one of
-  several records changed together, the others land without it, with their actions. A
-  record whose contract refuses to take it back is tried again, never more than ten
-  minutes apart, and holds up no other. Its actions wait for it.
-- **An action runs once, or not at all.** An app's actions carry rising numbers and
-  the hub runs each number once, in order. One is dropped if Stellar cannot run it by
-  itself, if your contract refuses it, if too many wait (see below), if a later one ran
-  while it waited for its record, if its record was taken back while a commit of it
-  waited, or if the app's last one has left before it is sent. Keep nothing only in an
-  action.
-- **When an app outruns Stellar**, records it changed together may reach Stellar
-  apart once 200 of its transactions wait, and new actions are dropped once 1,000
-  transactions with actions do. A megabyte waiting has the same
-  effect, or an equal share of 16 MB when more than 16 apps have over 16 KB waiting.
-- **Anyone can use an operator.** It pays the Stellar fees of every app that hands it a
-  record, up to 1 XLM a transaction, and cannot turn one away. Its deposit cap is for all
-  players together, so one of them can fill it. With real money it needs a list of apps, or a price.
-- **One transaction a ledger.** An operator's commits, for all apps together, share
-  one Stellar account. A busy app's commits are joined, so newer state replaces
-  older before it is sent; numbers may be skipped, never repeated. Apps take turns, and
-  every other turn is for those with a record on its way home. With more than about 350
-  of those at once, one asked for may still be waiting when the hour is up and its app
-  can take it back, at its last committed state.
-- **Cash-outs go one a ledger**, by turns the longest waiting and the largest of each
-  token. One that Stellar refuses is tried again, never more than ten minutes apart, but
-  gets one turn in ten while others wait. The operator pays the fee, and there is no
-  smallest amount, so with real money a session needs a fee on them.
-- **An app that gives no answer** for a record within nine seconds gets that one and
-  those behind it sent home. Other apps' records do not wait for it.
-- **A timer or random value your app keeps refusing** is given up: a timer after ten
-  refusals in a row, about a minute, and a random value after a thousand, about a
-  week. The timer still reads as set, so set it again rather than checking for it.
-  One app can have 1,000 of the two waiting. More are dropped and not picked up later, so
-  the templates let anyone do by hand what a timer should have done. All apps together can
-  have 20,000. Past that, contracts that no record ever came to from Stellar lose theirs
-  first, then the app with the most loses its newest. Moving a record costs one Stellar
-  transaction, so someone who pays for hundreds can still crowd others out. A dropped
-  random request cannot be answered by anyone else, and its tag stays taken.
-
-</details>
-
-<details>
-<summary><b>Running a session</b>: disk, restarts, fees, ending one</summary>
-
-- **It stops for good when it is full.** So with less than 2 GB of disk left, or on Linux
-  with 55% of the engine's memory in use, it takes only cash-outs and the calls that bring
-  money out of the apps its operator lists: `/status` tells both. It takes ten of those a
-  second from everyone together, so someone with twenty addresses can use them all up.
-- **History is never trimmed.** Every engine block stays on disk, about 12 KB each:
-  some 2 GB a day while idle and 4 GB an hour in use. Each call adds about 6 KB, so 100
-  calls a second take 2 GB an hour more. A restart reads it all back, 5
-  to 7 seconds per 40,000 blocks, however many calls are in them. Within three days of full speed that passes the hour in
-  which users can take their records home, so start a new session before then. The first
-  restart after busy play also indexes the last of it again: after an hour of a full arena that took
-  43 seconds more, 89 in all. Each block is two small files, so keep them on a filesystem that packs
-  those: XFS made with `mkfs.xfs -b size=1024` took 3 KB a block for them where its usual 4 KB
-  units took 8, at the same speed.
-  `/status` says how many GB are left, and the gateway warns in its log below 10.
-- **The stock engine clears its memory too late.** What was written over stays there until
-  nine tenths are in use, by when the session takes only cash-outs. Restart that one before
-  35%. Ours (`fast-engine`) clears it each time another tenth has filled up.
-- **A new session starts empty.** When an operator stops one for good, its records can
-  be taken home after an hour, if their app's contract asks for it. All here do
-  but the auction, which could pay a seller twice. Tokens can only be cashed out while it
-  runs. Start it with `--closing` first, which ends deposits, and tell your
-  users to cash out. What they leave stays in the hub.
-- **The operator pays Stellar's fees**, for storage too, from accounts that
-  refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps
-  are not charged, so one that means harm can still spend up to that each ledger.
-- **Stellar keeps events for about seven days.** A session that was off for
-  longer does not start again, as it cannot know what it missed. Its records can be taken
-  home, but what was deposited stays in the hub.
-
-</details>
-
-<details>
-<summary><b>The apps</b>: how Tapline's odds and Exchange can lose, and other limits</summary>
-
-- **Tapline is for test money.** Its odds leave the pool little: fitted on up to two years of
-  real prices and judged on the quarter after, six times over, they kept 4.3% of blind taps, from
-  2.1% to 6.6% by quarter. In the week Bitcoin fell from $59,000 to $43,000 the pool lost 4.9%
-  of what was staked. That can empty a pool: 40,000 with 24 taps each half minute was down a
-  fifth in one of ten spells of 13 weeks, and to a tenth of its money in the worst.
-  A player who kept to pairs of clues that had paid before lost 2.4% in the nine months after,
-  and came out even over the year and a half before, when those with the second of the minute paid about 2%. A program that learnt from months
-  of prices gained 4.6% on an eighth of the squares, and 10% on its best 3%. The odds in the
-  contract are fitted on the last two years, those quarters included. Bitcoin's habits within a
-  minute change over the years, so fit the odds again every few months. Nothing is sold in the
-  first minute of an hour or half hour, nor as US shares start or stop trading, when Bitcoin
-  jumps by the clock. See `apps/tapline/backtest`.
-- **Tapline's XLM board uses odds fitted on Bitcoin.** No record of XLM's price is long and fine enough to
-  fit any on. So each square there is asked three tenths more, and none is sold in the six seconds before it starts:
-  a market sets both for itself when it is made. `apps/tapline/backtest/replay.ts` plays the odds against a recorded
-  price. On the eight hours there are, players got back 88 of every 100 staked.
-- **A player who sees prices before Tapline's board does can beat it.** Its odds come from the
-  feed, which is always a little behind Binance. A brake bounds the loss: no new column
-  opens while the pool is down more than a tenth of what it has free, over this clock hour
-  and the one before. The up to eight columns already open can still lose what they have
-  set aside, about a third of the pool at most.
-- **A second without a price holds no touch on Tapline**, for any tap. A column with
-  fewer than three seconds of prices is void: all its stakes go back, winners' too.
-- **Exchange is for test money.** Its dollar, TESTUSD, comes from the faucet and is
-  worth nothing. Offers trade by best price, then age, up to 32 a side. Past
-  that, the one that promises the least goes, and its tokens go back. A promise counts for
-  less the further it is from the best price: 0.1% away for half, 0.2% for a third. An offer can carry
-  a time from which it no longer trades. The market maker's last ten seconds, so if it
-  stops at a bad moment they can still be taken for that long.
-  It trusts its price: one that is wrong for more than a minute costs it money that
-  its daily loss limit does not see. Anyone can run another on
-  the same book. It makes its own keys and gets its own test money:
-  `npm run maker -w @flyby/exchange -- --app <book> --dir data/mine`, where `<book>` is `app` in
-  the page's `/market.json`. Put settings in `apps/exchange/data/mine/settings.json`; `maker/quotes.ts` lists them.
-- **Two can play Holdfast at full speed behind one internet address.** Someone who runs
-  and shoots makes up to 41 calls a second, each counts as three with its answer, and the
-  gateway lets each address make 300.
-  With more, players are held back now and then. Someone among six computer players filled
-  the disk with 0.8 GB an hour on top of what the blocks took.
-- **A passkey account stays in one browser.** Tapline and the exchange can make a
-  Stellar account that only your passkey spends from, with OpenZeppelin's account
-  contract and Stellar's `smart-account-kit`, which has not been audited. Clear the
-  site's data, or change device, and the apps cannot find that account again.
-
-</details>
+1. `stellar/hub/src/lib.rs`: what Stellar enforces. Its top lists what an operator can never do.
+2. `stellar/counter` and `engine/counter`: the smallest app, both halves.
+3. `engine/port`, then `gateway/src/sent.ts`, `bridge.ts` and `stellar.ts`: the way of a commit.
+4. `gateway/src/member.ts`: what a council member checks before it signs.
+5. `gateway/test/crash.test.ts` kills the gateway five times, twice with its engine, while a scripted player uses them,
+   and counts every token after. `gateway/test/council.test.ts` has an operator that lies.
 
 ## Tests
 
@@ -409,18 +273,16 @@ npm test                                      # gateway; needs `npm start -- --n
 npm run latency --workspace gateway           # tap and timer speeds on your machine; `-- 10 50 100` for 100 players at once
 ```
 
-`contracts/` holds the built contracts, so running Flyby needs no contract build.
-`npm run contracts` rebuilds them, with the `stellar` command-line tool. On a Mac with
-Apple silicon it gives the same bytes as in `contracts/`. On Linux the hub and all
-contracts of a session come out the same too, but some of the apps' do not.
-
-## Licence
-
-Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately. The patches in
-`fast-engine` are to its code.
+`contracts/` holds the built contracts, so running Flyby needs no contract build. `npm run contracts` rebuilds them.
+CI does not: it compares a hash of each contract's source, and of the built files, with `contracts/sources.txt`, which only a build
+writes. So it notices a source changed without a build, and does not prove that a built file came from its source. To check that, rebuild
+on a Mac with Apple silicon, which gives the same bytes. On Linux (arm64) all contracts of a session and its apps came out the same but three: the port, the token and Dice.
 
 ## Credits
 
-The models in that page are bought or freely licensed ones that may be played with but not passed on as files.
-So the built page goes into `apps/holdfast/game`, which is not in this repository. Without it the contract and the
-arena run, and <http://localhost:5181> says that the page is missing. The game names the makers in its credits.
+Holdfast's models are bought or freely licensed: they may be played with but not passed on as files. So the built page and
+its computer players go into `apps/holdfast/game`, which is not in this repository. The game names the makers in its credits.
+
+## Licence
+
+Apache 2.0. Sessions run on Thruput, also Apache 2.0, installed separately. The patches in `fast-engine` are to its code.

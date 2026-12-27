@@ -9,6 +9,8 @@
 <tr><td><code>npm start -- --network local</code></td><td>The same on a private Stellar network, which it starts in Docker</td></tr>
 <tr><td><code>docker compose up</code></td><td>The testnet one in a container, without installing Rust</td></tr>
 </tbody></table></div>
+<p>All ten pages together want 8&nbsp;GB of memory. In a container with 3&nbsp;GB they came up, in 5 minutes and 5 seconds, and then its memory ran full. Have well over 10&nbsp;GB of disk free, as with less than 10 left a session slows down.</p>
+<p>On a smaller machine start a part of it: <code>npm start -- --apps site,tapline</code> runs the session with only this site and Tapline. The names are <code>site</code>, <code>tapline</code>, <code>overgrow</code>, <code>exchange</code>, <code>holdfast</code>, <code>dice</code>, <code>auction</code>, <code>predict</code>, <code>budget</code> and <code>stream</code>.</p>
 </section>
 <section id="what-listens-where">
 <h2>What listens where</h2>
