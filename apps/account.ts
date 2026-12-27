@@ -1,7 +1,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { addressOf, type ContractSigner, engineAddress, type Flyby, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { STORAGE } from "./storage.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
@@ -63,9 +63,20 @@ export class Account {
     return localStorage.getItem(this.chosenAt) ?? undefined;
   }
 
-  /** Where the tokens go when the player cashes out. */
+  /** Where the tokens go when the player cashes out: to whoever signed in, and to nobody else. */
   get account() {
-    return this.chosen ?? this.stellar.publicKey();
+    return owner() ?? this.chosen ?? this.stellar.publicKey();
+  }
+
+  /** The place in this browser for something of this player alone. What an app kept at `place` for its only player moves there. */
+  protected mine(place: string) {
+    const mine = `${place}-${toBase58(this.address)}`;
+    const earlier = localStorage.getItem(place);
+    if (earlier !== null) {
+      if (localStorage.getItem(mine) === null) localStorage.setItem(mine, earlier);
+      localStorage.removeItem(place);
+    }
+    return mine;
   }
 
   private kept(account: string) {
@@ -186,6 +197,7 @@ export class Account {
    * Stellar has it. */
   cashOut(to: string, paid?: () => void, token = this.coin) {
     return this.inTurn(async () => {
+      if (owner() && to !== owner()) throw new Error(`Money leaves only to ${owner()}, who signed in`);
       const amount = token === this.coin ? await this.balance() : await this.flyby.balance(token, this.address, this.since);
       const { receipt } = await this.flyby.withdraw(this.wallet, token, to, amount);
       this.changed(receipt.blockHeight);
@@ -210,20 +222,51 @@ export class Account {
   }
 }
 
-/** Two secret keys, made on the first visit and kept in this browser. */
+/** Two secret keys of the player, made on the first visit and kept in this browser under `<app>-test-keys`, or for whoever
+ * signed in. */
 export function keys(place: string) {
-  const saved = localStorage.getItem(place);
-  if (saved) {
-    const { stellar, engine } = JSON.parse(saved);
-    return { stellar: Uint8Array.from(stellar), engine: Uint8Array.from(engine) };
+  const { stellar, engine } = JSON.parse(playerKeys(place, () => {
+    const secret = () => [...crypto.getRandomValues(new Uint8Array(32))];
+    return JSON.stringify({ stellar: secret(), engine: secret() });
+  }));
+  return { stellar: Uint8Array.from(stellar), engine: Uint8Array.from(engine) };
+}
+
+/** An app keeps the keys that nobody has signed in for at one of these. */
+const FREE = ["-test-keys", "-test-key"];
+const placeOf = (app: string, account: string) => `${app}-keys-${account}`;
+
+/** The keys that this page plays with, by the place they were asked for. */
+const inUse = new Map<string, string>();
+/** The app and the account that they belong to, once someone signed in. */
+let claimed: { app: string; account: string } | undefined;
+const owner = () => claimed?.account;
+
+/** The player's keys as an app writes them: those of whoever signed in, or those at `free` that nobody has yet, made with
+ * `fresh` if there are none. For apps that do not use `Account`; `free` is `<app>-test-key` or `<app>-test-keys`. */
+export function playerKeys(free: string, fresh: () => string) {
+  const isOurs = claimed && FREE.some((end) => free === claimed!.app + end);
+  const place = isOurs ? placeOf(claimed!.app, claimed!.account) : free;
+  let text = localStorage.getItem(place);
+  if (text === null) localStorage.setItem(place, (text = fresh()));
+  inUse.set(free, text);
+  return text;
+}
+
+/** Gives the keys that nobody has to an account that has none in this browser yet. True if the page can go on with the keys
+ * it plays with, false if the account's are others, and the page has to start over with those. */
+export function claim(app: string, account: string) {
+  const theirs = placeOf(app, account);
+  for (const free of FREE.map((end) => app + end)) {
+    const text = localStorage.getItem(free);
+    if (text === null) continue;
+    const isTaken = Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
+    if (!isTaken && localStorage.getItem(theirs) === null) localStorage.setItem(theirs, text);
+    // Written before it is removed, so a crash between the two leaves a copy, which nobody else may have.
+    if (isTaken || localStorage.getItem(theirs) === text) localStorage.removeItem(free);
   }
-  const fresh = {
-    stellar: crypto.getRandomValues(new Uint8Array(32)),
-    engine: crypto.getRandomValues(new Uint8Array(32)),
-  };
-  localStorage.setItem(
-    place,
-    JSON.stringify({ stellar: [...fresh.stellar], engine: [...fresh.engine] }),
-  );
-  return fresh;
+  const playing = FREE.map((end) => inUse.get(app + end)).find((text) => text !== undefined);
+  if (playing !== undefined && playing !== localStorage.getItem(theirs)) return false;
+  claimed = { app, account };
+  return true;
 }
