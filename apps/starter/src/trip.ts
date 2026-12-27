@@ -12,6 +12,12 @@ export const TIMER = { ms: 50n, times: 20n };
 
 export class Trip {
   delegation?: bigint;
+  readonly flyby;
+  readonly contracts;
+  /** Whose counter it is. */
+  readonly owner;
+  /** Of its player on the session. With it and the owner a page finds the counter again after a reload. */
+  readonly key;
   #ready?: Promise<void>;
   #user;
   #player;
@@ -19,14 +25,19 @@ export class Trip {
   #home;
 
   constructor(
-    readonly flyby: Flyby,
-    readonly contracts: { home: string; app: string },
-    /** Whose counter it is: a throwaway test account, unless a wallet signs. */
-    readonly owner: Keypair | StellarSigner = Keypair.random(),
+    flyby: Flyby,
+    contracts: { home: string; app: string },
+    /** A throwaway test account, unless a wallet signs. */
+    owner: Keypair | StellarSigner = Keypair.random(),
+    key = crypto.getRandomValues(new Uint8Array(32)),
   ) {
+    this.flyby = flyby;
+    this.contracts = contracts;
+    this.owner = owner;
+    this.key = key;
     const { network } = flyby.status;
     this.#user = addressOf(owner);
-    this.#player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
+    this.#player = flyby.wallet(key);
     this.#app = engineAddress(contracts.app);
     this.#home = new StellarCounter({
       ...clientOptions(network, owner),
@@ -51,14 +62,26 @@ export class Trip {
   }
 
   async handOver() {
-    // An earlier try may have worked without an answer, or been sent home.
-    let id = (await this.#record())?.delegation;
-    const isHome = async () => (await this.#record())?.delegation !== id;
-    if (id === undefined || !(await this.flyby.arrived(id, isHome))) {
-      id = await this.#delegate();
-      await this.flyby.arrived(id);
-    }
+    // An earlier try may have worked without an answer.
+    if (await this.resume()) return;
+    const id = await this.#delegate();
+    await this.flyby.arrived(id);
     this.delegation = id;
+  }
+
+  /** Goes on with a counter that is still on the session. False once it is home. */
+  async resume() {
+    const held = await this.#record();
+    if (!held) return false;
+    const isHome = async () => (await this.#record())?.delegation !== held.delegation;
+    if (held.rollback_from) {
+      // It was asked to come home, so the session lets go of it any moment.
+      await until(500, isHome);
+      return false;
+    }
+    if (!(await this.flyby.arrived(held.delegation, isHome))) return false;
+    this.delegation = held.delegation;
+    return true;
   }
 
   add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));

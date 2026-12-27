@@ -46,14 +46,26 @@ export class Game {
       });
       this.#ready = true;
     }
-    // An earlier try may have worked without an answer, or been sent home.
-    let id = (await this.#record())?.delegation;
-    const isHome = async () => (await this.#record())?.delegation !== id;
-    if (id === undefined || !(await this.#flyby.arrived(id, isHome))) {
-      id = await this.#delegate();
-      await this.#flyby.arrived(id);
-    }
+    // An earlier try may have worked without an answer.
+    if (await this.resume()) return;
+    const id = await this.#delegate();
+    await this.#flyby.arrived(id);
     this.delegation = id;
+  }
+
+  /** Goes on with a game that is still open. False once the score is home. */
+  async resume() {
+    const held = await this.#record();
+    if (!held) return false;
+    const isHome = async () => (await this.#record())?.delegation !== held.delegation;
+    if (held.rollback_from) {
+      // It was asked to come home, so the session lets go of it any moment.
+      await until(500, isHome);
+      return false;
+    }
+    if (!(await this.#flyby.arrived(held.delegation, isHome))) return false;
+    this.delegation = held.delegation;
+    return true;
   }
 
   /** The game as it stands on the session, or nothing once it is on its way home. */
@@ -106,12 +118,12 @@ export class Game {
     this.delegation = undefined;
   }
 
-  /** Whether the score is on loan, and whether `takeBack` would work. */
+  /** Whether the score is on loan, was asked to come home, and whether `takeBack` would work. */
   async loan() {
     const record = await this.#record();
     const from = record?.rollback_from;
     const late = !!from && (await openRpc(this.#flyby.status.network).getLatestLedger()).sequence >= from;
-    return { away: !!record, late };
+    return { away: !!record, asked: !!from, late };
   }
 
   /** What Stellar holds: this player's score, and the ten best pots of all. */

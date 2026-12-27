@@ -45,11 +45,17 @@ let now: Awaited<ReturnType<Game["now"]>>;
 let rolling = false;
 const guess = guesses();
 /** What Stellar says of the loan, also when the session says nothing. */
-let loan = { away: false, late: false };
+let loan = { away: false, asked: false, late: false };
+/** The buttons wait while the page looks for an open game. */
+let looking = true;
+let gaveUp = false;
+const LOOKING = "Looking for an open game";
+const HELLO = "Your score is kept on Stellar. Open a game to roll for it.";
 
 const { on, say, draw } = buttons(
   () => {
     const back = loan.late ? ["back"] : [];
+    if (looking) return back;
     if (!now) return ["start", ...(loan.away ? ["home"] : []), ...back];
     // The operator may never answer. The score can still go home.
     if (now.rolling) return ["home", ...back];
@@ -68,10 +74,31 @@ const { on, say, draw } = buttons(
   },
 );
 
+/** After a reload, or on a later visit, an open game goes on with its pot. */
+async function goOn() {
+  looking = true;
+  draw();
+  try {
+    if (!(await game.resume())) return;
+    await again();
+    if (now && [LOOKING, HELLO].includes($("notice").textContent!)) say("Your game is still open.");
+  } catch (e) {
+    // Pressing a button tries again.
+    gaveUp = true;
+    console.warn("Could not go on with the open game:", e);
+  } finally {
+    looking = false;
+    draw();
+  }
+}
+
 async function stellar() {
   const [{ score, table }, lent] = await Promise.all([game.onStellar(), game.loan()]);
   loan = lent;
   draw();
+  // It was taken home from another page, or just before this one was opened.
+  if (now && (!lent.away || lent.asked)) void again();
+  if (!now && lent.away && !lent.asked && !looking && !gaveUp) void goOn();
   $("there").textContent = String(score.total);
   $("table").replaceChildren(
     ...table.map(({ user, best }) => {
@@ -147,7 +174,12 @@ const { again } = game.watch(guess, (face, pot) => {
   draw();
 });
 
-const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
-often();
-say("Your score is kept on Stellar. Open a game to roll for it.");
+say(LOOKING);
 draw();
+const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
+void goOn().then(() => {
+  if ($("notice").textContent === LOOKING) say(HELLO);
+  // Stellar may only have been out of reach.
+  gaveUp = false;
+  often();
+});
