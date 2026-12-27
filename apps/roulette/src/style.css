@@ -162,7 +162,7 @@ dd.up { color: var(--hot); }
 #stellar { min-height: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline var(--edge-line); text-underline-offset: 0.25em; background: none; border: 0; border-radius: 2px; }
 #stellar:hover { text-decoration-color: var(--ink); }
 /* In the place of the notice, and only for who comes by keyboard. */
-#keys { display: none; min-height: calc(1.5 * 0.9375rem); font-size: 0.8125rem; color: var(--soft); }
+#keys { display: none; min-height: 1.5rem; font-size: 0.8125rem; color: var(--soft); }
 #grid:has(:focus-visible) + #keys { display: block; }
 #grid:has(:focus-visible) ~ #notice:empty { display: none; }
 
