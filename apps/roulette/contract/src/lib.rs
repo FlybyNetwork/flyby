@@ -1,0 +1,457 @@
+//! Roulette: one table for everyone, with a single zero. The clock makes the rounds: chips go
+//! down, bets close, and one random value lands the ball. Its Stellar half is `apps/roulette/stellar`.
+//!
+//! The bank sets aside what each bet could win at most before it takes it, so the tokens held
+//! always cover the bank and every bet that is not collected yet.
+#![cfg_attr(not(feature = "dev"), no_std)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+use flyby_engine::*;
+use thruput_erc20_if::ERC20Client;
+use thruput_sdk::storage::{Balance, Deletable, Map, Value};
+use thruput_sdk::*;
+
+thruput_sdk::declare_mock_contract!();
+
+const MS: u64 = 1_000_000;
+/// Round `n` begins `n` times this after 1970.
+pub const ROUND_MS: u64 = 18_000;
+/// It takes bets for this long, and spins for the rest.
+pub const BETS_MS: u64 = 11_000;
+/// A ball that has not landed this long after bets closed never will: anyone can void the round.
+pub const LOST_MS: u64 = 120_000;
+/// The smallest and the largest bet, in the token's smallest unit: ten cents and 100 dollars.
+pub const LEAST: i128 = 1_000_000;
+pub const MOST: i128 = 1_000_000_000;
+/// The numbers 0 to 36, then red, black, odd, even, low, high, three dozens and three columns.
+pub const SPOTS: u32 = 49;
+/// How many numbers the table on Stellar remembers.
+pub const KEPT: usize = 20;
+const NONE: u8 = 255;
+const REDS: [u8; 18] = [
+    1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
+];
+
+#[contract_exception]
+pub enum RouletteError {
+    AlreadyInitialized = 1,
+    NotAllowed = 2,
+    /// The table came from a contract other than this one's on Stellar.
+    Stranger = 3,
+    /// The table is not on the session, or is here already.
+    WrongTable = 4,
+    /// The round takes no bets: not yet, or no longer.
+    Closed = 5,
+    BadAmount = 6,
+    NoSuchSpot = 7,
+    /// The bank could not pay this bet if it won.
+    BankTooSmall = 8,
+    /// Bets are still open, or the ball has not landed.
+    TooEarly = 9,
+    NothingToCollect = 10,
+}
+
+#[contract_type]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Config {
+    pub port: Address<FlybyPortClient>,
+    /// The table's contract on Stellar.
+    pub home: StellarAddress,
+    pub tasks: Address<FlybyTasksClient>,
+    pub random: Address<FlybyRandomClient>,
+    pub token: Address<ERC20Client>,
+}
+
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// Bets are open, or the ball was not thrown yet.
+    Waiting = 0,
+    /// The random value has been asked for.
+    Rolling = 1,
+    Landed = 2,
+    /// Everyone gets their bets back.
+    Void = 3,
+}
+
+/// The ball of a round that someone bet on.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ball {
+    pub stage: Stage,
+    /// Where it landed, and 0 until then.
+    pub number: u32,
+}
+
+const fn ball(stage: Stage, number: u32) -> Ball {
+    Ball { stage, number }
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct BetEvent {
+    #[topic]
+    pub round: u64,
+    pub player: ContractAddress,
+    pub spot: u32,
+    pub amount: i128,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct BallEvent {
+    #[topic]
+    pub round: u64,
+    pub ball: Ball,
+    /// All that was bet on it, and all it pays.
+    pub staked: i128,
+    pub paid: i128,
+}
+
+#[thruput_sdk::storage]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Roulette {
+    config: Value<Config>,
+    /// The delegation of the table.
+    table: Value<u64>,
+    /// False once the table has gone home.
+    here: Value<bool>,
+    /// What no bet can win yet.
+    bank: Balance,
+    /// By round. Balances, so any number of bets fit in one block.
+    staked: Map<u64, Balance>,
+    /// What the bank has set aside for a round's bets.
+    risked: Map<u64, Balance>,
+    /// What the players' browsers added to the seed, so that nobody knows the number before bets close.
+    salt: Map<u64, Balance>,
+    balls: Map<u64, Value<Ball>>,
+    /// By round and spot.
+    pots: Map<(u64, u32), Balance>,
+    bets: Map<(u64, u32), Map<ContractAddress, Balance>>,
+    /// The table as Stellar keeps it.
+    last: Value<State>,
+}
+
+fn now_ms() -> u64 {
+    *get_block_timepoint() / MS
+}
+
+/// What a bet pays back in all for each token on it, if it wins.
+pub fn pays(spot: u32) -> i128 {
+    match spot {
+        0..=36 => 36,
+        37..=42 => 2,
+        _ => 3,
+    }
+}
+
+/// Whether a spot wins when the ball lands on `number`.
+pub fn wins(spot: u32, number: u32) -> bool {
+    match spot {
+        0..=36 => spot == number,
+        _ if number == 0 => false,
+        37 => REDS.contains(&(number as u8)),
+        38 => !REDS.contains(&(number as u8)),
+        39 => number % 2 == 1,
+        40 => number.is_multiple_of(2),
+        41 => number <= 18,
+        42 => number > 18,
+        43..=45 => (number - 1) / 12 == spot - 43,
+        _ => (number - 1) % 3 == spot - 46,
+    }
+}
+
+/// The number a random value lands on. 2^64 is so much more than 37 that none is likelier.
+pub fn number(value: &[u8; 32]) -> u32 {
+    let [a, b, c, d, e, f, g, h, ..] = *value;
+    (u64::from_be_bytes([a, b, c, d, e, f, g, h]) % 37) as u32
+}
+
+/// What Stellar keeps: spins so far, the last round, what was bet on it and what it paid, and the latest numbers.
+fn encode(spins: u64, round: u64, staked: i128, paid: i128, numbers: &[u8; KEPT]) -> State {
+    let mut bytes = [0; 48 + KEPT];
+    bytes[..8].copy_from_slice(&spins.to_be_bytes());
+    bytes[8..16].copy_from_slice(&round.to_be_bytes());
+    bytes[16..32].copy_from_slice(&staked.to_be_bytes());
+    bytes[32..48].copy_from_slice(&paid.to_be_bytes());
+    bytes[48..].copy_from_slice(numbers);
+    let state = bytes.as_slice().try_into().ok();
+    state.or_throw(RouletteError::WrongTable)
+}
+
+impl Roulette {
+    fn stage(&self, round: u64) -> Option<Stage> {
+        self.ball(round).map(|ball| ball.stage)
+    }
+
+    fn here(&self) -> Option<u64> {
+        let here = self.here.try_get().none_if_missing().unwrap_or(false);
+        here.then(|| self.table.get())
+    }
+
+    /// Bets on `round` that nobody can add to any more.
+    fn is_closed(round: u64) -> bool {
+        now_ms() >= round * ROUND_MS + BETS_MS
+    }
+
+    /// Has the ball thrown when the bets of `round` close, unless that is set already.
+    fn set_timer(&self, round: u64) {
+        let tasks = self.config.get().tasks.client();
+        if tasks.task(&get_current_address(), round).is_none() {
+            let left = (round * ROUND_MS + BETS_MS).saturating_sub(now_ms());
+            tasks.schedule(round, left.max(50) as u32, 1);
+        }
+    }
+
+    /// Asks for the value that lands the ball, once.
+    fn throw(&mut self, round: u64) {
+        self.balls
+            .at_mut(&round)
+            .set_exclusive(&ball(Stage::Rolling, 0));
+        let mut seed = [0; 32];
+        seed[..8].copy_from_slice(&round.to_be_bytes());
+        seed[16..].copy_from_slice(&self.salt.at(&round).get().to_be_bytes());
+        self.salt.at_mut(&round).delete_exclusive();
+        self.config.get().random.client().request(round, seed);
+    }
+
+    /// Ends a round: what its bets cannot win any more goes back to the bank.
+    fn end(&mut self, round: u64, ball: Ball) {
+        let landed = (ball.stage == Stage::Landed).then_some(ball.number);
+        let (staked, risked) = (self.staked.at(&round).get(), self.risked.at(&round).get());
+        let paid = match landed {
+            Some(number) => (0..SPOTS)
+                .filter(|spot| wins(*spot, number))
+                .map(|spot| self.pots.at(&(round, spot)).get() * pays(spot))
+                .sum(),
+            None => staked,
+        };
+        self.balls.at_mut(&round).set_exclusive(&ball);
+        self.staked.at_mut(&round).delete_exclusive();
+        self.risked.at_mut(&round).delete_exclusive();
+        self.bank.increase(staked + risked - paid);
+        log_event(&BallEvent {
+            round,
+            ball,
+            staked,
+            paid,
+        });
+        let (Some(number), Some(table)) = (landed, self.here()) else {
+            return;
+        };
+        let last = self.last.get();
+        let (mut spins, mut numbers) = (0, [NONE; KEPT]);
+        if let Some((count, rest)) = last.as_slice().split_first_chunk::<8>() {
+            spins = u64::from_be_bytes(*count);
+            numbers[1..].copy_from_slice(&rest[40..39 + KEPT]);
+        }
+        numbers[0] = number as u8;
+        let state = encode(spins + 1, round, staked, paid, &numbers);
+        self.last.set_exclusive(&state);
+        self.config.get().port.client().commit(table, state);
+        // Of bets that each set a timer, a block lets one through. With this one set, all get in.
+        self.set_timer((now_ms() + ROUND_MS - BETS_MS) / ROUND_MS);
+    }
+}
+
+#[contract(throws = RouletteError, emits(BetEvent, BallEvent))]
+impl Roulette {
+    pub fn initialize(&mut self, config: &Config) {
+        ensure(
+            self.config.try_get().none_if_missing().is_none(),
+            RouletteError::AlreadyInitialized,
+        );
+        self.config.set_exclusive(config);
+    }
+
+    /// The table as Stellar has it or soon will, and nothing while it is not here.
+    pub fn table(&self) -> Option<State> {
+        self.here().map(|_| self.last.get())
+    }
+
+    pub fn bank(&self) -> i128 {
+        self.bank.get()
+    }
+
+    /// The ball of a round, once someone bet on it.
+    pub fn ball(&self, round: u64) -> Option<Ball> {
+        self.balls.at(&round).try_get().none_if_missing()
+    }
+
+    /// What everyone has on each spot of a round.
+    pub fn pots(&self, round: u64) -> Vec<i128> {
+        (0..SPOTS)
+            .map(|spot| self.pots.at(&(round, spot)).get())
+            .collect()
+    }
+
+    /// What a player has on each spot of a round, and has not collected.
+    pub fn bets_of(&self, round: u64, player: &ContractAddress) -> Vec<i128> {
+        (0..SPOTS)
+            .map(|spot| self.bets.at(&(round, spot)).at(player).get())
+            .collect()
+    }
+
+    /// Adds to the bank. Nobody can take it out again.
+    pub fn fund(&mut self, amount: i128) {
+        ensure(amount > 0, RouletteError::BadAmount);
+        self.bank.increase(amount);
+        let token = self.config.get().token;
+        token
+            .client()
+            .transfer_from(&get_caller(), &get_current_address(), amount);
+    }
+
+    /// Bets on a spot of the round that is open. `salt` is any random number of the player's.
+    pub fn bet(&mut self, round: u64, spot: u32, amount: i128, salt: u64) {
+        ensure(self.here().is_some(), RouletteError::WrongTable);
+        let now = now_ms();
+        ensure(
+            round == now / ROUND_MS && !Self::is_closed(round),
+            RouletteError::Closed,
+        );
+        ensure(spot < SPOTS, RouletteError::NoSuchSpot);
+        ensure((LEAST..=MOST).contains(&amount), RouletteError::BadAmount);
+        match self.stage(round) {
+            Some(stage) => ensure(stage == Stage::Waiting, RouletteError::Closed),
+            None => {
+                self.balls.at_mut(&round).set(&ball(Stage::Waiting, 0));
+                self.set_timer(round);
+            }
+        }
+        // Bets in one block all see the same bank. The engine checks their sum when the block
+        // commits, and drops any that do not fit.
+        let risk = amount * (pays(spot) - 1);
+        self.bank
+            .try_decrease(risk)
+            .or_throw(RouletteError::BankTooSmall);
+        self.risked.at_mut(&round).increase(risk);
+        self.staked.at_mut(&round).increase(amount);
+        self.salt.at_mut(&round).increase(salt as i128);
+        self.pots.at_mut(&(round, spot)).increase(amount);
+        let player = get_caller();
+        self.bets
+            .at_mut(&(round, spot))
+            .at_mut(&player)
+            .increase(amount);
+        let token = self.config.get().token;
+        token
+            .client()
+            .transfer_from(&player, &get_current_address(), amount);
+        log_event(&BetEvent {
+            round,
+            player,
+            spot,
+            amount,
+        });
+    }
+
+    /// Throws the ball of a round whose bets are closed, should the timer not have done it.
+    pub fn spin(&mut self, round: u64) {
+        ensure(
+            self.stage(round) == Some(Stage::Waiting) && Self::is_closed(round),
+            RouletteError::TooEarly,
+        );
+        self.throw(round);
+    }
+
+    /// Gives all bets of a round back whose ball never landed.
+    pub fn void(&mut self, round: u64) {
+        let is_open = matches!(self.stage(round), Some(Stage::Waiting | Stage::Rolling));
+        let is_lost = now_ms() >= round * ROUND_MS + BETS_MS + LOST_MS;
+        ensure(is_open && is_lost, RouletteError::TooEarly);
+        self.end(round, ball(Stage::Void, 0));
+    }
+
+    /// Pays the caller what their bets on these spots won, and deletes them. Bets that lost can
+    /// be deleted too, so that they take up no storage.
+    pub fn collect(&mut self, round: u64, spots: &Vec<u32>) {
+        let ball = self.ball(round).or_throw(RouletteError::NothingToCollect);
+        let player = get_caller();
+        let (mut found, mut due) = (false, 0);
+        for spot in spots {
+            ensure(*spot < SPOTS, RouletteError::NoSuchSpot);
+            let mut bets = self.bets.at_mut(&(round, *spot));
+            let mut bet = bets.at_mut(&player);
+            let amount = bet.get();
+            if amount == 0 {
+                continue;
+            }
+            found = true;
+            bet.delete_exclusive();
+            due += match ball.stage {
+                Stage::Landed if wins(*spot, ball.number) => amount * pays(*spot),
+                Stage::Landed => 0,
+                Stage::Void => amount,
+                _ => throw(RouletteError::TooEarly),
+            };
+        }
+        ensure(found, RouletteError::NothingToCollect);
+        if due > 0 {
+            let token = self.config.get().token;
+            token.client().transfer(&player, due);
+        }
+    }
+}
+
+#[contract]
+impl FlybyApp for Roulette {
+    fn flyby_receive(
+        &mut self,
+        delegation: u64,
+        app: &StellarAddress,
+        _key: Key,
+        state: State,
+        _data: Data,
+    ) {
+        let config = self.config.get();
+        ensure(config.port == get_caller(), RouletteError::NotAllowed);
+        ensure(*app == config.home, RouletteError::Stranger);
+        ensure(self.here().is_none(), RouletteError::WrongTable);
+        let is_ours = state.is_empty() || state.len() == 48 + KEPT;
+        ensure(is_ours, RouletteError::WrongTable);
+        self.table.set_exclusive(&delegation);
+        self.here.set_exclusive(&true);
+        self.last.set_exclusive(&state);
+    }
+
+    /// The table goes home when its owner asks for it on Stellar. A ball in the air still lands,
+    /// and a round that was still waiting is thrown, so that every bet can be collected here.
+    fn flyby_release(&mut self, delegation: u64) {
+        let port = self.config.get().port;
+        ensure(
+            get_caller() == port.client().operator(),
+            RouletteError::NotAllowed,
+        );
+        ensure(self.here() == Some(delegation), RouletteError::WrongTable);
+        self.here.set_exclusive(&false);
+        port.client().release(delegation, self.last.get());
+    }
+}
+
+#[contract]
+impl FlybyTick for Roulette {
+    /// Throws the ball when bets close.
+    fn flyby_tick(&mut self, round: u64) -> bool {
+        let tasks = self.config.get().tasks;
+        ensure(tasks == get_caller(), RouletteError::NotAllowed);
+        if self.stage(round) == Some(Stage::Waiting) {
+            // It comes again if it was early.
+            ensure(Self::is_closed(round), RouletteError::TooEarly);
+            self.throw(round);
+        }
+        false
+    }
+}
+
+#[contract]
+impl FlybyRandomApp for Roulette {
+    fn flyby_random(&mut self, round: u64, value: [u8; 32]) {
+        let random = self.config.get().random;
+        ensure(random == get_caller(), RouletteError::NotAllowed);
+        // The round may have been voided while the ball was in the air.
+        if self.stage(round) == Some(Stage::Rolling) {
+            self.end(round, ball(Stage::Landed, number(&value)));
+        }
+    }
+}

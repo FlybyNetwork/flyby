@@ -839,6 +839,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-roulette"
+version = "0.1.0"
+dependencies = [
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "flyby-stellar"
 version = "0.1.0"
 dependencies = [

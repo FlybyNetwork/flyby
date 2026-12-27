@@ -1,0 +1,140 @@
+//! Roulette on Stellar: lends its table to a session, where the rounds run, and
+//! keeps the latest numbers.
+#![no_std]
+
+use flyby_stellar::HubClient;
+use soroban_sdk::{
+    contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env, Vec,
+};
+
+#[cfg(test)]
+mod test;
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Error {
+    BadState = 1,
+}
+
+/// How many numbers the table remembers.
+const KEPT: usize = 20;
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Table {
+    /// Spins that someone had bet on, since the table was made.
+    pub spins: u64,
+    /// The last of them: its round, what was bet on it, and what it paid.
+    pub round: u64,
+    pub staked: i128,
+    pub paid: i128,
+    /// The latest numbers, newest first.
+    pub numbers: Vec<u32>,
+}
+
+#[contracttype]
+enum Key {
+    Hub,
+    Owner,
+    Last,
+}
+
+#[contract]
+pub struct Roulette;
+
+#[contractimpl]
+impl Roulette {
+    pub fn __constructor(env: Env, hub: Address, owner: Address) {
+        env.storage().instance().set(&Key::Hub, &hub);
+        env.storage().instance().set(&Key::Owner, &owner);
+    }
+
+    /// Hands the table to a session. The hub refuses one that is away already.
+    pub fn open(env: Env, operator: u32, engine_app: BytesN<32>) -> u64 {
+        only_owner(&env);
+        hub(&env).delegate(
+            &env.current_contract_address(),
+            &table(&env),
+            &stored(&env),
+            &operator,
+            &engine_app,
+            &Bytes::new(&env),
+        )
+    }
+
+    /// Asks the session to bring the table home.
+    pub fn close(env: Env) -> u32 {
+        only_owner(&env);
+        hub(&env).request_undelegation(&env.current_contract_address(), &table(&env))
+    }
+
+    /// Takes the table back from a session that did not answer `close`.
+    pub fn rollback(env: Env) {
+        only_owner(&env);
+        let state = hub(&env).rollback(&env.current_contract_address(), &table(&env));
+        env.storage().instance().set(&Key::Last, &state);
+    }
+
+    /// The latest numbers, once a ball has landed.
+    pub fn last(env: Env) -> Result<Option<Table>, Error> {
+        let record = hub(&env).record(&env.current_contract_address(), &table(&env));
+        decode(&record.map_or_else(|| stored(&env), |r| r.state))
+    }
+
+    pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
+        hub(&env).address.require_auth();
+        if key != table(&env) {
+            return Err(Error::BadState);
+        }
+        decode(&state)?;
+        env.storage().instance().set(&Key::Last, &state);
+        Ok(())
+    }
+}
+
+fn table(env: &Env) -> Bytes {
+    Bytes::from_slice(env, b"table")
+}
+
+fn hub(env: &Env) -> HubClient<'_> {
+    let storage = env.storage().instance();
+    // Stellar archives a contract nobody renews: this gives it 30 more days.
+    storage.extend_ttl(518_400 / 2, 518_400);
+    let address: Address = storage.get(&Key::Hub).unwrap();
+    HubClient::new(env, &address)
+}
+
+fn only_owner(env: &Env) {
+    let owner: Address = env.storage().instance().get(&Key::Owner).unwrap();
+    owner.require_auth();
+}
+
+fn stored(env: &Env) -> Bytes {
+    let last = env.storage().instance().get(&Key::Last);
+    last.unwrap_or_else(|| Bytes::new(env))
+}
+
+fn decode(state: &Bytes) -> Result<Option<Table>, Error> {
+    if state.is_empty() {
+        return Ok(None);
+    }
+    let bytes: BytesN<{ 48 + KEPT }> = state.try_into().map_err(|_| Error::BadState)?;
+    let bytes = bytes.to_array();
+    let whole = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().unwrap());
+    let amount = |at: usize| i128::from_be_bytes(bytes[at..at + 16].try_into().unwrap());
+    let mut numbers = Vec::new(state.env());
+    // 255 stands for a spin that has not been.
+    for number in bytes[48..].iter().take_while(|number| **number != 255) {
+        if *number > 36 {
+            return Err(Error::BadState);
+        }
+        numbers.push_back(*number as u32);
+    }
+    Ok(Some(Table {
+        spins: whole(0),
+        round: whole(8),
+        staked: amount(16),
+        paid: amount(32),
+        numbers,
+    }))
+}

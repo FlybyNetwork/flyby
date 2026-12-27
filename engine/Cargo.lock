@@ -656,6 +656,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "roulette"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-port",
+ "flyby-random",
+ "flyby-tasks",
+ "flyby-token",
+ "roulette",
+ "thruput-erc20-if",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
