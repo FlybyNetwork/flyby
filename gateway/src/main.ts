@@ -240,13 +240,17 @@ const stopServer = await startServer({
     closing: values.closing,
   },
   here: 10,
-  faucet: async (engine, account, own, tokens) => {
+  faucet: async (engine, account, own, tokens, xlm) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
     if (account) await friendbot(stellar, account);
     // A token pays for a megabyte of the engine's memory, which strangers must not fill.
     await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN);
     // Second, so that whoever has dollars has what a call with them needs. Most apps can do without.
-    await session.giveDollars(engine).catch(onError);
+    const [, gave] = await Promise.all([
+      session.giveDollars(engine).catch(onError),
+      !!xlm && session.giveXlm(engine, BigInt(xlm) * TOKEN).then(() => true, (e) => (onError(e), false)),
+    ]);
+    return gave;
   },
 });
 parts.push(stopServer);

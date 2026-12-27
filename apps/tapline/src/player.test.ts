@@ -28,6 +28,7 @@ function fresh() {
     done.gifts++;
     done.tokens.push(tokens);
     balances[DOLLARS]! += 1000n * DOLLAR;
+    return false;
   };
   return { flyby, asked, balances, done };
 }
@@ -112,7 +113,7 @@ test("a faucet that refuses is asked again by the next tap, and one that is out 
   let asked = 0;
   balances[DOLLARS] = 0n;
   await player.funds();
-  flyby.faucet = async () => void asked++;
+  flyby.faucet = async () => !asked++ && false;
   await assert.rejects(player.ready(), NotTaken);
   assert.equal(asked, 3);
 });

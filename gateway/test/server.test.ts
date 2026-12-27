@@ -87,7 +87,7 @@ before(async () => {
     isLow: () => false,
     isFull: () => false,
     waysOut: () => new Map(),
-    faucet: async (to, _, own) => (askers.push(own ? "own" : "stranger"), void (await fund(operator, to, 20n * TOKEN))),
+    faucet: async (to, _, own, _tokens, xlm) => (askers.push(own ? "own" : "stranger"), await fund(operator, to, 20n * TOKEN), !!xlm && xlm < 1000),
   };
   stop.unshift(await startServer(options));
   flyby = await openFlyby(url);
@@ -123,7 +123,7 @@ test("an app that runs low on storage is given more, and only then", async () =>
     FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: operator.account.address }),
   );
   const held = async () => (await options.client.getBalance({ address: app })).rawBalance;
-  const gateway = { client: options.client, faucet: (to: ContractAddress) => fund(operator, to, 200n * TOKEN).then(() => {}) };
+  const gateway = { client: options.client, faucet: (to: ContractAddress) => fund(operator, to, 200n * TOKEN).then(() => false) };
   await topUp(gateway, app);
   const filled = await held();
   assert(filled > 200n * TOKEN);
@@ -887,6 +887,9 @@ test("the faucet and the calls are limited per caller", async () => {
   for (let i = 0; i < 4; i++) full.push((await call("/faucet", { engine, stellar }, "6.6.6.7")).status);
   assert.deepEqual(full, [200, 200, 200, 429]);
   for (const tokens of [0, 0.5, 21, -1, "1", null]) assert.equal((await call("/faucet", { engine, tokens }, "7.7.7.7")).status, 400);
+  for (const xlm of [0, 0.5, 1001, -1, "1", null]) assert.equal((await call("/faucet", { engine, xlm }, "7.7.7.7")).status, 400);
+  const gave = async (xlm?: number) => (await (await call("/faucet", { engine, tokens: 1, xlm }, "7.7.7.8")).json()).xlm;
+  assert.deepEqual([await gave(100), await gave(1000), await gave()], [true, false, false], "it says whether the XLM came");
   const stopStrict = await startServer({
     ...options,
     port: 9745,

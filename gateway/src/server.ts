@@ -132,7 +132,7 @@ export interface ServerOptions {
   waysOut: () => WaysOut;
   /** Funds an engine account, and a Stellar one if given. */
   /** `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
-  faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number) => Promise<void>;
+  faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number, xlm?: number) => Promise<boolean | void>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
   limits?: { callsPerSecond: number; faucetPerHour: number; streams?: number };
@@ -373,7 +373,7 @@ export async function startServer(options: ServerOptions) {
       case "GET /events":
         return open(who, url.searchParams.getAll("contract"), response, background);
       case "POST /faucet": {
-        const { engine, stellar, tokens } = await read(who, request);
+        const { engine, stellar, tokens, xlm } = await read(who, request);
         const to = parseAddress(engine);
         if (stellar !== undefined && !StrKey.isValidEd25519PublicKey(stellar)) {
           throw new Refusal(400, "Not a Stellar account");
@@ -381,12 +381,14 @@ export async function startServer(options: ServerOptions) {
         if (tokens !== undefined && !(Number.isInteger(tokens) && tokens >= 1 && tokens <= GIFT)) {
           throw new Refusal(400, `Ask for 1 to ${GIFT} tokens`);
         }
+        if (xlm !== undefined && !(Number.isInteger(xlm) && xlm >= 1 && xlm <= MOST_XLM)) {
+          throw new Refusal(400, `Ask for 1 to ${MOST_XLM} XLM`);
+        }
         // What it gives pays for more to be stored. Our own apps need it to start again.
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
         // The limit is there for what can be stored, and for Stellar's own faucet.
         if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
-        await options.faucet(to, stellar, isOurs(who), tokens);
-        return json(who, response, {});
+        return json(who, response, { xlm: !!(await options.faucet(to, stellar, isOurs(who), tokens, xlm)) });
       }
       default:
         throw new Refusal(404, "Not found");
@@ -628,6 +630,8 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
   };
 }
 
+/** Test XLM that one request may have on the session at once. */
+const MOST_XLM = 1000;
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;
 /** Fewer count as this many, as the test dollars that come with them stay the same. */
