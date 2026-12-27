@@ -89,6 +89,10 @@ fn a_state_that_is_no_table_is_not_kept_when_it_is_taken_back() {
         w.game.rollback();
         assert_eq!(w.game.last().unwrap().spins, 6);
     }
+    // One that a session lets go of empty.
+    let id = w.open();
+    assert!(w.commit(id, 1, &Bytes::new(&w.chain), true));
+    assert_eq!(w.game.last().unwrap().spins, 6);
     w.open();
 }
 

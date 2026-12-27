@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { called, dollars, due, lying, pays, readTable, roundAt, short, SPOTS, toneOf, wins } from "./table.ts";
+import { called, dollars, due, lying, pays, readTable, roundAt, short, SPOTS, taken, toneOf, wins } from "./table.ts";
 
 const bets = (...on: [spot: number, amount: bigint][]) => {
   const all = Array<bigint>(SPOTS).fill(0n);
@@ -38,6 +38,12 @@ test("a number wins its own spot, its colour, its half, its dozen and its column
 test("the page counts what bets pay as the contract does", () => {
   assert.equal(due(bets([17, 10n], [38, 5n], [37, 100n]), 17), 370n);
   assert.equal(due(bets([37, 100n], [45, 100n]), 0), 0n);
+});
+
+test("a chip that the table has not taken wins nothing", () => {
+  const [mine, asked] = [bets([17, 10n], [38, 5n]), bets([17, 10n])];
+  assert.equal(due(taken(mine, asked), 17), 10n);
+  assert.equal(due(taken(mine, bets()), 17), 370n);
 });
 
 test("a round takes bets for 11 seconds and spins for 7", () => {

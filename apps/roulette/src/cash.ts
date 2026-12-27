@@ -79,7 +79,7 @@ export function startCash(flyby: Flyby, me: Player, say: (text: string, link?: {
       } else if (out.hidden) throw new NotTaken("Nothing was sent");
       sending = true;
       step(`Sending it to ${brief(to!)}`);
-      const link = isTestnet ? { href: `https://stellar.expert/explorer/testnet/${to!.startsWith("C") ? "contract" : "account"}/${to}`, text: "See the account" } : undefined;
+      const link = isTestnet ? { href: `https://testnet.steexp.com/${to!.startsWith("C") ? "contract" : "account"}/${to}`, text: "See the account" } : undefined;
       let sum = "";
       const amount = await me.cashOutDollars(to!, () => say(`${sum} has arrived at ${brief(to!)} on Stellar.`, link));
       sum = dollars(amount);

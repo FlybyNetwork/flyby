@@ -40,6 +40,8 @@ export class Player extends Account {
   private paysTo: string;
   /** As last read. */
   private known?: { held: bigint; may: bigint };
+  /** In bets that have no answer yet. A read may still count it as held. */
+  private going = 0n;
   private readying?: Promise<boolean>;
   /** The dollar's contract on Stellar. */
   readonly token: string;
@@ -111,37 +113,31 @@ export class Player extends Account {
   }
 
   private async prepare() {
-    let { held, may } = this.known ?? (await this.funds());
-    let again = false;
-    if (held < LEAST) {
-      const { held: now, isNew } = await this.gift();
-      again = isNew && may > 0n;
-      this.known = { held: (held = now), may };
-    }
+    const { held, may } = this.known ?? (await this.funds());
+    const isNew = held - this.going < LEAST && (await this.gift());
     if (may < MOST) {
       await this.inTurn(() => this.flyby.approve(this.wallet, this.dollar, this.app, LEAVE));
-      this.known = { held, may: LEAVE };
+      if (this.known) this.known.may = LEAVE;
     }
-    return again;
+    return isNew && may > 0n;
   }
 
-  /** Has the faucet give dollars, but only once if the page is opened again or twice meanwhile. */
+  /** Has the faucet give dollars, but only once if the page is opened again or twice meanwhile. False if it was not needed. */
   private async gift() {
     const age = () => Math.abs(Date.now() - Number(localStorage.getItem(this.askedFor)));
     const come = async (until: () => boolean) => {
       for (;;) {
         const { held } = await this.funds();
-        if (held >= LEAST) {
+        if (held - this.going >= LEAST) {
           localStorage.removeItem(this.askedFor);
-          return held;
+          return true;
         }
-        if (until()) return;
+        if (until()) return false;
         await new Promise((done) => setTimeout(done, 100));
       }
     };
     // Looks first even if nothing was asked for: another tab may have been, or an answer came to nobody.
-    const before = await come(() => age() >= ASKED_MS);
-    if (before) return { held: before, isNew: false };
+    if (await come(() => age() >= ASKED_MS)) return false;
     // The faucet may answer without dollars when it has too few itself.
     for (let tries = 0; tries < 3; tries++) {
       localStorage.setItem(this.askedFor, String(Date.now()));
@@ -152,8 +148,7 @@ export class Player extends Account {
         throw e;
       }
       const end = Date.now() + 1000;
-      const held = await come(() => Date.now() > end);
-      if (held) return { held, isNew: true };
+      if (await come(() => Date.now() > end)) return true;
     }
     localStorage.removeItem(this.askedFor);
     throw new NotTaken("The faucet has no test dollars right now");
@@ -168,10 +163,15 @@ export class Player extends Account {
   async bet(round: number, spot: number, amount: bigint) {
     // Kept before it is sent, as winnings that nobody remembers are never collected.
     this.keep(this.app, [...new Set([...this.rounds(this.app), round])]);
-    // So that a tap right after the last dollar gets new ones.
-    if (this.known) this.known.held -= amount;
     const [salt] = crypto.getRandomValues(new BigUint64Array(1));
-    await this.call(bet.invocation(this.app, gas(), { round: BigInt(round), spot: BigInt(spot), amount, salt: salt! }), bet);
+    // So that a tap right after the last dollar gets new ones.
+    this.going += amount;
+    try {
+      await this.call(bet.invocation(this.app, gas(), { round: BigInt(round), spot: BigInt(spot), amount, salt: salt! }), bet);
+      if (this.known) this.known.held -= amount;
+    } finally {
+      this.going -= amount;
+    }
   }
 
   /** The rounds up to `last` that are over and still have bets of this player, also on tables that this one replaced.

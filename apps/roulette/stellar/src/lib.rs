@@ -89,8 +89,10 @@ impl Roulette {
         if key != table(&env) {
             return Err(Error::BadState);
         }
-        decode(&state)?;
-        env.storage().instance().set(&Key::Last, &state);
+        // One that comes back empty says nothing of the numbers so far.
+        if decode(&state)?.is_some() {
+            env.storage().instance().set(&Key::Last, &state);
+        }
         Ok(())
     }
 }

@@ -12,7 +12,7 @@ import { startWheel } from "./draw.ts";
 import { layTable } from "./grid.ts";
 import { Player, whyNot } from "./player.ts";
 import { startSounds } from "./sounds.ts";
-import { type Bets, BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, roundAt, SPOTS, toneOf, total } from "./table.ts";
+import { type Bets, BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, roundAt, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** A chip put down later than this before bets close would hardly get there. */
@@ -23,12 +23,14 @@ const { PriceEvent } = flyby_engine.v0_1;
 
 interface Round extends Bets {
   isThrown: boolean;
+  /** Those of this player's bets that have no answer yet. */
+  asked: readonly bigint[];
   run?: Run;
   /** The ball was seen to rest, or it did before this page came. */
   isTold: boolean;
 }
 const nothing = Array<bigint>(SPOTS).fill(0n);
-const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, isThrown: false, isTold: false });
+const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, asked: nothing, isThrown: false, isTold: false });
 
 const play = startSounds($<HTMLButtonElement>("mute"));
 const clock = sessionClock();
@@ -79,9 +81,13 @@ function draw() {
   const now = clock.now();
   const { round, isOpen, left } = roundAt(now);
   const seen = rounds.get(round) ?? fresh();
-  const [staked, number] = [total(seen.mine), seen.run?.number];
+  const number = seen.run?.number;
+  // Whether a chip was in time is for the table to say, so nothing is won with it before.
+  const waits = isOpen ? 0n : total(seen.asked);
+  const mine = waits ? taken(seen.mine, seen.asked) : seen.mine;
+  const staked = total(mine);
   const hasLanded = !isOpen && number !== undefined && now >= rests(round);
-  const won = hasLanded ? due(seen.mine, number) : 0n;
+  const won = hasLanded ? due(mine, number) : 0n;
 
   $("hub").className = hasLanded ? toneOf(number) : isOpen ? "open" : "";
   put(label, isOpen ? "Bets close in" : hasLanded ? "" : "No more bets");
@@ -92,11 +98,13 @@ function draw() {
   $("grid").classList.toggle("shut", !isOpen || isClosed);
   document.body.classList.toggle("spins", !isOpen);
   $("whose").hidden = !total(seen.computers);
-  $("state").className = won > staked ? "won" : "";
+  $("state").className = won > staked && !waits ? "won" : "";
   const [head, more] = isClosed
     ? ["The table is closed", "It is not on the session right now. It opens here by itself."]
     : isOpen
     ? [staked ? `${dollars(staked)} on the table` : "Tap the table to bet", staked ? "Add more, or wait for the ball." : "One table for everyone. Test dollars, no wallet."]
+    : waits
+    ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded
     ? [called(number), !staked ? "The next round is about to open." : won > staked ? `You won ${dollars(won - staked)}` : won ? `${dollars(won)} of your ${dollars(staked)} came back` : "Nothing for you this time"]
     : ["No more bets", staked ? `${dollars(staked)} of yours rides on this ball.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
@@ -104,7 +112,7 @@ function draw() {
   put(detail, more);
 
   showBets(seen, hasLanded ? number : undefined);
-  put($("mine"), dollars(staked));
+  put($("mine"), dollars(staked + waits));
   put($("all"), dollars(total(seen.all)));
   put($("result"), signed(result));
   $("result").className = result > 0n ? "up" : "";
@@ -154,13 +162,13 @@ function land(round: number, seen: Round) {
   seen.isTold = true;
   const late = clock.now() - rests(round);
   const staked = total(seen.mine);
-  // Of an older round `settle` tells.
-  if (late > 1500 || !staked || told.has(round)) return;
+  // Of an older round `settle` tells, and of one with a chip that has no answer yet.
+  if (late > 1500 || !staked || total(seen.asked) || told.has(round)) return;
   const won = due(seen.mine, seen.run!.number);
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
   told.add(round);
-  // By then the next round has the wheel's place on the page.
-  if (roundAt(clock.now()).round !== round) say(`${called(seen.run!.number)}: ${won > staked ? `you won ${dollars(won - staked)}` : won ? `${dollars(won)} of your ${dollars(staked)} came back` : "nothing for you this time"}.`);
+  // By then the next round has the wheel's place on the page, or the table is closed.
+  if (roundAt(clock.now()).round !== round || !table) say(`${called(seen.run!.number)}: ${won > staked ? `you won ${dollars(won - staked)}` : won ? `${dollars(won)} of your ${dollars(staked)} came back` : "nothing for you this time"}.`);
 }
 
 let settling = false;
@@ -208,7 +216,7 @@ async function settle() {
 const joined = join().then(({ flyby, contracts }) => {
   me = new Player(flyby, contracts);
   const { passphrase } = flyby.status.network;
-  if (passphrase.startsWith("Test")) $<HTMLAnchorElement>("stellar").href = `https://stellar.expert/explorer/testnet/contract/${contracts.home}`;
+  if (passphrase.startsWith("Test")) $<HTMLAnchorElement>("stellar").href = `https://testnet.steexp.com/contract/${contracts.home}`;
   showCash = startCash(flyby, me, say, () => {
     play("cashed");
     again().catch(console.warn);
@@ -290,6 +298,7 @@ async function bet(spot: number) {
     return say("No more bets for this ball. The next round opens in a moment.");
   }
   const amount = inUnits(chip);
+  const on = (bets: readonly bigint[], more: bigint) => bets.map((bet, i) => (i === spot ? bet + more : bet));
   // One who has less than any chip gets new dollars.
   if (money !== undefined && money < amount && money >= LEAST) {
     play("refused");
@@ -299,8 +308,7 @@ async function bet(spot: number) {
   const add = (more: bigint) => {
     const seen = rounds.get(round) ?? fresh();
     rounds.set(round, seen);
-    const on = (bets: readonly bigint[]) => bets.map((bet, i) => (i === spot ? bet + more : bet));
-    Object.assign(seen, { all: on(seen.all), mine: on(seen.mine) });
+    Object.assign(seen, { all: on(seen.all, more), mine: on(seen.mine, more), asked: on(seen.asked, more) });
     if (money !== undefined) money -= more;
     draw();
   };
@@ -316,7 +324,7 @@ async function bet(spot: number) {
       played.add(round);
       await player.bet(round, spot, amount);
       const seen = rounds.get(round);
-      if (seen) seen.isThrown = true;
+      if (seen) Object.assign(seen, { isThrown: true, asked: on(seen.asked, -amount) });
     }, () => add(-amount), () => again());
   } catch (e) {
     console.warn(e);

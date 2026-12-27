@@ -60,6 +60,8 @@ export function lying(seen: Bets, read: Bets, isOpen: boolean): Bets {
   const computers = most(seen.computers, read.computers);
   return { mine: read.mine, computers, all: most(seen.all, read.all, read.mine.map((bet, spot) => bet + computers[spot]!)) };
 }
+/** The bets that the table has said it took. The others lie there from the tap on, and may still come back. */
+export const taken = (mine: readonly bigint[], asked: readonly bigint[]) => mine.map((bet, spot) => bet - asked[spot]!);
 /** What a player's bets by spot pay once the ball is on `number`. */
 export const due = (bets: readonly bigint[], number: number) =>
   total(bets.map((bet, spot) => (wins(spot, number) ? bet * BigInt(pays(spot)) : 0n)));

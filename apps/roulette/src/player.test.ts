@@ -29,11 +29,13 @@ function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n |
     });
   }
   let fail: Error | undefined;
+  let slow: Promise<void> | undefined;
   mock.method(player, "call" as never, async (call: string) => {
     if (fail) throw fail;
+    await slow;
     called.push(call);
   });
-  return { player, called, asked, balances, failing: (e?: Error) => (fail = e) };
+  return { player, called, asked, balances, failing: (e?: Error) => (fail = e), waiting: (until: Promise<void>) => (slow = until) };
 }
 
 const done = () => new Promise((then) => setTimeout(then, 400));
@@ -102,17 +104,23 @@ test("a bet is remembered before it is sent, as it may land without an answer", 
 });
 
 test("the first chips share one gift from the faucet, and a player with dollars asks for none", async () => {
-  const { player, asked, balances } = playing([], {});
+  const { player, asked, balances, waiting } = playing([], {});
   mock.method(player["flyby"], "faucet", async (_: unknown, account?: string) => {
     asked.funded.push(account);
-    balances[toBase58(address(9))] = 1000n * DOLLAR;
+    balances[toBase58(address(9))] = (balances[toBase58(address(9))] ?? 0n) + 1000n * DOLLAR;
   });
   await Promise.all([player.ready(), player.ready()]);
   await player.ready();
   assert.equal(asked.funded.length, 1);
-  // Before anything is read again, the last dollar is gone.
-  await player.bet(3, 17, 1000n * DOLLAR);
-  balances[toBase58(address(9))] = 0n;
+  // The last dollars are on their way to the table, and the session still says that they are here.
+  let answer = () => {};
+  waiting(new Promise((then) => (answer = then)));
+  const last = player.bet(3, 17, 1000n * DOLLAR);
+  await player.ready();
+  assert.equal(asked.funded.length, 2);
+  answer();
+  await last;
+  balances[toBase58(address(9))] = 1000n * DOLLAR;
   await player.ready();
   assert.equal(asked.funded.length, 2);
 });
