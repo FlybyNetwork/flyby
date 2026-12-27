@@ -1,20 +1,10 @@
 <title>Commits and actions</title>
 <meta name="description" content="Save a record to Stellar while it stays on the session, and run code on Stellar after a commit." />
 <article>
-  <h1>Commits and actions</h1>
-  <p class="lede">A commit saves the record to Stellar and play goes on. An action calls a contract there once the commit has landed.</p>
-          <p>These three functions of the port are for your contract. Only the contract that holds the record may call them.</p>
-          <pre data-src="engine/sdk/src/lib.rs"><code>/// Sends new state to Stellar and keeps the record here.
-fn commit(&amp;mut self, delegation: u64, state: State);
-
-/// Sends the final state to Stellar and gives the record back there.
-fn release(&amp;mut self, delegation: u64, state: State);
-
-/// Asks for `flyby_action` to be called on a Stellar contract after a
-/// commit of the same record, made in this same transaction. Call it before a `release`.
-fn act(&amp;mut self, delegation: u64, contract: &amp;StellarAddress, data: Data);</code></pre>
-          <p>The counter commits its state and offers it as a high score on Stellar:</p>
-          <pre data-src="engine/counter/src/lib.rs"><code>/// Saves the count to Stellar and offers it as a high score there.
+<h1>Commits and actions</h1>
+<p class="lede">A commit saves the record to Stellar while play goes on. An action then calls a contract there.</p>
+<p>The counter commits its state and offers it as a high score:</p>
+<pre data-src="engine/counter/src/lib.rs"><code>/// Saves the count to Stellar and offers it as a high score there.
 pub fn commit(&amp;mut self, delegation: u64) {
     self.only_player(delegation);
     let Config { port, home, .. } = self.config.get();
@@ -24,19 +14,41 @@ pub fn commit(&amp;mut self, delegation: u64) {
     port.client()
         .act(delegation, &amp;home, score.or_throw(CounterError::BadState));
 }</code></pre>
-          <p>The Stellar contract named in <code>act</code> implements this:</p>
-          <pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that runs code after a commit.
+<p>These are the port's functions. Only the contract that holds the record may call them.</p>
+<pre data-src="engine/sdk/src/lib.rs"><code>/// Sends new state to Stellar and keeps the record here.
+fn commit(&amp;mut self, delegation: u64, state: State);
+
+/// Sends the final state to Stellar and gives the record back there.
+fn release(&amp;mut self, delegation: u64, state: State);
+
+/// Asks for `flyby_action` to be called on a Stellar contract after a
+/// commit of the same record, made in this same transaction. Call it before a `release`.
+fn act(&amp;mut self, delegation: u64, contract: &amp;StellarAddress, data: Data);</code></pre>
+<p>The Stellar contract named in <code>act</code> implements this:</p>
+<pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that runs code after a commit.
 pub trait Action {
     /// `app` is the contract whose session asked for this. Check the hub
     /// called (`hub.require_auth()`) and that you trust `app`.
     fn flyby_action(env: Env, app: Address, data: Bytes);
 }</code></pre>
-          <ul>
-            <li>A commit Stellar has not taken yet may be skipped once there is a newer one. Numbers may be skipped, never repeated.</li>
-            <li>If Stellar refuses a commit and its actions together, the state goes first and the actions follow by themselves. An action never runs for a record whose commit Stellar refused.</li>
-            <li>An action runs once, in order, even if the operator crashes. It is dropped if Stellar cannot run it by itself, if your contract refuses it, if a later one ran while it waited for its record, or if its record was taken back while a commit of it waited or the app's last one has left before it is sent. Do not keep the only copy of anything in one.</li>
-            <li>What an action says is the operator's word, like the state itself. Without <a href="/docs/council/">a council</a> it could send one your app never asked for, so do not let the data alone decide over money that was not handed over.</li>
-            <li>Do not call the hub from an action or from <code>flyby_undelegate</code>. It is the hub that calls you, and Stellar does not let a contract be entered twice. That also rules out what calls the hub itself, such as our <a href="/docs/prices/">price oracle</a>, and any read of your own that asks for a <code>record</code>. If an action needs a price, send it along in its data, or let a later call read it.</li>
-            <li>An operator sends one transaction with commits a ledger, for one app at a time. Busy apps take turns, so the more there are, the longer each waits.</li>
-          </ul>
+<section id="good-to-know">
+<h2>Limits</h2>
+<ul>
+<li>A waiting commit may be skipped once there's a newer one. Commit numbers can have gaps but never repeat.</li>
+<li>An operator sends one transaction with commits a ledger, for one app at a time. The more busy apps, the longer the wait.</li>
+<li>Don't call the hub from an action or from <code>flyby_undelegate</code>, as Stellar doesn't let a contract be entered twice. That includes reading a <code>record</code> or our <a href="/docs/prices/">price oracle</a>, so send a price along in the data instead.</li>
+<li>Without <a href="/docs/council/">a council</a> the operator could send an action your app never asked for. Don't let its data alone decide over money that wasn't handed over.</li>
+</ul>
+</section>
+<section id="dropped">
+<h2>Dropped actions</h2>
+<p>Actions run in order and never twice, even if the operator crashes. If Stellar refuses one together with its commit, the state goes first and the action follows. It never runs if Stellar refused the commit itself, and it's dropped if:</p>
+<ul>
+<li>your contract refuses it, or Stellar can't run it even alone</li>
+<li>a later one ran while it waited for its record</li>
+<li>its record was taken back while a commit of it waited</li>
+<li>your app's last record went home first.</li>
+</ul>
+<p>So don't keep the only copy of anything in one.</p>
+</section>
 </article>

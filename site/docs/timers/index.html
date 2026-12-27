@@ -1,10 +1,27 @@
 <title>Timers</title>
 <meta name="description" content="Have a session contract called back every 50 ms or slower, without a server." />
 <article>
-  <h1>Timers</h1>
-  <p class="lede">Your contract can ask to be called back on a schedule, so a game keeps moving when nobody taps.</p>
-          <p>The tasks contract calls yours back. No program of yours has to call it.</p>
-          <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_tick` on the calling contract every `every_ms`
+<h1>Timers</h1>
+<p class="lede">Your contract can ask to be called on a schedule, every 50&nbsp;ms or slower.</p>
+<section id="the-counter-counts-by-itself">
+<h2>Set a timer</h2>
+<p>The tag here is the delegation number, so each record has its own timer.</p>
+<pre data-src="engine/counter/src/lib.rs"><code>/// Counts by itself, `times` times.
+pub fn count_every(&amp;mut self, delegation: u64, ms: u32, times: u32) {
+    self.only_player(delegation);
+    let tasks = self.config.get().tasks;
+    tasks.client().schedule(delegation, ms, times);
+}</code></pre>
+<p>Each tick checks the caller, does its work and returns whether to go on:</p>
+<pre data-src="engine/counter/src/lib.rs"><code>fn flyby_tick(&amp;mut self, delegation: u64) -&gt; bool {
+    ensure(
+        self.config.get().tasks == get_caller(),
+        CounterError::NotAllowed,
+    );
+    self.add(delegation, 1)
+}</code></pre>
+<p>Both sides in full:</p>
+<pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_tick` on the calling contract every `every_ms`
 /// milliseconds, `times` times. Replaces the caller's task with this tag.
 fn schedule(&amp;mut self, tag: u64, every_ms: u32, times: u32);
 
@@ -16,33 +33,23 @@ pub trait FlybyTick {
     /// the tasks contract cannot be called from here.
     fn flyby_tick(&amp;mut self, tag: u64) -> bool;
 }</code></pre>
-          <p>
-            A tick may come late, and missed ticks are not made up in a burst. The operator gives up on a task
-            after ten refused ticks in a row. The task still reads as set, so schedule it again.
-          </p>
-<section id="the-counter-counts-by-itself">
-<h2>A counter that counts by itself</h2>
-<p>The player asks once, and the contract schedules itself. The tag is the delegation number, so each record has a timer of its own.</p><pre data-src="engine/counter/src/lib.rs"><code>/// Counts by itself, `times` times.
-pub fn count_every(&amp;mut self, delegation: u64, ms: u32, times: u32) {
-    self.only_player(delegation);
-    let tasks = self.config.get().tasks;
-    tasks.client().schedule(delegation, ms, times);
-}</code></pre><p>Each tick checks who calls, does its work, and says whether to go on:</p><pre data-src="engine/counter/src/lib.rs"><code>fn flyby_tick(&amp;mut self, delegation: u64) -&gt; bool {
-    ensure(
-        self.config.get().tasks == get_caller(),
-        CounterError::NotAllowed,
-    );
-    self.add(delegation, 1)
-}</code></pre>
 </section>
 <section id="good-to-know">
-<h2>Good to know</h2>
+<h2>Behaviour</h2>
 <ul>
-<li>A tick can be late, so don't count ticks. Look at the clock and move things by the time that passed.</li>
-<li>Return false when the record is gone. A tick that fails ten times in a row is dropped.</li>
-<li>One app can have 1,000 timers and random requests waiting, and all apps together 20,000. The session drops one beyond that and does not come back for it, though it still reads as set. When it is full, contracts that never received a record from Stellar lose theirs first. So let anyone do by hand what a timer should have done. Nobody can do that for a random request: its tag stays taken, so let the player end the round without it.</li>
-<li>One timer can serve many records. Go through them in <code>flyby_tick</code>, a few at a time.</li>
-<li>Cancel it in <code>flyby_release</code>, or let the next tick find nothing and end.</li>
+<li>A tick can be late, and missed ones aren't made up. Move things by the time that passed.</li>
+<li>Return false when the record is gone, or cancel in <code>flyby_release</code>.</li>
+<li>After ten refused ticks in a row a timer is dropped. It still reads as set, so schedule it again.</li>
+<li>One timer can serve many records, a few at a time.</li>
+</ul>
+</section>
+<section id="limits">
+<h2>Limits</h2>
+<p>One app can have 1,000 timers and random requests waiting, and all apps together 20,000. The session drops any beyond that for good, though they still read as set.</p>
+<ul>
+<li>When it's full, contracts that never received a record from Stellar lose theirs first.</li>
+<li>Let anyone do by hand what a timer should have done.</li>
+<li>A dropped random request can't be done by hand, and its tag stays taken. Let the player end the round without it.</li>
 </ul>
 </section>
 </article>
