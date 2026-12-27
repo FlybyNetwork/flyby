@@ -26,8 +26,6 @@ interface Round extends Bets {
   run?: Run;
   /** The ball was seen to rest, or it did before this page came. */
   isTold: boolean;
-  /** `result` has what this page showed on the table. */
-  isCounted?: boolean;
 }
 const nothing = Array<bigint>(SPOTS).fill(0n);
 const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, isThrown: false, isTold: false });
@@ -50,8 +48,8 @@ let result = 0n;
 const told = new Set<number>();
 /** The rounds bet on from this page. */
 const played = new Set<number>();
-/** Rounds whose outcome could not be collected yet, and that this player was not told of. */
-const unsaid = new Set<number>();
+/** Those of them that `result` has, as the contract paid them. */
+const counted = new Set<number>();
 let chip = 1;
 /** The players that the operator's own computers are, once their list is there. */
 let computers: ContractAddress[] = [];
@@ -161,8 +159,6 @@ function land(round: number, seen: Round) {
   const won = due(seen.mine, seen.run!.number);
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
   told.add(round);
-  seen.isCounted = true;
-  result += won - staked;
   // By then the next round has the wheel's place on the page.
   if (roundAt(clock.now()).round !== round) say(`${called(seen.run!.number)}: ${won > staked ? `you won ${dollars(won - staked)}` : won ? `${dollars(won)} of your ${dollars(staked)} came back` : "nothing for you this time"}.`);
 }
@@ -179,25 +175,25 @@ async function settle() {
     let [away, back, lost] = [0n, 0n, 0n];
     for (const one of await me.owed(last, now)) {
       const { amount, round, staked } = one;
-      const isNews = !told.has(round);
-      // It was over before this page came back to it.
-      if (played.has(round) && isNews) result += amount - staked;
-      told.add(round);
+      if (played.has(round) && !counted.has(round)) {
+        counted.add(round);
+        result += amount - staked;
+      }
       if (money !== undefined) money += amount;
       try {
         await guess.until(() => me!.collect(one), () => { if (money !== undefined) money -= amount; }, again);
       } catch (e) {
         // The next round tries again, and the other rounds do not wait for it.
         console.warn("Could not collect:", e);
-        if (isNews) unsaid.add(round);
         continue;
       }
-      const isUnsaid = unsaid.delete(round) || isNews;
+      const isNews = !told.has(round);
+      told.add(round);
       if (one.isVoid) back += amount;
-      else if (isUnsaid && amount) away += amount;
-      else if (isUnsaid && played.has(round)) lost += staked;
+      else if (isNews && amount) away += amount;
+      else if (isNews && played.has(round)) lost += staked;
     }
-    if (lost) say(`${dollars(lost)} of yours lost while this page was away.`);
+    if (lost) say(`${dollars(lost)} of yours lost on an earlier ball.`);
     if (away) say(`${dollars(away)} from an earlier round is in your balance.`);
     if (back) say(`A ball never landed, so your ${dollars(back)} is back.`);
   } catch (e) {
@@ -321,12 +317,7 @@ async function bet(spot: number) {
       await player.bet(round, spot, amount);
       const seen = rounds.get(round);
       if (seen) seen.isThrown = true;
-    }, () => {
-      add(-amount);
-      const seen = rounds.get(round);
-      // The ball was quicker than the answer.
-      if (seen?.isCounted) result -= due(nothing.map((_, i) => (i === spot ? amount : 0n)), seen.run!.number) - amount;
-    }, () => again());
+    }, () => add(-amount), () => again());
   } catch (e) {
     console.warn(e);
     play("refused");

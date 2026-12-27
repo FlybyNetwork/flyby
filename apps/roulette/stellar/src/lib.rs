@@ -73,7 +73,7 @@ impl Roulette {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &table(&env));
         // A session can commit anything. If it is no table, the one it was lent stays.
-        if decode(&state).is_ok() {
+        if let Ok(Some(_)) = decode(&state) {
             env.storage().instance().set(&Key::Last, &state);
         }
     }

@@ -168,6 +168,8 @@ export class Player extends Account {
   async bet(round: number, spot: number, amount: bigint) {
     // Kept before it is sent, as winnings that nobody remembers are never collected.
     this.keep(this.app, [...new Set([...this.rounds(this.app), round])]);
+    // So that a tap right after the last dollar gets new ones.
+    if (this.known) this.known.held -= amount;
     const [salt] = crypto.getRandomValues(new BigUint64Array(1));
     await this.call(bet.invocation(this.app, gas(), { round: BigInt(round), spot: BigInt(spot), amount, salt: salt! }), bet);
   }

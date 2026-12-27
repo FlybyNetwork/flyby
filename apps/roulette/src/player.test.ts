@@ -110,4 +110,9 @@ test("the first chips share one gift from the faucet, and a player with dollars 
   await Promise.all([player.ready(), player.ready()]);
   await player.ready();
   assert.equal(asked.funded.length, 1);
+  // Before anything is read again, the last dollar is gone.
+  await player.bet(3, 17, 1000n * DOLLAR);
+  balances[toBase58(address(9))] = 0n;
+  await player.ready();
+  assert.equal(asked.funded.length, 2);
 });
