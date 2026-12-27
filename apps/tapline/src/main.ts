@@ -54,8 +54,9 @@ const otherPair = pair === PAIRS.btc ? PAIRS.xlm : PAIRS.btc;
 
 const prices: { at: number; price: number }[] = [];
 const bets = new Bets(pair.row);
-/** Seconds before a column starts at which its sales end, as the market has it. */
+/** Seconds before a column starts at which its sales end, and the height of its rows, both as the market has them. */
 let lead = Number(pair.lead);
+let height = pair.row;
 /** How long the page's own calls take, there and back, in milliseconds. */
 let trip = 0;
 /** A square closes here while a tap on it could still arrive in time. */
@@ -126,7 +127,7 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("keeps").textContent = "In one day's tests the pool kept 12 to 18 of every 100 staked.";
+  $("keeps").textContent = "In one day's tests the pool kept 17 to 20 of every 100 staked.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;
@@ -496,7 +497,11 @@ async function open() {
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
   // Bets on the other board go on, and are paid into the same balance.
-  const other = await marketIn(otherPair.file);
+  const [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
+  lead = Number(rules.lead);
+  height = rules.row;
+  bets.height = Number(height);
+  chart.step = Number(height) / 1e8;
   $("pairs").hidden = !other;
   const elsewhere = other && new Player(flyby, engineAddress(other.app));
   wins = missedWins(
@@ -548,9 +553,6 @@ async function open() {
   });
   cameBack(signIn!, notice);
 
-  Tapline.v0_1.config.view({ client, address: app, args: undefined }).then(({ value }) => {
-    lead = Number(value.lead);
-  }, console.warn);
   /** The seconds of the running column, of which this page may have missed some. */
   const recall = async () => {
     const now = Math.floor(engineNow() / 1000);
@@ -629,7 +631,7 @@ async function open() {
     // It takes no taps on a price older than half a second.
     const late = engineNow() - Number(value!.at / 1_000_000n) > 500;
     if (late) return LATE;
-    const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * pair.row);
+    const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * height);
     if (racing) return RACING;
     // The first column that still takes taps.
     const next = firstOnSale(engineNow(), closing());

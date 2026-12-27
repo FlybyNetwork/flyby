@@ -56,6 +56,16 @@ test("the lower edge belongs to a square and the upper one does not", () => {
   }
 });
 
+test("squares are as tall as the market has them, once the page knows", () => {
+  for (const [height, hit] of [[ROW, 0], [2 * ROW, 1]] as const) {
+    const { bets } = page();
+    bets.height = height;
+    bets.open(placed());
+    // In the upper half of a square of twice the height, whose lower edge is at twice the price too.
+    assert.equal(bets.price(SQUARE * 2 * ROW + 1.5 * ROW, into(1)).length, hit, `${height}`);
+  }
+});
+
 test("a jump over the whole square touches it, unless seconds are missing between", () => {
   const over = (seconds: number) => {
     const { bets } = page();
