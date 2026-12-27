@@ -2,6 +2,7 @@ import "./shell.ts";
 import { type Flyby, engineAddress, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
+import { keys } from "../../apps/account.ts";
 import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
@@ -139,76 +140,46 @@ async function choose() {
   }
 }
 
-/** Where this tab keeps the keys to its test counter while that is away. */
-const FLYING = "counter-flying";
+const placeOf = (contracts: { home: string }) => `counter-${contracts.home}`;
 
-function keep(flying: Trip) {
-  if (!(flying.owner instanceof Keypair)) return;
-  const keys = { home: flying.contracts.home, stellar: [...flying.owner.rawSecretKey()], engine: [...flying.key] };
+/** A counter of a throwaway account, which a reload finds again. */
+function throwaway(flyby: Flyby, contracts: { home: string; app: string }) {
   try {
-    sessionStorage.setItem(FLYING, JSON.stringify(keys));
+    const { stellar, engine } = keys(placeOf(contracts));
+    return new Trip(flyby, contracts, Keypair.fromRawEd25519Seed(stellar), engine);
   } catch (e) {
-    console.warn("A reload will lose the counter:", e);
+    console.warn("This browser keeps nothing, so a reload loses the counter:", e);
+    return new Trip(flyby, contracts);
   }
 }
 
-function kept(flyby: Flyby, contracts: { home: string; app: string }) {
-  try {
-    const { home, stellar, engine } = JSON.parse(sessionStorage.getItem(FLYING) ?? "{}");
-    if (home === contracts.home) return new Trip(flyby, contracts, Keypair.fromRawEd25519Seed(Uint8Array.from(stellar)), Uint8Array.from(engine));
-  } catch (e) {
-    console.warn("No counter to go on with:", e);
-  }
-}
-
-const forget = () => {
-  try {
-    sessionStorage.removeItem(FLYING);
-  } catch {
-    // Then there was none.
-  }
-};
-
-/** Goes on with the test counter that this tab had up before a reload, or tells how it came home. */
+/** Shows the counter of an earlier visit, and goes on with it if it is still on the session. */
 async function pickUp(flyby: Flyby, contracts: { home: string; app: string }) {
-  const found = kept(flyby, contracts);
-  if (!found) return;
-  const looking = "Looking for your counter";
-  $("notice").textContent = looking;
-  // Unless the visitor sends up another one meanwhile.
-  while (!trip && !busy) {
-    try {
-      const isUp = await found.resume();
-      const [count, now] = await Promise.all([found.there(), isUp ? found.here(quiet.client) : 0n]);
-      if (trip || busy) return;
-      [onStellar, onSessionNow] = [count, now];
-      if ($("notice").textContent === looking) $("notice").textContent = "";
-      if (isUp) {
-        trip = found;
-        lastFlight = found.delegation;
-        // How many ledgers closed since it left is not known.
-        leftAt = Infinity;
-        log("Your counter is still on the session", String(now));
-        recent.forEach(logFlight);
-        aboard(found);
-        // The reload may have come just after it was asked home.
-        void landLate(found);
-      } else {
-        forget();
-        log(`Home with ${count}`, "");
-      }
-      return show();
-    } catch (e) {
-      console.warn("Could not look for the counter:", e);
-      await new Promise((done) => setTimeout(done, 3000));
-    }
+  try {
+    if (!localStorage.getItem(placeOf(contracts))) return;
+  } catch {
+    return;
   }
+  await step("Looking for your counter", async () => {
+    const found = throwaway(flyby, contracts);
+    onStellar = await found.there();
+    if (!(await found.resume())) return;
+    onSessionNow = await found.here(quiet.client);
+    trip = found;
+    lastFlight = found.delegation;
+    // How many ledgers closed since it left is not known.
+    leftAt = Infinity;
+    log("Your counter is still on the session", String(onSessionNow));
+    aboard();
+    // It may be on its way home already.
+    void landLate(found);
+  }, () => {});
 }
 
-function aboard(flying: Trip) {
+function aboard() {
   $("go").hidden = true;
   $("aboard").hidden = false;
-  void watchCount(flying);
+  void watchCount(trip!);
 }
 
 /** Made for a visitor whose pointer is on the button, so that it is ready when they press it. */
@@ -217,12 +188,12 @@ let spare: Trip | undefined;
 function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?: StellarSigner) {
   const start = performance.now();
   return step(
-    wallet ? "Getting your counter ready" : "Making you a test account on Stellar",
+    wallet || onStellar ? "Getting your counter ready" : "Making you a test account on Stellar",
     async () => {
       if (!trip) {
         $("log").replaceChildren();
-        [onStellar, onSessionNow, adds, changes] = [0n, 0n, [], 0];
-        trip = (!wallet && spare) || new Trip(flyby, contracts, wallet);
+        [onSessionNow, adds, changes] = [0n, [], 0];
+        trip = wallet ? new Trip(flyby, contracts, wallet) : spare || throwaway(flyby, contracts);
         spare = undefined;
         show();
       }
@@ -232,7 +203,6 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       // What Stellar still tells of the last flight is not about this one.
       lastFlight = undefined;
       hero.leave(String(onStellar));
-      keep(trip);
       await trip.handOver();
       hero.away();
       lastFlight = trip.delegation;
@@ -240,7 +210,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       recent.forEach(logFlight);
       leftAt = ledger;
       log("Counter handed over", spent(performance.now() - start));
-      aboard(trip);
+      aboard();
       $("add").focus({ preventScroll: true });
     },
     (e) => {
@@ -282,7 +252,6 @@ function bringHome(flying: Trip) {
 
 function landed(count: bigint, start?: number) {
   onStellar = count;
-  forget();
   hero.land(String(count));
   log(`Home with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
@@ -292,11 +261,11 @@ function landed(count: bigint, start?: number) {
   $("aboard").inert = false;
   $("aboard").hidden = true;
   $("go").hidden = false;
-  $("go").textContent = "Send another up";
+  $("go").textContent = "Send it up again";
   $("go").focus({ preventScroll: true });
 }
 
-/** A counter that was given up on, or asked home before a reload, may still land. */
+/** A counter that was given up on, or sent home from another page, may still land. */
 async function landLate(flying: Trip, start?: number) {
   while (trip === flying) {
     await new Promise((done) => setTimeout(done, 2000));
@@ -378,9 +347,10 @@ async function start() {
   void readHub(flyby.status, takeEntries);
   $("alone").hidden = !!flyby.status.council;
 
+  await pickUp(flyby, contracts);
   const near = () => {
     if (trip || spare) return;
-    spare = new Trip(flyby, contracts);
+    spare = throwaway(flyby, contracts);
     // If it fails it is tried again, and said, once they press.
     spare.prepare().catch(console.warn);
   };
@@ -404,8 +374,7 @@ async function start() {
   $("commit").onclick = () => trip && onSessionNow !== onStellar && void commit(trip);
   $("home").onclick = () => trip && void bringHome(trip);
   show();
-  $("notice").textContent = "";
-  void pickUp(flyby, contracts);
+  if (!trip) $("notice").textContent = "";
 }
 
 $("still").onclick = () => {

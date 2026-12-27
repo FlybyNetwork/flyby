@@ -11,12 +11,6 @@ export const TIMER = { ms: 50n, times: 20n };
 
 export class Trip {
   delegation?: bigint;
-  readonly flyby;
-  readonly contracts;
-  /** Whose counter it is. */
-  readonly owner;
-  /** Of its player on the session. With it and the owner a page finds the counter again after a reload. */
-  readonly key;
   #ready?: Promise<void>;
   #user;
   #player;
@@ -24,19 +18,16 @@ export class Trip {
   #home;
 
   constructor(
-    flyby: Flyby,
-    contracts: { home: string; app: string },
-    /** A throwaway test account, unless a wallet signs. */
-    owner: Keypair | StellarSigner = Keypair.random(),
-    key = crypto.getRandomValues(new Uint8Array(32)),
+    readonly flyby: Flyby,
+    readonly contracts: { home: string; app: string },
+    /** Whose counter it is: a throwaway test account, unless a wallet signs. */
+    readonly owner: Keypair | StellarSigner = Keypair.random(),
+    /** The key of the player on the session. Keep it to find the counter there after a reload. */
+    player = crypto.getRandomValues(new Uint8Array(32)),
   ) {
-    this.flyby = flyby;
-    this.contracts = contracts;
-    this.owner = owner;
-    this.key = key;
     const { network } = flyby.status;
     this.#user = addressOf(owner);
-    this.#player = flyby.wallet(key);
+    this.#player = flyby.wallet(player);
     this.#app = engineAddress(contracts.app);
     this.#home = new StellarCounter({
       ...clientOptions(network, owner),
@@ -67,18 +58,12 @@ export class Trip {
     this.delegation = id;
   }
 
-  /** Goes on with a counter that is still on the session. False once it is home. */
+  /** Goes on with a counter that is still on the session. False if it is home, or gets there meanwhile. */
   async resume() {
-    const held = await this.#record();
-    if (!held) return false;
-    const isHome = async () => (await this.#record())?.delegation !== held.delegation;
-    if (held.rollback_from) {
-      // It was asked to come home, so the session lets go of it any moment.
-      await until(500, isHome);
-      return false;
-    }
-    if (!(await this.flyby.arrived(held.delegation, isHome))) return false;
-    this.delegation = held.delegation;
+    const id = (await this.#record())?.delegation;
+    const isHome = async () => (await this.#record())?.delegation !== id;
+    if (id === undefined || !(await this.flyby.arrived(id, isHome))) return false;
+    this.delegation = id;
     return true;
   }
 

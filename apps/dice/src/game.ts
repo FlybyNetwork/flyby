@@ -51,18 +51,12 @@ export class Game {
     this.delegation = id;
   }
 
-  /** Goes on with a game that is still open. False once the score is home. */
+  /** Goes on with a game that is still open. False if the score is home, or gets there meanwhile. */
   async resume() {
-    const held = await this.#record();
-    if (!held) return false;
-    const isHome = async () => (await this.#record())?.delegation !== held.delegation;
-    if (held.rollback_from) {
-      // It was asked to come home, so the session lets go of it any moment.
-      await until(500, isHome);
-      return false;
-    }
-    if (!(await this.#flyby.arrived(held.delegation, isHome))) return false;
-    this.delegation = held.delegation;
+    const id = (await this.#record())?.delegation;
+    const isHome = async () => (await this.#record())?.delegation !== id;
+    if (id === undefined || !(await this.#flyby.arrived(id, isHome))) return false;
+    this.delegation = id;
     return true;
   }
 
