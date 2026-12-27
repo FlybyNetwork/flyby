@@ -4,7 +4,7 @@
   <h1>Pay by the second</h1>
   <p class="lede">Set what someone earns a second, and until when. The pay builds up on the session, and can be sent to their Stellar account at any moment. What is not earned comes back.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/stream</code></pre>
-  <p>The page shows both ends: you pay, and a second account made for the page earns. Copy it for wages, rent, a parking meter, or access that stops when the money does.</p>
+  <p>The page shows both ends: you log in with a Stellar wallet or a passkey and pay, and unless you name another account, you earn it, too. Copy it for wages, rent, a parking meter, or access that stops when the money does.</p>
   <section id="terms">
     <h2>The payer signs the terms on Stellar</h2>
     <p>Each stream is one record. The contract on Stellar sends the rate, the end and both addresses along when it hands the record over. An account and a contract have addresses of different lengths, so the length of the first goes with them.</p>
@@ -33,7 +33,7 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
   <section id="limits">
     <h2>What to know before you copy it</h2>
     <ul>
-      <li>If nobody is named, the page pays an account it made, whose key is only in that browser. <code>sendOn</code> in <code>apps/stream/src/earner.ts</code> moves the money out. For real pay, make the field required and leave that account out.</li>
+      <li>If nobody is named, the page pays whoever logged in. For real pay, make the field required.</li>
       <li>The worker's Stellar account has to exist. For a token other than XLM it also has to accept that token.</li>
       <li>The payer can stop at any moment. If they should not, ask for the worker's signature in <code>end</code> as well.</li>
       <li>Pay goes on until the session acts on an early end. That takes a few seconds, but if the session is away for two hours, it is two hours' pay. The operator could also wait on purpose. Nothing is earned past the end time.</li>

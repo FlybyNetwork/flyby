@@ -33,6 +33,14 @@ test("says that a cash-out has arrived, with a link, once Stellar has paid it", 
   assert.deepEqual(notice.links.map(({ href }) => href), [`https://testnet.steexp.com/account/${ACCOUNT}`]);
 });
 
+test("the link of a passkey's account goes to a contract", async () => {
+  const me = Object.assign(player(), { account: ACCOUNT.replace("G", "C") });
+  notice.textContent = await cashOut(me, testnet, async () => {});
+  me.paid();
+  await turn();
+  assert.deepEqual(notice.links.map(({ href }) => href), [`https://testnet.steexp.com/contract/${me.account}`]);
+});
+
 test("says so too when Stellar was quicker than the page", async () => {
   const me = player();
   notice.textContent = await cashOut(me, testnet, async () => me.paid());

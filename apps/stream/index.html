@@ -22,7 +22,8 @@
     <main>
       <header>
         <h1>Stream</h1>
-        <p>You have <b id="balance">–</b> XLM. Test money only.</p>
+        <p><b id="balance"></b> Test money only.</p>
+        <button id="account" type="button">Sign up / Log in</button>
       </header>
 
       <section class="meter" aria-label="The pay so far">
@@ -35,11 +36,10 @@
       <div class="ends">
         <section aria-labelledby="payer">
           <h2 id="payer">You pay</h2>
-          <button id="start" disabled>Get 100 test XLM</button>
           <form>
             <label>XLM a second <input id="rate" type="number" min="0" step="any" value="0.25" /></label>
             <label>For how many seconds, 259,000 at most <input id="time" type="number" min="1" max="259000" step="1" value="120" /></label>
-            <label class="wide">To which Stellar account <input id="to" autocomplete="off" spellcheck="false" /></label>
+            <label class="wide">To which Stellar account <input id="to" autocomplete="off" spellcheck="false" placeholder="Your own, if you leave it empty" /></label>
             <button id="open" disabled>Start paying</button>
             <button id="fund" type="button" disabled hidden>Add the money</button>
             <button id="end" type="button" class="quiet" disabled>End it now</button>
@@ -52,9 +52,7 @@
           <p>Normally this is another person's screen. Here it is on yours, so you can press their button too.</p>
           <button id="collect" disabled>Send it to Stellar now</button>
           <ul id="payouts" aria-label="Payouts"></ul>
-          <p>If you name no account, the pay goes to one made for this page. Its key is only in this browser, and is gone if you clear its data. Send what it holds to an account of your own, all but 2 XLM:</p>
-          <label class="wide">Your Stellar account <input id="away" autocomplete="off" spellcheck="false" placeholder="G…" /></label>
-          <button id="sendon" class="quiet" disabled>Send it on</button>
+          <p>If you name no account, you pay yourself: it arrives in the account you logged in with.</p>
         </section>
       </div>
 
