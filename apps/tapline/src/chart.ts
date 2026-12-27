@@ -135,8 +135,8 @@ export class Chart {
   private tag = 0;
   private colours: Record<Name, string>;
   private shades: string[];
-  /** Width of one figure, by the font's size. */
-  private wide = new Map<number, number>();
+  /** Width of one figure in a font of one pixel, once it is known. */
+  private wide = 0;
 
   constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, tapped: (column: number, row: number) => void) {
     this.canvas = canvas;
@@ -151,7 +151,7 @@ export class Chart {
       this.box = { width: canvas.clientWidth, height: canvas.clientHeight };
     }).observe(canvas);
     this.box = { width: canvas.clientWidth, height: canvas.clientHeight };
-    void document.fonts.load(`300 12px ${FONT}`).then(() => this.wide.clear());
+    void document.fonts.load(`300 12px ${FONT}`).then(() => (this.wide = 0));
     // Unlike "pointerdown", never a right-click, a swipe or a pinch.
     canvas.addEventListener("click", (e) => {
       if (!this.isOnBoard(e.offsetX, e.offsetY)) return;
@@ -271,12 +271,11 @@ export class Chart {
 
   /** How wide one figure is; they all are as wide as each other. */
   private figure(size: number) {
-    let wide = this.wide.get(size);
-    if (!wide) {
-      this.font(size);
-      this.wide.set(size, (wide = this.pen.measureText("0").width));
+    if (!this.wide) {
+      this.font(100);
+      this.wide = this.pen.measureText("0").width / 100;
     }
-    return wide;
+    return this.wide * size;
   }
 
   draw({ now, prices, board, marked, marks, lead, others = [] }: Scene) {
@@ -605,8 +604,12 @@ export class Chart {
       pen.globalAlpha = 1 - gone;
       pen.textAlign = "left";
       pen.textBaseline = "middle";
+      const more = `+${there.length - SHOWN}`;
+      const left = x + inset + SHOWN * (side + 3);
+      pen.fillStyle = colours.panel;
+      pen.fillRect(left - 1, y + inset - 2, more.length * this.figure(8) + 2, side + 4);
       pen.fillStyle = colours.ink;
-      pen.fillText(`+${there.length - SHOWN}`, x + inset + SHOWN * (side + 3), y + inset + side / 2 + 0.5);
+      pen.fillText(more, left, y + inset + side / 2 + 0.5);
     }
     pen.globalAlpha = 1;
   }
