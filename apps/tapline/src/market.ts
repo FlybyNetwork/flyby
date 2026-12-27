@@ -78,3 +78,16 @@ export function remember(prices: { at: number; price: number }[], at: number, pr
 export function columnAt(ms: number) {
   return Math.floor(ms / 1000 / COLUMN);
 }
+
+/** The market that a file beside the page names, or nothing if this session has none. Other failures say nothing of
+ * that, so they are thrown, and whoever asks tries again. */
+export async function marketIn(file: string) {
+  const answer = await fetch(`/${file}`);
+  if (!answer.ok && answer.status !== 404) throw new Error(`/${file} answered ${answer.status}`);
+  const text = await answer.text();
+  try {
+    return JSON.parse(text) as { hub: string; operator: number; app: string };
+  } catch {
+    // A server may answer with a page of its own instead of 404. What `answer.json()` throws then differs by browser.
+  }
+}

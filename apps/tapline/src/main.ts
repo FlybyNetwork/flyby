@@ -14,7 +14,7 @@ import { passkey } from "../../passkey.ts";
 import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, exactly, inUnits, PAIRS, remember, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, exactly, inUnits, marketIn, PAIRS, remember, STAKES } from "./market.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player } from "./player.ts";
 import { missedWins } from "./wins.ts";
@@ -49,14 +49,17 @@ const prices: { at: number; price: number }[] = [];
 const marks = new Map<string, Mark>();
 const settled = new Set<string>();
 let board: Board | undefined;
-/** The other board is a page of its own, and a tap there must not cost more than was picked here. */
+/** The other board is a page of its own, and a tap there costs what was picked here. */
 const STAKE = "tapline-stake";
 let stake = 1;
-try {
-  stake = STAKES.find((one) => String(one) === localStorage.getItem(STAKE)) ?? stake;
-} catch {
-  // A browser that blocks site data is told so once the session is opened.
+function readStake() {
+  try {
+    stake = STAKES.find((one) => String(one) === localStorage.getItem(STAKE)) ?? stake;
+  } catch {
+    // A browser that blocks site data is told so once the session is opened.
+  }
 }
+readStake();
 const named = (dollars: number) => `$${dollars < 1 ? dollars.toFixed(2) : dollars}`;
 let ahead = Number.NEGATIVE_INFINITY;
 let player: Player | undefined;
@@ -111,12 +114,19 @@ if (pair !== PAIRS.btc) {
   // Who has played before does not see that.
   $("terms").prepend("These squares pay less than Bitcoin's. ");
 }
-choices($("stakes"), STAKES, stake, named, (dollars) => {
+const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;
   try {
     localStorage.setItem(STAKE, String(dollars));
   } catch {}
 });
+// Another tab, or the page they come back from, may have changed it.
+for (const news of ["storage", "pageshow"]) {
+  addEventListener(news, () => {
+    readStake();
+    showStake(stake);
+  });
+}
 
 const breaks = new Breaks();
 /** Someone who has tapped needs no telling how. */
@@ -417,21 +427,19 @@ function closed(why: string) {
 for (const file of new Set([PAIRS.btc.file, pair.file])) whenMoved(`/${file}`, () => location.reload());
 
 async function open() {
-  const market = await fetch(`/${pair.file}`).then((r) => r.json() as Promise<{ hub: string; operator: number; app: string }>).catch((e) => {
-    // An answer that is no market: XLM has none here, and Bitcoin's goes on.
-    if (pair === PAIRS.xlm && e instanceof SyntaxError) location.replace("/");
-    throw e;
-  });
+  const market = await marketIn(pair.file);
+  if (!market) {
+    // XLM has none here, and Bitcoin's goes on.
+    if (pair === PAIRS.xlm) location.replace("/");
+    throw new Error(`There is no market in ${pair.file}`);
+  }
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
   const flyby = await openFlyby(GATEWAY, { expect: market });
   const app = engineAddress(market.app);
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
   // Bets on the other board go on, and are paid into the same balance.
-  const other = await fetch(`/${otherPair.file}`).then((r) => r.json() as Promise<{ app: string }>).catch((e) => {
-    // Any other failure says nothing of whether there is one, so all of this is tried again.
-    if (!(e instanceof SyntaxError)) throw e;
-  });
+  const other = await marketIn(otherPair.file);
   $("pairs").hidden = !other;
   const elsewhere = other && new Player(flyby, engineAddress(other.app));
   wins = missedWins(

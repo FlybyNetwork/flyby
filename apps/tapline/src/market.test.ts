@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DOLLAR, exactly, inUnits, STAKES } from "./market.ts";
+import { DOLLAR, exactly, inUnits, marketIn, STAKES } from "./market.ts";
 
 test("every stake is a whole number of units", () => {
   assert.deepEqual(STAKES.map(inUnits), [DOLLAR / 10n, DOLLAR, 5n * DOLLAR]);
@@ -14,4 +14,16 @@ test("a square says exactly what it pays, at every stake and multiplier", () => 
     }
   assert.equal(exactly(0.109), "0.109");
   assert.equal(exactly(1.1), "1.10");
+});
+
+test("a board that this session does not have is told apart from trouble with the server", async (t) => {
+  const answers = (body: string, status: number) => t.mock.method(globalThis, "fetch", async () => new Response(body, { status }));
+  answers('{"hub":"C","operator":1,"app":"A"}', 200);
+  assert.deepEqual(await marketIn("market-xlm.json"), { hub: "C", operator: 1, app: "A" });
+  answers("", 404);
+  assert.equal(await marketIn("market-xlm.json"), undefined);
+  answers("<!doctype html>", 200);
+  assert.equal(await marketIn("market-xlm.json"), undefined);
+  answers("Bad gateway", 502);
+  await assert.rejects(marketIn("market-xlm.json"), /502/);
 });

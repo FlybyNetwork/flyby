@@ -8,7 +8,8 @@ export function able(button: HTMLButtonElement, can: boolean) {
   button.ariaDisabled = String(!can);
 }
 
-/** A row of choices, one of them on. As between any radio buttons, Tab goes to that one and the arrow keys to the others. */
+/** A row of choices, one of them on. As between any radio buttons, Tab goes to that one and the arrow keys to the others.
+ * Returns what puts another one on. */
 export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name: (one: T) => string, take: (one: T) => void) {
   const row = all.map((one) => {
     const button = document.createElement("button");
@@ -34,6 +35,7 @@ export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name
     next.focus();
     next.click();
   });
+  return mark;
 }
 
 /** What a template's page does with its buttons: one at a time, and each only while
