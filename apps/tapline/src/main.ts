@@ -567,9 +567,7 @@ async function open() {
     const next = columnAt(engineNow() + Number(pair.lead) * 1000) + 1;
     const unsold = whyUnsold(next, engineNow());
     if (unsold) return unsold;
-    // The keeper opens each column well before, unless the contract says that the pool loses too fast.
-    const { value: room } = await Tapline.v0_1.room.view({ client, address: app, args: { column: BigInt(next) } });
-    return room === null ? "No new squares for now: the pool lost too much lately, or its keeper is away" : "No square is open right now";
+    return "No square is open right now";
   };
 
   let asking = false;
