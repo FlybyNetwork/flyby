@@ -73,13 +73,30 @@
                 <tr><th>Your test dollars</th><td>The session's faucet gives them to you there, so no transaction of yours is on Stellar. The operator issued them on Stellar, and Flyby's hub contract holds as many as the session owes.</td></tr>
                 <tr><th>Your balance while you play</th><td>The session</td></tr>
                 <tr><th>Taps, odds, wins and losses</th><td>The session, in Tapline's contract</td></tr>
-                <tr><th>What all players staked and got back</th><td>A contract on Stellar for each board, linked <a href="#live">below</a>. About once a minute, if a tap was settled, Tapline's contract adds up all of them and the operator writes the totals there.</td></tr>
+                <tr><th>What all players staked and got back</th><td>Stellar, <a href="#totals">added up for each board</a>. Tapline's contract sums it, and the operator writes it there within a minute or two of a change.</td></tr>
                 <tr><th>The price</th><td>The session, in a feed contract</td></tr>
                 <tr><th>Your cash-out</th><td>A Stellar transaction, paid from the hub to your account</td></tr>
               </tbody>
             </table>
           </div>
           <p>So Stellar can show you what came out, and how much of all stakes players got back. For a single tap, and for the sums behind the totals, you rely on the session.</p>
+          <div class="table" id="totals">
+            <table>
+              <thead><tr><th>Read from Stellar</th><th>Bitcoin</th><th>XLM</th></tr></thead>
+              <tbody>
+                <tr><th>Taps settled</th><td class="n">…</td><td class="n">…</td></tr>
+                <tr><th>Staked</th><td class="n">…</td><td class="n">…</td></tr>
+                <tr><th>Paid back</th><td class="n">…</td><td class="n">…</td></tr>
+                <tr><th>Back of every $100 staked</th><td class="n">…</td><td class="n">…</td></tr>
+                <tr><th>Held for pool and open taps</th><td class="n">…</td><td class="n">…</td></tr>
+                <tr><th>Counted since</th><td>…</td><td>…</td></tr>
+                <tr><th>Contract</th><td>…</td><td>…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p id="t-btc" role="status">Reading from Stellar.</p>
+          <p id="t-xlm" role="status" hidden></p>
+          <p>To check it yourself, call <code>totals</code> on the contract with any Stellar tool; it needs no key of ours. While a board runs, the numbers are in the record that the contract lent to the session, which Flyby's hub on Stellar keeps, and <code>totals</code> reads them from there.</p>
           <p>The app makes your session key in this browser and keeps it here. Clear the browser's data and it is gone, with whatever test money it held. What you cashed out stays in your account on Stellar, which your passkey or your wallet opens.</p>
         </div>
       </section>
@@ -172,8 +189,6 @@
               <tr><th>Hub on Stellar</th><td id="s-hub"></td></tr>
               <tr><th>Tapline, on the session</th><td id="s-app"></td></tr>
               <tr><th>Its XLM board</th><td id="s-app-xlm"></td></tr>
-              <tr><th>Its totals, on Stellar</th><td id="s-home"></td></tr>
-              <tr><th>Those of the XLM board</th><td id="s-home-xlm"></td></tr>
               <tr><th>Price feeds, on the session</th><td id="s-feed"></td></tr>
               <tr><th>Block target</th><td id="s-target"></td></tr>
               <tr><th>Blocks right now</th><td id="s-speed">Measuring</td></tr>

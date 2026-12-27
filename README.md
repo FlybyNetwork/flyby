@@ -33,8 +33,8 @@ It is a testnet prototype that nobody has audited, and [you trust the session's 
 
 Flyby knows nothing about the apps on it: a record is just bytes, and any Thruput contract runs on a session unchanged.
 
-- **Tapline** (`apps/tapline`), a tap-trading game, is the reference app. Single taps stay on the session. About once a minute,
-  if a tap was settled, its contract commits the totals of each market to Stellar: taps settled, staked, paid out and held.
+- **Tapline** (`apps/tapline`), a tap-trading game, is the reference app. Single taps stay on the session. Within a minute or two
+  of a change, its contract commits the totals of each market to Stellar: taps settled, staked, paid out and held.
 - **Exchange** (`apps/exchange`) is an order book for XLM against a test dollar. Our market maker quotes both sides, and
   the page says how much of the trading is its own.
 - **Overgrow** (`apps/overgrow`) is a garden game for eight, without money. The top 20 are written to Stellar after

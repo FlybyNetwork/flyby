@@ -18,6 +18,10 @@ export interface Totals {
      * Payouts of wins, and stakes given back.
      */
     paid: bigint;
+    /**
+     * When the market was made, in Unix seconds.
+     */
+    since: bigint;
     staked: bigint;
     taps: bigint;
 }

@@ -26,6 +26,8 @@ pub struct Totals {
     pub paid: i128,
     /// The tokens in the market's contract: the pool, and the stakes of open taps.
     pub held: i128,
+    /// When the market was made, in Unix seconds.
+    pub since: u64,
 }
 
 #[contracttype]
@@ -71,7 +73,8 @@ impl Tapline {
         env.storage().instance().set(&Key::Totals, &state);
     }
 
-    /// As the market last wrote them. Nothing before the first time.
+    /// As the market last wrote them. Nothing before the first time. While its record is lent to a session, they are
+    /// in the hub's copy of that.
     pub fn totals(env: Env) -> Result<Option<Totals>, Error> {
         let away = hub(&env).record(&env.current_contract_address(), &record(&env));
         decode(&away.map_or_else(|| stored(&env), |r| r.state))
@@ -114,7 +117,7 @@ fn decode(state: &Bytes) -> Result<Option<Totals>, Error> {
     if state.is_empty() {
         return Ok(None);
     }
-    let bytes: BytesN<64> = state.try_into().map_err(|_| Error::BadState)?;
+    let bytes: BytesN<72> = state.try_into().map_err(|_| Error::BadState)?;
     let bytes = bytes.to_array();
     let number = |i: usize| i128::from_be_bytes(bytes[i * 16..][..16].try_into().unwrap());
     Ok(Some(Totals {
@@ -122,5 +125,6 @@ fn decode(state: &Bytes) -> Result<Option<Totals>, Error> {
         staked: number(1),
         paid: number(2),
         held: number(3),
+        since: u64::from_be_bytes(bytes[64..].try_into().unwrap()),
     }))
 }

@@ -4,7 +4,7 @@ import { type Flyby, toEngine } from "@flyby/sdk";
 import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Tapline } from "./tapline.ts";
-import { homeOf } from "./totals.ts";
+import { homeOf, look, rowsOf } from "./totals.ts";
 
 test("a market says itself where its totals are, and one that does not answer is not taken for one without", async (t) => {
   const app = new Uint8Array(32).fill(1) as ContractAddress;
@@ -14,4 +14,34 @@ test("a market says itself where its totals are, and one that does not answer is
   const ask = () => homeOf({ client: {} } as Flyby, app);
   assert.deepEqual([await ask(), await ask(), await ask()], [home, undefined, undefined], "none yet, and too old to have any");
   await assert.rejects(ask(), /offline/);
+});
+
+test("a page shows a board's totals, or says why it has none", async (t) => {
+  const app = new Uint8Array(32).fill(1) as ContractAddress;
+  const home = StrKey.encodeContract(Buffer.alloc(32, 7));
+  let book: unknown = { port: app, home: toEngine(home) };
+  t.mock.method(Tapline.v0_1.book, "view", async () => ({ value: book }));
+  const session = Promise.resolve({ client: {} } as Flyby);
+  const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, since: 1_798_000_000n };
+  assert.deepEqual(await look(session, app, async () => ({ totals, isLent: true })), { home, totals, note: undefined });
+  const cases: [string, RegExp, Awaited<ReturnType<typeof look>>][] = [
+    ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isLent: false }))],
+    ["not lent", /does not have the record yet/, await look(session, app, async () => ({ totals: undefined, isLent: false }))],
+    ["not told", /nothing is written yet/, await look(session, app, async () => ({ totals: undefined, isLent: true }))],
+    ["Stellar is down", /Stellar did not answer/, await look(session, app, async () => Promise.reject(new Error("offline")))],
+    ["no session", /session did not answer/, await look(Promise.reject(new Error("offline")), app)],
+    ["no such board", /does not know where that board is/, await look(session, undefined)],
+  ];
+  for (const [name, says, { note, home: linked }] of cases) {
+    assert.match(note!, says, name);
+    assert.equal(!!linked, !["no session", "no such board"].includes(name), name);
+  }
+  book = null;
+  assert.match((await look(session, app)).note!, /no contract on Stellar/);
+});
+
+test("the totals are shown in dollars, with what came back of every hundred", () => {
+  const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, since: 1_798_000_000n };
+  assert.deepEqual(rowsOf(totals).slice(0, 5), ["1,234", "$9.00", "$5.57", "61.88", "$2,003.43"]);
+  assert.equal(rowsOf({ ...totals, taps: 0n, staked: 0n, paid: 0n })[3], "–");
 });
