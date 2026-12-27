@@ -1,21 +1,22 @@
-import { engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
+import { type ContractSigner, engineAddress, type Flyby, gas, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { Account, type How } from "../../account.ts";
+import { Account, TooLittle } from "../../account.ts";
+import type { SignedIn } from "../../signin.ts";
+import { WalletError } from "../../wallet.ts";
 import { answers } from "./book.ts";
 import { Exchange } from "./exchange.ts";
 
 export const START = 1000;
 
-export const steps = (how: How) => [
-  {
-    test: "Make a test account on Stellar",
-    wallet: "Find your account on Stellar's test network",
-    passkey: "Make your passkey, and an account on Stellar that only it can spend from",
-  }[how],
-  `Deposit ${START} test XLM` + { test: "", wallet: ", which you approve in your wallet", passkey: ", which you approve with your passkey" }[how],
+export const steps = (how: SignedIn["how"]) => [
+  "Look up your account on Stellar",
+  `Deposit ${START.toLocaleString("en")} test XLM, which you approve ${how === "wallet" ? "in your wallet" : "with your passkey"}`,
   "Wait for it to reach the exchange",
   `Let the exchange take what you trade, up to ${(START * 1000).toLocaleString("en")} of each`,
 ];
+
+type At = (step: number) => void;
+type Sent = (hash: string) => void;
 
 export interface NewOrder {
   buy: boolean;
@@ -56,6 +57,32 @@ export class Trader extends Account {
       if (stateBlockHeight >= this.since) return value;
       if (Date.now() > end) throw new Error("The session does not show the last order yet");
     }
+  }
+
+  /** Whether a deposit of whoever signed in was approved, and has not been seen on the session yet. */
+  get isComing() {
+    return !!this["kept"](this.account).get();
+  }
+
+  /** Moves the deposit from the account that signed in, which has to approve it, and lets the exchange take what is traded. */
+  async bring(who: SignedIn, at: At, sent: Sent, fill = refill) {
+    const signer = await who.signer();
+    try {
+      await this.start(at, sent, signer);
+    } catch (e) {
+      if (!(e instanceof TooLittle)) throw e;
+      // It is test money, so nobody has to go and find some.
+      await fill(this.flyby.status.network, who.address, 2n * BigInt(START) * TOKEN);
+      await this.start(at, sent, signer);
+    }
+  }
+
+  /** Goes on with what `bring` had begun when the page was closed. It asks for no approval, as nobody pressed anything. */
+  async finish(who: SignedIn, at: At, sent: Sent) {
+    const signer = await who.signer();
+    const no = () => Promise.reject(new WalletError("Nobody was there to approve it"));
+    const silent: StellarSigner | ContractSigner = "payer" in signer ? { ...signer, approve: no } : { ...signer, signTransaction: no };
+    await this.start(at, sent, silent);
   }
 
   protected override async inPlay() {

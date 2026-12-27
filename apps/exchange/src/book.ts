@@ -39,6 +39,14 @@ export function foresee({ buy, price, lots, rest }: { buy: boolean; price: numbe
   return buy ? { xlm: met.lots, dollars: -met.cost - open * price, open } : { xlm: -met.lots - open, dollars: met.cost, open };
 }
 
+/** What an order that was pressed a while ago costs now, or nothing if the market has moved past it. */
+export function stillCosts({ buy, price, lots, rest }: { buy: boolean; price: number; lots: number; rest: boolean }, now: number, levels: Level[], own: Offer[]) {
+  // An offer on the other side of the price would trade at once.
+  if (rest) return buy === price < now ? price * lots : undefined;
+  const found = meet(levels, lots, own);
+  return found.lots === lots && (buy ? found.worst <= price : found.worst >= price) ? found.cost : undefined;
+}
+
 /** The furthest an order that trades at once may go when the offers move before it
  * lands: 0.2% past the `worst` one shown. The page says so. */
 export const limit = (buy: boolean, worst: number) => (buy ? Math.ceil(worst * 1.002) : Math.floor(worst * 0.998));

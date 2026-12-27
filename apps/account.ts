@@ -99,7 +99,11 @@ export class Account {
     const now = await this.flyby.balance(this.coin, this.address, this.since);
     // The deposit is here, so the next one is a new one, whichever account it is from.
     if (now >= TOKEN) {
-      for (const key of Object.keys(localStorage)) if (key.startsWith(`${this.deposits}-`)) localStorage.removeItem(key);
+      // Another account that signed in here may have one of its own on the way.
+      const from = owner() && [owner(), this.stellar.publicKey()];
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(`${this.deposits}-`) && (!from || from.includes(key.slice(this.deposits.length + 1)))) localStorage.removeItem(key);
+      }
     }
     return now;
   }

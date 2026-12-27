@@ -249,3 +249,15 @@ test("money leaves only to whoever signed in, whatever account it came from", as
   await player.cashOut(player.account);
   assert.deepEqual(asked.exits, [first]);
 });
+
+test("a deposit that another account has on its way is still known after this one's has arrived", async () => {
+  const { Account: Signed, claim } = await page();
+  const { flyby } = session();
+  claim("app", first);
+  const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
+  const place = (account: string) => `app-deposit-${100n * TOKEN}-hub-1-${account}`;
+  localStorage.setItem(place(second), "signed");
+  await player.start(none, none, signer(first));
+  await player.balance();
+  assert.deepEqual([stored(place(first)), stored(place(second))], [null, "signed"]);
+});
