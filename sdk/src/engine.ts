@@ -122,7 +122,7 @@ class Transport extends HttpTransport {
   }
 }
 
-export function connect(rpcUrl: string, options?: HttpTransportOptions) {
+export async function connect(rpcUrl: string, options?: HttpTransportOptions) {
   return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new Transport(rpcUrl, options).open() });
 }
 

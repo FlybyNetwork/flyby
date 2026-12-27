@@ -113,10 +113,39 @@ test("a session opened ahead is the one that is entered, and one that failed is 
   await new Promise((done) => setTimeout(done, 20));
   assert.deepEqual([opened, held], [1, false]);
   ready("gateway");
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual([opened, funded], [2, 1]);
   await play();
   assert.deepEqual([opened, funded, me()?.seat], [2, 1, 7]);
   await play();
   assert.deepEqual([opened, funded], [2, 2]);
+});
+
+test("whoever goes in while the session cannot be opened ahead has it opened again", async () => {
+  let opened = 0;
+  opens = async () => {
+    if (++opened === 1) throw new Error("Nobody answers.");
+    return {};
+  };
+  ready("gateway");
+  await play().catch(() => play());
+  assert.deepEqual([opened, me()?.seat], [2, 7]);
+});
+
+test("funds that were refused when the session was opened ahead are asked for again", async () => {
+  let asked = 0;
+  fund = () => {
+    if (++asked === 1) throw new sdk.NotTaken("Too many faucet calls");
+  };
+  ready("gateway");
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(asked, 1);
+  join = (seat) => {
+    if (asked < 2) throw new sdk.NotTaken("This account has no session tokens");
+    someone(seat, "me", { alive: false });
+  };
+  await play();
+  assert.deepEqual([asked, me()?.seat], [2, 7]);
 });
 
 test("nobody waits longer to get in than the session takes to tell of it", async () => {

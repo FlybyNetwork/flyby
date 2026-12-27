@@ -67,6 +67,16 @@ test("a session is opened in one trip there and back", async (t) => {
   assert.equal(flyby?.status.operator, 3);
 });
 
+test("an address that is none fails once, for whoever asked", async (t) => {
+  const lost: unknown[] = [];
+  const hear = (e: unknown) => void lost.push(e);
+  process.on("unhandledRejection", hear);
+  t.after(() => process.off("unhandledRejection", hear));
+  await assert.rejects(openFlyby("localhost:1"));
+  await sleep(50);
+  assert.deepEqual(lost, []);
+});
+
 test("events are followed in a browser whose streams cannot be looped over", async (t) => {
   // Safari before 27. Only for what is piped, as Node's own requests loop over theirs.
   const { pipeThrough } = ReadableStream.prototype;

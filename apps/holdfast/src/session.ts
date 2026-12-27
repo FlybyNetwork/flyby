@@ -95,7 +95,7 @@ let watched: string | undefined;
 type Opened = Promise<{ match: Match; player: Shooter; fund(): Promise<void>; bots: string[]; region?: string; hear: Set<Watcher>; since: number; stop(): void }>;
 let opened: Opened | undefined;
 
-/** Opens the session for an `enter` to come, which tells what goes wrong. */
+/** Opens the session as the player presses play, for the `enter` that follows once the page is ready, which tells what goes wrong. */
 export const ready = (where: string | Arena[]) => void open(where).catch(() => {});
 
 /** The session and its news, once for as long as the page lives. */
@@ -116,7 +116,8 @@ async function begin(where: string | Arena[]) {
   const player = new Shooter(flyby, game.app, key());
   // While the match is read.
   let first: Promise<void> | undefined = player.fund();
-  first.catch(() => {});
+  // One that failed is asked for again.
+  first.catch(() => (first = undefined));
   const fund = () => {
     const asked = first ?? player.fund();
     first = undefined;
@@ -135,8 +136,8 @@ async function begin(where: string | Arena[]) {
     unfollow();
     letGo();
   };
-  for (let i = 0; !match.isRead; i++) {
-    if (i > 1000) {
+  for (const start = performance.now(); !match.isRead; ) {
+    if (performance.now() - start > 10_000) {
       stop();
       await giveUp(where, region);
       throw new Error("No news comes from the session. Try again.");
