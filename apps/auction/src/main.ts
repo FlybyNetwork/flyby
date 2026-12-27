@@ -3,13 +3,15 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons, guesses } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
+import { pressAgain, signInFirst } from "../../first.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
 import { ended, unsure } from "../../send.ts";
-import { Bidder, LEAST } from "./bidder.ts";
+import { startSignIn } from "../../signin.ts";
+import { payable } from "../../trust.ts";
+import { WalletError } from "../../wallet.ts";
+import { Bidder, LEAST, NAME, type Owner, START } from "./bidder.ts";
 
-const { flyby, contracts } = await join();
-const me = new Bidder(flyby, contracts);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 
@@ -28,6 +30,22 @@ const guess = guesses();
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
+
+const joined = join();
+/** Before the player's keys are read. */
+const signIn = startSignIn({
+  app: NAME,
+  name: "Sealed bids",
+  line: `You get ${START} test XLM to bid with.`,
+  network: async () => (await joined).flyby.status.network,
+  button: $("account"),
+  stays: () => {
+    const parts = [balance >= TOKEN / 100n ? `${xlm(balance)} test XLM` : "", seen.bid ? `a deposit of ${xlm(seen.bid.deposit)} XLM` : ""];
+    return parts.filter(Boolean).join(" and ") || undefined;
+  },
+});
+const { flyby, contracts } = await joined;
+const me = new Bidder(flyby, contracts);
 
 const lot = () => lots.find((l) => l.id === chosen);
 /** Whether it went to a session before this one, where its number now is another sale's. */
@@ -48,9 +66,10 @@ const { on, say, draw } = buttons(() => {
   const { bid } = seen;
   return [
     ...(ready ? [] : ["start"]),
-    ...(balance >= TOKEN ? ["out", "sell"] : []),
+    "sell",
+    ...(balance >= TOKEN ? ["out"] : []),
     ...(more ? ["older"] : []),
-    ...(now === "bidding" && !bid && ready ? ["bid"] : []),
+    ...(now === "bidding" && !bid ? ["bid"] : []),
     ...(now === "showing" && bid && !bid.shown ? ["show"] : []),
     ...(now === "over" && bid ? ["refund"] : []),
     ...(now === "late" && (ready || bid || me.isSeller(lot()!)) ? ["settle"] : []),
@@ -191,14 +210,47 @@ async function stellar() {
 const plain = (_: string, value: unknown) => (typeof value === "bigint" ? String(value) : value);
 const value = (id: string) => $<HTMLInputElement>(id).value;
 
+const FORM = ["amount", "deposit", "what", "time"];
+const off = (id: string) => say(id === "bid" ? "You are in. This one takes no bid from you now." : "You are in.");
+// What concerns a bid that is there already is not pressed again for an account with other keys.
+signInFirst(signIn, document, "#start, #sell, #bid, #show, #settle, #refund, #cancel, #out", (id) =>
+  ["start", "sell", "bid"].includes(id) ? JSON.stringify({ id, form: FORM.map(value) }) : undefined, off);
+/** What was pressed before the page started over for whoever signed in. */
+async function goOn(wanted: string) {
+  const { id, form }: { id: string; form: string[] } = JSON.parse(wanted);
+  FORM.forEach((field, i) => { $<HTMLInputElement>(field).value = form[i]!; });
+  await stellar();
+  await again();
+  pressAgain($(id), off);
+}
+
+/** What they have to approve on Stellar themselves. */
+async function asSeller<T>(work: (seller: Owner) => Promise<T>) {
+  const who = await signIn.need();
+  // It is also where the seller is paid.
+  await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
+  const seller = await who.signer();
+  say(`${who.how === "passkey" ? "Confirm it on your device" : "Approve it in your wallet"}. Stellar then takes about 10 seconds.`);
+  try {
+    return await work(seller);
+  } catch (e) {
+    throw e instanceof WalletError ? new Error("you did not approve it") : e;
+  }
+}
+
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
   await me.start(() => {}, () => {});
   await again();
   return "Your test money is here.";
 });
-on("out", "Cashing out", () => cashOut(me, flyby, again));
+on("out", "Cashing out", async () => {
+  await payable(flyby.status.network, await signIn.need(), flyby.status.tokens[0]!.stellar, say);
+  say("Cashing out");
+  return cashOut(me, flyby, again);
+});
 on("sell", "Putting it up for sale on Stellar", async () => {
-  const id = await me.sell(value("what").trim(), Number(value("time")));
+  const [title, time] = [value("what").trim(), Number(value("time"))];
+  const id = await asSeller((seller) => me.sell(seller, title, time));
   await stellar().catch(unsure);
   choose(id);
   return "It is for sale. You are paid on Stellar if someone buys it. Send bidders this page's address, which now leads to it.";
@@ -220,6 +272,13 @@ async function hoping(bid: NonNullable<typeof seen.bid>, call: () => Promise<unk
 }
 on("bid", "Sealing your bid", async () => {
   const [amount, deposit] = [typed(value("amount")), typed(value("deposit"))];
+  if (!ready) {
+    say("Getting your test money first. Stellar takes about 10 seconds.");
+    await me.start(() => {}, () => {});
+    await again();
+    if (phase() !== "bidding") return "Your test money is here, but bidding on this one is over.";
+    say("Sealing your bid");
+  }
   const call = () => me.bid(lot()!, amount, deposit);
   // One that cannot go through keeps its form in view.
   if (deposit < amount || deposit > balance || deposit < LEAST) await call().then(again);
@@ -242,7 +301,7 @@ on("refund", "Taking back your deposit", async () => {
 });
 on("cancel", "Asking Stellar to call it off", async () => {
   const { id, auction } = lot()!;
-  await me.cancel(id);
+  await asSeller((seller) => me.cancel(seller, id));
   say("Stellar has your request. Waiting for the session to act on it.");
   const sale = await ended(async () => (await me.look(auction)).sale);
   if (!sale) return "Stellar has your request, but the session has not acted on it. Until it does, the sale goes on.";
@@ -274,3 +333,5 @@ const often = () => stellar().catch(console.warn).finally(() => setTimeout(often
 often();
 $("notice").textContent = "";
 draw();
+const wanted = signIn.wanted();
+if (wanted) goOn(wanted).catch(console.warn);
