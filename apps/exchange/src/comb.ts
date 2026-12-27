@@ -45,7 +45,7 @@ const KEPT = 5;
 /** Milliseconds a cell takes to come or go, and a trade to get from the book to the price. */
 const FADE = 160;
 const FLIGHT = 500;
-const TICKS = [1, 1.5, 2, 2.5, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000];
+const TICKS = [1, 1.5, 1.75, 2, 2.5, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000];
 
 /** Prices that share a row, so that `far` of them fit in `rows`. It only goes back to fewer with room to spare, or the
  * book would jump to and fro. */
@@ -266,9 +266,9 @@ export class Comb {
 
     const recent = prices.filter((p) => p.at > now - 20_000);
     const far = [...recent, ...bids.slice(0, KEPT), ...asks.slice(0, KEPT)].reduce((most, p) => Math.max(most, Math.abs(p.price - price)), 0);
-    // The words at the top and the bottom have that much to themselves.
+    // The words at the top and the bottom have that much to themselves, and a large offer goes on in the row after its own.
     const rim = height > 500 ? 36 : 25;
-    const rows = Math.floor((height / 2 - rim) / pitch) - 1;
+    const rows = Math.floor((height / 2 - rim) / pitch) - 2;
     this.ticks = perRow(Math.min(far, price * 0.05), rows, this.ticks);
     this.middle = this.middle ? ease(this.middle, price, 200) : price;
     const { ticks, middle } = this;
