@@ -92,11 +92,12 @@ function letGo() {
 const SILENT_MS = 3000;
 /** Where the game now played is named. */
 let watched: string | undefined;
-type Opened = Promise<{ match: Match; player: Shooter; fund(): Promise<void>; bots: string[]; region?: string; hear: Set<Watcher>; since: number; stop(): void }>;
+type Opened = Promise<{ match: Match; player: Shooter; fund(): Promise<void>; bots: string[]; region?: string; hear: Set<Watcher>; since: number; isUsed: boolean; stop(): void }>;
 let opened: Opened | undefined;
 
 /** Opens the session as the player presses play, for the `enter` that follows once the page is ready, which tells what goes wrong. */
 export function ready(where: string | Arena[]) {
+  if (opened) return;
   const before = [...failed];
   // The same region is asked again then, as the player has not been told of anything.
   open(where).catch(() => {
@@ -157,7 +158,7 @@ async function begin(where: string | Arena[]) {
   }
   if (watched !== file) whenMoved(file, () => watched === file && location.reload(), game.app);
   watched = file;
-  return { match, player, fund, bots: game.bots, region, hear, since: performance.now(), stop };
+  return { match, player, fund, bots: game.bots, region, hear, since: performance.now(), isUsed: false, stop };
 }
 
 /** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on, as do those of earlier calls. */
@@ -167,7 +168,7 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
   // A page that was busy for that long has yet to hear what came meanwhile.
   if (old && old.match.quiet() > SILENT_MS) await wait(50);
   if (old && old.match.quiet() > SILENT_MS) {
-    const region = typeof where === "string" ? undefined : where.find((r) => r.name === old.region), stood = performance.now() - old.since - old.match.quiet() < 1000;
+    const region = typeof where === "string" ? undefined : where.find((r) => r.name === old.region), stood = old.isUsed && performance.now() - old.since - old.match.quiet() < 1000;
     // Asked at once, or a line that comes back between the two would tell of one region and not of the other.
     const [answered] = region ? await Promise.all([answers(region), giveUp(where, region.name)]) : [];
     if (region && answered && !stood) failed.delete(region.name);
@@ -177,6 +178,7 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
     else if (region) failed.delete(region.name);
   }
   const session = await open(where);
+  session.isUsed = true;
   const { match, player, bots, region, stop } = session;
   const seat = await stand(session).catch(async (e) => {
     stop();

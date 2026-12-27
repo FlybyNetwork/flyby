@@ -455,6 +455,17 @@ test("a region that fails as it is opened ahead is asked again when the player g
   assert.match(location.href, /region=eu/);
 });
 
+test("a region whose line went down between the opening ahead and the going in is kept", async (t) => {
+  const { location } = browse(t, "?region=eu", ["eu", "us"]);
+  ready(ARENAS);
+  await new Promise((done) => setTimeout(done, 50));
+  match.quiet = () => 4000;
+  t.mock.method(performance, "now", ((now) => () => now() + 4000)(performance.now.bind(performance)));
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.deepEqual([seated.region, new URL(location.href).searchParams.get("region")], ["eu", "eu"]);
+});
+
 test("a session gone silent is opened again if its region answers, and given up for another if not", async (t) => {
   const { asked, down } = browse(t, "?region=eu", ["eu", "us"]);
   ({ stop } = await enter(ARENAS, {}));

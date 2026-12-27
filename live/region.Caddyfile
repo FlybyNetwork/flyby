@@ -1,17 +1,15 @@
 # What every region serves: its session, and Holdfast.
 # With ONLY_FROM set to addresses, nobody else gets an answer.
 {
-	# The pages promise that nobody's address is written down.
+	# No log of visits: any error about one may name the visitor's address. What is left is about certificates.
 	log {
-		# It names whoever a line broke to. What it could not reach is logged as an error besides.
-		exclude http.handlers.reverse_proxy
+		exclude http
 		format filter {
 			wrap json
 			fields {
-				request>remote_ip delete
-				request>remote_port delete
-				request>client_ip delete
-				request>headers delete
+				remote_addr delete
+				remote delete
+				user_agent delete
 			}
 		}
 	}
