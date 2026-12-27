@@ -23,7 +23,7 @@ export function startTravel() {
   const steps = [...document.querySelectorAll<HTMLButtonElement>("#steps button")];
   const style = getComputedStyle(canvas);
   const colour = (name: string) => style.getPropertyValue(`--${name}`).trim();
-  const [paper, ink, mark, dim] = ["paper", "ink", "mark", "dim"].map(colour) as [string, string, string, string];
+  const [ink, paper, mark, dim, faint] = ["ink", "paper", "mark", "edge", "faint"].map(colour) as [string, string, string, string, string];
   let zoom = 0;
   let moving = 0;
 
@@ -39,8 +39,8 @@ export function startTravel() {
     const x = (s: number) => left + (s / span) * (width - left - (small ? 18 : 60));
     const last = (x(0) * -1 + width) / (x(1) - x(0));
     const [session, stellar] = [height * 0.36, height * 0.76];
-    const text = (s: string, at: number, y: number, fill = paper, weight = 400, size = small ? 11 : 13) => {
-      pen.font = `${weight} ${size}px "Martian Mono Variable", monospace`;
+    const text = (s: string, at: number, y: number, fill = ink, weight = 400, size = small ? 11 : 13) => {
+      pen.font = `${weight} ${size}px "Geist Mono Variable", monospace`;
       pen.fillStyle = fill;
       const wide = pen.measureText(s).width;
       pen.fillText(s, Math.min(at, width - wide - 8), y);
@@ -60,18 +60,18 @@ export function startTravel() {
     const solid = Math.min(1, Math.max(0, (5 - gap) / 3.5));
     if (solid < 1) {
       pen.globalAlpha = 1 - solid;
-      for (let i = Math.ceil(from / BLOCK); i * BLOCK < last; i++) line(x(i * BLOCK), session - 22, x(i * BLOCK), session, dim, 1.5);
+      for (let i = Math.ceil(from / BLOCK); i * BLOCK < last; i++) line(x(i * BLOCK), session - 22, x(i * BLOCK), session, dim, 1);
       pen.globalAlpha = 1;
     }
     pen.fillStyle = dim;
     pen.globalAlpha = solid;
     pen.fillRect(0, session - 22, width, 22);
     pen.globalAlpha = 1;
-    line(0, session, width, session, paper, 2);
-    line(0, stellar, width, stellar, paper, 2);
+    line(0, session, width, session, faint, 1);
+    line(0, stellar, width, stellar, faint, 1);
     for (let s = FIRST_LEDGER; s < last; s += LEDGER) {
       const w = Math.min(26, (x(LEDGER) - x(0)) * 0.6);
-      pen.fillStyle = paper;
+      pen.fillStyle = ink;
       pen.fillRect(x(s) - w / 2, stellar - w / 2, w, w);
     }
 
@@ -81,7 +81,7 @@ export function startTravel() {
     pen.fillRect(x(COLUMN_FROM), session - 74, x(COLUMN_FROM + 5) - x(COLUMN_FROM), 30);
     if (zoom > 0.97) {
       pen.setLineDash([4, 5]);
-      line(x(CASHED), session, x(PAID), stellar, mark, 3);
+      line(x(CASHED), session, x(PAID), stellar, mark, 1.5);
       pen.setLineDash([]);
       const w = Math.min(26, (x(LEDGER) - x(0)) * 0.6) + 8;
       pen.fillStyle = mark;
@@ -97,19 +97,19 @@ export function startTravel() {
       if (alpha) pen.globalAlpha = alpha;
       pen.fillStyle = mark;
       pen.beginPath();
-      pen.arc(x(at), session, 8, 0, 7);
+      pen.arc(x(at), session, 5, 0, 7);
       pen.fill();
-      pen.strokeStyle = ink;
+      pen.strokeStyle = paper;
       pen.lineWidth = 2;
       pen.stroke();
       const tall = at === CASHED ? -32 : 26;
-      text(name, x(at) - 6, session + tall, mark, 700);
-      if (note) text(note, x(at) - 6, session + tall + 18, paper);
+      text(name, x(at) - 6, session + tall, mark, 500);
+      if (note) text(note, x(at) - 6, session + tall + 18, ink);
       pen.globalAlpha = 1;
     }
-    if (zoom > 0.97) text("Lands on Stellar", x(PAID) - 20, stellar + 38, mark, 700);
-    text("Session", left - 6, small ? 18 : 22, paper, 700);
-    text("Stellar", left - 6, stellar - 26, paper, 700);
+    if (zoom > 0.97) text("Lands on Stellar", x(PAID) - 20, stellar + 38, mark, 500);
+    text("Session", left - 6, small ? 18 : 22, ink, 500);
+    text("Stellar", left - 6, stellar - 26, ink, 500);
 
     const blocks = Math.round(span / BLOCK).toLocaleString("en-US");
     const ledgers = Math.max(0, Math.floor((span - FIRST_LEDGER) / LEDGER) + 1);
@@ -142,5 +142,5 @@ export function startTravel() {
     draw();
   };
   new ResizeObserver(draw).observe(canvas);
-  void document.fonts.load('700 13px "Martian Mono Variable"').then(draw);
+  void document.fonts.load('500 13px "Geist Mono Variable"').then(draw);
 }

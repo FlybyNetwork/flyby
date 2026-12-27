@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Breaks } from "./breaks.ts";
+import { Breaks, secondsLeft } from "./breaks.ts";
 
 /** What is shown every 100 ms, for each letter: `x` in a short break, `c` closed for longer, `.` on sale. */
 function shown(course: string) {
@@ -28,4 +28,11 @@ test("a break after nobody looked for minutes is a new one", () => {
 
 test("anything else is told at once", () => {
   assert.equal(shown("cc..xxcc.."), "cc....cc..");
+});
+
+test("the board counts down in a break that says when it ends", () => {
+  assert.equal(secondsLeft("Squares open in 42 s"), 42);
+  assert.equal(secondsLeft("No squares now, as prices often jump at this time. Back in 7 s"), 7);
+  assert.equal(secondsLeft("Short break: the price is late. Your squares stay."), undefined);
+  assert.equal(secondsLeft(""), undefined);
 });

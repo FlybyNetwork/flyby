@@ -1,5 +1,5 @@
-import "@fontsource-variable/bricolage-grotesque/wdth.css";
-import "@fontsource-variable/martian-mono";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./site.css";
 import "./reading.css";
 import { startChrome } from "./chrome.ts";

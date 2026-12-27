@@ -5,8 +5,12 @@ export const PAST = 14;
 /** Rows asked for, all of which show while the price runs. Fewer do in a calm market, so that it still moves. */
 export const ROWS = 17;
 const FEWEST = 7;
-/** Pixels that a row keeps, if that leaves the fewest. */
-const LOWEST = 24;
+/** Pixels that a row keeps, if that leaves the fewest: under a finger, or under a mouse. */
+const LOWEST = matchMediaOf("(pointer: coarse)") ? 44 : 26;
+/** The tests have no browser. */
+function matchMediaOf(query: string) {
+  return typeof matchMedia === "function" && matchMedia(query).matches;
+}
 /** A square that pays more than this many hundredths does not have to be in view. */
 const FAR = 1000;
 
@@ -25,6 +29,8 @@ export interface Mark {
   sure?: number;
   /** When it turned out not to have been taken, to fade it out. */
   dropped?: number;
+  /** What its square says then. */
+  why?: string;
 }
 
 /** Another player's tap. */
@@ -57,6 +63,12 @@ export interface Scene {
   lead: number;
   /** Those on one square together. */
   others?: Iterable<Other[]>;
+  /** What a tap costs now, in dollars, to say what the square under the mouse would pay. */
+  stake?: number;
+  /** Shows someone new a square to tap. */
+  hint?: boolean;
+  /** Seconds until squares are sold again, in a break that has an end. */
+  back?: number;
 }
 
 /** The first column still on sale that many milliseconds before it starts. */
@@ -68,9 +80,6 @@ export function payAt(board: Board | undefined, column: number, row: number) {
   return board.pays[(column - board.column) * ROWS + row - board.row] ?? 0;
 }
 
-/** A stake on a chip too small for a dollar sign. */
-export const onChip = (stake: number) => (stake < 1 ? String(stake).slice(1) : String(stake));
-
 /** Rows needed to show the line, the player's squares and those with a fair chance, with the price `middle` in the centre. Prices count in rows. */
 export function rowsFor(middle: number, line: number[], board: Board | undefined, marks: Iterable<{ row: number }>) {
   let far = 0;
@@ -81,13 +90,15 @@ export function rowsFor(middle: number, line: number[], board: Board | undefined
   return Math.min(ROWS, Math.max(FEWEST, 2 * far));
 }
 
-const NAMES = ["ink", "faint", "rule", "mark", "on-mark", "win", "loss", "panel", "cell", "cell-high"] as const;
+const NAMES = ["paper", "ink", "faint", "rule", "edge", "mark", "on-mark", "win", "loss", "panel", "cell", "cell-high"] as const;
 type Name = (typeof NAMES)[number];
 /** Shades between a square that hardly ever wins and one that mostly does. */
 const SHADES = 24;
 /** What fades does so in this many milliseconds. */
 const FADE = 260;
-const FONT = '"Martian Mono Variable", monospace';
+/** A tap that was not taken says so this long. */
+const TOLD_MS = 1300;
+const FONT = '"Geist Mono Variable", monospace';
 /** Others' marks in one square. Any more are a number. */
 const SHOWN = 3;
 
@@ -108,11 +119,16 @@ interface Cell {
   shown: number;
 }
 
+/** What a longer break shows: every square, all alike and without its odds. */
+const EMPTY: Board = { column: 0, row: 0, pays: Array<number>(ROWS * COLUMNS).fill(800) };
+
 export class Chart {
   private canvas: HTMLCanvasElement;
   /** Row height in dollars. */
   private step: number;
-  private digits: number;
+  /** Kept, as to make one for every price would take a fifth of a frame's drawing. */
+  private rowFormat: Intl.NumberFormat;
+  private priceFormat: Intl.NumberFormat;
   private pen: CanvasRenderingContext2D;
   private middle = 0;
   private rows = ROWS;
@@ -135,23 +151,29 @@ export class Chart {
   private tag = 0;
   private colours: Record<Name, string>;
   private shades: string[];
+  /** Those of the odds: the likelier a square, the brighter. */
+  private inks: string[];
+  /** The square shown to someone new. */
+  private hinted?: { column: number; row: number };
   /** Width of one figure in a font of one pixel, once it is known. */
   private wide = 0;
 
   constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, tapped: (column: number, row: number) => void) {
     this.canvas = canvas;
     this.step = Number(row) / 1e8;
-    this.digits = digits;
+    this.rowFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: this.step < 1 ? 5 : 0, maximumFractionDigits: 8 });
+    this.priceFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
     this.pen = canvas.getContext("2d")!;
     const style = getComputedStyle(canvas);
     this.colours = Object.fromEntries(NAMES.map((name) => [name, style.getPropertyValue(`--${name}`).trim()])) as Record<Name, string>;
     this.shades = Array.from({ length: SHADES + 1 }, (_, i) => mix(this.colours.cell, this.colours["cell-high"], i / SHADES));
+    this.inks = Array.from({ length: SHADES + 1 }, (_, i) => mix(this.colours.faint, this.colours.ink, within((1.7 * i) / SHADES)));
     // Read once here and not in each frame, where it would have the browser lay the page out.
     new ResizeObserver(() => {
       this.box = { width: canvas.clientWidth, height: canvas.clientHeight };
     }).observe(canvas);
     this.box = { width: canvas.clientWidth, height: canvas.clientHeight };
-    void document.fonts.load(`300 12px ${FONT}`).then(() => (this.wide = 0));
+    void document.fonts.load(`400 12px ${FONT}`).then(() => (this.wide = 0));
     // Unlike "pointerdown", never a right-click, a swipe or a pinch.
     canvas.addEventListener("click", (e) => {
       if (!this.isOnBoard(e.offsetX, e.offsetY)) return;
@@ -221,10 +243,10 @@ export class Chart {
   private get size() {
     const { width: all, height: tall } = this.box;
     const small = all < 640;
-    const [width, height] = [all - Math.max(small ? 54 : 76, this.tag), tall - (small ? 20 : 26)];
+    const [width, height] = [all - Math.max(small ? 54 : 76, this.tag), tall - (small ? 22 : 28)];
     // Narrow screens show fewer seconds, so a square stays big enough to tap, but no less of what is on sale.
-    const future = small ? 21 + Math.min(10, this.lead / 1000) : COLUMNS * COLUMN;
-    const past = small ? 5 : PAST;
+    const future = small ? 24 + Math.min(10, this.lead / 1000) : COLUMNS * COLUMN;
+    const past = small ? 4 : PAST;
     return { width, height, second: width / (past + future), past, small };
   }
 
@@ -257,7 +279,7 @@ export class Chart {
 
   /** The lowest price of a row, in dollars. */
   label(row: number) {
-    return (row * this.step).toLocaleString("en-US", { minimumFractionDigits: this.step < 1 ? 5 : 0, maximumFractionDigits: 8 });
+    return this.rowFormat.format(row * this.step);
   }
 
   /** The lowest row to ask for. */
@@ -265,7 +287,7 @@ export class Chart {
     return Math.floor(this.middle / this.step - ROWS / 2) + 1;
   }
 
-  private font(size: number, weight = 300) {
+  private font(size: number, weight = 400) {
     this.pen.font = `${weight} ${size}px ${FONT}`;
   }
 
@@ -278,7 +300,7 @@ export class Chart {
     return this.wide * size;
   }
 
-  draw({ now, prices, board, marked, marks, lead, others = [] }: Scene) {
+  draw({ now, prices, board, marked, marks, lead, others = [], stake, hint, back }: Scene) {
     this.board = board;
     this.lead = lead;
     const { canvas, pen, colours } = this;
@@ -301,7 +323,7 @@ export class Chart {
     /** How far a fade goes in this frame. */
     const step = Math.min(1, (at - this.drawn) / FADE);
     this.drawn = at;
-    const { width, height, second, past } = this.size;
+    const { width, height, second, past, small } = this.size;
     const mine = [...marks];
     const start = now - past * 1000;
     const wanted = rowsFor(this.middle / this.step, prices.filter(({ at }) => at >= start).map(({ price }) => price / this.step), board, this.aimed ? [...mine, this.aimed] : mine);
@@ -317,38 +339,48 @@ export class Chart {
     const first = this.boxAt(0, height);
     const end = this.boxAt(width, 0);
     const tip = { x: this.x(now), y: this.y(last.price) };
+    const gate = this.x(now + lead);
 
     pen.save();
     pen.beginPath();
     pen.rect(0, 0, width, height);
     pen.clip();
     this.grid(first, end, tip.x, this.x(firstOnSale(now, lead) * COLUMN * 1000), width, height);
-    pen.setLineDash([2, 5]);
-    pen.lineWidth = 1;
-    pen.strokeStyle = colours.faint;
-    pen.beginPath();
-    pen.moveTo(tip.x, 0);
-    pen.lineTo(tip.x, height);
-    pen.stroke();
-    pen.setLineDash([]);
-    const text = Math.max(9.5, Math.min(12.5, columnWidth / 8, rowHeight / 2.6));
-    this.squares(first, end, columnWidth, rowHeight, text, width, step, marked);
+    // In half pixels: a size that is new in every frame has all its letters made again.
+    const text = Math.round(2 * Math.max(11, Math.min(16, columnWidth / 7.4, rowHeight / 3))) / 2;
+    this.squares(first, end, columnWidth, rowHeight, text, width, step, marked, mine, at, stake, back);
+    this.fade(width, height);
+    this.closing(tip.x, gate, height);
+    if (back !== undefined) this.countdown(back, (gate + width) / 2, height);
+    this.hint(hint, last.price, columnWidth, rowHeight, text, at);
     for (const mark of mine) this.mark(mark, columnWidth, rowHeight, text, at);
     for (const there of others) this.others(there, columnWidth, rowHeight, at);
 
-    pen.lineWidth = 2;
+    pen.lineWidth = small ? 2 : 2.5;
     pen.lineJoin = "round";
-    pen.strokeStyle = colours.ink;
+    const trail = pen.createLinearGradient(0, 0, tip.x, 0);
+    trail.addColorStop(0, `${colours.ink}30`);
+    trail.addColorStop(0.7, colours.ink);
+    pen.strokeStyle = trail;
     pen.beginPath();
     for (const { at, price } of prices) pen.lineTo(this.x(at), this.y(price));
     pen.lineTo(tip.x, tip.y);
     pen.stroke();
     pen.fillStyle = colours.ink;
     pen.beginPath();
-    pen.arc(tip.x, tip.y, 4, 0, 7);
+    pen.arc(tip.x, tip.y, small ? 4 : 5, 0, 7);
     pen.fill();
+    pen.globalAlpha = 0.35;
+    pen.lineWidth = 1;
+    pen.strokeStyle = colours.ink;
+    pen.beginPath();
+    pen.arc(tip.x, tip.y, small ? 8 : 10, 0, 7);
+    pen.stroke();
+    pen.globalAlpha = 1;
+    // The line goes through a square that it touched, but not through its words.
+    for (const mark of mine) if (mark.state === "hit" || mark.state === "won") this.caption(mark, columnWidth, rowHeight, text, at, true);
     pen.restore();
-    this.scales(first, end, last.price, tip.y);
+    this.scales(first, end, last.price, tip.y, tip.x, gate);
   }
 
   /** Whole behind the line, and gone where the squares begin. */
@@ -374,14 +406,116 @@ export class Chart {
     pen.stroke();
   }
 
+  /** Large, in the middle of the squares. */
+  private countdown(seconds: number, x: number, height: number) {
+    const { pen, colours } = this;
+    this.font(Math.min(88, height / 5), 350);
+    pen.textAlign = "center";
+    pen.textBaseline = "middle";
+    pen.fillStyle = colours.ink;
+    pen.fillText(String(seconds), x, height / 2);
+  }
+
+  /** The board runs out into the ground at its edges. */
+  private fade(width: number, height: number) {
+    const { pen, colours } = this;
+    const edge = (x: number, y: number, toX: number, toY: number, ...box: [number, number, number, number]) => {
+      const fade = pen.createLinearGradient(x, y, toX, toY);
+      fade.addColorStop(0, colours.paper);
+      fade.addColorStop(1, `${colours.paper}00`);
+      pen.fillStyle = fade;
+      pen.fillRect(...box);
+    };
+    const [side, low] = [Math.min(110, width / 9), Math.min(56, height / 9)];
+    edge(width, 0, width - side, 0, width - side, 0, side, height);
+    edge(0, 0, 0, low, 0, 0, width, low);
+    edge(0, height, 0, height - low, 0, height - low, width, low);
+  }
+
+  /** Now, and the line at which sales end: a square closes as its left side gets there. Between them nothing is sold. */
+  private closing(now: number, gate: number, height: number) {
+    const { pen, colours } = this;
+    pen.save();
+    pen.beginPath();
+    pen.rect(now, 0, gate - now, height);
+    pen.clip();
+    pen.lineWidth = 1;
+    pen.strokeStyle = colours.rule;
+    pen.beginPath();
+    for (let y = -(gate - now); y < height; y += 7) {
+      pen.moveTo(now, y + gate - now);
+      pen.lineTo(gate, y);
+    }
+    pen.stroke();
+    pen.restore();
+    pen.strokeStyle = colours.edge;
+    pen.setLineDash([2, 5]);
+    pen.beginPath();
+    pen.moveTo(now, 0);
+    pen.lineTo(now, height);
+    pen.stroke();
+    pen.setLineDash([]);
+    pen.beginPath();
+    pen.moveTo(Math.round(gate) - 0.5, 0);
+    pen.lineTo(Math.round(gate) - 0.5, height);
+    pen.stroke();
+  }
+
+  /** The four corners of a square. */
+  private corners(x: number, y: number, width: number, height: number) {
+    const { pen } = this;
+    const [left, top, right, bottom] = [x + 2.5, y + 2.5, x + width - 2.5, y + height - 2.5];
+    const long = Math.min(12, width / 5, height / 4);
+    pen.lineWidth = 1.5;
+    pen.beginPath();
+    for (const [cx, sx] of [[left, 1], [right, -1]] as const) {
+      for (const [cy, sy] of [[top, 1], [bottom, -1]] as const) {
+        pen.moveTo(cx + sx * long, cy);
+        pen.lineTo(cx, cy);
+        pen.lineTo(cx, cy + sy * long);
+      }
+    }
+    pen.stroke();
+  }
+
+  /** Marks one square level with the line, and another once that one closes. */
+  private hint(on: boolean | undefined, price: number, width: number, height: number, text: number, at: number) {
+    const { pen, colours, now, lead } = this;
+    if (!on || this.hover || this.aim) return;
+    const next = firstOnSale(now, lead);
+    const level = Math.floor(price / this.step);
+    if (!this.hinted || this.hinted.column < next || Math.abs(this.hinted.row - level) > 1) this.hinted = { column: next + 1, row: level };
+    const { column, row } = this.hinted;
+    if (!payAt(this.board, column, row)) return;
+    const x = this.x(column * COLUMN * 1000);
+    const y = this.y((row + 1) * this.step);
+    pen.strokeStyle = pen.fillStyle = colours.mark;
+    pen.globalAlpha = this.calm.matches ? 1 : 0.78 + 0.22 * Math.cos(at / 420);
+    this.corners(x, y, width, height);
+    if (height > 4.4 * text) this.under("tap", x, y, width, height, text);
+    pen.globalAlpha = 1;
+  }
+
+  /** A few small words below the figure of a square. */
+  private under(words: string, x: number, y: number, width: number, height: number, text: number) {
+    const { pen } = this;
+    const size = Math.max(10, text * 0.72);
+    this.font(size);
+    pen.textAlign = "left";
+    pen.textBaseline = "middle";
+    pen.fillText(words, Math.max(4, x + (width - words.length * this.figure(size)) / 2), y + height / 2 + text * 1.2);
+  }
+
   /** What is on sale, each square in the shade of its chance. One that is not any more fades. */
   private squares(
     first: { row: number }, end: { column: number; row: number },
     columnWidth: number, rowHeight: number, text: number, width: number, step: number,
-    marked: Scene["marked"],
+    marked: Scene["marked"], mine: Mark[], at: number, stake?: number, back?: number,
   ) {
     const { pen, colours, board, now } = this;
-    if (board?.pays.some(Boolean)) this.sold = board;
+    // Before a longer break the squares go column by column. During it, all of them show where they will be.
+    if (back !== undefined) this.sold = EMPTY;
+    else if (board?.pays.some(Boolean)) this.sold = board;
     const { sold, bottom } = this;
     const shut = sold && sold !== board ? sold : undefined;
     this.grey = within(this.grey + (shut ? step : -step));
@@ -399,41 +533,50 @@ export class Chart {
         cell.shown = Math.min(1, cell.shown + 2 * step);
       }
     }
+    /** Squares that still say why a tap on them was not taken. */
+    const told = new Set(mine.filter(({ dropped }) => dropped && at - dropped < TOLD_MS).map(({ column, row }) => `${column}/${row}`));
     const over = this.aimed ?? (this.hover && this.boxAt(this.hover.x, this.hover.y));
     const figure = this.figure(text);
-    this.font(text);
-    pen.textAlign = "left";
-    pen.textBaseline = "middle";
-    const seen: [Cell, number, number][] = [];
+    const isOver = (c: number, r: number) => over?.column === c && over.row === r;
+    const picked = over && (this.aimed || (over.column >= opens && !shut && payAt(board, over.column, over.row) && !marked(over.column, over.row)));
+    /** Room for what a tap would pay below the odds. */
+    const says = picked && stake && rowHeight > 4.4 * text && payAt(board, over.column, over.row);
+    const seen: [Cell, number, number, number][] = [];
     for (const [key, cell] of this.cells) {
       if (cell.shown <= 0) {
         this.cells.delete(key);
         continue;
       }
-      if (marked(cell.column, cell.row)) continue;
+      if (marked(cell.column, cell.row) || told.has(key)) continue;
       const x = this.x(cell.column * COLUMN * 1000);
       const y = this.y((cell.row + 1) * this.step);
       if (y > this.size.height || y + rowHeight < 0) continue;
-      seen.push([cell, x, y]);
+      const heat = Math.round(within(1.15 * Math.sqrt(100 / cell.pays) - 0.2) * (1 - 0.7 * this.grey) * SHADES);
+      seen.push([cell, x, y, heat]);
       pen.globalAlpha = cell.shown;
-      pen.fillStyle = this.shades[Math.round(within(1.15 * Math.sqrt(100 / cell.pays) - 0.2) * (1 - 0.7 * this.grey) * SHADES)]!;
-      pen.fillRect(x + 1, y + 1, columnWidth - 2, rowHeight - 2);
+      pen.fillStyle = this.shades[picked && isOver(cell.column, cell.row) ? SHADES : heat]!;
+      pen.beginPath();
+      pen.roundRect(x + 1.5, y + 1.5, columnWidth - 3, rowHeight - 3, 3);
+      pen.fill();
     }
     pen.globalAlpha = 1;
-    if (over && (this.aimed || (over.column >= opens && !shut && payAt(board, over.column, over.row) && !marked(over.column, over.row)))) {
-      pen.strokeStyle = colours.mark;
-      pen.lineWidth = 1.5;
-      pen.strokeRect(this.x(over.column * COLUMN * 1000) + 1.75, this.y((over.row + 1) * this.step) + 1.75, columnWidth - 3.5, rowHeight - 3.5);
-    }
+    pen.strokeStyle = colours.mark;
+    if (picked) this.corners(this.x(over.column * COLUMN * 1000), this.y((over.row + 1) * this.step), columnWidth, rowHeight);
+    pen.fillStyle = colours.mark;
+    if (says) this.under(`$${exactly((stake * says) / 100)}`, this.x(over.column * COLUMN * 1000), this.y((over.row + 1) * this.step), columnWidth, rowHeight, text);
+    this.font(text);
+    pen.textAlign = "left";
+    pen.textBaseline = "middle";
     for (const sign of [false, true]) {
-      pen.fillStyle = sign ? colours.faint : colours.ink;
-      for (const [cell, x, y] of seen) {
+      if (sign) pen.fillStyle = colours.faint;
+      for (const [cell, x, y, heat] of seen) {
         const from = x + (columnWidth - (cell.label.length + 1) * figure) / 2;
         const middle = y + rowHeight / 2;
         // Rather gone than cut off at the edge.
-        const alpha = cell.shown * within((middle - 6) / 8) * within((this.size.height - 6 - middle) / 8) * within((width - from - (cell.label.length + 1) * figure) / 14) * (1 - 0.7 * this.grey) * (sign ? 0.8 : 1);
+        const alpha = cell.shown * within((middle - 6) / 8) * within((this.size.height - 6 - middle) / 8) * within((width - from - (cell.label.length + 1) * figure) / 14) * (1 - 0.7 * this.grey) * (sold === EMPTY ? 0 : 1) * (sign ? 0.8 : 1);
         if (alpha <= 0) continue;
         pen.globalAlpha = alpha;
+        if (!sign) pen.fillStyle = picked && isOver(cell.column, cell.row) ? colours.ink : this.inks[heat]!;
         pen.fillText(sign ? "×" : cell.label, sign ? from + cell.label.length * figure : from, middle);
       }
     }
@@ -441,11 +584,11 @@ export class Chart {
   }
 
   /** Prices to the right of the squares, times below them. */
-  private scales(first: { column: number; row: number }, end: { column: number; row: number }, price: number, tip: number) {
+  private scales(first: { column: number; row: number }, end: { column: number; row: number }, price: number, tip: number, from: number, gate: number) {
     const { pen, colours } = this;
     const { width, height, small } = this.size;
-    const size = small ? 9 : 10;
-    const label = price.toLocaleString("en-US", small && this.step >= 1 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: this.digits, maximumFractionDigits: this.digits });
+    const size = small ? 10 : 11;
+    const label = (small && this.step >= 1 ? this.rowFormat : this.priceFormat).format(small && this.step >= 1 ? Math.round(price) : price);
     const tagged = Math.ceil(label.length * this.figure(size)) + 10;
     this.tag = tagged + 6;
     const now = Math.min(height - 9, Math.max(9, tip));
@@ -472,7 +615,7 @@ export class Chart {
     const every = spread(this.x(COLUMN * 1000) - this.x(0), 9 * this.figure(size));
     for (let c = Math.floor(first.column / every) * every; c <= end.column; c += every) {
       const x = this.x(c * COLUMN * 1000);
-      const alpha = within(x / 20) * within((width - x - 9 * this.figure(size)) / 20);
+      const alpha = within(x / 20) * within((width - x - 9 * this.figure(size)) / 20) * within(Math.max(from - 34 - x - 9 * this.figure(size), x - gate - 46) / 20);
       if (alpha <= 0) continue;
       pen.globalAlpha = alpha;
       pen.moveTo(Math.round(x) + 0.5, height);
@@ -481,11 +624,21 @@ export class Chart {
     }
     pen.globalAlpha = 1;
     pen.stroke();
+    // Small dots where the two lines meet the times.
+    for (const x of [from, gate, width]) {
+      pen.beginPath();
+      pen.arc(Math.round(x) + (x === width ? 0.5 : -0.5), height + 0.5, 1.75, 0, 7);
+      pen.fill();
+    }
+    // In the middle of their lines, or to either side if those are close together.
+    const apart = gate - from > 8 * this.figure(size);
+    pen.fillText("now", from - this.figure(size) * (apart ? 1.5 : 3), height + (small ? 11 : 14));
+    pen.fillText("closes", gate - (apart ? this.figure(size) * 3 : 0), height + (small ? 11 : 14));
 
     pen.fillStyle = colours.panel;
     pen.strokeStyle = colours.ink;
     pen.beginPath();
-    pen.roundRect(width + 2.5, now - 8.5, tagged, 17, 2);
+    pen.roundRect(width + 2.5, now - 9.5, tagged, 19, 3);
     pen.fill();
     pen.stroke();
     pen.fillStyle = colours.ink;
@@ -504,73 +657,97 @@ export class Chart {
 
   private calm = matchMedia("(prefers-reduced-motion: reduce)");
 
-  /** One of the player's own: solid while its column is on sale, then an outline that lets the line be seen coming. */
-  private mark({ column, row, stake, payout, state, ended, sure, dropped }: Mark, width: number, height: number, text: number, at: number) {
+  /** One of the player's own: an outline while it is sent, solid once it is placed, and an outline again when its column
+   * goes off sale, that lets the line be seen coming. */
+  private mark(mark: Mark, width: number, height: number, text: number, at: number) {
+    const { state, ended, dropped } = mark;
     const { pen, colours } = this;
-    const x = this.x(column * COLUMN * 1000);
-    const y = this.y((row + 1) * this.step);
+    const { x, y, alpha, won, tone, solid } = this.looks(mark, at);
+    if (!alpha) return;
     const age = ended ? at - ended : 0;
-    const gone = dropped ? within((at - dropped) / FADE) : sure ? within((at - Math.max(sure, ended! + 1000) - 1400) / 600) : 0;
-    const alpha = 1 - gone;
-    const isOver = !!ended;
-    /** Goes from solid to outline as its column's sales end. */
-    const thin = isOver ? 0 : within((this.now + this.lead - column * COLUMN * 1000) / FADE);
-    const won = state === "hit" || state === "won";
-    const tone = won ? colours.win : state === "lost" ? colours.loss : state === "back" ? colours.faint : colours.mark;
-    const solid = won ? 1 : isOver ? 0.1 : 1 - 0.88 * thin;
-    pen.globalAlpha = alpha * solid;
+    const box = (out: number) => {
+      pen.beginPath();
+      pen.roundRect(x + 2.25 - out, y + 2.25 - out, width - 4.5 + 2 * out, height - 4.5 + 2 * out, 3);
+    };
+    box(0);
+    // The lines below must not run through the words.
+    if (solid < 1) {
+      pen.fillStyle = colours.panel;
+      pen.globalAlpha = 0.85 * alpha;
+      pen.fill();
+    }
+    pen.globalAlpha = alpha * (0.12 + 0.88 * solid);
     pen.fillStyle = tone;
-    pen.fillRect(x + 1, y + 1, width - 2, height - 2);
-    pen.globalAlpha = alpha;
+    pen.fill();
+    pen.globalAlpha = alpha * (state === "lost" || dropped ? 0.55 : 1);
     pen.strokeStyle = tone;
     pen.lineWidth = 1.5;
-    pen.strokeRect(x + 1.75, y + 1.75, width - 3.5, height - 3.5);
+    if (state === "sending" && !dropped) pen.setLineDash([4, 4]);
+    pen.stroke();
+    pen.setLineDash([]);
     // A frame runs out from a square that was hit.
-    if (won && age < 600 && !this.calm.matches) {
-      const part = 1 - (1 - age / 600) ** 3;
+    if (won && age < 700 && !this.calm.matches) {
+      const part = 1 - (1 - age / 700) ** 3;
       pen.globalAlpha = 1 - part;
-      pen.lineWidth = 1.5;
-      const out = 26 * part;
-      pen.strokeRect(x + 1 - out, y + 1 - out, width - 2 + 2 * out, height - 2 + 2 * out);
+      box(26 * part);
+      pen.stroke();
     }
+    pen.globalAlpha = 1;
+    if (!won) this.caption(mark, width, height, text, at);
+  }
 
-    const sum = won ? `+$${exactly(payout)}` : state === "lost" ? `−$${stake.toFixed(2)}` : state === "back" ? "returned" : `$${exactly(payout)}`;
-    const size = Math.min(text, (width - 6) / (sum.length * 0.68));
+  private looks({ column, row, state, opened, ended, sure, dropped }: Mark, at: number) {
+    const { colours } = this;
+    const gone = dropped ? within((at - dropped - TOLD_MS) / FADE) : sure ? within((at - Math.max(sure, ended! + 1000) - 1400) / 600) : 0;
+    const won = state === "hit" || state === "won";
+    const placed = opened ? within((at - opened) / 160) : state === "sending" ? 0 : 1;
+    return {
+      x: this.x(column * COLUMN * 1000),
+      y: this.y((row + 1) * this.step),
+      alpha: 1 - gone,
+      won,
+      tone: dropped ? colours.faint : won ? colours.win : state === "lost" ? colours.loss : state === "back" ? colours.faint : colours.mark,
+      /** Goes from solid to outline as its column's sales end. */
+      solid: won ? 1 : ended || dropped ? 0 : placed * (1 - within((this.now + this.lead - column * COLUMN * 1000) / FADE)),
+    };
+  }
+
+  /** What a square of the player's says: the sum, and what it is. `plate` keeps the line off it. */
+  private caption(mark: Mark, width: number, height: number, text: number, at: number, plate = false) {
+    const { stake, payout, state, ended, dropped, why } = mark;
+    const { pen, colours } = this;
+    const { x, y, alpha, won, tone, solid } = this.looks(mark, at);
+    const isOver = !!ended;
+    const sum = dropped ? `$${exactly(stake)}` : won ? `+$${exactly(payout)}` : state === "lost" ? `−$${stake.toFixed(2)}` : `$${exactly(state === "back" ? stake : payout)}`;
+    const words = dropped ? (why ?? "refused") : { sending: "sending", open: `for $${stake < 1 ? stake.toFixed(2) : stake}`, hit: "touched", won: "paid", lost: "missed", back: "returned" }[state];
+    const hasWords = height > 3.2 * text;
+    const size = Math.min(text, (width - 8) / (sum.length * 0.62));
     const wide = sum.length * this.figure(size);
-    this.font(size, 550);
-    pen.textAlign = "left";
-    pen.textBaseline = "middle";
     // On a narrow screen a square that ended is half off the edge.
     const left = isOver ? Math.max(4, x + (width - wide) / 2) : x + (width - wide) / 2;
+    const small = Math.min(Math.max(10, text * 0.72), (width - 9) / (words.length * 0.61));
+    if (plate) {
+      const wider = Math.max(wide, hasWords ? words.length * this.figure(small) : 0) + 6;
+      pen.globalAlpha = alpha;
+      pen.fillStyle = tone;
+      pen.fillRect(left + (wide - wider) / 2, y + height / 2 - text * (hasWords ? 1.15 : 0.65), wider, text * (hasWords ? 2.4 : 1.3));
+    }
     const say = (colour: string, much: number) => {
       if (!much) return;
       pen.globalAlpha = alpha * much;
       pen.fillStyle = colour;
-      pen.fillText(sum, left, y + height / 2);
+      this.font(size, 600);
+      pen.textAlign = "left";
+      pen.textBaseline = "middle";
+      pen.fillText(sum, left, y + height / 2 - (hasWords ? text * 0.5 : 0));
+      if (!hasWords) return;
+      this.font(small, 500);
+      const across = words.length * this.figure(small);
+      pen.fillText(words, isOver ? Math.max(4, x + (width - across) / 2) : x + (width - across) / 2, y + height / 2 + text * 0.75);
     };
     if (won) say(colours["on-mark"], 1);
-    else if (isOver) say(tone, 1);
-    else say(colours["on-mark"], 1 - thin), say(colours.mark, thin);
-    const radius = width < 70 ? 6 : 7.5;
-    // Not where it would touch the sum.
-    if (height / 2 - size / 2 > 2 * radius + 6 && !isOver) this.chip(stake, x + width - radius - 4.5, y + radius + 4.5, radius, alpha, thin);
+    else say(colours["on-mark"], solid), say(tone, 1 - solid);
     pen.globalAlpha = 1;
-  }
-
-  /** The chip that was put on a square, in its corner. */
-  private chip(stake: number, x: number, y: number, radius: number, alpha: number, thin: number) {
-    const { pen, colours } = this;
-    pen.globalAlpha = alpha;
-    const colour = thin > 0.5 ? colours.mark : colours["on-mark"];
-    pen.strokeStyle = colour;
-    pen.lineWidth = 1;
-    pen.beginPath();
-    pen.arc(x, y, radius, 0, 7);
-    pen.stroke();
-    pen.fillStyle = colour;
-    this.font(radius < 7 ? 6 : 7, 600);
-    pen.textAlign = "center";
-    pen.fillText(onChip(stake), x, y + 0.5);
   }
 
   /** Those of others on one square, in its corner. They stay when its sales end, and go when its column does. */
@@ -583,7 +760,9 @@ export class Chart {
     if (gone >= 1 || x + width < 0 || x > this.size.width || y > this.size.height || y + height < 0) return;
     const side = width < 60 ? 5 : 6;
     const inset = width < 60 ? 5 : 7;
-    for (let i = 0; i < Math.min(SHOWN, there.length); i++) {
+    // In a low row more would run into the odds.
+    const room = height < 52 ? 2 : SHOWN;
+    for (let i = 0; i < Math.min(room, there.length); i++) {
       const one = there[i]!;
       const left = x + inset + i * (side + 3);
       pen.globalAlpha = within((at - one.at) / FADE) * (1 - gone);
@@ -601,7 +780,7 @@ export class Chart {
         pen.strokeRect(left - out, y + inset - out, side + 2 * out, side + 2 * out);
       }
     }
-    if (there.length > SHOWN) {
+    if (there.length > room && room === SHOWN) {
       this.font(8);
       pen.globalAlpha = 1 - gone;
       pen.textAlign = "left";

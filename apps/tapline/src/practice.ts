@@ -1,5 +1,6 @@
 import { type Board, Chart, firstOnSale, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
+import { secondsLeft } from "./breaks.ts";
 import { COLUMN, COLUMNS, columnAt, PAIRS } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
@@ -21,6 +22,7 @@ export function startPractice() {
   let points = START;
   let priced = 0;
   let isClosed = false;
+  let back: number | undefined;
   let hasTapped = false;
   let drawn = 0;
   let away = false;
@@ -74,7 +76,7 @@ export function startPractice() {
     const mark: Mark = { column, row, stake: STAKE, payout: (STAKE * pays) / 100, state: "open" };
     marks.set(key, mark);
     play("tap", { row });
-    hint.hidden = hasTapped = true;
+    hasTapped = true;
     say(`${STAKE} points on ${dollars(row * 5)} to ${dollars(row * 5 + 5)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
     showPoints();
   }
@@ -112,10 +114,10 @@ export function startPractice() {
     }
     board = { column, row, pays };
     const why = isLive ? whyUnsold(column, now) : undefined;
-    hint.textContent = why ?? invitation;
-    hint.hidden = !why && hasTapped;
+    hint.textContent = why ?? (hasTapped ? "Practice round" : invitation);
     if (!!why !== isClosed) say(why ?? "Squares are back on sale.");
     isClosed = !!why;
+    back = why ? secondsLeft(why) : undefined;
     $("quote").textContent = dollars(market.price / UNIT, 2);
   }
 
@@ -147,6 +149,8 @@ export function startPractice() {
       marks: marks.values(),
       marked: (c, r) => marks.has(`${c}/${r}`),
       lead: LEAD_MS,
+      hint: !hasTapped && !isClosed,
+      back,
     });
   });
 }
