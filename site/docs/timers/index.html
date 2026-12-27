@@ -3,7 +3,7 @@
 <article>
   <h1>Timers</h1>
   <p class="lede">Your contract can ask to be called back on a schedule, so a game keeps moving when nobody taps.</p>
-          <p>The tasks contract calls yours back. No server of yours has to run.</p>
+          <p>The tasks contract calls yours back. No program of yours has to call it.</p>
           <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_tick` on the calling contract every `every_ms`
 /// milliseconds, `times` times. Replaces the caller's task with this tag.
 fn schedule(&amp;mut self, tag: u64, every_ms: u32, times: u32);

@@ -160,7 +160,7 @@ engine makes one for each call and about ten a second without.
 Why not a server of your own that signs its results? Here the rules are public contracts, and players
 sign their calls. Anyone can fetch the blocks, [run them again](site/docs/reference/http/index.html) on an
 engine of their own and compare. An operator cannot touch another's records or tokens, and if it goes
-silent, your contract takes its record back.
+silent, your contract can take its record back, about an hour after asking.
 
 - **The hub** (`stellar/hub`) holds delegated records and deposited tokens. It
   accepts only commits signed by the record's operator, in order, once each.
