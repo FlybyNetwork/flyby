@@ -323,7 +323,13 @@ export function isCall(net: StellarNetwork, kept: string, { spec, options }: con
 
 /** Creates and funds a test account, unless it already exists. */
 export async function friendbot(net: StellarNetwork, address: string) {
-  const answer = await fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`);
+  const ask = () => fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`);
+  let answer = await ask();
+  // It fails for a moment when many ask at once.
+  for (let wait = 1000; answer.status >= 500 && wait <= 4000; wait *= 2) {
+    await new Promise((done) => setTimeout(done, wait));
+    answer = await ask();
+  }
   if (answer.ok) return;
   const server = openRpc(net);
   const found = StrKey.isValidContract(address)
