@@ -157,8 +157,8 @@ npm run dev -w @flyby/garden       # with `npm start` running: deploys them and 
 It starts out as a working counter; [your first app](https://flyby.network/docs/first-app/) goes through it step by step. Add `--from dice`, `auction`, `predict`,
 `budget` or `stream` to begin closer to [your idea](https://flyby.network/docs/templates/). Each comes with tests.
 Building contracts needs the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer
-(`brew install stellar-cli`, or `cargo install stellar-cli --locked --root .tools`, which takes 10 to 15 minutes), and
-`rustup target add wasm32v1-none`. For a client without a page, see `examples/counter.ts`.
+(`brew install stellar-cli`, or `cargo install stellar-cli --locked --root .tools`, which takes 5 to 15 minutes and on Linux
+first needs `sudo apt install pkg-config libdbus-1-dev libudev-dev`), and `rustup target add wasm32v1-none`. For a client without a page, see `examples/counter.ts`.
 
 ## On Stellar testnet
 
@@ -277,7 +277,8 @@ npm run latency --workspace gateway           # tap and timer speeds on your mac
 `contracts/` holds the built contracts, so running Flyby needs no contract build. `npm run contracts` rebuilds them.
 CI does not: it compares a hash of each contract's source, and of the built files, with `contracts/sources.txt`, which only a build
 writes. So it notices a source changed without a build, and does not prove that a built file came from its source. To check that, rebuild
-on a Mac with Apple silicon, which gives the same bytes. On Linux (arm64) all contracts of a session and its apps came out the same but three: the port, the token and Dice.
+on a Mac with Apple silicon, Rust 1.99.1 for the Stellar half and `stellar` 30.0.1, which gives the same bytes. Another `stellar` version gives
+other bytes. On Linux (arm64) all contracts of a session and its apps came out the same but three: the port, the token and Dice.
 
 ## Credits
 
