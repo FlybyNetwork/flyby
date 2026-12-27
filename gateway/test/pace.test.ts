@@ -30,10 +30,8 @@ test("an engine that makes blocks on demand makes them steadily while someone is
   t.after(pace.stop);
   await becomes(GAP_MS, 500);
   assert.equal(pace.blockMs(), 500);
-  assert.equal(pace.alone(), true);
   // A page that shows the height is someone, for as long as it goes on asking.
   pace.shown();
-  assert.equal(pace.alone(), false);
   await becomes(GAP_MS, 9);
   assert.equal(pace.blockMs(), 10);
   // Calls end sooner than that here, and must not cut it short.
@@ -139,11 +137,14 @@ test("pages that go on asking of a silent engine do not make a caller wait longe
 
 test("one who only looked counts as there for as long as one who called", async (t) => {
   const { url } = await engine(t);
-  const pace = startPace(url, 10, failed, 8000, undefined, true);
+  const pace = startPace(url, 10, failed, 50, undefined, true);
   t.after(pace.stop);
-  pace.shown();
-  await sleep(6000);
-  assert.equal(pace.alone(), false);
-  await sleep(2500);
-  assert.equal(pace.alone(), true);
+  for (const comes of [pace.shown, pace.called]) {
+    await comes();
+    await sleep(200);
+    assert.equal(pace.alone(), false);
+    assert.equal(pace.alone(400), false);
+    await sleep(300);
+    assert.equal(pace.alone(400), true);
+  }
 });

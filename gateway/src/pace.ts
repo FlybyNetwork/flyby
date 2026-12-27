@@ -5,6 +5,9 @@ const IDLE_MS = 500;
 /** How long a call, or starting to follow events, counts as someone being there.
  * Longer than most timers run, but a page left open must not fill the disk. */
 const LINGER_MS = 300_000;
+/** Without a sign for this long nobody is there. The SDK takes someone to be at a page for 15 minutes after a touch,
+ * and one that comes within 4 minutes of a call is not told here. */
+const AWAY_MS = 1_200_000;
 /** A council this many blocks behind is waited for, until it is within a third of that. */
 const FAR_BEHIND = 300;
 /** It is not waited for longer than this between blocks, which is still quick to play at. */
@@ -120,7 +123,7 @@ export function startPace(
   return {
     blockMs: () => blockMs,
     /** Whether nobody was there for a while, not even to look. */
-    alone: () => performance.now() >= seen + lingerMs,
+    alone: (awayMs = AWAY_MS) => performance.now() >= seen + awayMs,
     /** Someone made a call or began to follow events. */
     async called() {
       const first = arrives();
