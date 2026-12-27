@@ -21,6 +21,8 @@ export interface Flight {
   /** How far it has moved from the ledger that is open to `left`, or `home`, 0 to 1. */
   set: number;
   value: string;
+  /** Stands before the value. */
+  note?: string;
   /** Earlier ways it went, from one ledger to another. */
   past: { from: number; to: number; light: number }[];
   /** 1 right after a change, then falling to 0. */

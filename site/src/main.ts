@@ -343,7 +343,7 @@ onBlock((block) => ($("block").textContent = block), () => hero.paused || matchM
 onSession((s, crowded) => {
   $("pace").textContent = !s
     ? crowded ? "Too many calls from your network" : "Not answering"
-    : isResting(s)
+    : s.perSecond === undefined ? "Measuring its pace" : isResting(s)
       ? isLow(s.status) ? `${paceText(s)} blocks a second, to save room` : `Resting at ${paceText(s)} blocks a second. Any call wakes it`
       : `${paceText(s)} blocks a second now`;
 }, 1000);

@@ -57,8 +57,9 @@ function draw(now: number) {
   if (mine?.isGone(now)) mine = undefined;
   if (example?.isGone(now)) example = undefined;
   if (!mine && !example) example = new Traveller(now, 0, hits);
-  if (!mine) example?.wander(run);
-  view.draw({ ...run, records: [example, mine].flatMap((one) => one?.at(now) ?? []), changed: (n) => hits.has(n) });
+  const isWhole = run.block > 0 && run.ledger > 0;
+  if (!mine && isWhole) example?.wander(run);
+  view.draw({ ...run, records: isWhole ? [example, mine].flatMap((one) => (one ? { ...one.at(now), ...(one === example && { note: "Example" }) } : [])) : [], changed: (n) => hits.has(n) });
   return true;
 }
 

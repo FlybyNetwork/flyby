@@ -587,7 +587,7 @@
           },
           "onDemand": {
             "type": "boolean",
-            "description": "It makes a block as soon as there is a call, and few without"
+            "description": "It makes a block as soon as there is a call, and steady ones only while someone is there"
           },
           "closing": {
             "type": "boolean",

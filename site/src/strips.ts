@@ -14,7 +14,8 @@ export interface Moment {
   since: number;
   /** Seconds between ledgers. */
   every: number;
-  silent: { session: boolean; stellar: boolean };
+  /** Why there is no news of either. */
+  silent: { session: string; stellar: string };
   records: Flight[];
   /** Blocks with a change of the record. */
   changed(block: number): boolean;
@@ -116,8 +117,8 @@ export class Strips {
     c.fillStyle = fade;
     c.fillRect(0, 0, this.#w, this.#h);
     c.globalCompositeOperation = "source-over";
-    this.#name(HIGH, "Flyby session", m.silent.session ? "not answering" : m.pace > 3 ? `a block every ${(1000 / m.pace).toFixed(0)} ms` : m.pace ? "at rest" : "");
-    this.#name(LOW, "Stellar", m.silent.stellar ? "not answering" : `a ledger every ${m.every.toFixed(m.every < 9.95 ? 1 : 0)} s`);
+    this.#name(HIGH, "Flyby session", m.silent.session || (m.pace > 3 ? `a block every ${(1000 / m.pace).toFixed(0)} ms` : m.pace ? "at rest" : ""));
+    this.#name(LOW, "Stellar", m.silent.stellar || (m.ledger ? `a ledger every ${m.every.toFixed(m.every < 9.95 ? 1 : 0)} s` : ""));
   }
 
   /** The two edges a strip runs between, on past the newest block. */
@@ -131,6 +132,7 @@ export class Strips {
   #blocks({ block, pace, changed }: Moment) {
     const c = this.#c;
     this.#rails(HIGH, 0.1);
+    if (!block) return;
     const now = Math.floor(block);
     // Whole columns move on as the newest one fills.
     const run = (block / ROWS) * PITCH;
@@ -176,6 +178,7 @@ export class Strips {
   #ledgers({ ledger, since, every }: Moment) {
     const c = this.#c;
     this.#rails(LOW, 0.1);
+    if (!ledger) return;
     const slid = this.#slid(since);
     const inset = (WIDE - SLAB) / 2;
     const thick = 13;
@@ -327,7 +330,7 @@ export class Strips {
     this.#text(text, x - SLAB / 2 + 12, LOW, SLAB / 2 - 33, `rgb(${HOT} / ${seen})`, '500 16px "Geist Variable", system-ui, sans-serif');
   }
 
-  #cube({ record: { beat, seen, value }, been }: Way) {
+  #cube({ record: { beat, seen, value, note }, been }: Way) {
     const c = this.#c;
     const [x, y] = been.at(-1)!;
     const half = CUBE / 2 + beat * 2;
@@ -353,7 +356,7 @@ export class Strips {
     c.font = `500 ${Math.max(12, 15 * this.#size)}px "Geist Variable", system-ui, sans-serif`;
     c.textAlign = "center";
     c.fillStyle = `rgb(${HOT} / ${seen})`;
-    c.fillText(value, tx, ty - 20 * this.#size);
+    c.fillText(note ? `${note} ${value}` : value, tx, ty - 20 * this.#size);
     c.textAlign = "left";
   }
 }

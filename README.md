@@ -153,8 +153,9 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 ```
 
 A session is one engine, run by one operator. It aims for a block every
-10 ms while anyone is there, or about 80 a second with a council. With our engine a call
-does not wait for the next one: it gets a block at once, at least 2 ms after the last.
+10 ms while anyone is there. With our engine a call does not wait for the next one: it gets a
+block at once, at least 2 ms after the last. With a council, which has to run every block, our
+engine makes one for each call and about ten a second without.
 
 Why not a server of your own that signs its results? Here the rules are public contracts, and players
 sign their calls. Anyone can fetch the blocks, [run them again](site/docs/reference/http/index.html) on an
@@ -167,8 +168,8 @@ silent, your contract takes its record back.
 - **The gateway** (`gateway`) runs the engine, carries both directions, and serves
   apps. It can stop and restart at any point without losing or repeating a record, a
   deposit or an action.
-  Every block is kept on disk, so five seconds after the last call our engine makes about
-  ten a second, and five minutes after it 2. A look at a page that shows the height counts
+  Every block is kept on disk, so five seconds after the last call our engine makes only
+  about ten a second and those that new prices need, and five minutes after it 2. A look at a page that shows the height counts
   for those five seconds only.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
   contracts, `sdk` for TypeScript.

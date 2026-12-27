@@ -19,26 +19,27 @@ export const run = {
   every: 5,
   since: 0,
   latest: () => latest,
-  /** Which of the two does not answer. It stands still in the picture. */
-  silent: { session: false, stellar: false },
+  /** Why there is no news of either. It stands still in the picture. */
+  silent: { session: "", stellar: "" },
 };
 
-onSession((s) => {
+onSession((s, crowded) => {
   measured = s?.perSecond ?? 0;
-  run.silent.session = !s;
+  run.silent.session = s ? "" : crowded ? "too many calls from your network" : "not answering";
 });
 onLedger((l) => {
-  run.silent.stellar = !l;
+  run.silent.stellar = l ? "" : "not answering";
   if (l) [latest, wanted] = [l.sequence, Math.max(1, (l.everyMs ?? 5000) / 1000)];
 });
 
 /** Moves on to this frame, which `isRare` says is seconds after the last. False as long as there is nothing to show. */
 export function move(now: number, isRare: boolean) {
-  if (now === run.time) return run.ledger > 0;
+  if (now === run.time) return true;
   const passed = Math.min(0.1, (now - drawn) / 1000);
   drawn = run.time = now;
   const target = blockNow(now) ?? run.block;
-  if (!latest || !target) return false;
+  // It waits for both, or to hear that one will not come. Without the session nobody asks Stellar.
+  if (!(target || run.silent.session) || !(latest || run.silent.stellar || run.silent.session)) return false;
   if (isRare || run.silent.session || !run.pace) run.pace = measured;
   else run.pace += (measured - run.pace) * (1 - Math.exp(-passed * 0.7));
   const behind = target - run.block;
