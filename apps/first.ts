@@ -1,0 +1,31 @@
+import { NotSignedIn, type SignIn } from "./signin.ts";
+
+/** Has whoever presses one of `buttons` in `page` sign in first, if nobody is, and then presses it for them. Does not if it is
+ * off by then: `off` is told. If the page has to start over for them, `signIn.wanted` has what `wanted` gave. */
+export function signInFirst(
+  signIn: Pick<SignIn, "who" | "need">,
+  page: EventTarget,
+  buttons: string,
+  wanted: (id: string) => string | undefined,
+  off: (id: string) => void,
+) {
+  page.addEventListener("click", async (e) => {
+    const button = (e.target as Element).closest<HTMLButtonElement>(buttons);
+    if (signIn.who || !button || button.ariaDisabled === "true") return;
+    // Before the button hears of it.
+    e.stopPropagation();
+    try {
+      await signIn.need(wanted(button.id));
+    } catch (why) {
+      if (why instanceof NotSignedIn) return;
+      throw why;
+    }
+    pressAgain(button, off);
+  }, true);
+}
+
+/** Presses a button for somebody who pressed it before they were signed in. */
+export function pressAgain(button: HTMLButtonElement, off: (id: string) => void) {
+  if (button.ariaDisabled === "true") off(button.id);
+  else button.click();
+}

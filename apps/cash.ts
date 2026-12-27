@@ -22,7 +22,7 @@ export async function cashOut(me: Pick<Account, "account" | "cashOut">, { status
     notice.textContent = `${sum} has arrived at ${account} on Stellar.`;
     if (!status.network.passphrase.startsWith("Test")) return;
     const look = document.createElement("a");
-    look.href = `https://testnet.steexp.com/account/${to}`;
+    look.href = `https://testnet.steexp.com/${to.startsWith("C") ? "contract" : "account"}/${to}`;
     look.target = "_blank";
     look.rel = "noopener";
     look.textContent = "See the account";

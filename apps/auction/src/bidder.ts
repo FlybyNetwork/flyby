@@ -1,15 +1,22 @@
-// Sells on Stellar and bids on the session, from the page's own test account.
+// Sells on Stellar as whoever signed in, and bids on the session with this browser's key.
 
-import { bytes32, clientOptions, engineAddress, type Flyby, gas, readOptions, toEngine, TOKEN } from "@flyby/sdk";
+import { bytes32, checkAllowed, clientOptions, type ContractSigner, engineAddress, type Flyby, gas, readOptions, signFor, type StellarSigner, toEngine, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
+import type { contract } from "@stellar/stellar-sdk";
 import { Account } from "../../account.ts";
-import { send } from "../../send.ts";
+import { unsure } from "../../send.ts";
 import { Auction } from "./auction.ts";
 
 const { sale, bidOf, bid, show, refund, settle } = Auction.v0_1;
+/** What its keys in the browser start with. */
+export const NAME = "auction";
 export const START = 100;
 /** As in contract/src/lib.rs. */
 export const LEAST = TOKEN;
+/** Where what was sealed is kept, by contract, session, lot and player. */
+const BIDS = "auction-bids-";
+/** None of two lists is lost: without its secret number a bid cannot be shown. */
+const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 /** Most lots in one answer from Stellar. */
 const PAGE = 20n;
 
@@ -19,16 +26,22 @@ interface Secret {
   salt: Uint8Array;
 }
 
+/** Whoever signed in, ready to approve what they sell. */
+export type Owner = StellarSigner | ContractSigner;
+
 export class Bidder extends Account {
   #home: string;
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
-    super(flyby, engineAddress(contracts.app), { name: "auction", start: BigInt(START) * TOKEN, spends: [token] });
+    super(flyby, engineAddress(contracts.app), { name: NAME, start: BigInt(START) * TOKEN, spends: [token] });
     this.#home = contracts.home;
+    // What is from before there was a sign-in is this player's, also what they do not look at now.
+    void this.#lots;
+    for (const key of Object.keys(localStorage)) if (key.startsWith(BIDS) && key.slice(BIDS.length).split("-").length === 3) this.mine(key, both);
   }
 
-  /** The newest lots, `pages` times twenty, and every one this browser sold or bid on, or has a link
+  /** The newest lots, `pages` times twenty, and every one this player sold or bid on here, or has a link
    * to. Open ones come first, then the newest. `more` says whether there are older ones. */
   async lots(pages = 1, linked?: bigint) {
     const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#home });
@@ -56,19 +69,18 @@ export class Bidder extends Account {
     return { sale: found.value ?? undefined, bid: mine.value ?? undefined };
   }
 
-  async sell(title: string, phaseMs: number) {
+  async sell(seller: Owner, title: string, phaseMs: number) {
     await this.flyby.hasRoom();
-    const tx = await this.#seller.open({ seller: this.stellar.publicKey(), title, phase_ms: phaseMs });
-    const id = (await send(tx)).unwrap();
+    const id = (await this.#send(seller, (home) => home.open({ seller: seller.address, title, phase_ms: phaseMs }))).unwrap();
     this.#remember(id);
     return id;
   }
 
-  async cancel(id: bigint) {
-    (await send(await this.#seller.cancel({ id }))).unwrap();
+  async cancel(seller: Owner, id: bigint) {
+    (await this.#send(seller, (home) => home.cancel({ id }))).unwrap();
   }
 
-  isSeller = (lot: { seller: string }) => lot.seller === this.stellar.publicKey();
+  isSeller = (lot: { seller: string }) => lot.seller === this.account;
 
   async bid({ id, auction }: { id: bigint; auction: bigint }, amount: bigint, deposit: bigint) {
     if (deposit < amount) throw new Error("The deposit has to cover the bid");
@@ -125,19 +137,19 @@ export class Bidder extends Account {
   }
 
   get #lots() {
-    return `auction-lots-${this.#home}`;
+    return this.mine(`auction-lots-${this.#home}`, both);
   }
 
   get #mine(): bigint[] {
     return JSON.parse(localStorage.getItem(this.#lots) ?? "[]").map(BigInt);
   }
 
-  /** Keeps a lot on this browser's list, however many come after it. */
+  /** Keeps a lot on this player's list, however many come after it. */
   #remember(id: bigint) {
     localStorage.setItem(this.#lots, JSON.stringify([...new Set([...this.#mine, id])].map(String)));
   }
 
-  #place = (auction: bigint) => `auction-bids-${this.#home}-${this.flyby.status.operator}-${auction}`;
+  #place = (auction: bigint) => this.mine(`${BIDS}${this.#home}-${this.flyby.status.operator}-${auction}`, both);
 
   #secrets(auction: bigint): Secret[] {
     const saved: { amount: string; salt: number[] }[] = JSON.parse(localStorage.getItem(this.#place(auction)) ?? "[]");
@@ -149,7 +161,13 @@ export class Bidder extends Account {
     localStorage.setItem(this.#place(auction), JSON.stringify(plain));
   }
 
-  get #seller() {
-    return new Home({ ...clientOptions(this.flyby.status.network, this.stellar), contractId: this.#home });
+  /** Has the seller approve a call, sends it to Stellar and gives what it returned. */
+  async #send<T>(seller: Owner, call: (home: Home) => Promise<contract.AssembledTransaction<T>>) {
+    const { network, tokens } = this.flyby.status;
+    const tx = await call(new Home({ ...clientOptions(network, "payer" in seller ? seller.payer : seller), contractId: this.#home }));
+    // The session names the Stellar server, which says what there is to approve: this call, and at most a payment of nothing.
+    checkAllowed(tx, tokens[0]!.stellar, seller.address, seller.address, 0n);
+    await signFor(tx, seller);
+    return (await tx.send().catch(unsure)).result;
   }
 }

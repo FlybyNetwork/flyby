@@ -34,6 +34,7 @@
         <button id="start" class="solid" disabled>Get 100 test XLM</button>
         <button id="out" disabled hidden>Cash out to Stellar</button>
       </div>
+      <button id="account" type="button">Sign up / Log in</button>
     </header>
 
     <main>
@@ -101,7 +102,7 @@
       <section>
         <h2>From sale to payment</h2>
         <ol>
-          <li><strong>The seller puts it up on Stellar.</strong> That sends the auction to a fast session, which aims for a block every 10 milliseconds while people use it.</li>
+          <li><strong>The seller puts it up on Stellar.</strong> They approve it with their wallet or passkey. That sends the auction to a fast session, which aims for a block every 10 milliseconds while people use it.</li>
           <li><strong>You send a seal and a deposit.</strong> The seal is a hash of your bid and a secret number. It says nothing about the amount.</li>
           <li><strong>Bidding ends, and you open your bid.</strong> The contract checks it against the seal, so you cannot change it. Show it even if you were outbid: one that is not shown does not count, and costs a tenth of its deposit if someone buys.</li>
           <li><strong>A timer ends the auction.</strong> The highest bid shown buys. The seller is paid on Stellar, and the result is kept there. If over a thousand auctions run at once, the newest may get no timer: then a button here ends it, once the sale has gone on for the time it had no timer. If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most. What is lost after someone pressed the button counts only once the timer is back. Bidding never opens again once its time is up: then there is only more time to show.</li>
@@ -114,7 +115,7 @@
         <div class="where">
           <div>
             <h3>On Stellar</h3>
-            <p>What is for sale and who sells it. Afterwards, who bought it and for how much. The seller's money arrives here.</p>
+            <p>What is for sale and who sells it. Afterwards, who bought it and for how much. The seller's money arrives here, in the account they logged in with.</p>
           </div>
           <div>
             <h3>On the session</h3>
@@ -122,7 +123,7 @@
           </div>
           <div>
             <h3>In your browser</h3>
-            <p>The amount you sealed and its secret number. Your keys are here too. Clear this browser's data and they are gone: you can neither show the bid nor take back the deposit, or cash out what else you have on the session.</p>
+            <p>For each account you log in with: the amounts you sealed, their secret numbers, and the keys to what you have on the session. Another browser does not have them. Clear this browser's data and they are gone: you can neither show the bid nor take back the deposit, or cash out what else you have on the session.</p>
           </div>
         </div>
       </section>
