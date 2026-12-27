@@ -25,7 +25,7 @@ npm start        # then open http://localhost:5172 and send the counter up
   [is committed, with a call in the same transaction](https://testnet.steexp.com/tx/e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f),
   and [comes home](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af). [More, by app](#on-stellar-testnet).
 - A call was signed, run and confirmed in 15 ms at the median on our server while it ran all our apps, with
-  [our patches to the engine](#the-engine). A tap from a home 47 ms away, there and back, took 76 ms ([how we measured](#how-fast-it-is)).
+  [our patches to the engine](#the-engine). A tap from a home 47 ms away, there and back, took 76 ms ([how we measured](#how-fast-it-is), and the [raw output](evidence/)).
 
 It is a testnet prototype that nobody has audited, and [you trust the session's operator](#what-to-trust-and-what-is-unfinished).
 
@@ -187,7 +187,8 @@ Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
 Signing a call that adds one to a counter, to seeing it confirmed, took 15 ms at the median in the session
 that runs all our apps, on our engine, with the player on the same server. Far away it takes at least one trip there and
-back longer: 33 taps on Tapline from a home 47 ms away, there and back, took 76 ms at the median and 158 ms at worst.
+back longer: of 40 taps on Tapline from a home 47 ms away, there and back, the page showed a time for 33: 76 ms at the median and
+158 ms at worst. The raw output of all this is in [`evidence/`](evidence/).
 
 A fresh session is a little faster. These are medians, with the 95th percentile in brackets, for players who
 call again as soon as they can. Measured on 27 December 2026 on 8 cores of an AMD EPYC (Genoa), three rounds of
