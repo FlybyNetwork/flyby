@@ -67,6 +67,19 @@ test("a session is opened in one trip there and back", async (t) => {
   assert.equal(flyby?.status.operator, 3);
 });
 
+test("a session that turns a page away is not asked on", async (t) => {
+  let asked = 0;
+  const server = createServer((_, response) => {
+    asked++;
+    response.writeHead(429).end();
+  }).listen(0, "127.0.0.1");
+  await new Promise((done) => server.once("listening", done));
+  t.after(() => server.close());
+  await assert.rejects(openFlyby(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), NotTaken);
+  await sleep(1000);
+  assert.ok(asked <= 4, `asked ${asked} times`);
+});
+
 test("an address that is none fails once, for whoever asked", async (t) => {
   const lost: unknown[] = [];
   const hear = (e: unknown) => void lost.push(e);

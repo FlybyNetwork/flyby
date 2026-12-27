@@ -131,6 +131,8 @@ function hasRoom({ full }: Status) {
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
   const answer = statusOf(url);
+  /** Whether this session is not to be asked any more. */
+  let isOff = false;
   const page = globalThis.document as Document | undefined;
   const touch = page && !background ? touchesOf(page) : undefined;
   /** The last call that keeps the session at full speed. */
@@ -144,6 +146,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
     fetch: (rpc, init) => {
+      if (isOff) throw new Error("The session was not opened");
       if (alone()) return fetch(`${rpc}&background`, init);
       called = Date.now();
       return fetch(rpc, init);
@@ -152,8 +155,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     throw isCrowded(e) ? new NotTaken(CROWDED, { cause: e }) : e;
   });
   opening.catch(() => {});
-  const status = await answer;
+  const status = await answer.catch((e) => {
+    isOff = true;
+    throw e;
+  });
   if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
+    isOff = true;
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
   const client = await opening;

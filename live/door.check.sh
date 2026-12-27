@@ -24,8 +24,13 @@ ask() {
 }
 ask 192.0.2.1/32 no
 ask 127.0.0.1/32 yes
-# It answered for a session that is not there, which it logs.
+# Its session was not there, which it logs. Now there is one that never stops talking, and those who asked hang up.
+gateway=$(echo "VITE_GATEWAY" | tr 'A-Z_' 'a-z-').test
+docker exec flyby-door sh -c '
+  while :; do { printf "HTTP/1.1 200 OK\r\n\r\n"; yes; } | nc -l -p 8787 >/dev/null 2>&1; done & talker=$!
+  for i in $(seq 40); do { printf "GET /events HTTP/1.1\r\nHost: '"$gateway"'\r\n\r\n"; sleep 0.05; } | nc 127.0.0.1 80 2>/dev/null | head -c 99 >/dev/null; done
+  kill $talker'
 log=$(docker logs flyby-door 2>&1)
 echo "$log" | grep -q '"request":' || { echo "Nothing was logged to look at" >&2; exit 1; }
-if echo "$log" | grep -qE 'remote_ip|client_ip'; then echo "The log has visitors' addresses" >&2; exit 1; fi
+if echo "$log" | grep -qE 'remote_ip|client_ip|[0-9]->[0-9[]'; then echo "The log has visitors' addresses" >&2; exit 1; fi
 echo "The door holds on $(echo "$hosts" | wc -l | tr -d ' ') hosts"

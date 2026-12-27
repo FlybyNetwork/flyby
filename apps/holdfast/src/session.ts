@@ -96,7 +96,14 @@ type Opened = Promise<{ match: Match; player: Shooter; fund(): Promise<void>; bo
 let opened: Opened | undefined;
 
 /** Opens the session as the player presses play, for the `enter` that follows once the page is ready, which tells what goes wrong. */
-export const ready = (where: string | Arena[]) => void open(where).catch(() => {});
+export function ready(where: string | Arena[]) {
+  const before = [...failed];
+  // The same region is asked again then, as the player has not been told of anything.
+  open(where).catch(() => {
+    failed.clear();
+    before.forEach((region) => failed.add(region));
+  });
+}
 
 /** The session and its news, once for as long as the page lives. */
 function open(where: string | Arena[]): Opened {

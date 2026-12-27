@@ -3,6 +3,8 @@
 {
 	# The pages promise that nobody's address is written down.
 	log {
+		# It names whoever a line broke to. What it could not reach is logged as an error besides.
+		exclude http.handlers.reverse_proxy
 		format filter {
 			wrap json
 			fields {

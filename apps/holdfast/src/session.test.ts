@@ -443,6 +443,18 @@ test("a region that cannot be opened is given up for the next try", async (t) =>
   assert.deepEqual([seated.region, location.search], ["us", "?region=us"]);
 });
 
+test("a region that fails as it is opened ahead is asked again when the player goes in", async (t) => {
+  const { down, location } = browse(t, "?region=eu", ["eu", "us"]);
+  down.add("eu");
+  ready(ARENAS);
+  await new Promise((done) => setTimeout(done, 50));
+  down.delete("eu");
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.equal(seated.region, "eu");
+  assert.match(location.href, /region=eu/);
+});
+
 test("a session gone silent is opened again if its region answers, and given up for another if not", async (t) => {
   const { asked, down } = browse(t, "?region=eu", ["eu", "us"]);
   ({ stop } = await enter(ARENAS, {}));
