@@ -1,7 +1,7 @@
-// The match server's place, taken by a contract. Holdfast's page speaks to this Link as it does to its server: the
+// The contract in the shape of a match server. The page speaks to this Link as it would to such a server: the
 // player's own seat is stepped here on the game's rules, tick for tick as the page predicts it, and told to the
 // contract as whole places and shots; what the contract says of everyone comes back as the server's messages. Where
-// the two differ the contract is right, and the page is moved, hurt or put back as by its own server.
+// the two differ the contract is right, and the page is moved, hurt or put back as by a server.
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { playerViews } from "../../rules/js/host.ts";
 import { PORT_KEYS } from "../core/loadouts.ts";
