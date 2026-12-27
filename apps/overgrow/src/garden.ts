@@ -119,6 +119,13 @@ export function around(cell: number, reach: number) {
   return cells;
 }
 
+/** Whether a seed can last. A garden is full after some eight seconds, and from then on whoever has no more
+ * than two seeds' worth of it is outnumbered everywhere. */
+export function hasRoom(cells: Uint8Array, seat: number) {
+  const bare = cells.filter((plant) => !plant).length;
+  return bare > cells.length / 20 || sizes(cells)[seat]! > 18;
+}
+
 /** The first five of the standings, and `me` wherever they are, with their places. */
 export function leaders<T extends { player: Uint8Array }>(winners: T[], me: string) {
   return winners.map((w, i) => ({ ...w, place: i + 1 })).filter(({ place, player }) => place <= 5 || toBase58(player) === me);

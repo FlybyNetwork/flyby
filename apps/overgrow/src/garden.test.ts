@@ -23,3 +23,13 @@ test("a player is listed with their place also below the first five", () => {
   assert.deepEqual(places(3), first);
   assert.deepEqual(places(99), first);
 });
+
+test("a seed has room while ground is bare, and in a full garden only beside enough of the player's own", () => {
+  const cells = (own: number, bare: number) => new Uint8Array(garden.SIDE ** 2).fill(2).fill(1, 0, own).fill(0, own, own + bare);
+  assert.equal(garden.hasRoom(cells(0, 576), 0), true);
+  assert.equal(garden.hasRoom(cells(0, 60), 0), true);
+  assert.equal(garden.hasRoom(cells(0, 5), 0), false);
+  assert.equal(garden.hasRoom(cells(9, 0), 0), false, "one seed alone is soon outnumbered");
+  assert.equal(garden.hasRoom(cells(100, 0), 0), true);
+  assert.equal(garden.hasRoom(cells(100, 0), 3), false);
+});

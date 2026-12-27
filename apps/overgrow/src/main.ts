@@ -11,6 +11,7 @@ import {
   type Board,
   around,
   Gardener,
+  hasRoom,
   leaders,
   type Players,
   REST,
@@ -170,9 +171,17 @@ function showClock() {
   const ready = Math.min(1, 1 - (readyAt - performance.now()) / SEED_MS);
   $("seed").style.setProperty("--ready", `${ready * 100}%`);
   $("seed").lastElementChild!.textContent = ready >= 1 ? "Seed ready" : "Next seed";
-  $("hint").hidden = planted || asleep || isLost || !board || seatOf(me?.name) < 0;
+  const seat = seatOf(me?.name);
+  const full = !!board && seat >= 0 && step < ROUND && !hasRoom(board.cells, seat);
+  const kept = painter.kept !== undefined;
+  $("hint").hidden = (planted && !full && !kept) || asleep || isLost || !board || seat < 0;
   if (!$("hint").hidden) {
-    const hint = step >= ROUND
+    const opens = `${Math.ceil((ROUND + REST - step) * (BEAT_MS / 1000))} s`;
+    const hint = full && kept
+      ? `This garden is full, so your seed goes in again when an empty one opens, in ${opens}.`
+      : full ? `This garden is full, and a new seed is soon crowded out. Tap where yours goes in the empty one that opens in ${opens}.`
+      : kept ? `Your seed goes in when a new, empty garden opens, in ${opens}.`
+      : step >= ROUND
       ? `A new, empty garden opens in ${left} s. Tap it to plant.`
       : step > ROUND * 0.8 ? `Tap the garden to plant. This round is nearly over: an empty garden opens in ${left + (REST * BEAT_MS) / 1000} s.` : `Tap the garden to plant. You get a seed every ${SEED_MS / 1000} seconds.`;
     if ($("hint").textContent !== hint) $("hint").textContent = hint;
@@ -184,8 +193,14 @@ requestAnimationFrame(showClock);
 async function plant(cell: number) {
   const seat = seatOf(me?.name);
   if (!me || seat < 0 || !board) return say("Take a seat before you plant.");
-  if (Number(board.step) >= ROUND) return say("This round is over. The next one starts in a moment.");
   const early = readyAt - performance.now();
+  const over = Number(board.step) >= ROUND;
+  if (over || !hasRoom(board.cells, seat)) {
+    painter.kept = cell;
+    say("Your seed goes in when a new, empty garden opens.");
+    // In a full garden it goes in now as well: a seat is lost by planting nothing for a round.
+    if (over || planting || early > EARLY_MS) return play("plant");
+  }
   if (planting || early > EARLY_MS) {
     play("refused");
     return say("Your next seed is not ready yet.");
@@ -238,6 +253,19 @@ async function plant(cell: number) {
   }
 }
 
+/** Plants what was kept for this new garden. */
+async function plantKept() {
+  const cell = painter.kept;
+  if (cell === undefined) return;
+  painter.kept = undefined;
+  // Who planted nothing in the last round lost their seat as it ended.
+  if (seatOf(me?.name) < 0) {
+    await take();
+    for (let tries = 0; tries < 20 && seatOf(me?.name) < 0; tries++) await sleep(100);
+  }
+  await plant(cell);
+}
+
 canvas.onpointermove = (e) => {
   painter.aim = e.pointerType === "mouse" ? painter.cellAt(e) : undefined;
 };
@@ -273,11 +301,12 @@ whenMoved("/game.json", () => location.reload());
 const start = $<HTMLButtonElement>("play");
 /** Takes a seat, once the session is here. A press before that waits for it. */
 let sit: (() => Promise<void>) | undefined;
-start.onclick = () => {
+async function take() {
   start.disabled = true;
   start.textContent = "Taking a seat";
-  void sit?.();
-};
+  await sit?.();
+}
+start.onclick = () => void take();
 start.disabled = false;
 
 async function open() {
@@ -364,8 +393,10 @@ async function open() {
     grow: (next) => {
       // The first reading may be old: a sleeping garden is not growing.
       if (board && next.step !== board.step) grownAt = performance.now();
-      if (board && next.round !== board.round && seatOf(player.name) >= 0) (notice("Grow!", 1200), play("grow"));
+      const isNew = !!board && next.round !== board.round;
+      if (isNew && seatOf(player.name) >= 0) (notice("Grow!", 1200), play("grow"));
       board = next;
+      if (isNew) void plantKept();
       firstAt ||= performance.now();
       if (!pretending) painter.show(next.cells);
       showSizes();
