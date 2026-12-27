@@ -269,6 +269,16 @@ function key() {
 // From the start: a page from before a new session must not go on with it.
 whenMoved("/game.json", () => location.reload());
 
+const start = $<HTMLButtonElement>("play");
+/** Takes a seat, once the session is here. A press before that waits for it. */
+let sit: (() => Promise<void>) | undefined;
+start.onclick = () => {
+  start.disabled = true;
+  start.textContent = "Taking a seat";
+  void sit?.();
+};
+start.disabled = false;
+
 async function open() {
   const game = await fetch("/game.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; home: string; bots: string[] }>);
   const flyby = await openFlyby(GATEWAY, { expect: game });
@@ -381,14 +391,14 @@ async function open() {
     }
   }, 500);
 
-  const start = $<HTMLButtonElement>("play");
-  start.onclick = async () => {
-    start.disabled = true;
+  sit = async () => {
     let unfunded: NotTaken | undefined;
     try {
       // A press can be quicker than the garden.
       if (!players.length) await Promise.race([here, sleep(8000)]);
       if (!players.length) return notice("The garden is not here yet. Try again in a moment.");
+      // Or an early press asks for a second one.
+      if (seatOf(player.name) >= 0) return;
       const free = players.flatMap((p, seat) => (p ? [] : [seat]));
       if (!free.length) return notice("All eight seats are taken. Try again next round.");
       // One who was here before has funds, and `join` tells if not.
@@ -419,8 +429,10 @@ async function open() {
       else notice(e instanceof NotTaken ? `${e.message}.` : "Could not take a seat. Try again.");
     } finally {
       start.disabled = false;
+      start.textContent = "Grow something";
     }
   };
+  if (start.disabled) void sit();
 }
 
 let failure: unknown;
