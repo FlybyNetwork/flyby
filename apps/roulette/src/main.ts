@@ -7,11 +7,12 @@ import { $, choices, guesses } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { crowdedOut } from "../../closing.ts";
 import { join } from "../../join.ts";
-import { NotSignedIn, startSignIn } from "../../signin.ts";
+import { startSignIn } from "../../signin.ts";
 import { startCash } from "./cash.ts";
 import { startWheel } from "./draw.ts";
 import { layTable } from "./grid.ts";
 import { Player, whyNot } from "./player.ts";
+import { seated, tappedBefore } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
 import { type Bets, BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, roundAt, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
@@ -84,7 +85,7 @@ function put(element: Element, text: string) {
 /** When a round's ball rests, as far as is known. */
 const rests = (round: number) => closes(round) + (rounds.get(round)?.run?.lands ?? LANDS_MS);
 
-choices($("chips"), CHIPS, chip, (one) => `$${one < 1 ? one.toFixed(2) : one}`, (one) => { chip = one; });
+const pickChip = choices($("chips"), CHIPS, chip, (one) => `$${one < 1 ? one.toFixed(2) : one}`, (one) => { chip = one; });
 const showBets = layTable($("grid"), (spot) => void bet(spot));
 
 const [state, detail] = $("state").children as unknown as [HTMLElement, HTMLElement];
@@ -304,21 +305,18 @@ const joined = join().then(({ flyby, contracts }) => {
     document.addEventListener("visibilitychange", early);
   }
   signIn.onChange(early);
+  const tap = tappedBefore(signIn, () => roundAt(clock.now()).isOpen, say);
+  if (tap) {
+    chip = CHIPS.find((one) => one === tap.chip) ?? chip;
+    pickChip(chip);
+    void bet(tap.spot);
+  }
   return { flyby, player };
 });
 
 async function bet(spot: number) {
-  if (!signIn.who) {
-    // Whoever signs in has their dollars by then: the keys that play now become theirs.
-    joined.then(({ player }) => player.ready()).catch(console.warn);
-    try {
-      await signIn.need();
-    } catch (e) {
-      if (e instanceof NotSignedIn) return;
-      throw e;
-    }
-    if (!roundAt(clock.now()).isOpen) return say("You are in. The next round opens in a moment: tap your number then.");
-  }
+  // Before anything else: who does not sign in leaves nothing behind.
+  if (!(await seated(signIn, { spot, chip }, () => roundAt(clock.now()).isOpen, say))) return;
   const { round, isOpen, left } = roundAt(clock.now());
   if (!isOpen || left < TRAVEL_MS) {
     play("refused");
