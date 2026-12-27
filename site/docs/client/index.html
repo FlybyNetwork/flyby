@@ -55,7 +55,7 @@ async resume() {
   if (!(await this.flyby.arrived(held.delegation, isHome))) return false;
   this.delegation = held.delegation;
   return true;
-}</code></pre><p>Keep both keys in the browser and call <code>resume</code> when the page opens. Then a reload in the middle loses nothing.</p>
+}</code></pre><p>Keep both keys in the browser and call <code>resume</code> when the page opens. Then a reload in the middle loses nothing. If a hand-over was sent just before, call it again until that has landed.</p>
 </section>
 <section id="find-session">
 <h2>Find the session that has it</h2>
