@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Exchange: an order book you can tap, on Stellar</title>
-    <meta name="description" content="Trade XLM against a test dollar on a live order book. Every offer and every trade is a contract call." />
+    <meta name="description" content="Trade test XLM against a test dollar on a live order book, with a Stellar wallet or a passkey made in one tap. Every offer and every trade is a contract call." />
     <meta name="theme-color" content="#e4e9f5" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Exchange" />
@@ -21,12 +21,14 @@
     <header>
       <h1>Exchange</h1>
       <p id="price" aria-live="off"></p>
+      <p id="pitch">A live order book, with test money</p>
       <div id="have" hidden>
         <p><b id="xlm">–</b> XLM</p>
         <p title="A test token worth nothing"><b id="dollars">–</b> TESTUSD</p>
       </div>
       <button id="cash" class="line" type="button" hidden>Cash out XLM</button>
       <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
+      <button id="account" type="button">Sign up / Log in</button>
     </header>
     <main>
       <canvas
@@ -34,13 +36,18 @@
         aria-label="XLM's price and the offers around it. Arrow keys choose a price, Enter leaves an offer there."
       ></canvas>
       <p id="said" role="status"></p>
-      <section id="start">
+      <section id="start" class="card" hidden>
         <h2>Trade on a live order book. Tap a price to leave an offer.</h2>
         <p>XLM against TESTUSD, a test dollar worth nothing. Offers sit in a contract that always holds what they promise.</p>
-        <button id="play" class="solid" type="button" disabled>Trade with test money</button>
-        <button id="passkey" class="line" type="button" hidden>Use your fingerprint, face or device PIN</button>
-        <button id="connect" class="line" type="button" hidden>Use your own wallet</button>
-        <ol id="steps" hidden></ol>
+        <button id="play" class="solid" type="button">Start trading</button>
+      </section>
+      <section id="bring" class="card" aria-labelledby="bringing" hidden>
+        <h2 id="bringing">One deposit, then you trade</h2>
+        <p id="what">This moves 1,000 test XLM from your account <span id="from"></span> to the exchange. They are test money, worth nothing, and you can cash out to the same account at any time.</p>
+        <p id="signs"></p>
+        <p id="then"></p>
+        <ol id="steps"></ol>
+        <button id="deposit" class="solid" type="button"></button>
       </section>
       <p id="notice" role="status"></p>
       <p id="closed" role="status"></p>

@@ -1,4 +1,4 @@
-// Stakes on the session, from the page's own test account.
+// Stakes on the session, by whoever signed in.
 
 import { engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -9,7 +9,10 @@ const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
 export const START = 100;
 /** As in contract/src/lib.rs. */
 export const LEAST = TOKEN / 10n;
+/** Where the rounds that a player has stakes on are kept, by contract and player. */
 const ROUNDS = "predict-rounds-";
+/** None of two lists is lost, as nobody would collect what its rounds brought. */
+const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 
 type Pair = readonly [bigint, bigint];
 
@@ -25,6 +28,7 @@ export class Player extends Account {
   constructor(flyby: Flyby, contracts: { app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
     super(flyby, engineAddress(contracts.app), { name: "predict", start: BigInt(START) * TOKEN, spends: [token] });
+    for (const key of Object.keys(localStorage)) if (key.startsWith(ROUNDS) && !key.slice(ROUNDS.length).includes("-")) this.mine(key, both);
   }
 
   #ask = (app: ContractAddress) => ({ client: this.flyby.client, address: app });
@@ -55,7 +59,9 @@ export class Player extends Account {
 
   /** The rounds that owe this player something, also on contracts that this one replaced. */
   async owed() {
-    const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS)).map((key) => key.slice(ROUNDS.length));
+    const mine = `-${toBase58(this.address)}`;
+    const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))
+      .map((key) => key.slice(ROUNDS.length, -mine.length));
     const all = apps.map((app) => engineAddress(app)).map(async (app) => {
       try {
         return await this.#owedBy(app);
@@ -116,10 +122,11 @@ export class Player extends Account {
     return left;
   }
 
-  #rounds = (app: ContractAddress): bigint[] => JSON.parse(localStorage.getItem(ROUNDS + toBase58(app)) ?? "[]").map(BigInt);
+  #place = (app: ContractAddress) => this.mine(ROUNDS + toBase58(app), both);
+  #rounds = (app: ContractAddress): bigint[] => JSON.parse(localStorage.getItem(this.#place(app)) ?? "[]").map(BigInt);
 
   #keep(app: ContractAddress, rounds: bigint[]) {
-    localStorage.setItem(ROUNDS + toBase58(app), JSON.stringify(rounds.map(String)));
+    localStorage.setItem(this.#place(app), JSON.stringify(rounds.map(String)));
   }
 
   /** From the list as it is now: a stake may have joined it meanwhile. */

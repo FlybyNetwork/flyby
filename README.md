@@ -63,7 +63,7 @@ Flyby knows nothing about the apps on it: a record is just bytes, and any Thrupu
 | <http://localhost:5172> | Flies a counter to the session and back, with a link to each transaction. The docs are here too |
 | <http://localhost:5173> | Tapline. Test dollars come with the first tap. Squares go on sale after a minute of prices |
 | <http://localhost:5174> | Overgrow. Log in with a wallet or a passkey to take a seat. Labelled computer players join until enough people do |
-| <http://localhost:5175> | Exchange. Press "Trade with test money", then tap a price |
+| <http://localhost:5175> | Exchange. Tap a price, log in and approve the deposit |
 | <http://localhost:5182> | Roulette. Tap the table to bet, and log in with a wallet or a passkey. Test dollars come with the first chip |
 | <http://localhost:5181> | Holdfast's arena. It says that the page is missing |
 | <http://localhost:5176> to 5179, and 5171 | Dice, auction, up or down, budget, and pay by the second |

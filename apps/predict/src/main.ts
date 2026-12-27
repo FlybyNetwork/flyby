@@ -6,7 +6,11 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
 import { typed, xlm } from "../../money.ts";
-import { due as pays, LEAST, Player } from "./player.ts";
+import { startSignIn } from "../../signin.ts";
+import { payable } from "../../trust.ts";
+import { brief } from "../../who.ts";
+import { due as pays, LEAST, Player, START } from "./player.ts";
+import { type Pressed, seated } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
 
 /** As in contract/src/lib.rs: a round's length, and how long before it runs staking stops. */
@@ -17,7 +21,21 @@ const KNOWN_MS = 1200;
 const PAST = 6;
 
 const play = startSounds($<HTMLButtonElement>("mute"));
-const { flyby, contracts } = await join();
+const joined = join();
+/** Before the player's keys are read. */
+const signIn = startSignIn({
+  app: "predict",
+  name: "Up or down",
+  line: `You get ${START} test XLM to play with.`,
+  network: async () => (await joined).flyby.status.network,
+  button: $("account"),
+  stays: () => {
+    const down = [...stakes.mine, ...riding.mine].reduce((sum, one) => sum + one, 0n);
+    const all = balance + toCollect();
+    return [all ? `${xlm(all)} XLM` : "", down ? `${xlm(down)} XLM in stakes` : ""].filter(Boolean).join(" and ") || undefined;
+  },
+});
+const { flyby, contracts } = await joined;
 const me = new Player(flyby, contracts);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
@@ -36,6 +54,11 @@ let owed: Awaited<ReturnType<Player["owed"]>> = [];
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
 let ready = false;
+/** What whoever is signed in has was read once. */
+let isLooked = false;
+/** The test XLM to begin with, on their way. */
+let coming: Promise<void> | undefined;
+const deposit = () => (coming ??= me.start(() => {}, () => {}).finally(() => { coming = undefined; }));
 let price: bigint | undefined;
 /** Recent prices and their time on the session in milliseconds, to draw. */
 let trace: [at: number, price: number][] = [];
@@ -81,16 +104,20 @@ function standing() {
   return ` Your ${xlm(up || down)} XLM on ${up ? "up" : "down"} is ${ahead}.`;
 }
 
+const strong = (text: string) => Object.assign(document.createElement("strong"), { textContent: text });
 const toCollect = () => owed.reduce((sum, one) => sum + one.amount, 0n);
 
 const { on, say, draw } = buttons(() => [
-  ...(ready ? [] : ["start"]),
   ...(balance + toCollect() >= TOKEN ? ["out"] : []),
-  ...(ready && left() > CLOSED_MS ? ["stakeup", "stakedown"] : []),
+  ...(market && left() > CLOSED_MS ? ["stakeup", "stakedown"] : []),
   ...(owed.length ? ["claim"] : []),
 ], () => {
   chart();
-  $("balance").textContent = xlm(balance);
+  const [before, sum, after] = !signIn.who
+    ? [`Log in to play. You get ${START} test XLM, worth nothing.`]
+    : !isLooked ? ["Looking up what you have."]
+    : coming && !ready ? [`Your ${START} test XLM are on their way.`] : ["You have ", xlm(balance), " test XLM."];
+  if ($("balance").textContent !== [before, sum, after].join("")) $("balance").replaceChildren(before!, ...(sum ? [strong(sum), after!] : []));
   $("price").textContent = price === undefined ? "–" : dollars(price);
   $("running").textContent = !market
     ? "The market is not on the session."
@@ -120,16 +147,19 @@ function tell(round: bigint, gained: bigint) {
 }
 
 async function read() {
-  const { mark } = guess;
-  const [now, held, approved, due] = await Promise.all([me.market(), me.balance(), me.approved(), me.owed()]);
+  const { mark } = guess, whose = signIn.who;
+  const [now, held, approved, due] = await Promise.all([
+    me.market(), ...(signIn.who ? [me.balance(), me.approved(), me.owed()] as const : [0n, false, []] as const),
+  ]);
   const [found, runs, before] = now ? await Promise.all([me.stakes(now.open), me.stakes(now.open - 1n), past(now.open)]) : [];
   const ended = await Promise.all(awaited.map(async (one) => ({ one, result: await me.result(one.round) })));
-  return { mark, now, held, approved, due, found, runs, before, ended };
+  return { mark, whose, now, held, approved, due, found, runs, before, ended };
 }
 
-function show({ mark, now, held, approved, due, found, runs, before, ended }: Awaited<ReturnType<typeof read>>) {
+function show({ mark, whose, now, held, approved, due, found, runs, before, ended }: Awaited<ReturnType<typeof read>>) {
   if (guess.isOld(mark)) return;
-  [market, balance, owed, ready] = [now, held, due, approved && held >= TOKEN];
+  [market, balance, owed, ready] = [now, held, [...due], approved && held >= TOKEN];
+  isLooked ||= !!signIn.who && whose === signIn.who;
   if (found) stakes = found;
   if (runs) riding = runs;
   for (const { one, result } of ended) {
@@ -159,12 +189,10 @@ async function past(open: bigint) {
   });
 }
 
-on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {
-  await me.start(() => {}, () => {});
-  await again();
-  return "Your test money is here.";
-});
 on("out", "Cashing out", async () => {
+  const who = await signIn.need();
+  await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
+  say(`Cashing out to ${brief(who.address)}`);
   const told = toldOf;
   const left = await me.collect();
   const stays = left ? `${xlm(left)} XLM could not be collected and is still here. Cash out again to take it along.` : "";
@@ -177,9 +205,32 @@ on("out", "Cashing out", async () => {
 });
 const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigint) =>
   isUp ? [up + amount, down] as const : [up, down + amount] as const;
+const stands = (round: bigint) => round === BigInt(open()) && left() > CLOSED_MS;
+const isLate = (round: bigint) => `You are in. Staking on ${named(round)} has closed, so nothing was staked. Press again for the next round.`;
+
+/** A side was pressed by somebody who cannot stake yet, and that gets them what they need. */
+let isSeating = false;
+async function money() {
+  await deposit();
+  await again();
+}
+async function sit(pressed: Pressed) {
+  isSeating = true;
+  try {
+    return await seated(signIn, pressed, () => ready, again, () => {
+      say("Getting your test money. Stellar takes about 10 seconds.");
+      return money();
+    });
+  } finally {
+    isSeating = false;
+  }
+}
+
 for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
     const amount = typed($<HTMLInputElement>("amount").value), round = BigInt(open());
+    if (!(await sit({ up, round: String(round), amount: $<HTMLInputElement>("amount").value }))) return "";
+    if (!stands(round)) return isLate(round);
     // Shown at once if it can go through, and put back if the session refuses.
     const was = { balance, stakes }, told = toldOf;
     const hope = { pots: add(stakes.pots, up, amount), mine: add(stakes.mine, up, amount) };
@@ -251,5 +302,19 @@ setInterval(() => {
   asked = performance.now();
   again().catch((e) => console.warn("Could not read the market:", e));
 }, 100);
+signIn.onChange(() => {
+  // A stake that waits for the sign-in gets the money itself.
+  if (!isSeating) again().then(() => (ready ? undefined : money())).catch(console.warn);
+});
 $("notice").textContent = "";
 draw();
+
+/** Goes on with what was pressed before the page started over for whoever signed in, if its round still takes stakes. */
+const pressed = signIn.wanted();
+if (pressed !== undefined) {
+  const { up, round, amount }: Pressed = JSON.parse(pressed);
+  $<HTMLInputElement>("amount").value = amount;
+  await again().catch(console.warn);
+  if (ready && stands(BigInt(round))) $(up ? "stakeup" : "stakedown").click();
+  else say(ready ? isLate(BigInt(round)) : "You are in. Press Up or Down to stake.");
+}

@@ -1,41 +1,86 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { TOKEN } from "@flyby/sdk";
+import { type Flyby, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { address, session, signer } from "../../pretend.ts";
+import { claim } from "../../account.ts";
+import { address, localStorage, session, signer } from "../../pretend.ts";
+import type { SignedIn } from "../../signin.ts";
+import { WalletError } from "../../wallet.ts";
 import { Exchange } from "./exchange.ts";
-import { Trader } from "./trader.ts";
+import { START, Trader } from "./trader.ts";
 
 const none = () => {};
 const offers = (asks: object[]) =>
   mock.method(Exchange.v0_1.orders, "view", async () => ({ value: { bids: [], asks }, stateBlockHeight: 1n }) as never);
 const [XLM, DOLLAR] = [toBase58(address(8)), toBase58(address(9))];
+const [first, second] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 
-test("a wallet's XLM goes back to the wallet, even if it was all dollars when test money was chosen", async () => {
+const keys = JSON.stringify({ stellar: Array(32).fill(7), engine: Array(32).fill(8) });
+
+/** The first account signed in with its wallet, and a player for it. */
+function signedIn(flyby: Flyby) {
+  localStorage.setItem(`exchange-keys-${first}`, keys);
+  assert.equal(claim("exchange", first), true);
+  const who: SignedIn = { address: first, how: "wallet", signer: async () => signer(first) };
+  return { who, trader: new Trader(flyby, address(1)) };
+}
+
+/** Has the page close once a deposit is approved: it is kept, and there is no answer to it. */
+function closing(flyby: Flyby) {
+  const { deposit } = flyby;
+  flyby.deposit = async (_from, _token, _to, _amount, kept) => {
+    kept!.set("signed");
+    throw new Error("The page is gone");
+  };
+  return () => { flyby.deposit = deposit; };
+}
+
+test("the deposit comes from the account that signed in, and all XLM goes back to it and to nobody else", async () => {
   const { flyby, asked, balances } = session();
   offers([]);
-  const wallet = Keypair.random().publicKey();
-  const trader = new Trader(flyby, address(1));
-  await trader.start(none, none, signer(wallet));
+  const { who, trader } = signedIn(flyby);
+  await trader.bring(who, none, none);
+  assert.deepEqual([asked.deposits, balances[XLM]], [[first], BigInt(START) * TOKEN]);
+  // It was all dollars for a while, and then they bought more than they brought.
   [balances[XLM], balances[DOLLAR]] = [0n, 200n * TOKEN];
-  await trader.start(none, none);
-  [balances[XLM], balances[DOLLAR]] = [2000n * TOKEN, 0n];
-  await trader.cashOut(trader.account);
-  assert.deepEqual(asked.exits, [wallet]);
-  // Nothing of the wallet's is left, so the choice counts now.
-  await trader.start(none, none);
-  assert.notEqual(trader.account, wallet);
+  await trader.bring(who, none, none);
+  await assert.rejects(trader.cashOut(second), /only to/);
+  assert.deepEqual(asked.exits, []);
+  await trader.cashOut(who.address);
+  assert.deepEqual([asked.exits, balances[XLM]], [[first], 0n]);
 });
 
-test("a wallet's XLM goes back to the wallet when all of it was on offer when test money was chosen", async () => {
+test("an account with too little for the deposit is filled up, and then asked once", async () => {
+  const entry = { balance: 5n * TOKEN, numSubEntries: 0 };
+  const { flyby, asked } = session(entry);
+  offers([]);
+  const { who, trader } = signedIn(flyby);
+  const filled: string[] = [];
+  await trader.bring(who, none, none, async (_net, account) => {
+    filled.push(account);
+    entry.balance = 10_000n * TOKEN;
+  });
+  assert.deepEqual([filled, asked.deposits], [[first], [first]]);
+});
+
+test("a deposit that was approved before the page closed is finished by the next one, which asks for nothing", async () => {
   const { flyby, asked, balances } = session();
-  const wallet = Keypair.random().publicKey();
-  const trader = new Trader(flyby, address(1));
-  await trader.start(none, none, signer(wallet));
-  offers([{ id: 1n }]);
-  balances[XLM] = 0n;
-  await trader.start(none, none);
-  await trader.cashOut(trader.account);
-  assert.deepEqual(asked.exits, [wallet]);
+  offers([]);
+  const { who, trader } = signedIn(flyby);
+  assert.equal(trader.isComing, false);
+  const open = closing(flyby);
+  await assert.rejects(trader.bring(who, none, none), /gone/);
+  open();
+  const next = new Trader(flyby, address(1));
+  assert.equal(next.isComing, true);
+  const { deposit } = flyby;
+  flyby.deposit = async (...args) => {
+    assert.equal(args[4]!.get(), "signed", "the one that was approved goes on");
+    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}), WalletError);
+    return deposit(...args);
+  };
+  await next.finish(who, none, none);
+  assert.deepEqual([asked.deposits, balances[XLM]], [[first], BigInt(START) * TOKEN]);
+  assert.equal(next.isComing, false);
 });
