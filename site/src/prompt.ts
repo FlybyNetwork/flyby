@@ -12,18 +12,19 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export const sentence = (what: string, origin = location.origin) =>
-  `Build me ${what} using flyby.network on Stellar. Read ${origin}/skill.md first.`;
+  `Using flyby.network on Stellar, build me ${what.replace(/[.\s]+$/, "")}. Read ${origin}/skill.md first.`;
 
 for (const box of document.querySelectorAll<HTMLElement>("[data-prompt]")) {
   const [text, field, foot, note, copy] = [
-    document.createElement("p"), document.createElement("input"), document.createElement("div"), document.createElement("span"), document.createElement("button"),
+    document.createElement("label"), document.createElement("textarea"), document.createElement("div"), document.createElement("span"), document.createElement("button"),
   ];
   field.setAttribute("aria-label", "What to build");
-  field.maxLength = 120;
+  field.maxLength = 300;
+  field.rows = 1;
   field.spellcheck = false;
-  text.append("Build me ", field, " using flyby.network on Stellar");
+  text.append("Using flyby.network on Stellar, build me", field);
   foot.className = "foot";
-  note.textContent = "Type your own idea, or copy this one.";
+  note.textContent = "Click the text to change it.";
   copy.type = "button";
   copy.className = "main";
   copy.textContent = "Copy for your agent";
@@ -31,12 +32,34 @@ for (const box of document.querySelectorAll<HTMLElement>("[data-prompt]")) {
   box.replaceChildren(text, foot);
 
   let idea = IDEAS[0]!;
-  const fit = () => box.style.setProperty("--wide", `${Math.max(3, (field.value || field.placeholder).length) * 0.52 + 0.6}em`);
+  // As tall as its text.
+  const fit = () => {
+    field.style.height = "0";
+    field.style.height = `${field.scrollHeight}px`;
+  };
   const show = (text: string) => {
+    if (field.value) return;
     field.placeholder = text;
     fit();
   };
   field.oninput = fit;
+  // The idea becomes text to change or to type over. Left as it was, the ideas go on.
+  field.onfocus = () => {
+    if (field.value) return;
+    field.value = field.placeholder = idea;
+    fit();
+    field.select();
+  };
+  field.onblur = () => {
+    if (field.value.trim() === idea) field.value = "";
+    fit();
+  };
+  field.onkeydown = (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    copy.click();
+  };
+  new ResizeObserver(fit).observe(text);
   show(idea);
 
   let copied: ReturnType<typeof setTimeout> | undefined;

@@ -75,7 +75,7 @@ header.top { position: sticky; top: 1rem; z-index: 5; display: flex; flex-wrap: 
 .skip:focus { top: 0.6rem; }
 
 /* Opening of the home page */
-.pitch { position: relative; padding: clamp(2rem, 14vh - 3rem, 5.5rem) var(--edge) 0; text-align: center; overflow-x: clip; }
+.pitch { position: relative; padding: clamp(2rem, 14vh - 4rem, 5rem) var(--edge) 0; text-align: center; overflow-x: clip; }
 .pitch h1 { max-width: 47.5rem; margin-inline: auto; font-size: clamp(2.7rem, 6vw, 5.2rem); line-height: 1; letter-spacing: -0.048em; }
 .pitch .over { margin: 0 auto 1.3rem; font-size: 0.95rem; font-weight: 500; color: var(--soft); }
 .pitch .lede { margin-inline: auto; }
@@ -84,7 +84,7 @@ header.top { position: sticky; top: 1rem; z-index: 5; display: flex; flex-wrap: 
 .doors { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.7rem; }
 
 /* The way of a record between the two layers */
-.passage { position: relative; height: 36rem; margin: -1.6rem calc(-1 * var(--edge)) 0; text-align: left; }
+.passage { position: relative; height: 36rem; margin: 1.4rem calc(-1 * var(--edge)) 0; text-align: left; }
 .passage canvas { display: block; width: 100%; height: 100%; }
 .names { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); overflow: hidden; }
 .names text { font-size: 1.1rem; font-weight: 600; letter-spacing: -0.01em; fill: currentColor; }
@@ -125,10 +125,11 @@ header.top { position: sticky; top: 1rem; z-index: 5; display: flex; flex-wrap: 
 
 /* One sentence for an agent */
 .prompt { margin-top: 1.6rem; padding: clamp(1.3rem, 3vw, 2.2rem); border: 1px solid var(--edge-line); border-radius: 20px; background: var(--panel); }
-.prompt p { max-width: none; font-size: clamp(1.25rem, 2.5vw, 2rem); font-weight: 500; line-height: 1.5; letter-spacing: -0.02em; color: var(--soft); }
-.prompt input { width: var(--wide, 24ch); field-sizing: content; max-width: 100%; padding: 0 0.1em; font: inherit; letter-spacing: inherit; color: var(--ink); background: none; border: 0; border-bottom: 1px solid var(--edge-line); border-radius: 0; }
-.prompt input:focus { outline: 0; border-color: var(--ink); }
-.prompt input::placeholder { color: var(--ink); opacity: 1; }
+.prompt :is(p, label) { display: block; max-width: none; font-size: clamp(1.25rem, 2.5vw, 2rem); font-weight: 500; line-height: 1.4; letter-spacing: -0.02em; color: var(--soft); cursor: text; }
+.prompt textarea { display: block; width: 100%; padding: 0 0 0.25em; overflow: hidden; resize: none; font: inherit; letter-spacing: inherit; color: var(--ink); background: none; border: 0; border-bottom: 1px solid var(--edge-line); border-radius: 0; transition: border-color 0.2s; }
+.prompt:hover textarea { border-color: var(--soft); }
+.prompt textarea:focus { outline: 0; border-color: var(--ink); }
+.prompt textarea::placeholder { color: var(--ink); opacity: 1; }
 .prompt .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.8rem 1.4rem; margin-top: 1.5rem; }
 .prompt .foot span { font-size: 0.9rem; color: var(--soft); }
 .steps { list-style: none; padding: 0; margin-top: 1.6rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2rem clamp(1.2rem, 3vw, 2.6rem); counter-reset: step; }
@@ -439,7 +440,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   .top nav a { font-size: 0.87rem; }
   h1, .manual h1, .opening h1 { font-size: clamp(1.9rem, 8.4vw, 2.5rem); }
   .pitch .doors { width: 100%; }
-  .passage { height: 24rem; margin-top: 0.4rem; }
+  .passage { height: 24rem; margin-top: 1.4rem; }
   .names text { font-size: 0.95rem; }
   .names tspan { font-size: 0.8rem; }
   #strips { height: 25rem; }
@@ -474,9 +475,6 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   #bars { gap: 1px; }
   footer .inner { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@supports (field-sizing: content) {
-  .prompt input { width: auto; min-width: 2ch; }
-}
 @media (max-width: 24rem) {
   .pitch h1 { font-size: 10.9vw; }
   .top nav a { font-size: 0.79rem; }
@@ -488,6 +486,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   .pitch h1 { font-size: 4.2rem; }
   .pitch .lede { margin-top: 0.8rem; }
   .pitch .doors { margin-top: 1.2rem; }
+  .passage { margin-top: -0.4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation: none !important; }
