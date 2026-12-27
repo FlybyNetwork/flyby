@@ -16,7 +16,7 @@ You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`
 npm start        # then open http://localhost:5172 and send the counter up
 ```
 
-This starts a session on Stellar testnet with the site and ten apps. A faucet pays for everything, and the apps ask you to sign in with a Stellar wallet or a passkey. The
+This starts a session on Stellar testnet with the site and ten apps. A faucet pays for everything, and most apps ask you to sign in with a Stellar wallet or a passkey. The
 first run takes a few minutes longer, to install the engine.
 
 - Have 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
