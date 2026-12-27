@@ -49,6 +49,11 @@ struct Game {
 impl Game {
     /// A funded pool and a price that wobbles by a row each second.
     fn new() -> Self {
+        Self::asking(0)
+    }
+
+    /// One that asks `more` on top of the odds, in thousandths.
+    fn asking(more: u64) -> Self {
         let env = TestEnvironment::no_cost();
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
@@ -63,7 +68,7 @@ impl Game {
             column: (*now / SECOND / WEEK + 1) * WEEK / COLUMN + (12 * 3600 + 605) / COLUMN,
             now: 0.into(),
         };
-        g.run("owner", || {
+        g.run("owner", move || {
             feed().initialize(&who("owner"));
             token().initialize(&who("owner"));
             app().initialize(
@@ -71,7 +76,7 @@ impl Game {
                 &Address::new(who("token")),
                 &Address::new(who("feed")),
                 ROW,
-                0,
+                more,
                 10,
             );
         })
@@ -475,6 +480,22 @@ fn a_column_that_is_not_open_shows_no_prices() {
 }
 
 #[test]
+fn a_market_that_asks_more_pays_less_for_the_same_square() {
+    let [plain, asking] = [0, 100].map(|more| {
+        let g = Game::asking(more);
+        g.open(2);
+        let pays = g.board(2);
+        g.tap("alice", 2, ROW_NOW + 2, 100, 0).assert_success();
+        g.next_block();
+        let sold = g.tap_of("alice", 2, ROW_NOW + 2).unwrap();
+        assert_eq!(sold.payout, i128::from(pays[8]));
+        f64::from(pays[8])
+    });
+    // The chance counts for a tenth more, on what little the odds keep anyway.
+    assert!((1.08..1.12).contains(&(plain / asking)), "{plain} {asking}");
+}
+
+#[test]
 fn it_does_not_start_without_a_row_or_a_least_stake() {
     let chain = TestEnvironment::no_cost();
     tapline::register_mock_contract(&chain).deploy_contract_to(&who("tapline"));
@@ -744,7 +765,8 @@ fn loses_fast_after(won: u64) {
         // The last column taken before the stop is still paid in full.
         for second in ahead * COLUMN - 9..=ahead * COLUMN + COLUMN {
             let hit = ahead >= 2 + won * 3 && second == ahead * COLUMN + 1;
-            let up = hit as u64 * 2;
+            // In between it moves a little, as squares near a price that stands still are not for sale.
+            let up = if hit { 2 } else { second % 2 };
             g.price(second as i64 * 1000 + 100, PRICE + up * ROW);
         }
         for name in PLAYERS {
