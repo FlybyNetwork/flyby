@@ -10,7 +10,7 @@ const REPEAT_MS = 100;
 /** For a slower feed. Under half a second, as a post can be late by a whole block. */
 export const EACH_SECOND_MS = 400;
 /** After this long without a word the last price is not posted again. A contract sees only when
- * it was posted, so this adds to the age it allows: Tapline's `STALE` and this fit in its `LEAD`. */
+ * it was posted, so this adds to the age it allows: Tapline's `STALE` and this fit in the second before a column that it sells nothing in. */
 export const SILENT_MS = 500;
 /** After this long without a word, the connection itself is taken for dead. */
 const DEAD_MS = 10_000;

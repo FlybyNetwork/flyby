@@ -49,6 +49,11 @@ struct Game {
 impl Game {
     /// A funded pool and a price that wobbles by a row each second.
     fn new() -> Self {
+        Self::asking(0, 1)
+    }
+
+    /// One that asks `more` on top of the odds, in thousandths, and ends its sales `lead` seconds ahead.
+    fn asking(more: u64, lead: u64) -> Self {
         let env = TestEnvironment::no_cost();
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
@@ -63,7 +68,7 @@ impl Game {
             column: (*now / SECOND / WEEK + 1) * WEEK / COLUMN + (12 * 3600 + 605) / COLUMN,
             now: 0.into(),
         };
-        g.run("owner", || {
+        g.run("owner", move || {
             feed().initialize(&who("owner"));
             token().initialize(&who("owner"));
             app().initialize(
@@ -71,6 +76,8 @@ impl Game {
                 &Address::new(who("token")),
                 &Address::new(who("feed")),
                 ROW,
+                more,
+                lead,
                 10,
             );
         })
@@ -386,7 +393,7 @@ fn payouts_go_by_what_the_feed_knows() {
         let wait = (column * COLUMN * SECOND - g.now.get()) / 1_000_000;
         let pays = |market: &Market| {
             [0, 1, 2, 3].map(|up| {
-                multiplier(market, column * COLUMN, wait, (row + up) * ROW, ROW).unwrap_or(0)
+                multiplier(market, column * COLUMN, wait, (row + up) * ROW, ROW, 0).unwrap_or(0)
             })
         };
         let board = g.run("anyone", move || app().board(column, 1, row, 4));
@@ -458,7 +465,7 @@ fn far_boxes_go_by(before: Option<u64>, then: u64) {
             then: [middle(1), middle(10), then, None, None, None],
         };
         let wait = (column * COLUMN * SECOND - g.now.get()) / 1_000_000;
-        multiplier(&market, column * COLUMN, wait, row * ROW, ROW).unwrap_or(0)
+        multiplier(&market, column * COLUMN, wait, row * ROW, ROW, 0).unwrap_or(0)
     };
     let board = g.run("anyone", move || app().board(column, 1, row, 1));
     assert_eq!(board.assert_return_as::<Vec<u32>>(), [pays(Some(then))]);
@@ -474,13 +481,58 @@ fn a_column_that_is_not_open_shows_no_prices() {
 }
 
 #[test]
+fn a_market_that_asks_more_pays_less_for_the_same_square() {
+    let [plain, asking] = [0, 100].map(|more| {
+        let g = Game::asking(more, 1);
+        g.open(2);
+        let pays = g.board(2);
+        g.tap("alice", 2, ROW_NOW + 2, 100, 0).assert_success();
+        g.next_block();
+        let sold = g.tap_of("alice", 2, ROW_NOW + 2).unwrap();
+        assert_eq!(sold.payout, i128::from(pays[8]));
+        f64::from(pays[8])
+    });
+    // The chance counts for a tenth more, on what little the odds keep anyway.
+    assert!((1.08..1.12).contains(&(plain / asking)), "{plain} {asking}");
+}
+
+#[test]
+fn a_market_can_end_its_sales_earlier() {
+    let g = Game::asking(0, 6);
+    g.open(2);
+    for second in 1..=4 {
+        g.price(second * 1000, PRICE);
+    }
+    let row = ROW_NOW + 1;
+    assert!(g.board(2).iter().any(|pays| *pays > 0));
+    g.tap("alice", 2, row, 100, 0).assert_success();
+    let [column, next] = [g.column + 2, g.column + 3];
+    g.run("anyone", move || app().close(column))
+        .fails(TaplineError::TooEarly);
+    g.at(g.now.get() + 1);
+    assert!(g.board(2).iter().all(|pays| *pays == 0));
+    g.tap("bob", 2, row, 100, 0)
+        .fails(TaplineError::ColumnClosed);
+    g.run("anyone", move || app().close(column)).assert_success();
+    g.at(g.now.get() + COLUMN * SECOND);
+    g.run("anyone", move || app().open(next))
+        .fails(TaplineError::ColumnClosed);
+}
+
+#[test]
 fn it_does_not_start_without_a_row_or_a_least_stake() {
     let chain = TestEnvironment::no_cost();
     tapline::register_mock_contract(&chain).deploy_contract_to(&who("tapline"));
-    for (row, least) in [(0, 10), (ROW, 0), (0, 0)] {
+    for (row, more, lead, least) in [
+        (0, 0, 1, 10),
+        (ROW, 0, 1, 0),
+        (ROW, 1001, 1, 10),
+        (ROW, 0, 0, 10),
+        (ROW, 0, 40, 10),
+    ] {
         let start = move || {
             let (token, feed) = (Address::new(who("token")), Address::new(who("feed")));
-            app().initialize(&who("owner"), &token, &feed, row, least)
+            app().initialize(&who("owner"), &token, &feed, row, more, lead, least)
         };
         let done = chain.transact(|tx| tx.call(&who("owner")).run(start));
         done.fails(TaplineError::BadAmount);
@@ -743,7 +795,8 @@ fn loses_fast_after(won: u64) {
         // The last column taken before the stop is still paid in full.
         for second in ahead * COLUMN - 9..=ahead * COLUMN + COLUMN {
             let hit = ahead >= 2 + won * 3 && second == ahead * COLUMN + 1;
-            let up = hit as u64 * 2;
+            // In between it moves a little, as squares near a price that stands still are not for sale.
+            let up = if hit { 2 } else { second % 2 };
             g.price(second as i64 * 1000 + 100, PRICE + up * ROW);
         }
         for name in PLAYERS {
@@ -933,7 +986,7 @@ fn squares_beyond_the_tested_rows_are_not_sold() {
     for (away, sold) in [(-13, false), (-12, true), (12, true), (13, false)] {
         let low = (12_000 + away) as u64 * row;
         assert_eq!(
-            multiplier(&market(40 * UNIT), 605, 18_900, low, row).is_some(),
+            multiplier(&market(40 * UNIT), 605, 18_900, low, row, 0).is_some(),
             sold,
             "{away}"
         );
@@ -942,7 +995,7 @@ fn squares_beyond_the_tested_rows_are_not_sold() {
         slow: UNIT,
         ..market(40 * UNIT + 1)
     };
-    assert_eq!(multiplier(&fast, 605, 18_900, 12_000 * row, row), None);
+    assert_eq!(multiplier(&fast, 605, 18_900, 12_000 * row, row, 0), None);
 }
 
 /// Bitcoin jumps by the clock, which no average can know.
@@ -972,7 +1025,7 @@ fn nothing_is_sold_as_us_shares_start_and_stop_trading() {
     let row = 5 * UNIT;
     let pays = |day: u64, minute: u64, second: u64| {
         let starts = day * 86_400 + minute * 60 + second;
-        multiplier(&market(7 * UNIT), starts, 7000, 12_002 * row, row)
+        multiplier(&market(7 * UNIT), starts, 7000, 12_002 * row, row, 0)
     };
     for minute in [811, 812, 871, 872, 1199, 1259] {
         assert_eq!(pays(4, minute, 0), None, "{minute}");
@@ -1012,7 +1065,7 @@ fn a_price_that_was_missing_minutes_ago_changes_little() {
 fn nothing_is_sold_right_after_a_gap() {
     let row = 5 * UNIT;
     let rested = market(5 * UNIT);
-    let pays = |market: &Market| multiplier(market, 605, 18_900, 12_004 * row, row);
+    let pays = |market: &Market| multiplier(market, 605, 18_900, 12_004 * row, row, 0);
     assert!(pays(&rested).is_some());
     for look in 0..2 {
         let mut then = rested.then;
@@ -1025,7 +1078,7 @@ fn nothing_is_sold_right_after_a_gap() {
 #[test]
 fn a_far_square_pays_less_when_minutes_are_unknown() {
     let row = 5 * UNIT;
-    let pays = |market: &Market| multiplier(market, 605, 18_900, 12_004 * row, row).unwrap();
+    let pays = |market: &Market| multiplier(market, 605, 18_900, 12_004 * row, row, 0).unwrap();
     let rested = market(5 * UNIT);
     for look in 2..6 {
         let mut then = rested.then;
@@ -1053,10 +1106,34 @@ fn odds_match_the_backtest() {
             high,
             then,
         };
-        let got = multiplier(&market, starts, wait, row * 5 * UNIT, 5 * UNIT);
+        let got = multiplier(&market, starts, wait, row * 5 * UNIT, 5 * UNIT, 0);
         assert_eq!(got, Some(pays as u32), "{line}");
     }
     assert!(squares.lines().count() >= 240);
+}
+
+/// Squares of XLM's price, whose rows are 500,000 times lower, each with a margin of its own. Written by `backtest/replay.ts`.
+#[test]
+fn odds_match_the_page_for_another_pair() {
+    let squares = include_str!("xlm.txt");
+    for line in squares.lines() {
+        let n: Vec<u64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
+        let [price, fast, slow, low, high] = std::array::from_fn(|i| n[i]);
+        let then = std::array::from_fn(|i| Some(n[5 + i]));
+        let [starts, wait, row, height, more, pays] = std::array::from_fn(|i| n[11 + i]);
+        let market = Market {
+            price,
+            fast,
+            slow,
+            low,
+            high,
+            then,
+        };
+        let ask = |more| multiplier(&market, starts, wait, row * height, height, more);
+        assert_eq!(ask(more), Some(pays as u32), "{line}");
+        assert!(ask(0) >= ask(more) || ask(0).is_none(), "{line}");
+    }
+    assert!(squares.lines().count() >= 100);
 }
 
 /// A row that is a dollar away in a calm hour, or a wild price: nothing overflows, and no payout is out of bounds.
@@ -1080,7 +1157,7 @@ fn odds_hold_at_the_edges() {
                         ..calm
                     };
                     for away in 0..25 {
-                        let pays = multiplier(&market, 605, wait, (11_988 + away) * row, row);
+                        let pays = multiplier(&market, 605, wait, (11_988 + away) * row, row, 0);
                         assert!(pays.is_none_or(|pays| (105..=2500).contains(&pays)));
                     }
                 }

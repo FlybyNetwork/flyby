@@ -3,10 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Flyby, NoAnswer } from "@flyby/sdk";
+import { type Flyby, gas, NoAnswer } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
+import { PAIRS } from "../src/market.ts";
 import { Tapline, tapline } from "../src/tapline.ts";
 import { startKeeper } from "./keeper.ts";
 
@@ -41,7 +43,7 @@ test("a keeper closes a column it never heard was opened, and remembers it until
   const jobs = new Set<unknown>();
   let stream: { connected: () => void; take: (events: unknown[]) => void } | undefined;
   const flyby = {
-    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({ account: { address: address(7) } }),
     client: {
       getEvents: async () => ({
@@ -54,7 +56,7 @@ test("a keeper closes a column it never heard was opened, and remembers it until
       return () => {};
     },
   } as unknown as Flyby;
-  const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 1n, report: ({ job }) => jobs.add(job) });
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: ({ job }) => jobs.add(job) });
   t.after(() => rmSync(dir, { recursive: true }));
 
   // The clock runs for a while before the gateway answers.
@@ -80,12 +82,12 @@ test("a close in the engine's newest block is not relied on until there is a lat
     let stream: { connected: () => void; take: (events: unknown[]) => void } | undefined;
     const events = [{ ...change("OpenEvent", old), blockHeight: 10n }, { ...change("OpenEvent", old + 1), blockHeight: 30n }];
     const flyby = {
-      status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+      status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
       wallet: () => ({ account: { address: address(7) } }),
       client: { getEvents: async () => ({ events, nextCursor: null }) },
       follow: (options: typeof stream) => ((stream = options), () => {}),
     } as unknown as Flyby;
-    const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 1n, report: () => {} });
+    const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
     stream!.connected();
     await new Promise((done) => setTimeout(done, 300));
     stream!.take([{ contract: app, ...change("CloseEvent", old).event, block: 900 }]);
@@ -112,7 +114,7 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   const asked: unknown[] = [];
   let connected = () => {};
   const flyby = {
-    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({ account: { address: address(7) } }),
     client: {
       getEvents: async ({ cursor }: { cursor?: string }) => {
@@ -128,7 +130,7 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
     },
   } as unknown as Flyby;
 
-  const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 1n, report: () => {} });
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
   t.after(async () => {
     await keeper.stop();
     rmSync(dir, { recursive: true });
@@ -139,46 +141,85 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
 });
 
-test("a rush of ended taps leaves room to open columns, and a pool that loses fast is left to rest", async (t) => {
-  // Ten past the hour, as no column is opened just after one.
-  const clock = Date.now;
-  const ahead = 600_000 - (clock() % 3_600_000);
-  t.mock.method(Date, "now", () => clock() + ahead);
+test("a square is settled as soon as its own pair's price is in it, before its column ends", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
-  const file = join(dir, "keeper.json");
   const app = toBase58(address(1));
+  const column = Math.floor(Date.now() / 5000) + 1000;
+  for (const pair of [PAIRS.btc, PAIRS.xlm]) {
+    const file = join(dir, `${pair.name}.json`);
+    writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+    let stream: { connected: () => void; take: (events: unknown[]) => void };
+    const flyby = {
+      status: { feeds: [{ name: pair.feed, engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+      wallet: () => ({ account: { address: address(7) }, executeAndWait: async () => { throw new Error("sent"); } }),
+      client: { getEvents: async () => ({ events: [event("TapEvent", 1, BigInt(column))], nextCursor: null }) },
+      follow: (options: typeof stream) => ((stream = options), () => {}),
+    } as unknown as Flyby;
+    const tried: string[] = [];
+    const keeper = await startKeeper(flyby, { file, pair, pool: 0n, leastStake: 1n, report: ({ job }) => tried.push(String(job)) });
+    t.after(keeper.stop);
+    stream!.connected();
+    for (let i = 0; !keeper.openTaps() && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+    const quote = (row: bigint, second: number) => {
+      const data = new CxsWriter();
+      data.writeUint64(row * pair.row + 1n);
+      data.writeUint64(BigInt(column * 5 + second) * 1_000_000_000n);
+      stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8 }]);
+    };
+    const settled = () => tried.filter((job) => job.startsWith("settle"));
+    for (const second of [1, 2, 3]) quote(11_999n, second);
+    await new Promise((done) => setTimeout(done, 50));
+    assert.deepEqual(settled(), [], `${pair.name}: one row below`);
+    quote(12_000n, 3);
+    await new Promise((done) => setTimeout(done, 50));
+    assert.equal(settled().length, 1, `${pair.name}: in it`);
+  }
   t.after(() => rmSync(dir, { recursive: true }));
-  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
-  const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
-
-  let now = 0;
-  let most = 0;
-  let connected = () => {};
-  const flyby = {
-    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
-    wallet: () => ({
-      account: { address: address(7) },
-      executeAndWait: async () => {
-        most = Math.max(most, ++now);
-        await new Promise((done) => setTimeout(done, 100));
-        now--;
-        throw new Error("LosingFast");
-      },
-    }),
-    client: {
-      getEvents: async () => ({ events: Array.from({ length: 200 }, (_, i) => event("TapEvent", i, ended)), nextCursor: null }),
-    },
-    follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
-  } as unknown as Flyby;
-  const tried: string[] = [];
-  const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 1n, report: ({ job }) => tried.push(String(job)) });
-  connected();
-  await new Promise((done) => setTimeout(done, 3000));
-  await keeper.stop();
-  assert.ok(most <= 32 + 7, `${most} at once`);
-  assert.equal(tried.filter((job) => job.startsWith("open")).length, 7, "each column once, then a rest");
-  assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
 });
+
+// Sales of XLM's columns end earlier, so one less is worth opening.
+for (const [pair, columns] of [[PAIRS.btc, 7], [PAIRS.xlm, 6]] as const) {
+  test(`a rush of ended taps leaves room to open the columns that ${pair.name} sells, and a pool that loses fast is left to rest`, async (t) => {
+    // Ten past the hour, as no column is opened just after one.
+    const clock = Date.now;
+    const ahead = 600_000 - (clock() % 3_600_000);
+    t.mock.method(Date, "now", () => clock() + ahead);
+    const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+    const file = join(dir, "keeper.json");
+    const app = toBase58(address(1));
+    t.after(() => rmSync(dir, { recursive: true }));
+    writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+    const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
+
+    let now = 0;
+    let most = 0;
+    let connected = () => {};
+    const flyby = {
+      status: { feeds: [{ name: pair.feed, engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+      wallet: () => ({
+        account: { address: address(7) },
+        executeAndWait: async () => {
+          most = Math.max(most, ++now);
+          await new Promise((done) => setTimeout(done, 100));
+          now--;
+          throw new Error("LosingFast");
+        },
+      }),
+      client: {
+        getEvents: async () => ({ events: Array.from({ length: 200 }, (_, i) => event("TapEvent", i, ended)), nextCursor: null }),
+      },
+      follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
+    } as unknown as Flyby;
+    const tried: string[] = [];
+    const keeper = await startKeeper(flyby, { file, pair, pool: 0n, leastStake: 1n, report: ({ job }) => tried.push(String(job)) });
+    connected();
+    await new Promise((done) => setTimeout(done, 3000));
+    await keeper.stop();
+    assert.ok(most <= 32 + 7, `${most} at once`);
+    assert.equal(tried.filter((job) => job.startsWith("open")).length, columns, "each column once, then a rest");
+    assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
+  });
+}
 
 test("the pool is stocked from the faucet, and a keeper stopped halfway asks only for the rest", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
@@ -189,7 +230,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   let broken = true;
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: free }));
   const flyby = {
-    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [{ symbol: "XLM", engine: toBase58(address(7)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "XLM", engine: toBase58(address(7)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({
       account: { address: address(7) },
       executeAndWait: async () => {
@@ -208,7 +249,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
     client: { getChainTip: async () => ({ blockHeight: tip++ }) },
     follow: () => () => {},
   } as unknown as Flyby;
-  const start = () => startKeeper(flyby, { file, pool: 5000n, leastStake: 1n, ending: false, report: () => {} });
+  const start = () => startKeeper(flyby, { file, pair: PAIRS.btc, pool: 5000n, leastStake: 1n, ending: false, report: () => {} });
   await assert.rejects(start(), /gateway stopped/);
   assert.equal(held, 2000n);
   broken = false;
@@ -234,7 +275,7 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
   const flyby = {
     // It was in XLM, so the session need not have dollars for it.
-    status: { feeds: [{ engine: toBase58(address(9)) }], tokens: [] },
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [] },
     wallet: () => ({
       account: { address: address(7) },
       executeAndWait: async () => (calls.push(1), { receipt: { blockHeight: 9n } }),
@@ -242,7 +283,7 @@ test("a market that is ending opens nothing, and is done once its last bet is se
     client: { getEvents: async () => ({ events: [event("TapEvent", 1, ended)], nextCursor: null }) },
     follow: (options: typeof stream) => ((stream = options), () => {}),
   } as unknown as Flyby;
-  const keeper = await startKeeper(flyby, { file, pool: 0n, leastStake: 0n, ending: true, report: () => {} });
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: () => {} });
   await new Promise((done) => setTimeout(done, 600));
   assert(!keeper.isDone() && !calls.length, "it cannot know before it has read what is open");
   stream.connected!();
@@ -269,4 +310,30 @@ test("a program that goes on with a contract made from other code says so", () =
   assert.deepEqual(said, []);
   look(saved, "three");
   assert.deepEqual(said, ["here"]);
+});
+
+test("a market is made on its own pair's feed, with that pair's row and margin", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "tapline-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const stop = new Error("enough was seen");
+  let made: Uint8Array | undefined;
+  const flyby = {
+    wallet: () => ({
+      account: { address: address(1) },
+      deployContractAndWait: async (_: unknown, { initializer }: { initializer: { calldata: Uint8Array } }) => {
+        made = initializer.calldata;
+        throw stop;
+      },
+    }),
+    client: {},
+    faucet: async () => {},
+    status: {
+      feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }, { name: "XLM/USD", engine: toBase58(address(10)) }],
+      tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }],
+    },
+  } as unknown as Flyby;
+  const file = join(dir, "market.json");
+  await assert.rejects(startKeeper(flyby, { file, pair: PAIRS.xlm, pool: 0n, leastStake: 1n, report: () => {} }), stop);
+  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, more: PAIRS.xlm.more, lead: PAIRS.xlm.lead, leastStake: 1n };
+  assert.deepEqual(made, Tapline.v0_1.initialize.invocation(address(5), gas(), asked).calldata);
 });

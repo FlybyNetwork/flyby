@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Prices, UNIT } from "./feed.ts";
+import { Book, Prices, UNIT } from "./feed.ts";
 
 const PRICE = 60_000 * UNIT;
 
@@ -169,4 +169,13 @@ test("the recording is priced as prices are, the hour before it too", async (t) 
   page.step();
   assert.equal(page.source, "recorded");
   for (const then of page.market()!.then) assert.ok(Math.abs(then! - PRICE) < UNIT, `${then}`);
+});
+
+test("the averages are the contract's for a price of few units", () => {
+  const book = new Book();
+  const seen = () => [Math.round(book.fast), Math.round(book.slow)];
+  for (let second = 0; second < 60; second++) book.push(1000 + second * 20, second * 1000 + 1);
+  assert.deepEqual(seen(), [100, 100]);
+  for (let second = 60; second < 360; second++) book.push(2180, second * 1000 + 1);
+  assert.deepEqual(seen(), [0, 15]);
 });

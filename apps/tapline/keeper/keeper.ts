@@ -10,14 +10,12 @@ import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@fl
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ENOUGH, type OpenTap, ROW, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ENOUGH, type OpenTap, type Pair, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
 const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url);
-/** Opening is refused within a second of the start; this leaves time to spare. */
-const FIRST = 2;
 /** Settlements under way at once. The gateway answers only so many calls a second,
  * and a rush of taps must leave room to open and close columns. */
 const MOST_SETTLING = 32;
@@ -39,6 +37,8 @@ export interface KeeperOptions {
   file: string;
   pool: bigint;
   leastStake: bigint;
+  /** What its board is played on. */
+  pair: Pair;
   /** Opens no more columns, and only ends what is open: for a market that another one replaces. */
   ending?: boolean;
   report: (event: Record<string, unknown>) => void;
@@ -48,7 +48,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const saved = load(options.file, fresh);
   const store = () => save(options.file, saved);
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
-  const feed = engineAddress(flyby.status.feeds[0]!.engine);
+  const feed = engineAddress(flyby.status.feeds.find((feed) => feed.name === options.pair.feed)!.engine);
   const app = options.ending ? engineAddress(saved.app!) : await setUp(flyby, wallet, feed, saved, options, store);
   const { client } = flyby;
   const view = { client, address: app };
@@ -60,7 +60,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const busy = new Set<string>();
   let settling = 0;
   let resting = 0;
-  const report = options.report;
+  const { report, pair: { row: height } } = options;
 
   /** Does a job unless it is under way; a failed one is due again next round.
    * True if it failed, so what it was about needs another look. */
@@ -179,7 +179,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         const now = BigInt(Math.floor(second / COLUMN));
         for (const tap of taps.values()) {
           if (tap.column !== now) continue;
-          tap.hit ||= tap.row >= low / ROW && tap.row <= high / ROW;
+          tap.hit ||= tap.row >= low / height && tap.row <= high / height;
           // The contract waits until enough of the column has a price.
           if (tap.hit && second % COLUMN >= ENOUGH - 1) settle(tap);
         }
@@ -187,9 +187,11 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     },
   });
 
+  // Opening is refused as sales are over; this leaves time to spare.
+  const first = 1 + Math.ceil(Number(options.pair.lead) / COLUMN);
   const timer = setInterval(() => {
     const now = columnAt(Date.now());
-    for (let column = now + FIRST; column <= now + COLUMNS && !options.ending; column++) {
+    for (let column = now + first; column <= now + COLUMNS && !options.ending; column++) {
       if (columns.has(column) || !isSold(column) || Date.now() < resting) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
@@ -247,7 +249,7 @@ async function setUp(
   wallet: ReturnType<Flyby["wallet"]>,
   feed: ContractAddress,
   saved: Saved,
-  { pool, leastStake, report }: KeeperOptions,
+  { pool, leastStake, pair, report }: KeeperOptions,
   store: () => void,
 ) {
   const me = wallet.account.address;
@@ -260,7 +262,9 @@ async function setUp(
         owner: me,
         token: coin,
         feed,
-        row: ROW,
+        row: pair.row,
+        more: pair.more,
+        lead: pair.lead,
         leastStake,
       }),
     );

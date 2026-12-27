@@ -35,6 +35,17 @@ test("squares are priced as the contract prices them", () => {
   }
 });
 
+test("squares of another pair, with a row and a margin of its own, are priced as the contract prices them", () => {
+  const squares = read("tests/xlm.txt").trim().split("\n").map((line) => line.split(" ").map(Number));
+  assert.ok(squares.length >= 100);
+  for (const n of squares) {
+    const [now, fast, slow, low, high] = n as [number, number, number, number, number];
+    const [starts, wait, row, height, more, pays] = n.slice(11) as [number, number, number, number, number, number];
+    const got = multiplier({ price: now, fast, slow, low, high, then: n.slice(5, 11) }, starts / 5, wait, row, { row: BigInt(height), more: BigInt(more) });
+    assert.equal(got, pays, n.join(" "));
+  }
+});
+
 /** A price in the middle of a row, that moves so many dollars on average and went nowhere. */
 const market = (dollars: number): Market => {
   const now = 6_000_250_000_000;
@@ -83,6 +94,12 @@ test("it says why nothing is sold just after an hour, and only then", () => {
   assert.match(at(3600 - 5)!, /Back in 25 s/);
   assert.match(at(3600 + 19)!, /Back in 1 s/);
   assert.equal(at(3600 + 20), undefined);
+  // Where sales end six seconds ahead, the first column to ask for is a later one.
+  const early = (second: number) => whyUnsold(Math.floor((second + 6) / 5) + 1, second * 1000);
+  assert.equal(early(3600 - 12), undefined);
+  assert.match(early(3600 - 11)!, /Back in 31 s/);
+  assert.match(early(3600 + 19)!, /Back in 1 s/);
+  assert.equal(early(3600 + 20), undefined);
 });
 
 test("nothing is sold as US shares start and stop trading, on weekdays", () => {

@@ -359,6 +359,10 @@ The rest is for who builds on it or runs one.
   minute change over the years, so fit the odds again every few months. Nothing is sold in the
   first minute of an hour or half hour, nor as US shares start or stop trading, when Bitcoin
   jumps by the clock. See `apps/tapline/backtest`.
+- **Tapline's XLM board uses odds fitted on Bitcoin.** No record of XLM's price is long and fine enough to
+  fit any on. So each square there is asked three tenths more, and none is sold in the six seconds before it starts:
+  a market sets both for itself when it is made. `apps/tapline/backtest/replay.ts` plays the odds against a recorded
+  price. On the eight hours there are, players got back 88 of every 100 staked.
 - **A player who sees prices before Tapline's board does can beat it.** Its odds come from the
   feed, which is always a little behind Binance. A brake bounds the loss: no new column
   opens while the pool is down more than a tenth of what it has free, over this clock hour

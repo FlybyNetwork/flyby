@@ -4,12 +4,36 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 /** Seconds a column lasts, and how many are on sale; see `contract/src/lib.rs`. */
 export const COLUMN = 5;
 export const COLUMNS = 8;
-/** A row is five dollars of Bitcoin's price, the size the odds were fitted on. */
-export const ROW = 5n * 100_000_000n;
+/** What a board is played on. */
+export interface Pair {
+  /** The session's feed. */
+  feed: string;
+  name: string;
+  /** Height of a row, in the feed's units: a hundred millionth of a dollar. */
+  row: bigint;
+  /** Asked on top of what the odds ask, in thousandths of a square's chance. */
+  more: bigint;
+  /** Seconds before a column starts at which its sales end. */
+  lead: bigint;
+  /** Decimals its price is shown with. */
+  digits: number;
+  /** How the page says what a square is, and where it finds the market's contract. */
+  square: string;
+  file: string;
+}
+export const PAIRS = {
+  /** The odds were fitted on this one, with rows of this height. */
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 5n * 100_000_000n, more: 0n, lead: 1n, digits: 2, square: "five dollars", file: "market.json" },
+  /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 300n, lead: 6n, digits: 6, square: "a thousandth of a cent", file: "market-xlm.json" },
+} satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
 /** What a tap can cost, in dollars. */
-export const STAKES = [1, 2, 5];
+export const STAKES = [0.1, 1, 5];
+export const inUnits = (dollars: number) => BigInt(Math.round(dollars * Number(DOLLAR)));
+/** What a square pays, exactly: a $0.10 tap can win tenths of a cent. */
+export const exactly = (dollars: number) => dollars.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
 /** The token the game is played in. */
 export function dollarOf({ status }: { status: Pick<Status, "tokens"> }) {
@@ -53,4 +77,17 @@ export function remember(prices: { at: number; price: number }[], at: number, pr
 
 export function columnAt(ms: number) {
   return Math.floor(ms / 1000 / COLUMN);
+}
+
+/** The market that a file beside the page names, or nothing if this session has none. Other failures say nothing of
+ * that, so they are thrown, and whoever asks tries again. */
+export async function marketIn(file: string) {
+  const answer = await fetch(`/${file}`);
+  if (!answer.ok && answer.status !== 404) throw new Error(`/${file} answered ${answer.status}`);
+  const text = await answer.text();
+  try {
+    return JSON.parse(text) as { hub: string; operator: number; app: string };
+  } catch {
+    // A server may answer with a page of its own instead of 404. What `answer.json()` throws then differs by browser.
+  }
 }

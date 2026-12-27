@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ROW } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, PAIRS } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { Tapline } from "../src/tapline.ts";
 import { decodeTap } from "../src/taps.ts";
@@ -57,7 +57,7 @@ async function play() {
   while (!(await flyby.balance(coin, me))) await sleep(100);
   await flyby.approve(wallet, coin, app, 1000n * DOLLAR);
   while (Date.now() < end) {
-    const price = (await quote())!.price / ROW;
+    const price = (await quote())!.price / PAIRS.btc.row;
     const column = BigInt(columnAt(Date.now()) + 2 + Math.floor(Math.random() * (COLUMNS - 2)));
     const row = price - 6n;
     const args = { column, columns: 1n, row, rows: 13n };

@@ -249,6 +249,8 @@ const setUpSite = () => Promise.all([
 ]);
 /** Lets the players of an app take their money out of it, also while the session is nearly out of room. */
 function letOut(file: string) {
+  // A market that could not be made.
+  if (!existsSync(join(root, file))) return;
   const { app, waysOut } = JSON.parse(readFileSync(join(root, file), "utf8")) as { app: string; waysOut?: string[] };
   const list = join(root, "gateway/data", network, "ways-out.json");
   try {
@@ -265,7 +267,7 @@ const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy
 const parts = {
   site: () => setUpSite().then(() => page("flyby", "site", ports.site, ["counter", "oracle"].some((name) => isOld(`site/public/${name}.json`)))),
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => (letOut("apps/tapline/public/market.json"), page("tapline", "apps/tapline", ports.tapline, old))),
+    .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`)), page("tapline", "apps/tapline", ports.tapline, old))),
   overgrow: () => start("overgrow", "apps/overgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("overgrow", "apps/overgrow", ports.overgrow, old)),
   exchange: () => start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)

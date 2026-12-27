@@ -1,6 +1,6 @@
 import { type Board, Chart, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
-import { COLUMN, COLUMNS, columnAt } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, PAIRS } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
 
@@ -79,7 +79,7 @@ export function startPractice() {
     showPoints();
   }
 
-  const chart = new Chart(canvas, tap);
+  const chart = new Chart(canvas, PAIRS.btc, tap);
   canvas.addEventListener("keydown", (e) => {
     if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
   });

@@ -98,7 +98,15 @@ fn is_weekend(at: u64) -> bool {
 
 /// Hundredths paid per unit staked on `low..low + row`, for a column that starts
 /// at the Unix second `starts`, in `wait` milliseconds. None when the box is not on sale.
-pub fn multiplier(market: &Market, starts: u64, wait: u64, low: u64, row: u64) -> Option<u32> {
+/// `extra` is asked on top, in thousandths of the chance.
+pub fn multiplier(
+    market: &Market,
+    starts: u64,
+    wait: u64,
+    low: u64,
+    row: u64,
+    extra: u64,
+) -> Option<u32> {
     let far = (low / row).abs_diff(market.price / row) > ROWS;
     let fast = market.fast.max(market.slow) > FASTEST * row;
     // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
@@ -109,7 +117,7 @@ pub fn multiplier(market: &Market, starts: u64, wait: u64, low: u64, row: u64) -
     let ask = |unknown: &[u64; 4]| {
         let level = level(market, starts, wait, unknown);
         let chance = chance(market, level, starts, wait, low, row);
-        asked(market, level, starts, chance, low, row)
+        asked(market, level, starts, chance, low, row) + chance * extra / 1000
     };
     let mut most = ask(&UNKNOWN);
     // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.

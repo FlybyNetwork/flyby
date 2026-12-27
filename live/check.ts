@@ -70,8 +70,8 @@ assert(codes.size < 2, `The regions run different contracts: ${[...codes.values(
 
 /** Waits for the first event of an app that a program of ours keeps moving, also when nobody plays. Tapline opens
  * nothing for a while around an hour and a half hour. */
-async function moves(what: string, page: string) {
-  const { app } = (await (await get(`${page}/market.json`)).json()) as { app: string };
+async function moves(what: string, page: string, file = "market.json") {
+  const { app } = (await (await get(`${page}/${file}`)).json()) as { app: string };
   const events = await fetch(`${VITE_GATEWAY}/events?background&contract=${app}`, { signal: AbortSignal.timeout(180_000) });
   try {
     for await (const chunk of events.body!) if (/^data:/m.test(Buffer.from(chunk).toString())) return console.log("ok", what);
@@ -81,4 +81,7 @@ async function moves(what: string, page: string) {
   throw new Error(`${what} has done nothing for three minutes`);
 }
 await moves("Tapline's keeper", VITE_TAPLINE!);
+// A session that is older than this board goes on without it.
+if ((await fetch(`${VITE_TAPLINE}/market-xlm.json`)).status === 404) console.log("no", "XLM board on this session");
+else await moves("Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json");
 await moves("the exchange's market maker", process.env.VITE_EXCHANGE!);
