@@ -19,7 +19,7 @@ const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
  * two it has that also after a run of bad luck. */
 export const POOL = 120_000n * DOLLAR;
 const LOW = 100_000n * DOLLAR;
-/** The least that the bank is filled with, while the faucet gives no more: enough to open a round. */
+/** The bank is filled by this much at a time, as the faucet may be slow. It is enough to open a round. */
 const PART = 5_000n * DOLLAR;
 /** A computer gets new dollars when it has less than this. */
 const PURSE = 100n * DOLLAR;
@@ -102,17 +102,14 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   async function fill() {
     const held = await banked();
     if (held >= LOW || (held && !isQuiet)) return;
-    const short = POOL - held;
-    let why: unknown;
-    await draw(owner.account.address, short).catch((e) => (why = e));
-    const drawn = await flyby.balance(coin, owner.account.address);
-    const amount = drawn < short ? drawn : short;
-    if (amount >= PART || amount === short) {
+    for (let short = POOL - held; short > 0n; ) {
+      const amount = short < PART ? short : PART;
+      await draw(owner.account.address, amount);
       await run(owner, fund.invocation(at.address, gas(), { amount }), fund);
       await lasting(flyby);
-      report({ kind: "stocked", bank: Number((held + amount) / DOLLAR) });
+      short -= amount;
+      report({ kind: "stocked", bank: Number((POOL - short) / DOLLAR) });
     }
-    if (why) throw why;
   }
 
   let stocked = 0;
@@ -228,10 +225,13 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   let isOpen = false;
   /** A table without a bank takes no bets, so there is nothing to play before. */
   const opened = (async () => {
-    while (!stopped && !(await hasBank())) {
-      stocked = 0;
-      await stock();
-      if (!(await hasBank())) await sleep(5000);
+    // Not until the bank is full: the first part of it is enough. One that fails is tried again after 5 s.
+    for (let i = 0; !stopped && !(await hasBank()); i++) {
+      if (i % 25 === 0) {
+        stocked = 0;
+        void stock();
+      }
+      await sleep(200);
     }
     isOpen = true;
   })();

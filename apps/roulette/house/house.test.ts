@@ -109,13 +109,19 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   };
 }
 
+/** Waits, by the machine's own clock, and not for ever. */
+async function until(met: () => boolean) {
+  for (const end = performance.now() + 15_000; !met(); await new Promise((done) => setTimeout(done, 10))) assert.ok(performance.now() < end);
+}
+
 /** When a ball of a round should long have been thrown. */
 const late = closes(ROUND) + 1600;
 
 test("a new table gets its bank once, with what an earlier start already drew", async (t) => {
   const { calls, gifts, banked, house: its } = await house(t, ROUND * ROUND_MS + BETS_MS, { app: undefined }, { banked: 0n });
-  assert.deepEqual(calls, ["approve by 1", "approve by 2", "approve by 3", "approve by 4", "fund 120000"]);
-  assert.deepEqual([gifts(), banked()], [120, POOL]);
+  assert.deepEqual(calls, ["approve by 1", "approve by 2", "approve by 3", "approve by 4", "fund 5000"], "it opens with the first part");
+  await until(() => banked() === POOL);
+  assert.equal(gifts(), 120);
   await its.stock();
   assert.equal(gifts(), 120, "a bank that is there is not filled twice");
 });
@@ -123,17 +129,18 @@ test("a new table gets its bank once, with what an earlier start already drew", 
 test("a start that is cut short is made up for, and asks only for the rest", { timeout: 20_000 }, async (t) => {
   const { gifts, said, banked } = await house(t, ROUND * ROUND_MS + BETS_MS, {}, { banked: 0n, stop: 3 });
   assert.match(said[0]!.why!, /gateway stopped/);
-  assert.deepEqual([gifts(), banked()], [121, POOL]);
+  await until(() => banked() === POOL);
+  assert.equal(gifts(), 121);
 });
 
 test("the table opens with what the faucet gave until it stopped, and gets the rest later", async (t) => {
   const it = await house(t, late, {}, { banked: 0n, stop: 7 });
-  assert.equal(it.banked(), 6000n * DOLLAR);
-  assert.deepEqual(it.calls, ["fund 6000"]);
+  await until(() => it.said.some(({ kind }) => kind === "retrying"));
+  assert.equal(it.banked(), 5000n * DOLLAR);
   it.to(late + ROUND_MS * 5);
   await it.house.act();
-  await new Promise((done) => setTimeout(done, 200));
-  assert.deepEqual(it.calls, ["fund 6000", "fund 114000"]);
+  await until(() => it.banked() === POOL);
+  assert.equal(it.gifts(), 121);
 });
 
 test("a faucet that cannot fill a new bank holds up nobody else, and no bets are made meanwhile", async (t) => {
@@ -151,9 +158,8 @@ test("it tops the bank up when it is low, but only when no bet has part of it se
   it.balls[ROUND] = LANDED;
   it.to(late + 120_000 - (120_000 % ROUND_MS));
   await it.house.act();
-  await new Promise((done) => setTimeout(done, 500));
-  assert.deepEqual(it.calls, ["fund 21000"]);
-  assert.equal(it.banked(), POOL);
+  await until(() => it.banked() === POOL);
+  assert.equal(it.calls.at(-1), "fund 1000");
 });
 
 test("it leaves a faucet alone that has little for others", async (t) => {
