@@ -83,7 +83,7 @@ A fresh session is a little faster. Medians, with the 95th percentile in bracket
 | 50 | 40 ms (67), 1,070 calls a second | 62 ms (89), 750 calls a second |
 | 200 | 134 ms (185), 1,300 calls a second | 157 ms (225), 930 calls a second |
 
-The 15 ms and 76 ms are with our engine too. The release left six calls unanswered with 200 players.
+The 15 ms and 76 ms are with our engine too, all before patch 21 in `fast-engine/hogd` was added. The release left six calls unanswered with 200 players.
 [The raw output, and how to run it again](evidence/).
 
 ## How it works
