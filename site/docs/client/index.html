@@ -34,11 +34,10 @@ export async function connect(theme: object): Promise&lt;StellarSigner> {
 </section>
 <section id="hand-over">
 <h2>Hand over, and wait</h2>
-<p>Delegating is a call to your own contract. It lands with the next ledger, and the record reaches the session a moment later. <code>flyby.arrived</code> waits for that:</p><pre data-src="apps/starter/src/trip.ts"><code>/** `sending` is called once nothing but Stellar can refuse it. */
-async handOver(sending?: () =&gt; void) {
+<p>Delegating is a call to your own contract. It lands with the next ledger, and the record reaches the session a moment later. <code>flyby.arrived</code> waits for that:</p><pre data-src="apps/starter/src/trip.ts"><code>async handOver() {
   // An earlier try may have worked without an answer.
   if (await this.resume()) return;
-  const id = await this.#delegate(sending);
+  const id = await this.#delegate();
   await this.flyby.arrived(id);
   this.delegation = id;
 }
