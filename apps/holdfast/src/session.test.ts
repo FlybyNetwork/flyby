@@ -5,6 +5,7 @@ import * as game from "./game.ts";
 
 const refused = (why: string) => Object.assign(new Error(why), { refused: true });
 const soon = (then: () => void) => setTimeout(then, 200);
+const soonest = (then: () => void) => setTimeout(then, 5);
 
 /** What the test's session does: who is there, and how it answers. */
 let match!: Room;
@@ -15,6 +16,8 @@ let spawned: number;
 let spawn: () => void;
 let fund: () => void;
 let end: () => void;
+/** Whether the news of the match comes at once. */
+let isRead = true;
 
 const someone = (seat: number, name: string, { alive = true, heard = match.now() } = {}) => {
   match.fighters.set(seat, { seat, name, alive, heard, trail: [], kills: 0, deaths: 0 } as unknown as game.Fighter);
@@ -29,7 +32,7 @@ class Room extends game.Match {
   }
   override follow() {
     match = this;
-    this.isRead = true;
+    this.isRead = isRead;
     this.round = { number: 1, starts: 0, ends: Number.MAX_SAFE_INTEGER };
     fill();
     return () => {};
@@ -94,6 +97,7 @@ beforeEach(() => {
   spawn = () => {};
   fund = () => {};
   end = () => {};
+  isRead = true;
 });
 
 test("a player sits down in the free seat and stands up", async () => {
@@ -128,7 +132,7 @@ test("whoever goes in while the session cannot be opened ahead has it opened aga
     return {};
   };
   ready("gateway");
-  await play().catch(() => play());
+  await play();
   assert.deepEqual([opened, me()?.seat], [2, 7]);
 });
 
@@ -146,6 +150,42 @@ test("funds that were refused when the session was opened ahead are asked for ag
   };
   await play();
   assert.deepEqual([asked, me()?.seat], [2, 7]);
+});
+
+test("and so are those that are refused while the player goes in", async (t) => {
+  let asked = 0;
+  t.mock.method(Player.prototype, "fund", async () => {
+    const turn = ++asked;
+    await new Promise((done) => setTimeout(done, 40));
+    if (turn === 1) throw new sdk.NotTaken("No answer");
+  });
+  join = (seat) => {
+    if (asked < 2) throw new sdk.NotTaken("This account has no session tokens");
+    someone(seat, "me", { alive: false });
+  };
+  ready("gateway");
+  await play();
+  assert.deepEqual([asked, me()?.seat], [2, 7]);
+});
+
+test("a page that a phone stopped for a while as the session opened still gets in", async (t) => {
+  isRead = false;
+  let stood = 0;
+  t.mock.method(performance, "now", ((now) => () => now() + stood)(performance.now.bind(performance)));
+  setTimeout(() => (stood = 60_000), 60);
+  setTimeout(() => (match.isRead = true), 150);
+  await play();
+  assert.equal(me()?.seat, 7);
+});
+
+test("a page that was too busy to hear the session keeps it", async (t) => {
+  await play();
+  const same = match;
+  let quiet = 4000;
+  t.mock.method(match, "quiet", () => quiet);
+  soonest(() => (quiet = 0));
+  await play();
+  assert.equal(match, same);
 });
 
 test("nobody waits longer to get in than the session takes to tell of it", async () => {

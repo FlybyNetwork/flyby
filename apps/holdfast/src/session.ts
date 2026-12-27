@@ -116,10 +116,10 @@ async function begin(where: string | Arena[]) {
   const player = new Shooter(flyby, game.app, key());
   // While the match is read.
   let first: Promise<void> | undefined = player.fund();
-  // One that failed is asked for again.
-  first.catch(() => (first = undefined));
+  first.catch(() => {});
   const fund = () => {
-    const asked = first ?? player.fund();
+    // Asked for again if that failed.
+    const asked = first?.catch(() => player.fund()) ?? player.fund();
     first = undefined;
     return asked;
   };
@@ -136,8 +136,12 @@ async function begin(where: string | Arena[]) {
     unfollow();
     letGo();
   };
-  for (const start = performance.now(); !match.isRead; ) {
-    if (performance.now() - start > 10_000) {
+  for (let waited = 0, last = performance.now(); !match.isRead; ) {
+    const now = performance.now();
+    // The time that a phone had the page stopped is none in which news could come.
+    waited += Math.min(1000, now - last);
+    last = now;
+    if (waited > 10_000) {
       stop();
       await giveUp(where, region);
       throw new Error("No news comes from the session. Try again.");
@@ -153,6 +157,8 @@ async function begin(where: string | Arena[]) {
 export async function enter(where: string | Arena[], on: Watcher): Promise<Seated> {
   // One that has gone silent is opened again, and given up for another region if it does not answer, or never went on since it was opened.
   const old = await opened?.catch(() => undefined);
+  // A page that was busy for that long has yet to hear what came meanwhile.
+  if (old && old.match.quiet() > SILENT_MS) await wait(50);
   if (old && old.match.quiet() > SILENT_MS) {
     const region = typeof where === "string" ? undefined : where.find((r) => r.name === old.region), stood = performance.now() - old.since - old.match.quiet() < 1000;
     // Asked at once, or a line that comes back between the two would tell of one region and not of the other.
@@ -221,7 +227,9 @@ async function stand({ match, player, fund }: { match: Match; player: Shooter; f
     // Between rounds there is nothing to send.
     else if (now < match.round.starts) since = undefined;
     // Less if the news of it is there.
-    for (let i = 0; i < 10 && mine()?.alive === was; i++) await wait(10);
+    let isOver = false;
+    void wait(100).then(() => (isOver = true));
+    while (!isOver && mine()?.alive === was) await wait(10);
   }
   return mine()!.seat;
 }
