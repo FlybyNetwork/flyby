@@ -402,12 +402,15 @@ async function open() {
   setInterval(() => void (document.hidden || readOld().catch(console.warn)), 15_000);
   // A page that nobody is at asks for no dollars. One who moves the pointer or presses a key has them before the first tap.
   const early = () => {
+    if (document.hidden) return;
     removeEventListener("pointermove", early);
     removeEventListener("keydown", early);
     player!.ready().then(showBalance, console.warn);
   };
   addEventListener("pointermove", early);
   addEventListener("keydown", early);
+  // A finger gives no sign before it taps, so there someone who stays is enough.
+  if (matchMedia("(pointer: coarse)").matches) setTimeout(early, 1000);
   closed("");
   $("none").hidden = $("passkey").hidden = !onTestnet(flyby) || !("PublicKeyCredential" in window);
   $("connect").hidden = !onTestnet(flyby);
