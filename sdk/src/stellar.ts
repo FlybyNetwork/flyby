@@ -301,7 +301,9 @@ export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8A
     const ready = await server.prepareTransaction(tx);
     ready.sign(key);
     return ready;
-  }, { get: () => kept, set: (xdr) => void (kept = xdr) });
+  }, { get: () => kept, set: (xdr) => void (kept = xdr) }).catch((e) =>
+    // Of two who put the same new code up at once, Stellar refuses one, and the code is there for both.
+    server.getContractWasmByHash(hash(wasm)).catch(() => { throw e; }));
   return hash(wasm);
 }
 
