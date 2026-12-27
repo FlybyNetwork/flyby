@@ -3,6 +3,7 @@ import "@fontsource-variable/martian-mono";
 import "./site.css";
 import "./reading.css";
 import { hubLink, loadStatus, startChrome } from "./chrome.ts";
+import { PAIRS } from "./market.ts";
 
 startChrome();
 
@@ -12,12 +13,13 @@ const short = (address: string) => `${address.slice(0, 8)}…${address.slice(-4)
 async function session() {
   const status = await loadStatus();
   const from = performance.now();
-  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ app: string }>).catch(() => undefined);
+  const [btc, xlm] = await Promise.all([PAIRS.btc, PAIRS.xlm].map(({ file }) => fetch(`/${file}`).then((r) => r.json() as Promise<{ app: string }>).catch(() => undefined)));
   const test = status.network.passphrase.startsWith("Test");
   $("s-network").textContent = test ? "Stellar testnet" : "A private Stellar network";
   $("s-hub").replaceChildren(hubLink(status));
-  $("s-app").textContent = market ? short(market.app) : "not known";
-  $("s-feed").textContent = status.feeds[0] ? short(status.feeds[0].engine) : "none";
+  $("s-app").textContent = btc ? short(btc.app) : "not known";
+  $("s-app-xlm").textContent = xlm ? short(xlm.app) : "not known";
+  $("s-feed").textContent = [PAIRS.btc, PAIRS.xlm].map((pair) => `${pair.name} ${short(status.feeds.find(({ name }) => name === pair.feed)!.engine)}`).join(", ");
   $("s-target").textContent = status.onDemand ? `one every ${status.council ? 100 : 10} ms while someone plays, and one as soon as a call comes` : `one every ${status.blockMs} ms`;
   $("s-state").textContent = "Read from the running session when you opened this page.";
   $("session").hidden = false;

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ROWS, rowsFor } from "./chart.ts";
 
-const line = (...prices: number[]) => prices.map((price) => ({ price }));
+/** In rows of five dollars. */
+const line = (...prices: number[]) => prices.map((price) => price / 5);
 const board = (...rows: [number, number][]) => {
   const pays = Array<number>(ROWS).fill(0);
   for (const [row, times] of rows) pays[row - 100] = times;

@@ -2,7 +2,7 @@
 // running, else from a recording. It never sends a transaction.
 
 import { clockGap } from "../../clock.ts";
-import { COLUMN, outcome, remember } from "./market.ts";
+import { COLUMN, outcome, PAIRS, remember } from "./market.ts";
 import { LOOKS, type Market } from "./odds.ts";
 
 /** Prices are kept as the feed posts them, with 8 decimals. */
@@ -19,7 +19,7 @@ const SILENT_MS = 3000;
 const GATEWAY = import.meta.env?.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 
 /** The averages and one-second bars the feed contract keeps; see `engine/feed`. */
-class Book {
+export class Book {
   price = 0;
   at = 0;
   since = 0;
@@ -170,7 +170,7 @@ export class Prices {
       import("@flyby/sdk/bindings/flyby_feed.ts"),
     ]);
     const flyby = await openFlyby(GATEWAY);
-    const feed = engineAddress(flyby.status.feeds[0]!.engine);
+    const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === PAIRS.btc.feed)!.engine);
     flyby.follow({
       contracts: [feed],
       connected: async () => {

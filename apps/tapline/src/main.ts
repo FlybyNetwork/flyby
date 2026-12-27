@@ -14,7 +14,7 @@ import { passkey } from "../../passkey.ts";
 import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, remember, ROW, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, PAIRS, remember, STAKES } from "./market.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player } from "./player.ts";
 import { startSounds } from "./sounds.ts";
@@ -40,6 +40,8 @@ const units = (amount: bigint) => Number(amount) / Number(DOLLAR);
 /** Rounded down: nobody is shown more than they have. */
 const dollars = (amount: bigint) =>
   `$${(Number(amount / (DOLLAR / 100n)) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const pair = new URLSearchParams(location.search).has("xlm") ? PAIRS.xlm : PAIRS.btc;
 
 const prices: { at: number; price: number }[] = [];
 const marks = new Map<string, Mark>();
@@ -73,7 +75,7 @@ const say = (text: string) => {
 };
 
 const play = startSounds($<HTMLButtonElement>("mute"));
-const chart = new Chart($<HTMLCanvasElement>("chart"), tap);
+const chart = new Chart($<HTMLCanvasElement>("chart"), pair.row, tap);
 $("chart").addEventListener("keydown", (e) => {
   if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
 });
@@ -88,6 +90,13 @@ requestAnimationFrame(function frame() {
   requestAnimationFrame(frame);
 });
 
+for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair === PAIRS.xlm ? "?xlm" : "")) link.ariaCurrent = "page";
+if (pair !== PAIRS.btc) {
+  document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
+  $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
+  $("square").textContent = `Each square is five seconds and ${pair.square} of ${pair.name}'s price.`;
+  $("keeps").textContent = "These odds are newer than Bitcoin's and ask more, so expect to get less back.";
+}
 choices($("stakes"), STAKES, stake, (dollars) => `$${dollars}`, (dollars) => void (stake = dollars));
 
 const breaks = new Breaks();
@@ -384,14 +393,14 @@ function closed(why: string) {
 }
 
 // From the start: a page from before a new session must not go on with it.
-whenMoved("/market.json", () => location.reload());
+whenMoved(`/${pair.file}`, () => location.reload());
 
 async function open() {
-  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string }>);
+  const market = await fetch(`/${pair.file}`).then((r) => r.json() as Promise<{ hub: string; operator: number; app: string }>);
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
   const flyby = await openFlyby(GATEWAY, { expect: market });
   const app = engineAddress(market.app);
-  const feed = engineAddress(flyby.status.feeds[0]!.engine);
+  const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
   player = new Player(flyby, app);
   whenClosing(flyby);
@@ -468,7 +477,7 @@ async function open() {
       }
       if (mine) void showBalance();
       const last = prices.at(-1);
-      if (last) $("price").textContent = `$${last.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      if (last) $("price").textContent = `$${last.price.toLocaleString("en-US", { minimumFractionDigits: pair.digits, maximumFractionDigits: pair.digits })}`;
     },
   });
 
@@ -481,7 +490,7 @@ async function open() {
     // It takes no taps on a price older than half a second.
     const late = engineNow() - Number(value!.at / 1_000_000n) > 500;
     if (late) return LATE;
-    const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * ROW);
+    const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * pair.row);
     if (racing) return RACING;
     const next = columnAt(engineNow()) + 1;
     const unsold = whyUnsold(next, engineNow());

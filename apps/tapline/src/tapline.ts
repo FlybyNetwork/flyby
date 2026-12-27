@@ -31,7 +31,7 @@ export namespace tapline {
 
   export namespace v0_1 {
 
-    export interface Config { "owner": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; "row": bigint; "least_stake": bigint; }
+    export interface Config { "owner": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; "row": bigint; "more": bigint; "least_stake": bigint; }
 
     export interface Tap { "stake": bigint; "payout": bigint; }
 
@@ -108,6 +108,7 @@ export namespace Tapline {
       token: __gh_protocol.ContractAddress;
       feed: __gh_protocol.ContractAddress;
       row: bigint;
+      more: bigint;
       leastStake: bigint;
     }
     export type InitializeResult = void;
@@ -217,6 +218,7 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("feed"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("least_stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
@@ -291,6 +293,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("feed"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("least_stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
         ],
       },
@@ -561,9 +564,14 @@ export const Tapline = {
           type: spec.interfaces[0]!.methods[5]!.args[3]!.ty,
         },
         {
+          abiName: "more",
+          publicName: "more",
+          type: spec.interfaces[0]!.methods[5]!.args[4]!.ty,
+        },
+        {
           abiName: "least_stake",
           publicName: "leastStake",
-          type: spec.interfaces[0]!.methods[5]!.args[4]!.ty,
+          type: spec.interfaces[0]!.methods[5]!.args[5]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[5]!.return_type,

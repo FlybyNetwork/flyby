@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { lasting, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
-import { DOLLAR } from "../src/market.ts";
+import { DOLLAR, PAIRS } from "../src/market.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
 
@@ -26,7 +26,7 @@ const { hub, operator } = flyby.status;
 let last: Awaited<ReturnType<typeof startKeeper>> | undefined;
 const old = join(values.dir, `keeper-${flyby.status.port}.json`);
 if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
-  const ended = (last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, ending: true, report: log }));
+  const ended = (last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, pair: PAIRS.btc, ending: true, report: log }));
   const end = async () => {
     // The last settlement may still be undone, and nobody looks again after this.
     await lasting(flyby);
@@ -48,24 +48,30 @@ if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
   void look();
 }
 
-const keeper = await startKeeper(flyby, {
-  file: join(values.dir, `market-${flyby.status.port}.json`),
-  pool: BigInt(values.pool) * DOLLAR,
-  leastStake: DOLLAR / 10n,
-  report: log,
-});
-// The page reads this to find the market.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
-writeFileSync(new URL("market.json", page), JSON.stringify({ hub, operator, app: toBase58(keeper.app), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }));
-log({ kind: "ready", app: toBase58(keeper.app) });
-const fill = () => void topUp(flyby, keeper.app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
+const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
+// One after the other, as both pools come from the same faucet.
+for (const [name, pair] of Object.entries(PAIRS)) {
+  const keeper = await startKeeper(flyby, {
+    file: join(values.dir, `market-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`),
+    pool: BigInt(values.pool) * DOLLAR,
+    leastStake: DOLLAR / 10n,
+    pair,
+    report: (event) => log({ ...event, market: name }),
+  });
+  keepers.push(keeper);
+  // The page reads this to find the market.
+  writeFileSync(new URL(pair.file, page), JSON.stringify({ hub, operator, app: toBase58(keeper.app), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }));
+}
+log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
+const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
 fill();
 setInterval(fill, 600_000);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
-    await Promise.all([keeper.stop(), last?.stop()]);
+    await Promise.all([...keepers, last].map((keeper) => keeper?.stop()));
     process.exit(0);
   });
 }

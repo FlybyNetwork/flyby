@@ -10,7 +10,7 @@ import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@fl
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ENOUGH, type OpenTap, ROW, STORAGE, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, ENOUGH, type OpenTap, type Pair, STORAGE, tapKey } from "../src/market.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
@@ -38,6 +38,8 @@ export interface KeeperOptions {
   file: string;
   pool: bigint;
   leastStake: bigint;
+  /** What its board is played on. */
+  pair: Pair;
   /** Opens no more columns, and only ends what is open: for a market that another one replaces. */
   ending?: boolean;
   report: (event: Record<string, unknown>) => void;
@@ -47,7 +49,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const saved = load(options.file, fresh);
   const store = () => save(options.file, saved);
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
-  const feed = engineAddress(flyby.status.feeds[0]!.engine);
+  const feed = engineAddress(flyby.status.feeds.find((feed) => feed.name === options.pair.feed)!.engine);
   const app = options.ending ? engineAddress(saved.app!) : await setUp(flyby, wallet, feed, saved, options, store);
   const { client } = flyby;
   const view = { client, address: app };
@@ -59,7 +61,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const busy = new Set<string>();
   let settling = 0;
   let resting = 0;
-  const report = options.report;
+  const { report, pair: { row: height } } = options;
 
   /** Does a job unless it is under way; a failed one is due again next round.
    * True if it failed, so what it was about needs another look. */
@@ -178,7 +180,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         const now = BigInt(Math.floor(second / COLUMN));
         for (const tap of taps.values()) {
           if (tap.column !== now) continue;
-          tap.hit ||= tap.row >= low / ROW && tap.row <= high / ROW;
+          tap.hit ||= tap.row >= low / height && tap.row <= high / height;
           // The contract waits until enough of the column has a price.
           if (tap.hit && second % COLUMN >= ENOUGH - 1) settle(tap);
         }
@@ -246,7 +248,7 @@ async function setUp(
   wallet: ReturnType<Flyby["wallet"]>,
   feed: ContractAddress,
   saved: Saved,
-  { pool, leastStake, report }: KeeperOptions,
+  { pool, leastStake, pair, report }: KeeperOptions,
   store: () => void,
 ) {
   const me = wallet.account.address;
@@ -259,7 +261,8 @@ async function setUp(
         owner: me,
         token: coin,
         feed,
-        row: ROW,
+        row: pair.row,
+        more: pair.more,
         leastStake,
       }),
     );

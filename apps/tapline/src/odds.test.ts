@@ -35,6 +35,17 @@ test("squares are priced as the contract prices them", () => {
   }
 });
 
+test("squares of another pair, with a row and a margin of its own, are priced as the contract prices them", () => {
+  const squares = read("tests/xlm.txt").trim().split("\n").map((line) => line.split(" ").map(Number));
+  assert.ok(squares.length >= 100);
+  for (const n of squares) {
+    const [now, fast, slow, low, high] = n as [number, number, number, number, number];
+    const [starts, wait, row, height, more, pays] = n.slice(11) as [number, number, number, number, number, number];
+    const got = multiplier({ price: now, fast, slow, low, high, then: n.slice(5, 11) }, starts / 5, wait, row, { row: BigInt(height), more: BigInt(more) });
+    assert.equal(got, pays, n.join(" "));
+  }
+});
+
 /** A price in the middle of a row, that moves so many dollars on average and went nowhere. */
 const market = (dollars: number): Market => {
   const now = 6_000_250_000_000;

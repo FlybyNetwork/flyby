@@ -2,7 +2,7 @@
 // `odds.test.ts` holds this to `contract/src/odds.rs`.
 
 import * as fitted from "./fitted.ts";
-import { COLUMN, COLUMNS, ROW } from "./market.ts";
+import { COLUMN, COLUMNS, type Pair, PAIRS } from "./market.ts";
 
 const ONE = 1n << 20n;
 const FINE = 1n << 10n;
@@ -47,7 +47,7 @@ export function whyUnsold(column: number, now: number) {
   let next = column;
   while (!isSold(next)) next++;
   const back = (next - COLUMNS) * COLUMN - Math.floor(now / 1000);
-  if (next - column >= COLUMNS) return `No squares now, as Bitcoin often jumps at this time. Back in ${back} s`;
+  if (next - column >= COLUMNS) return `No squares now, as prices often jump at this time. Back in ${back} s`;
 }
 
 /** Nothing is sold while an average five-second move is above this many rows. */
@@ -82,14 +82,14 @@ export interface Price {
   pays: number;
 }
 
-/** Prices the row whose lowest price is `row` rows up, for this column, starting in `wait` ms. */
-export function price(market: Market, column: number, wait: number, row: number): Price {
+/** Prices the row whose lowest price is `row` rows of this pair up, for this column, starting in `wait` ms. */
+export function price(market: Market, column: number, wait: number, row: number, { row: height, more }: Pick<Pair, "row" | "more"> = PAIRS.btc): Price {
   const starts = column * COLUMN;
-  const low = BigInt(row) * ROW;
+  const low = BigInt(row) * height;
   const ask = (unknown: readonly bigint[]) => {
     const move = level(market, starts, wait, unknown);
-    const found = chance(market, move, starts, wait, low);
-    return { found, asked: asked(market, move, starts, found, low) };
+    const found = chance(market, move, starts, wait, low, height);
+    return { found, asked: asked(market, move, starts, found, low, height) + (found * more) / 1000n };
   };
   let most = ask(UNKNOWN);
   // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.
@@ -101,24 +101,24 @@ export function price(market: Market, column: number, wait: number, row: number)
 }
 
 /** What the board shows: hundredths, or 0 for a square that is not sold. */
-export function multiplier(market: Market, column: number, wait: number, row: number) {
+export function multiplier(market: Market, column: number, wait: number, row: number, pair: Pick<Pair, "row" | "more"> = PAIRS.btc) {
   if (!isSold(column)) return 0;
-  if (Math.max(market.fast, market.slow) > FASTEST * Number(ROW)) return 0;
+  if (Math.max(market.fast, market.slow) > FASTEST * Number(pair.row)) return 0;
   // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
   if (market.then[0] === undefined || market.then[1] === undefined) return 0;
-  if (Math.abs(row - Math.floor(market.price / Number(ROW))) > ROWS) return 0;
-  const { pays } = price(market, column, wait, row);
+  if (Math.abs(row - Math.floor(market.price / Number(pair.row))) > ROWS) return 0;
+  const { pays } = price(market, column, wait, row, pair);
   return pays >= LEAST && pays <= MOST ? pays : 0;
 }
 
 /** What a square is priced at: its chance and a little more. More still where few such moments were seen, or
  * where they differed most from one time to another. */
-function asked(market: Market, level: bigint, starts: number, chance: bigint, low: bigint) {
+function asked(market: Market, level: bigint, starts: number, chance: bigint, low: bigint, height: bigint) {
   const now = BigInt(market.price);
   const moved = moves(market, level);
   const rise = (BigInt(market.fast) * 1000n) / max(BigInt(market.slow), 1n);
   const then = BigInt(market.then[0] ?? market.price);
-  const behind = (now < low && now < then) || (now >= low + ROW && now > then);
+  const behind = (now < low && now < then) || (now >= low + height && now > then);
   const jump = behind ? ((now > then ? now - then : then - now) * 1000n) / level : 0n;
   let more = EDGE + (max(350n - moved, 0n) * CALM) / 350n;
   more += (min(max(rise - 1250n, 0n), 2000n) * RISE) / 1000n;
@@ -133,7 +133,7 @@ function asked(market: Market, level: bigint, starts: number, chance: bigint, lo
 const moves = (market: Market, level: bigint) => (level * 10_000_000n) / max(BigInt(market.price), 1n);
 
 /** The chance that the price touches `low` to a row above it, in parts of `SURE`. */
-function chance(market: Market, move: bigint, starts: number, wait: number, low: bigint) {
+function chance(market: Market, move: bigint, starts: number, wait: number, low: bigint, height: bigint) {
   const at = kind(starts);
   const spread = deviation(move, path(starts, wait) + (busy(starts) * 6n) / 10n);
   const leaning = lean(market);
@@ -142,7 +142,7 @@ function chance(market: Market, move: bigint, starts: number, wait: number, low:
   const reached = (up: boolean, gap: bigint) => look(fitted.REACH, fitted.REACHED[at]!, up, gap);
   const held = (up: boolean, gap: bigint) => look(fitted.HOLD, fitted.HELD[at]!, up, gap);
   const now = BigInt(market.price);
-  const top = low + ROW;
+  const top = low + height;
   if (now < low) return max(reached(true, low - now) - held(true, top - now), 0n);
   if (now >= top) return max(reached(false, now - top) - held(false, now - low), 0n);
   return max(SURE - held(true, top - now) - held(false, now - low), 0n);

@@ -48,6 +48,8 @@ const LATE: u64 = 2;
 const PLACES: u64 = 64;
 /// A column counts once this many of its seconds have a price.
 const ENOUGH: usize = 3;
+/// The most that `more` can be: with it a box is asked twice its chance.
+const MOST_MORE: u64 = 1000;
 
 #[contract_exception]
 pub enum TaplineError {
@@ -81,6 +83,8 @@ pub struct Config {
     pub feed: Address<FlybyFeedClient>,
     /// Height of a row, in the feed's price units.
     pub row: u64,
+    /// Asked for a box on top of its chance and the odds' own margin, in thousandths of the chance.
+    pub more: u64,
     pub least_stake: i128,
 }
 
@@ -203,15 +207,22 @@ impl Tapline {
         })
     }
 
-    fn pays(market: &odds::Market, column: u64, row: u64, height: u64, now: u64) -> Option<u32> {
+    fn pays(
+        config: &Config,
+        market: &odds::Market,
+        column: u64,
+        row: u64,
+        now: u64,
+    ) -> Option<u32> {
         let starts = starts(column);
         let wait = starts.checked_sub(now)? / MS;
         odds::multiplier(
             market,
             starts / SECOND,
             wait,
-            row.checked_mul(height)?,
-            height,
+            row.checked_mul(config.row)?,
+            config.row,
+            config.more,
         )
     }
 }
@@ -224,18 +235,23 @@ impl Tapline {
         token: &Address<ERC20Client>,
         feed: &Address<FlybyFeedClient>,
         row: u64,
+        more: u64,
         least_stake: i128,
     ) {
         ensure(
             self.config.try_get().none_if_missing().is_none(),
             TaplineError::AlreadyInitialized,
         );
-        ensure(row > 0 && least_stake > 0, TaplineError::BadAmount);
+        ensure(
+            row > 0 && more <= MOST_MORE && least_stake > 0,
+            TaplineError::BadAmount,
+        );
         self.config.set_exclusive(&Config {
             owner: *owner,
             token: *token,
             feed: *feed,
             row,
+            more,
             least_stake,
         });
     }
@@ -273,7 +289,7 @@ impl Tapline {
                 let pays = market
                     .as_ref()
                     .filter(|_| open)
-                    .and_then(|market| Self::pays(market, column, row, config.row, now));
+                    .and_then(|market| Self::pays(&config, market, column, row, now));
                 board.push(pays.unwrap_or(0));
             }
         }
@@ -363,7 +379,7 @@ impl Tapline {
         );
         let market = self.market(&config, now).or_throw(TaplineError::Paused);
         let pays =
-            Self::pays(&market, column, row, config.row, now).or_throw(TaplineError::NotOnSale);
+            Self::pays(&config, &market, column, row, now).or_throw(TaplineError::NotOnSale);
         ensure(pays >= least, TaplineError::OddsMoved);
         let payout = stake
             .checked_mul(pays as i128)
