@@ -65,7 +65,8 @@ export function layTable(grid: HTMLElement, take: (spot: number) => void) {
   });
   grid.append(...spots.map(({ button }) => button));
 
-  const isTall = matchMedia("(max-width: 64rem)");
+  // As in style.css: a phone on its side has it lying, too.
+  const isTall = matchMedia("(max-width: 39.99rem), (max-width: 64rem) and (min-height: 30.01rem)");
   const stop = (at: number) => spots.forEach(({ button }, spot) => (button.tabIndex = spot === at ? 0 : -1));
   stop(37);
   let typed = { text: "", at: 0 };

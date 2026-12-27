@@ -35,31 +35,38 @@ export function chipsOf(numbers: readonly number[]) {
   return numbers.map((number) => Object.assign(document.createElement("li"), { textContent: String(number), className: toneOf(number) }));
 }
 
-/** Returns what opens it. Both open it below `$("latest")`. */
+/** Returns what opens it: over the wheel, or below the table where that stands. The table is never covered. */
 export function startLook(flyby: Flyby, { app, home }: { app: string; home: string }, isOut: (round: number) => boolean) {
   const panel = $("look");
   const proofs = openProofs(flyby, app);
   const explorer = flyby.status.network.passphrase.startsWith("Test") ? "https://testnet.steexp.com" : undefined;
   /** What was opened last, as an answer can come after the next thing was opened. */
   let turn = 0;
+  let from: HTMLElement | undefined;
+  const isStill = matchMedia("(prefers-reduced-motion: reduce)");
 
   function open(heading: string, line: string) {
     title.textContent = heading;
     about.textContent = line;
     for (const part of [verdict, limits, facts, list]) part.replaceChildren();
     verdict.className = "";
-    if (!panel.matches(":popover-open")) panel.showPopover();
-    place();
+    if (panel.hidden) {
+      from = document.activeElement as HTMLElement;
+      panel.hidden = false;
+    }
+    // Below the table it opens out of sight.
+    if (panel.getBoundingClientRect().top > innerHeight / 2) panel.scrollIntoView({ behavior: isStill.matches ? "auto" : "smooth" });
     const mine = ++turn;
-    return () => mine === turn && panel.matches(":popover-open");
+    return () => mine === turn && !panel.hidden;
   }
-  /** Below the numbers, so that they stay in sight, or as low as there is room. */
-  function place() {
-    const row = $("latest").getBoundingClientRect();
-    const play = $("grid").getBoundingClientRect();
-    panel.style.left = `${play.left}px`;
-    panel.style.width = `${Math.min(play.width, 640)}px`;
-    panel.style.top = `${Math.max(8, Math.min(row.bottom + 8, innerHeight - panel.offsetHeight - 8))}px`;
+
+  function close() {
+    const isHere = panel.contains(document.activeElement) || document.activeElement === document.body;
+    panel.hidden = true;
+    // Whoever is at the table with the keyboard stays there.
+    if (!isHere) return;
+    // The row of numbers may have moved on, and the one it was opened on with it.
+    (from?.isConnected && from !== document.body ? from : $("numbers").querySelector<HTMLElement>("[tabindex='0']"))?.focus();
   }
 
   async function number(i: number, latest: Latest) {
@@ -78,7 +85,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       if (!proven) {
         about.textContent = round === undefined ? "Its round is no longer known" : `Round ${count(round)}`;
         verdict.textContent = "This round is too old to read. The session no longer has its request and proof, so there is nothing to check here.";
-        return place();
+        return;
       }
       const { asked, answered, seed, value, isRight, all } = proven;
       const end = closes(proven.round);
@@ -99,7 +106,6 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       console.warn("Could not read the round:", e);
       if (isOurs()) verdict.textContent = "The session did not answer. Open it again in a moment.";
     }
-    if (isOurs()) place();
   }
 
   async function stellar() {
@@ -121,8 +127,19 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       console.warn("Could not read Stellar:", e);
       if (isOurs()) verdict.textContent = "Stellar did not answer. Open it again in a moment.";
     }
-    if (isOurs()) place();
   }
-  $("look-close").onclick = () => panel.hidePopover();
-  return { number, stellar };
+  $("look-close").onclick = close;
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hidden && !document.querySelector("dialog[open]")) close();
+  });
+  return {
+    number, stellar, close,
+    get isOpen() {
+      return !panel.hidden;
+    },
+    covers(it: DOMRect) {
+      const mine = panel.getBoundingClientRect();
+      return !panel.hidden && mine.top < it.bottom && mine.bottom > it.top && mine.left < it.right && mine.right > it.left;
+    },
+  };
 }

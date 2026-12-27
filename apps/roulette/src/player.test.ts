@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { NotTaken } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, localStorage, session } from "../../pretend.ts";
 import { Player } from "./player.ts";
@@ -126,6 +127,21 @@ test("the first chips share one gift from the faucet, and a player with dollars 
   balances[toBase58(address(9))] = 1000n * DOLLAR;
   await player.ready();
   assert.equal(asked.funded.length, 2);
+});
+
+test("an account that cannot pay for calls is topped up before its next bet, once", async () => {
+  const { player, asked, called, balances, failing } = playing([], {});
+  balances[toBase58(address(9))] = 1000n * DOLLAR;
+  await player.ready();
+  failing(new NotTaken("This account has too few session tokens for this: most calls need 5 at hand"));
+  await assert.rejects(player.bet(3, 17, DOLLAR));
+  assert.equal(asked.funded.length, 0);
+  failing();
+  await player.ready();
+  await player.bet(3, 17, DOLLAR);
+  await player.ready();
+  assert.equal(asked.funded.length, 1);
+  assert.deepEqual(called, ["bet 3 1 on 17"]);
 });
 
 test("each player has rounds of their own, and the first one those from before there was a sign-in", async () => {

@@ -5,6 +5,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
+import { isDry, NoGift } from "./gift.ts";
 import { Roulette } from "./roulette.ts";
 import { closes, DOLLAR, due, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
 
@@ -48,6 +49,8 @@ export class Player extends Account {
   /** Chips that go out together once the ones before them have their answer. */
   private waiting: { round: number; spot: number; amount: bigint; done: () => void; failed: (why: unknown) => void }[] = [];
   private isSending = false;
+  /** A call failed as this account has nothing left to pay for calls with. */
+  private isDry = false;
   /** The dollar's contract on Stellar. */
   readonly token: string;
 
@@ -104,10 +107,11 @@ export class Player extends Account {
   }
 
   private async prepare() {
+    await this.topUp();
     const { held, may } = this.known ?? (await this.funds());
     const isNew = held - this.going < LEAST && (await this.gift());
     if (may < MOST) {
-      await this.inTurn(() => this.flyby.approve(this.wallet, this.dollar, this.app, LEAVE));
+      await this.noting(this.inTurn(() => this.flyby.approve(this.wallet, this.dollar, this.app, LEAVE)));
       if (this.known) this.known.may = LEAVE;
     }
     return isNew && may > 0n;
@@ -131,24 +135,47 @@ export class Player extends Account {
     if (await come(() => age() >= ASKED_MS)) return false;
     // The faucet may answer without dollars when it has too few itself.
     for (let tries = 0; tries < 3; tries++) {
-      localStorage.setItem(this.askedFor, String(Date.now()));
-      try {
-        await this.flyby.faucet(this.address, undefined, STORAGE);
-      } catch (e) {
-        if (e instanceof NotTaken) localStorage.removeItem(this.askedFor);
-        throw e;
-      }
+      await this.ask();
       const end = Date.now() + 1000;
       if (await come(() => Date.now() > end)) return true;
     }
     localStorage.removeItem(this.askedFor);
-    throw new NotTaken("The faucet has no test dollars right now");
+    throw new NoGift("The faucet has no test dollars right now");
+  }
+
+  /** Asks the faucet for dollars, and for what calls are paid with. */
+  private async ask() {
+    localStorage.setItem(this.askedFor, String(Date.now()));
+    try {
+      await this.flyby.faucet(this.address, undefined, STORAGE);
+    } catch (e) {
+      if (!(e instanceof NotTaken)) throw e;
+      localStorage.removeItem(this.askedFor);
+      throw new NoGift(e.message, { cause: e });
+    }
+  }
+
+  private async topUp() {
+    if (!this.isDry) return;
+    await this.ask();
+    this.isDry = false;
+  }
+
+  /** So that the account is topped up before its next call. */
+  private async noting<T>(call: Promise<T>) {
+    try {
+      return await call;
+    } catch (e) {
+      this.isDry ||= isDry(e);
+      throw e;
+    }
   }
 
   /** Sends all dollars to the player's account on Stellar. */
-  cashOutDollars(paid?: () => void) {
+  async cashOutDollars(paid?: () => void) {
+    await this.topUp();
     this.known = undefined;
-    return this.cashOut(this.account, paid, this.dollar);
+    return this.noting(this.cashOut(this.account, paid, this.dollar));
   }
 
   /** Done once the table took the chip. Of those that went out together, all are taken or none, and each fails with the same error. */
@@ -190,7 +217,7 @@ export class Player extends Account {
     for (const { spot, amount } of chips) sums.set(spot, (sums.get(spot) ?? 0n) + amount);
     const [salt] = crypto.getRandomValues(new BigUint64Array(1));
     const bets = [...sums].map(([spot, amount]) => ({ spot: BigInt(spot), amount }));
-    return this.call(bet.invocation(this.app, gas(), { round: BigInt(round), bets, salt: salt! }), bet);
+    return this.noting(this.call(bet.invocation(this.app, gas(), { round: BigInt(round), bets, salt: salt! }), bet));
   }
 
   /** The rounds up to `last` that are over and still have bets of this player, also on tables that this one replaced.
@@ -236,7 +263,7 @@ export class Player extends Account {
   /** Takes what a round's bets won. Those that lost go too, as the table pays for their storage until then. */
   async collect({ app, round, spots }: Pick<Owed, "app" | "round" | "spots">) {
     try {
-      await this.call(collect.invocation(app, gas(), { round: BigInt(round), spots: spots.map(BigInt) }), collect);
+      await this.noting(this.call(collect.invocation(app, gas(), { round: BigInt(round), spots: spots.map(BigInt) }), collect));
     } catch (e) {
       // Another tab was first.
       if (!(e instanceof Error) || e.message !== "NothingToCollect") throw e;
