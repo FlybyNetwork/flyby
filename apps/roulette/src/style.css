@@ -1,6 +1,17 @@
-/* Near-black, with lines of one pixel. Yellow is only for the time that is left and for what is this player's. */
+/* Near-black, with lines of one pixel. Yellow is only for the time that is left, for what is this player's, and for the way in. */
+@import "../../signin.css";
+
 :root {
   color-scheme: dark;
+  --sign-ground: #0f1011;
+  --sign-ink: #f7f8f8;
+  --sign-quiet: #8a8f98;
+  --sign-line: #2b2d32;
+  --sign-accent: #fdda24;
+  --sign-on-accent: #08090a;
+  --sign-radius: 10px;
+  --sign-font: "Geist Variable", system-ui, sans-serif;
+  --sign-title-font: "Geist Variable", system-ui, sans-serif;
   --bg: #08090a;
   --panel: #0f1011;
   --raised: #1a1b1e;
@@ -144,6 +155,7 @@ dd.up { color: var(--hot); }
 #out { position: absolute; top: 4rem; right: var(--edge); z-index: 5; display: grid; gap: 0.6rem; width: min(22rem, 100vw - 2rem); padding: 1.1rem; background: var(--panel); border: 1px solid var(--edge-line); border-radius: 8px; box-shadow: 0 12px 40px #000; }
 #out h2 { font-size: 1.125rem; }
 #out p { font-size: 0.875rem; }
+#to { font-family: var(--mono); color: var(--ink); }
 #step:empty { display: none; }
 
 #how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem clamp(2rem, 4vw, 4rem); padding: 3.5rem var(--edge); border-top: 1px solid var(--line); }
@@ -186,6 +198,18 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   #notice { grid-area: notice; }
   #trust { grid-area: trust; }
   #how { grid-template-columns: minmax(0, 34rem); justify-content: center; padding-block: 2.5rem; }
+}
+@media (max-width: 30rem) {
+  header { flex-wrap: wrap; gap: 0.5rem; height: auto; min-height: 3rem; }
+  .money span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  .money b { margin: 0; font-size: 0.8125rem; }
+  #cash { padding: 0 0.55rem; font-size: 0.8125rem; white-space: nowrap; }
+  #mute { width: 2rem; }
+}
+/* The name is in the tab, too. */
+@media (max-width: 24rem) {
+  .money:not([hidden]) { flex: 1; }
+  h1:has(+ .money:not([hidden])) { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

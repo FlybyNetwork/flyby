@@ -20,7 +20,7 @@ const LATE_MS = 1500;
 /** As in contract/src/lib.rs. */
 const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
 
-/** Where the rounds that a player bet on are kept, by table. */
+/** Where the rounds that a player bet on are kept, by table and player. */
 const ROUNDS = "roulette-rounds-";
 
 export interface Owed {
@@ -37,7 +37,6 @@ export interface Owed {
 export class Player extends Account {
   private dollar: ContractAddress;
   private askedFor: string;
-  private paysTo: string;
   /** As last read. */
   private known?: { held: bigint; may: bigint };
   /** In bets that have no answer yet. A read may still count it as held. */
@@ -51,22 +50,8 @@ export class Player extends Account {
     const { engine, stellar } = dollarOf(flyby);
     this.token = stellar;
     this.dollar = engineAddress(engine);
-    this.askedFor = `roulette-asked-${engine}`;
-    this.paysTo = `roulette-payee-${stellar}`;
-  }
-
-  /** The account on Stellar that dollars were last cashed out to. */
-  get payee() {
-    return localStorage.getItem(this.paysTo) ?? undefined;
-  }
-  set payee(account: string | undefined) {
-    if (account) localStorage.setItem(this.paysTo, account);
-    else localStorage.removeItem(this.paysTo);
-  }
-
-  /** An account on Stellar whose key is in this browser. */
-  get own() {
-    return this.stellar;
+    this.askedFor = this.mine(`roulette-asked-${engine}`);
+    for (const key of Object.keys(localStorage)) if (key.startsWith(ROUNDS) && !key.slice(ROUNDS.length).includes("-")) this.mine(key);
   }
 
   private get at() {
@@ -154,10 +139,10 @@ export class Player extends Account {
     throw new NotTaken("The faucet has no test dollars right now");
   }
 
-  /** Sends all dollars to an account on Stellar. */
-  cashOutDollars(to: string, paid?: () => void) {
+  /** Sends all dollars to the player's account on Stellar. */
+  cashOutDollars(paid?: () => void) {
     this.known = undefined;
-    return this.cashOut(to, paid, this.dollar);
+    return this.cashOut(this.account, paid, this.dollar);
   }
 
   async bet(round: number, spot: number, amount: bigint) {
@@ -177,7 +162,9 @@ export class Player extends Account {
   /** The rounds up to `last` that are over and still have bets of this player, also on tables that this one replaced.
    * One whose ball is stuck is helped along. */
   async owed(last: number, now: number): Promise<Owed[]> {
-    const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS)).map((key) => engineAddress(key.slice(ROUNDS.length)));
+    const mine = `-${toBase58(this.address)}`;
+    const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))
+      .map((key) => engineAddress(key.slice(ROUNDS.length, -mine.length)));
     const all = apps.map((app) => this.owedBy(app, last, now).catch((e) => {
       if (toBase58(app) === toBase58(this.app)) throw e;
       // An earlier session's table is gone with it.
@@ -224,11 +211,12 @@ export class Player extends Account {
     lasting(this.flyby).then(() => this.forget(app, [round]), (e) => console.warn("The round stays on the list:", e));
   }
 
-  private rounds = (app: ContractAddress): number[] => JSON.parse(localStorage.getItem(ROUNDS + toBase58(app)) ?? "[]");
+  private place = (app: ContractAddress) => this.mine(ROUNDS + toBase58(app));
+  private rounds = (app: ContractAddress): number[] => JSON.parse(localStorage.getItem(this.place(app)) ?? "[]");
 
   private keep(app: ContractAddress, rounds: number[]) {
-    if (rounds.length) localStorage.setItem(ROUNDS + toBase58(app), JSON.stringify(rounds));
-    else localStorage.removeItem(ROUNDS + toBase58(app));
+    if (rounds.length) localStorage.setItem(this.place(app), JSON.stringify(rounds));
+    else localStorage.removeItem(this.place(app));
   }
 
   /** From the list as it is now: a bet may have joined it meanwhile. */

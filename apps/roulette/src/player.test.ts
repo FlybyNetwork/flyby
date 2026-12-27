@@ -7,14 +7,15 @@ import { Roulette } from "./roulette.ts";
 import { closes, DOLLAR, SPOTS } from "./table.ts";
 
 const app = toBase58(address(1));
-const kept = () => JSON.parse(localStorage.getItem(`roulette-rounds-${app}`) ?? "[]");
+const place = (table: string) => `roulette-rounds-${table}-${toBase58(address(2))}`;
+const kept = () => JSON.parse(localStorage.getItem(place(app)) ?? "[]");
 const RED = 37;
 
 /** A player with bets on `rounds`, each a dollar on 17 and two on red, and what was called for them. */
 function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n | 3n; number: bigint }>) {
   const { flyby, asked, balances } = session();
   const player = new Player(flyby, { app });
-  localStorage.setItem(`roulette-rounds-${app}`, JSON.stringify(rounds));
+  localStorage.setItem(place(app), JSON.stringify(rounds));
   const called: string[] = [];
   const collected = new Set<bigint>();
   const { ball, betsOf, bet, spin, collect } = Roulette.v0_1;
@@ -65,13 +66,13 @@ test("a round without a ball is not forgotten while a bet may still be on its wa
 test("winnings at a table that was replaced are collected there", async () => {
   const { player, called } = playing([], { 1: { stage: 2n, number: 17n } });
   const old = toBase58(address(2));
-  localStorage.setItem(`roulette-rounds-${old}`, "[1]");
+  localStorage.setItem(place(old), "[1]");
   const [one] = await player.owed(1, closes(1) + 5000);
   assert.deepEqual([toBase58(one!.app), one!.amount / DOLLAR], [old, 36n]);
   await player.collect(one!);
   assert.deepEqual(called, [`collect 1 17,${RED}`]);
   await done();
-  assert.equal(localStorage.getItem(`roulette-rounds-${old}`), null);
+  assert.equal(localStorage.getItem(place(old)), null);
 });
 
 test("a ball that is stuck is thrown, or given up after two minutes, and its round is not forgotten", async () => {
@@ -123,4 +124,18 @@ test("the first chips share one gift from the faucet, and a player with dollars 
   balances[toBase58(address(9))] = 1000n * DOLLAR;
   await player.ready();
   assert.equal(asked.funded.length, 2);
+});
+
+test("each player has rounds of their own, and the first one those from before there was a sign-in", async () => {
+  const balls = { 1: { stage: 2n, number: 17n }, 2: { stage: 2n, number: 17n } } as const;
+  localStorage.setItem(`roulette-rounds-${app}`, "[1,2]");
+  const another = `roulette-rounds-${app}-${toBase58(address(5))}`;
+  localStorage.setItem(another, "[7]");
+  const { flyby } = session();
+  new Player(flyby, { app });
+  assert.deepEqual(kept(), [1, 2]);
+  assert.equal(localStorage.getItem(`roulette-rounds-${app}`), null);
+  const { player } = playing([1, 2], balls);
+  assert.deepEqual((await player.owed(9, closes(9))).map(({ round }) => round), [1, 2]);
+  assert.equal(localStorage.getItem(another), "[7]");
 });

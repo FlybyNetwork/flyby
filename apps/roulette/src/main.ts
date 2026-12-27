@@ -7,6 +7,7 @@ import { $, choices, guesses } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { crowdedOut } from "../../closing.ts";
 import { join } from "../../join.ts";
+import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { startCash } from "./cash.ts";
 import { startWheel } from "./draw.ts";
 import { layTable } from "./grid.ts";
@@ -32,6 +33,19 @@ interface Round extends Bets {
 const nothing = Array<bigint>(SPOTS).fill(0n);
 const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, asked: nothing, isThrown: false, isTold: false });
 
+/** Before the player's keys are read. */
+const signIn = startSignIn({
+  app: "roulette",
+  name: "Roulette",
+  line: "You get 1,000 test dollars to play with.",
+  network: async () => (await joined).flyby.status.network,
+  button: $("account"),
+  stays: () => {
+    const down = total([...rounds.values()].filter(({ isTold }) => !isTold).flatMap(({ mine }) => mine));
+    const parts = [money !== undefined && money >= LEAST ? dollars(money) : "", down ? `${dollars(down)} in bets` : ""];
+    return parts.filter(Boolean).join(" and ") || undefined;
+  },
+});
 const play = startSounds($<HTMLButtonElement>("mute"));
 const clock = sessionClock();
 const guess = guesses();
@@ -102,7 +116,7 @@ function draw() {
   const [head, more] = isClosed
     ? ["The table is closed", "It is not on the session right now. It opens here by itself."]
     : isOpen
-    ? [staked ? `${dollars(staked)} on the table` : "Tap the table to bet", staked ? "Add more, or wait for the ball." : "One table for everyone. Test dollars, no wallet."]
+    ? [staked ? `${dollars(staked)} on the table` : "Tap the table to bet", staked ? "Add more, or wait for the ball." : "One table for everyone. Test dollars only."]
     : waits
     ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded
@@ -116,6 +130,7 @@ function draw() {
   put($("all"), dollars(total(seen.all)));
   put($("result"), signed(result));
   $("result").className = result > 0n ? "up" : "";
+  document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   put($("balance"), money === undefined ? "–" : dollars(money > 0n ? money : 0n));
 
   // The session knows the number before the ball shows it.
@@ -217,7 +232,7 @@ const joined = join().then(({ flyby, contracts }) => {
   me = new Player(flyby, contracts);
   const { passphrase } = flyby.status.network;
   if (passphrase.startsWith("Test")) $<HTMLAnchorElement>("stellar").href = `https://testnet.steexp.com/contract/${contracts.home}`;
-  showCash = startCash(flyby, me, say, () => {
+  showCash = startCash(flyby, me, signIn, say, () => {
     play("cashed");
     again().catch(console.warn);
   });
@@ -273,9 +288,9 @@ const joined = join().then(({ flyby, contracts }) => {
   });
   again = watched.again;
 
-  // A page that nobody is at asks for no dollars. One who moves the pointer or presses a key has them before the first chip.
+  // A page that nobody is at asks for no dollars. One who signed in and moves the pointer or presses a key has them before the first chip.
   const early = () => {
-    if (document.hidden) return;
+    if (document.hidden || !signIn.who) return;
     removeEventListener("pointermove", early);
     removeEventListener("keydown", early);
     document.removeEventListener("visibilitychange", early);
@@ -288,10 +303,22 @@ const joined = join().then(({ flyby, contracts }) => {
     setTimeout(early, 1000);
     document.addEventListener("visibilitychange", early);
   }
-  return player;
+  signIn.onChange(early);
+  return { flyby, player };
 });
 
 async function bet(spot: number) {
+  if (!signIn.who) {
+    // Whoever signs in has their dollars by then: the keys that play now become theirs.
+    joined.then(({ player }) => player.ready()).catch(console.warn);
+    try {
+      await signIn.need();
+    } catch (e) {
+      if (e instanceof NotSignedIn) return;
+      throw e;
+    }
+    if (!roundAt(clock.now()).isOpen) return say("You are in. The next round opens in a moment: tap your number then.");
+  }
   const { round, isOpen, left } = roundAt(clock.now());
   if (!isOpen || left < TRAVEL_MS) {
     play("refused");
@@ -318,7 +345,7 @@ async function bet(spot: number) {
   try {
     await guess.until(async () => {
       add(amount);
-      const player = me ?? (await joined);
+      const player = me ?? (await joined).player;
       if (await player.ready()) say("Here are more test dollars.");
       isReady = true;
       played.add(round);
