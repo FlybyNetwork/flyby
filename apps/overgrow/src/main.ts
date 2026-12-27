@@ -37,9 +37,12 @@ const LAST = ["Array", "Beacon", "Carrier", "Cipher", "Delta", "Lattice", "Mesh"
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("garden");
 const start = $<HTMLButtonElement>("play");
-/** Whether a seat is being taken, and why the last try failed. */
+/** Whether a seat is being taken, why the last try failed, and when the next goes by itself, if it does. */
 let taking = false;
 let denied = "";
+let retryAt: number | undefined;
+/** An empty faucet is asked again after this long. */
+const RETRY_MS = 30_000;
 const painter = new Painter(canvas);
 const play = startSounds($<HTMLButtonElement>("mute"));
 /** The session, and what takes a seat in its garden, once both are here. */
@@ -116,7 +119,7 @@ const say = (text: string) => {
 };
 
 function describe(cell: number) {
-  if (pretending) return "Nobody is playing. Take a seat to start a round.";
+  if (pretending) return "Nobody is playing. Press Play to start a round.";
   const plant = board?.cells[cell];
   const holder = plant && players[plant - 1];
   const held = !plant ? "empty" : !holder ? "held by someone who left" : holder === me?.name ? "yours" : called(holder);
@@ -154,7 +157,7 @@ function showPlayers() {
   put("seats", `${taken} of ${SEATS} seats taken`);
   if (!taking) {
     start.disabled = seat < 0 && taken === SEATS;
-    start.textContent = start.disabled ? "All 8 seats taken" : "Take a seat";
+    start.textContent = start.disabled ? "All 8 seats taken" : "Play";
     put("why", denied || (start.disabled ? "One frees up when a player sits a round out." : "No money in this one."));
     $("why").classList.toggle("bad", !!denied);
   }
@@ -190,7 +193,7 @@ function showHand(seat: number, step: number, isStill: boolean) {
   put("share", !isOver ? percent(mine) : won ? "You won" : first === undefined ? "A draw" : by ? `${called(by)} won` : "Round over");
   put("place", !isOver
     ? count > 1 ? `of the board is yours, ${place}${th} of ${count}` : "of the board is yours"
-    : won ? `with ${percent(mine)} of the board` : first === undefined ? "Two shared the lead, so nobody won" : `with ${percent(held[first]!)}. You held ${percent(mine)}`);
+    : won ? `with ${percent(mine)} of the board` : first === undefined ? "Two shared the lead, so nobody won" : `with ${percent(held[first]!)}. You came ${place}${th} with ${percent(mine)}`);
   $("hand").className = !isOver ? "" : won ? "won" : "over";
 
   const wait = (readyAt - performance.now()) / 1000, isFull = !isOver && !hasRoom(board!.cells, seat), isKept = painter.kept !== undefined;
@@ -261,7 +264,11 @@ function showClock() {
   const beat = pretending || still ? 0 : Math.min(1, (now - grownAt) / BEAT_MS);
   showTime(isStill ? undefined : step < ROUND ? Math.min(ROUND - 0.01, step + beat) : step + beat);
   const seat = seatOf(me?.name);
-  put("tag", isLost ? "Can't reach the session. Trying again." : trouble || (!asleep ? "" : pretending ? "Example round. Nobody is playing right now." : seat < 0 ? "The board has stopped. Take a seat to start it." : "Starting the board."));
+  put("tag", isLost ? "Can't reach the session. Trying again." : trouble || (!asleep ? "" : pretending ? "Example round. Press Play to start a real one." : seat < 0 ? "The board has stopped. Press Play to start it." : "Starting the board."));
+  if (retryAt !== undefined && !taking) {
+    put("why", `${denied} Trying again in ${Math.max(0, Math.ceil((retryAt - now) / 1000))} s.`);
+    if (now > retryAt) void plantKept();
+  }
   if (board && seat >= 0) showHand(seat, step, isStill);
   requestAnimationFrame(showClock);
 }
@@ -313,7 +320,6 @@ async function plant(cell: number) {
     }
     taken = planted = true;
     say("Planted.");
-    put("speed", `Last seed confirmed in ${Math.round(performance.now() - from)} ms`);
   } catch (e) {
     console.warn(e);
     // Nothing was planted, so the next one can go at once.
@@ -393,7 +399,8 @@ async function take() {
   taking = start.disabled = true;
   start.ariaBusy = "true";
   denied = "";
-  start.textContent = "Taking a seat";
+  retryAt = undefined;
+  start.textContent = "Joining";
   await (await joined).sit();
 }
 start.onclick = () => void press();
@@ -421,7 +428,7 @@ async function open() {
   const link = $<HTMLAnchorElement>("contract");
   if (network.passphrase.startsWith("Test")) {
     link.href = `https://testnet.steexp.com/contract/${game.home}`;
-  } else link.hidden = true;
+  }
 
   const at = { client: flyby.client, address: engineAddress(game.app), args: undefined };
   let shown = "";
@@ -532,8 +539,6 @@ async function open() {
         console.warn("No new funds:", e);
         if (!(e instanceof NotTaken)) return;
         unfunded = e;
-        // Without tokens, it takes the next call many seconds to fail.
-        notice("No new tokens for your network right now. Trying anyway.", 8000, true);
       });
       for (;;) {
         const [seat] = free.splice(Math.floor((Math.random() * free.length) / 2), 1);
@@ -551,7 +556,11 @@ async function open() {
       if (document.activeElement === document.body || document.activeElement === start) canvas.focus({ preventScroll: true });
     } catch (e) {
       console.warn(e);
-      if (unfunded && !refusal(e) && /session tokens/.test(String(e))) denied = unfunded.message.startsWith("Too many faucet") ? "Too many new players from your network. Try again in a few minutes." : `${unfunded.message}.`;
+      if (unfunded && !refusal(e) && /session tokens/.test(String(e))) {
+        denied = "The faucet has no test tokens for your network right now.";
+        retryAt = performance.now() + RETRY_MS;
+        say(`${denied} Trying again in ${RETRY_MS / 1000} seconds.`);
+      }
       else denied = e instanceof NotTaken ? `${e.message}.` : "Couldn't take a seat. Try again.";
     } finally {
       taking = false;

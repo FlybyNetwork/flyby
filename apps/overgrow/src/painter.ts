@@ -23,7 +23,7 @@ const PITCH = [8, 6, 9, 8, 10, 6, 12, 9];
 const GROWS_MS = 260;
 /** An own seed without an answer is drawn for this long. */
 const UNHEARD_MS = 1500;
-const RING_MS = 600, GAIN_MS = 900, WAVE_MS = 2600;
+const RING_MS = 600, GAIN_MS = 900, WAVE_MS = 2600, REFUSED_MS = 1100;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const eased = (part: number) => 1 - (1 - Math.max(0, Math.min(1, part))) ** 2;
 
@@ -302,11 +302,17 @@ export class Painter {
     g.globalAlpha = 1;
     this.label(g, s, scale, near);
     this.target(g, s, scale, time, square);
-    if (this.refused && time - this.refused.at < RING_MS) {
+    if (this.refused && time - this.refused.at < REFUSED_MS) {
+      const { cell, at } = this.refused, fade = Math.min(1, 3 - (3 * (time - at)) / REFUSED_MS);
       g.strokeStyle = RED;
-      g.globalAlpha = 1 - (time - this.refused.at) / RING_MS;
       g.lineWidth = 2 * scale;
-      square(this.refused.cell, 1.5);
+      g.globalAlpha = 0.45 * fade;
+      square(cell, 1.5);
+      // As much of it as there is of the next seed.
+      g.globalAlpha = fade;
+      g.setLineDash([this.ready * 12 * s, 12 * s]);
+      square(cell, 1.5);
+      g.setLineDash([]);
       g.globalAlpha = 1;
     }
     this.gained(g, s, scale, time);

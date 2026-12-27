@@ -38,32 +38,30 @@
         <div id="intro">
           <h2>Hold the most cells</h2>
           <p>Tap the board to place a seed. It takes 9 cells, spreads by itself and pushes out smaller neighbours. Whoever holds the most after 60 seconds wins.</p>
-          <button id="play" type="button" autocomplete="off" disabled>Take a seat</button>
-          <p id="why" role="status">No money in this one.</p>
+          <button id="play" type="button" autocomplete="off" disabled>Play</button>
+          <p id="why">No money in this one.</p>
         </div>
         <div id="hand" hidden>
           <h2 id="share"></h2>
           <p id="place"></p>
           <p id="seed"><span id="wait">Seed ready</span></p>
           <p id="hint"></p>
-          <p id="speed"></p>
         </div>
       </section>
       <p id="clock"><b id="left">–</b> <span id="phase">Connecting</span></p>
       <section id="here">
         <h2>Players</h2>
         <p id="seats"></p>
-        <p id="nobody" hidden>Nobody is playing. Take a seat and three bots join you.</p>
+        <p id="nobody" hidden>Nobody is playing. Press Play and three bots join you.</p>
         <ol id="players" aria-label="Who holds how much of the board"></ol>
       </section>
       <section id="records">
-        <h2>Top 20 on Stellar</h2>
+        <h2><a id="contract" target="_blank" rel="noreferrer" title="See the contract that keeps them">Top 20 on Stellar</a></h2>
         <p>Rounds won</p>
         <ol id="standings"></ol>
         <p id="saved" role="status"></p>
         <footer>
           <a href="/about/">How it works</a>
-          <a id="contract" target="_blank" rel="noreferrer">Contract</a>
           <a href="http://localhost:5172">Built on Flyby</a>
         </footer>
       </section>
