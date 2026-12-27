@@ -3,7 +3,7 @@ import type { decodeTap } from "./taps.ts";
 type Event = ReturnType<typeof decodeTap>;
 
 const TOLD = "tapline-told";
-/** More squares than one player can have in the two minutes that are read back. */
+/** More squares than one player can have in what is read back, which is the two minutes before their last tap. */
 const MOST = 600;
 
 /** Tells of wins that no square on this page shows: each once, whichever board or tab tells it, and only when someone
@@ -37,7 +37,9 @@ export function missedWins(
       for (const event of events) if (event?.name === "SettleEvent" && event.fields.paid) waiting.set(keyOf(board, event), event.fields.paid);
       show();
     },
-    /** The square itself showed it. */
-    shown: (board: string, event: NonNullable<Event>) => keep([keyOf(board, event)]),
+    /** The square itself shows it, to whoever looks. */
+    shown(board: string, event: NonNullable<Event>) {
+      if (isSeen()) keep([keyOf(board, event)]);
+    },
   };
 }

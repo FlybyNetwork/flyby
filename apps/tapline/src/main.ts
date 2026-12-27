@@ -427,13 +427,11 @@ async function open() {
     () => !document.hidden,
   );
   document.addEventListener("visibilitychange", wins.show);
-  // Each board is a page of its own, and a square may win while one makes way for the other.
-  const since = BigInt(columnAt(Date.now()) - 24);
-  /** What the stream missed of the other board. Who never tapped has no bets there. */
+  /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way
+   * for the other. Who never tapped has no bets there. */
   const missed = async () => {
     if (!elsewhere || !localStorage.getItem(TAPPED)) return;
-    const { settlements } = await elsewhere.history();
-    wins!.add(otherPair.name, settlements.filter((event) => event.fields.column >= since));
+    wins!.add(otherPair.name, (await elsewhere.history()).settlements);
   };
   player = new Player(flyby, app);
   whenClosing(flyby);

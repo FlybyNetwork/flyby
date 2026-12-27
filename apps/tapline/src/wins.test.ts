@@ -51,7 +51,7 @@ test("a win waits until someone looks, and is told once however often it is read
 });
 
 test("what one page told or showed no other tells again, and what it did not the next one does", () => {
-  const { page } = browser();
+  const { page, pass } = browser();
   const [hidden, first] = [page(), page()];
   hidden.page.isSeen = false;
   hidden.add("btc", [end(1, 3n)]);
@@ -61,7 +61,14 @@ test("what one page told or showed no other tells again, and what it did not the
   hidden.page.isSeen = true;
   hidden.show();
   assert.deepEqual(hidden.page.said(), []);
+  // A square that wins in a hidden tab shows it to nobody.
+  hidden.page.isSeen = false;
+  hidden.shown("btc", end(7, 6n));
+  pass(10_000);
+  first.add("btc", [end(7, 6n)]);
+  assert.deepEqual(first.page.said(), ["1: 6"]);
   // The same place on the other board is another square.
+  pass(10_000);
   const next = page();
   next.add("xlm", [end(1, 8n), end(2, 5n)]);
   assert.deepEqual(next.page.said(), ["1: 5"]);
