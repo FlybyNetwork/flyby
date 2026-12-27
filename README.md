@@ -6,10 +6,11 @@ Stellar closes a ledger about every five seconds. That is fine for payments and
 too slow for a game, a live market or anything you touch. With Flyby, a contract
 hands a piece of its state to a *session*: a fast chain running
 [Thruput](https://github.com/thruputchain) contracts. The state changes there with
-every tap, is committed to Stellar whenever the app likes, and goes
-home when the app is done. Stellar stays the record's owner throughout. A tap was signed, run and
-confirmed in 13 ms on our server ([how we measured](#on-stellar-testnet)), and in
-76 ms from a home 47 ms away.
+every tap, is committed to Stellar when the app asks, and goes
+home when the app is done. Stellar stays the record's owner throughout. A call was signed, run and
+confirmed in 15 ms at the median on our server while it ran all our apps, with [our patches to the engine](#the-quicker-engine).
+In a fresh session it takes 12 ms, and 20 with the release that `npm start` installs. A tap from a home 47 ms away, there and back, took 76 ms
+([how we measured](#on-stellar-testnet)).
 
 Your app is two Rust contracts. The one on Stellar is a normal Soroban contract that owns the
 record. The one on the session is written with Thruput's SDK and holds the fast rules. Soroban
@@ -21,16 +22,17 @@ Stellar takes it, and an app can take its record home without the operator.
 - **For developers** whose Stellar app needs to react at the speed of a tap.
 - **Open ended.** A record is just bytes. Flyby knows nothing about the apps on
   it; ordinary Thruput contracts run on a session unchanged.
-- **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. It uses
-  only what every other app gets.
+- **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. Its contract
+  and page use only what every other app can use. When a session is nearly full, only cash-outs and the ways out
+  that its operator lists still pass, and the public session lists those of our own apps.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
   Its garden grows on a timer and random values, and the top 20 players are
-  written to Stellar after every round won.
+  written to Stellar after every round won. Computer players can get into it too.
 - **Exchange**, an order book in `apps/exchange`, trades XLM against a test dollar.
   Its contract always holds what the open offers promise. A market maker quotes
   both sides around the XLM/USD feed, and the page says how much of the trading is its own.
-- **Holdfast**, a first-person shooter for eight in `apps/holdfast`. The contract decides every
-  step and shot. Its page is not in this repository; see
+- **Holdfast**, a first-person shooter for eight in `apps/holdfast`. The contract checks every
+  step and decides every shot. Its page is not in this repository; see
   [Credits](#credits).
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
   or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.
@@ -80,7 +82,7 @@ No Rust? `docker compose up` does the same in a container.
 `npm start` installs Thruput's own release, and everything works on it. Much of its
 work for a block is the same for one call as for thousands, though, and a session makes a block
 for a few calls. [`fast-engine`](fast-engine) has patches that make those cheaper, for Linux on x86-64.
-What each one does, and what it means for a power cut, stands at its top. Docker builds it:
+What each one does, and where it matters what it means for a power cut, stands at its top. Docker builds it:
 
 ```sh
 docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
@@ -129,7 +131,7 @@ your idea: add `--from dice`, `--from auction`, `--from predict`, `--from budget
 or `--from stream` to the first line. Each comes with tests;
 `/docs/templates/` explains them. For the counter, `/docs/first-app/` on the
 session's page goes through it step by step. Building contracts needs
-the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30,
+the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer (`brew install stellar-cli`),
 and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
 
 ## If you have an hour
@@ -138,7 +140,7 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 2. `stellar/counter` and `engine/counter`: the smallest app, both halves.
 3. `engine/port`, then `gateway/src/sent.ts`, `bridge.ts` and `stellar.ts`: the way of a commit.
 4. `gateway/src/member.ts`: what a council member checks before it signs.
-5. `gateway/test/crash.test.ts` kills the gateway and its engine while people use them, and counts every
+5. `gateway/test/crash.test.ts` kills the gateway five times, twice with its engine, while a scripted player uses them, and counts every
    token after. `gateway/test/council.test.ts` has an operator that lies.
 
 ## How it works
@@ -153,7 +155,7 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 ```
 
 A session is one engine, run by one operator. It aims for a block every
-10 ms while anyone is there. With our engine a call does not wait for the next one: it gets a
+10 ms while people use it. With our engine a call does not wait for the next one: it gets a
 block at once, at least 2 ms after the last. With a council, which has to run every block, our
 engine makes one for each call and about ten a second without.
 
@@ -177,6 +179,8 @@ silent, your contract can take its record back, about an hour after asking.
 
 ## On Stellar testnet
 
+These are from sessions on 22 and 23 December 2026, with an earlier version of the hub.
+
 | What | Transaction |
 |---|---|
 | A record is handed over | [7f4fed56…](https://stellar.expert/explorer/testnet/tx/7f4fed56ecc9507e77fa9440b87bbff1365f4ef17802cb765b66222b6052f693) |
@@ -189,22 +193,27 @@ silent, your contract can take its record back, about an hour after asking.
 Hub: [`CDD427BK…HGXI`](https://stellar.expert/explorer/testnet/contract/CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI).
 Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
-Signing a tap to seeing it confirmed took 13 ms at the median on a rented server with
-8 cores, with the session and the player both on it. Far away it takes one trip to the
-gateway and back longer: 33 taps on Tapline from a home 47 ms away took 76 ms at the median
-and 158 ms at worst. With players who tap again as soon as they can:
+Signing a call that adds one to a counter, to seeing it confirmed, took 15 ms at the median in the session
+that runs all our apps, on our engine, with the player on the same server. Far away it takes at least one trip there and
+back longer: 33 taps on Tapline from a home 47 ms away, there and back, took 76 ms at the median and 158 ms at worst.
+
+A fresh session is a little faster. These are medians, with the 95th percentile in brackets, for players who
+call again as soon as they can. Measured on 27 December 2026 on 8 cores of an AMD EPYC (Genoa), three rounds of
+each engine by turns, with 1,000, 100 and 60 calls
+from each player: 108,000 in all. Ours answered all of them. The release left six
+unanswered in one round with 200 players, so its last row is from the other two.
 
 | Players | [Our engine](#the-quicker-engine) | Thruput's release |
 | --- | --- | --- |
-| 1 | 13 ms | 22 ms |
-| 50 | 48 ms, 710 taps a second | 100 ms |
-| 200 | 130 ms, 1,270 taps a second | 300 ms, 600 taps a second |
+| 1 | 12 ms (16) | 20 ms (25) |
+| 50 | 40 ms (67), 1,070 calls a second | 62 ms (89), 750 calls a second |
+| 200 | 134 ms (185), 1,300 calls a second | 157 ms (225), 930 calls a second |
 
 To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals. For our engine, name its whole path: `FLYBY_ENGINE=$PWD/.engine` before the first.
 
 ```sh
 npm start --workspace gateway -- --network testnet --behind-proxy
-node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 20 4
+node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls each, programs that make them
 ```
 
 ## What to trust, and what is unfinished
@@ -244,8 +253,8 @@ The site has the same in fewer words, at `/security/` and `/docs/council/`.
 - **Prices** are posted by the operator. BTC/USD is Binance's public
   BTC/USDT mid price, and XLM/USD the average of five exchanges that agree, with a USDT
   counted as a dollar. The gateway stops
-  posting one while [Stellar Index](https://stellarindex.io), which averages many
-  exchanges, is over 1% away. If Stellar Index is silent, only the looser check that
+  posting one while [Stellar Index](https://stellarindex.io), a price service of ours that
+  averages many exchanges, is over 1% away. If Stellar Index is silent, only the looser check that
   follows is left, and with neither nothing is posted. Either stops while it
   is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
   behind; the check is skipped while that has no price from the last 15 minutes.
@@ -346,9 +355,9 @@ The rest is for who builds on it or runs one.
   first minute of an hour or half hour, nor as US shares start or stop trading, when Bitcoin
   jumps by the clock. See `apps/tapline/backtest`.
 - **Tapline's XLM board uses odds fitted on Bitcoin.** No record of XLM's price is long and fine enough to
-  fit any on. So each square there is asked a fifth more, and none is sold in the six seconds before it starts:
+  fit any on. So each square there is asked three tenths more, and none is sold in the six seconds before it starts:
   a market sets both for itself when it is made. `apps/tapline/backtest/replay.ts` plays the odds against a recorded
-  price. On the three hours there are, players got back 92 of every 100 staked.
+  price. On the eight hours there are, players got back 88 of every 100 staked.
 - **A player who sees prices before Tapline's board does can beat it.** Its odds come from the
   feed, which is always a little behind Binance. A brake bounds the loss: no new column
   opens while the pool is down more than a tenth of what it has free, over this clock hour

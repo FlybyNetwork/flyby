@@ -1,6 +1,7 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons, guesses } from "../../buttons.ts";
+import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
@@ -163,9 +164,8 @@ on("start", "Asking for test money. Stellar takes about 10 seconds.", async () =
 });
 on("out", "Cashing out", async () => {
   const told = toldOf;
-  const amount = await me.cashOut(me.account);
-  await again();
-  return toldOf !== told ? "" : `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
+  const going = await cashOut(me, flyby, again);
+  return toldOf !== told ? "" : going;
 });
 const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigint) =>
   isUp ? [up + amount, down] as const : [up, down + amount] as const;

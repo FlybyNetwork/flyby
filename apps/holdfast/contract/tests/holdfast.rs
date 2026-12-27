@@ -281,6 +281,11 @@ fn every_start_is_clear_and_on_the_ground() {
 }
 
 #[test]
+fn how_far_apart_counts_every_way() {
+    assert_eq!(apart(at(1, 2, 3), at(4, 6, 15)), 3 * 3 + 4 * 4 + 12 * 12);
+}
+
+#[test]
 fn nobody_walks_through_a_wall() {
     assert!(!passes(EAST, WEST) && !passes(WEST, EAST));
     assert!(!passes(EAST, at(-460, -1800, 0)));
@@ -536,7 +541,9 @@ fn whoever_falls_does_not_stay_up() {
     s.step("ann", 0, off).refused(HoldfastError::BadStep);
     s.walk("ann", 0, vec![]).assert_success();
     let z = s.fighter(0).pose.at.z;
-    assert!((rest(off) + 1..777).contains(&z), "{z}");
+    // As high as a jump begun up there would be by then, and no lower.
+    let high = 777 + JUMP - sunk(1600);
+    assert!((high - 20..=high + 20).contains(&z), "{z} {high}");
     s.pass(1000);
     s.walk("ann", 0, vec![]).assert_success();
     assert_eq!(s.fighter(0).pose.at.z, rest(off));

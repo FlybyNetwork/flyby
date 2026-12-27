@@ -2,7 +2,8 @@ import { engineAddress, type Flyby, gas, NotTaken, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { past } from "../../past.ts";
-import { COLUMNS, DOLLAR, dollarOf, STAKES, STORAGE } from "./market.ts";
+import { STORAGE } from "../../storage.ts";
+import { COLUMNS, DOLLAR, dollarOf, STAKES } from "./market.ts";
 import { Tapline, tapline } from "./tapline.ts";
 import { decodeTap } from "./taps.ts";
 

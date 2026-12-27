@@ -1,6 +1,7 @@
 # Another region: a session of its own there with Holdfast only, on a machine these two names point to.
 # SESSION=https://session-us.flyby.network HOLDFAST=https://holdfast-us.flyby.network \
 #   docker compose -f live/compose.yaml -f live/region.yaml up -d --build
+# and after a change to the Caddyfile the same with `--force-recreate web` at the end.
 # Then add it to VITE_HOLDFAST_REGIONS in compose.yaml and build every region again from the same code.
 # A page of one region plays in all of them, so update them together: each opens a new arena when the contract has
 # changed and apps/holdfast/game is packed for it. live/check.ts tells if one stayed behind.

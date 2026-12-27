@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, toBase58 } from "@thruputchain/client";
 import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 
@@ -32,7 +33,7 @@ async function rpc(request: IncomingMessage, response: ServerResponse) {
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
-async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; cashOuts?: object } = { operator: 3 }) {
+async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; cashOuts?: object; tokens?: object[] } = { operator: 3 }) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", ...says, block: 1, blockMs: 10 }));
@@ -50,6 +51,45 @@ async function gateway(t: TestContext, events: (response: ServerResponse) => voi
 }
 
 const event = `data: ${JSON.stringify([{ contract: "x", topics: [], data: "0a", block: 7, tx: "t" }])}\n\n`;
+
+test("a session is opened in one trip there and back", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  const all = Promise.withResolvers<void>();
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (asked.push(at.endsWith("/status") ? "status" : JSON.parse(String(request!.body)).method) === 4) all.resolve();
+    // Nothing is answered until everything was asked.
+    await all.promise;
+    return real(at, request);
+  });
+  const flyby = await Promise.race([openFlyby(url), sleep(2000)]);
+  assert.deepEqual(asked.sort(), ["getNetworkInfo", "getServerLimits", "getVersionInfo", "status"]);
+  assert.equal(flyby?.status.operator, 3);
+});
+
+test("a session that turns a page away is not asked on", async (t) => {
+  let asked = 0;
+  const server = createServer((_, response) => {
+    asked++;
+    response.writeHead(429).end();
+  }).listen(0, "127.0.0.1");
+  await new Promise((done) => server.once("listening", done));
+  t.after(() => server.close());
+  await assert.rejects(openFlyby(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), NotTaken);
+  await sleep(1000);
+  assert.ok(asked <= 4, `asked ${asked} times`);
+});
+
+test("an address that is none fails once, for whoever asked", async (t) => {
+  const lost: unknown[] = [];
+  const hear = (e: unknown) => void lost.push(e);
+  process.on("unhandledRejection", hear);
+  t.after(() => process.off("unhandledRejection", hear));
+  await assert.rejects(openFlyby("localhost:1"));
+  await sleep(50);
+  assert.deepEqual(lost, []);
+});
 
 test("events are followed in a browser whose streams cannot be looped over", async (t) => {
   // Safari before 27. Only for what is piped, as Node's own requests loop over theirs.
@@ -223,6 +263,51 @@ async function deposit(t: TestContext, asks: { theft?: boolean; fee?: string }) 
   const done = flyby.deposit(key, token, contract, 100n, { get: () => kept, set: (tx) => { kept = tx; } });
   return { done, sent, kept: () => kept };
 }
+
+/** Waits for a cash-out of 100 with a clock that the test moves. `look` is what Stellar shows as paid by then. */
+async function waiting(t: TestContext, look: () => Promise<bigint>) {
+  const [hub, token] = [1, 2].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string];
+  const { url } = await gateway(t, () => {}, { operator: 3, hub, tokens: [{ stellar: token, engine: toBase58(contract) }] });
+  const flyby = await openFlyby(url);
+  t.mock.method(flyby_engine.v0_1.ExitEvent, "singleFromReceipt", () => ({ topics: { player: contract }, fields: { to: { case: "Contract", value: [new Uint8Array(32).fill(3)] }, total: 100n } }));
+  t.mock.method(stellar.Server.prototype, "simulateTransaction", async () => ({
+    _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder(),
+    result: { auth: [], retval: nativeToScVal(await look(), { type: "i128" }) },
+  }));
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const turns = async () => { for (let i = 0; i < 50; i++) await new Promise((done) => setImmediate(done)); };
+  let ended: unknown;
+  flyby.paidOut(contract, {} as never).then(() => (ended = "paid"), (e) => (ended = e.message));
+  await turns();
+  return { ended: () => ended, async pass(ms: number) { t.mock.timers.tick(ms); await turns(); } };
+}
+
+test("a cash-out that Stellar paid while the computer slept is heard of after it wakes", async (t) => {
+  let [paid, awake] = [0n, true];
+  const wait = await waiting(t, async () => {
+    if (!awake) throw new Error("offline");
+    return paid;
+  });
+  assert.equal(wait.ended(), undefined);
+  // It sleeps for an hour, and its network comes back a moment after it does.
+  [paid, awake] = [100n, false];
+  await wait.pass(3_600_000);
+  assert.equal(wait.ended(), undefined);
+  awake = true;
+  await wait.pass(2000);
+  assert.equal(wait.ended(), "paid");
+});
+
+test("the wait for a cash-out ends after ten minutes, also if each answer takes long", async (t) => {
+  const wait = await waiting(t, () => new Promise((_, lost) => setTimeout(lost, 30_000, new Error("no answer"))));
+  let waited = 0;
+  while (!wait.ended() && waited < 3_600_000) {
+    await wait.pass(1000);
+    waited += 1000;
+  }
+  assert.equal(wait.ended(), "Stellar does not show the cash-out yet");
+  assert(waited >= 600_000 && waited <= 640_000, `${waited}`);
+});
 
 test("a deposit is not signed if the Stellar server asks for more than it", async (t) => {
   const { done, sent, kept } = await deposit(t, { theft: true });

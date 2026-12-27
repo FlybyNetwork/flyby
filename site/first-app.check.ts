@@ -22,6 +22,7 @@ for (const { src, after, instead, code } of snippets(readFileSync(join(root, "si
 run("npm", ["run", "contracts", "--", "garden"]);
 run("npm", ["run", "check"]);
 run("cargo", ["test", "-q", "-p", "garden"], join(copy, "engine"));
+run("cargo", ["test", "-q", "-p", "flyby-garden"], join(copy, "stellar"));
 run("npx", ["vite", "build", "--logLevel", "warn"], join(copy, "apps/garden"));
 done();
 console.log("The tutorial works as written.");

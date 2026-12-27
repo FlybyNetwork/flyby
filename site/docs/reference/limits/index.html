@@ -11,6 +11,7 @@
               <tr><td>State of a record</td><td>4 KB (4,096 bytes)</td></tr>
               <tr><td>Key of a record</td><td>128 bytes</td></tr>
               <tr><td>Data sent with a hand-over or an action</td><td>768 bytes</td></tr>
+              <tr><td>What a function of a session contract answers</td><td>1,024 bytes, a few of them for the length. Give a larger state in parts</td></tr>
               <tr><td>Timer</td><td>Every 50 ms or slower</td></tr>
               <tr><td>Timers and random requests waiting, one app</td><td>1,000. More are dropped, and <a href="/docs/timers/">not picked up later</a>. 32 are called at once</td></tr>
               <tr><td>Commits and cash-outs</td><td>One Stellar transaction a ledger for each operator. Commits are joined; cash-outs go one at a time, by turns the longest waiting and the largest of each token. Refused ones get one turn in ten while others wait</td></tr>
@@ -22,7 +23,7 @@
               <tr><td>Bytes of calls that change something</td><td>300 KB a second for each caller, in bursts of up to 10 MB, as they stay on the disk. A twentieth of that when little room is left on the disk or in the engine's memory</td></tr>
               <tr><td>Answers left unread</td><td>48 MB for each caller, for 30 seconds</td></tr>
               <tr><td>Event streams</td><td>50 for each caller, 1,000 in all. A contract that logs more than can be passed on, some 5,000 events in one read, is not followed for a minute</td></tr>
-              <tr><td>What all contracts of a session store</td><td>55% of the memory its operator gives the engine, which is 2 GB unless they say otherwise. From 35% on the session runs slowly, and past 55% it takes only cash-outs and the <a href="/docs/operator/">ways out of apps</a> that its operator lists, until it is given more: one every two seconds for each caller, in bursts of up to 16, and 20 times that from all. The faucet rests, and records that arrive from Stellar go back</td></tr>
+              <tr><td>What all contracts of a session store</td><td>55% of the memory its operator gives the engine, which is 2 GB unless they say otherwise. From 35% on the session runs slowly, and past 55% it takes only cash-outs and the <a href="/docs/operator/">ways out of apps</a> that its operator lists (the public session lists those of our own apps), until it is given more: one every two seconds for each caller, in bursts of up to 16, and 20 times that from all. The faucet rests, and records that arrive from Stellar go back</td></tr>
               <tr><td>Faucet</td><td>20 session tokens, enough to store 20 MB. 30 requests an hour for each caller, or 100 if they ask for 6 tokens or fewer, or 300 in all when the session answers only on its own machine</td></tr>
             </tbody>
           </table>

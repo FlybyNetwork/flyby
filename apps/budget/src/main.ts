@@ -1,6 +1,7 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons } from "../../buttons.ts";
+import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { typed, xlm } from "../../money.ts";
@@ -155,11 +156,7 @@ on("start", "Asking for test money. Stellar takes about 10 seconds.", async () =
   await again();
   return "Your test money is here.";
 });
-on("out", "Cashing out", async () => {
-  const amount = await me.cashOut(me.account);
-  await again();
-  return `${xlm(amount)} XLM is on its way to ${me.account.slice(0, 4)}…${me.account.slice(-4)} on Stellar.`;
-});
+on("out", "Cashing out", () => cashOut(me, flyby, again));
 on("open", "Signing the limits on Stellar", async () => {
   const [amount, perMinute] = [typed(value("amount")), typed(value("limit"))];
   if (amount > balance) throw new Error("You do not have that much");

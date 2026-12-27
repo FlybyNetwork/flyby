@@ -92,8 +92,19 @@ function letGo() {
 const SILENT_MS = 3000;
 /** Where the game now played is named. */
 let watched: string | undefined;
-type Opened = Promise<{ match: Match; player: Shooter; bots: string[]; region?: string; hear: Set<Watcher>; since: number; stop(): void }>;
+type Opened = Promise<{ match: Match; player: Shooter; fund(): Promise<void>; bots: string[]; region?: string; hear: Set<Watcher>; since: number; isUsed: boolean; stop(): void }>;
 let opened: Opened | undefined;
+
+/** Opens the session as the player presses play, for the `enter` that follows once the page is ready, which tells what goes wrong. */
+export function ready(where: string | Arena[]) {
+  if (opened) return;
+  const before = [...failed];
+  // The same region is asked again then, as the player has not been told of anything.
+  open(where).catch(() => {
+    failed.clear();
+    before.forEach((region) => failed.add(region));
+  });
+}
 
 /** The session and its news, once for as long as the page lives. */
 function open(where: string | Arena[]): Opened {
@@ -111,6 +122,15 @@ async function begin(where: string | Arena[]) {
   const { flyby, game, file, region } = await reach(where);
   const hear = new Set<Watcher>();
   const player = new Shooter(flyby, game.app, key());
+  // While the match is read.
+  let first: Promise<void> | undefined = player.fund();
+  first.catch(() => {});
+  const fund = () => {
+    // Asked for again if that failed.
+    const asked = first?.catch(() => player.fund()) ?? player.fund();
+    first = undefined;
+    return asked;
+  };
   const match = new Match({
     shot: (s) => hear.forEach((on) => on.shot?.(s)), spawned: (n) => hear.forEach((on) => on.spawned?.(n)), seats: () => hear.forEach((on) => on.seats?.()),
     round: (...now) => hear.forEach((on) => on.round?.(...now)), connected: () => hear.forEach((on) => on.connected?.()),
@@ -124,25 +144,31 @@ async function begin(where: string | Arena[]) {
     unfollow();
     letGo();
   };
-  for (let i = 0; !match.isRead; i++) {
-    if (i > 200) {
+  for (let waited = 0, last = performance.now(); !match.isRead; ) {
+    const now = performance.now();
+    // The time that a phone had the page stopped is none in which news could come.
+    waited += Math.min(1000, now - last);
+    last = now;
+    if (waited > 10_000) {
       stop();
       await giveUp(where, region);
       throw new Error("No news comes from the session. Try again.");
     }
-    await wait(50);
+    await wait(10);
   }
   if (watched !== file) whenMoved(file, () => watched === file && location.reload(), game.app);
   watched = file;
-  return { match, player, bots: game.bots, region, hear, since: performance.now(), stop };
+  return { match, player, fund, bots: game.bots, region, hear, since: performance.now(), isUsed: false, stop };
 }
 
 /** Takes a seat and stands up in the arena, of the one session or of the region that suits. `on` hears of everything from then on, as do those of earlier calls. */
 export async function enter(where: string | Arena[], on: Watcher): Promise<Seated> {
   // One that has gone silent is opened again, and given up for another region if it does not answer, or never went on since it was opened.
   const old = await opened?.catch(() => undefined);
+  // A page that was busy for that long has yet to hear what came meanwhile.
+  if (old && old.match.quiet() > SILENT_MS) await wait(50);
   if (old && old.match.quiet() > SILENT_MS) {
-    const region = typeof where === "string" ? undefined : where.find((r) => r.name === old.region), stood = performance.now() - old.since - old.match.quiet() < 1000;
+    const region = typeof where === "string" ? undefined : where.find((r) => r.name === old.region), stood = old.isUsed && performance.now() - old.since - old.match.quiet() < 1000;
     // Asked at once, or a line that comes back between the two would tell of one region and not of the other.
     const [answered] = region ? await Promise.all([answers(region), giveUp(where, region.name)]) : [];
     if (region && answered && !stood) failed.delete(region.name);
@@ -152,6 +178,7 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
     else if (region) failed.delete(region.name);
   }
   const session = await open(where);
+  session.isUsed = true;
   const { match, player, bots, region, stop } = session;
   const seat = await stand(session).catch(async (e) => {
     stop();
@@ -163,11 +190,11 @@ export async function enter(where: string | Arena[], on: Watcher): Promise<Seate
   return { match, player, seat, bots, region, stop, unhear: () => void session.hear.delete(on) };
 }
 
-async function stand({ match, player }: { match: Match; player: Shooter }): Promise<number> {
+async function stand({ match, player, fund }: { match: Match; player: Shooter; fund(): Promise<void> }): Promise<number> {
   const mine = () => [...match.fighters.values()].find((f) => f.name === player.name);
   // One who was here before has funds, and `join` tells if not.
   let unfunded: unknown;
-  await player.fund().catch((e) => (unfunded = e, console.warn("No new funds:", e)));
+  await fund().catch((e) => (unfunded = e, console.warn("No new funds:", e)));
   /** Whether they have a seat now. */
   const sit = (seat: number) => player.join(seat).then(() => true, (e) => {
     if (!refusal(e)) throw unfunded instanceof NotTaken && /session tokens/.test(e.message)
@@ -197,7 +224,7 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     });
   };
   while (!mine()?.alive) {
-    const waited = performance.now() - start, seat = mine()?.seat, now = match.now();
+    const was = mine()?.alive, waited = performance.now() - start, seat = mine()?.seat, now = match.now();
     if (seat === undefined) {
       if (waited > 5000) throw new Error("All the places are taken.");
       // Others may be quicker, and a computer player makes way for whoever came in.
@@ -208,7 +235,10 @@ async function stand({ match, player }: { match: Match; player: Shooter }): Prom
     else if (now > match.round.ends + 200) await send(player.end());
     // Between rounds there is nothing to send.
     else if (now < match.round.starts) since = undefined;
-    await wait(100);
+    // Less if the news of it is there.
+    let isOver = false;
+    void wait(100).then(() => (isOver = true));
+    while (!isOver && mine()?.alive === was) await wait(10);
   }
   return mine()!.seat;
 }

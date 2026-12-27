@@ -153,3 +153,6 @@ fn decode(state: &Bytes) -> Result<u64, Error> {
     let bytes: BytesN<8> = state.try_into().map_err(|_| Error::BadState)?;
     Ok(u64::from_be_bytes(bytes.to_array()))
 }
+
+#[cfg(test)]
+mod test;

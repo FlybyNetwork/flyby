@@ -12,3 +12,7 @@ doctest = false
 [dependencies]
 soroban-sdk = { workspace = true }
 flyby-stellar = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+flyby-hub = { workspace = true, features = ["testutils"] }

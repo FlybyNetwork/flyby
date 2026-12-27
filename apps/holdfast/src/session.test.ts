@@ -5,6 +5,7 @@ import * as game from "./game.ts";
 
 const refused = (why: string) => Object.assign(new Error(why), { refused: true });
 const soon = (then: () => void) => setTimeout(then, 200);
+const soonest = (then: () => void) => setTimeout(then, 5);
 
 /** What the test's session does: who is there, and how it answers. */
 let match!: Room;
@@ -15,6 +16,8 @@ let spawned: number;
 let spawn: () => void;
 let fund: () => void;
 let end: () => void;
+/** Whether the news of the match comes at once. */
+let isRead = true;
 
 const someone = (seat: number, name: string, { alive = true, heard = match.now() } = {}) => {
   match.fighters.set(seat, { seat, name, alive, heard, trail: [], kills: 0, deaths: 0 } as unknown as game.Fighter);
@@ -29,7 +32,7 @@ class Room extends game.Match {
   }
   override follow() {
     match = this;
-    this.isRead = true;
+    this.isRead = isRead;
     this.round = { number: 1, starts: 0, ends: Number.MAX_SAFE_INTEGER };
     fill();
     return () => {};
@@ -81,7 +84,7 @@ Object.defineProperty(navigator, "locks", {
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem() {} }, fetch: async () => ({ json: async () => ({ app: "app", bots: [] }) }) });
 const plain = fetch;
 
-const { enter } = await import("./session.ts");
+const { enter, ready } = await import("./session.ts");
 let stop: (() => void) | undefined;
 const play = async () => ({ stop } = await enter("gateway", {}));
 
@@ -94,11 +97,101 @@ beforeEach(() => {
   spawn = () => {};
   fund = () => {};
   end = () => {};
+  isRead = true;
 });
 
 test("a player sits down in the free seat and stands up", async () => {
   await play();
   assert.deepEqual([joined, spawned, me()?.seat], [[7], 1, 7]);
+});
+
+test("a session opened ahead is the one that is entered, and one that failed is opened again", async () => {
+  let opened = 0;
+  let funded = 0;
+  fund = () => void funded++;
+  opens = async () => {
+    if (++opened === 1) throw new Error("Nobody answers.");
+    return {};
+  };
+  ready("gateway");
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual([opened, held], [1, false]);
+  ready("gateway");
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual([opened, funded], [2, 1]);
+  await play();
+  assert.deepEqual([opened, funded, me()?.seat], [2, 1, 7]);
+  await play();
+  assert.deepEqual([opened, funded], [2, 2]);
+});
+
+test("whoever goes in while the session cannot be opened ahead has it opened again", async () => {
+  let opened = 0;
+  opens = async () => {
+    if (++opened === 1) throw new Error("Nobody answers.");
+    return {};
+  };
+  ready("gateway");
+  await play();
+  assert.deepEqual([opened, me()?.seat], [2, 7]);
+});
+
+test("funds that were refused when the session was opened ahead are asked for again", async () => {
+  let asked = 0;
+  fund = () => {
+    if (++asked === 1) throw new sdk.NotTaken("Too many faucet calls");
+  };
+  ready("gateway");
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(asked, 1);
+  join = (seat) => {
+    if (asked < 2) throw new sdk.NotTaken("This account has no session tokens");
+    someone(seat, "me", { alive: false });
+  };
+  await play();
+  assert.deepEqual([asked, me()?.seat], [2, 7]);
+});
+
+test("and so are those that are refused while the player goes in", async (t) => {
+  let asked = 0;
+  t.mock.method(Player.prototype, "fund", async () => {
+    const turn = ++asked;
+    await new Promise((done) => setTimeout(done, 40));
+    if (turn === 1) throw new sdk.NotTaken("No answer");
+  });
+  join = (seat) => {
+    if (asked < 2) throw new sdk.NotTaken("This account has no session tokens");
+    someone(seat, "me", { alive: false });
+  };
+  ready("gateway");
+  await play();
+  assert.deepEqual([asked, me()?.seat], [2, 7]);
+});
+
+test("a page that a phone stopped for a while as the session opened still gets in", async (t) => {
+  isRead = false;
+  let stood = 0;
+  t.mock.method(performance, "now", ((now) => () => now() + stood)(performance.now.bind(performance)));
+  setTimeout(() => (stood = 60_000), 60);
+  setTimeout(() => (match.isRead = true), 150);
+  await play();
+  assert.equal(me()?.seat, 7);
+});
+
+test("a page that was too busy to hear the session keeps it", async (t) => {
+  await play();
+  const same = match;
+  let quiet = 4000;
+  t.mock.method(match, "quiet", () => quiet);
+  soonest(() => (quiet = 0));
+  await play();
+  assert.equal(match, same);
+});
+
+test("nobody waits longer to get in than the session takes to tell of it", async () => {
+  const start = performance.now();
+  await play();
+  assert.ok(performance.now() - start < 90, `${performance.now() - start} ms`);
 });
 
 test("a page whose first try fails can try again", async () => {
@@ -134,9 +227,10 @@ test("whoever got in twice hears of everything by both, until one is done with",
   const [one, two] = await Promise.all([get("one"), get("two")]);
   ({ stop } = one);
   match.watcher.spawned!(3);
+  assert.deepEqual(heard.splice(0).sort(), ["one", "two"]);
   two.unhear();
   match.watcher.spawned!(3);
-  assert.deepEqual(heard, ["one", "two", "one"]);
+  assert.deepEqual(heard, ["one"]);
 });
 
 test("a page that stopped starts afresh and lets another window play", async () => {
@@ -347,6 +441,29 @@ test("a region that cannot be opened is given up for the next try", async (t) =>
   const seated = await enter(ARENAS, {});
   ({ stop } = seated);
   assert.deepEqual([seated.region, location.search], ["us", "?region=us"]);
+});
+
+test("a region that fails as it is opened ahead is asked again when the player goes in", async (t) => {
+  const { down, location } = browse(t, "?region=eu", ["eu", "us"]);
+  down.add("eu");
+  ready(ARENAS);
+  await new Promise((done) => setTimeout(done, 50));
+  down.delete("eu");
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.equal(seated.region, "eu");
+  assert.match(location.href, /region=eu/);
+});
+
+test("a region whose line went down between the opening ahead and the going in is kept", async (t) => {
+  const { location } = browse(t, "?region=eu", ["eu", "us"]);
+  ready(ARENAS);
+  await new Promise((done) => setTimeout(done, 50));
+  match.quiet = () => 4000;
+  t.mock.method(performance, "now", ((now) => () => now() + 4000)(performance.now.bind(performance)));
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.deepEqual([seated.region, new URL(location.href).searchParams.get("region")], ["eu", "eu"]);
 });
 
 test("a session gone silent is opened again if its region answers, and given up for another if not", async (t) => {

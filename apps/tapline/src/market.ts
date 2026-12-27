@@ -25,13 +25,10 @@ export const PAIRS = {
   /** The odds were fitted on this one, with rows of this height. */
   btc: { feed: "BTC/USD", name: "Bitcoin", row: 5n * 100_000_000n, more: 0n, lead: 1n, digits: 2, square: "five dollars", file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 200n, lead: 6n, digits: 6, square: "a thousandth of a cent", file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 300n, lead: 6n, digits: 6, square: "a thousandth of a cent", file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
-/** Session tokens to ask the faucet for. A call needs more than five at hand and uses hardly any, and one who asks for few
- * leaves more for others behind the same address. */
-export const STORAGE = 6;
 /** What a tap can cost, in dollars. */
 export const STAKES = [1, 2, 5];
 

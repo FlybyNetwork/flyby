@@ -6,10 +6,13 @@
 <section id="27-december-2026">
 <h2>27 December 2026</h2>
 <ul>
+<li>Up or down, Budget, Stream and Auction say when a cash-out has arrived on Stellar, with a link to the account.</li>
 <li><b>Changes your app:</b> <a href="/docs/prices/">XLM/USD</a> is the average of five exchanges, no longer Binance's price alone. It moves several times a second and is missing less often. At least two of them were heard in the half second before it is posted, and the others in the second before.</li>
 <li><b>Changes your contract:</b> <code>fast</code> and <code>slow</code> in a price feed's quote are kept finer and rounded. For a token of a few cents they used to stick at small values.</li>
 <li>A session without a council makes a block every 10 ms while someone calls it, not only as calls come. A page that shows the height can ask for the same with <a href="/docs/reference/http/#status"><code>/status?shown</code></a>.</li>
-<li>Tapline has a second board, for XLM. Its odds are Bitcoin's and ask a fifth more, and its sales end six seconds before a column. A market sets both when it is made.</li>
+<li>Tapline has a second board, for XLM. Its odds are Bitcoin's and ask three tenths more, and its sales end six seconds before a column. A market sets both when it is made.</li>
+<li><b>Look at your app:</b> the docs did not say that a plain <code>set</code> of a value read before can lose one of <a href="/docs/session/#one-block">two calls in one block</a>. Write such a value with <code>set_exclusive</code>.</li>
+<li>Opening a session takes one trip to the gateway instead of four, and Holdfast lets you in about twice as fast.</li>
 <li>Tapline zooms to the squares and prices there are, and shows the line from before you came. Overgrow shows a made-up garden, and says so, while nobody plays.</li>
 </ul>
 </section>
@@ -27,7 +30,7 @@
 <li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>tokens</code>. An app that stores little asks for 6 instead of 20, and more players behind one address get in.</li>
 <li><b>Changes your client:</b> a session on an engine that makes a block as calls come has <code>"onDemand": true</code> in <a href="/docs/reference/http/#status"><code>/status</code></a>, and <code>blockMs</code> is then the least time between two blocks. Blocks can follow each other every 2 ms, so a call that is good for 300 of them may last 0.6 seconds, not three. The SDK gives calls more blocks there; a client of your own has to. <a href="/docs/reference/http/#events"><code>/events</code></a> says twice a second where the session is.</li>
 <li><b>Changes your page:</b> <code>flyby.faucet</code> throws a <code>NotTaken</code> when an address has asked too often.</li>
-<li><a data-app="holdfast">Holdfast</a>, a shooter for eight in which a contract decides every step and shot.</li>
+<li><a data-app="holdfast">Holdfast</a>, a shooter for eight in which a contract checks every step and decides every shot.</li>
 <li><a href="/docs/client/#regions"><code>pickRegion</code></a> finds a player the session that answers them fastest, for an app that runs in several regions.</li>
 <li>A session slows down, and then takes only cash-outs, before what apps store fills <a href="/docs/operator/">the engine's memory</a>. <a href="/docs/reference/http/#status"><code>/status</code></a> has <code>memory</code>, the share in use, on Linux, and <code>full</code> once only cash-outs are taken. The SDK then refuses deposits, and timers and random values wait. An operator lists <a href="/docs/operator/">what else goes on</a>, so that nobody's money stays in an app.</li>
 <li><b>Changes your client:</b> a <code>sendTransaction</code> that a nearly full session turns away is answered with JSON-RPC error -32602 and a reason, no longer with HTTP 503.</li>

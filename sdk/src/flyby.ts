@@ -130,22 +130,23 @@ function hasRoom({ full }: Status) {
 
 /** Connects to a Flyby gateway. */
 export async function openFlyby(url: string, { background = false, expect }: OpenOptions = {}) {
-  const status = await statusOf(url);
-  if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
-    throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
-  }
+  const answer = statusOf(url);
+  /** Whether this session is not to be asked any more. */
+  let isOff = false;
   const page = globalThis.document as Document | undefined;
   const touch = page && !background ? touchesOf(page) : undefined;
   /** The last call that keeps the session at full speed. */
   let called = Number.NEGATIVE_INFINITY;
   // A page that nobody is at must not keep the engine at full speed.
   const alone = () => background || !!touch && (page!.hidden || Date.now() > touch.at + ALONE_MS);
-  const client = await connect(`${url}/rpc?receipt`, {
+  // Asked at the same time, as someone far away waits for every trip.
+  const opening = connect(`${url}/rpc?receipt`, {
     // Sent as JSON, a browser asks the gateway's leave first, which is a whole trip more, and some do so each time.
     headers: { "Content-Type": "text/plain" },
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
     fetch: (rpc, init) => {
+      if (isOff) throw new Error("The session was not opened");
       if (alone()) return fetch(`${rpc}&background`, init);
       called = Date.now();
       return fetch(rpc, init);
@@ -153,6 +154,16 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   }).catch((e) => {
     throw isCrowded(e) ? new NotTaken(CROWDED, { cause: e }) : e;
   });
+  opening.catch(() => {});
+  const status = await answer.catch((e) => {
+    isOff = true;
+    throw e;
+  });
+  if (expect && (status.hub !== expect.hub || (expect.operator ?? status.operator) !== status.operator)) {
+    isOff = true;
+    throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
+  }
+  const client = await opening;
   // Any call wakes the engine, and this page may have none to make.
   touch?.wake.set(url, () => {
     if (!alone() && Date.now() > called + AWAKE_MS) client.getChainTip().catch(() => {});
@@ -277,20 +288,24 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return shown(token, await run(wallet, exit));
     },
 
-    /** Waits until Stellar has paid a cash-out, for ten minutes at most. Takes the token and the
+    /** Waits until Stellar has paid a cash-out, for ten minutes at most, not counting those the computer sleeps. Takes the token and the
      * receipt that `withdraw` gave. */
     async paidOut(token: ContractAddress, receipt: Awaited<ReturnType<typeof run>>["receipt"]) {
       const { stellar } = status.tokens.find((t) => t.engine === toBase58(token))!;
       const { topics, fields } = flyby_engine.v0_1.ExitEvent.singleFromReceipt(receipt, { address: token });
       const paid = { operator: status.operator, token: stellar, player: topics.player, to: fromEngine(fields.to) };
       let why: unknown;
-      for (const end = Date.now() + 600_000; Date.now() < end; await new Promise((done) => setTimeout(done, 2000))) {
+      for (let left = 600_000; left > 0;) {
+        const from = Date.now();
         try {
           // Both count everything this player ever sent there.
           if ((await hub.paid(paid)).result >= fields.total) return;
         } catch (e) {
           why = e;
         }
+        await new Promise((done) => setTimeout(done, 2000));
+        // More than a minute for one look is sleep.
+        left -= Math.min(Date.now() - from, 60_000);
       }
       throw new Error("Stellar does not show the cash-out yet", { cause: why });
     },

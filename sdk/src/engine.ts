@@ -60,11 +60,26 @@ export const TOKEN = 10_000_000n;
 export type Client = Awaited<ReturnType<typeof connect>>;
 export type Wallet = ReturnType<typeof openWallet>;
 
+/** What the client library asks first, one after the other. */
+const OPENING = ["getVersionInfo", "getNetworkInfo", "getServerLimits"];
+
 /** A gateway asked with `?receipt` answers a call with its receipt, if that comes soon. So a call takes
  * one trip there and back instead of seven, which is most of the wait for someone far away. */
 class Transport extends HttpTransport {
   readonly #receipts = new Map<string, unknown>();
   #network?: { answer: unknown; until: number };
+  readonly #opening = new Map<string, Promise<unknown>>();
+
+  /** Asks for all of `OPENING` at once, each for whoever wants it first. */
+  open() {
+    for (const method of OPENING) {
+      const answer = this.request(method, {});
+      // Whoever wants it hears of a failure.
+      answer.catch(() => {});
+      this.#opening.set(method, answer);
+    }
+    return this;
+  }
 
   /** Asks again what the gateway had no room for, after a rest, and a read that new blocks overtook
    * twice, which says "retry the view": a slow machine with quick blocks does so often. */
@@ -84,6 +99,11 @@ class Transport extends HttpTransport {
   }
 
   override async request<T = unknown>(method: string, params?: RpcParams, options?: TransportRequestOptions): Promise<T> {
+    const opening = this.#opening.get(method);
+    if (opening) {
+      this.#opening.delete(method);
+      return opening as Promise<T>;
+    }
     const { transactionHash: hash } = (params ?? {}) as { transactionHash?: string };
     if (method === "getTransactionReceipt" && hash && this.#receipts.has(hash)) {
       const receipt = this.#receipts.get(hash);
@@ -102,8 +122,8 @@ class Transport extends HttpTransport {
   }
 }
 
-export function connect(rpcUrl: string, options?: HttpTransportOptions) {
-  return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new Transport(rpcUrl, options) });
+export async function connect(rpcUrl: string, options?: HttpTransportOptions) {
+  return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new Transport(rpcUrl, options).open() });
 }
 
 /** A time counted in blocks of 10 ms, in those of a session that may make them this much sooner. */

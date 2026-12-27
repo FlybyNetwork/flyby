@@ -13,7 +13,7 @@ command -v thruput >/dev/null || {
 
 if [ $# -eq 0 ] || [ -d "apps/$1/stellar" ]; then
   major=$(stellar --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\).*/\1/p')
-  [ "${major:-0}" -ge 30 ] || { echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}. To have it here: cargo install stellar-cli --locked --root .tools" >&2; exit 1; }
+  [ "${major:-0}" -ge 30 ] || { echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}${major:+, at $(command -v stellar)}. Ready made: brew install stellar-cli, or https://developers.stellar.org/docs/tools/cli. Or built here in about ten minutes: cargo install stellar-cli --locked --root .tools" >&2; exit 1; }
 fi
 
 if [ $# -gt 0 ]; then

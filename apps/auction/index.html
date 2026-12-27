@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Sealed bids: an auction where nobody sees your bid until bidding is over</title>
-    <meta name="description" content="Seal a bid, show it when bidding is over, and the highest one buys. Deposits go back. Test money only." />
+    <meta name="description" content="Seal a bid, show it when bidding is over, and the highest one buys. The others take their deposits back. Test money only." />
     <meta name="theme-color" content="#f0c0bf" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Sealed bids" />
     <meta property="og:title" content="Sealed bids: nobody sees your bid until bidding is over" />
-    <meta property="og:description" content="Seal a bid, show it when bidding is over, and the highest one buys. Deposits go back. Test money only." />
+    <meta property="og:description" content="Seal a bid, show it when bidding is over, and the highest one buys. The others take their deposits back. Test money only." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -101,7 +101,7 @@
       <section>
         <h2>From sale to payment</h2>
         <ol>
-          <li><strong>The seller puts it up on Stellar.</strong> That sends the auction to a fast session, which makes a block as often as every 10 milliseconds.</li>
+          <li><strong>The seller puts it up on Stellar.</strong> That sends the auction to a fast session, which aims for a block every 10 milliseconds while people use it.</li>
           <li><strong>You send a seal and a deposit.</strong> The seal is a hash of your bid and a secret number. It says nothing about the amount.</li>
           <li><strong>Bidding ends, and you open your bid.</strong> The contract checks it against the seal, so you cannot change it. Show it even if you were outbid: one that is not shown does not count, and costs a tenth of its deposit if someone buys.</li>
           <li><strong>A timer ends the auction.</strong> The highest bid shown buys. The seller is paid on Stellar, and the result is kept there. If over a thousand auctions run at once, the newest may get no timer: then a button here ends it, once the sale has gone on for the time it had no timer. If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most. What is lost after someone pressed the button counts only once the timer is back. Bidding never opens again once its time is up: then there is only more time to show.</li>

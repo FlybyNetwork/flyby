@@ -1,6 +1,6 @@
 # Flyby
 
-> Real-time execution for Stellar contracts. A contract hands a record to a session that aims for a block every 10 ms, commits it to Stellar when the app likes, and takes it home. An unaudited prototype on testnet.
+> Real-time execution for Stellar contracts. A contract hands a record to a session that aims for a block every 10 ms, commits it to Stellar when the app asks, and takes it home. An unaudited prototype on testnet.
 
 Stellar closes a ledger about every five seconds. A session is a fast chain run by one operator, whom its users trust: Stellar checks who signed a commit, not whether it is right. A session can have a council that runs every block again and signs too. If the operator goes quiet, a contract can take its record back about an hour after asking. That covers records, not deposited tokens.
 

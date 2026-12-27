@@ -49,7 +49,7 @@
 <tr><td><code>getContractArtifact</code></td><td>A contract's code</td><td><code>hash</code></td></tr>
 <tr><td><code>getEvents</code></td><td>Past events, by contract and topic, in pages</td><td><code>filters, start or cursor</code></td></tr>
 </tbody></table></div>
-<p>These are Thruput's own methods, and <a href="https://github.com/thruputchain">its client</a> speaks them. Any other gets the error <code>-32601</code>. A call that lost to another in its block is sent again by the gateway for as long as it is valid.</p>
+<p>These are Thruput's own methods, and <a href="https://github.com/thruputchain">its client</a> speaks them. Any other gets the error <code>-32601</code>. A call that lost to another in its block is sent again by the gateway for up to ten seconds, while somebody asks for its status.</p>
 </section>
 <section id="events">
 <h2><code>GET /events</code></h2>
@@ -71,7 +71,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
   "eventsHash": "GLXK…ZkZDuAH",
   "storageHash": "5VU8…xxYSa",
   "calls": ["0x0000…"]
-}, …]</code></pre><p>Give each call to <code>sendTransaction</code> of an engine of your own, started with <code>--block-driver manual</code>, and make the block with <code>dev_produceBlock</code> at the same <code>time</code>. <code>txsHash</code> and <code>eventsHash</code> then come out the same. A <a href="/docs/council/">council member</a> does this for every block.</p>
+}, …]</code></pre><p>Give each call to <code>sendTransaction</code> of an engine of your own, started with <code>--block-driver manual</code> and with the operator's tokens (<code>--bootstrap-accounts</code>), and make the block with <code>dev_produceBlock</code> at the same <code>time</code>. <code>txsHash</code> and <code>eventsHash</code> then come out the same. A <a href="/docs/council/">council member</a> does this for every block, and you can run one yourself without being asked.</p>
 </section>
 <section id="faucet">
 <h2><code>POST /faucet</code></h2>

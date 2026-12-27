@@ -3,7 +3,7 @@
 <article>
 <h1>Session keys</h1>
 <p class="lede">The player approves once, on Stellar. After that a key in the page signs each move, and it can sign nothing on Stellar.</p>
-<p>A wallet that asks before every move is no use at 100 blocks a second. So the page makes a key of its own, and the player's one approval names it.</p><section id="make-one">
+<p>A wallet that asks before every move is no use when you act many times a second. So the page makes a key of its own, and the player's one approval names it.</p><section id="make-one">
 <h2>Make one in the page</h2>
 <p>Any 32 random bytes will do. The key is an account on the session and has no meaning on Stellar.</p><pre data-name="Your page"><code>const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
 await flyby.faucet(player.account.address);</code></pre><p>The faucet gives it some of the session's own token, which pays for storage and is worth nothing. Keep the bytes in <code>localStorage</code> if the player should be able to come back, and always before a deposit: tokens on the session belong to this key, and nobody can move them without it.</p>

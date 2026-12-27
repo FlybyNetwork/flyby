@@ -1,7 +1,8 @@
 // The session's side of a match, for the page and for the computer players alike.
 
-import { engineAddress, type Flyby, gas, run, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { fund } from "../../storage.ts";
 import { decodeEvent, Holdfast } from "./holdfast.ts";
 
 /** In whole centimetres from the middle of the dock: east, south and up. */
@@ -370,10 +371,8 @@ export class Shooter {
   }
 
   /** Engine tokens to pay for the storage a player uses. */
-  async fund() {
-    const { rawBalance } = await this.#flyby.client.getBalance({ address: this.#wallet.account.address });
-    // A call is only taken from someone who has 5 to spare for it.
-    if (rawBalance < 6n * TOKEN) await this.#flyby.faucet(this.#wallet.account.address);
+  fund() {
+    return fund(this.#flyby, this.#wallet.account.address);
   }
 
   join(seat: number) {

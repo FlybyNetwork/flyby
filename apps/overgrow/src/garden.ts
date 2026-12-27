@@ -1,5 +1,6 @@
 import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { fund } from "../../storage.ts";
 import { decodeEvent, Overgrow, type overgrow } from "./overgrow.ts";
 
 export type Board = overgrow.v0_1.Board;
@@ -80,7 +81,7 @@ export class Gardener {
 
   /** Engine tokens to pay for the storage a player uses. */
   fund() {
-    return this.flyby.faucet(this.wallet.account.address);
+    return fund(this.flyby, this.wallet.account.address);
   }
 
   join(seat: number) {
