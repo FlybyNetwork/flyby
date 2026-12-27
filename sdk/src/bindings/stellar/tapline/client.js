@@ -1,0 +1,16 @@
+import { Spec, Client as ContractClient } from '@stellar/stellar-sdk/contract';
+export class Client extends ContractClient {
+    options;
+    constructor(options) {
+        super(new Spec(["AAAABAAAAAAAAAAAAAAABUVycm9yAAAAAAAAAQAAAAAAAAAIQmFkU3RhdGUAAAAB", "AAAAAQAAAF5PZiBldmVyeSB0YXAgc2V0dGxlZCBzaW5jZSB0aGUgbWFya2V0IHdhcyBtYWRlLiBBbW91bnRzIGFyZSBpbiB0aGUgc21hbGxlc3QgdW5pdCBvZiBpdHMgdG9rZW4uAAAAAAAAAAAABlRvdGFscwAAAAAABAAAAEtUaGUgdG9rZW5zIGluIHRoZSBtYXJrZXQncyBjb250cmFjdDogdGhlIHBvb2wsIGFuZCB0aGUgc3Rha2VzIG9mIG9wZW4gdGFwcy4AAAAABGhlbGQAAAALAAAAJ1BheW91dHMgb2Ygd2lucywgYW5kIHN0YWtlcyBnaXZlbiBiYWNrLgAAAAAEcGFpZAAAAAsAAAAAAAAABnN0YWtlZAAAAAAACwAAAAAAAAAEdGFwcwAAAAs=", "AAAAAAAAAFRIYW5kcyB0aGUgcmVjb3JkIHRvIGEgbWFya2V0IG9uIGEgc2Vzc2lvbi4gVGhlIGh1YiByZWZ1c2VzIG9uZSB0aGF0IGlzIGF3YXkgYWxyZWFkeS4AAAAEb3BlbgAAAAIAAAAAAAAACG9wZXJhdG9yAAAABAAAAAAAAAAKZW5naW5lX2FwcAAAAAAD7gAAACAAAAABAAAABg==", "AAAAAAAAACpBc2tzIHRoZSBzZXNzaW9uIHRvIGJyaW5nIHRoZSByZWNvcmQgaG9tZS4AAAAAAAVjbG9zZQAAAAAAAAAAAAABAAAABA==", "AAAAAAAAAD1BcyB0aGUgbWFya2V0IGxhc3Qgd3JvdGUgdGhlbS4gTm90aGluZyBiZWZvcmUgdGhlIGZpcnN0IHRpbWUuAAAAAAAABnRvdGFscwAAAAAAAAAAAAEAAAPpAAAD6AAAB9AAAAAGVG90YWxzAAAAAAfQAAAABUVycm9yAAAA", "AAAAAAAAAEFUYWtlcyB0aGUgcmVjb3JkIGJhY2sgZnJvbSBhIHNlc3Npb24gdGhhdCBkaWQgbm90IGFuc3dlciBgY2xvc2VgLgAAAAAAAAhyb2xsYmFjawAAAAAAAAAA", "AAAAAAAAAAAAAAANX19jb25zdHJ1Y3RvcgAAAAAAAAIAAAAAAAAAA2h1YgAAAAATAAAAAAAAAAVvd25lcgAAAAAAABMAAAAA", "AAAAAAAAAAAAAAAQZmx5YnlfdW5kZWxlZ2F0ZQAAAAIAAAAAAAAAA2tleQAAAAAOAAAAAAAAAAVzdGF0ZQAAAAAAAA4AAAABAAAD6QAAAAIAAAfQAAAABUVycm9yAAAA"]), options);
+        this.options = options;
+    }
+    static deploy(args, options) {
+        return ContractClient.deploy(args, options);
+    }
+    fromJson = {
+        open: this.txFromJson, close: this.txFromJson, totals: this.txFromJson, rollback: this.txFromJson, flyby_undelegate: this.txFromJson
+    };
+    /** @deprecated Use fromJson instead. */
+    fromJSON = this.fromJson;
+}

@@ -5,6 +5,9 @@
 //! a column and a row. The pool can always pay every open tap: the tokens
 //! held here equal the free pool, plus every column's room, plus every open
 //! payout.
+//!
+//! The totals of all settled taps go to `apps/tapline/stellar` when someone
+//! calls `report`. No tap or settlement waits for that, or needs it.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -71,6 +74,11 @@ pub enum TaplineError {
     PoolTooSmall = 15,
     /// The pool lost too much in the last hour or two to open a column.
     LosingFast = 16,
+    NotAllowed = 17,
+    /// The record came from a contract other than this one's on Stellar.
+    Stranger = 18,
+    /// The record is not on the session, or is here already.
+    WrongRecord = 19,
 }
 
 #[contract_type]
@@ -103,6 +111,39 @@ pub struct TapEvent {
     pub row: u64,
     pub stake: i128,
     pub payout: i128,
+}
+
+/// Where the totals go.
+#[contract_type]
+#[cfg_attr(feature = "dev", derive(Debug))]
+pub struct Book {
+    pub port: Address<FlybyPortClient>,
+    /// The market's contract on Stellar.
+    pub home: StellarAddress,
+}
+
+/// Of every tap settled since the market was made.
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub taps: i128,
+    pub staked: i128,
+    /// Payouts of wins, and stakes given back.
+    pub paid: i128,
+    /// The tokens in this contract: the pool, and the stakes of open taps.
+    pub held: i128,
+}
+
+impl Totals {
+    fn encode(&self) -> State {
+        let mut bytes = [0; 64];
+        let numbers = [self.taps, self.staked, self.paid, self.held];
+        for (place, n) in bytes.chunks_mut(16).zip(numbers) {
+            place.copy_from_slice(&n.to_be_bytes());
+        }
+        let state = bytes.as_slice().try_into().ok();
+        state.or_throw(TaplineError::WrongRecord)
+    }
 }
 
 /// `paid` is the payout for a win, nothing for a loss, and the stake when
@@ -145,6 +186,15 @@ pub struct Tapline {
     owing: Map<u64, Balance>,
     /// The column whose taps a place in `owing` is for.
     places: Map<u64, Value<u64>>,
+    /// Every settlement adds to these, so any other write than an increase would make two in one block clash.
+    settled: Balance,
+    staked: Balance,
+    paid: Balance,
+    book: Value<Book>,
+    /// The delegation of the record on Stellar, while it is here.
+    record: Value<u64>,
+    /// How many settled taps Stellar was told of. None once something else changed that it should know.
+    told: Value<i128>,
 }
 
 fn starts(column: u64) -> u64 {
@@ -160,6 +210,10 @@ impl Tapline {
         let config = self.config.get();
         ensure(get_caller() == config.owner, TaplineError::NotOwner);
         config
+    }
+
+    fn record(&self) -> Option<u64> {
+        self.record.try_get().none_if_missing()
     }
 
     fn is_open(&self, column: u64) -> bool {
@@ -302,6 +356,7 @@ impl Tapline {
         let config = self.owned();
         ensure(amount > 0, TaplineError::BadAmount);
         self.free.increase(amount);
+        self.told.delete_exclusive();
         config
             .token
             .client()
@@ -314,6 +369,7 @@ impl Tapline {
         self.free
             .try_decrease(amount)
             .or_throw(TaplineError::PoolTooSmall);
+        self.told.delete_exclusive();
         config.token.client().transfer(&config.owner, amount);
     }
 
@@ -472,7 +528,10 @@ impl Tapline {
         } else {
             self.won.at_mut(&hour).lazy_increase(stake - paid);
         }
+        self.settled.lazy_increase(1);
+        self.staked.lazy_increase(stake);
         if paid > 0 {
+            self.paid.lazy_increase(paid);
             config.token.client().transfer(player, paid);
         }
         log_event(&SettleEvent {
@@ -482,5 +541,72 @@ impl Tapline {
             stake,
             paid,
         });
+    }
+
+    pub fn totals(&self) -> Totals {
+        let token = self.config.get().token;
+        Totals {
+            taps: self.settled.get(),
+            staked: self.staked.get(),
+            paid: self.paid.get(),
+            held: token.client().get_balance_of(&get_current_address()),
+        }
+    }
+
+    /// Names the contract on Stellar that keeps the totals.
+    pub fn keep(&mut self, book: &Book) {
+        self.owned();
+        self.book.set_exclusive(book);
+    }
+
+    /// Tells anyone where to read the totals on Stellar.
+    pub fn book(&self) -> Option<Book> {
+        self.book.try_get().none_if_missing()
+    }
+
+    /// Writes the totals to Stellar, if a tap was settled or the owner moved
+    /// money since the last time. Anyone may call this.
+    pub fn report(&mut self) {
+        let record = self.record().or_throw(TaplineError::WrongRecord);
+        let totals = self.totals();
+        if self.told.try_get().none_if_missing() == Some(totals.taps) {
+            return;
+        }
+        self.told.set_exclusive(&totals.taps);
+        let port = self.book.get().port;
+        port.client().commit(record, totals.encode());
+    }
+}
+
+#[contract]
+impl FlybyApp for Tapline {
+    /// What Stellar has is older than the totals here, so it is not read.
+    fn flyby_receive(
+        &mut self,
+        delegation: u64,
+        app: &StellarAddress,
+        _key: Key,
+        _state: State,
+        _data: Data,
+    ) {
+        let book = self.book().or_throw(TaplineError::NotAllowed);
+        ensure(book.port == get_caller(), TaplineError::NotAllowed);
+        ensure(*app == book.home, TaplineError::Stranger);
+        ensure(self.record().is_none(), TaplineError::WrongRecord);
+        self.record.set_exclusive(&delegation);
+        // Stellar may have taken the record back without the last commit.
+        self.told.delete_exclusive();
+    }
+
+    /// The market goes on without its record.
+    fn flyby_release(&mut self, delegation: u64) {
+        let port = self.book().or_throw(TaplineError::NotAllowed).port;
+        ensure(
+            get_caller() == port.client().operator(),
+            TaplineError::NotAllowed,
+        );
+        ensure(self.record() == Some(delegation), TaplineError::WrongRecord);
+        self.record.delete_exclusive();
+        port.client().release(delegation, self.totals().encode());
     }
 }

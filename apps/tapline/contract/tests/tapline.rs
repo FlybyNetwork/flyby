@@ -57,6 +57,7 @@ impl Game {
         let env = TestEnvironment::no_cost();
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
+        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         tapline::register_mock_contract(&env).deploy_contract_to(&who("tapline"));
         let now = env
             .transact(|tx| tx.call(&who("owner")).run(get_block_timepoint))
@@ -267,6 +268,295 @@ fn a_second_without_a_price_counts_as_no_touch_for_everyone() {
 fn a_column_with_most_prices_missing_is_void_for_everyone() {
     let [alice, bob, _] = over_a_gap(&[(10_000, 0), (14_000, 3)]);
     assert_eq!((alice, bob), (0, 0));
+}
+
+const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
+
+fn port() -> FlybyPortClient {
+    FlybyPortClient::new(&who("port"))
+}
+
+/// What a call told Stellar: taps, staked, paid and held.
+fn told(result: &TransactResult) -> Vec<[i128; 4]> {
+    let sent = result.filter_events::<CommitEvent>(&who("port"));
+    let read = |state: &[u8]| {
+        assert_eq!(state.len(), 64);
+        std::array::from_fn(|i| i128::from_be_bytes(state[i * 16..][..16].try_into().unwrap()))
+    };
+    sent.iter()
+        .map(|e| read(e.payload().state.as_slice()))
+        .collect()
+}
+
+impl Game {
+    /// One whose port runs and whose record is still on Stellar.
+    fn apart() -> Self {
+        let g = Self::new();
+        g.run("owner", || port().initialize(&who("owner")))
+            .assert_success();
+        g.next_block();
+        g
+    }
+
+    /// One whose record is on the session, as number 1.
+    fn kept() -> Self {
+        let g = Self::apart();
+        g.keep("owner").assert_success();
+        g.next_block();
+        g.receive(1, HOME).assert_success();
+        g.next_block();
+        g
+    }
+
+    fn keep(&self, caller: &str) -> TransactResult {
+        self.run(caller, || {
+            app().keep(&Book {
+                port: Address::new(who("port")),
+                home: HOME,
+            })
+        })
+    }
+
+    fn receive(&self, arrival: u64, from: StellarAddress) -> TransactResult {
+        self.run("owner", move || {
+            let empty: [u8; 0] = [];
+            port().receive(
+                arrival,
+                &who("tapline"),
+                &from,
+                b"totals".as_slice().try_into().unwrap(),
+                empty.as_slice().try_into().unwrap(),
+                empty.as_slice().try_into().unwrap(),
+            )
+        })
+    }
+
+    fn release(&self, caller: &str, record: u64) -> TransactResult {
+        self.run(caller, move || {
+            FlybyAppClient::new(&who("tapline")).flyby_release(record)
+        })
+    }
+
+    fn report(&self) -> TransactResult {
+        let told = self.run("anyone", || app().report());
+        self.next_block();
+        told
+    }
+
+    fn totals(&self) -> Totals {
+        self.run("anyone", || app().totals()).assert_return_as()
+    }
+}
+
+#[test]
+fn stellar_is_told_what_was_staked_and_paid_once_there_is_something_new() {
+    let g = Game::kept();
+    // It starts with its pool.
+    assert_eq!(told(&g.report()), [[0, 0, 0, FUND]]);
+    g.open(2);
+    g.open(4);
+    let hit = ROW_NOW + 2;
+    g.tap("alice", 2, hit, 101, 0).assert_success();
+    g.tap("bob", 2, ROW_NOW - 3, 100, 0).assert_success();
+    g.tap("carol", 4, hit, 50, 0).assert_success();
+    g.next_block();
+    let payout = g.tap_of("alice", 2, hit).unwrap().payout;
+    let open = g.report();
+    assert!(told(&open).is_empty(), "a tap that is open does not count");
+    g.price(9_500, PRICE);
+    g.price(10_100, PRICE + 2 * ROW);
+    for second in 11..=15 {
+        g.price(second * 1000 + 100, PRICE);
+    }
+    // A win and a loss, in one block.
+    g.settle("alice", 2, hit).assert_success();
+    g.settle("bob", 2, ROW_NOW - 3).assert_success();
+    g.next_block();
+    g.settle("alice", 2, hit).fails(TaplineError::NoTap);
+    let held = FUND + 251 - payout;
+    assert_eq!(told(&g.report()), [[2, 201, payout, held]]);
+    assert!(told(&g.report()).is_empty(), "nothing is new");
+
+    // Carol's column has no prices, so the stake comes back.
+    g.price(26_000, PRICE);
+    g.settle("carol", 4, hit).assert_success();
+    g.next_block();
+    let all = [3, 251, payout + 50, held - 50];
+    assert_eq!(told(&g.report()), [all]);
+    for ahead in [2, 4] {
+        g.close(ahead).assert_success();
+    }
+    g.next_block();
+    // What the players lost is what the pool won.
+    assert_eq!(g.free(), FUND + 251 - (payout + 50));
+    assert_eq!(g.totals().held, g.free());
+}
+
+#[test]
+fn taps_of_two_columns_settle_in_one_block() {
+    let g = Game::kept();
+    g.open(2);
+    g.open(3);
+    let row = ROW_NOW + 3;
+    g.tap("alice", 2, row, 100, 0).assert_success();
+    g.tap("bob", 3, row, 100, 0).assert_success();
+    // Neither column has prices, so both stakes come back.
+    g.price(21_000, PRICE);
+    g.settle("alice", 2, row).assert_success();
+    g.settle("bob", 3, row).assert_success();
+    g.next_block();
+    assert_eq!([g.balance("alice"), g.balance("bob")], [FUND, FUND]);
+    assert_eq!(told(&g.report())[0], [2, 200, 200, FUND]);
+}
+
+#[test]
+fn money_that_the_owner_moves_is_told_without_another_tap() {
+    let g = Game::kept();
+    g.open(2);
+    g.tap("alice", 2, ROW_NOW + 3, 100, 0).assert_success();
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, ROW_NOW + 3).assert_success();
+    g.close(2).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
+    g.run("owner", || app().withdraw(FUND / 2)).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [[1, 100, 100, FUND / 2]]);
+    assert!(told(&g.report()).is_empty());
+    let more = || {
+        token().adjust_allowance(&who("tapline"), 7);
+        app().fund(7)
+    };
+    g.run("owner", more).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [[1, 100, 100, FUND / 2 + 7]]);
+    // What others can move is not worth a commit.
+    g.run("alice", || token().transfer(&who("tapline"), 1))
+        .assert_success();
+    g.open(6);
+    g.tap("bob", 6, ROW_NOW + 3, 100, 0);
+    g.next_block();
+    assert!(told(&g.report()).is_empty());
+}
+
+#[test]
+fn a_withdrawal_beside_the_first_report_is_told_by_the_next() {
+    let g = Game::kept();
+    let first = g.run("anyone", || app().report());
+    let withdrawn = g.run("owner", || app().withdraw(FUND / 2));
+    g.next_block();
+    // The two wait for each other, or the next report says what the first could not see.
+    if !withdrawn.is_success() {
+        g.run("owner", || app().withdraw(FUND / 2)).assert_success();
+        g.next_block();
+    }
+    assert_eq!(told(&first), [[0, 0, 0, FUND]]);
+    assert_eq!(told(&g.report()), [[0, 0, 0, FUND / 2]]);
+}
+
+#[test]
+fn a_record_that_was_taken_back_is_told_again() {
+    let g = Game::kept();
+    g.open(2);
+    g.tap("alice", 2, ROW_NOW + 3, 100, 0).assert_success();
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, ROW_NOW + 3).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()).len(), 1);
+    // That commit may never have reached Stellar.
+    g.release("owner", 1).assert_success();
+    g.next_block();
+    g.receive(2, HOME).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [[1, 100, 100, FUND]]);
+    assert!(told(&g.report()).is_empty());
+}
+
+#[test]
+fn a_report_and_settlements_fit_in_one_block() {
+    let g = Game::kept();
+    g.open(2);
+    let row = ROW_NOW + 3;
+    for name in PLAYERS {
+        g.tap(name, 2, row, 100, 0).assert_success();
+    }
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, row).assert_success();
+    g.next_block();
+    // It sees the block before, and the next one tells the rest.
+    g.settle("bob", 2, row).assert_success();
+    let first = g.run("anyone", || app().report());
+    let second = g.run("anyone", || app().report());
+    g.settle("carol", 2, row).assert_success();
+    g.next_block();
+    assert_eq!(told(&first)[0][0], 1);
+    assert!(!second.is_success(), "one commit in a block");
+    assert_eq!(told(&g.report())[0], [3, 300, 300, FUND]);
+}
+
+#[test]
+fn a_market_goes_on_without_its_record() {
+    let g = Game::kept();
+    g.open(2);
+    let row = ROW_NOW + 3;
+    for name in PLAYERS {
+        g.tap(name, 2, row, 100, 0).assert_success();
+    }
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, row).assert_success();
+    g.next_block();
+    let totals = |taps: i128, open: i128| [taps, taps * 100, taps * 100, FUND + open * 100];
+    let released = g.release("owner", 1);
+    assert_eq!(told(&released), [totals(1, 2)]);
+    g.next_block();
+    g.settle("bob", 2, row).assert_success();
+    g.next_block();
+    g.report().fails(TaplineError::WrongRecord);
+    // Handed over again, it is told what was settled meanwhile.
+    g.receive(2, HOME).assert_success();
+    g.next_block();
+    assert_eq!(told(&g.report()), [totals(2, 1)]);
+}
+
+#[test]
+fn a_market_that_never_had_a_record_takes_and_settles_taps() {
+    let g = Game::new();
+    g.open(2);
+    g.tap("alice", 2, ROW_NOW + 3, 100, 0).assert_success();
+    g.price(16_000, PRICE);
+    g.settle("alice", 2, ROW_NOW + 3).assert_success();
+    g.next_block();
+    assert_eq!(g.balance("alice"), FUND);
+    assert_eq!(g.totals().taps, 1);
+    g.report().fails(TaplineError::WrongRecord);
+}
+
+#[test]
+fn strangers_cannot_touch_the_record() {
+    let g = Game::apart();
+    g.receive(1, HOME).fails(TaplineError::NotAllowed);
+    g.release("owner", 1).fails(TaplineError::NotAllowed);
+    g.keep("alice").fails(TaplineError::NotOwner);
+    g.keep("owner").assert_success();
+    g.next_block();
+    g.receive(1, StellarAddress::Contract([9; 32]))
+        .fails(TaplineError::Stranger);
+    let forged = || {
+        let empty: [u8; 0] = [];
+        FlybyAppClient::new(&who("tapline")).flyby_receive(
+            1,
+            &HOME,
+            b"totals".as_slice().try_into().unwrap(),
+            empty.as_slice().try_into().unwrap(),
+            empty.as_slice().try_into().unwrap(),
+        )
+    };
+    g.run("alice", forged).fails(TaplineError::NotAllowed);
+    g.receive(1, HOME).assert_success();
+    g.next_block();
+    g.receive(2, HOME).fails(TaplineError::WrongRecord);
+    g.release("alice", 1).fails(TaplineError::NotAllowed);
+    g.release("owner", 2).fails(TaplineError::WrongRecord);
 }
 
 /// The feed keeps a week. A result nobody settled by then cannot be read.
