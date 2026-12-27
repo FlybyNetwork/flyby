@@ -293,13 +293,17 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     if (!mark || mark.ended) return;
     mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.ended = performance.now();
-    // Drawn now, but only for whoever looks.
-    if (document.hidden) wins!.add(pair.name, [event]);
-    else if (paid) wins!.shown(pair.name, event);
-    if (paid > stake && !hasWon) {
-      hasWon = true;
-      if (live && !player!.payee) notice(`You won! $${exactly(units(paid))} is yours. "Cash out" sends your balance to an account of your own.`);
-    }
+    const isFirst = live && paid > stake && !hasWon && !player!.payee && !document.hidden;
+    if (isFirst) wins!.shown(pair.name, event);
+    // Whoever looks sees it on the board, unless this is late news of a square that has left it. A page that stood still
+    // hears old prices first, so what time it is shows a moment later.
+    else if (paid) setTimeout(() => {
+      const hasLeft = engineNow() / 1000 > (Number(column) + 2) * COLUMN;
+      if (hasLeft || document.hidden) wins!.add(pair.name, [event]);
+      else wins!.shown(pair.name, event);
+    }, 1000);
+    if (paid > stake) hasWon = true;
+    if (isFirst) notice(`You won! $${exactly(units(paid))} is yours. "Cash out" sends your balance to an account of your own.`);
     if (live && paid) showPaid(paid);
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
     say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `$${exactly(units(paid || stake))}.`);
