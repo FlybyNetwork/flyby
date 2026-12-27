@@ -19,7 +19,7 @@ import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player } from "./player.ts";
 import { startSounds } from "./sounds.ts";
 import { Tapline } from "./tapline.ts";
-import { decodeTap, undone } from "./taps.ts";
+import { decodeTap, news, undone } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const WALLET_LOOK = {
@@ -408,6 +408,21 @@ async function open() {
   // Bets on the other board go on, and are paid into the same balance.
   const other = await fetch(`/${otherPair.file}`).then((r) => r.json() as Promise<{ app: string }>).catch(() => undefined);
   $("pairs").hidden = !other;
+  const elsewhere = other && new Player(flyby, engineAddress(other.app));
+  const told = new Set<string>();
+  const tell = ({ paid, stake, squares }: ReturnType<typeof news>, live = false) => {
+    if (!paid) return;
+    if (live) play(paid > stake ? "won" : "back", { row: 0, times: Number(paid) / Number(stake) });
+    notice(`Your square${squares > 1 ? "s" : ""} on ${otherPair.name}'s board paid ${dollars(paid)}.`);
+  };
+  let isBefore = true;
+  /** What the stream may have missed of the other board. What ended before this page opened is no news. */
+  const missed = async () => {
+    const [, settlements] = await elsewhere!.history();
+    const found = news(told, settlements!);
+    if (!isBefore) tell(found);
+    isBefore = false;
+  };
   player = new Player(flyby, app);
   whenClosing(flyby);
   const me = player.address.join();
@@ -458,7 +473,10 @@ async function open() {
   let heard = performance.now();
   flyby.follow({
     contracts: [feed, app, ...(other ? [engineAddress(other.app)] : [])],
-    connected: resync,
+    connected: () => {
+      if (elsewhere) missed().catch(console.warn);
+      return resync();
+    },
     take: (events) => {
       let mine = false;
       for (const e of events) {
@@ -478,11 +496,7 @@ async function open() {
         const event = decodeTap(e);
         if (event?.topics.player.join() !== me) continue;
         if (e.contract === other?.app) {
-          const paid = event.name === "SettleEvent" ? event.fields.paid : 0n;
-          if (paid) {
-            play(paid > event.fields.stake ? "won" : "back", { row: 0, times: Number(paid) / Number(event.fields.stake) });
-            notice(`Your square on ${otherPair.name}'s board paid ${dollars(paid)}.`);
-          }
+          tell(news(told, [event]), true);
           player!.changed(BigInt(e.block));
           mine = true;
           continue;

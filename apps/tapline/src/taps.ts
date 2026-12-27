@@ -17,3 +17,16 @@ export function undone(marks: Map<string, Mark>, taps: ReturnType<typeof decodeT
     return covered && !known.has(key) ? [key] : [];
   });
 }
+
+/** What a board paid in the ends of bets that are not in `told` yet, which they are from then on. */
+export function news(told: Set<string>, events: ReturnType<typeof decodeTap>[]) {
+  let [paid, stake, squares] = [0n, 0n, 0];
+  for (const event of events) {
+    const key = `${event?.fields.column}/${event?.fields.row}`;
+    if (event?.name !== "SettleEvent" || told.has(key)) continue;
+    told.add(key);
+    if (!event.fields.paid) continue;
+    [paid, stake, squares] = [paid + event.fields.paid, stake + event.fields.stake, squares + 1];
+  }
+  return { paid, stake, squares };
+}

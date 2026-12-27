@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Flyby, gas, NoAnswer } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
@@ -138,6 +139,42 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   for (let i = 0; asked.length < 5 && i < 100; i++) await new Promise((done) => setTimeout(done, 50));
   assert.deepEqual(asked.slice(0, 5), [undefined, "1", undefined, "1", "2"]);
   assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
+});
+
+test("a square is settled as soon as its own pair's price is in it, before its column ends", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const app = toBase58(address(1));
+  const column = Math.floor(Date.now() / 5000) + 1000;
+  for (const pair of [PAIRS.btc, PAIRS.xlm]) {
+    const file = join(dir, `${pair.name}.json`);
+    writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+    let stream: { connected: () => void; take: (events: unknown[]) => void };
+    const flyby = {
+      status: { feeds: [{ name: pair.feed, engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+      wallet: () => ({ account: { address: address(7) }, executeAndWait: async () => { throw new Error("sent"); } }),
+      client: { getEvents: async () => ({ events: [event("TapEvent", 1, BigInt(column))], nextCursor: null }) },
+      follow: (options: typeof stream) => ((stream = options), () => {}),
+    } as unknown as Flyby;
+    const tried: string[] = [];
+    const keeper = await startKeeper(flyby, { file, pair, pool: 0n, leastStake: 1n, report: ({ job }) => tried.push(String(job)) });
+    t.after(keeper.stop);
+    stream!.connected();
+    for (let i = 0; !keeper.openTaps() && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+    const quote = (row: bigint, second: number) => {
+      const data = new CxsWriter();
+      data.writeUint64(row * pair.row + 1n);
+      data.writeUint64(BigInt(column * 5 + second) * 1_000_000_000n);
+      stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8 }]);
+    };
+    const settled = () => tried.filter((job) => job.startsWith("settle"));
+    for (const second of [1, 2, 3]) quote(11_999n, second);
+    await new Promise((done) => setTimeout(done, 50));
+    assert.deepEqual(settled(), [], `${pair.name}: one row below`);
+    quote(12_000n, 3);
+    await new Promise((done) => setTimeout(done, 50));
+    assert.equal(settled().length, 1, `${pair.name}: in it`);
+  }
+  t.after(() => rmSync(dir, { recursive: true }));
 });
 
 test("a rush of ended taps leaves room to open columns, and a pool that loses fast is left to rest", async (t) => {

@@ -78,7 +78,10 @@ await open("btc", btc);
 // One after the other, as all pools come from the same faucet. The first market runs already, and goes on without them.
 for (const [name, pair] of Object.entries(others)) {
   // Nobody could reach one that the page does not know, and it would take a pool all the same.
-  if (isOld && !existsSync(fileOf("market", name))) continue;
+  if (isOld && !existsSync(fileOf("market", name))) {
+    rmSync(new URL(pair.file, page), { force: true });
+    continue;
+  }
   // Each try goes on where the last one stopped. One call that fails must not cost the market.
   for (let tries = 1; ; tries++) {
     try {
