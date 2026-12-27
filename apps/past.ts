@@ -5,6 +5,9 @@ type Client = Flyby["client"];
 type Asked = Parameters<Client["getEvents"]>[0];
 type Answer = Awaited<ReturnType<Client["getEvents"]>>;
 
+/** The most that the engine gives at once. Unasked it gives 50, and each page is a trip there and back. */
+const PER_PAGE = 200;
+
 /** The newest events `filters` let through, newest first, until `enough` or `most` pages. */
 export async function past<T>(
   client: Pick<Client, "getEvents">,
@@ -17,7 +20,7 @@ export async function past<T>(
   const seen: T[] = [];
   let cursor: string | null = null;
   do {
-    const page: Answer = await client.getEvents(cursor ? { filters, cursor } : { filters, start });
+    const page: Answer = await client.getEvents(cursor ? { filters, limit: PER_PAGE, cursor } : { filters, limit: PER_PAGE, start });
     for (const { event, blockHeight } of page.events) {
       const one = read(event, blockHeight);
       if (one) seen.push(one);
