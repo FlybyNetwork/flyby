@@ -56,8 +56,9 @@ const top = (side: string[][]) => [side[0]?.[0], side[0]?.[1]];
 
 /** A line without a word for this long is taken for dead. */
 const DEAD_MS = 10_000;
-/** An exchange not heard for this long is left out until it is. The price is only as new as the second one heard. */
-const AWAY_MS = 2000;
+/** An exchange not heard for this long is left out until it is. The price is only as new as the second one heard.
+ * With half of this they come and go once a second, and the price moves twice as much. */
+const AWAY_MS = 1000;
 /** And so is one whose offers have not changed for this long: trade there may have been halted. */
 const STANDS_MS = 60_000;
 /** One further than this from the middle one, or from either of the middle two, is left out. */

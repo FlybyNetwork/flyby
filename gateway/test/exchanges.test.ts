@@ -114,11 +114,11 @@ test("a line that stays open without a word is opened anew", (t) => {
   assert.equal(sockets.length, 2 * names.length);
 });
 
-test("an exchange that is not heard for two seconds is left out, though its line is open", (t) => {
+test("an exchange that is not heard for a second is left out, though its line is open", (t) => {
   const { say, price } = lines(t);
   say("kraken", "0.0999", "1", "0.1001", "1");
   const others = () => ["okx", "binance"].forEach((name, i) => say(name, "0.1001", `${1 + i}`, "0.1003", `${1 + i}`));
-  t.mock.timers.tick(1999);
+  t.mock.timers.tick(999);
   others();
   assert.equal(price(), 0.100133);
   t.mock.timers.tick(1);

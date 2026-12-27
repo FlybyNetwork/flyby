@@ -22,7 +22,7 @@ npm run example    # in a second terminal: one record and one token, all the way
 ```
 
 It is ready when it prints `Ctrl-C stops everything.`; the first time that takes some minutes. The gateway
-listens on `http://127.0.0.1:8787`. Add `-- --network local` to both for a private Stellar network in Docker. Make an app of your own. It starts out
+listens on `http://127.0.0.1:8787`. `npm start -- --network local` uses a private Stellar network in Docker instead. Make an app of your own. It starts out
 as a working counter, with both contracts, their deployment and a page:
 
 ```sh
