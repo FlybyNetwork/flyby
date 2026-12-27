@@ -149,11 +149,17 @@ const { again } = game.watch(guess, (face, pot) => {
 
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 5000));
 often();
-say("Your score is kept on Stellar. Open a game to roll for it.");
+const HELLO = "Your score is kept on Stellar. Open a game to roll for it.";
+say(HELLO);
 draw();
-// After a reload, or on a later visit, the pot is still there.
-game.resume().then(async (isOpen) => {
-  if (!isOpen || now) return;
+/** After a reload, or on a later visit, an open game goes on with its pot. */
+const goOn = async () => {
+  if (now || !(await game.resume())) return;
   await again();
-  say("Your game is still open.");
-}).catch(console.warn);
+  if (now && $("notice").textContent === HELLO) say("Your game is still open.");
+};
+const find = () => goOn().catch((e) => {
+  console.warn(e);
+  setTimeout(find, 3000);
+});
+void find();
