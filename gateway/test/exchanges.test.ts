@@ -138,3 +138,15 @@ test("a price is never older than the one told before", (t) => {
   hear("okx", { arg: { instId: "BTC-USDT" }, data: [] });
   assert.equal(price(), 0.1001);
 });
+
+test("a clock that ran ahead for a moment does not silence what follows", (t) => {
+  const { say, price } = lines(t);
+  const right = Date.now();
+  const all = (n: number) => ["okx", "kraken", "binance"].forEach((name) => say(name, "0.1000", `${n}`, "0.1002", `${n}`));
+  t.mock.timers.setTime(right + 60_000);
+  all(1);
+  assert.equal(price(), 0.1001);
+  t.mock.timers.setTime(right + 100);
+  all(2);
+  assert.equal(price(), 0.1001);
+});

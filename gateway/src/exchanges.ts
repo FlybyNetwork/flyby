@@ -146,6 +146,8 @@ export function exchanges(coin: string): PriceSource {
     latest: () => {
       const now = average(all.map((one) => one.said()).filter((said) => said !== undefined));
       // Once an exchange is lost the others may have been heard before what was told last, and the feed takes nothing older.
+      // What was told while this clock ran ahead counts no more once it is put right.
+      if (told > Date.now()) told = 0;
       if (!now || now.at < told || Date.now() - now.at >= SILENT_MS) return;
       told = now.at;
       return now;

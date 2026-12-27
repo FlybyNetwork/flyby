@@ -82,19 +82,26 @@ function show({ mine, approved, found, sent }: Awaited<ReturnType<typeof read>>)
   draw();
 }
 
+/** Of a stream that is over, which changes no more: its payouts take the whole of the past to find. */
+let final: { id: bigint; sent: bigint[] } | undefined;
+
 /** What was sent to the worker so far, newest first. */
 async function payouts(id: bigint, { paid, over }: NonNullable<typeof now>) {
   if (!paid) return [];
-  // What none of these paid went out as it ended.
+  if (final?.id === id) return final.sent;
+  // What none of them paid went out as it ended.
   const rest = (seen: bigint[]) => paid - seen.reduce((sum, amount) => sum + amount, 0n);
   const collected = await past(
     flyby.client,
     [CollectEvent.filter({ addresses: [app], topics: { stream: id } })],
     (event) => CollectEvent.decode(event)?.fields.amount,
     (seen) => rest(seen) <= 0n || (!over && seen.length >= SHOWN),
+    Infinity,
   );
+  if (!over) return collected;
   const last = rest(collected);
-  return over && last > 0n ? [last, ...collected] : collected;
+  final = { id, sent: last > 0n ? [last, ...collected] : collected };
+  return final.sent;
 }
 
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {

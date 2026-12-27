@@ -37,6 +37,8 @@ const painter = new Painter(canvas);
 const play = startSounds($<HTMLButtonElement>("mute"));
 let board: Board | undefined;
 let grownAt = 0;
+/** When the session was last out of reach: the garden is read again right after. */
+let lostAt = Number.NEGATIVE_INFINITY;
 /** When the garden was first read. */
 let firstAt = 0;
 /** When the session was last heard, which goes on while the garden sleeps. */
@@ -151,8 +153,9 @@ function showClock() {
   if (now - frameAt > 1000) lookedAt = now;
   frameAt = now;
   const isLost = !!board && now - Math.max(heardAt, lookedAt) > 3000;
+  if (isLost) lostAt = now;
   // One that is awake grows four times a second.
-  const asleep = !!board && !isLost && (sleptAt === grownAt || now - Math.max(grownAt || firstAt, lookedAt) > (grownAt ? 3000 : 1000));
+  const asleep = !!board && !isLost && (sleptAt === grownAt || now - Math.max(grownAt || firstAt, lookedAt, lostAt) > (grownAt ? 3000 : 1000));
   sleptAt = asleep ? grownAt : undefined;
   showPretend(asleep && players.every((player) => !player));
   const step = Number(board?.step ?? 0);

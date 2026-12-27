@@ -71,9 +71,26 @@ export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
   };
 }
 
-export function openRpc(net: StellarNetwork) {
+/** What a server says when it has too many dry runs to do. */
+const BUSY = -32004;
+
+/** Asks a busy server again. A dry run sends nothing, so it can be asked for as often as it takes. */
+class Patient extends rpc.Server {
+  override async simulateTransaction(...asked: Parameters<rpc.Server["simulateTransaction"]>) {
+    for (let wait = 500; ; wait *= 2) {
+      try {
+        return await super.simulateTransaction(...asked);
+      } catch (e) {
+        if ((e as { code?: unknown })?.code !== BUSY || wait > 4000) throw e;
+        await new Promise((done) => setTimeout(done, wait));
+      }
+    }
+  }
+}
+
+export function openRpc(net: StellarNetwork): rpc.Server {
   // One silent server must not hold up every app.
-  return new rpc.Server(net.rpcUrl, {
+  return new Patient(net.rpcUrl, {
     allowHttp: net.rpcUrl.startsWith("http://"),
     timeout: 30_000,
   });
