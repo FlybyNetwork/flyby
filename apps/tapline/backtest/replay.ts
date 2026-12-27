@@ -130,7 +130,7 @@ for (const [low, high] of [[105, 150], [150, 300], [300, 800], [800, 2501]] as c
 for (const [low, high] of [[1, 6], [6, 16], [16, 41]] as const) show(`starts in ${low} to ${high} s`, done.filter(({ wait }) => wait >= low * 1000 && wait < high * 1000));
 for (const most of [0.5, 1, 2]) {
   show(`the leader went ${most}+ bp, with it`, done.filter(({ hint, way }) => Math.abs(hint) >= most && Math.sign(hint) === way));
-  show(`   and at most 6 s ahead`, done.filter(({ hint, way, wait }) => wait < 6000 && Math.abs(hint) >= most && Math.sign(hint) === way));
+  show(`   and among the soonest on sale`, done.filter(({ hint, way, wait }) => wait < shut + 5000 && Math.abs(hint) >= most && Math.sign(hint) === way));
 }
 for (const [low, high] of [[0, 0.2], [0.2, 0.5], [0.5, 1], [1, 99]] as const) show(`5 s moves of ${low} to ${high} bp`, done.filter(({ fast }) => fast >= low && fast < high));
 if (process.argv.includes("--write")) {

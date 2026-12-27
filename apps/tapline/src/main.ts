@@ -260,7 +260,8 @@ function showPaid(paid: bigint) {
 
 /** The way out: the button in the header, and what it opens. */
 function showCash() {
-  const some = !!money;
+  // Less than a cent would read as nothing.
+  const some = money !== undefined && money >= DOLLAR / 100n;
   $("cash").hidden = !oldMoney && !(some && (isBack || settled.size));
   if ($("cash").hidden && !cashingOut) $("out").hidden = true;
   $("sum").textContent = some ? `Cash out ${dollars(money!)}` : "Cash out";
@@ -287,10 +288,14 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
   if (event.name === "SettleEvent") {
     const { paid } = event.fields;
     settled.add(key);
+    // It ended while the other board was open, or none.
+    if (!mark) wins!.add(pair.name, [event]);
     if (!mark || mark.ended) return;
     mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.ended = performance.now();
-    if (paid) wins!.shown(pair.name, event);
+    // Drawn now, but only for whoever looks.
+    if (document.hidden) wins!.add(pair.name, [event]);
+    else if (paid) wins!.shown(pair.name, event);
     if (paid > stake && !hasWon) {
       hasWon = true;
       if (live && !player!.payee) notice(`You won! $${exactly(units(paid))} is yours. "Cash out" sends your balance to an account of your own.`);
@@ -444,7 +449,7 @@ async function open() {
   const elsewhere = other && new Player(flyby, engineAddress(other.app));
   wins = missedWins(
     localStorage,
-    ({ paid, squares }) => notice(`You got $${exactly(units(paid))} back from ${squares > 1 ? `${squares} squares` : "a square"} on ${otherPair.name}'s board.`),
+    ({ paid, squares }) => notice(`You got $${exactly(units(paid))} back from ${squares > 1 ? `${squares} squares` : "a square"} you were not looking at.`),
     () => !document.hidden,
   );
   document.addEventListener("visibilitychange", wins.show);
