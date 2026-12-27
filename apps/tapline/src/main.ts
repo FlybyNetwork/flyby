@@ -14,7 +14,7 @@ import { passkey } from "../../passkey.ts";
 import { isTrusting, trust } from "../../trust.ts";
 import { connect, WalletError } from "../../wallet.ts";
 import { type Board, Chart, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, inUnits, PAIRS, remember, STAKES } from "./market.ts";
+import { cents, COLUMN, COLUMNS, columnAt, DOLLAR, inUnits, PAIRS, remember, STAKES } from "./market.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player } from "./player.ts";
 import { missedWins } from "./wins.ts";
@@ -38,9 +38,8 @@ const WALLET_LOOK = {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const units = (amount: bigint) => Number(amount) / Number(DOLLAR);
-/** Rounded down: nobody is shown more than they have. */
 const dollars = (amount: bigint) =>
-  `$${(Number(amount / (DOLLAR / 100n)) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `$${cents(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const pair = new URLSearchParams(location.search).has("xlm") ? PAIRS.xlm : PAIRS.btc;
 const otherPair = pair === PAIRS.btc ? PAIRS.xlm : PAIRS.btc;
@@ -134,7 +133,7 @@ async function tap(column: number, row: number) {
     play("refused");
     return notice("Not enough left for that stake.");
   }
-  const mark: Mark = { column, row, stake, payout: (stake * pays) / 100, state: "sending" };
+  const mark: Mark = { column, row, stake, payout: cents((cost * BigInt(pays)) / 100n), state: "sending" };
   marks.set(key, mark);
   play("tap", { row });
   // The stake is gone at once, and comes back if the tap is not taken.
@@ -277,7 +276,7 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     if (live) play(mark.state, { row: mark.row, times: Number(paid) / Number(stake) });
     say({ won: "Touched. You were paid ", lost: "Missed. You lost ", back: "Refunded " }[mark.state] + `${dollars(paid || stake)}.`);
   } else if (!settled.has(key)) {
-    const payout = units(event.fields.payout);
+    const payout = cents(event.fields.payout);
     // The odds may have moved a little on the way, so only this figure is the bet.
     if (mark?.state !== "open") say(`${named(units(stake))} placed. It pays $${payout.toFixed(2)} if the line touches it in the next ${Math.max(1, (Number(column) + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
     marks.set(key, { column: Number(column), row: Number(row), stake: units(stake), payout, state: "open", opened: performance.now() });

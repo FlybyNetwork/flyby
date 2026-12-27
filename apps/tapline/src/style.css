@@ -69,18 +69,22 @@ body > footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-heigh
 /* Or the board would move under a finger once it says something. */
 #speed { min-height: 1lh; }
 [hidden] { display: none !important; }
+@media (max-width: 979px) {
+  /* These on a row of their own, so that the board does not move under a finger when the button comes. */
+  body > header::after { content: ""; order: 1; flex-basis: 100%; margin-top: -0.5rem; }
+  #stakes { margin-left: 0; order: 2; }
+  #balance { order: 3; margin-left: auto; }
+  #cash { order: 4; }
+  p:has(> #price) { margin-left: auto; }
+}
 @media (max-width: 640px) {
   body > header { gap: 0.5rem 0.7rem; }
-  p:has(> #price) { margin-left: auto; }
   #price { min-width: 0; min-height: 1lh; }
   #pairs a { min-height: 2.1rem; padding: 0 0.45rem; font-size: 0.85rem; }
   #mute { width: 2.5rem; height: 2.25rem; margin-block: -0.25rem; }
-  /* All on one row, so that the board does not move under a finger when the button comes. */
-  #stakes { margin-left: 0; order: 1; }
   #stakes button { padding: 0 0.65rem; }
-  #balance { order: 2; margin-left: auto; }
   #balance span { display: block; font-size: 0.7rem; line-height: 1.1; }
-  #cash { order: 3; padding: 0 0.7rem; }
+  #cash { padding: 0 0.7rem; }
   body > footer { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
   /* One line for both, or the board would move at the first tap. */
   #speed:not(:empty) + #on { display: none; }
@@ -92,9 +96,11 @@ body > footer { border-top: 1px solid var(--rule); font-size: 0.75rem; min-heigh
   #log { margin-left: 0; width: 100%; white-space: normal; }
   #log li + li { display: none; }
 }
-@media (max-width: 374px) {
+@media (max-width: 399px) {
   body > header { gap: 0.5rem; }
-  #stakes button { padding: 0 0.4rem; }
+  #pairs a { padding: 0 0.3rem; }
+  #price { font-size: 0.9rem; }
+  #stakes button { padding: 0 0.35rem; }
   #balance, #cash { font-size: 0.8rem; }
   #cash { padding: 0 0.4rem; }
 }
