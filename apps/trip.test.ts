@@ -44,3 +44,20 @@ for (const [name, open] of Object.entries(lent)) {
     assert.equal(records.length, 1);
   });
 }
+
+test("a counter that was up comes home only once Stellar has said three times that it is gone", { timeout: 20_000 }, async (t) => {
+  const up = { delegation: 7n };
+  const trip = lent.counter([up, undefined, undefined, up], true);
+  await trip.resume();
+  let looks = 0;
+  const { isAway } = trip;
+  t.mock.method(trip, "isAway", () => (looks++, isAway.call(trip)));
+  t.mock.method(trip, "there", async () => 5n);
+  // It asks Stellar for the way home, and there is none here.
+  await assert.rejects(trip.bringHome());
+  assert.equal(looks, 3);
+  const gone = lent.counter([up, undefined], true);
+  await gone.resume();
+  t.mock.method(gone, "there", async () => 5n);
+  assert.equal(await gone.bringHome(), 5n);
+});

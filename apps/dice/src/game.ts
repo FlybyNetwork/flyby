@@ -70,6 +70,9 @@ export class Game {
     return true;
   }
 
+  /** For one who comes back: calls cost a little, and only `start` looks at what is left. */
+  refill = () => fund(this.#flyby, this.#player.account.address);
+
   /** The game as it stands on the session, or nothing once it is on its way home. */
   async now() {
     if (this.delegation === undefined) return;

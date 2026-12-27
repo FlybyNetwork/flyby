@@ -98,13 +98,18 @@ test("once calls make the blocks no empty ones come between, and none come stead
 });
 
 test("a council that keeps up has the steady blocks, and one that is behind is waited for, while it rests too", async (t) => {
-  let behind = 0;
+  let behind: number | undefined = 0;
   const { url, said, becomes } = await engine(t);
   const pace = startPace(url, 10, failed, 800, async () => behind, true);
   const waits = (heartbeat: number) => assert(said.minGapMilliseconds >= 15 && said.heartbeatMilliseconds === heartbeat, JSON.stringify(said));
   t.after(pace.stop);
   await pace.called();
   await becomes(GAP_MS, 9);
+  // With too few members there, nobody knows how far behind they are.
+  behind = undefined;
+  const unanswered = setInterval(() => void pace.called(), 50);
+  await becomes(GAP_MS, HEARTBEAT_MS);
+  clearInterval(unanswered);
   behind = 5000;
   for (let i = 0; i < 100 && said.minGapMilliseconds < 15; i++) {
     await pace.called();

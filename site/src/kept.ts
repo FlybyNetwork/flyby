@@ -46,6 +46,7 @@ export async function seek(found: Pick<Trip, "resume" | "there" | "here">, sent:
     for (let gone = 0; !late; await sleep(every)) {
       try {
         const isUp = await found.resume();
+        if (isUp) gone = 0;
         // It may still land, or have landed where this server has not looked yet.
         if (!isUp && (++gone < SURE || Date.now() - sent < VALID_MS)) continue;
         const [count, now] = await Promise.all([found.there(), isUp ? found.here() : 0n]);

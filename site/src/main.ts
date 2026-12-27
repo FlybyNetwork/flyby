@@ -96,8 +96,8 @@ async function watchCount(flying: Trip) {
   while (trip === flying) {
     try {
       const now = document.hidden || $("aboard").inert ? onSessionNow : await flying.here(quiet.client);
-      // It only ever grows, and the session forgets it before Stellar has it.
-      if (trip === flying && !$("aboard").inert && now > onSessionNow) {
+      // On its way home the session forgets the count before Stellar has it.
+      if (trip === flying && !$("aboard").inert && now !== onSessionNow && now > 0n) {
         onSessionNow = now;
         hero.change(String(now));
         show();
@@ -168,7 +168,7 @@ function pickUp(found: Trip, sent: number) {
       void landLate(found);
     },
     () => {},
-    "The counter you sent up does not answer. Reload to look again, or send up a new one.",
+    "The counter you sent up does not answer. Reload to look again. A new one takes its place.",
   );
 }
 
@@ -180,6 +180,8 @@ function aboard(flying: Trip) {
 
 /** Made for a visitor whose pointer is on the button, so that it is ready when they press it. */
 let spare: Trip | undefined;
+/** One for each visit, as the faucet makes only a few accounts for a network in an hour. */
+let hadSpare = false;
 
 function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?: StellarSigner) {
   const start = performance.now();
@@ -199,8 +201,8 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       // What Stellar still tells of the last flight is not about this one.
       lastFlight = undefined;
       hero.leave(String(onStellar));
-      keep(trip, Date.now());
-      await trip.handOver();
+      const leaving = trip;
+      await trip.handOver(() => keep(leaving, Date.now()));
       hero.away();
       keep(trip, 0);
       lastFlight = trip.delegation;
@@ -350,7 +352,8 @@ async function start() {
   $("alone").hidden = !!flyby.status.council;
 
   const near = () => {
-    if (trip || spare || busy) return;
+    if (trip || spare || busy || hadSpare) return;
+    hadSpare = true;
     spare = new Trip(flyby, contracts);
     // If it fails it is tried again, and said, once they press.
     spare.prepare().catch(console.warn);

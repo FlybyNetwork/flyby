@@ -20,7 +20,7 @@ async function session() {
   $("s-app").textContent = btc ? short(btc.app) : "not known";
   $("s-app-xlm").textContent = xlm ? short(xlm.app) : "not known";
   $("s-feed").textContent = [PAIRS.btc, PAIRS.xlm].map((pair) => `${pair.name} ${short(status.feeds.find(({ name }) => name === pair.feed)!.engine)}`).join(", ");
-  $("s-target").textContent = status.onDemand ? `one every ${status.council ? 100 : 10} ms while someone plays, and one as soon as a call comes` : `one every ${status.blockMs} ms`;
+  $("s-target").textContent = status.onDemand ? `one every 10 ms while someone plays, and one as soon as a call comes` : `one every ${status.blockMs} ms`;
   $("s-state").textContent = "Read from the running session when you opened this page.";
   $("session").hidden = false;
   setTimeout(async () => {

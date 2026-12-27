@@ -45,6 +45,8 @@ export function startPace(
   let blockMs = fastMs;
   /** The most that the council can keep up with, as far as we know. */
   let quickMs = fastMs;
+  /** Unknown is not enough: with too few members there, what they have to run grows with each block. */
+  let keepsUp = !behind;
   /** What the engine was last told. It starts at full speed. */
   let told = JSON.stringify({ ...driver(fastMs), ...(onDemand && { heartbeatMilliseconds: HEARTBEAT_MS }) });
   /** A change without an answer may have been made. */
@@ -57,7 +59,7 @@ export function startPace(
     // Calls of background programs come while it rests too, and a council that is behind has to be waited for then as well.
     const gap = sparing ? ms : quickMs > fastMs ? quickMs : GAP_MS;
     // An empty block takes a little time too, so that one asked for every 9 ms comes every 10.
-    const steady = ms === fastMs && performance.now() < here && !sparing && !busy && quickMs === fastMs;
+    const steady = ms === fastMs && performance.now() < here && !sparing && !busy && keepsUp;
     return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: steady ? Math.ceil(ms * 0.9) : Math.max(ms, HEARTBEAT_MS) };
   }
 
@@ -97,6 +99,7 @@ export function startPace(
     if (blocks === undefined) quickMs = fastMs;
     else if (blocks > FAR_BEHIND) quickMs = Math.max(fastMs, Math.min(WAIT_MS, Math.ceil(quickMs * 1.5)));
     else if (blocks < FAR_BEHIND / 3) quickMs = Math.max(fastMs, Math.floor(quickMs / 1.5));
+    keepsUp = !behind || (blocks !== undefined && quickMs === fastMs);
   }
 
   function count() {
