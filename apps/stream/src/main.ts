@@ -19,7 +19,7 @@ const me = new Payer(flyby, contracts);
 const earner = new Earner(flyby, app);
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
-const { CollectEvent, OverEvent } = stream.v0_1;
+const { CollectEvent } = stream.v0_1;
 
 let balance = 0n;
 /** The deposit and the approval are both done: a reload can come between them. */
@@ -68,13 +68,8 @@ function count() {
 
 async function read() {
   const place = me.place;
-  const [mine, approved, found, sent] = await Promise.all([
-    me.balance(),
-    me.approved(),
-    place && me.look(place.session),
-    place ? payouts(place.session) : [],
-  ]);
-  return { mine, approved, found, sent };
+  const [mine, approved, found] = await Promise.all([me.balance(), me.approved(), place && me.look(place.session)]);
+  return { mine, approved, found, sent: place && found ? await payouts(place.session, found) : [] };
 }
 
 function show({ mine, approved, found, sent }: Awaited<ReturnType<typeof read>>) {
@@ -88,22 +83,18 @@ function show({ mine, approved, found, sent }: Awaited<ReturnType<typeof read>>)
 }
 
 /** What was sent to the worker so far, newest first. */
-async function payouts(id: bigint) {
-  const topics = { stream: id };
-  const over = await past(
-    flyby.client,
-    [OverEvent.filter({ addresses: [app], topics })],
-    (event) => OverEvent.decode(event)?.fields.earned,
-    () => true,
-  );
+async function payouts(id: bigint, { paid, over }: NonNullable<typeof now>) {
+  if (!paid) return [];
+  // What none of these paid went out as it ended.
+  const rest = (seen: bigint[]) => paid - seen.reduce((sum, amount) => sum + amount, 0n);
   const collected = await past(
     flyby.client,
-    [CollectEvent.filter({ addresses: [app], topics })],
+    [CollectEvent.filter({ addresses: [app], topics: { stream: id } })],
     (event) => CollectEvent.decode(event)?.fields.amount,
-    (seen) => !over.length && seen.length >= SHOWN,
+    (seen) => rest(seen) <= 0n || (!over && seen.length >= SHOWN),
   );
-  const last = (over[0] ?? 0n) - collected.reduce((sum, amount) => sum + amount, 0n);
-  return over.length && last > 0n ? [last, ...collected] : collected;
+  const last = rest(collected);
+  return over && last > 0n ? [last, ...collected] : collected;
 }
 
 on("start", "Asking for test money. Stellar takes about 10 seconds.", async () => {

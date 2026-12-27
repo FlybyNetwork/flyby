@@ -269,6 +269,9 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
 
 /** Reads what the stream may have missed: the balance and this player's bets. */
 async function resync() {
+  void showBalance();
+  if (!cashingOut) readOld().catch(console.warn);
+  if (!localStorage.getItem(TAPPED)) return;
   const asked = performance.now();
   const [taps, settlements] = await player!.history();
   for (const event of settlements!) take(event);
@@ -277,7 +280,6 @@ async function resync() {
   for (const key of gone) marks.delete(key);
   if (gone.length) notice("The session restarted and undid your last tap. You have your stake back.");
   void showBalance();
-  if (!cashingOut) readOld().catch(console.warn);
 }
 
 /** Where money can go: an account behind a passkey, one in a wallet, or one whose key this page has. */

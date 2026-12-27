@@ -50,6 +50,11 @@ test("the past is read over many pages, empty ones too, and joined to what came 
   asked = 0;
   assert.deepEqual(await past(client, [], () => undefined, () => true, 2), []);
   assert.equal(asked, 2);
+  // Where nothing is found it does not read a session's whole past.
+  let empty = 0;
+  const nothing = { getEvents: async () => ({ events: [], nextCursor: String(++empty) }) } as unknown as Parameters<typeof past>[0];
+  assert.deepEqual(await past(nothing, [], read, () => true), []);
+  assert.equal(empty, 20);
 
   const undone = { id: "gone" };
   const shown = [{ id: "177" }, { id: "179" }, undone];

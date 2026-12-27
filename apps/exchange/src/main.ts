@@ -22,6 +22,8 @@ import { type NewOrder, START, steps as setUp, Trader } from "./trader.ts";
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const AMOUNTS = [10, 100, 500];
 const COUNTED = 200;
+/** Trades in the list. */
+const LISTED = 12;
 const WALLET_LOOK = {
   background: "#f4f6fc",
   "background-secondary": "#e4e9f5",
@@ -317,7 +319,7 @@ const span = (text: string, className = "") => Object.assign(document.createElem
 const word = (side: "buy" | "sell") => span(side === "buy" ? "Buy" : "Sell", side);
 
 function showTrades() {
-  $("trades").replaceChildren(...trades.slice(-12).reverse().map((t) => {
+  $("trades").replaceChildren(...trades.slice(-LISTED).reverse().map((t) => {
     const item = document.createElement("li");
     if (t.side) item.className = "mine";
     const who = t.side ? `you ${t.side}` : t.ours ? "market maker" : "two traders";
@@ -327,7 +329,7 @@ function showTrades() {
   const ours = trades.filter((t) => t.ours).length;
   $("share").textContent = trades.length
     ? `Our own market maker was on one side of ${ours} of the last ${trades.length}.`
-    : "No trades yet. Yours could be the first.";
+    : "No trades lately. Yours could be the next.";
 }
 
 function log(text: string, link?: string) {
@@ -465,13 +467,12 @@ async function open() {
     void showMine();
     const heard = prices.length;
     const before = new Set(trades);
-    const [points, seen] = await Promise.all([
-      past(client, [PriceEvent.filter({ addresses: [feed] })], (e, block) => point(e, Number(block)), (p) => p.at(-1)!.at < p[0]!.at - PAST),
-      past(client, [TradeEvent.filter({ addresses: [app] })], (e, block) => readTrade(e, Number(block), 0), (t) => t.length >= COUNTED),
-    ]);
+    const points = await past(client, [PriceEvent.filter({ addresses: [feed] })], (e, block) => point(e, Number(block)), (p) => p.at(-1)!.at < p[0]!.at - PAST);
     const later = prices.filter((p) => p.block > (points[0]?.block ?? 0));
     prices.splice(0, prices.length, ...points.reverse(), ...later);
     if (!heard && points.length) ahead = Math.max(ahead, points.at(-1)!.at - Date.now());
+    // Trades can be rare, and the chart does not wait for them.
+    const seen = await past(client, [TradeEvent.filter({ addresses: [app] })], (e, block) => readTrade(e, Number(block), 0), (t) => t.length >= LISTED);
     // An event says only its block, and the prices around it say when that was.
     let next = 0;
     const old = seen.slice(0, COUNTED).reverse();

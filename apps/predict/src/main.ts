@@ -3,6 +3,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons, guesses } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
+import { lately } from "../../lately.ts";
 import { typed, xlm } from "../../money.ts";
 import { due as pays, LEAST, Player } from "./player.ts";
 import { startSounds } from "./sounds.ts";
@@ -194,8 +195,15 @@ on("claim", "Collecting", async () => {
   return toldOf === told ? `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.` : "";
 });
 
+const feed = engineAddress(flyby.status.feeds[0]!.engine);
+/** The line of this round from before this page listened. */
+async function before(at: number) {
+  const kept = await lately(flyby.client, feed, at, ROUND_MS / 1000, 2);
+  trace = [...kept.filter((p) => p.at < trace[0]![0]).map((p): typeof trace[number] => [p.at, p.price * 1e8]), ...trace];
+}
+
 const { again } = flyby.watch({
-  contracts: [engineAddress(contracts.app), engineAddress(flyby.status.feeds[0]!.engine)],
+  contracts: [engineAddress(contracts.app), feed],
   read,
   show,
   take: (events) => {
@@ -207,6 +215,7 @@ const { again } = flyby.watch({
         clock.heard(quote.fields.at);
         price = quote.fields.price;
         const at = Number(quote.fields.at / 1_000_000n);
+        if (!trace.length) before(at).catch((e) => console.warn("Could not read the prices before:", e));
         if (at - (trace.at(-1)?.[0] ?? 0) >= 50) trace = [...trace.filter(([t]) => t > at - 2 * ROUND_MS), [at, Number(price)]];
       }
     }
