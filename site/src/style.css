@@ -158,6 +158,25 @@ main > #agents:not(.pitch, #flight) { position: relative; margin-top: -3rem; }
 .after { margin-top: 1.4rem; max-width: 46rem; color: var(--soft); }
 #apps > .after { grid-column: 1 / -1; }
 
+/* Construction lines on the home page: down the column's edges, dashed between sections, a dot where they cross */
+main:has(> #included) > section:not(.pitch) { position: relative; --half: calc(clamp(5rem, 11vw, 10rem) / 2); }
+main:has(> #included) > section:not(.pitch)::before {
+  --rail: calc(var(--edge) - 1.5rem); --dot: radial-gradient(circle, rgb(247 248 248 / 0.34) 1.2px, transparent 1.8px); --down: linear-gradient(rgb(247 248 248 / 0.075) 0 0);
+  content: ""; position: absolute; z-index: -1; pointer-events: none; inset: calc(-1 * var(--half) - 2px) 0 calc(-1 * var(--half));
+  background: repeating-linear-gradient(90deg, rgb(247 248 248 / 0.12) 0 3px, transparent 3px 8px) 0 2px / 100% 1px no-repeat;
+}
+main:has(> #included) > section:last-child::before { bottom: calc(-1 * clamp(4.5rem, 9vw, 7rem)); }
+/* The first ones come up out of the dark below the horizon. */
+main:has(> #included) > #agents::before { top: 0; background: none; mask: linear-gradient(transparent, #000 14rem); }
+@media (min-width: 84rem) {
+  main:has(> #included) > section:not(.pitch)::before {
+    background: var(--dot) calc(var(--rail) - 2px) 0 / 5px 5px no-repeat, var(--dot) calc(100% - var(--rail) + 2px) 0 / 5px 5px no-repeat,
+      var(--down) var(--rail) 0 / 1px 100% no-repeat, var(--down) calc(100% - var(--rail)) 0 / 1px 100% no-repeat,
+      repeating-linear-gradient(90deg, rgb(247 248 248 / 0.12) 0 3px, transparent 3px 8px) 0 2px / 100% 1px no-repeat;
+  }
+  main:has(> #included) > #agents::before { background: var(--down) var(--rail) 0 / 1px 100% no-repeat, var(--down) calc(100% - var(--rail)) 0 / 1px 100% no-repeat; }
+}
+
 /* A choice of one */
 .moments { display: inline-flex; flex-wrap: wrap; padding: 0.2rem; border: 1px solid var(--line); border-radius: 8px; }
 .moments button { min-height: 2.1rem; border: 0; background: none; color: var(--soft); font-size: 0.9rem; }
