@@ -101,11 +101,11 @@ test("the bids of others come without an amount until they are shown", async () 
   Object.assign(flyby.client, { getContractEvents: async ({ event }: { event: unknown }) => ({ events: event === auction.v0_1.BidEvent ? sealed : shown }) });
   const who = (bidder: number) => toBase58(address(bidder));
   assert.deepEqual(await new Bidder(flyby, { home, app }).bids(4n), [
-    { address: who(5), name: undefined, isMine: false, deposit: 50n, amount: 31n },
-    { address: who(6), name: undefined, isMine: false, deposit: 20n, amount: undefined },
+    { address: who(5), name: "", isMine: false, deposit: 50n, amount: 31n },
+    { address: who(6), name: "", isMine: false, deposit: 20n, amount: undefined },
     { address: who(2), name: "You", isMine: true, deposit: 45n, amount: undefined },
   ]);
-  assert.equal((await new Bidder(flyby, { home, app }).bids(4n, [who(6)]))[1]!.name?.replace("\u00ad", ""), "Computer");
+  assert.equal((await new Bidder(flyby, { home, app }).bids(4n, [who(6)]))[1]!.name.replace("\u00ad", ""), "Computer");
 });
 
 test("nothing is approved if Stellar's server asks for more than the sale", async () => {

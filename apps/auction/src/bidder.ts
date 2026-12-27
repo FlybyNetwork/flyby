@@ -89,7 +89,7 @@ export class Bidder extends Account {
       const isMine = String(bidder) === String(this.address);
       const address = toBase58(bidder);
       // It breaks there in a narrow column.
-      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : undefined, isMine, deposit, amount: amounts.get(String(bidder)) };
+      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : "", isMine, deposit, amount: amounts.get(String(bidder)) };
     });
   }
 

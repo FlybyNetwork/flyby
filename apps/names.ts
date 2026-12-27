@@ -45,6 +45,11 @@ const tags = () => document.querySelectorAll<HTMLElement>("[data-player]");
 /** Tells where the names are, and which key plays: it signs the player's own. */
 export function playAs({ url }: Flyby, wallet: Wallet) {
   if (typeof document === "undefined") return;
+  if (mine && mine.url !== url) {
+    // Another region has names of its own.
+    for (const one of [known, asked]) one.clear();
+    [isOn, isOff, brought] = [false, false, undefined];
+  }
   mine = { url, wallet, account: toBase58(wallet.account.address) };
   soon();
 }
