@@ -20,6 +20,10 @@ class NoAccount extends Error {}
 const modules = new (mock.constructor as new () => typeof mock)();
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
+/** The offer of a name, if one is made here. */
+let offers: ((done: () => void) => Element) | undefined;
+const names = await import("./names.ts");
+modules.module("./names.ts", { namedExports: { ...names, offerName: (done: () => void) => offers?.(done) } });
 modules.module("./passkey.ts", { namedExports: {
   createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, _name: unknown, who: Who) => void behind.push(who.address), NoAccount,
 } });
@@ -54,6 +58,7 @@ const look = async (event = "storage") => {
 beforeEach(() => {
   page.reloads = prompts = 0;
   behind = [];
+  offers = undefined;
   asksMemo = false;
   makes = async () => PASSKEY;
   picks = async () => address;
@@ -61,6 +66,27 @@ beforeEach(() => {
 afterEach(() => {
   leave();
   sessionStorage.removeItem("app-wanted");
+});
+
+test("a name is offered once they are signed in, and what they wanted goes on however that ends", async () => {
+  let isDone = () => {};
+  offers = (done) => {
+    isDone = done;
+    return Object.assign(new Element(), { tag: "div", className: "sign-view" });
+  };
+  for (const [account, ends] of [[address, () => isDone()], [another, () => dialog()!.close()]] as const) {
+    makes = async () => wallet(account);
+    const { signIn } = await open();
+    let answer: unknown;
+    void signIn.need().then((who) => { answer = who.address; });
+    await press("Create New Passkey Wallet");
+    assert.deepEqual([signIn.who!.address, answer], [account, undefined]);
+    ends();
+    await turns();
+    assert.deepEqual([answer, dialog()], [account, undefined]);
+    signIn.out();
+    leave();
+  }
 });
 
 test("closing the dialog rejects, and changes nothing, also if an answer comes later", async () => {

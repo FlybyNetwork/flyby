@@ -64,3 +64,15 @@ test("what is broken or not ours means that nobody is signed in", () => {
     }
   }
 });
+
+test("the name they chose is kept with them, and one that was not written by us is left out", () => {
+  at("roulette.flyby.network");
+  for (const name of ["", "Zoë 7"]) {
+    signedIn({ ...passkey, name });
+    assert.equal(whoIs()!.name, name);
+  }
+  for (const name of [7, "x".repeat(33), { length: 1 }]) {
+    signedIn({ ...wallet, name } as never);
+    assert.deepEqual(whoIs(), wallet);
+  }
+});

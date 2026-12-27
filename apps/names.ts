@@ -31,8 +31,8 @@ let isOff = false;
 /** Its clock less this one's. */
 let ahead = 0;
 let signedAt = 0;
-/** The name that this page last brought it by itself. */
-let brought: string | undefined;
+/** What it did not take from this page. */
+let refused: string | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let isSoon = false;
 
@@ -48,7 +48,7 @@ export function playAs({ url }: Flyby, wallet: Wallet) {
   if (mine && mine.url !== url) {
     // Another region has names of its own.
     for (const one of [known, asked]) one.clear();
-    [isOn, isOff, brought] = [false, false, undefined];
+    [isOn, isOff, refused] = [false, false, undefined];
   }
   mine = { url, wallet, account: toBase58(wallet.account.address) };
   soon();
@@ -161,11 +161,12 @@ async function agree() {
   // They had one before they last logged out.
   if (who.name === undefined && here && here !== usual) return void signedIn({ ...who, name: here });
   const name = who.name || usual;
-  if (name === here || name === brought) return;
+  if (name === here || name === refused) return;
   const { code } = await send(name);
-  brought = name;
+  if (code >= 400 && code < 500) refused = name;
+  const now = whoIs();
   // It was taken away.
-  if (code === 422 && who.name) signedIn({ ...who, name: "" });
+  if (code === 422 && now?.name === name) signedIn({ ...now, name: "" });
 }
 
 /** Has the gateway call the player this. Gives its answer. */
