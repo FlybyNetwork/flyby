@@ -82,6 +82,14 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     report({ kind: "stocked", symbol: "XLM" });
   }
 
+  let last: Promise<unknown> = Promise.resolve();
+  /** One call after another: two in one block would clash over the balance. */
+  function inTurn<T>(call: () => Promise<T>) {
+    const sent = last.then(call);
+    last = sent.catch(() => {});
+    return sent;
+  }
+
   /** Whether nothing more can come of a stake. */
   async function done({ app: of, round }: Saved["stakes"][number], open: bigint) {
     const from = { client, address: engineAddress(of) };
@@ -92,7 +100,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if (!mine[0] && !mine[1]) return over || args.round < open;
     if (!over) return false;
     // Also a lost one, for the contract to forget it.
-    await run(wallet, claim.invocation(from.address, gas(), args), claim);
+    await inTurn(() => run(wallet, claim.invocation(from.address, gas(), args), claim));
     await lasting(flyby);
     return true;
   }
@@ -124,7 +132,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     // Kept before it is sent, as a stake nobody remembers is never claimed.
     if (!saved.stakes.some((one) => one.app === app && one.round === String(round))) saved.stakes.push({ app, round: String(round) });
     store();
-    await run(wallet, stake.invocation(at.address, gas(), { round, ...mark }), stake);
+    await inTurn(() => run(wallet, stake.invocation(at.address, gas(), { round, ...mark }), stake));
   }
 
   /** One thing after another, each by itself, so that one that fails keeps no other waiting. */
@@ -151,17 +159,24 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     void act();
   }
 
-  let busy = false;
-  let again = false;
-  /** Once more if something happened meanwhile. */
+  /** Does `job`, and once more if it was asked for meanwhile. */
+  function over(job: () => Promise<void>) {
+    let [busy, again] = [false, false];
+    return async () => {
+      if (busy) return void (again = true);
+      busy = true;
+      do {
+        again = false;
+        await all(job);
+      } while (again);
+      busy = false;
+    };
+  }
+  // Players wait for an answer, and what is collected can take seconds to be safe.
+  const [answers, collects] = [over(answer), over(collect)];
   async function act() {
     void stock();
-    if (busy) return void (again = true);
-    busy = true;
-    again = false;
-    await all(answer, collect);
-    busy = false;
-    if (again) void act();
+    await Promise.all([answers(), collects()]);
   }
   const unfollow = flyby.follow({ contracts: [at.address], connected: act, take: () => void act() });
   const tick = setInterval(act, 15_000);

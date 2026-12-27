@@ -74,7 +74,8 @@ test("it answers and collects also while no money can be brought, and from a mar
   const old = toBase58(address(6));
   const { calls, act, saved } = await house(t, { stakes: [{ app: old, round: "3" }, { app: old, round: "0" }] }, TOKEN);
   await act();
-  assert.deepEqual(calls.slice(0, 2), ["stake 5 down", "claim 3 of 6"]);
+  assert.equal(calls[0], "stake 5 down");
+  assert.ok(calls.includes("claim 3 of 6"), calls.join());
   // Neither was confirmed, so both are remembered. Round 0 never had a stake.
   assert.deepEqual(saved().stakes.map(({ round }: { round: string }) => round), ["3", "5"]);
 });
