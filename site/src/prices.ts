@@ -49,6 +49,8 @@ function show(feed: (typeof feeds)[number]) {
   const address = engineAddress(feed.engine);
   /** The time of a price that was posted before this page asked for it. */
   let old: number | undefined;
+  /** Whether the line has what was posted before the page listened. */
+  let filled = false;
   const hear = (price: bigint) => {
     old = undefined;
     if (open) run.push({ at: performance.now(), price: Number(price) / 1e8 });
@@ -62,10 +64,12 @@ function show(feed: (typeof feeds)[number]) {
       const at = Number(value.at / 1_000_000n);
       // Some clocks are off by seconds.
       if (Date.now() - at > 60_000) old = at;
-      else if (run.length === 1) {
-        const [first] = run;
+      else if (!filled) {
+        filled = true;
+        const now = performance.now();
         const kept = await lately(flyby.client, address, at, SPAN_MS / 1000, 3);
-        run.unshift(...kept.map((p) => ({ at: first!.at - (at - p.at), price: p.price })));
+        const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
+        run.unshift(...before.filter((p) => p.at < run[0]!.at));
       }
     },
     take: (events) => {
