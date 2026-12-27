@@ -15,7 +15,7 @@
   <body>
     <main id="main" class="prices">
       <div class="opening">
-        <h1>Prices your contracts can read</h1>
+        <h1>Prices</h1>
         <p class="lede">On the session, the price can change with every block. Stellar has a slower copy.</p>
       </div>
 
@@ -31,19 +31,19 @@
 
       <section class="pair">
         <div>
-          <h2>Read it on the session</h2>
+          <h2>On the session</h2>
           <p>Your contract gets the price in the same call that settles a bet or fills an order. It also gets the price's time and how much it's been moving.</p>
           <p class="onward"><a href="/docs/prices/">Read a price in your contract</a></p>
         </div>
         <div>
-          <h2>Read it on Stellar</h2>
+          <h2>On Stellar</h2>
           <p>Our oracle writes a price when it has moved 0.1%, or after 45 seconds. It answers through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, as Reflector does.</p>
           <p class="onward"><a href="/docs/prices/#from-a-contract-on-stellar">Read it from Stellar</a></p>
         </div>
       </section>
 
       <section>
-        <h2>When a feed stops</h2>
+        <h2>Old prices</h2>
         <p>Bitcoin's price comes from Binance, and XLM's is an average of five exchanges. A feed stops when Binance or the exchanges go quiet, or when it's over 1% from <a href="https://stellarindex.io">Stellar Index</a>, our own average, or 10% from <a href="https://reflector.network">Reflector</a>. <a href="/docs/prices/">The full rules</a></p>
         <p class="after">A stopped feed keeps its last price and that price's time, so check the time in your contract.</p>
         <p class="onward">You're taking the operator's word for these prices, and no council checks them. Don't let real value depend on them alone. <a href="/security/">What could go wrong</a></p>

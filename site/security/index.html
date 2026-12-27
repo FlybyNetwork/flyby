@@ -15,12 +15,12 @@
   <body>
     <main id="main" class="security">
       <div class="opening">
-        <h1>What could go wrong with Flyby</h1>
+        <h1>Security</h1>
         <p class="lede">It's a prototype on testnet and nobody has audited it. Don't put anything of value on it.</p>
       </div>
 
       <section id="operator">
-        <h2>You're trusting one operator</h2>
+        <h2>One operator</h2>
         <p>
           It orders the calls and signs the commits. Stellar doesn't check its work, and there are no fraud proofs.
         </p>
@@ -49,7 +49,7 @@
       </section>
 
       <section id="council">
-        <h2>A council can check the operator</h2>
+        <h2>Council</h2>
         <p>
           <a href="/docs/council/">Its members run every block again</a>, and only sign what their own engine got too. The hub wants several
           signatures under each commit and cash-out. A bad operator then needs at least two members to help it, or the only one there is.
@@ -58,7 +58,7 @@
       </section>
 
       <section id="way-out">
-        <h2>Getting a record back without the operator</h2>
+        <h2>Way out</h2>
         <ol class="exit">
           <li><b>You ask</b><span>Your contract calls <code>request_undelegation</code>.</span></li>
           <li><b>The operator usually answers</b><span>The record is back in a few ledgers, with its latest state.</span></li>
@@ -78,7 +78,7 @@
       </section>
 
       <section id="unfinished">
-        <h2>What we haven't finished</h2>
+        <h2>Known limits</h2>
         <dl class="terms">
           <div><dt>No stakes</dt><dd>A council member who signs something wrong loses nothing. Members are fixed when the operator registers.</dd></div>
           <div><dt>Keys can't be changed</dt><dd>An operator's keys, and its members', can't be replaced or revoked. Without a council, anyone who steals them can take every deposit. If they're lost, deposits stay in the hub.</dd></div>
@@ -97,7 +97,7 @@
       </section>
 
       <section id="kept">
-        <h2>What's kept about you</h2>
+        <h2>Your data</h2>
         <dl class="terms">
           <div><dt>Your calls are public</dt><dd>Anyone can read every call and the address that made it, as on Stellar. Assume that's permanent.</dd></div>
           <div><dt>Keys stay in your browser</dt><dd>We never get them. If you clear the browser's data they're gone, with whatever was still on the session.</dd></div>
@@ -106,7 +106,7 @@
       </section>
 
       <section id="check">
-        <h2>Check it yourself</h2>
+        <h2>Verify it</h2>
         <p>The <a href="/explorer/">explorer</a> reads the hub's events straight from a Stellar node. These run our tests:</p>
         <pre data-name="In the repository"><code>(cd stellar && cargo test)
 (cd engine && cargo test)

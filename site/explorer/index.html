@@ -15,7 +15,7 @@
   <body>
     <main id="main" class="explorer">
       <div class="opening">
-        <h1>What's happening on Flyby right now</h1>
+        <h1>Explorer</h1>
         <p class="lede">Blocks and random values come from the session. Your browser reads the rest from a Stellar node.</p>
       </div>
       <dl class="readings" aria-label="Live figures">
@@ -26,13 +26,13 @@
       </dl>
 
       <section id="ledgers">
-        <h2>The last 120 ledgers</h2>
+        <h2>Last 120 ledgers</h2>
         <p id="ledgers-note">Taller bars had more events from this session.</p>
         <div id="bars" role="img" aria-label="Events in each of the last 120 ledgers"></div>
       </section>
 
       <section id="lookup">
-        <h2>Look up a contract</h2>
+        <h2>Contract lookup</h2>
         <form id="search">
           <label for="address">App or token address on Stellar</label>
           <div><input id="address" name="contract" spellcheck="false" autocomplete="off" placeholder="C…" /><button class="main" type="submit">Look it up</button><button id="clear" type="button" hidden>Show everything</button></div>
@@ -41,7 +41,7 @@
       </section>
 
       <section id="events">
-        <h2 id="events-title">Everything in the last hour</h2>
+        <h2 id="events-title">Last hour</h2>
         <div id="kinds" role="group" aria-label="Show"></div>
         <div class="wide" tabindex="0" role="region" aria-label="Events">
           <table>
@@ -54,7 +54,7 @@
       </section>
 
       <section id="random">
-        <h2>Random values checked in your browser</h2>
+        <h2>Random values</h2>
         <p>Your browser checks each proof as it arrives. <a href="/docs/random/#check-a-value">How the check works</a></p>
         <div class="wide" tabindex="0" role="region" aria-label="Random values">
           <table>
@@ -65,7 +65,7 @@
       </section>
 
       <section id="testnet">
-        <h2>Examples on Stellar testnet</h2>
+        <h2>Testnet examples</h2>
         <p>From earlier sessions, with an earlier version of the hub. The links go to a public block explorer.</p>
         <ul class="kept">
           <li><a href="https://testnet.steexp.com/tx/fc64e3c8aa98f97f44b5cfa227e72fdbc48c0d2db112e94864e5a7754f3d4a06">A record is handed over</a></li>
