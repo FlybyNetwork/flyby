@@ -1,5 +1,6 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { countUp } from "../../arrival.ts";
 import { $, buttons } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
@@ -29,7 +30,7 @@ const joined = join();
 const signIn = startSignIn({
   app: "budget",
   name: "Budget",
-  line: "You get 100 test XLM to hand out.",
+  arrival: async () => (await joined, me.arrival($("balance"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", now && !now.over ? "the open budget" : ""].filter(Boolean).join(" and ") || undefined,
@@ -48,9 +49,6 @@ let price: bigint | undefined;
 let running = false;
 /** The loop that spends. One that was stopped may still be asleep when the next starts. */
 let working: symbol | undefined;
-/** The test XLM to begin with, on their way. */
-let coming: Promise<void> | undefined;
-const money = () => (coming ??= patient(() => me.start(() => {}, () => {}), (text) => say(text)).finally(() => { coming = undefined; }));
 
 /** Seconds until the program has to stop. */
 const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) - clock.now()) / 1000) : 0);
@@ -76,7 +74,7 @@ const { on, say, draw } = buttons(() => [
 ], () => {
   const open = !!now && !now.over, secs = Math.max(0, left());
   $("balance").hidden = !signIn.who;
-  $("has").textContent = coming && !ready ? "–" : xlm(balance);
+  countUp($("has"), balance, TOKEN, xlm);
   $("left").textContent = xlm(now?.left ?? 0n);
   $("spent").textContent = xlm(now?.spent ?? 0n);
   $("ends").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
@@ -157,7 +155,6 @@ function show({ mine, approved, shops, found, stored }: Awaited<ReturnType<typeo
   price ??= stored;
   if (price !== undefined) for (const { amount, order } of shop.take()) receipt(amount, order, price);
   [balance, ready, earned, now] = [mine, approved && mine >= TOKEN, shops, found];
-  if (!ready && !coming && (!now || now.over) && !$("notice").textContent) say("Opening it brings 100 test XLM, worth nothing");
   draw();
 }
 
@@ -222,8 +219,8 @@ on("open", "", async () => {
   }
   const who = await signIn.need();
   if (!ready) {
-    say("Getting your test money. Stellar takes about 10 seconds.");
-    await money();
+    say("Getting your test money");
+    await signIn.money(say);
     await again();
   }
   if (amount > balance) throw new Error(`That is more than the ${xlm(balance)} XLM you have. Cash out, and the next budget starts with 100 again`);
@@ -240,7 +237,8 @@ on("open", "", async () => {
 on("add", "Adding to the budget", async () => {
   const amount = typed(value("amount"));
   await me.fund(me.place!.session, amount);
-  await again();
+  // What it changed is read while the next button works again.
+  void again();
   return `The program has ${xlm(amount)} XLM more to spend.`;
 });
 on("run", "", async () => {
@@ -286,11 +284,7 @@ const { again } = flyby.watch({
   },
 });
 
-signIn.onChange(() => {
-  // One that signed in elsewhere gets it there, or with the first press here.
-  if (!document.hidden) money().then(again).catch(console.warn);
-  void again();
-});
+signIn.onChange(() => void again());
 setInterval(draw, 250);
 $("notice").textContent = "";
 draw();
@@ -298,8 +292,9 @@ draw();
 // The page started over for whoever signed in, so what they pressed is pressed again.
 const wanted = signIn.wanted();
 if (wanted !== undefined) {
-  await again();
+  // They may be watching their first money come, or close that.
+  const isIn = await signIn.need().then(again).then(() => true, () => false);
   FIELDS.forEach((id, i) => { $<HTMLInputElement>(id).value = JSON.parse(wanted)[i]; });
   if (now && !now.over) say(RUNS);
-  else $("open").click();
+  else if (isIn) $("open").click();
 }

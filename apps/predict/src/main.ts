@@ -1,12 +1,12 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { countUp } from "../../arrival.ts";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
 import { typed, xlm } from "../../money.ts";
-import { patient } from "../../patient.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
@@ -27,7 +27,7 @@ const joined = join();
 const signIn = startSignIn({
   app: "predict",
   name: "Up or down",
-  line: `You get ${START} test XLM to play with.`,
+  arrival: async () => (await joined, me.arrival($("balance"))),
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => {
@@ -57,9 +57,6 @@ let balance = 0n;
 let ready = false;
 /** What whoever is signed in has was read once. */
 let isLooked = false;
-/** The test XLM to begin with, on their way. */
-let coming: Promise<void> | undefined;
-const deposit = () => (coming ??= patient(() => me.start(() => {}, () => {}), (text) => say(text)).finally(() => { coming = undefined; }));
 let price: bigint | undefined;
 /** Recent prices and their time on the session in milliseconds, to draw. */
 let trace: [at: number, price: number][] = [];
@@ -144,7 +141,7 @@ const { on, say, draw } = buttons(() => [
   ...(owed.length ? ["claim"] : []),
 ], () => {
   $("balance").hidden = !signIn.who;
-  $("has").textContent = !isLooked || (coming && !ready) ? "–" : xlm(balance + toCollect());
+  if (isLooked) countUp($("has"), balance + toCollect(), TOKEN, xlm);
   $("price").textContent = price === undefined ? "–" : dollars(price);
 
   const isNow = !!market && open() === Number(market.open), { pots, mine } = isNow ? riding : NOTHING;
@@ -269,23 +266,12 @@ const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigin
 const stands = (round: bigint) => round === BigInt(open()) && left() > CLOSED_MS;
 const isLate = (round: bigint) => `You are in. Bets on ${named(round)} have closed, so nothing was placed. Press again for the next round.`;
 
-/** A side was pressed by somebody who cannot stake yet, and that gets them what they need. */
-let isSeating = false;
-async function money() {
-  await deposit();
+/** A side was pressed by somebody who may not be able to stake yet, and that gets them what they need. */
+const sit = (pressed: Pressed) => seated(signIn, pressed, () => ready, again, async () => {
+  say("Getting your test money");
+  await signIn.money(say);
   await again();
-}
-async function sit(pressed: Pressed) {
-  isSeating = true;
-  try {
-    return await seated(signIn, pressed, () => ready, again, () => {
-      say("Getting your test money. Stellar takes about 10 seconds.");
-      return money();
-    });
-  } finally {
-    isSeating = false;
-  }
-}
+});
 
 for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
@@ -365,10 +351,7 @@ setInterval(() => {
   asked = performance.now();
   again().catch((e) => console.warn("Could not read the market:", e));
 }, 100);
-signIn.onChange(() => {
-  // A stake that waits for the sign-in gets the money itself.
-  if (!isSeating) again().then(() => (ready ? undefined : money())).catch(console.warn);
-});
+signIn.onChange(() => void again());
 $("notice").textContent = "";
 draw();
 chart();
@@ -377,9 +360,10 @@ chart();
 const pressed = signIn.wanted();
 if (pressed !== undefined) {
   const { up, round, amount }: Pressed = JSON.parse(pressed);
-  await again().catch(console.warn);
+  // They may be watching their first money come, or close that.
+  const isIn = await signIn.need().then(again).then(() => true, () => false);
   // After the wait, in which it could be changed.
   $<HTMLInputElement>("amount").value = amount;
-  if (ready && stands(BigInt(round))) $(up ? "stakeup" : "stakedown").click();
-  else say(ready ? isLate(BigInt(round)) : "You are in. Press Up or Down to bet.");
+  if (isIn && ready && stands(BigInt(round))) $(up ? "stakeup" : "stakedown").click();
+  else say(isIn && ready ? isLate(BigInt(round)) : "You are in. Press Up or Down to bet.");
 }

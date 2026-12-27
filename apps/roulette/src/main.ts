@@ -3,6 +3,7 @@ import "@fontsource-variable/geist-mono";
 import { engineAddress, NotTaken, refusal } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import type { ContractAddress } from "@thruputchain/client";
+import { countUp, SHORT } from "../../arrival.ts";
 import { $, choices, guesses } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { crowdedOut } from "../../closing.ts";
@@ -16,7 +17,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { seated, tappedBefore } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { type Bets, BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { type Bets, BETS_MS, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, LEAST, lying, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** A chip put down later than this before bets close would hardly get there. */
@@ -40,7 +41,20 @@ const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, a
 const signIn = startSignIn({
   app: "roulette",
   name: "Roulette",
-  line: "You get 1,000 test dollars to play with.",
+  arrival: async () => {
+    const { player } = await joined;
+    return {
+      beside: document.querySelector<HTMLElement>(".money")!,
+      amount: 1000,
+      text: (amount) => `$${amount.toLocaleString("en")}`,
+      isHere: async () => (await player.funds()).held >= LEAST,
+      bring: async (at) => {
+        at(0, SHORT);
+        await gift.ready();
+        at(1, SHORT);
+      },
+    };
+  },
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   stays: () => {
@@ -73,8 +87,6 @@ const counted = new Set<number>();
 /** The last ball that this player had chips on, to be told while the next bets are open. */
 let last: { round: number; number: number; brought: string; isWon: boolean } | undefined;
 let chip = 1;
-/** The first dollars were asked for and are not shown yet. */
-let isGetting = false;
 /** What the row of numbers shows: a table, without its newest number while that ball runs. */
 let shown: Latest | undefined;
 let shownFrom = 0;
@@ -162,9 +174,7 @@ function draw() {
   $("result").className = result > 0n ? "up" : "";
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   // A chip can be down before the dollars it is paid with are here.
-  const comes = money !== undefined && (money < 0n || (isGetting && money < LEAST));
-  $("balance").classList.toggle("comes", comes);
-  put($("balance"), money === undefined ? "–" : comes ? "Getting test dollars" : dollars(money));
+  if (money !== undefined) countUp($("balance"), money > 0n ? money : 0n, DOLLAR, dollars);
 
   // The session knows the number before the ball shows it.
   const from = table && now < rests(table.round) ? 1 : 0;
@@ -358,28 +368,13 @@ const joined = join().then(({ flyby, contracts }) => {
   });
   again = watched.again;
 
-  // A page that nobody is at asks for no dollars. One who signed in and moves the pointer or presses a key has them before the first chip.
-  const early = () => {
-    if (document.hidden || !signIn.who) return;
-    removeEventListener("pointermove", early);
-    removeEventListener("keydown", early);
-    document.removeEventListener("visibilitychange", early);
-    isGetting = true;
-    gift.ready().then(again).catch(console.warn).finally(() => (isGetting = false));
-  };
-  addEventListener("pointermove", early);
-  addEventListener("keydown", early);
-  // A finger gives no sign before it taps, so there someone who stays is enough.
-  if (matchMedia("(pointer: coarse)").matches) {
-    setTimeout(early, 1000);
-    document.addEventListener("visibilitychange", early);
-  }
-  signIn.onChange(early);
+  signIn.onChange(() => void again());
   const tap = tappedBefore(signIn, () => roundAt(clock.now()).isOpen, say);
   if (tap) {
     chip = CHIPS.find((one) => one === tap.chip) ?? chip;
     pickChip(chip);
-    void bet(tap.spot);
+    // They may be watching their first dollars come, or close that.
+    signIn.need().then(() => bet(tap.spot), () => {});
   }
   return { flyby, player };
 });

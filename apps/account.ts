@@ -1,8 +1,11 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { addressOf, type ContractSigner, engineAddress, type Flyby, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, type ContractSigner, engineAddress, type Flyby, friendbot, NotTaken, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { STORAGE } from "./storage.ts";
+import { type Arrival, type Places, SHORT } from "./arrival.ts";
+import { xlm } from "./money.ts";
+import { fund, STORAGE } from "./storage.ts";
+import { brief } from "./who.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
 export type How = "test" | "wallet" | "passkey";
@@ -12,6 +15,10 @@ const FEES = TOKEN;
 const RESERVE = TOKEN / 2n;
 /** After this long, no payment that a wallet was asked for can still land. */
 const TOO_OLD_MS = 15 * 60_000;
+/** After this long, what the faucet was asked for does not come any more. */
+const ASKED_MS = 5000;
+/** What the faucet gives at once, at most. */
+const MOST_XLM = 1000n * TOKEN;
 
 /** The wallet's account has too little for a deposit. */
 export class TooLittle extends Error {}
@@ -132,23 +139,105 @@ export class Account {
     return allowed.every((amount) => amount >= this.options.start);
   }
 
+  /** For the sign-in: the test money that a new player starts with. Once they had it, more comes only if they ask. */
+  arrival(beside: HTMLElement): Arrival {
+    const given = `${this.options.name}-given-${this.flyby.status.hub}-${this.flyby.status.operator}-${toBase58(this.address)}`;
+    const long: Places = [["Friendbot", "Stellar's test faucet"], ["Stellar", brief(this.stellar.publicKey())], ["Flyby", "Your balance"]];
+    return {
+      beside,
+      amount: Number(this.options.start / TOKEN),
+      text: (amount) => `${xlm(BigInt(amount) * TOKEN)} XLM`,
+      isHere: async () => !!localStorage.getItem(given) || (await this.balance()) >= TOKEN,
+      bring: async (at) => {
+        let way = SHORT;
+        at(0, way);
+        await this.start((step) => {
+          if (step === 1) at(1, way);
+          if (step === 3) at(way.length - 1, way);
+        }, () => {}, undefined, () => at(0, (way = long)));
+        localStorage.setItem(given, "yes");
+      },
+    };
+  }
+
   /** Puts test money in play, from a wallet or a passkey's account if there is one; `at` is told each step
    * as it starts, `sent` the deposit's transaction. A step an earlier try finished is
-   * not done again. */
-  async start(at: (step: number) => void, sent: (hash: string) => void, wallet?: StellarSigner | ContractSigner) {
+   * not done again. Without a wallet it comes from the faucet at once, or if that has none, from Stellar: then `far` is told. */
+  start(at: (step: number) => void, sent: (hash: string) => void, wallet?: StellarSigner | ContractSigner, far = () => {}): Promise<void> {
+    // Of two tabs the second finds the money there. A wallet may take minutes to answer, and nobody waits for that.
+    return wallet ? this.putIn(at, sent, far, wallet) : navigator.locks.request(`${this.deposits}-${toBase58(this.address)}`, () => this.putIn(at, sent, far));
+  }
+
+  /** Test XLM from the faucet's stock on the session. False if it gives none. */
+  private async stocked() {
+    const place = `${this.options.name}-xlm-asked-${this.flyby.status.hub}-${toBase58(this.address)}`;
+    const comes = async (until: number) => {
+      while ((await this.balance()) < TOKEN) {
+        if (Date.now() > until) return false;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+      localStorage.removeItem(place);
+      return true;
+    };
+    // An earlier page may have asked, and gone before the answer.
+    const before = Number(localStorage.getItem(place));
+    if (before && (await comes(before + ASKED_MS))) return true;
+    localStorage.setItem(place, String(Date.now()));
+    try {
+      if (await this.flyby.faucet(this.address, undefined, STORAGE, Number(this.options.start / TOKEN))) {
+        // Not from elsewhere as well, though this one is late.
+        if (!(await comes(Date.now() + ASKED_MS))) throw new Error("The XLM has not arrived");
+        return true;
+      }
+    } catch (e) {
+      // Any other failure may have been only of the answer.
+      if (e instanceof NotTaken) localStorage.removeItem(place);
+      throw e;
+    }
+    localStorage.removeItem(place);
+    return false;
+  }
+
+  private async putIn(at: (step: number) => void, sent: (hash: string) => void, far: () => void, wallet?: StellarSigner | ContractSigner) {
     const { start } = this.options;
+    const { network } = this.flyby.status;
     const from = wallet ?? this.stellar;
     const account = addressOf(from);
     at(0);
-    const stellar = openRpc(this.flyby.status.network);
+    const stellar = openRpc(network);
     // A contract is not listed as an account; a passkey's was made and filled just before.
     const contract = !!wallet && "payer" in wallet;
-    const exists = contract || (await stellar.getAccount(account).then(() => true, () => false));
-    await this.flyby.faucet(this.address, exists ? undefined : account, STORAGE).catch((e) => {
+    const isThere = async () => contract || stellar.getAccount(account).then(() => true, () => false);
+    const allow = async () => {
+      for (const token of this.options.spends) {
+        if ((await this.allowed(token)) < start) await this.flyby.approve(this.wallet, token, this.app, start * 1000n);
+      }
+    };
+    // It can leave only to an account that is there, as that of whoever signed in, and this page's own is made on the long way.
+    if (!wallet && owner() && start <= MOST_XLM && !this.kept(account).get()) {
+      const isHere = (await this.balance()) >= TOKEN;
+      if (isHere) await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
+      const isGiven = isHere || (await this.stocked().catch(async (e) => {
+        if (!(await isThere())) throw e;
+        console.warn("No XLM from the faucet:", e);
+        return false;
+      }));
+      if (isGiven) {
+        at(3);
+        return allow();
+      }
+    }
+    far();
+    const exists = await isThere();
+    const storage = fund(this.flyby, this.address).catch((e) => {
       // One who was here before may need nothing more, and the next steps tell if not.
       if (!exists) throw e;
       console.warn("No new funds:", e);
     });
+    // Beside the deposit, as it takes only the session: that the app may take the money.
+    const allowing = storage.then(allow);
+    allowing.catch(() => {});
+    await Promise.all([storage, exists ? undefined : friendbot(network, account)]);
     // Asked before the balance, as its arrival ends the wait for it.
     const coming = !!this.chosen
       && (!!this.kept(this.chosen).get() || Date.now() - Number(localStorage.getItem(this.askedAt)) < TOO_OLD_MS);
@@ -166,7 +255,7 @@ export class Account {
         if (balance < start + FEES + RESERVE * BigInt(2 + numSubEntries)) throw new TooLittle();
       }
       // The page's own account is used up after some hundred lost deposits.
-      if (!wallet && !kept.get()) await refill(this.flyby.status.network, account, start + FEES + RESERVE * 2n);
+      if (!wallet && exists && !kept.get()) await refill(network, account, start + FEES + RESERVE * 2n);
       let end = Number.POSITIVE_INFINITY;
       let arrived = false;
       // The wallet may answer late, and other money may arrive first and end what is kept.
@@ -195,9 +284,7 @@ export class Account {
       await Promise.race([arrival, deposit.then(() => arrival)]);
     }
     at(3);
-    for (const token of this.options.spends) {
-      if ((await this.allowed(token)) < start) await this.flyby.approve(this.wallet, token, this.app, start * 1000n);
-    }
+    await allowing;
   }
 
   /** Sends all there is of a token to `to`, which must be the account the player was shown. `paid` is told once

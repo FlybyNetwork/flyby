@@ -49,9 +49,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 var(--edge); border-bottom: 1px solid var(--line); }
 h1 { flex: 1; font-size: 1rem; }
-.money span { color: var(--soft); font-size: 0.8125rem; }
-.money:has(.comes) span { display: none; }
-.money .comes { font: 400 0.8125rem "Geist Variable", system-ui, sans-serif; color: var(--soft); }
+.money > span:first-child { color: var(--soft); font-size: 0.8125rem; }
 .money b { margin-left: 0.35rem; font: 500 0.9375rem var(--mono); color: var(--ink); }
 /* As high for a finger as the header. */
 #mute, #cash { position: relative; }
@@ -274,7 +272,7 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
 @media (max-width: 30rem) {
   #look dl div { grid-template-columns: 1fr; }
   header { flex-wrap: wrap; gap: 0.5rem; height: auto; min-height: 3rem; }
-  .money span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  .money > span:first-child { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
   .money b { margin: 0; font-size: 0.8125rem; }
   #cash { padding: 0 0.55rem; font-size: 0.8125rem; white-space: nowrap; }
   #mute { width: 2rem; }

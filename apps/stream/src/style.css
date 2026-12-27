@@ -10,6 +10,7 @@
   --sign-accent: #f7f8f8;
   --sign-on-accent: #08090a;
   --sign-radius: 10px;
+  --sign-live: var(--flight);
   --sign-font: "Geist Variable", system-ui, sans-serif;
   --sign-title-font: var(--sign-font);
   --line: #212327;
