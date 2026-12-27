@@ -49,6 +49,15 @@ test("leaves alone what the page says by then", async () => {
   assert.equal(notice.textContent, "It ended up. You won.");
 });
 
+test("arrival is told where the page has cleared its notice", async () => {
+  const me = player();
+  notice.textContent = await cashOut(me, testnet, async () => {});
+  notice.textContent = "";
+  me.paid();
+  await turn();
+  assert.equal(notice.textContent, THERE);
+});
+
 test("an earlier cash-out of as much does not count as this one", async () => {
   const [first, second] = [player(), player()];
   notice.textContent = await cashOut(first, testnet, async () => {});

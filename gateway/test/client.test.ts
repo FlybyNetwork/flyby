@@ -264,31 +264,49 @@ async function deposit(t: TestContext, asks: { theft?: boolean; fee?: string }) 
   return { done, sent, kept: () => kept };
 }
 
-test("a cash-out that Stellar paid while the computer slept is heard of after it wakes", async (t) => {
+/** Waits for a cash-out of 100 with a clock that the test moves. `look` is what Stellar shows as paid by then. */
+async function waiting(t: TestContext, look: () => Promise<bigint>) {
   const [hub, token] = [1, 2].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string];
   const { url } = await gateway(t, () => {}, { operator: 3, hub, tokens: [{ stellar: token, engine: toBase58(contract) }] });
   const flyby = await openFlyby(url);
-  let [paid, asked, awake] = [0n, 0, true];
   t.mock.method(flyby_engine.v0_1.ExitEvent, "singleFromReceipt", () => ({ topics: { player: contract }, fields: { to: { case: "Contract", value: [new Uint8Array(32).fill(3)] }, total: 100n } }));
-  t.mock.method(stellar.Server.prototype, "simulateTransaction", async () => {
-    asked++;
-    if (!awake) throw new Error("offline");
-    return { _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder(), result: { auth: [], retval: nativeToScVal(paid, { type: "i128" }) } };
-  });
+  t.mock.method(stellar.Server.prototype, "simulateTransaction", async () => ({
+    _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder(),
+    result: { auth: [], retval: nativeToScVal(await look(), { type: "i128" }) },
+  }));
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   const turns = async () => { for (let i = 0; i < 50; i++) await new Promise((done) => setImmediate(done)); };
-  let there = false;
-  const wait = flyby.paidOut(contract, {} as never).then(() => (there = true));
+  let ended: unknown;
+  flyby.paidOut(contract, {} as never).then(() => (ended = "paid"), (e) => (ended = e.message));
   await turns();
-  assert.deepEqual([asked, there], [1, false]);
+  return { ended: () => ended, async pass(ms: number) { t.mock.timers.tick(ms); await turns(); } };
+}
+
+test("a cash-out that Stellar paid while the computer slept is heard of after it wakes", async (t) => {
+  let [paid, awake] = [0n, true];
+  const wait = await waiting(t, async () => {
+    if (!awake) throw new Error("offline");
+    return paid;
+  });
+  assert.equal(wait.ended(), undefined);
   // It sleeps for an hour, and its network comes back a moment after it does.
   [paid, awake] = [100n, false];
-  t.mock.timers.tick(3_600_000);
-  await turns();
+  await wait.pass(3_600_000);
+  assert.equal(wait.ended(), undefined);
   awake = true;
-  t.mock.timers.tick(2000);
-  await wait;
-  assert.equal(asked, 3);
+  await wait.pass(2000);
+  assert.equal(wait.ended(), "paid");
+});
+
+test("the wait for a cash-out ends after ten minutes, also if each answer takes long", async (t) => {
+  const wait = await waiting(t, () => new Promise((_, lost) => setTimeout(lost, 30_000, new Error("no answer"))));
+  let waited = 0;
+  while (!wait.ended() && waited < 3_600_000) {
+    await wait.pass(1000);
+    waited += 1000;
+  }
+  assert.equal(wait.ended(), "Stellar does not show the cash-out yet");
+  assert(waited >= 600_000 && waited <= 640_000, `${waited}`);
 });
 
 test("a deposit is not signed if the Stellar server asks for more than it", async (t) => {

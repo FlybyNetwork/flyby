@@ -18,7 +18,7 @@ export async function cashOut(me: Pick<Account, "account" | "cashOut">, { status
   // After a turn, as the page shows what this returns first.
   void there.then(() => setTimeout(() => {
     const notice = $("notice");
-    if (mine !== latest || notice.textContent !== going) return;
+    if (mine !== latest || !["", going].includes(notice.textContent)) return;
     notice.textContent = `${sum} has arrived at ${account} on Stellar.`;
     if (!status.network.passphrase.startsWith("Test")) return;
     const look = document.createElement("a");

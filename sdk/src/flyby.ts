@@ -295,13 +295,17 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const { topics, fields } = flyby_engine.v0_1.ExitEvent.singleFromReceipt(receipt, { address: token });
       const paid = { operator: status.operator, token: stellar, player: topics.player, to: fromEngine(fields.to) };
       let why: unknown;
-      for (let looks = 300; looks > 0; looks--, await new Promise((done) => setTimeout(done, 2000))) {
+      for (let left = 600_000; left > 0;) {
+        const from = Date.now();
         try {
           // Both count everything this player ever sent there.
           if ((await hub.paid(paid)).result >= fields.total) return;
         } catch (e) {
           why = e;
         }
+        await new Promise((done) => setTimeout(done, 2000));
+        // More than a minute for one look is sleep.
+        left -= Math.min(Date.now() - from, 60_000);
       }
       throw new Error("Stellar does not show the cash-out yet", { cause: why });
     },
