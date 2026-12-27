@@ -23,7 +23,8 @@ Stellar takes it, and an app can take its record home without the operator.
 - **Open ended.** A record is just bytes. Flyby knows nothing about the apps on
   it; ordinary Thruput contracts run on a session unchanged.
 - **Tapline**, a tap-trading game in `apps/tapline`, is the reference app. Its contract
-  and page use only what every other app can use.
+  and page use only what every other app can use. When a session is nearly full, only cash-outs and the ways out
+  that its operator lists still pass, and the public session lists those of our own apps.
 - **Overgrow**, a garden game for eight in `apps/overgrow`, holds no money at all.
   Its garden grows on a timer and random values, and the top 20 players, computer players
   among them, are written to Stellar after every round won.
