@@ -1,0 +1,61 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "../../../signin.css";
+
+/* Amber is only for what is live, one's own or winning; yellow for a shot on its way; red for loss and danger. */
+:root {
+  color-scheme: dark;
+  --ground: #08090a;
+  --panel: #0f1011;
+  --raised: #1a1b1e;
+  --line: #212327;
+  --edge: #34363c;
+  --ink: #f7f8f8;
+  --text: #b4b8c0;
+  --soft: #8a8f98;
+  --live: #dcab55;
+  --loss: #ff7d66;
+  --sans: "Geist Variable", system-ui, sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --sign-ground: var(--panel);
+  --sign-ink: var(--ink);
+  --sign-quiet: var(--soft);
+  --sign-line: var(--edge);
+  --sign-accent: var(--ink);
+  --sign-on-accent: var(--ground);
+  --sign-radius: 3px;
+  --sign-font: var(--sans);
+  --sign-title-font: var(--sans);
+}
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--ground); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+
+/* The button of the screens before, over and after a match (see loadFailed.ts and playMode.ts). */
+.hf-btn { min-height: 44px; padding: 0 22px; border: 1px solid var(--ink); border-radius: 3px; background: var(--ink); color: var(--ground); font: 500 14px/1 var(--sans); cursor: pointer; }
+.hf-btn:hover, .hf-btn.hf-hover { background: #dfe1e4; border-color: #dfe1e4; }
+.hf-btn:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+.hf-btn:disabled { background: var(--raised); border-color: var(--raised); color: var(--soft); cursor: default; }
+.hf-btn.quiet { background: rgb(8 9 10 / 0.6); border-color: var(--edge); color: var(--ink); }
+.hf-btn.quiet:hover, .hf-btn.quiet.hf-hover { background: var(--raised); border-color: var(--soft); }
+.hf-btns { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.hf-slim .hf-btn, #boot.asks .hf-btn { min-height: 36px; padding: 0 14px; font-size: 13px; }
+
+/* While the game gets ready, and what went wrong with that. */
+#boot { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: var(--ground); color: var(--ink); font: 500 15px/1.4 var(--sans); transition: opacity 0.4s; }
+/* Its message and button along the top, over a finished match's result. */
+#boot.asks { flex-direction: row; align-items: flex-start; padding-top: 8px; }
+#boot.done { opacity: 0; pointer-events: none; }
+#boot .hf-tip { max-width: 36em; margin: 0; padding: 0 24px; font-weight: 400; text-align: center; color: var(--soft); }
+#boot .hf-tip:empty { display: none; }
+#boot :is(.hf-nogpu, .hf-failed) { max-width: 34em; padding: 24px; font-weight: 400; line-height: 1.55; }
+#boot .hf-nogpu h1 { margin: 0 0 12px; font: 500 26px/1.2 var(--sans); letter-spacing: -0.02em; }
+#boot .hf-nogpu p { margin: 6px 0; color: var(--text); }
+#boot :is(.hf-nogpu, .hf-failed) .hf-btn { margin: 20px 0; }
+#boot .hf-failed { display: flex; flex-direction: column; align-items: center; text-align: center; }
+#boot .hf-failed p { margin: 0; }
+#boot :is(.hf-nogpu-code, .hf-failed-dev) { color: var(--soft); font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
+#boot .hf-bar { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#boot .hf-track { width: min(360px, 70vw); height: 2px; background: var(--line); overflow: hidden; }
+#boot .hf-fill { height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform 0.25s linear; }
+#boot .hf-line { color: var(--soft); font: 400 13px/1.4 var(--mono); }

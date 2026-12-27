@@ -2,6 +2,7 @@
 // player's own seat is stepped here on the game's rules, tick for tick as the page predicts it, and told to the
 // contract as whole places and shots; what the contract says of everyone comes back as the server's messages. Where
 // the two differ the contract is right, and the page is moved, hurt or put back as by its own server.
+import { called } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { playerViews } from "../../rules/js/host.ts";
 import { PORT_KEYS } from "../core/loadouts.ts";
@@ -187,50 +188,6 @@ export const CROUCHED = 1,
   SPRINTS = 4,
   RELOADS = 8;
 const WARDEN = WEAPONS.findIndex((w) => w.id === "warden");
-const FIRST = [
-  "Lucky",
-  "Dusty",
-  "Tin",
-  "Salty",
-  "Loud",
-  "Quiet",
-  "Iron",
-  "Rusty",
-  "Grim",
-  "Stray",
-  "Cold",
-  "Swift",
-  "Crooked",
-  "Brass",
-  "Jolly",
-  "Sleepy",
-];
-const LAST = [
-  "Gull",
-  "Crane",
-  "Heron",
-  "Anchor",
-  "Bosun",
-  "Rigger",
-  "Diver",
-  "Pilot",
-  "Docker",
-  "Sailor",
-  "Tern",
-  "Cannon",
-  "Pike",
-  "Raven",
-  "Ringer",
-  "Otter",
-];
-/** The computer players' addresses. */
-export const machines = new Set<string>();
-/** From the address alone, so everybody reads the same name and it never changes. */
-const called = (name: string) => {
-  let h = 7;
-  for (const c of name) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
-  return `${FIRST[h & 15]} ${LAST[(h >>> 4) & 15]}${machines.has(name) ? " (bot)" : ""}`;
-};
 /** From the address alone too: a page that got in again knows its player by it, and by the arena's name whether it is the same one. */
 const number = (name: string) => {
   let h = 0x811c9dc5;

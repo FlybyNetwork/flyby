@@ -1,53 +1,93 @@
 // The game's front door, its main menu: Play on a dark screen, then Settings. It is drawn before the game's code arrives;
 // the game loads behind it, Play greyed under the loading bar until it is ready.
 import { standIns } from "virtual:packs";
-import photo from "../../../src/dock.webp";
 import { ARENAS, choose, keep, titleOf, willed } from "../../../src/arenas.ts";
+import type { SignIn } from "../../../../signin.ts";
 import type { SettingsStore } from "../core/settings.ts";
+import type { ArenaView } from "./arenaView.ts";
 import { inviteButton, regionList, type RegionList } from "./regionList.ts";
 
 const CSS = `
-.hf-door{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;overflow:auto;padding:24px;background:linear-gradient(90deg,rgba(8,10,12,.94),rgba(8,10,12,.8) 38%,rgba(8,10,12,.12) 72%),#0b0d0f url(${photo}) center/cover;color-scheme:dark;font:600 13px/1 system-ui,-apple-system,'Segoe UI',sans-serif;color:#eef1f4}
-.hf-door .hf-cols{box-sizing:border-box;padding:0 6vw;display:flex;flex-direction:column-reverse;align-items:flex-start;flex:none;gap:28px;width:100%;margin:auto}
-.hf-door form{display:flex;flex-direction:column;flex:none;width:min(clamp(340px,26vw,480px),100%)}
-.hf-door small{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#aab3bd}
-.hf-door .hf-lead{margin:0 0 26px;font-size:15px;color:#d4dae0}
-.hf-door h1{margin:10px 0 18px;font:800 clamp(40px,3.4vw,60px)/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.16em;text-transform:uppercase}
-.hf-door button{height:46px;margin-top:14px;background:#f4c95d;border:0;border-radius:3px;font:700 13px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#14171b;cursor:pointer}
-.hf-door button:hover{background:#f7d57e}
-.hf-door button:focus-visible{outline:2px solid #eef1f4;outline-offset:2px}
-.hf-door button:disabled{background:#3a3f45;color:#8a939d;cursor:default}
-.hf-door button span{display:block;margin-top:5px;font:500 12px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:0;text-transform:none;color:#d4dae0}
-.hf-door button span:empty{display:none}
-.hf-door .hf-where{display:flex;align-items:baseline;justify-content:space-between}
-.hf-door .hf-where button{height:auto;margin:-8px;padding:8px;background:none;font:500 12px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:0;text-transform:none;color:#d4dae0;text-decoration:underline;text-underline-offset:3px}
-.hf-door .hf-where button:hover{background:none;color:#fff}
-.hf-door .hf-load{margin-top:22px}
-.hf-door .hf-load:empty{display:none}
-.hf-door .hf-load .hf-bar{display:flex;flex-direction:column;gap:8px}
-.hf-door .hf-load .hf-track{height:4px;background:#23282e;overflow:hidden}
-.hf-door .hf-load .hf-fill{height:100%;background:#f4c95d;transform:scaleX(0);transform-origin:left;transition:transform .25s linear}
-.hf-door .hf-load .hf-line,.hf-door .hf-load .hf-parts{font:500 12px/1.5 ui-monospace,Menlo,monospace;color:#aab3bd}
-.hf-door .hf-load .hf-parts{color:#8a939d}
+.hf-door{position:fixed;inset:0;z-index:50;display:grid;grid-template:56px minmax(0,1fr) auto / minmax(0,1fr);overflow:auto;background:var(--ground);color:var(--ink);font:400 14px/1.45 var(--sans)}
+.hf-door *{box-sizing:border-box}
+.hf-door header,.hf-door footer{position:relative;z-index:2;display:flex;align-items:center;gap:4px 8px;padding:0 24px}
+.hf-door header{border-bottom:1px solid var(--line)}
+.hf-door footer{flex-wrap:wrap;gap:4px 20px;padding-block:8px;border-top:1px solid var(--line);background:var(--ground);color:var(--soft);font-size:13px}
+.hf-door header>b{margin-right:auto;font-size:15px;font-weight:600;letter-spacing:-.01em}
+.hf-door :is(nav,footer) :is(a,button),.hf-door .hf-where button{display:inline-flex;align-items:center;min-height:36px;margin:0;padding:0 10px;border:0;border-radius:3px;background:none;color:var(--soft);font:400 14px/1 var(--sans);text-decoration:none;cursor:pointer}
+.hf-door :is(nav,footer) :is(a,button):hover,.hf-door .hf-where button:hover{color:var(--ink)}
+.hf-door footer a{margin-left:-10px;font-size:13px;line-height:inherit}
+.hf-door :is(a,button):focus-visible{outline:2px solid var(--live);outline-offset:2px}
+.hf-door nav{display:flex}
+.hf-door [data-sign]{margin-left:8px}
+.hf-door .hf-sign:not([data-sign]){visibility:hidden;width:132px;height:36px}
+.hf-door .hf-cols{position:relative;display:flex;align-items:center;min-height:0;padding:20px 24px 20px clamp(24px,4.4vw,96px)}
+.hf-door form{position:relative;z-index:1;display:flex;flex-direction:column;flex:none;width:372px;max-width:100%}
+.hf-door h1{margin:0;font:500 44px/1.05 var(--sans);letter-spacing:-.04em;text-wrap:balance}
+.hf-door .hf-lead{margin:12px 0 0;font-size:16px;color:var(--text)}
+.hf-door p{margin:12px 0 0;color:var(--soft)}
+.hf-door .hf-why{color:var(--live)}
+.hf-door .hf-where{display:flex;align-items:center;justify-content:space-between;min-height:36px;margin-top:24px;color:var(--soft)}
+.hf-door .hf-where button{margin-right:-10px}
+.hf-door .hf-big{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-height:56px;margin-top:20px;padding:0 16px;border:1px solid var(--ink);border-radius:3px;background:var(--ink);color:var(--ground);font:600 17px/1.2 var(--sans);cursor:pointer}
+.hf-door .hf-big:hover{background:#dfe1e4;border-color:#dfe1e4}
+.hf-door .hf-big:disabled{background:var(--panel);border-color:var(--edge);color:var(--text);cursor:default}
+.hf-door .hf-big span{margin-top:3px;font:400 13px/1.3 var(--sans);color:var(--soft)}
+.hf-door .hf-big span:empty{display:none}
+.hf-door .hf-load{min-height:40px;margin-top:12px}
+.hf-door .hf-load .hf-track{height:2px;background:var(--line);overflow:hidden}
+.hf-door .hf-load .hf-fill{height:100%;background:var(--ink);transform:scaleX(0);transform-origin:left;transition:transform .25s linear}
+.hf-door .hf-load .hf-line{margin-top:8px;font:400 13px/1.45 var(--mono);color:var(--soft)}
+.hf-door .hf-load .hf-parts{display:none}
 .hf-door .hf-load p{margin:0}
-.hf-door .hf-load [role=alert]{color:#ff8a7a}
-.hf-door .hf-failed{display:flex;flex-direction:column}
-.hf-door p{margin:14px 0 0;font-weight:500;line-height:1.5;color:#aab3bd}
+.hf-door .hf-load [role=alert]{color:var(--loss)}
+.hf-door .hf-failed{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
 .hf-door .hf-voice{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.hf-door nav{display:flex;flex:none;gap:28px;margin-top:24px}
-.hf-door nav a,.hf-door nav button{height:auto;margin:-14px -10px;padding:14px 10px;background:none;font:600 12px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8a939d;text-decoration:none}
-.hf-door nav a:hover,.hf-door nav button:hover{background:none;color:#eef1f4}
+.hf-door .hf-stage{position:absolute;inset:0 0 0 calc(clamp(24px,4.4vw,96px) + 372px);opacity:0;transition:opacity .5s}
+.hf-door .hf-stage.on{opacity:1}
+.hf-door .hf-stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.hf-door .hf-list{position:absolute;top:20px;right:24px;width:248px}
+.hf-door .hf-list p{display:flex;justify-content:space-between;margin:0 0 8px;font-size:13px;color:var(--soft)}
+.hf-door .hf-list.on p span::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;background:var(--live)}
+.hf-door .hf-list b{font:400 13px/1.45 var(--mono);color:var(--text)}
+.hf-door .hf-list ol{margin:0;padding:0;list-style:none}
+.hf-door .hf-list li{display:flex;align-items:center;gap:10px;height:28px;border-top:1px solid var(--line);font-size:13px;color:var(--text)}
+.hf-door .hf-list li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hf-door .hf-list li i{width:9px;font:400 12px/1 var(--mono);color:var(--soft)}
+.hf-door .hf-list li.best :is(span,b){color:var(--live)}
+.hf-door .hf-keys{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 0 auto;padding:0;list-style:none}
+.hf-door .hf-keys li{display:flex;align-items:center;gap:7px}
+.hf-door kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border:1px solid var(--edge);border-radius:3px;color:var(--text);font:400 12px/1 var(--mono)}
+.hf-door kbd+kbd{margin-left:-4px}
 .hf-door~.hf-set{z-index:60}
-.hf-door .hf-warn{box-sizing:border-box;width:min(clamp(340px,26vw,480px),100%);padding:16px 18px 18px;background:rgba(244,201,93,.07);border:1px solid rgba(244,201,93,.35);border-left:3px solid #f4c95d;border-radius:3px}
-.hf-door .hf-warn small{display:block;color:#f4c95d}
-.hf-door .hf-warn b{display:block;margin-top:12px;font:700 14px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;color:#eef1f4}
-.hf-door .hf-warn p{margin:4px 0 0;font-size:13px}
-.hf-door .hf-warn button{height:34px;margin-top:16px;padding:0 16px;background:none;border:1px solid rgba(238,241,244,.3);font-size:12px;color:#eef1f4}
-.hf-door .hf-warn button:hover{background:rgba(255,255,255,.08)}
+.hf-door .hf-warn{position:absolute;z-index:3;right:24px;bottom:20px;width:min(380px,calc(100% - 48px));padding:16px 18px;background:var(--panel);border:1px solid var(--edge);border-left:2px solid var(--live);border-radius:3px}
+.hf-door .hf-warn small{font-size:13px;color:var(--live)}
+.hf-door .hf-warn b{display:block;margin-top:8px;font-weight:500}
+.hf-door .hf-warn p{margin:4px 0 0;color:var(--text)}
+.hf-door .hf-warn button{min-height:36px;margin-top:14px;padding:0 14px;border:1px solid var(--edge);border-radius:3px;background:none;color:var(--ink);font:500 14px/1 var(--sans);cursor:pointer}
+.hf-door .hf-warn button:hover{border-color:var(--soft)}
 .hf-door .hf-warn[hidden]{display:none}
-/* the setup's warnings beside the matches, or under them in a narrow window */
-@media (min-width:760px){.hf-door .hf-cols{flex-direction:row-reverse;justify-content:flex-end}.hf-door nav{align-self:flex-start;padding-left:6vw}}
-@media (max-height:700px){.hf-door h1{margin:6px 0 20px}.hf-door form button{height:40px;margin-top:10px}.hf-door nav{margin-top:16px}}
+@media (max-height:760px){.hf-door h1{font-size:36px}.hf-door .hf-lead{margin-top:8px}.hf-door .hf-where{margin-top:14px}}
+@media (max-height:800px){.hf-door .hf-list li{height:24px}.hf-door .hf-list li:nth-child(n+5){display:none}}
+@media (max-width:1100px){.hf-door .hf-list{display:none}}
+/* what a phone gets, and a narrow window */
+@media (max-width:760px),(pointer:coarse){
+.hf-door{grid-template-rows:56px auto auto}
+.hf-door header,.hf-door footer{padding-inline:16px}
+.hf-door .hf-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-height:auto;padding:0 16px 24px}
+.hf-door .hf-stage{position:relative;inset:auto;height:min(62vw,46vh);margin-inline:-8px}
+.hf-door .hf-list li:nth-child(n){display:flex;height:32px}
+.hf-door .hf-list{display:block;position:static;order:2;width:auto}
+.hf-door form{order:1;width:auto}
+.hf-door h1{font-size:30px}
+.hf-door .hf-warn{position:static;width:auto}
+.hf-door :is(nav,footer) :is(a,button),.hf-door .hf-where button,.hf-door [data-sign][data-sign][data-sign][data-sign]{min-height:44px}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:500px){
+.hf-door .hf-cols{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;gap:0 24px;padding-top:12px}
+.hf-door .hf-stage{height:calc(100dvh - 80px);grid-row:1/3}
+.hf-door .hf-list{margin-top:20px}
+}
 `;
 
 /** How long after an answer, and after none, the session is asked again. */
@@ -73,6 +113,24 @@ export async function offered(url: string, net = fetch): Promise<boolean> {
 /** Whether the one session this page can play in says how it is doing. */
 const answers = (net: typeof fetch) =>
   offered(`${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"}/status`, net).catch(() => false);
+
+/** What was wanted when the sign-in asked, and what Play says once that goes on by itself. */
+const PLAY = "play",
+  GOES_ON = "You go in when it has loaded";
+const FIRST_VOLUME = 0.8;
+/** The keys worth knowing before the first match, by their actions. */
+const KEYS: [string[], string][] = [
+  [["forward", "left", "back", "right"], "Move"],
+  [["sprint"], "Run"],
+  [["jump"], "Jump"],
+  [["fire"], "Fire"],
+  [["ads"], "Aim"],
+  [["reload"], "Reload"],
+  [["scoreboard"], "Scores"],
+];
+
+/** So that they fit in a line. */
+const SHORT: Record<string, string> = { "Left Shift": "Shift", "Left mouse": "Click", "Right mouse": "Right click" };
 
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -127,6 +185,8 @@ export function lobbySearch(search: string): string {
  *  lets them be pressed; a press then adds the match's address to the history, without a reload (Back reloads the door),
  *  and resolves `entered`; `fail` shows why loading stopped. `close` takes the door and its menu away. */
 export interface Door {
+  /** Where the sign-in stands. */
+  account: HTMLElement;
   hold(bar?: HTMLElement): void;
   ready(): void;
   fail(why: string | HTMLElement): void;
@@ -166,6 +226,7 @@ export function frontDoor(
   settings: (back: HTMLElement) => void = (back) => void doorMenu(back, kept).then((m) => m.show("settings")),
   credits: (back: HTMLElement) => void = (back) => void doorMenu(back, kept).then((m) => m.credits()),
   arenas = ARENAS,
+  signing?: (button: HTMLElement) => Promise<SignIn>,
 ): Door {
   document.head.append(el("style", {}, CSS));
   const query = new URLSearchParams(location.search);
@@ -177,17 +238,21 @@ export function frontDoor(
   const net = fetch;
   const voice = el("p", { class: "hf-voice", role: "status" });
   const note = el("span"),
-    play = el("button", { type: "submit" }, "Play", note);
+    play = el("button", { type: "submit", class: "hf-big" }, "Play", note);
   let up: boolean | null = null,
     told = true,
     asking = false,
     next: ReturnType<typeof setTimeout> | undefined;
   let regions: RegionList | undefined;
+  /** Pressed before the page started over for whoever signed in. */
+  let goesOn = false;
   const draw = () => {
     play.disabled = held || !up;
     const region = regions?.region(),
       none = region ? noAnswerFrom(titleOf(region)) : NO_ANSWER;
-    note.replaceChildren(held || up ? "" : up === null ? ASKING : none);
+    note.replaceChildren(held ? (goesOn ? GOES_ON : "") : up ? "" : up === null ? ASKING : none);
+    show();
+    if (goesOn && !play.disabled) return form.requestSubmit();
     if (held || up === null || up === told) return;
     told = up;
     voice.replaceChildren(`Play: ${up ? ANSWERS : none}`);
@@ -204,9 +269,24 @@ export function frontDoor(
     next = setTimeout(ask, up ? ASK_UP_MS : ASK_DOWN_MS);
   };
   const handheld = isHandheld();
+  const stage = el("div", { class: "hf-stage" }),
+    list = el("div", { class: "hf-list" });
+  let view: ArenaView | undefined;
+  // One region is watched by nobody else.
+  const one: Arena | undefined =
+    arenas.length > 1 ? undefined : (arenas[0] ?? { name: "", site: "", gateway: import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787" });
+  const show = () => view?.watch(regions ? (regions.people() ? regions.region() : undefined) : one);
+  void import("./arenaView.ts").then(
+    ({ arenaView }) => {
+      if (left) return;
+      view = arenaView(stage, list);
+      show();
+    },
+    (e: unknown) => console.warn(e),
+  );
   // With one region there is nothing to choose.
   regions =
-    arenas.length > 1 && !handheld
+    arenas.length > 1
       ? regionList(arenas, {
           picked: choose,
           join: () => {
@@ -224,6 +304,7 @@ export function frontDoor(
   document.addEventListener("visibilitychange", ask);
   const leave = () => {
     left = true;
+    view?.stop();
     regions?.stop();
     document.removeEventListener("visibilitychange", ask);
   };
@@ -231,79 +312,92 @@ export function frontDoor(
   const load = el("div", { class: "hf-load", "aria-live": "polite" });
   const warning = el("div", { class: "hf-warn", role: "status", hidden: "" });
   // The player's own keys, once their settings are read.
-  const keysLine = el("p", {});
+  const keys = el("ul", { class: "hf-keys", "aria-label": "Keys" });
+  const sound = el("button", { type: "button" });
   void Promise.all([kept, import("./settingsMenu.ts")]).then(
     ([store, { actionKey }]) => {
       const k = (a: string) => actionKey(store.value.controls.binds, a),
         say = () => {
-          keysLine.textContent = `${k("forward")} ${k("left")} ${k("back")} ${k("right")} to move, ${k("sprint")} to run, ${k("jump")} to jump, ${k("fire")} to fire, ${k("ads")} to aim, ${k("reload")} to reload, ${k("scoreboard")} for the scores.`;
+          keys.replaceChildren(
+            ...KEYS.map(([actions, does]) => el("li", {}, ...actions.map((a) => el("kbd", {}, SHORT[k(a)] ?? k(a))), does)),
+          );
+          sound.replaceChildren(store.value.audio.master ? "Sound on" : "Sound off");
         };
+      let loud = store.value.audio.master || FIRST_VOLUME;
+      sound.addEventListener("click", () => {
+        const { master } = store.value.audio;
+        if (master) loud = master;
+        store.update({ audio: { master: master ? 0 : loud } });
+      });
       say();
       store.subscribe(say);
     },
-    () => keysLine.remove(),
+    () => keys.remove(),
   );
-  const send = el("button", { type: "button" }, "Send the link to my computer");
-  send.style.marginBottom = "26px";
-  // Turned away, it does nothing.
+  const canShare = "share" in navigator;
+  const send = el("button", { type: "button", class: "hf-big" }, canShare ? "Send the link to my computer" : "Copy the link for my computer");
   send.addEventListener("click", () => {
-    navigator.share({ title: "Holdfast", url: location.origin }).catch(() => {});
+    const url = location.origin;
+    // Turned away, it does nothing.
+    if (canShare) return void navigator.share({ title: "Holdfast", url }).catch(() => {});
+    navigator.clipboard?.writeText(url).then(
+      () => send.replaceChildren("Link copied"),
+      () => prompt("Copy this link:", url),
+    );
   });
   const form = el(
     "form",
     {},
-    el("small", {}, "Deathmatch at the docks"),
-    el("h1", {}, "Holdfast"),
-    ...(handheld
+    el("h1", {}, "A shooter in your browser"),
+    el("p", { class: "hf-lead" }, "Eight players, first to 20 kills."),
+    ...(query.has("idle") ? [el("p", { class: "hf-why", role: "status" }, `${IDLE_REMOVED}.`)] : []),
+    ...(handheld ? [el("p", {}, "You need a mouse and a keyboard to play. Open it on a computer."), send] : []),
+    ...(regions || !handheld
       ? [
-          el(
-            "p",
-            { class: "hf-lead" },
-            "This game needs a computer: you steer it with a mouse and a keyboard. Open it there, and play against seven others, people or computers.",
-          ),
-          ...("share" in navigator ? [send] : []),
-        ]
-      : []),
-    el(
-      "p",
-      { class: "hf-lead" },
-      "Every step and every shot is a call to a contract, in a session that settles on Stellar. First to 20 kills.",
-    ),
-    ...(query.has("idle") ? [el("p", { role: "status" }, `${IDLE_REMOVED}.`)] : []),
-    ...(handheld
-      ? []
-      : [
           el(
             "div",
             { class: "hf-where" },
-            el("small", {}, regions ? "Region" : ""),
-            inviteButton(() => regions?.region()?.name ?? arenas[0]?.name),
+            el("span", {}, regions ? (handheld ? "Playing now" : "Region") : ""),
+            ...(handheld ? [] : [inviteButton(() => regions?.region()?.name ?? arenas[0]?.name)]),
           ),
-          ...(regions ? [regions.el] : []),
-          load,
-          play,
-        ]),
-    ...(handheld
-      ? []
-      : [
-          keysLine,
-          el(
-            "p",
-            {},
-            "Needs a mouse, a keyboard and a browser with WebGPU. No wallet: your browser makes a key of its own, which can only play.",
-          ),
-          ...(standIns ? [el("p", {}, STAND_INS)] : []),
-        ]),
+        ]
+      : []),
+    ...(regions ? [regions.el] : []),
+    ...(handheld ? [] : [play, load, ...(standIns ? [el("p", {}, STAND_INS)] : [])]),
     voice,
   );
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     if (held || handheld) return;
+    goesOn = false;
+    if (signing && !signIn?.who) return void comeIn();
     leave();
     const region = regions?.region();
     if (region) keep(region.name, !willed(arenas));
     enter(playSearch(location.search));
   });
+  let signIn: SignIn | undefined;
+  const account = el("button", { type: "button", class: "hf-sign" });
+  const signed = signing?.(account);
+  signed?.then(
+    (s) => {
+      signIn = s;
+      goesOn = s.wanted() === PLAY;
+      draw();
+    },
+    (e: unknown) => console.warn("Nobody can sign in:", e),
+  );
+  /** Asks who plays, and then goes in, unless the dialog is closed. */
+  const comeIn = async () => {
+    try {
+      await (await signed!).need(PLAY);
+    } catch (e) {
+      if (!signIn) load.replaceChildren(el("p", { role: "alert" }, "The sign-in could not load. Reload the page."));
+      return console.info(e);
+    }
+    goesOn = true;
+    draw();
+  };
   const grey = (on: boolean) => {
     held = on;
     if (on) voice.replaceChildren();
@@ -314,31 +408,37 @@ export function frontDoor(
   const root = el(
     "div",
     { class: "hf-door" },
-    el("div", { class: "hf-cols" }, warning, form),
-    el("nav", {}, ...(handheld ? [] : [open]), about),
+    el("header", {}, el("b", {}, "Holdfast"), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
+    el("div", { class: "hf-cols" }, stage, list, form, warning),
+    el(
+      "footer",
+      {},
+      about,
+      el("span", {}, "Built on Flyby"),
+      ...(handheld ? [] : [el("span", {}, "Needs a browser with WebGPU"), keys]),
+    ),
   );
-  // The words lie over the bright sky on a narrow screen.
-  if (handheld) root.style.boxShadow = "inset 0 0 0 100vmax rgb(8 10 12 / .5)";
   document.body.append(root);
+  draw();
   // The menu loop from the first gesture (no page may start sound before one), on the page's settings as they change.
   // A touch's press or Escape does not let sound start, so each later gesture resumes it.
-  let sound: AudioContext | null = null,
+  let audio: AudioContext | null = null,
     unmix: (() => void) | null = null;
   const music = () => {
-    if (sound) {
-      if (sound.state === "suspended") void sound.resume();
+    if (audio) {
+      if (audio.state === "suspended") void audio.resume();
       return;
     }
     let c: AudioContext;
     // No audio on this machine: the door stays silent, and no later gesture asks again.
     try {
-      c = sound = new AudioContext();
+      c = audio = new AudioContext();
     } catch {
       deaf();
       return;
     }
     void Promise.all([import("../audio/music.ts"), kept]).then(([{ menuLoop }, saved]) => {
-      if (sound === c) unmix = menuLoop(c, saved, document);
+      if (audio === c) unmix = menuLoop(c, saved, document);
     });
   };
   const gestures = ["pointerdown", "pointerup", "keydown"];
@@ -349,6 +449,7 @@ export function frontDoor(
   play.focus();
   if (query.has("credits")) credits(open);
   return {
+    account,
     hold: (bar) => {
       load.replaceChildren(bar ?? el("p", {}, "Loading the game…"));
       grey(true);
@@ -361,6 +462,7 @@ export function frontDoor(
       };
     },
     ready: () => {
+      load.replaceChildren();
       grey(false);
       void ask();
     },
@@ -389,8 +491,8 @@ export function frontDoor(
       doorSettings?.el.remove();
       deaf();
       unmix?.();
-      void sound?.close();
-      sound = unmix = null;
+      void audio?.close();
+      audio = unmix = null;
     },
     entered: new Promise((done) => {
       entered = done;
