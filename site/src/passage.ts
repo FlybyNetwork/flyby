@@ -80,7 +80,8 @@ export class Passage {
     const far = this.#round + up;
     const [cx, cy] = [this.#w / 2, this.#top + this.#round];
     const mark = layer.querySelector("svg")!;
-    const [wide, tall] = this.#small ? [22, 18] : [32, 27];
+    const tall = this.#small ? 18 : 27;
+    const wide = (tall * mark.viewBox.baseVal.width) / mark.viewBox.baseVal.height;
     const start = Math.asin((this.edge() - cx) / far);
     const middle = start + wide / 2 / far;
     const [x, y] = [cx + far * Math.sin(middle), cy - far * Math.cos(middle)];
