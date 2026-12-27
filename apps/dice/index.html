@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dice: roll as often as you dare</title>
     <meta name="description" content="Every roll adds to the pot. A one loses it. Bank it in time and your score is kept on Stellar." />
-    <meta name="theme-color" content="#f2b5a7" />
+    <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Dice" />
     <meta property="og:title" content="Dice: roll as often as you dare" />
@@ -13,78 +13,98 @@
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="A die, a pot of 21 and the rolls that made it" />
+    <meta property="og:image:alt" content="A wireframe die in a hexagon with a side for each face, and a pot of 21" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23fff7ea'/><circle cx='16' cy='16' r='7' fill='%23c3142b'/></svg>" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2l12 7v14l-12 7-12-7V9zM4 9l12 7 12-7M16 16v14' fill='%2308090a' stroke='%236fd3ff' stroke-width='2' stroke-linejoin='round'/></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <main>
-      <section id="game" aria-label="The game">
-        <header>
-          <h1>Dice</h1>
-          <p>Every roll adds to the pot. A one loses it.</p>
-          <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
-          <button id="account" type="button">Sign up / Log in</button>
-        </header>
-        <p id="die" aria-hidden="true"></p>
-        <div class="play">
-          <dl>
-            <div class="pot"><dt>Pot</dt><dd id="pot">0</dd></div>
-            <div><dt>Score</dt><dd id="score">0</dd></div>
-            <div><dt>On Stellar</dt><dd id="there">0</dd></div>
-          </dl>
-          <p class="run" aria-hidden="true"></p>
-          <div id="buttons">
-            <button id="start" disabled>Open a game</button>
-            <button id="roll" disabled hidden>Roll</button>
-            <button id="bank" disabled hidden>Bank the pot</button>
-            <button id="home" disabled hidden>Bring it home</button>
-            <button id="back" disabled hidden>Take it back without the session</button>
-          </div>
-          <p id="notice" role="status">Looking for the session</p>
-        </div>
+    <header>
+      <h1>Dice</h1>
+      <p class="score">Score <b id="score">0</b> <small id="there"></small></p>
+      <button id="mute" type="button" aria-label="Mute sounds" title="Mute sounds"></button>
+      <button id="account" type="button">Sign up / Log in</button>
+    </header>
+
+    <main id="game">
+      <section class="pot">
+        <h2>Pot</h2>
+        <p id="pot">0</p>
+        <p class="run" aria-hidden="true"></p>
+        <p id="check"><button type="button" popovertarget="proof">Proof of this <span id="last"></span></button></p>
       </section>
 
-      <div class="paper">
-        <section class="best">
-          <h2>Best pots, kept on Stellar</h2>
-          <p id="nobody">Nobody has banked one yet.</p>
-          <ol id="table"></ol>
-        </section>
+      <div id="die" aria-hidden="true"></div>
 
-        <div class="about">
-          <section>
-            <h2>How it works</h2>
-            <p>Opening a game lends your score to a fast session, which aims for a block every 10 milliseconds while people use it. You roll there. Each face from two to six adds to the pot, and a one empties it.</p>
-            <p>Banking adds the pot to your score and sends the score to Stellar. If the pot is your best so far, it goes for a place in the top ten too. Bringing it home ends the loan. A pot you have not banked by then is lost.</p>
-          </section>
+      <section class="odds">
+        <h2>Next roll</h2>
+        <p><b>5 in 6</b> adds 2 to 6</p>
+        <p class="bad"><b>1 in 6</b> <span id="risk">loses the pot</span></p>
+        <p><b id="average">+3.33</b> on average</p>
+      </section>
 
-          <section>
-            <h2>What is kept where</h2>
-            <dl class="where">
-              <div><dt>On the session</dt><dd>The pot, each roll, and your score while you play.</dd></div>
-              <div><dt>On Stellar</dt><dd>The last score you banked, and the ten best pots.</dd></div>
-              <div><dt>In your browser</dt><dd>The keys to your score, for each account you log in with. So the score has an address of its own on Stellar, and in another browser you start a new one.</dd></div>
-            </dl>
-          </section>
-
-          <section>
-            <h2>What you have to trust</h2>
-            <p>One operator runs the session, and Stellar does not check its work. Its key and a seed from your browser leave one possible number for each roll, and the contract wants a proof of it. So neither of you can pick it, or knows it before you roll. The operator does learn it first, and a dishonest one could refuse to roll.</p>
-            <p>If the operator goes silent, ask for your score with "Bring it home" and keep this page open. After about an hour a button here takes back the last score that reached Stellar. This is a prototype on a test network and has not been audited. There is no money in it.</p>
-          </section>
-
-          <section>
-            <h2>Make your own</h2>
-            <p>This game is a template: two small contracts and this page. Start from a copy:</p>
-            <pre><code>npm run new -- mygame --from dice</code></pre>
-            <p><a href="http://localhost:5172/docs/templates/dice/">Read how the code works</a></p>
-          </section>
+      <div class="do">
+        <div id="buttons">
+          <button id="start" class="main" disabled>Start a game</button>
+          <button id="roll" class="main" disabled hidden>Roll</button>
+          <button id="bank" disabled hidden>Bank</button>
+          <button id="home" class="quiet" disabled hidden>End game</button>
+          <button id="back" disabled hidden>Take it back without the session</button>
         </div>
+        <p id="notice" role="status">Looking for the session</p>
       </div>
     </main>
-    <footer><a href="http://localhost:5172">Built on Flyby</a></footer>
+
+    <nav>
+      <button type="button" popovertarget="best">Best pots</button>
+      <button type="button" popovertarget="about">How it works</button>
+      <a href="http://localhost:5172">Built on Flyby</a>
+    </nav>
+
+    <aside id="proof" popover aria-labelledby="proof-name">
+      <button type="button" class="close" popovertarget="proof" aria-label="Close"></button>
+      <h2 id="proof-name">Proof</h2>
+      <p id="verdict" role="status"></p>
+      <div id="shown">
+        <p id="value"></p>
+        <p id="sum"></p>
+        <dl>
+          <div><dt>Your browser's seed</dt><dd id="seed"></dd></div>
+          <div><dt>Operator's key</dt><dd id="key"></dd></div>
+          <div><dt>On the session</dt><dd id="blocks"></dd></div>
+        </dl>
+      </div>
+      <p>The operator does learn the number first, and a dishonest one could refuse to roll.</p>
+    </aside>
+
+    <aside id="best" popover aria-labelledby="best-name">
+      <button type="button" class="close" popovertarget="best" aria-label="Close"></button>
+      <h2 id="best-name">Best pots</h2>
+      <p id="nobody">Nobody has banked one yet.</p>
+      <ol id="table"></ol>
+      <p>The ten best are kept on Stellar.</p>
+    </aside>
+
+    <aside id="about" popover aria-labelledby="about-name">
+      <button type="button" class="close" popovertarget="about" aria-label="Close"></button>
+      <h2 id="about-name">How it works</h2>
+      <p>Each face from two to six adds to the pot. A one empties it.</p>
+      <p>Starting a game lends your score to a fast session, which aims for a block every 10 milliseconds while people use it. Banking adds the pot to your score and sends the score to Stellar. Ending the game ends the loan, and a pot you haven't banked by then is lost.</p>
+      <h3>What is kept where</h3>
+      <dl>
+        <div><dt>On the session</dt><dd>The pot, each roll, and your score while you play.</dd></div>
+        <div><dt>On Stellar</dt><dd>The last score you banked, and the ten best pots.</dd></div>
+        <div><dt>In your browser</dt><dd>The keys to your score, for each account you log in with. In another browser you start a new one.</dd></div>
+      </dl>
+      <h3>What you have to trust</h3>
+      <p>One operator runs the session, and Stellar does not check its work. Its key and a seed from your browser leave one possible number for each roll, and the contract wants a proof of it. So neither of you can pick it, or knows it before you roll.</p>
+      <p>If the operator goes silent, press "End game" and keep this page open. After about an hour a button here takes back the last score that reached Stellar.</p>
+      <p>This is a prototype on a test network and has not been audited. There is no money in it.</p>
+      <h3>Make your own</h3>
+      <p>This game is a template: two small contracts and this page.</p>
+      <pre><code>npm run new -- mygame --from dice</code></pre>
+      <p><a href="http://localhost:5172/docs/templates/dice/">Read how the code works</a></p>
+    </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

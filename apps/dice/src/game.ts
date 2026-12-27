@@ -1,6 +1,7 @@
 // One player's game: their score lives on Stellar, and is lent to the session while they play.
 
-import { clientOptions, engineAddress, type Flyby, gas, openRpc, randomSeed, readOptions, run, until } from "@flyby/sdk";
+import { checkRandom, clientOptions, engineAddress, type Flyby, gas, openRpc, randomSeed, readOptions, run, until } from "@flyby/sdk";
+import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import type { Guesses } from "../../buttons.ts";
@@ -10,9 +11,14 @@ import { Dice, dice } from "./dice.ts";
 
 const { play, roll, bank } = Dice.v0_1;
 const { RollEvent } = dice.v0_1;
+const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 export class Game {
   delegation?: bigint;
+  /** The seed of the last roll, and the operator's key as it was before. */
+  asked?: { seed: string; key: Uint8Array };
   readonly user: string;
   readonly contracts;
   #flyby;
@@ -20,6 +26,7 @@ export class Game {
   #app;
   #home;
   #ready = false;
+  #key?: Uint8Array;
 
   constructor(
     flyby: Flyby,
@@ -79,7 +86,16 @@ export class Game {
     return (await play.view({ client: this.#flyby.client, address: this.#app, args: this.#which })).value ?? undefined;
   }
 
-  roll = () => run(this.#player, roll.invocation(this.#app, gas(), { ...this.#which, seed: randomSeed() }));
+  async roll() {
+    const seed = randomSeed();
+    const { client, status } = this.#flyby;
+    this.#key ??= (await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random), args: undefined })).value;
+    this.asked = { seed: hex(seed), key: this.#key };
+    await run(this.#player, roll.invocation(this.#app, gas(), { ...this.#which, seed })).catch((e) => {
+      this.asked = undefined;
+      throw e;
+    });
+  }
   bank = () => run(this.#player, bank.invocation(this.#app, gas(), this.#which));
 
   /** Calls back with each side this player's die lands on. */
@@ -104,6 +120,30 @@ export class Game {
         return mine;
       },
     });
+  }
+
+  /** The number behind the last roll, and whether it is the only one there could be, and says this face. */
+  async proof(face: number) {
+    const { client, status } = this.#flyby;
+    const about = {
+      addresses: [engineAddress(status.random)], topics: { app: this.#app },
+      start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50,
+    } as const;
+    const [asks, answers] = await Promise.all([
+      client.getContractEvents({ event: RandomRequestEvent, ...about }),
+      client.getContractEvents({ event: RandomEvent, ...about }),
+    ]);
+    const { seed, key } = this.asked!;
+    const asked = asks.events.find(({ fields }) => hex(fields.seed) === seed);
+    const answered = answers.events.find(({ fields }) => fields.tag === asked?.fields.tag && fields.count === asked.fields.count);
+    if (!asked || !answered) throw new Error("too many others rolled since");
+    const { value } = answered.fields;
+    // As `face` in contract/src/lib.rs.
+    const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
+    return {
+      value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight,
+      isRight: 1 + first % 6 === face && await checkRandom(asked, answered, key),
+    };
   }
 
   /** Ends the loan. What was not banked is lost. Says whether the session has let go of the score. */
