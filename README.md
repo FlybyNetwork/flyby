@@ -153,8 +153,8 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 ```
 
 A session is one engine, run by one operator. It aims for a block every
-10 ms while anyone is there, or about 80 a second with a council. With our engine a call does not wait for the next one: it gets a block at
-once, at least 2 ms after the last.
+10 ms while anyone is there, or about 80 a second with a council. With our engine a call
+does not wait for the next one: it gets a block at once, at least 2 ms after the last.
 
 Why not a server of your own that signs its results? Here the rules are public contracts, and players
 sign their calls. Anyone can fetch the blocks, [run them again](site/docs/reference/http/index.html) on an
@@ -249,7 +249,10 @@ The site has the same in fewer words, at `/security/` and `/docs/council/`.
   is over 10% from [Reflector](https://reflector.network), an oracle on Stellar that is up to a few minutes
   behind; the check is skipped while that has no price from the last 15 minutes.
 
-### What your app has to allow for
+The rest is for who builds on it or runs one.
+
+<details>
+<summary><b>What your app has to allow for</b>: sizes, refusals, actions, timers</summary>
 
 - **Your app is two contracts**, one for each chain.
 - **Sizes:** a record is up to 4 KB, the data sent along with it up to 768 bytes.
@@ -293,7 +296,10 @@ The site has the same in fewer words, at `/security/` and `/docs/council/`.
   transaction, so someone who pays for hundreds can still crowd others out. A dropped
   random request cannot be answered by anyone else, and its tag stays taken.
 
-### Running a session
+</details>
+
+<details>
+<summary><b>Running a session</b>: disk, restarts, fees, ending one</summary>
 
 - **It stops for good when it is full.** So with less than 2 GB of disk left, or on Linux
   with 55% of the engine's memory in use, it takes only cash-outs and the calls that bring
@@ -321,7 +327,10 @@ The site has the same in fewer words, at `/security/` and `/docs/council/`.
   longer does not start again, as it cannot know what it missed. Its records can be taken
   home, but what was deposited stays in the hub.
 
-### The apps
+</details>
+
+<details>
+<summary><b>The apps</b>: how Tapline's odds and Exchange can lose, and other limits</summary>
 
 - **Tapline is for test money.** Its odds leave the pool little: fitted on up to two years of
   real prices and judged on the quarter after, six times over, they kept 4.3% of blind taps, from
@@ -362,6 +371,8 @@ The site has the same in fewer words, at `/security/` and `/docs/council/`.
   Stellar account that only your passkey spends from, with OpenZeppelin's account
   contract and Stellar's `smart-account-kit`, which has not been audited. Clear the
   site's data, or change device, and the apps cannot find that account again.
+
+</details>
 
 ## Tests
 
