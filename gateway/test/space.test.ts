@@ -70,9 +70,9 @@ test("memory is given as the engine takes it", () => {
 });
 
 test("a session starts again once its engine has grown, but not with somebody there, without Stellar, or over and over", () => {
-  const grown = { held: 2.1e9, fresh: 1.1e9, alone: true, heard: 0 };
+  const grown = { held: 3.1e9, fresh: 1.1e9, alone: true, heard: 5 };
   assert.equal(needsRest(grown), true);
-  for (const but of [{ held: 2e9 }, { fresh: 2.1e9 }, { alone: false }, { heard: 6 }, { held: undefined }, { fresh: undefined }]) assert.equal(needsRest({ ...grown, ...but }), false, JSON.stringify(but));
+  for (const but of [{ held: 3e9 }, { fresh: 3.1e9 }, { alone: false }, { heard: 6 }, { held: undefined }, { fresh: undefined }]) assert.equal(needsRest({ ...grown, ...but }), false, JSON.stringify(but));
 });
 
 test("what an engine holds is what Linux says of its process", { skip: process.platform !== "linux" }, async (t) => {

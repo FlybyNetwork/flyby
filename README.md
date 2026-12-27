@@ -327,7 +327,7 @@ The rest is for who builds on it or runs one.
   `/status` says how many GB are left, and the gateway warns in its log below 10.
 - **It starts again by itself.** Beside what contracts store, the engine keeps about a
   kilobyte for each block and call until a start. So the public site ends its session, and
-  Docker starts it, once the engine has grown by 1 GB and nobody was there for five minutes.
+  Docker starts it, once the engine has grown by 2 GB and nobody was there for 20 minutes.
   Thruput's stock engine also keeps what was written over until nine tenths of its memory are
   in use, by when the session takes no more calls: restart that one before 35%. Ours
   (`fast-engine`) clears it after every tenth.
