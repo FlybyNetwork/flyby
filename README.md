@@ -231,7 +231,8 @@ pages at <http://localhost:5172/security/> and `/docs/`.
 - **The way out covers records, not tokens.** A silent operator costs an app what happened since the last commit.
   Deposits need the operator's signature to leave. Every app here can take its records back but the auction, which could pay a seller twice.
 - **Random values** have one possible value for each request, which the contract takes only with a proof. The operator
-  learns it first, and could refuse to answer. Our code for this has had no outside audit. [More](https://flyby.network/docs/random/).
+  learns it first. It could refuse to answer, and where players share a value, steer it with a last bet of its own.
+  Our code for this has had no outside audit. [More](https://flyby.network/docs/random/).
 - **Prices** are the operator's word: BTC/USD from Binance, XLM/USD the average of five exchanges, both checked against
   [Stellar Index](https://stellarindex.io), a price service of ours, and [Reflector](https://reflector.network). [More](https://flyby.network/docs/prices/).
 - **An action runs once, or not at all.** If Stellar refuses a commit and its actions as one, the state goes first and the
