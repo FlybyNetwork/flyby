@@ -129,7 +129,8 @@ function promise(isUp: boolean, { pots, mine }: typeof stakes) {
   if (!has && ready && bet > balance) return `You have ${xlm(balance)} XLM`;
   const what = has ? `Your ${xlm(bet)}` : xlm(bet);
   const [ours, theirs] = isUp ? pots : [pots[1], pots[0]];
-  if (has && theirs < ours) return `${what}, ${xlm((has * theirs) / ours)} of it covered so far`;
+  // The other side follows within a few blocks, and the page hears of it later.
+  if (has && theirs < ours && left() < CLOSED_MS + 2000) return `${what}, ${xlm((has * theirs) / ours)} of it covered so far`;
   return `${what} gets ${xlm(2n * bet)} if it ${isUp ? "rises" : "falls"}`;
 }
 
