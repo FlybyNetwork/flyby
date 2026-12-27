@@ -7,7 +7,7 @@ import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { hero } from "./hero.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
-import { GATEWAY, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
+import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
 const SHOWN = 8;
@@ -138,7 +138,7 @@ async function choose() {
   }
 }
 
-/** Made for a visitor who comes near the button, so that it is ready when they press it. */
+/** Made for a visitor whose pointer is on the button, so that it is ready when they press it. */
 let spare: Trip | undefined;
 
 function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?: StellarSigner) {
@@ -156,6 +156,8 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       await trip.prepare();
       onStellar = onSessionNow = await trip.there();
       $("notice").textContent = "Handing the counter over. This one is a Stellar transaction, so it takes a ledger or two";
+      // What Stellar still tells of the last flight is not about this one.
+      lastFlight = undefined;
       hero.leave(String(onStellar));
       await trip.handOver();
       hero.away();
@@ -163,7 +165,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       // Stellar's events may have told of it before the call returned.
       recent.forEach(logFlight);
       leftAt = ledger;
-      log(wallet ? "Counter handed over" : "Account made, counter handed over", spent(performance.now() - start));
+      log("Counter handed over", spent(performance.now() - start));
       $("go").hidden = true;
       $("aboard").hidden = false;
       $("add").focus({ preventScroll: true });
@@ -309,8 +311,8 @@ async function start() {
     // If it fails it is tried again, and said, once they press.
     spare.prepare().catch(console.warn);
   };
-  $("controls").addEventListener("pointerenter", near, { once: true });
-  $("go").addEventListener("focus", near, { once: true });
+  // Each is one of the few accounts that the faucet makes for a network in an hour, so not for whoever only passes by.
+  $("go").addEventListener("pointerenter", near, { once: true });
   $("go").onclick = () => void sendUp(flyby, contracts);
   $("own").onclick = async () => {
     if (busy) return;
@@ -342,20 +344,22 @@ onSession((s, crowded) => {
   $("pace").textContent = !s
     ? crowded ? "Too many calls from your network" : "Not answering"
     : isResting(s)
-      ? `Resting at ${paceText(s)} blocks a second. Any call wakes it`
+      ? isLow(s.status) ? `${paceText(s)} blocks a second, to save room` : `Resting at ${paceText(s)} blocks a second. Any call wakes it`
       : `${paceText(s)} blocks a second now`;
 }, 1000);
 onLedger((l) => {
   closed = l;
   if (!l) return ($("layer").textContent = "Stellar is not answering");
   $("ledger").textContent = l.sequence.toLocaleString("en");
+  if (hero.paused) tellLedger();
 });
 let closed: Ledger | undefined;
-setInterval(() => {
-  if (!closed || hero.paused) return;
+setInterval(() => hero.paused || tellLedger(), 100);
+function tellLedger() {
+  if (!closed) return;
   const every = closed.everyMs ? `One every ${(closed.everyMs / 1000).toFixed(1)} s, the` : "The";
   $("layer").textContent = `${every} last ${Math.max(0, (performance.now() - closed.at) / 1000).toFixed(1)} s ago`;
-}, 100);
+}
 const connect = () =>
   start().catch((e) => {
     console.error(e);

@@ -38,6 +38,8 @@ export interface Now {
 }
 
 const COMES_DOWN = 1.9;
+/** How far down it is while it waits for its ledger. */
+const ABOVE = 0.86;
 /** It stands this long on Stellar before it leaves again. */
 const RESTS = 2.4;
 /** How long it stays on the session, more or less: whole ledgers. */
@@ -51,7 +53,8 @@ export class Traveller {
   #past: { from: number; to: number; at: number }[] = [];
   #left?: number;
   #upAt?: number;
-  #downAt?: number;
+  /** Where on its way down it last set off for, from where. */
+  #turn?: { at: number; from: number; to: number };
   /** Where it had come to when its ledger closed. */
   #downFrom = 0;
   #home?: number;
@@ -60,9 +63,14 @@ export class Traveller {
   #goneAt?: number;
   #stays = 0;
   #block = 0;
+  readonly bornAt: number;
+  value: number | string;
+  readonly hits: Set<number>;
 
   /** `hits` gets the blocks with a change of it. */
-  constructor(readonly bornAt: number, public value: number | string, readonly hits = new Set<number>()) {}
+  constructor(bornAt: number, value: number | string, hits = new Set<number>()) {
+    [this.bornAt, this.value, this.hits] = [bornAt, value, hits];
+  }
 
   /** The ledger it leaves Stellar in has closed. */
   leave(ledger: number, time: number) {
@@ -84,12 +92,12 @@ export class Traveller {
 
   /** On its way down it waits just above Stellar until the ledger is there. */
   settle(time: number) {
-    this.#downAt ??= time;
+    if (this.#turn?.to !== ABOVE) this.#turn = { at: time, from: this.#down(time), to: ABOVE };
   }
 
-  /** It will not come back yet. */
-  stay() {
-    this.#downAt = undefined;
+  /** It will not come back yet, and goes back up from where it is. */
+  stay(time: number) {
+    this.#turn = { at: time, from: this.#down(time), to: 0 };
   }
 
   land(ledger: number, time: number) {
@@ -110,7 +118,7 @@ export class Traveller {
   wander({ time, block, ledger, since, every }: Now) {
     if (this.#left === undefined) return this.leave(ledger, time + 900);
     if (!this.#stays) this.#stays = Math.max(2, Math.ceil(AWAY / every));
-    const isUp = this.#up(time) === 1 && !this.#downAt;
+    const isUp = this.#up(time) === 1 && !this.#turn;
     const now = Math.floor(block);
     for (let n = Math.max(this.#block, now - 50) + 1; isUp && n <= now; n++) if (n % EACH === 0) this.change(Number(this.value) + 1, n, time);
     this.#block = now;
@@ -121,7 +129,7 @@ export class Traveller {
     } else if (time - this.#landedAt > RESTS * 1000) {
       this.#past = [{ from: this.#left, to: this.#home!, at: time }, ...this.#past].slice(0, WAYS);
       [this.#left, this.#upAt] = [this.#home, time];
-      this.#downAt = this.#home = this.#landedAt = undefined;
+      this.#turn = this.#home = this.#landedAt = undefined;
       [this.#downFrom, this.#stays] = [0, 0];
     }
   }
@@ -132,7 +140,9 @@ export class Traveller {
 
   #down(time: number) {
     if (this.#landedAt !== undefined) return this.#downFrom + (1 - this.#downFrom) * glide((time - this.#landedAt) / 1000, 0, 0.6 + 1.6 * (1 - this.#downFrom));
-    return this.#downAt === undefined ? 0 : 0.86 * glide((time - this.#downAt) / 1000, 0, COMES_DOWN);
+    if (!this.#turn) return 0;
+    const { at, from, to } = this.#turn;
+    return mix(from, to, glide((time - at) / 1000, 0, COMES_DOWN));
   }
 
   at(time: number): Flight {

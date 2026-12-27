@@ -51,25 +51,27 @@ function show(feed: (typeof feeds)[number]) {
   let old: number | undefined;
   /** Whether the line has what was posted before the page listened. */
   let filled = false;
-  const hear = (price: bigint) => {
+  const hear = (price: bigint, ago = 0) => {
     old = undefined;
-    if (open) run.push({ at: performance.now(), price: Number(price) / 1e8 });
+    const at = performance.now() - ago;
+    if (open && at > (run.at(-1)?.at ?? -Infinity)) run.push({ at, price: Number(price) / 1e8 });
   };
   const unfollow = flyby.follow({
     contracts: [address],
     connected: async () => {
       const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address, args: undefined });
       if (!value) return;
-      hear(value.price);
       const at = Number(value.at / 1_000_000n);
       // Some clocks are off by seconds.
-      if (Date.now() - at > 60_000) old = at;
+      const ago = Date.now() - at < 5000 ? 0 : Date.now() - at;
+      hear(value.price, ago);
+      if (ago > SPAN_MS) old = at;
       else if (!filled) {
-        filled = true;
-        const now = performance.now();
+        const now = performance.now() - ago;
         const kept = await lately(flyby.client, address, at, SPAN_MS / 1000, 3);
+        filled = true;
         const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
-        run.unshift(...before.filter((p) => p.at < run[0]!.at));
+        run.unshift(...before.filter((p) => p.at < (run[0]?.at ?? Infinity)));
       }
     },
     take: (events) => {

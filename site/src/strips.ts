@@ -14,6 +14,7 @@ export interface Moment {
   since: number;
   /** Seconds between ledgers. */
   every: number;
+  silent: { session: boolean; stellar: boolean };
   records: Flight[];
   /** Blocks with a change of the record. */
   changed(block: number): boolean;
@@ -115,8 +116,8 @@ export class Strips {
     c.fillStyle = fade;
     c.fillRect(0, 0, this.#w, this.#h);
     c.globalCompositeOperation = "source-over";
-    this.#name(HIGH, "Flyby session", m.pace > 3 ? `a block every ${(1000 / m.pace).toFixed(0)} ms` : "at rest");
-    this.#name(LOW, "Stellar", `a ledger every ${m.every.toFixed(m.every < 9.95 ? 1 : 0)} s`);
+    this.#name(HIGH, "Flyby session", m.silent.session ? "not answering" : m.pace > 3 ? `a block every ${(1000 / m.pace).toFixed(0)} ms` : m.pace ? "at rest" : "");
+    this.#name(LOW, "Stellar", m.silent.stellar ? "not answering" : `a ledger every ${m.every.toFixed(m.every < 9.95 ? 1 : 0)} s`);
   }
 
   /** The two edges a strip runs between, on past the newest block. */

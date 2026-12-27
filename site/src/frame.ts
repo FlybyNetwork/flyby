@@ -67,6 +67,6 @@ export const FOOTER = `<footer class="ground">
 /** What goes with the picture in a link preview, the same on every page. */
 export const PREVIEW = `<meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Small squares, each a session block, in groups the size of a Stellar ledger" />
+    <meta property="og:image:alt" content="An orange sun in a ring of ticks, seen from orbit over a dark planet" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Flyby" />`;

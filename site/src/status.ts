@@ -2,16 +2,12 @@
 
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { ANSWER_MS, GATEWAY, isResting, onLedger, onSession, paceText } from "./pulse.ts";
+import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { APPS } from "./shell.ts";
 
 /** A price is given this long to move on, by this browser's clock, before it counts as stuck. */
 const STUCK_MS = 20_000;
 const EVERY_MS = 5000;
-/** The operator is warned below this too. */
-const LOW_GB = 10;
-/** From here on the session runs slowly. */
-const LOW_MEMORY = 0.35;
 /** They go one a ledger, so a minute or two is only a queue. */
 const SLOW_S = 300;
 
@@ -39,7 +35,6 @@ function show(name: string, good: boolean | undefined | null, text: string) {
 }
 
 let status: Status | undefined;
-const isLow = ({ freeGb, memory = 0 }: Status) => freeGb < LOW_GB || memory > LOW_MEMORY;
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));

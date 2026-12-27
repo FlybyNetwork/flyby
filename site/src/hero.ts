@@ -40,7 +40,7 @@ export const hero = {
   },
   /** It did not get away, or will not come back yet. */
   stay(up: boolean) {
-    if (up) mine?.stay();
+    if (up) mine?.stay(performance.now());
     else mine?.fade(performance.now());
   },
   land(value: string) {
@@ -52,13 +52,14 @@ export const hero = {
 };
 
 function draw(now: number) {
-  if (!view || !move(now)) return;
+  if (!view || !move(now, still.matches)) return false;
   if (landed && now - landed > 6000) mine?.fade(now);
   if (mine?.isGone(now)) mine = undefined;
   if (example?.isGone(now)) example = undefined;
   if (!mine && !example) example = new Traveller(now, 0, hits);
   if (!mine) example?.wander(run);
   view.draw({ ...run, records: [example, mine].flatMap((one) => one?.at(now) ?? []), changed: (n) => hits.has(n) });
+  return true;
 }
 
 const fit = () => {
@@ -71,11 +72,10 @@ const fit = () => {
 new ResizeObserver(fit).observe(canvas);
 new IntersectionObserver(([entry]) => (seen = entry!.isIntersecting)).observe(canvas);
 
-let last = 0;
+let last = -Infinity;
 requestAnimationFrame(function loop(now) {
   requestAnimationFrame(loop);
   // Who wants no motion gets a new picture now and then.
   if (!seen || hero.paused || (still.matches && now - last < 5000)) return;
-  last = now;
-  draw(now);
+  if (draw(now)) last = now;
 });

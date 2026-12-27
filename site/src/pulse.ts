@@ -92,6 +92,13 @@ export const outOfReach = (crowded?: boolean) => (crowded ? "Too many calls from
 /** The session slows to 2 blocks a second when nobody uses it. */
 export const isResting = (s: Session) => s.perSecond !== undefined && s.perSecond < 3;
 
+/** The operator is warned below this too. */
+export const LOW_GB = 10;
+/** From here on the session runs slowly. */
+export const LOW_MEMORY = 0.35;
+/** It is slow to save room, and no call makes it quicker. */
+export const isLow = ({ freeGb, memory = 0 }: Status) => freeGb < LOW_GB || memory > LOW_MEMORY;
+
 export function paceText(s: Session) {
   if (s.perSecond === undefined) return "Measuring";
   return s.perSecond < 10 ? s.perSecond.toFixed(1) : s.perSecond.toFixed(0);

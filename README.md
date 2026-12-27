@@ -153,7 +153,7 @@ and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a
 ```
 
 A session is one engine, run by one operator. It aims for a block every
-10 ms while anyone is there. With our engine a call does not wait for the next one: it gets a block at
+10 ms while anyone is there, or about 80 a second with a council. With our engine a call does not wait for the next one: it gets a block at
 once, at least 2 ms after the last.
 
 Why not a server of your own that signs its results? Here the rules are public contracts, and players
@@ -167,8 +167,9 @@ silent, your contract takes its record back.
 - **The gateway** (`gateway`) runs the engine, carries both directions, and serves
   apps. It can stop and restart at any point without losing or repeating a record, a
   deposit or an action.
-  Every block is kept on disk, so five seconds after the last call, or look at a page that
-  shows the height, our engine makes about ten a second, and five minutes after it 2.
+  Every block is kept on disk, so five seconds after the last call our engine makes about
+  ten a second, and five minutes after it 2. A look at a page that shows the height counts
+  for those five seconds only.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
   contracts, `sdk` for TypeScript.
 - **The page** (`site`) reads the hub's events from a Stellar node, not from the gateway.
@@ -189,7 +190,8 @@ Every fresh session deploys a hub of its own; `--hub` joins an existing one.
 
 Signing a tap to seeing it confirmed took 13 ms at the median on a rented server with
 8 cores, with the session and the player both on it. Far away it takes one trip to the
-gateway and back longer. With players who tap again as soon as they can:
+gateway and back longer: 33 taps on Tapline from a home 47 ms away took 76 ms at the median
+and 158 ms at worst. With players who tap again as soon as they can:
 
 | Players | [Our engine](#the-quicker-engine) | Thruput's release |
 | --- | --- | --- |
