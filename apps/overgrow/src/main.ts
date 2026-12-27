@@ -80,6 +80,7 @@ const say = (text: string) => {
 };
 
 function describe(cell: number) {
+  if (pretending) return "The garden is asleep. Take a seat to wake it.";
   const plant = board?.cells[cell];
   const holder = plant && players[plant - 1];
   const held = !plant ? "bare ground" : !holder ? "left by someone who is gone" : holder === me?.name ? "yours" : called(holder);
