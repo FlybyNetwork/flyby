@@ -21,16 +21,28 @@ npm start          # a session on Stellar testnet, its page and nine apps. Goes 
 npm run example    # in a second terminal: one record and one token, all the way through
 ```
 
-It is ready when it prints `Ctrl-C stops everything.`; the first time that takes some minutes. The gateway
-listens on `http://127.0.0.1:8787`. `npm start -- --network local` uses a private Stellar network in Docker instead. Make an app of your own. It starts out
-as a working counter, with both contracts, their deployment and a page:
+It is ready when it prints `Ctrl-C stops everything.` The first time it compiles the session engine, which takes
+some minutes on every core; `CARGO_BUILD_JOBS=4 npm start` leaves room for other work. The gateway
+listens on `http://127.0.0.1:8787`. `npm start -- --network local` does the same on a private Stellar network in
+Docker, and only its prices then come from outside your machine. A warning about a price source needs nothing from you.
+
+Building contracts needs two more tools:
+
+```sh
+rustup target add wasm32v1-none
+brew install stellar-cli         # 30 or newer. Without Homebrew: https://developers.stellar.org/docs/tools/cli
+```
+
+Do not compile the Stellar tool with cargo unless you must, as that alone takes over ten minutes.
+
+Now make an app of your own. It starts out as a working counter, with both contracts, their deployment and a page:
 
 ```sh
 npm run new -- garden
-npm run contracts -- garden      # again after you change a contract; needs the stellar CLI 30
-                                 # and `rustup target add wasm32v1-none`
+npm run contracts -- garden      # again after you change a contract
 npm run dev -w @flyby/garden     # while `npm start` runs: deploys it, serves http://127.0.0.1:5180 and goes on
 (cd engine && cargo test -p garden)            # tests of its contract on the session: apps/garden/contract/tests
+(cd stellar && cargo test -p flyby-garden)     # and of the one on Stellar: apps/garden/stellar/src/test.rs
 ```
 
 Or start from something closer to your idea, tests included:
@@ -68,6 +80,8 @@ While a record is away, your contract must refuse to change it.
 If the operator goes quiet: `request_undelegation`, wait 720 ledgers (about an hour),
 then `rollback` gives you the last committed state.
 
+To test it, `flyby_hub::testutils::TestHub` is the real hub with an operator whose `commit` signs what a session would.
+
 Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in
 the functions people use, as the counter does.
 
@@ -88,7 +102,22 @@ Then call the port: `commit(delegation, state)` saves and carries on,
 `release(delegation, state)` saves and sends the record home, and
 `act(delegation, contract, data)` asks for a Stellar contract to be called with the commit.
 
-Also there: timers (`schedule`, every 50 ms or slower), random values (`request`, with a seed from the player and a tag of their own),
+Two calls that only add (`increase`) fit in one block. Of two that read the same value and then set it, one waits for
+a later block by itself. So keep apart what different players change.
+
+A page hears of a change only if your contract logs an event: `#[derive(Event)]` on a struct, `log_event(&…)` where the
+state changes, and its name in `#[contract(emits(…))]`. The counter has none; `apps/dice/contract/src/lib.rs` does.
+
+### One record that everybody changes
+
+A board, a match or a garden has no player who owns it. Give it a fixed key, such as `b"room"`, and let the app's own
+operator hand it over, once when you deploy and again after it came home. On the session, `get_caller()` says who
+plays: a page makes a key with `flyby.wallet`, and nobody signs up. A key costs nothing, so one person can be many
+players. `apps/overgrow` works like this, both contracts and the page.
+
+### Also there
+
+Timers (`schedule`, every 50 ms or slower), random values (`request`, with a seed from the player and a tag of their own),
 BTC/USD and XLM/USD prices (`quote`, `range`) and tokens (`exit` to cash out). The operator
 knows a random value as soon as you ask for it, so take no more bets from then on.
 
@@ -105,8 +134,10 @@ const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { dele
 await run(player, call);                    // signs, sends, waits
 ```
 
+Every whole number of a contract is a `bigint` here, `u32` and `i32` too.
+
 To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call its `again()`
-after your own calls. It reads again after each event, never overlaps reads and retries failed ones.
+after your own calls. It reads again after each event that your contracts log, never overlaps reads and retries failed ones.
 
 Read addresses from `flyby.status`; never write them into the code. When a record may be on
 another session, `await findSession(flyby.status, app, key)` asks Stellar and opens the one that holds it.

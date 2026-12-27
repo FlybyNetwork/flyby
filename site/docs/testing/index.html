@@ -57,26 +57,37 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
 </section>
 <section id="the-stellar-contract">
 <h2>The contract on Stellar</h2>
-<p>Use the Soroban test environment with the real hub in it. <code>stellar/hub/src/test.rs</code> does so with the counter, and signs commits with keys of its own:</p><pre data-src="stellar/hub/src/test.rs"><code>fn world() -&gt; World {
-    let env = Env::default();
-    env.mock_all_auths();
-    let token = env
-        .register_stellar_asset_contract_v2(Address::generate(&amp;env))
-        .address();
-    let hub = env.register(FlybyHub, ());
-    let counter = env.register(Counter, (hub.clone(), Address::generate(&amp;env)));
-    let alice = Address::generate(&amp;env);
-    StellarAssetClient::new(&amp;env, &amp;token).mint(&amp;alice, &amp;1_000_000);
-    World {
-        hub: FlybyHubClient::new(&amp;env, &amp;hub),
-        counter: CounterClient::new(&amp;env, &amp;counter),
-        token,
-        keys: [1u8, 2, 3, 4, 5].map(|b| SigningKey::from_bytes(&amp;[b; 32])),
-        env,
-        alice,
-    }
+<p>Use the Soroban test environment with the real hub in it. <code>TestHub</code> from <code>flyby_hub::testutils</code> has an operator on it, whose <code>commit</code> signs what a session would. A new app starts with this test:</p><pre data-src="stellar/counter/src/test.rs"><code>fn world() -&gt; (Env, TestHub, CounterClient&lt;'static&gt;) {
+    let chain = Env::default();
+    chain.mock_all_auths();
+    let hub = TestHub::new(&amp;chain);
+    let owner = Address::generate(&amp;chain);
+    let counter = chain.register(Counter, (hub.hub.address.clone(), owner));
+    let counter = CounterClient::new(&amp;chain, &amp;counter);
+    counter.set_session(&amp;hub.operator, &amp;BytesN::from_array(&amp;chain, &amp;[9; 32]));
+    (chain, hub, counter)
+}
+
+#[test]
+fn a_count_goes_out_and_comes_home() {
+    let (chain, hub, counter) = world();
+    let user = Address::generate(&amp;chain);
+    counter.increment(&amp;user);
+    let id = counter.delegate(&amp;user, &amp;BytesN::from_array(&amp;chain, &amp;[5; 32]));
+    assert_eq!(counter.try_increment(&amp;user), Err(Ok(Error::Delegated)));
+    // What the operator signs once the session has committed, and again to send the record home.
+    let commit = |number, count: u64, home| {
+        let state = Bytes::from_array(&amp;chain, &amp;count.to_be_bytes());
+        let key = user.clone().to_xdr(&amp;chain);
+        hub.commit(&amp;counter.address, &amp;key, id, number, &amp;state, home, None)
+    };
+    assert!(commit(1, 7, false));
+    assert_eq!(counter.count(&amp;user), 7);
+    assert!(commit(2, 8, true));
+    assert_eq!(counter.increment(&amp;user), 9);
 }</code></pre><pre data-name="Run them"><code>cd stellar
-cargo test</code></pre>
+cargo test -p flyby-garden     # an app made with npm run new
+cargo test -p flyby-counter    # the counter's own</code></pre>
 </section>
 <section id="the-whole-trip">
 <h2>The whole trip</h2>

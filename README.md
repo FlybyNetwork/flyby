@@ -129,7 +129,7 @@ your idea: add `--from dice`, `--from auction`, `--from predict`, `--from budget
 or `--from stream` to the first line. Each comes with tests;
 `/docs/templates/` explains them. For the counter, `/docs/first-app/` on the
 session's page goes through it step by step. Building contracts needs
-the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30,
+the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer (`brew install stellar-cli`),
 and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
 
 ## If you have an hour
