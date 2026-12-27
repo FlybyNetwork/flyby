@@ -22,7 +22,7 @@ const KEPT: usize = 20;
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Table {
-    /// Spins that someone had bet on, since the table was made.
+    /// Spins that someone had bet on and whose ball landed while the table was on a session, since it was made.
     pub spins: u64,
     /// The last of them: its round, what was bet on it, and what it paid.
     pub round: u64,

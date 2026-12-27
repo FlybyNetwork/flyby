@@ -408,6 +408,35 @@ fn a_ball_that_never_lands_gives_every_bet_back() {
 }
 
 #[test]
+fn a_value_held_back_for_two_minutes_does_not_count_any_more() {
+    let t = Table::new();
+    t.bet("alice", RED, 10);
+    let proof = t.aim(0);
+    let round = t.first;
+    t.at(BETS_MS + LOST_MS + 1);
+    // Whoever holds it back also orders the calls, and puts it before the one that voids the round.
+    t.land(proof).assert_success();
+    t.run("alice", move || game().void(round)).assert_success();
+    t.env.advance_block();
+    t.collect("alice", &[RED]).assert_success();
+    t.collect("bank", &[RED]).assert_success();
+    assert_eq!(t.held("alice"), 10_000 * ONE);
+    assert_eq!(t.bank(), BANK * ONE);
+    t.assert_settled();
+}
+
+#[test]
+fn a_value_just_in_time_still_counts() {
+    let t = Table::new();
+    t.bet("alice", 17, 10);
+    let proof = t.aim(17);
+    t.at(BETS_MS + LOST_MS);
+    t.land(proof).assert_success();
+    t.collect("alice", &[17]).assert_success();
+    assert_eq!(t.held("alice"), 10_350 * ONE);
+}
+
+#[test]
 fn a_ball_thrown_late_has_its_two_minutes_too() {
     let t = Table::new();
     t.bet("alice", 17, 10);

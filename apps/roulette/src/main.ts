@@ -50,6 +50,8 @@ let result = 0n;
 const told = new Set<number>();
 /** The rounds bet on from this page. */
 const played = new Set<number>();
+/** Rounds whose outcome could not be collected yet, and that this player was not told of. */
+const unsaid = new Set<number>();
 let chip = 1;
 /** The players that the operator's own computers are, once their list is there. */
 let computers: ContractAddress[] = [];
@@ -108,7 +110,7 @@ function draw() {
   put($("all"), dollars(total(seen.all)));
   put($("result"), signed(result));
   $("result").className = result > 0n ? "up" : "";
-  put($("balance"), money === undefined ? "–" : dollars(money));
+  put($("balance"), money === undefined ? "–" : dollars(money > 0n ? money : 0n));
 
   // The session knows the number before the ball shows it.
   const latest = table?.numbers.slice(now < rests(table.round) ? 1 : 0) ?? [];
@@ -177,16 +179,23 @@ async function settle() {
     let [away, back, lost] = [0n, 0n, 0n];
     for (const one of await me.owed(last, now)) {
       const { amount, round, staked } = one;
+      const isNews = !told.has(round);
       // It was over before this page came back to it.
-      if (played.has(round) && !told.has(round)) {
-        told.add(round);
-        result += amount - staked;
-        if (!amount) lost += staked;
-        else if (!one.isVoid) away += amount;
-      } else if (!told.has(round) && !one.isVoid) away += amount;
+      if (played.has(round) && isNews) result += amount - staked;
+      told.add(round);
       if (money !== undefined) money += amount;
-      await guess.until(() => me!.collect(one), () => { if (money !== undefined) money -= amount; }, again);
+      try {
+        await guess.until(() => me!.collect(one), () => { if (money !== undefined) money -= amount; }, again);
+      } catch (e) {
+        // The next round tries again, and the other rounds do not wait for it.
+        console.warn("Could not collect:", e);
+        if (isNews) unsaid.add(round);
+        continue;
+      }
+      const isUnsaid = unsaid.delete(round) || isNews;
       if (one.isVoid) back += amount;
+      else if (isUnsaid && amount) away += amount;
+      else if (isUnsaid && played.has(round)) lost += staked;
     }
     if (lost) say(`${dollars(lost)} of yours lost while this page was away.`);
     if (away) say(`${dollars(away)} from an earlier round is in your balance.`);

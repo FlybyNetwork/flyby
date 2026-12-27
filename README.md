@@ -53,11 +53,11 @@ Flyby knows nothing about the apps on it: a record is just bytes, and any Thrupu
 `npm start` starts a session on Stellar testnet with its page and ten apps, eleven pages in all.
 
 - **Machine:** 8 GB of memory for everything, and well over 10 GB of free disk: with less than 10 left a session slows down. In a
-  container with 3 GB all ten pages came up, in 5 min 5 s, and then its memory ran full. The first run also installs the engine, which takes a few minutes.
+  container with 3 GB ten of them came up, in 5 min 5 s, and then its memory ran full. The first run also installs the engine, which takes a few minutes.
 - **A small part:** `npm start -- --apps site,tapline` starts only those two pages. With less memory, use this.
 - **Ports:** 5171 to 5179, 5181, 5182, 8787 and 8788 have to be free.
-- **Money:** a built-in faucet pays for everything. No wallet is needed, though the page, Tapline and Exchange take
-  one, and the last two a passkey. What `npm audit` reports all comes with the wallet kit they use.
+- **Money:** a built-in faucet pays for everything. No wallet is needed, though the page, Tapline, Exchange and
+  Roulette take one, and the last three a passkey. What `npm audit` reports all comes with the wallet kit they use.
 
 | Page | |
 |---|---|

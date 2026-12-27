@@ -253,6 +253,14 @@ impl Roulette {
         self.config.get().random.client().request(round, seed);
     }
 
+    /// Whether its ball had its time and did not land.
+    fn is_lost(&self, round: u64) -> bool {
+        self.ball(round).is_some_and(|ball| {
+            matches!(ball.stage, Stage::Waiting | Stage::Rolling)
+                && now_ms() >= ball.since + LOST_MS
+        })
+    }
+
     /// Ends a round: what its bets cannot win any more goes back to the bank.
     fn end(&mut self, round: u64, landed: Option<u32>) {
         let mut ball = self.balls.at(&round).get();
@@ -409,11 +417,7 @@ impl Roulette {
 
     /// Gives all bets of a round back whose ball never landed.
     pub fn void(&mut self, round: u64) {
-        let is_lost = self.ball(round).is_some_and(|ball| {
-            matches!(ball.stage, Stage::Waiting | Stage::Rolling)
-                && now_ms() >= ball.since + LOST_MS
-        });
-        ensure(is_lost, RouletteError::TooEarly);
+        ensure(self.is_lost(round), RouletteError::TooEarly);
         self.salt.at_mut(&round).delete_exclusive();
         self.end(round, None);
     }
@@ -504,8 +508,9 @@ impl FlybyRandomApp for Roulette {
     fn flyby_random(&mut self, round: u64, value: [u8; 32]) {
         let random = self.config.get().random;
         ensure(random == get_caller(), RouletteError::NotAllowed);
-        // The round may have been voided while the ball was in the air.
-        if self.stage(round) == Some(Stage::Rolling) {
+        // The round may have been voided while the ball was in the air. A value held back until the two minutes
+        // are over does not count either, whoever is first then.
+        if self.stage(round) == Some(Stage::Rolling) && !self.is_lost(round) {
             self.end(round, Some(number(&value)));
         }
     }

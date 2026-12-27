@@ -20,7 +20,7 @@ export interface Table {
      */
     round: bigint;
     /**
-     * Spins that someone had bet on, since the table was made.
+     * Spins that someone had bet on and whose ball landed while the table was on a session, since it was made.
      */
     spins: bigint;
     staked: bigint;
