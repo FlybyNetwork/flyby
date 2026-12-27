@@ -17,9 +17,10 @@ import { type Board, Chart, type Mark, PAST, payAt, ROWS } from "./chart.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, PAIRS, remember, STAKES } from "./market.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { Player } from "./player.ts";
+import { missedWins } from "./wins.ts";
 import { startSounds } from "./sounds.ts";
 import { Tapline } from "./tapline.ts";
-import { decodeTap, news, purse, undone } from "./taps.ts";
+import { decodeTap, undone } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const WALLET_LOOK = {
@@ -51,6 +52,7 @@ let board: Board | undefined;
 let stake = STAKES[0]!;
 let ahead = Number.NEGATIVE_INFINITY;
 let player: Player | undefined;
+let wins: ReturnType<typeof missedWins> | undefined;
 /** Undefined until it is read for the first time. */
 let money: bigint | undefined;
 /** What is left from when the game was played in XLM. */
@@ -265,6 +267,7 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
     if (!mark || mark.ended) return;
     mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.ended = performance.now();
+    if (paid) wins!.shown(pair.name, event);
     if (paid > stake && !hasWon) {
       hasWon = true;
       if (live && !player!.payee) notice(`You won! ${dollars(paid)} is yours. "Cash out" sends your balance to an account of your own.`);
@@ -397,7 +400,8 @@ function closed(why: string) {
 }
 
 // From the start: a page from before a new session must not go on with it.
-whenMoved(`/${pair.file}`, () => location.reload());
+// Bitcoin's is made anew with every session, XLM's may not be.
+for (const file of new Set([PAIRS.btc.file, pair.file])) whenMoved(`/${file}`, () => location.reload());
 
 async function open() {
   const market = await fetch(`/${pair.file}`).then((r) => r.json() as Promise<{ hub: string; operator: number; app: string }>).catch((e) => {
@@ -411,30 +415,25 @@ async function open() {
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
   // Bets on the other board go on, and are paid into the same balance.
-  const other = await fetch(`/${otherPair.file}`).then((r) => r.json() as Promise<{ app: string }>).catch(() => undefined);
+  const other = await fetch(`/${otherPair.file}`).then((r) => r.json() as Promise<{ app: string }>).catch((e) => {
+    // Any other failure says nothing of whether there is one, so all of this is tried again.
+    if (!(e instanceof SyntaxError)) throw e;
+  });
   $("pairs").hidden = !other;
   const elsewhere = other && new Player(flyby, engineAddress(other.app));
-  const told = new Set<string>();
-  const wins = purse(
+  wins = missedWins(
+    localStorage,
     ({ paid, squares }) => notice(`You got ${dollars(paid)} back from ${squares > 1 ? `${squares} squares` : "a square"} on ${otherPair.name}'s board.`),
     () => !document.hidden,
   );
   document.addEventListener("visibilitychange", wins.show);
   // Each board is a page of its own, and a square may win while one makes way for the other.
-  const left = `tapline-seen-${[market.app, other?.app].sort().join()}`;
-  const last = sessionStorage.getItem(left);
-  let [seen, newest] = [last ? BigInt(last) : undefined, 0n];
-  // What was not read yet is left to the next page.
-  let isRead = false;
-  addEventListener("pagehide", () => isRead && newest && sessionStorage.setItem(left, String(newest)));
-  /** What the stream missed of the other board, since the last block that a board in this tab saw. */
+  const since = BigInt(columnAt(Date.now()) - 24);
+  /** What the stream missed of the other board. Who never tapped has no bets there. */
   const missed = async () => {
-    isRead = false;
-    // Who never tapped has no bets there, and need not search the session's past for them.
-    const { settlements, blocks } = elsewhere && localStorage.getItem(TAPPED) ? await elsewhere.history() : { settlements: [], blocks: [] };
-    const since = (seen ??= blocks.reduce((a, b) => (a > b ? a : b), 0n));
-    wins.add(news(told, settlements.filter((_, i) => blocks[i]! > since)));
-    isRead = true;
+    if (!elsewhere || !localStorage.getItem(TAPPED)) return;
+    const { settlements } = await elsewhere.history();
+    wins!.add(otherPair.name, settlements.filter((event) => event.fields.column >= since));
   };
   player = new Player(flyby, app);
   whenClosing(flyby);
@@ -490,7 +489,6 @@ async function open() {
     take: (events) => {
       let mine = false;
       for (const e of events) {
-        newest = BigInt(e.block);
         const quote = flyby_engine.v0_1.PriceEvent.decode(e);
         if (quote) {
           const at = Number(quote.fields.at / 1_000_000n);
@@ -507,9 +505,11 @@ async function open() {
         const event = decodeTap(e);
         if (event?.topics.player.join() !== me) continue;
         if (e.contract === other?.app) {
-          const won = news(told, [event]);
-          if (won.paid) play(won.paid > won.stake ? "won" : "back", { row: 0, times: Number(won.paid) / Number(won.stake) });
-          wins.add(won);
+          if (event.name === "SettleEvent") {
+            const { paid, stake } = event.fields;
+            if (paid) play(paid > stake ? "won" : "back", { row: 0, times: Number(paid) / Number(stake) });
+            wins!.add(otherPair.name, [event]);
+          }
           player!.changed(BigInt(e.block));
           mine = true;
           continue;

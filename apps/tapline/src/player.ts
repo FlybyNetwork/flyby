@@ -118,7 +118,7 @@ export class Player extends Account {
   }
 
   /** This player's latest taps, oldest first, and what became of them. `isWhole` says that no tap of theirs is
-   * missing: others can have made so many since that the look back ends before. `blocks` has the block of each settlement. */
+   * missing: others can have made so many since that the look back ends before. */
   async history() {
     const { TapEvent, SettleEvent } = tapline.v0_1;
     const { client } = this.flyby;
@@ -143,7 +143,7 @@ export class Player extends Account {
     // Read after the taps, so one settled meanwhile counts as settled.
     const settlements = recent.length ? await read(SettleEvent, ({ block }) => block < recent[0]!.block) : [];
     const [taken, settled] = [recent, settlements].map((seen) => seen.map(({ event }) => event));
-    return { taps: taken!, settlements: settled!, blocks: settlements.map(({ block }) => block), isWhole };
+    return { taps: taken!, settlements: settled!, isWhole };
   }
 
   tap(column: number, row: number, stake: bigint, least: bigint) {
