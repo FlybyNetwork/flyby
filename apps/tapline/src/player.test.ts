@@ -162,9 +162,10 @@ function played(taps: number, open: number) {
 
 for (const taps of [3, 50, 51, 120]) {
   test(`of ${taps} taps, exactly those not settled come back as open`, async () => {
-    const { taps: seen, settlements, isWhole } = await new Player(played(taps, 3), address(1)).history();
+    const { taps: seen, settlements, blocks, isWhole } = await new Player(played(taps, 3), address(1)).history();
     assert(isWhole);
     const done = new Set(settlements.map((e) => e.fields.row));
+    assert.deepEqual(blocks, settlements.map((e) => BigInt(230 + taps - 4) - e.fields.row), "each with its own block");
     const open = [taps - 3, taps - 2, taps - 1].map(BigInt);
     assert.deepEqual(seen.map((e) => e.fields.row).filter((row) => !done.has(row)), open);
   });

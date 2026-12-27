@@ -424,13 +424,17 @@ async function open() {
   const left = `tapline-seen-${[market.app, other?.app].sort().join()}`;
   const last = sessionStorage.getItem(left);
   let [seen, newest] = [last ? BigInt(last) : undefined, 0n];
-  addEventListener("pagehide", () => newest && sessionStorage.setItem(left, String(newest)));
+  // What was not read yet is left to the next page.
+  let isRead = false;
+  addEventListener("pagehide", () => isRead && newest && sessionStorage.setItem(left, String(newest)));
   /** What the stream missed of the other board, since the last block that a board in this tab saw. */
   const missed = async () => {
+    isRead = false;
     // Who never tapped has no bets there, and need not search the session's past for them.
     const { settlements, blocks } = elsewhere && localStorage.getItem(TAPPED) ? await elsewhere.history() : { settlements: [], blocks: [] };
     const since = (seen ??= blocks.reduce((a, b) => (a > b ? a : b), 0n));
     wins.add(news(told, settlements.filter((_, i) => blocks[i]! > since)));
+    isRead = true;
   };
   player = new Player(flyby, app);
   whenClosing(flyby);

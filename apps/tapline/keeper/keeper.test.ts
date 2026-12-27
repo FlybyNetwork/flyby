@@ -177,46 +177,49 @@ test("a square is settled as soon as its own pair's price is in it, before its c
   t.after(() => rmSync(dir, { recursive: true }));
 });
 
-test("a rush of ended taps leaves room to open columns, and a pool that loses fast is left to rest", async (t) => {
-  // Ten past the hour, as no column is opened just after one.
-  const clock = Date.now;
-  const ahead = 600_000 - (clock() % 3_600_000);
-  t.mock.method(Date, "now", () => clock() + ahead);
-  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
-  const file = join(dir, "keeper.json");
-  const app = toBase58(address(1));
-  t.after(() => rmSync(dir, { recursive: true }));
-  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
-  const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
+// Sales of XLM's columns end earlier, so one less is worth opening.
+for (const [pair, columns] of [[PAIRS.btc, 7], [PAIRS.xlm, 6]] as const) {
+  test(`a rush of ended taps leaves room to open the columns that ${pair.name} sells, and a pool that loses fast is left to rest`, async (t) => {
+    // Ten past the hour, as no column is opened just after one.
+    const clock = Date.now;
+    const ahead = 600_000 - (clock() % 3_600_000);
+    t.mock.method(Date, "now", () => clock() + ahead);
+    const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+    const file = join(dir, "keeper.json");
+    const app = toBase58(address(1));
+    t.after(() => rmSync(dir, { recursive: true }));
+    writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+    const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
 
-  let now = 0;
-  let most = 0;
-  let connected = () => {};
-  const flyby = {
-    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
-    wallet: () => ({
-      account: { address: address(7) },
-      executeAndWait: async () => {
-        most = Math.max(most, ++now);
-        await new Promise((done) => setTimeout(done, 100));
-        now--;
-        throw new Error("LosingFast");
+    let now = 0;
+    let most = 0;
+    let connected = () => {};
+    const flyby = {
+      status: { feeds: [{ name: pair.feed, engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+      wallet: () => ({
+        account: { address: address(7) },
+        executeAndWait: async () => {
+          most = Math.max(most, ++now);
+          await new Promise((done) => setTimeout(done, 100));
+          now--;
+          throw new Error("LosingFast");
+        },
+      }),
+      client: {
+        getEvents: async () => ({ events: Array.from({ length: 200 }, (_, i) => event("TapEvent", i, ended)), nextCursor: null }),
       },
-    }),
-    client: {
-      getEvents: async () => ({ events: Array.from({ length: 200 }, (_, i) => event("TapEvent", i, ended)), nextCursor: null }),
-    },
-    follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
-  } as unknown as Flyby;
-  const tried: string[] = [];
-  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: ({ job }) => tried.push(String(job)) });
-  connected();
-  await new Promise((done) => setTimeout(done, 3000));
-  await keeper.stop();
-  assert.ok(most <= 32 + 7, `${most} at once`);
-  assert.equal(tried.filter((job) => job.startsWith("open")).length, 7, "each column once, then a rest");
-  assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
-});
+      follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
+    } as unknown as Flyby;
+    const tried: string[] = [];
+    const keeper = await startKeeper(flyby, { file, pair, pool: 0n, leastStake: 1n, report: ({ job }) => tried.push(String(job)) });
+    connected();
+    await new Promise((done) => setTimeout(done, 3000));
+    await keeper.stop();
+    assert.ok(most <= 32 + 7, `${most} at once`);
+    assert.equal(tried.filter((job) => job.startsWith("open")).length, columns, "each column once, then a rest");
+    assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
+  });
+}
 
 test("the pool is stocked from the faucet, and a keeper stopped halfway asks only for the rest", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
