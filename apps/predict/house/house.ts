@@ -1,4 +1,4 @@
-// A computer that takes the empty side of a round, so that nobody has to play alone.
+// A computer that bets on the smaller side of a round until both are equal, so that whoever is right gets double.
 
 import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
@@ -9,7 +9,7 @@ import { Predict } from "../src/predict.ts";
 
 const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
 /** The most it stakes on a round. */
-export const MOST = 25n * TOKEN;
+export const MOST = 200n * TOKEN;
 /** What it brings from Stellar when it has less than `MOST` left. */
 const PURSE = 1000n * TOKEN;
 const FOREVER = 1n << 60n;
@@ -29,14 +29,11 @@ interface Saved {
 
 type Pair = readonly [bigint, bigint];
 
-/** What it stakes on a round, and on which side: with others on one side only, as much as they have there. */
+/** What it stakes on a round, and on which side: what the smaller one lacks. */
 export function reply([up, down]: Pair, [mineUp, mineDown]: Pair, balance: bigint) {
-  const [theirsUp, theirsDown] = [up - mineUp, down - mineDown];
-  if (theirsUp && theirsDown) return;
-  const theirs = theirsUp || theirsDown;
-  const wanted = (theirs < MOST ? theirs : MOST) - mineUp - mineDown;
-  const amount = wanted < balance ? wanted : balance;
-  return amount < LEAST ? undefined : { up: !theirsUp, amount };
+  const lacks = up > down ? up - down : down - up;
+  const amount = [lacks, MOST - mineUp - mineDown, balance].reduce((least, one) => (one < least ? one : least));
+  return amount < LEAST ? undefined : { up: up < down, amount };
 }
 
 export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {

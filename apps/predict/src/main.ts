@@ -1,6 +1,6 @@
 import { engineAddress, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { $, buttons, guesses } from "../../buttons.ts";
+import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
@@ -128,8 +128,9 @@ function promise(isUp: boolean, { pots, mine }: typeof stakes) {
   if (bet < LEAST) return "Bet at least 0.1 XLM";
   if (!has && ready && bet > balance) return `You have ${xlm(balance)} XLM`;
   const what = has ? `Your ${xlm(bet)}` : xlm(bet);
-  if (!pots[isUp ? 1 : 0]) return `${has ? `${what}. ` : ""}Nobody on ${isUp ? "down" : "up"} yet. Our computer may take it`;
-  return `${what} gets ${xlm(has ? worth(pots, mine, isUp) : worth(add(pots, isUp, bet), add([0n, 0n], isUp, bet), isUp))} if it ${isUp ? "rises" : "falls"}`;
+  const [ours, theirs] = isUp ? pots : [pots[1], pots[0]];
+  if (has && theirs < ours) return `${what}, ${xlm((has * theirs) / ours)} of it covered so far`;
+  return `${what} gets ${xlm(2n * bet)} if it ${isUp ? "rises" : "falls"}`;
 }
 
 const toCollect = () => owed.reduce((sum, one) => sum + one.amount, 0n);
@@ -142,7 +143,7 @@ const { on, say, draw } = buttons(() => [
   ...(owed.length ? ["claim"] : []),
 ], () => {
   $("balance").hidden = !signIn.who;
-  $("has").textContent = !isLooked || (coming && !ready) ? "–" : xlm(balance);
+  $("has").textContent = !isLooked || (coming && !ready) ? "–" : xlm(balance + toCollect());
   $("price").textContent = price === undefined ? "–" : dollars(price);
 
   const isNow = !!market && open() === Number(market.open), { pots, mine } = isNow ? riding : NOTHING;
@@ -165,7 +166,7 @@ const { on, say, draw } = buttons(() => [
     $(`stake${side}`).style.setProperty("--met", String(Number(taking.pots[1 - i]) / most));
   }
   const due = toCollect();
-  $("claim").hidden = !due;
+  $("claim").hidden = !due || !isStuck;
   $("claim").textContent = `Collect ${xlm(due)} XLM`;
   $("out").hidden = balance + due < TOKEN;
   $("notice").className = $("notice").textContent === ended.text ? ended.how : "";
@@ -213,6 +214,25 @@ function show({ mark, whose, now, held, approved, due, found, runs, before, ende
   if (riding.mine[0] + riding.mine[1] > 0n && runsNow > toldOf && !awaited.some(({ round }) => round === runsNow)) awaited.push({ round: runsNow, mine: riding.mine });
   if (before) $("past").replaceChildren(...before);
   draw();
+  void collect();
+}
+
+let isCollecting = false;
+/** What was won did not come by itself, so there is a button for it. */
+let isStuck = false;
+async function collect() {
+  if (isCollecting || isStuck || !owed.length) return;
+  isCollecting = true;
+  const due = owed, had = balance, hope = had + toCollect();
+  [balance, owed] = [hope, []];
+  try {
+    await guess.until(async () => { for (const one of due) await me.claim(one); }, () => { if (balance === hope) [balance, owed] = [had, due]; }, again);
+  } catch (e) {
+    console.warn("Could not collect:", e);
+    isStuck = true;
+  } finally {
+    isCollecting = false;
+  }
 }
 
 async function past(open: bigint) {
@@ -280,19 +300,20 @@ for (const up of [true, false]) {
       play(up ? "up" : "down");
       draw();
     }
-    await guess.until(() => me.stake(round, up, amount), () => { if (stakes === hope) ({ balance, stakes } = was); }, again);
-    // How a round ended says more.
-    return toldOf === told ? `${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.` : "";
+    // The next bet needn't wait for the answer to this one.
+    guess.until(() => me.stake(round, up, amount), () => { if (stakes === hope) ({ balance, stakes } = was); }, again).then(
+      // How a round ended says more.
+      () => { if (toldOf === told) say(`${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.`); },
+      (e) => { say(whyNot(e)); draw(); },
+    );
+    return "";
   });
 }
 on("claim", "Collecting", async () => {
-  const due = owed, had = balance, told = toldOf;
-  const hope = balance += due.reduce((sum, one) => sum + one.amount, 0n);
-  owed = [];
-  play("collected");
-  draw();
-  await guess.until(async () => { for (const one of due) await me.claim(one); }, () => { if (balance === hope) [balance, owed] = [had, due]; }, again);
-  return toldOf === told ? `${xlm(due.reduce((sum, one) => sum + one.amount, 0n))} XLM is in your balance.` : "";
+  isStuck = false;
+  await collect();
+  if (isStuck) throw new Error("It is still yours. Try again in a moment");
+  return "";
 });
 
 const feed = engineAddress(flyby.status.feeds[0]!.engine);

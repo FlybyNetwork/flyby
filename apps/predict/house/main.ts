@@ -1,4 +1,4 @@
-// Runs the computer that takes the empty side. Usage: npm run house -- [--gateway http://127.0.0.1:8787] [--dir data/dev]
+// Runs the computer that evens out the two sides. Usage: npm run house -- [--gateway http://127.0.0.1:8787] [--dir data/dev]
 
 import { join } from "node:path";
 import { parseArgs } from "node:util";
