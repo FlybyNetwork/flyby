@@ -93,17 +93,3 @@ export const shortOf = ({ freeGb, memory = 0 }: Room) => ({
   ].filter(Boolean).join(" and ") || undefined,
   full: freeGb < FULL_GB || memory > FULL_MEMORY,
 });
-
-/** All that the engine of the session in `dir` holds in memory, in bytes. Only Linux tells. */
-export async function heldBy(dir: string) {
-  const pid = (await readFile(join(dir, "chain", "hog-devnode.pid"), "utf8").catch(() => "")).trim();
-  const status = pid && (await readFile(`/proc/${pid}/status`, "utf8").catch(() => ""));
-  const kb = (name: string) => Number(new RegExp(`^${name}:\\s+(\\d+) kB$`, "m").exec(status)?.[1] ?? 0);
-  return kb("RssAnon") ? (kb("RssAnon") + kb("VmSwap")) * 1024 : undefined;
-}
-
-/** What the engine may gain before it is worth a start. Beside what contracts store it keeps about a kilobyte for each block and call until then. */
-const GROWN_BYTES = 2e9;
-/** Whether to start again: never with somebody there, nor while Stellar is away, as a start waits for it. */
-export const needsRest = ({ held, fresh, alone, heard }: { held?: number; fresh?: number; alone: boolean; heard: number }) =>
-  alone && heard <= 5 && held !== undefined && fresh !== undefined && held - fresh >= GROWN_BYTES;
