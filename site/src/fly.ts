@@ -195,7 +195,7 @@ function commit(flying: Trip) {
 function bringHome(flying: Trip) {
   const start = performance.now();
   return step(
-    "Bringing it home. The session signs the last count, and Stellar takes it in one of its next ledgers",
+    "Releasing it. The session signs the last count, and Stellar takes it in one of its next ledgers",
     async () => {
       $("aboard").inert = true;
       hero.settle();
@@ -212,7 +212,7 @@ function bringHome(flying: Trip) {
 function landed(count: bigint, start: number) {
   onStellar = count;
   hero.land(String(count));
-  log(`Home with ${onStellar}`, spent(performance.now() - start));
+  log(`Released with ${onStellar}`, spent(performance.now() - start));
   if (ledger > leftAt) log("Stellar ledgers closed during the flight", String(ledger - leftAt));
   // Stellar closes a ledger about every five seconds. For a few changes the way there and back takes as long.
   if (changes >= 10) log(`On Stellar alone, sent one by one, these ${changes} changes take about`, spent(changes * 5000));
@@ -220,7 +220,7 @@ function landed(count: bigint, start: number) {
   $("aboard").inert = false;
   $("aboard").hidden = true;
   $("go").hidden = false;
-  $("go").textContent = "Send another up";
+  $("go").textContent = "Lock another";
   $("go").focus({ preventScroll: true });
 }
 

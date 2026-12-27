@@ -7,7 +7,7 @@
   <p>Copy it for wages, rent, a parking meter, or access that stops when the money does.</p>
   <section id="terms">
     <h2>Terms</h2>
-    <p>Each stream is one record. The payer locks it on Stellar with the rate, the end and both addresses. The first address goes with its length.</p>
+    <p>Each stream is one record. The payer locks it on Stellar with the rate, the end and both addresses. Account and contract addresses differ in length, so the first one is sent with its length.</p>
     <pre data-src="apps/stream/stellar/src/lib.rs"><code>let from = payer.clone().to_xdr(&amp;env);
 // Accounts and contracts differ in length.
 data.push_back(from.len() as u8);</code></pre>

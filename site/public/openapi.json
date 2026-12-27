@@ -489,7 +489,7 @@
           },
           "operator": {
             "type": "integer",
-            "description": "The operator to delegate to"
+            "description": "The operator to lock records for"
           },
           "account": {
             "type": "string",

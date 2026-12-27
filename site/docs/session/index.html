@@ -1,5 +1,5 @@
 <title>Session contract</title>
-<meta name="description" content="Receive and release delegated records in a Thruput contract." />
+<meta name="description" content="Receive and release locked records in a Thruput contract." />
 <article>
 <h1>Session contract</h1>
 <p class="lede">This contract changes your state, as fast as blocks come. Two functions let it hold records from Stellar.</p>
@@ -21,7 +21,7 @@ pub trait FlybyApp {
     /// the caller is the port's operator.
     fn flyby_release(&amp;mut self, delegation: u64);
 }</code></pre>
-<p>Anyone can delegate a record to your contract. Check that the caller is the port and <code>app</code> is your contract on Stellar:</p>
+<p>In code a lock is a <code>delegation</code>, and <code>flyby_receive</code> takes the locked record in. Anyone can lock a record for your contract. Check that the caller is the port and <code>app</code> is your contract on Stellar:</p>
 <pre data-src="engine/counter/src/lib.rs"><code>fn flyby_receive(
     &amp;mut self,
     delegation: u64,

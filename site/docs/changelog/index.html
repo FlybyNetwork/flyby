@@ -41,7 +41,7 @@
 <ul>
 <li><a data-app="holdfast">Holdfast</a>, an eight-player shooter where a contract checks every step and shot.</li>
 <li><a href="/docs/client/#regions"><code>pickRegion</code></a> finds the session that answers a player fastest.</li>
-<li><code>flyby.hasRoom()</code> tells you if a session is nearly full. Check it before you lock a record.</li>
+<li><code>flyby.hasRoom()</code> throws <code>NotTaken</code> if a session is nearly full. Call it before you lock a record.</li>
 <li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>tokens</code>. If you ask for 6 instead of 20, more players behind one address get in.</li>
 <li>A session slows down, then takes only cash-outs, before <a href="/docs/operator/#memory">the engine's memory</a> fills up. <code>/status</code> shows it as <code>memory</code> and <code>full</code>.</li>
 <li><code>FLYBY_ENGINE</code> runs <a href="/docs/operator/#engine">an engine you built</a>.</li>

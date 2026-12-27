@@ -71,7 +71,7 @@ let forfeit = if kept_back { deposit / FORFEIT } else { 0 };</code></pre>
     <ul>
       <li>The deposit is public and has to cover the bid, so it shows the most you could bid. Deposit more.</li>
       <li>Someone can still seal many bids, pay the tenths and choose. Keep more than a tenth if that matters.</li>
-      <li>Until it's settled, the seller can call the sale off, even after bids were shown. Deposits go back. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
+      <li>Until it's settled, the seller can call the sale off, even after bids were shown. Deposits go back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
       <li>Delivering what was sold is up to you. The contract records the buyer's address on Stellar.</li>
       <li>If the operator goes silent, the sale and the deposits wait until it returns. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
     </ul>

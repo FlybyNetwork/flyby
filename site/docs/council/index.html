@@ -36,7 +36,7 @@
         <tr><td>5</td><td>4</td><td>1</td><td>5</td></tr>
       </tbody>
     </table>
-    <p>The hub takes no fewer, and <code>--threshold</code>, which counts the operator too, can ask for more. With these numbers, a dishonest operator with one member's help can't get two different histories signed. With two members' help it can.</p>
+    <p>The hub takes no fewer, and <code>--threshold</code>, which counts the operator too, can ask for more. With two or more members, an operator and one dishonest member can't get two different histories signed. Two dishonest members may be enough, and so is the only member of a council of one.</p>
     <ul>
       <li>A member watches one session for good. For a new one, start with an empty folder. <code>key.json</code> may stay.</li>
       <li>Keep its folder safe. Without it, or with an older copy, a member forgets what it signed, and would sign another history too.</li>
@@ -45,7 +45,7 @@
   </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
-    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign anything after that, and the hub can't replace it. Losing <code>seen.db</code> in a session older than that does the same.</p>
+    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign anything after that, and the hub can't replace it. A member that loses <code>seen.db</code> after the session's first seven days is lost too.</p>
     <ul>
       <li>If too few are left for good, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up.</li>

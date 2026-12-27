@@ -58,7 +58,7 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
 <li><code>flyby_release</code> refuses anyone but the port's operator and whoever you let.</li>
 <li>Moves by another caller, or by the player of another record, are refused.</li>
 <li><code>flyby_release</code> works at any moment, even in the middle of something.</li>
-<li>A record can come back under a new number.</li>
+<li>A record can be locked again under a new number.</li>
 <li>State of the wrong size is refused, and your largest state fits in 4,096 bytes.</li>
 <li>With two players in <a href="/docs/session/#one-block">one block</a>, both calls count or one is refused.</li>
 <li>After any order of calls, your contract holds the money it owes.</li>

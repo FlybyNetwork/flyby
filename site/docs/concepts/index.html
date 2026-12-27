@@ -2,15 +2,15 @@
 <meta name="description" content="Records, sessions, operators, the hub, the port and the gateway: the parts of Flyby and how they fit." />
 <article>
 <h1>Sessions</h1>
-<p class="lede">Your contract lends one record to a fast chain and gets it back.</p>
+<p class="lede">Your contract locks one record for a fast chain and gets it back when it's released.</p>
 <dl class="terms">
-<div><dt>Record</dt><dd>The state you hand over: a key and up to 4&nbsp;KB of bytes. Flyby never looks inside.</dd></div>
+<div><dt>Record</dt><dd>The state you lock: a key and up to 4&nbsp;KB of bytes. Flyby never looks inside.</dd></div>
 <div><dt>Session</dt><dd>The fast chain, which runs <a href="https://github.com/thruputchain">Thruput</a> contracts. It aims for a block every 10&nbsp;ms, or 2 a second after five minutes without users.</dd></div>
 <div><dt>Operator</dt><dd>Whoever runs the session. They order the calls and sign the commits. <a href="/security/">You trust them</a>.</dd></div>
 <div><dt>Council</dt><dd>Others who rerun every block and sign if it matches. <a href="/docs/council/">It's optional</a>.</dd></div>
-<div><dt>Hub</dt><dd>The contract on Stellar that holds delegated records and deposited tokens. It takes only the operator's commits, in order, once each.</dd></div>
+<div><dt>Hub</dt><dd>The contract on Stellar that holds locked records and deposited tokens. It takes only the operator's commits, in order, once each.</dd></div>
 <div><dt>Port</dt><dd>The hub's other half, on the session. Records arrive and commits leave through it.</dd></div>
 <div><dt>Gateway</dt><dd>The program that connects the two chains and serves apps over HTTP.</dd></div>
-<div><dt>Delegation</dt><dd>One trip of one record. Its number names the record until it goes home.</dd></div>
+<div><dt>Delegation</dt><dd>The code's word for a lock. Its number names the record until it's released.</dd></div>
 </dl>
 </article>

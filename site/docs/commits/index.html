@@ -14,7 +14,7 @@ pub fn commit(&amp;mut self, delegation: u64) {
     port.client()
         .act(delegation, &amp;home, score.or_throw(CounterError::BadState));
 }</code></pre>
-<p>These are the port's functions. Only the contract that holds the record may call them.</p>
+<p>These are the port's functions. Only the contract that holds the record may call them. <code>delegation</code> is the number of its lock.</p>
 <pre data-src="engine/sdk/src/lib.rs"><code>/// Sends new state to Stellar and keeps the record here.
 fn commit(&amp;mut self, delegation: u64, state: State);
 
@@ -37,7 +37,7 @@ pub trait Action {
 <li>A waiting commit may be skipped once there's a newer one. Commit numbers can have gaps but never repeat.</li>
 <li>An operator sends one transaction with commits a ledger, for one app at a time. The more busy apps, the longer the wait.</li>
 <li>Don't call the hub from an action or from <code>flyby_undelegate</code>, as Stellar doesn't let a contract be entered twice. That includes reading a <code>record</code> or our <a href="/docs/prices/">price oracle</a>, so send a price along in the data instead.</li>
-<li>Without <a href="/docs/council/">a council</a> the operator could send an action your app never asked for. Don't let its data alone decide over money that wasn't handed over.</li>
+<li>Without <a href="/docs/council/">a council</a> the operator could send an action your app never asked for. Don't let its data alone decide over money your app didn't lock.</li>
 </ul>
 </section>
 <section id="dropped">
@@ -47,7 +47,7 @@ pub trait Action {
 <li>your contract refuses it, or Stellar can't run it even alone</li>
 <li>a later one ran while it waited for its record</li>
 <li>its record was taken back while a commit of it waited</li>
-<li>your app's last record went home first.</li>
+<li>your app's last record was released first.</li>
 </ul>
 <p>So don't keep the only copy of anything in one.</p>
 </section>

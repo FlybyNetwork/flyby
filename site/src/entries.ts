@@ -10,7 +10,7 @@ export const NAMES: Record<string, string> = {
   deposited: "Tokens in",
   committed: "Committed",
   action_ran: "Contract called",
-  undelegation_requested: "Asked for back",
+  undelegation_requested: "Release asked for",
   rolled_back: "Taken back",
   cashed_out: "Tokens out",
 };
@@ -34,7 +34,7 @@ export async function learnNames(status: Status) {
 }
 
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
-export const nameOf = (e: Entry) => (e.fields.released ? "Returned" : (NAMES[e.name] ?? e.name));
+export const nameOf = (e: Entry) => (e.fields.released ? "Released" : (NAMES[e.name] ?? e.name));
 /** A link to a block explorer, or plain text on a network that has none. */
 export function link(path: string, text: string) {
   if (!explorer) return document.createTextNode(text);

@@ -20,7 +20,7 @@
 <source-entries src="engine/sdk/src/lib.rs" item="RandomError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="AlreadyAsked">A request with this tag is waiting for its answer.</p><p data-for="NoRequest">Nobody asked, or it has been answered.</p><p data-for="WrongKey">Only the operator sees this.</p></source-entries>
 </section><section id="keys">
 <h2>Session keys</h2>
-<source-entries src="engine/sdk/src/lib.rs" item="KeysError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="BadTime">Sign again. Without the SDK, take <code>issued</code> from the newest block's time.</p><p data-for="BadSignature">Another one did, or the wallet doesn't follow SEP-53.</p><p data-for="Replaced">Sign again.</p><p data-for="NoPass">This key acts for nobody in this app.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="KeysError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="BadTime">Sign again. Without the SDK, take <code>issued</code> from the newest block's time.</p><p data-for="BadSignature">Another one did, or the wallet doesn't follow SEP-53.</p><p data-for="Replaced">The account signed in elsewhere. Sign again.</p><p data-for="NoPass">This key acts for nobody in this app.</p></source-entries>
 </section>
 <section id="prices">
 <h2>Prices</h2>
@@ -53,7 +53,7 @@
 <h3><code>NoAnswer</code></h3>
 <p>The call may have run.</p>
 <div class="wide" tabindex="0" role="region" aria-label="NoAnswer errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>No answer to the call: …</td><td>Read the state before you send it again, or a payment can go out twice</td></tr>
-<tr><td>This account has no session tokens …</td><td>Ask <code>flyby.faucet</code> for some</td></tr>
+<tr><td>This account has no session tokens …</td><td>This one didn't run. Ask <code>flyby.faucet</code> for some, then send it again</td></tr>
 </tbody></table></div>
 <h3>Other errors</h3>
 <div class="wide" tabindex="0" role="region" aria-label="Other SDK errors"><table class="plain"><thead><tr><th>Message</th><th>What to do</th></tr></thead><tbody><tr><td>No Flyby gateway at …</td><td>The address is wrong, or nothing runs there. Start one with <code>npm start</code></td></tr>

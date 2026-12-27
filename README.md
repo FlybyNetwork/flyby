@@ -2,8 +2,8 @@
 
 ![Flyby: Stellar contracts at the speed of a tap](site/public/og.png)
 
-Stellar closes a ledger about every five seconds, which is too slow for a game or a live market. Flyby lends a piece
-of your contract's state to a *session*, a fast chain that aims for a block every 10 ms, then settles it back on Stellar.
+Stellar closes a ledger about every five seconds, which is too slow for a game or a live market. Your contract locks
+a piece of its state for a *session*, a fast chain that aims for a block every 10 ms, and gets it back when it's released.
 
 It's a testnet prototype that nobody has audited, and [you trust whoever runs the session](#what-youre-trusting).
 See it at <https://flyby.network>.
@@ -53,14 +53,14 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 
 | App | Transaction | What it shows |
 |---|---|---|
-| Counter | [9de006a0…](https://testnet.steexp.com/tx/9de006a09b070c5a4eca9974cd93c8c87ae16e9e7edf9d21cabb227ef8fbc95e) | A record is handed over to the session |
+| Counter | [9de006a0…](https://testnet.steexp.com/tx/9de006a09b070c5a4eca9974cd93c8c87ae16e9e7edf9d21cabb227ef8fbc95e) | A record is locked for the session |
 |  | [e9969b00…](https://testnet.steexp.com/tx/e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f) | The same record is committed, and a call of a Stellar contract runs in that transaction |
-|  | [06e29cdb…](https://testnet.steexp.com/tx/06e29cdb60dcfed714facbdf4c14c401581c4528b69f4c867a7c415eeb1004d0) | Its contract asks for it back |
-|  | [2f3fe275…](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af) | It comes home, two ledgers later |
+|  | [06e29cdb…](https://testnet.steexp.com/tx/06e29cdb60dcfed714facbdf4c14c401581c4528b69f4c867a7c415eeb1004d0) | Its contract asks for its release |
+|  | [2f3fe275…](https://testnet.steexp.com/tx/2f3fe2754f6f95b8025b9f8fa872e53e65e8c4223ae04383229e306aaa5210af) | It's released, two ledgers later |
 | Dice | [dbfaf420…](https://testnet.steexp.com/tx/dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4) | A score is committed, and offered to the table of best pots in that transaction |
-| Auction | [002f8d5d…](https://testnet.steexp.com/tx/002f8d5d12a68eea64adf0db6e58160cce84506724c392d34cc5e968c2a750c2) | The result goes home by itself when the sale ends: nobody asked for it on Stellar |
-| Budget | [9ce82f04…](https://testnet.steexp.com/tx/9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3) | A budget comes home, one ledger after it was asked for |
-| Pay by the second | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream comes home, one ledger after it was asked for |
+| Auction | [002f8d5d…](https://testnet.steexp.com/tx/002f8d5d12a68eea64adf0db6e58160cce84506724c392d34cc5e968c2a750c2) | The lot is released with the result when the sale ends. Nobody asked for it on Stellar |
+| Budget | [9ce82f04…](https://testnet.steexp.com/tx/9ce82f04572fb5d87d30f65664298d2c3318c1557bb1d1ba0452fb9425b8dfd3) | A budget is released, one ledger after it was asked for |
+| Pay by the second | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream is released, one ledger after it was asked for |
 | Up or down | [782fe9fb…](https://testnet.steexp.com/tx/782fe9fb409f06978192fac715051fc98442ba0b1bf4aacb8f16968fca184a8f) | The last round is committed, and the record stays on the session |
 | Overgrow | [191a7f43…](https://testnet.steexp.com/tx/191a7f439dfeeb9ad00371026668cb7f60573aa2f30d1fb0949c82675e19bd5d) | The table of winners is committed after a round |
 | Holdfast | [a95a39c6…](https://testnet.steexp.com/tx/a95a39c65031d1076c26eeb126457447e201170609674a5d5afe0e7e01af771d) | The same for the shooter |
@@ -99,7 +99,7 @@ The 15 ms and 76 ms are with our engine too. The release left six calls unanswer
 
 - **You write two Rust contracts.** A normal Soroban contract owns the record. The other, written with
   [Thruput](https://github.com/thruputchain)'s SDK, holds the fast rules.
-- **The hub** on Stellar holds the records and tokens that are away. It takes only commits signed by the record's operator,
+- **The hub** on Stellar holds the locked records and deposited tokens. It takes only commits signed by the record's operator,
   in order, once each.
 - **The port** is its other half on the session. Your contract there gets records from it and commits through it.
 - **The gateway** runs the engine, carries both directions and serves apps. It can restart without losing or repeating a
@@ -183,7 +183,7 @@ operator lies. CI doesn't prove that a built contract came from its source, but 
 
 ## Docs
 
-[Quickstart](https://flyby.network/docs/quickstart/), [how a session works](https://flyby.network/docs/concepts/),
+[Quickstart](https://flyby.network/docs/quickstart/), [sessions](https://flyby.network/docs/concepts/),
 [running an operator](https://flyby.network/docs/operator/), and [skill.md](https://flyby.network/skill.md) for a coding agent.
 
 ## Licence

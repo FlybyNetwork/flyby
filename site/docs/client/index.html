@@ -1,5 +1,5 @@
 <title>Build the page</title>
-<meta name="description" content="Connect a web page to a Flyby session: sign in, hand over, call, stream events and recover." />
+<meta name="description" content="Connect a web page to a Flyby session: sign in, lock a record, call, stream events and recover." />
 <article>
 <h1>Build the page</h1>
 <p class="lede">Your page needs one connection to a gateway. It works in a browser and in Node.</p>
@@ -9,7 +9,7 @@
 
 const flyby = await openFlyby("http://127.0.0.1:8787");
 flyby.status.hub;       // the hub on Stellar
-flyby.status.operator;  // the operator your contract delegates to</code></pre>
+flyby.status.operator;  // the operator your contract locks records for</code></pre>
 <ul>
 <li>Get addresses from <code>status</code>, because a new session has new ones.</li>
 <li>With anything of value, pass <code>{ expect: { hub, operator } }</code> as you know them. Otherwise whoever takes over the gateway's address can have your players deposit in their own contract.</li>
@@ -37,8 +37,8 @@ export async function connect(theme: object): Promise&lt;StellarSigner> {
 }</code></pre>
 </section>
 <section id="hand-over">
-<h2>Hand over a record</h2>
-<p>You delegate through your own contract. <code>flyby.arrived</code> waits until the record is on the session, a moment after the next ledger:</p>
+<h2>Lock a record</h2>
+<p>Your own contract locks it, with <code>delegate</code>. <code>flyby.arrived</code> waits until the record is on the session, a moment after the next ledger:</p>
 <pre data-src="apps/starter/src/trip.ts"><code>async handOver() {
   // An earlier try may have worked without an answer.
   if (await this.resume()) return;
@@ -61,7 +61,7 @@ async resume() {
   this.delegation = held.delegation;
   return true;
 }</code></pre>
-<p>Keep both keys in the browser and call <code>resume</code> when the page opens, so a reload loses nothing. If a hand-over was just sent, call it until that has landed.</p>
+<p>Keep both keys in the browser and call <code>resume</code> when the page opens, so a reload loses nothing. If you just sent a lock, call it until that has landed.</p>
 </section>
 <section id="find-session">
 <h2>Find a session</h2>
@@ -69,7 +69,7 @@ async resume() {
 <pre data-name="Your page"><code>import { findSession } from "@flyby/sdk";
 
 const flyby = await findSession({ network, hub }, app, key);
-if (!flyby) showHandOver();  // the record is home</code></pre>
+if (!flyby) showLock();  // the record isn't locked</code></pre>
 <p>The first argument can also be the <code>status</code> of an open session. It fails if the operator gave no address with <a href="/docs/operator/"><code>--url</code></a>, or if someone else answers there.</p>
 </section>
 <section id="regions">

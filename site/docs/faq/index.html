@@ -5,18 +5,18 @@
 <p class="lede">Short answers, with links to the longer ones.</p>
 <section id="is-it-a-layer-2">
 <h2>Is it a layer 2?</h2>
-<p>Not for records, which a session borrows and gives back. Tokens do work like a layer 2 with one operator: they're held on Stellar and live on the session until you cash out. <a data-app="tapline">Tapline</a> and Exchange use only tokens, so their bets and offers are never written to Stellar.</p>
+<p>Not for records, which your contract locks and gets back. Tokens do work like a layer 2 with one operator: they're held on Stellar and live on the session until you cash out. <a data-app="tapline">Tapline</a> and Exchange use only tokens, so their bets and offers are never written to Stellar.</p>
 </section>
 <section id="why-two-contracts">
 <h2>Why two contracts?</h2>
 <p>Stellar and the session run different virtual machines. Both take Rust, and the Stellar one is usually short.</p>
 </section>
 <section id="can-other-contracts-read-it">
-<h2>Are delegated records readable?</h2>
+<h2>Can contracts read locked records?</h2>
 <p>Yes. Other Stellar contracts can read the last commit from the hub's <code>record</code> or a function of yours. Commit more often if they need it fresher.</p>
 </section>
 <section id="what-if-the-operator-disappears">
-<h2>What if operators disappear?</h2>
+<h2>What if the operator disappears?</h2>
 <p>Your contract asks for the record, waits 720 ledgers (about an hour) and takes it back at its last commit. Deposited tokens have no way out yet. <a href="/security/">What that means</a>.</p>
 </section>
 <section id="can-the-operator-cheat">
@@ -25,7 +25,7 @@
 </section>
 <section id="what-does-it-cost">
 <h2>What does it cost?</h2>
-<p>Nothing on testnet. The operator pays Stellar's fees for commits, cash-outs and actions, players for delegating and depositing. Storage on the session takes a token that the faucet gives away.</p>
+<p>Nothing on testnet. The operator pays Stellar's fees for commits, cash-outs and actions, players for locking and depositing. Storage on the session takes a token that the faucet gives away.</p>
 </section>
 <section id="is-it-on-mainnet">
 <h2>Is it on mainnet?</h2>

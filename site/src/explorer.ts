@@ -99,7 +99,7 @@ async function lookUp() {
   const asked = contract;
   const title = known.get(asked) ?? asked;
   if (asked === status.hub) {
-    return facts("The hub itself", [], "It holds the tokens and the latest state of every record that is away. The list below shows all its events.");
+    return facts("The hub itself", [], "It holds the tokens and the latest state of every locked record. The list below shows all its events.");
   }
   if (status.tokens.some((t) => t.stellar === asked)) {
     const pool = (await hub.pool({ operator: status.operator, token: asked })).result;
@@ -123,7 +123,7 @@ async function lookUp() {
     title,
     away.map((r) => [
       `Record ${r.delegation}`,
-      `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, asked for back, way out open from ledger ${r.rollback_from}`}`,
+      `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, release asked for, way out open from ledger ${r.rollback_from}`}`,
     ]),
     some.length === 0
       ? "The hub has no events for this contract in the last hour."

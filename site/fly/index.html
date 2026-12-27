@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Fly a counter</title>
-    <meta name="description" content="Lock a counter on Stellar, change it on the session and bring it home. You see the transaction for every step, and you don't need a wallet." />
+    <meta name="description" content="Lock a counter on Stellar, change it on the session and release it. You see the transaction for every step, and you don't need a wallet." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Fly a counter" />
-    <meta property="og:description" content="Lock a counter on Stellar, change it on the session and bring it home. You see the transaction for every step, and you don't need a wallet." />
+    <meta property="og:description" content="Lock a counter on Stellar, change it on the session and release it. You see the transaction for every step, and you don't need a wallet." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -16,7 +16,7 @@
     <main id="main">
       <div class="opening">
         <h1>Counter demo</h1>
-        <p class="lede">Lock a counter on Stellar, change it on the session, then bring it back. You don't need a wallet.</p>
+        <p class="lede">Lock a counter on Stellar, change it on the session, then release it. You don't need a wallet.</p>
       </div>
 
       <section id="flight" aria-label="Both layers, live">
@@ -35,14 +35,14 @@
         <div id="surface">
           <div id="controls">
             <h2>Apps</h2>
-            <button id="go" class="main" type="button" disabled>Send a counter up</button>
+            <button id="go" class="main" type="button" disabled>Lock a counter</button>
             <button id="own" type="button" disabled>Use my own wallet</button>
             <div id="aboard" hidden>
               <button id="add" class="main" type="button">Add 1</button>
               <button id="timer" type="button">Add 20 on a timer</button>
               <button id="roll" type="button">Add a dice roll</button>
               <button id="commit" type="button">Commit to Stellar</button>
-              <button id="home" type="button">Bring it home</button>
+              <button id="home" type="button">Release it</button>
             </div>
             <p><span id="notice" role="status"></span> <span id="waited" aria-hidden="true"></span></p>
           </div>

@@ -48,8 +48,8 @@
     <p>What contracts store has to fit in the engine's memory, or it stops and won't start until it has more.</p>
     <ul>
       <li>It gets 2&nbsp;GB. Set <code>ENGINE_MEMORY=8G</code> for 8, which lets apps store about 4&nbsp;GB. Up to half the machine's memory is fine. Council members need as much.</li>
-      <li>On Linux, the session slows down at 35% in use. At 55% it takes only cash-outs until you give it more: timers and random values wait, the faucet rests, and arriving records go back. <code>/status</code> shows the share.</li>
-      <li>Overwritten data takes up memory until the engine clears it. <code>fast-engine</code> does so each time another tenth fills up. The stock engine waits for nine tenths, so restart it before 35%.</li>
+      <li>On Linux, the session slows down at 35% in use. At 55% it takes only cash-outs until you give it more: timers and random values wait, the faucet rests, and arriving records are released again. <code>/status</code> shows the share.</li>
+      <li>Overwritten data takes up memory until the engine clears it. <code>fast-engine</code> clears it each time another 10% fills up. The stock engine waits until 90%, so restart that one before it reaches 35%.</li>
       <li id="ways-out">Money in an app, such as a bet, can still get out of a full session if you list the calls for it in <code>ways-out.json</code> in the session's folder: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>. A call is <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code>. <code>npm start</code> does this for its apps from <code>waysOut</code> in <code>deploy.ts</code>. For yours, copy <code>app</code> and <code>waysOut</code> from <code>public/app.json</code>.</li>
     </ul>
   </section>

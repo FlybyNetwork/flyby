@@ -12,7 +12,7 @@
 <h2><code>FlybyPort</code></h2>
 <p>Your contract calls <code>commit</code>, <code>release</code> and <code>act</code>. Anyone can read. The rest is for the operator and refuses others with <code>NotOperator</code>.</p>
 </section>
-<source-entries src="engine/sdk/src/lib.rs" item="FlybyPort"><p data-for="initialize">Once, when the session is made.</p><p data-for="operator">The account that runs the session.</p><p data-for="delegation">Nothing once the record has left. Your page can ask this to see if its record has arrived.</p><p data-for="commit">Refused with <code>NotYourRecord</code> unless your contract holds it.</p><p data-for="add_token">Names the session's token for a token on Stellar.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyPort"><p data-for="initialize">Once, when the session is made.</p><p data-for="operator">The account that runs the session.</p><p data-for="delegation">One lock of a record. Nothing once it's released. Your page can ask this to see if its record has arrived.</p><p data-for="commit">Refused with <code>NotYourRecord</code> unless your contract holds it.</p><p data-for="add_token">Names the session's token for a token on Stellar.</p></source-entries>
 <section id="delegation-type"><h2><code>Delegation</code></h2><p>What <code>delegation</code> returns.</p><source-entries src="engine/sdk/src/lib.rs" item="Delegation"><p data-for="engine_app">The contract on the session that holds the record</p><p data-for="app">The contract on Stellar it belongs to</p><p data-for="key">Its key there</p><p data-for="commits">How many commits it has had since it was locked</p></source-entries>
 </section><section id="token">
 <h2><code>FlybyToken</code></h2>

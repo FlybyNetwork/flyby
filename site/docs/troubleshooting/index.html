@@ -7,7 +7,7 @@
 <h2>Missing records</h2>
 <p>A record you locked doesn't show up on the session.</p>
 <ul>
-<li>Your session contract refused it, or didn't answer in nine seconds, so it was sent back. <code>flyby_receive</code> must accept your Stellar contract as <code>app</code>, and the state and data it sends.</li>
+<li>Your session contract refused it, or didn't answer in nine seconds, so it was released again. <code>flyby_receive</code> must accept your Stellar contract as <code>app</code>, and the state and data it sends.</li>
 <li>It went to another operator. In <code>record</code> on the hub, the operator must be <code>status.operator</code>, and <code>engine_app</code> your contract on this session.</li>
 <li>The session is new, so your contract there is gone. Deploy it again and give <code>set_session</code> the new address.</li>
 <li>The hub is new too, as <code>npm start</code> makes one for each new folder unless you pass <code>--hub</code>. If your Stellar contract's hub isn't <code>status.hub</code>, deploy it again. Until then its records go to the old hub without an error.</li>
@@ -15,9 +15,9 @@
 </section>
 <section id="delegate-is-refused">
 <h2>Refused locks</h2>
-<p><code>delegate</code> on the hub can return:</p>
+<p>The hub's <code>delegate</code> locks a record. It can return:</p>
 <ul>
-<li><code>AlreadyDelegated</code>: the record is still locked. Ask for it back, or go on with it.</li>
+<li><code>AlreadyDelegated</code>: the record is still locked. Ask for its release, or go on with it.</li>
 <li><code>TooLarge</code>: the most is 4,096 bytes of state, 128 of key and 768 of data.</li>
 <li><code>NoOperator</code>: this hub has no operator with that number.</li>
 </ul>
@@ -54,7 +54,7 @@
 <section id="a-deposit-is-refused">
 <h2>Refused deposits</h2>
 <ul>
-<li><code>OverCap</code>: the operator has reached its limit for this token, or never set one.</li>
+<li><code>OverCap</code>: this deposit would take the operator over its limit for the token, or it never set one.</li>
 <li><code>BadToken</code>: the token delivered less than was sent.</li>
 <li>"<code>kept</code> holds a different deposit": clear it once a deposit is done.</li>
 </ul>

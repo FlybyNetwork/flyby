@@ -60,10 +60,10 @@ const user = Keypair.random();
 const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
 await flyby.faucet(player.account.address, user.publicKey());
 
-// Hand the counter over, and wait for it to arrive.
+// Lock the counter (`delegate` in code), and wait for it to arrive.
 const counter = new StellarCounter({ ...clientOptions(status.network, user), contractId: home });
-const handOver = await counter.delegate({ user: user.publicKey(), player: player.account.address });
-const delegation = (await handOver.signAndSend()).result.unwrap();
+const lock = await counter.delegate({ user: user.publicKey(), player: player.account.address });
+const delegation = (await lock.signAndSend()).result.unwrap();
 const port = { client, address: engineAddress(status.port), args: { delegation } };
 await until(async () => Boolean((await FlybyPort.v0_1.delegation.view(port)).value));
 
@@ -78,7 +78,7 @@ const onStellar = async () => (await counter.count({ user: user.publicKey() })).
 await until(async () => (await onStellar()) === 10n);
 console.log(await onStellar());
 
-// Bring it home.
+// Release it.
 await (await counter.request_undelegation({ user: user.publicKey() })).signAndSend();</code></pre>
 <pre data-name="Run it"><code>node examples/first.ts</code></pre>
 <ul>
