@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Flyby security</title>
-    <meta name="description" content="Who you trust when a Stellar contract runs on a Flyby session, what the way out covers, and everything that is unfinished." />
+    <meta name="description" content="Who you're trusting when a Stellar contract runs on a Flyby session, what you can get back without the operator, and what we haven't finished." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Flyby security" />
-    <meta property="og:description" content="Who you trust when a Stellar contract runs on a Flyby session, what the way out covers, and everything that is unfinished." />
+    <meta property="og:description" content="Who you're trusting when a Stellar contract runs on a Flyby session, what you can get back without the operator, and what we haven't finished." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -15,102 +15,99 @@
   <body>
     <main id="main" class="security">
       <div class="opening">
-        <h1>What to trust, and what is unfinished</h1>
-        <p class="lede">This is a prototype on testnet. It has not been audited. Do not put anything of value on it.</p>
+        <h1>What could go wrong with Flyby</h1>
+        <p class="lede">It's a prototype on testnet and nobody has audited it. Don't put anything of value on it.</p>
       </div>
 
       <section id="operator">
-        <h2>You trust the operator</h2>
+        <h2>You're trusting one operator</h2>
         <p>
-          Each session has one. It orders the calls and signs the commits, and Stellar does not check its work:
-          there are no fraud proofs. The hub limits what a bad one can reach, and <a href="#council">a council</a> limits it further.
+          It orders the calls and signs the commits. Stellar doesn't check its work, and there are no fraud proofs.
         </p>
         <p>
-          A session is one node, run by that one operator, not a network of validators. Its engine is Thruput's development node:
-          <code>thruput node</code>, which its own help calls "a local development node". The public session runs it with our patches.
-          Whatever that node does, the hub on Stellar takes commits only with the operator's signature, in order and once each,
-          keeps other operators' records and tokens out of its reach, never pays out more of a token than was deposited with
-          it, and lets your contract take its record back about an hour after asking.
+          A session is one node, with no validators behind it. It runs <code>thruput node</code>, which its own help calls
+          "a local development node", with our patches on the public session.
         </p>
         <div class="wide" tabindex="0" role="region" aria-label="Who can do what">
         <table class="plain reach">
           <thead><tr><th>Could a bad operator</th><th></th><th>Why</th></tr></thead>
           <tbody>
-            <tr><td>Commit a wrong state for a record you handed to it</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not whether your rules were followed</td></tr>
-            <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract knows that the hub called and which app is named, not that the app said it. A council checks that</td></tr>
-            <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>The hub never pays out more for an operator than was deposited with it. A cap limits what it can hold, 1,000,000 XLM of test money here, but the operator sets that cap itself</td></tr>
-            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It learns each one first, when the player asks, and could refuse. An unanswered request stays visibly open</td></tr>
-            <tr><td>Pick a random value</td><td><b>Only one that players share</b></td><td>Its key was fixed when the session began, and each value needs a proof. That is up to the random contract, so council members check that it is ours; without a council, that is the operator's word. But it sees the player's seed first, so it could drop a call whose value it does not like. The app has to give each player a tag of their own. Where players share one, as at Roulette's table, the operator can steer the value with a last bet of its own. <a href="/docs/random/#trust">More on this</a></td></tr>
-            <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>Prices are the operator's word, on Stellar too. An honest one stops posting while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours, is over 1% away, or while it is over 10% from <a href="https://reflector.network">Reflector</a></td></tr>
-            <tr><td>Set the session's clock wrong</td><td><b class="yes">Yes</b></td><td>Time is the operator's word. With a council it can run late, but not over five seconds ahead</td></tr>
-            <tr><td>Send a record home before anyone asked</td><td><b class="yes">Yes</b></td><td>That ends an auction, a round or a budget there and then. Council members do not check who asked</td></tr>
-            <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps each operator's apart</td></tr>
+            <tr><td>Commit a wrong state for your record</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, and doesn't check your rules</td></tr>
+            <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract can't tell whether the app asked. A council checks that</td></tr>
+            <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>Never more than was deposited with it. The cap is 1,000,000 XLM of test money here, but the operator sets it</td></tr>
+            <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It sees each value first. An unanswered request stays visible</td></tr>
+            <tr><td>Pick a random value</td><td><b>Only one that players share</b></td><td>It could drop a call whose value it doesn't like, so give each player a tag of their own. Where they share one, as at Roulette's table, it can steer the value with a last bet. Without a council, you take its word that the random contract is ours. <a href="/docs/random/#trust">More on this</a></td></tr>
+            <tr><td>Post a wrong price</td><td><b class="yes">Yes</b></td><td>On Stellar too, and a council doesn't check prices. An honest operator stops while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours, is over 1% away, or <a href="https://reflector.network">Reflector</a> over 10%</td></tr>
+            <tr><td>Set the session's clock wrong</td><td><b class="yes">Yes</b></td><td>With a council it can run late, but not over five seconds ahead</td></tr>
+            <tr><td>Release a record before anyone asked</td><td><b class="yes">Yes</b></td><td>That ends an auction, a round or a budget on the spot. A council doesn't check it</td></tr>
+            <tr><td>Touch another operator's records or tokens</td><td><b>No</b></td><td>The hub keeps them apart</td></tr>
             <tr><td>Send an old commit again</td><td><b>No</b></td><td>The hub takes commits in order, once each</td></tr>
-            <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract takes it back itself, if you wrote it to. It gets the last state that was committed, so have it cope with one it cannot read, as the counter and the dice do: they keep what they had before. The <a href="/docs/templates/budget/">budget</a> and the <a href="/docs/templates/stream/">stream</a> refuse it, as they pay by what was committed, so a bad operator could strand their record with one. Up or down, Overgrow and the oracle store it unread when they take it back themselves, so a broken one would replace what they show. Roulette keeps its last good numbers instead. The <a href="/docs/templates/auction/">auction</a> cannot take its lots back at all, as it could pay a seller twice: they wait for the operator</td></tr>
+            <tr><td>Keep a record for good</td><td><b>No</b></td><td>Your contract can <a href="#way-out">take it back</a>, if you wrote it to</td></tr>
           </tbody>
         </table>
         </div>
       </section>
 
       <section id="council">
-        <h2>With a council, it cannot do it alone</h2>
+        <h2>A council can check the operator</h2>
         <p>
-          A session can have <a href="/docs/council/">members who run every block again</a>. The hub then wants several
-          signatures under each commit and each cash-out, and a member signs only what came out of its own engine too.
-          A bad operator can no longer commit a wrong state or pay deposits out wrongly, unless at least two members help it, or the only one there is.
+          <a href="/docs/council/">Its members run every block again</a>, and only sign what their own engine got too. The hub wants several
+          signatures under each commit and cash-out. A bad operator then needs at least two members to help it, or the only one there is.
         </p>
-        <p>
-          That is worth something only when different people run them. The ones we run are all ours, so on our
-          sessions they catch bugs and break-ins, and you still trust us. Prices stay the operator's word, and its clock can be late.
-        </p>
+        <p>We run all the members on our own sessions. They catch bugs and break-ins, but you're still trusting us.</p>
       </section>
 
       <section id="way-out">
-        <h2>The way out covers records, not tokens</h2>
+        <h2>Getting a record back without the operator</h2>
         <ol class="exit">
           <li><b>You ask</b><span>Your contract calls <code>request_undelegation</code>.</span></li>
-          <li><b>The operator answers</b><span>Normally the record is home in a few ledgers, with its latest state.</span></li>
-          <li><b>Or it does not</b><span>After 720 ledgers, about an hour, your contract calls <code>rollback</code> and has its last committed state.</span></li>
+          <li><b>The operator usually answers</b><span>The record is back in a few ledgers, with its latest state.</span></li>
+          <li><b>If it doesn't</b><span>After 720 ledgers, about an hour, your contract calls <code>rollback</code> and has its last committed state.</span></li>
         </ol>
         <p>
-          A silent operator costs an app what happened since its last commit, so commit as often as you can bear
-          to lose. Deposits are different: they need the operator's signature to leave.
-          The <a href="/status/">status page</a> has your own browser compare what the hub holds with what the session owes.
+          You lose what happened since the last commit, so commit often. Deposited tokens can't get out this way: they need the
+          operator's signature. The <a href="/status/">status page</a> compares what the hub holds with what the session owes.
         </p>
+        <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
+        <ul>
+          <li>The counter, dice and Roulette keep what they had before.</li>
+          <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> refuse it, so their record could be stranded.</li>
+          <li>Up or down, Overgrow and the oracle store it unread, so it would replace what they show.</li>
+          <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
+        </ul>
       </section>
 
       <section id="unfinished">
-        <h2>What is unfinished</h2>
+        <h2>What we haven't finished</h2>
         <dl class="terms">
-          <div><dt>No stakes</dt><dd>A council member who signs something wrong loses nothing, and an operator's members are fixed when it registers.</dd></div>
-          <div><dt>Keys are for good</dt><dd>An operator's keys, and its members', cannot be replaced or revoked. Without a council, whoever steals them can take all that was deposited. If they are lost, deposits stay in the hub.</dd></div>
-          <div><dt>Commits before actions</dt><dd>If Stellar refuses a commit and its actions together, the state goes first and the actions follow. The hub runs each action once, by its number. If Stellar refuses one of several records changed together, the others land without it, with their actions. A record whose contract refuses to take it back is tried again, never more than ten minutes apart, and holds up no other. Its actions wait for it, and are dropped if a later one runs first.</dd></div>
-          <div><dt>One transaction a ledger</dt><dd>An operator's commits, for all apps together, share one Stellar account. A busy app's commits are joined, so newer state replaces older before it is sent. Apps take turns. Every other turn is for those with a record on its way home. With more than about 350 of those at once, a record you ask for may still be waiting after an hour, when your contract can take it back at its last committed state.</dd></div>
-          <div><dt>When an app outruns Stellar</dt><dd>Records it changed together may reach Stellar apart once 200 of its transactions wait. New actions are dropped once 1,000 transactions with actions do. A megabyte waiting has the same effect, or an equal share of 16 MB when more than 16 apps have over 16 KB waiting.</dd></div>
-          <div><dt>History is never trimmed</dt><dd>Every block stays on disk, some 4&nbsp;GB an hour in use, and more with many calls. A restart reads it all back. Within three days of full speed that takes longer than the hour in which users can take their records home, so a new session must start before then.</dd></div>
-          <div><dt>Anyone can use an operator</dt><dd>It pays the Stellar fees of every app that hands it a record, up to 1 XLM a transaction, and cannot turn one away. With real money it needs a list of apps, or a price.</dd></div>
-          <div><dt>The deposit cap is shared</dt><dd>One player who deposits up to the cap keeps the others out until the operator raises it.</dd></div>
-          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the longest waiting and the largest of each token. Ones that Stellar refused before get one turn in ten. The operator pays the fee and there is no smallest amount, so with real money a session needs a fee on them.</dd></div>
-          <div><dt>Slow apps are sent home</dt><dd>An app that gives no answer for a record within nine seconds gets that one and those behind it sent home. Other apps' records do not wait for it.</dd></div>
-          <div><dt>Operator accounts</dt><dd>They pay Stellar's fees, and refill themselves on testnet. A call that would cost over 1 XLM is refused. Apps are not charged, so one that means harm can still spend up to that each ledger.</dd></div>
-          <div><dt>Long outages</dt><dd>Stellar keeps events for about seven days. A session that was off for longer does not start again, as it cannot know what it missed. Its records can be taken home, but what was deposited stays in the hub.</dd></div>
-          <div><dt>Tapline</dt><dd>It is for test money. Its odds leave the pool little. On Bitcoin's board, fitted afresh before each of six quarters of real prices and tested on it, they kept 4.3% of blind taps. They can be beaten: in the week of a crash the pool lost 4.9% of the stakes, a pool of 40,000 with many players fell to a tenth of its money in the worst 13 weeks, and a program that learnt from months of prices gained 4.6% on an eighth of the squares, and 10% on its best 3%. Someone who sees prices sooner than the board can still beat them. While the pool is down more than a tenth over an hour or two, no new squares open. XLM's board uses the same odds with three tenths more asked, tested on eight hours of its price only.</dd></div>
+          <div><dt>No stakes</dt><dd>A council member who signs something wrong loses nothing. Members are fixed when the operator registers.</dd></div>
+          <div><dt>Keys can't be changed</dt><dd>An operator's keys, and its members', can't be replaced or revoked. Without a council, anyone who steals them can take every deposit. If they're lost, deposits stay in the hub.</dd></div>
+          <div><dt>Late actions</dt><dd>If Stellar refuses a commit with its actions, the state goes first and each action follows once. Records changed together can land without one that Stellar refuses. If a contract refuses its record back, we retry at most ten minutes apart. The record's actions wait, and are dropped if a later one runs first.</dd></div>
+          <div><dt>One transaction a ledger</dt><dd>An operator's apps take turns, and newer state replaces older before it's sent. If more than about 350 records are on their way back at once, yours may still be waiting after an hour. Your contract can then take it back at its last commit.</dd></div>
+          <div><dt>Very busy apps</dt><dd>Once 200 of an app's transactions wait, records it changed together may reach Stellar apart. Once 1,000 with actions wait, new actions are dropped. A megabyte waiting does the same, or an equal share of 16 MB when more than 16 apps have over 16 KB waiting.</dd></div>
+          <div><dt>History is never trimmed</dt><dd>Every block stays on disk, about 4&nbsp;GB an hour in use and more with many calls. A restart reads it all back. Start a new session within three days of full speed, or a restart takes longer than the hour users wait to take records back.</dd></div>
+          <div><dt>Anyone can use an operator</dt><dd>It can't turn an app away, and pays Stellar fees of up to 1 XLM a transaction. A hostile app can spend that each ledger. With real money it needs a list of apps, or a price.</dd></div>
+          <div><dt>The deposit cap is shared</dt><dd>One player can fill it and keep the others out until the operator raises it.</dd></div>
+          <div><dt>Slow cash-outs</dt><dd>They go one a ledger, by turns the longest waiting and the largest of each token. Ones that Stellar refused get one turn in ten. With real money they need a fee.</dd></div>
+          <div><dt>Slow apps</dt><dd>If an app doesn't answer for a record within nine seconds, that record and those behind it go back to Stellar. Other apps' records don't wait.</dd></div>
+          <div><dt>Long outages</dt><dd>Stellar keeps events for about seven days. A session that was off for longer can't start again. Its records can be taken back, but deposits stay in the hub.</dd></div>
+          <div><dt>Tapline's odds</dt><dd>They're for test money. On six quarters of real Bitcoin prices they kept 4.3% of blind taps, and they can be beaten. The pool lost 4.9% of the stakes in the week of a crash, and one of 40,000 with many players fell to a tenth in its worst 13 weeks. A program that learnt from months of prices gained 4.6% on an eighth of the squares, and 10% on its best 3%. Seeing prices sooner than the board also beats it. XLM's odds were tested on only eight hours of its price.</dd></div>
           <div><dt>Not built</dt><dd>Private sessions, one session across several regions, disputes.</dd></div>
         </dl>
       </section>
 
       <section id="kept">
-        <h2>What is kept about you</h2>
+        <h2>What's kept about you</h2>
         <dl class="terms">
-          <div><dt>What you do is public</dt><dd>Every call to a session, and every address that made one, can be read by anyone, as on Stellar. Take it as permanent.</dd></div>
-          <div><dt>Keys stay in your browser</dt><dd>The keys these apps make for you are never sent to us. Clear the browser's data and they are gone, with whatever was still on the session.</dd></div>
-          <div><dt>No cookies, no tracking</dt><dd>The gateway holds your internet address in memory, to share its limits fairly, and writes it nowhere. The pages also ask others, who see it too: Stellar's public servers, servers of wallet makers for the pictures in the list of wallets, once you open it, and mercurydata.app for an account made with a passkey.</dd></div>
+          <div><dt>Your calls are public</dt><dd>Anyone can read every call and the address that made it, as on Stellar. Assume that's permanent.</dd></div>
+          <div><dt>Keys stay in your browser</dt><dd>We never get them. If you clear the browser's data they're gone, with whatever was still on the session.</dd></div>
+          <div><dt>No cookies or tracking</dt><dd>The gateway keeps your internet address in memory for its limits, and never writes it down. Stellar's public servers see it too, as do wallet makers' once you open the list of wallets, and mercurydata.app for a passkey account.</dd></div>
         </dl>
       </section>
 
       <section id="check">
         <h2>Check it yourself</h2>
-        <p>The <a href="/explorer/">explorer</a> reads the hub's events from a Stellar node, not from the gateway. These run the tests for the hub, the session contracts and the gateway:</p>
+        <p>The <a href="/explorer/">explorer</a> reads the hub's events straight from a Stellar node. These run our tests:</p>
         <pre data-name="In the repository"><code>(cd stellar && cargo test)
 (cd engine && cargo test)
 npm test    # needs `npm start -- --network local` once</code></pre>
