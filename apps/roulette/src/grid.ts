@@ -1,4 +1,4 @@
-import { labelOf, short, spoken, SPOTS, toneOf, wins } from "./table.ts";
+import { type Bets, labelOf, short, spoken, SPOTS, toneOf, wins } from "./table.ts";
 
 /** Where a spot is on the table: lying on a wide page, standing on a phone. As `grid-area`: row, column, and how far. */
 export function places(spot: number): { wide: string; tall: string } {
@@ -15,13 +15,6 @@ export function places(spot: number): { wide: string; tall: string } {
   }
   if (spot <= 45) return { wide: area(4, 2 + 4 * (spot - 43), 1, 4), tall: area(2 + 4 * (spot - 43), 2, 4) };
   return { wide: area(3 - (spot - 46), 14), tall: area(14, 3 + spot - 46) };
-}
-
-/** By spot: what everyone bet, and how much of it is this player's and how much the computers'. */
-export interface Bets {
-  all: readonly bigint[];
-  mine: readonly bigint[];
-  computers: readonly bigint[];
 }
 
 /** Lays the table into `grid`. A press on a spot goes to `take`; what it returns shows the chips, and the winners once there are any. */

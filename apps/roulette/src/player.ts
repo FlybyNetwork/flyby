@@ -239,7 +239,7 @@ export class Player extends Account {
 /** Why a bet was not taken, for people to read. */
 export function whyNot(name: string) {
   if (name.includes("Closed")) return "Bets closed first. Your chip is back.";
-  if (name.includes("BankTooSmall")) return "The bank cannot cover that bet this round. Try red or black, or wait for the next one.";
+  if (name.includes("BankTooSmall")) return "The bank cannot cover that bet right now. Your chip is back: try again in a round or two.";
   if (name.includes("WrongTable")) return "The table is not open right now. Your chip is back.";
   return "That bet was not taken. Your chip is back.";
 }

@@ -9,10 +9,10 @@ import { crowdedOut } from "../../closing.ts";
 import { join } from "../../join.ts";
 import { startCash } from "./cash.ts";
 import { startWheel } from "./draw.ts";
-import { type Bets, layTable } from "./grid.ts";
+import { layTable } from "./grid.ts";
 import { Player, whyNot } from "./player.ts";
 import { startSounds } from "./sounds.ts";
-import { BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, most, roundAt, SPOTS, toneOf, total } from "./table.ts";
+import { type Bets, BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, roundAt, SPOTS, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** A chip put down later than this before bets close would hardly get there. */
@@ -26,6 +26,8 @@ interface Round extends Bets {
   run?: Run;
   /** The ball was seen to rest, or it did before this page came. */
   isTold: boolean;
+  /** `result` has what this page showed on the table. */
+  isCounted?: boolean;
 }
 const nothing = Array<bigint>(SPOTS).fill(0n);
 const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, isThrown: false, isTold: false });
@@ -157,7 +159,10 @@ function land(round: number, seen: Round) {
   const won = due(seen.mine, seen.run!.number);
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
   told.add(round);
+  seen.isCounted = true;
   result += won - staked;
+  // By then the next round has the wheel's place on the page.
+  if (roundAt(clock.now()).round !== round) say(`${called(seen.run!.number)}: ${won > staked ? `you won ${dollars(won - staked)}` : won ? `${dollars(won)} of your ${dollars(staked)} came back` : "nothing for you this time"}.`);
 }
 
 let settling = false;
@@ -238,9 +243,7 @@ const joined = join().then(({ flyby, contracts }) => {
         money = funds.held;
         // What was collected is not among the bets any more.
         const seen = rounds.get(round)!;
-        // Once bets are closed the table can only be cleared, which it is as soon as the number is known: before the ball rests.
-        const all = roundAt(clock.now()).isOpen ? bets.all : most(seen.all, bets.all, bets.mine.map((bet, spot) => bet + bets.computers[spot]!));
-        if (!seen.isTold) Object.assign(seen, bets, { all });
+        if (!seen.isTold) Object.assign(seen, lying(seen, bets, clock.now() < closes(round)));
         showCash(money);
       }
       draw();
@@ -309,7 +312,12 @@ async function bet(spot: number) {
       await player.bet(round, spot, amount);
       const seen = rounds.get(round);
       if (seen) seen.isThrown = true;
-    }, () => add(-amount), () => again());
+    }, () => {
+      add(-amount);
+      const seen = rounds.get(round);
+      // The ball was quicker than the answer.
+      if (seen?.isCounted) result -= due(nothing.map((_, i) => (i === spot ? amount : 0n)), seen.run!.number) - amount;
+    }, () => again());
   } catch (e) {
     console.warn(e);
     play("refused");
