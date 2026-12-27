@@ -33,6 +33,8 @@ interface Hope {
 export class Painter {
   /** Where a seed would go, when one is being aimed. */
   aim: number | undefined;
+  /** Where a seed waits for the next round. */
+  kept: number | undefined;
   mine: number | undefined;
   private canvas: HTMLCanvasElement;
   private now = new Uint8Array(SIDE * SIDE);
@@ -206,8 +208,18 @@ export class Painter {
       g.fill();
       g.globalAlpha = 1;
     }
-    if (this.aim !== undefined && this.mine !== undefined) {
-      const [x, y] = at(this.aim);
+    if (this.kept !== undefined && this.mine !== undefined) {
+      const [x, y] = at(this.kept);
+      for (const [color, r] of [[PLANTS[this.mine]![1], s * 0.85], [PLANTS[this.mine]![2], s * 0.6]] as const) {
+        g.fillStyle = color;
+        g.beginPath();
+        dot(x, y, r);
+        g.fill();
+      }
+    }
+    for (const cell of [this.aim, this.kept]) {
+      if (cell === undefined || this.mine === undefined) continue;
+      const [x, y] = at(cell);
       g.strokeStyle = PLANTS[this.mine]![2];
       g.lineWidth = Math.max(2, s * 0.12);
       g.beginPath();
