@@ -76,7 +76,7 @@ export function startCash(flyby: Flyby, me: Player, say: (text: string, link?: {
       } else if (!(await isTrusting(network, to!, me.token))) {
         me.payee = undefined;
         throw new NotTaken(`${brief(to!)} does not hold test dollars any more, so nothing was sent. Pick where they go again`);
-      }
+      } else if (out.hidden) throw new NotTaken("Nothing was sent");
       sending = true;
       step(`Sending it to ${brief(to!)}`);
       const link = isTestnet ? { href: `https://stellar.expert/explorer/testnet/${to!.startsWith("C") ? "contract" : "account"}/${to}`, text: "See the account" } : undefined;

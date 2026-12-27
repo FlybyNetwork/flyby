@@ -1,12 +1,12 @@
 // Bets on the session, in its test dollars, from a key that this browser keeps.
 
-import { engineAddress, type Flyby, gas, NotTaken } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { engineAddress, type Flyby, gas, lasting, NotTaken } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
 import { Roulette } from "./roulette.ts";
-import { CHIPS, closes, DOLLAR, due, inUnits, LEAST, LOST_MS, readTable, total, wins } from "./table.ts";
+import { CHIPS, closes, DOLLAR, due, inUnits, LEAST, LOST_MS, readTable, total } from "./table.ts";
 
 const { table, ball, pots, betsOf, bet, spin, collect, ...calls } = Roulette.v0_1;
 /** What the table may take before it has to be allowed again, and when that is. */
@@ -20,9 +20,13 @@ const LATE_MS = 1500;
 /** As in contract/src/lib.rs. */
 const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
 
+/** Where the rounds that a player bet on are kept, by table. */
+const ROUNDS = "roulette-rounds-";
+
 export interface Owed {
+  app: ContractAddress;
   round: number;
-  /** Those of the spots bet on that pay. */
+  /** All that were bet on. */
   spots: number[];
   staked: bigint;
   amount: bigint;
@@ -34,7 +38,6 @@ export class Player extends Account {
   private dollar: ContractAddress;
   private askedFor: string;
   private paysTo: string;
-  private roundsAt: string;
   /** As last read. */
   private known?: { held: bigint; may: bigint };
   private readying?: Promise<boolean>;
@@ -48,7 +51,6 @@ export class Player extends Account {
     this.dollar = engineAddress(engine);
     this.askedFor = `roulette-asked-${engine}`;
     this.paysTo = `roulette-payee-${stellar}`;
-    this.roundsAt = `roulette-rounds-${contracts.app}`;
   }
 
   /** The account on Stellar that dollars were last cashed out to. */
@@ -76,8 +78,8 @@ export class Player extends Account {
   }
 
   /** Where a round's ball is, once someone bet on it. The number is there only if it landed. */
-  async ball(round: number) {
-    const { value } = await ball.view({ ...this.at, args: { round: BigInt(round) } });
+  async ball(round: number, address = this.app) {
+    const { value } = await ball.view({ ...this.at, address, args: { round: BigInt(round) } });
     return value ? { stage: value.stage, number: value.stage === LANDED ? Number(value.number) : undefined } : undefined;
   }
 
@@ -90,8 +92,8 @@ export class Player extends Account {
     return { all, mine, computers: all.map((_, spot) => total(theirs.map((bets) => bets[spot]!))) };
   }
 
-  private async betsOf(round: number, player = this.address) {
-    return (await betsOf.view({ ...this.at, args: { round: BigInt(round), player } })).value;
+  private async betsOf(round: number, player = this.address, address = this.app) {
+    return (await betsOf.view({ ...this.at, address, args: { round: BigInt(round), player } })).value;
   }
 
   /** The dollars this player holds, and those the table may take of them. */
@@ -165,53 +167,71 @@ export class Player extends Account {
 
   async bet(round: number, spot: number, amount: bigint) {
     // Kept before it is sent, as winnings that nobody remembers are never collected.
-    this.keep([...new Set([...this.rounds(), round])]);
+    this.keep(this.app, [...new Set([...this.rounds(this.app), round])]);
     const [salt] = crypto.getRandomValues(new BigUint64Array(1));
     await this.call(bet.invocation(this.app, gas(), { round: BigInt(round), spot: BigInt(spot), amount, salt: salt! }), bet);
   }
 
-  /** The rounds up to `last` that owe this player something. Those that owe nothing are forgotten, and one whose ball is
-   * stuck is helped along. */
+  /** The rounds up to `last` that are over and still have bets of this player, also on tables that this one replaced.
+   * One whose ball is stuck is helped along. */
   async owed(last: number, now: number): Promise<Owed[]> {
-    const seen = await Promise.all(this.rounds().filter((round) => round <= last).map(async (round) => {
-      const [on, bets] = await Promise.all([this.ball(round), this.betsOf(round)]);
-      const isOver = !on || on.stage === LANDED || on.stage === VOID;
-      if (!isOver) this.help(round, on.stage, now - closes(round));
-      const isVoid = on?.stage === VOID;
-      const amount = isVoid ? total(bets) : on?.number === undefined ? 0n : due(bets, on.number);
-      const spots = bets.flatMap((bet, spot) => (bet && (isVoid || (on?.number !== undefined && wins(spot, on.number))) ? [spot] : []));
-      return { round, isOver, isVoid, amount, spots, staked: total(bets) };
+    const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS)).map((key) => engineAddress(key.slice(ROUNDS.length)));
+    const all = apps.map((app) => this.owedBy(app, last, now).catch((e) => {
+      if (toBase58(app) === toBase58(this.app)) throw e;
+      // An earlier session's table is gone with it.
+      return [];
     }));
-    this.forget(seen.filter(({ isOver, amount }) => isOver && !amount).map(({ round }) => round));
-    return seen.filter(({ amount }) => amount);
+    return (await Promise.all(all)).flat();
   }
 
-  private help(round: number, stage: bigint, late: number) {
+  private async owedBy(app: ContractAddress, last: number, now: number) {
+    const seen = await Promise.all(this.rounds(app).filter((round) => round <= last).map(async (round) => {
+      const [on, bets] = await Promise.all([this.ball(round, app), this.betsOf(round, this.address, app)]);
+      const isVoid = on?.stage === VOID;
+      if (on && !isVoid && on.stage !== LANDED) this.help(app, round, on.stage, now - closes(round));
+      return {
+        app, round, isVoid,
+        isOver: isVoid || on?.stage === LANDED,
+        // No bet of anyone came in, and none can any more. Our own clock may be ahead of the session's.
+        isNone: !on && now - closes(round) > LOST_MS,
+        spots: bets.flatMap((bet, spot) => (bet ? [spot] : [])),
+        staked: total(bets),
+        amount: isVoid ? total(bets) : on?.number === undefined ? 0n : due(bets, on.number),
+      };
+    }));
+    this.forget(app, seen.filter(({ isOver, isNone, staked }) => isNone || (isOver && !staked)).map(({ round }) => round));
+    return seen.filter(({ isOver, staked }) => isOver && staked);
+  }
+
+  private help(app: ContractAddress, round: number, stage: bigint, late: number) {
     const args = { round: BigInt(round) };
     const help = late > LOST_MS ? calls.void : late > LATE_MS && stage === WAITING ? spin : undefined;
     // Someone else may have been first.
-    if (help) this.call(help.invocation(this.app, gas(), args), help).catch((e) => console.warn("Could not help the ball:", e));
+    if (help) this.call(help.invocation(app, gas(), args), help).catch((e) => console.warn("Could not help the ball:", e));
   }
 
-  async collect({ round, spots }: Pick<Owed, "round" | "spots">) {
+  /** Takes what a round's bets won. Those that lost go too, as the table pays for their storage until then. */
+  async collect({ app, round, spots }: Pick<Owed, "app" | "round" | "spots">) {
     try {
-      await this.call(collect.invocation(this.app, gas(), { round: BigInt(round), spots: spots.map(BigInt) }), collect);
+      await this.call(collect.invocation(app, gas(), { round: BigInt(round), spots: spots.map(BigInt) }), collect);
     } catch (e) {
       // Another tab was first.
       if (!(e instanceof Error) || e.message !== "NothingToCollect") throw e;
     }
-    this.forget([round]);
+    // A crash of the engine can undo its newest block, and nobody would ask again.
+    lasting(this.flyby).then(() => this.forget(app, [round]), (e) => console.warn("The round stays on the list:", e));
   }
 
-  private rounds = (): number[] => JSON.parse(localStorage.getItem(this.roundsAt) ?? "[]");
+  private rounds = (app: ContractAddress): number[] => JSON.parse(localStorage.getItem(ROUNDS + toBase58(app)) ?? "[]");
 
-  private keep(rounds: number[]) {
-    localStorage.setItem(this.roundsAt, JSON.stringify(rounds));
+  private keep(app: ContractAddress, rounds: number[]) {
+    if (rounds.length) localStorage.setItem(ROUNDS + toBase58(app), JSON.stringify(rounds));
+    else localStorage.removeItem(ROUNDS + toBase58(app));
   }
 
   /** From the list as it is now: a bet may have joined it meanwhile. */
-  private forget(rounds: number[]) {
-    if (rounds.length) this.keep(this.rounds().filter((round) => !rounds.includes(round)));
+  private forget(app: ContractAddress, rounds: number[]) {
+    if (rounds.length) this.keep(app, this.rounds(app).filter((round) => !rounds.includes(round)));
   }
 }
 

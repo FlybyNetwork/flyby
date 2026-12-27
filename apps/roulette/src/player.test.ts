@@ -36,19 +36,40 @@ function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n |
   return { player, called, asked, balances, failing: (e?: Error) => (fail = e) };
 }
 
-test("a round is remembered until it owes nothing", async () => {
+const done = () => new Promise((then) => setTimeout(then, 400));
+
+test("a round is remembered until its bets are collected, also those that lost", async () => {
   const { player, called } = playing([1, 2, 3, 4, 5, 9], {
     1: { stage: 2n, number: 17n }, 2: { stage: 2n, number: 1n }, 3: { stage: 2n, number: 0n }, 4: { stage: 3n, number: 0n },
   });
-  const owed = await player.owed(5, closes(5));
-  assert.deepEqual(owed.map(({ round, spots, amount, staked, isVoid }) => [round, spots, amount / DOLLAR, staked / DOLLAR, isVoid]), [
-    [1, [17], 36n, 3n, false], [2, [RED], 4n, 3n, false], [4, [17, RED], 3n, 3n, true],
+  // Nobody bet on the fifth, and the ninth is not over.
+  const owed = await player.owed(5, closes(5) + 121_000);
+  assert.deepEqual(owed.map(({ round, amount, staked, isVoid }) => [round, amount / DOLLAR, staked / DOLLAR, isVoid]), [
+    [1, 36n, 3n, false], [2, 4n, 3n, false], [3, 0n, 3n, false], [4, 3n, 3n, true],
   ]);
-  // The third lost, the fifth has no bet of anyone, and the ninth is not over.
-  assert.deepEqual(kept(), [1, 2, 4, 9]);
+  assert.deepEqual(kept(), [1, 2, 3, 4, 9]);
   for (const one of owed) await player.collect(one);
-  assert.deepEqual(called, ["collect 1 17", `collect 2 ${RED}`, `collect 4 17,${RED}`]);
+  assert.deepEqual(called, [1, 2, 3, 4].map((round) => `collect ${round} 17,${RED}`));
+  await done();
   assert.deepEqual(kept(), [9]);
+});
+
+test("a round without a ball is not forgotten while a bet may still be on its way", async () => {
+  const { player } = playing([5], {});
+  await player.owed(5, closes(5) + 60_000);
+  assert.deepEqual(kept(), [5]);
+});
+
+test("winnings at a table that was replaced are collected there", async () => {
+  const { player, called } = playing([], { 1: { stage: 2n, number: 17n } });
+  const old = toBase58(address(2));
+  localStorage.setItem(`roulette-rounds-${old}`, "[1]");
+  const [one] = await player.owed(1, closes(1) + 5000);
+  assert.deepEqual([toBase58(one!.app), one!.amount / DOLLAR], [old, 36n]);
+  await player.collect(one!);
+  assert.deepEqual(called, [`collect 1 17,${RED}`]);
+  await done();
+  assert.equal(localStorage.getItem(`roulette-rounds-${old}`), null);
 });
 
 test("a ball that is stuck is thrown, or given up after two minutes, and its round is not forgotten", async () => {
@@ -61,13 +82,15 @@ test("a ball that is stuck is thrown, or given up after two minutes, and its rou
   }
 });
 
-test("winnings that could not be collected are asked for again, and those another tab collected are not", async () => {
+test("bets that could not be collected are asked for again, and those another tab collected are not", async () => {
   const { player, failing } = playing([1], { 1: { stage: 2n, number: 17n } });
+  const one = { app: address(1), round: 1, spots: [17] };
   failing(new Error("No answer"));
-  await assert.rejects(player.collect({ round: 1, spots: [17] }));
+  await assert.rejects(player.collect(one));
   assert.deepEqual(kept(), [1]);
   failing(new Error("NothingToCollect"));
-  await player.collect({ round: 1, spots: [17] });
+  await player.collect(one);
+  await done();
   assert.deepEqual(kept(), []);
 });
 

@@ -35,8 +35,8 @@ Stellar takes it, and an app can take its record home without the operator.
   step and decides every shot. Its page is not in this repository; see
   [Credits](#credits).
 - **Roulette**, one table for everyone in `apps/roulette`, is played in test dollars. Its number comes from a
-  verifiable random value that is asked for once bets are closed. The operator sees it first and could hold it back;
-  then, after two minutes, every bet can be taken back. Labelled computer players keep you company. No outsider
+  verifiable random value that is asked for once bets are closed. The operator sees it first. It could hold it back:
+  then, after two minutes, every bet can be taken back. It could also steer it, with a last bet of its own. Labelled computer players keep you company. No outsider
   has audited it.
 - **Oracle**, in `apps/oracle`, commits the session's prices to Stellar when one moves 0.1%,
   or about every 45 seconds. Any Stellar contract can read them through the SEP-40 interface.

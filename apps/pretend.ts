@@ -32,11 +32,12 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
   const asked = { deposits: [] as string[], exits: [] as string[], funded: [] as (string | undefined)[] };
   const balances: Record<string, bigint> = { [toBase58(address(8))]: 0n, [toBase58(address(9))]: 0n };
   let fail: Error | undefined;
+  let blockHeight = 0n;
   mock.method(rpc.Server.prototype, "getAccount", async () => ({}));
   mock.method(rpc.Server.prototype, "getAccountEntry", async () => entry);
   mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 10n ** 20n }));
   const flyby = {
-    client: { getEvents: async () => ({ events: [], nextCursor: null }) },
+    client: { getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: blockHeight++ }) },
     status: {
       hub: "hub", operator: 1, network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" },
       tokens: [

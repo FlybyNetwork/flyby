@@ -47,6 +47,8 @@ let money: bigint | undefined;
 let result = 0n;
 /** Rounds that this player saw end. */
 const told = new Set<number>();
+/** The rounds bet on from this page. */
+const played = new Set<number>();
 let chip = 1;
 /** The players that the operator's own computers are, once their list is there. */
 let computers: ContractAddress[] = [];
@@ -154,7 +156,7 @@ function land(round: number, seen: Round) {
   const late = clock.now() - rests(round);
   const staked = total(seen.mine);
   // Of an older round `settle` tells.
-  if (late > 1500 || !staked) return;
+  if (late > 1500 || !staked || told.has(round)) return;
   const won = due(seen.mine, seen.run!.number);
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
   told.add(round);
@@ -170,14 +172,21 @@ async function settle() {
     const now = clock.now();
     let last = roundAt(now).round;
     while (now < rests(last)) last--;
-    let [away, back] = [0n, 0n];
+    let [away, back, lost] = [0n, 0n, 0n];
     for (const one of await me.owed(last, now)) {
-      const { amount } = one;
+      const { amount, round, staked } = one;
+      // It was over before this page came back to it.
+      if (played.has(round) && !told.has(round)) {
+        told.add(round);
+        result += amount - staked;
+        if (!amount) lost += staked;
+        else if (!one.isVoid) away += amount;
+      } else if (!told.has(round) && !one.isVoid) away += amount;
       if (money !== undefined) money += amount;
       await guess.until(() => me!.collect(one), () => { if (money !== undefined) money -= amount; }, again);
       if (one.isVoid) back += amount;
-      else if (!told.has(one.round)) away += amount;
     }
+    if (lost) say(`${dollars(lost)} of yours lost while this page was away.`);
     if (away) say(`${dollars(away)} from an earlier round is in your balance.`);
     if (back) say(`A ball never landed, so your ${dollars(back)} is back.`);
   } catch (e) {
@@ -300,6 +309,7 @@ async function bet(spot: number) {
       const player = me ?? (await joined);
       if (await player.ready()) say("Here are more test dollars.");
       isReady = true;
+      played.add(round);
       await player.bet(round, spot, amount);
       const seen = rounds.get(round);
       if (seen) seen.isThrown = true;
