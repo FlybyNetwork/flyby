@@ -551,22 +551,24 @@ export class Chart {
     if (won) say(colours["on-mark"], 1);
     else if (isOver) say(tone, 1);
     else say(colours["on-mark"], 1 - thin), say(colours.mark, thin);
-    if (height >= 34 && width >= 44 && !isOver) this.chip(stake, x + width - 12, y + 12, alpha, thin);
+    const radius = width < 70 ? 6 : 7.5;
+    // Not where it would touch the sum.
+    if (height / 2 - size / 2 > 2 * radius + 6 && !isOver) this.chip(stake, x + width - radius - 4.5, y + radius + 4.5, radius, alpha, thin);
     pen.globalAlpha = 1;
   }
 
   /** The chip that was put on a square, in its corner. */
-  private chip(stake: number, x: number, y: number, alpha: number, thin: number) {
+  private chip(stake: number, x: number, y: number, radius: number, alpha: number, thin: number) {
     const { pen, colours } = this;
     pen.globalAlpha = alpha;
     const colour = thin > 0.5 ? colours.mark : colours["on-mark"];
     pen.strokeStyle = colour;
     pen.lineWidth = 1;
     pen.beginPath();
-    pen.arc(x, y, 7.5, 0, 7);
+    pen.arc(x, y, radius, 0, 7);
     pen.stroke();
     pen.fillStyle = colour;
-    this.font(7, 600);
+    this.font(radius < 7 ? 6 : 7, 600);
     pen.textAlign = "center";
     pen.fillText(onChip(stake), x, y + 0.5);
   }
