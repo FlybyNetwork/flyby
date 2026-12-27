@@ -1,9 +1,9 @@
-// The six drawings of what is built in. Each is a line of time: it follows from the clock alone, so it never starts again,
-// and what is over leaves by the edge. Yellow is only what is on its way.
+// The six drawings of what is built in. Each follows from the clock alone, so it never starts again. Yellow is only what
+// is on its way.
 
 import { clamp, ease, HOT, INK } from "./passage.ts";
 
-interface Paper { c: CanvasRenderingContext2D; w: number; /** The session's height, and Stellar's. */ up: number; low: number; /** Where now is, from the left. */ head: number }
+interface Paper { c: CanvasRenderingContext2D; w: number; h: number; /** The session's height, and Stellar's. */ up: number; low: number; /** Where now is, from the left. */ head: number }
 export interface Mark { at: number; price: number }
 
 /** What the drawing of the price shows. Times are the session's, in milliseconds. */
@@ -22,6 +22,10 @@ const chance = (n: number) => {
   return ((n ^ (n >>> 16)) >>> 0) / 2 ** 32;
 };
 const turn = (t: number, round: number) => ((t % round) + round) % round;
+const mix = (a: number, b: number, share: number) => a + (b - a) * share;
+/** Up at one moment and down again at another. */
+const during = (t: number, from: number, to: number, takes = 0.4) => ease((t - from) / takes) - ease((t - to) / takes);
+type Spot = [x: number, y: number];
 
 function stroke(c: CanvasRenderingContext2D, colour: string, alpha: number, ...lines: [number, number, number, number][]) {
   if (lines.length) c.beginPath();
@@ -47,40 +51,49 @@ function square(c: CanvasRenderingContext2D, x: number, y: number, hot = 1, half
   stroke(c, INK, 0.55 * (1 - hot));
   stroke(c, HOT, hot);
 }
-/** A line through what `y` says of each moment, with finer ones down from it. */
-function trail({ c, w, low, head }: Paper, t: number, speed: number, y: (t: number) => number, isGap?: (t: number) => boolean) {
-  const down: [number, number, number, number][] = [];
-  const step = 1 / speed;
+function shape(c: CanvasRenderingContext2D, spots: Spot[], alpha: number, fill = 0) {
   c.beginPath();
-  c.moveTo(head, y(t));
-  for (let n = Math.floor(t / step); n * step > t - head / speed; n--) {
-    const [x, high, gap] = [head - (t - n * step) * speed, y(n * step), isGap?.(n * step)];
-    if (gap && turn(n, 7) > 2) c.moveTo(x, high);
-    else c.lineTo(x, high);
-    if (!gap && n % 6 === 0 && high < low - 1) down.push([x, high, x, low]);
-  }
-  stroke(c, INK, 0.95);
-  stroke(c, INK, 0.24, ...down);
-  stroke(c, INK, 0.26, [0, low, w, low]);
+  for (const spot of spots) c.lineTo(...spot);
+  c.closePath();
+  c.fillStyle = `rgb(${INK} / ${fill})`;
+  if (fill) c.fill();
+  stroke(c, INK, alpha);
 }
 
-/** What someone holds: a deposit, a payment in one block after another, a cash-out. */
-const held = (t: number) => {
-  const q = turn(t, 17);
-  let sum = ease((q - 0.5) / 1.1);
-  for (let i = 0; i < 13; i++) sum -= (0.025 + 0.05 * chance(i)) * ease((q - 2.4 - i * 0.75 - chance(i + 40) * 0.4) / 0.14);
-  return sum * (1 - ease((q - 12.9) / 1.1));
-};
-/** The data on a session: up, while blocks come, then nothing, then back on Stellar. */
-const away = (t: number) => ((q) => ease(q / 1.1) - ease((q - 11) / 1.1))(turn(t, 17));
-const silent = (t: number) => ((q) => clamp((q - 6) / 0.5) - clamp((q - 11) / 0.5))(turn(t, 17));
+/** Tokens go from hand to hand, in from Stellar's line below and out to it. Each step is a column and a row; row -1 is that line. */
+const HANDS: Spot[] = [[-4, -1], [-4, 0], [-3, 0], [-3, 1], [-2, 2], [-1, 2], [-1, 1], [0, 0], [1, 0], [1, 1], [2, 2], [3, 2], [3, 1], [4, 0], [4, -1]];
 
 let [shown, lowest, highest, drawn] = [0, 0, 0, 0];
 const drawings: Record<string, (paper: Paper, t: number) => void> = {
-  tokens(paper, t) {
-    const y = (t: number) => paper.low - (paper.low - paper.up) * held(t);
-    trail(paper, t, 22, y);
-    square(paper.c, paper.head, y(t));
+  tokens({ c, w, h, low }, t) {
+    const size = h * 0.147;
+    const wide = size * Math.sqrt(3);
+    const at = ([i, j]: Spot): Spot => (j < 0 ? [w / 2 + i * wide, low] : [w / 2 + (i + (j & 1) / 2) * wide, low - size * (1.75 + j * 1.5)]);
+    const ends = Math.ceil(w / wide / 2) + 1;
+    const line = Array.from({ length: Math.max(1, ends - 5) }, (_, i) => i + 5);
+    const way: Spot[] = [...line.map((i): Spot => [-i, -1]).reverse(), ...HANDS, ...line.map((i): Spot => [i, -1])];
+    const step = turn(t / 0.9, way.length - 1);
+    stroke(c, INK, 0.26, [0, low, w, low]);
+    for (let j = 0; j < 3; j++) for (let i = -ends; i <= ends; i++) {
+      const since = step - way.findIndex((spot) => spot[0] === i && spot[1] === j);
+      const lit = since > step ? 0 : ease((since + 0.4) / 0.4) * Math.exp(-Math.max(0, since - 0.3) * 0.9);
+      const [x, y] = at([i, j]);
+      shape(c, [0, 1, 2, 3, 4, 5].map((k): Spot => [x + (size - 2) * Math.sin((k * Math.PI) / 3), y - (size - 2) * Math.cos((k * Math.PI) / 3)]), 0.2 + 0.7 * lit, 0.13 * lit);
+    }
+    // Others pay each other meanwhile.
+    for (let k = 0; k < 6; k++) {
+      const pace = t / 1.6 + k * 0.61;
+      const [n, q] = [Math.floor(pace), turn(pace, 1)];
+      const from: Spot = [Math.floor((chance(n * 7 + k) - 0.5) * 2 * ends), Math.floor(chance(n * 5 + k + 90) * 3)];
+      const [x, y] = at(from);
+      c.beginPath();
+      c.arc(x + (chance(n * 3 + k + 50) > 0.5 ? wide : -wide) * ease((q - 0.15) / 0.7), y, 1.75, 0, 7);
+      c.fillStyle = `rgb(${INK} / ${0.6 * during(q, 0, 0.85, 0.15)})`;
+      c.fill();
+    }
+    const [a, b] = [at(way[Math.floor(step)]!), at(way[Math.floor(step) + 1]!)];
+    const gone = ease((step % 1) / 0.7);
+    square(c, mix(a[0], b[0], gone), mix(a[1], b[1], gone));
   },
   /** Every beat calls the contract above. The ones to come are known. */
   timers({ c, w, up, low, head }, t) {
@@ -98,22 +111,33 @@ const drawings: Record<string, (paper: Paper, t: number) => void> = {
     stroke(c, INK, 0.26, [0, low, w, low]);
     square(c, head, up, call(t - now * beat));
   },
-  /** 32 bytes turn over, and a proof goes along them. */
-  random({ c, w, up, low }, t) {
-    const round = 8;
+  /** Every cell turns over until 32 bytes have settled, and a check runs over them. */
+  random({ c, w, h }, t) {
+    const [round, rows] = [8, 6];
+    const pitch = h / 6.6;
+    const across = 2 * Math.ceil(w / pitch / 2) + 2;
+    const [left, top] = [w / 2 - (across / 2) * pitch, (h - rows * pitch) / 2];
     const [k, q] = [Math.floor(t / round), turn(t, round)];
-    const gap = w / 32;
-    const at = (q: number) => -12 + ((q - 3) / 3.6) * (w + 24);
-    for (let i = 0; i < 32; i++) {
-      const x = (i + 0.5) * gap;
-      const [old, next] = [k - 1, k].map((k) => 0.1 + 0.9 * chance(k * 32 + i)) as [number, number];
-      const high = (low - up) * (old + (next - old) * ease((q - i * 0.045) / 0.9));
-      const since = q - 3 - ((x + 12) / (w + 24)) * 3.6;
-      const lit = [since, since + round].reduce((sum, s) => sum + ease(s / 0.2) * Math.exp(-Math.max(0, s) * 0.7), 0);
-      stroke(c, INK, 0.28 + 0.67 * Math.min(1, lit), [x, low, x, low - high]);
+    const [first, all] = [w / 2 - 4.5 * pitch, 9 * pitch];
+    const check = first + clamp((q - 4.2) / 2.2) * all;
+    for (let n = 0; n < across * rows; n++) {
+      const [i, j] = [Math.floor(n / rows), n % rows];
+      const isValue = Math.abs(i - across / 2 + 0.5) < 4 && j > 0 && j < 5;
+      const [x, y] = [left + (i + 0.5) * pitch, top + (j + 0.5) * pitch];
+      const wait = i / across + 0.25 * chance(n);
+      const rolls = ease((q - wait) / 0.4) - ease((q - 2.2 - wait * 1.3) / 0.5);
+      const beat = t * 5 + 7 * chance(n + 999);
+      const any = mix(chance(n * 7919 + Math.floor(beat)), chance(n * 7919 + Math.floor(beat) + 1), ease(beat % 1));
+      const value = mix(chance(n + (q < 2.2 ? k - 1 : k) * 5000), any, rolls);
+      const lit = isValue && check > x ? ease((q - 4.2 - ((x - first) / all) * 2.2) / 0.25) * (1 - ease(q - 7)) : 0;
+      const half = pitch * 0.35;
+      shape(c, [[x - half, y - half], [x + half, y - half], [x + half, y + half], [x - half, y + half]], (isValue ? 0.34 : 0.14) + 0.4 * lit, (0.02 + 0.32 * value ** 2) * (isValue ? 1 : 0.35) + 0.4 * lit * value);
     }
-    stroke(c, INK, 0.26, [0, low, w, low]);
-    square(c, at(q), low);
+    const isOn = during(q, 4, 6.3, 0.3);
+    c.globalAlpha = isOn;
+    stroke(c, HOT, 0.8, [check, top + pitch * 0.7, check, top + 5.3 * pitch]);
+    square(c, check, top + 5.3 * pitch, 1, 3.5);
+    c.globalAlpha = 1;
   },
   prices({ c, w, up, low }, t) {
     const passed = t - drawn;
@@ -179,27 +203,49 @@ const drawings: Record<string, (paper: Paper, t: number) => void> = {
     }
     square(c, head, up);
   },
-  out(paper, t) {
-    const { c, up, low, head, w } = paper;
-    const speed = 20;
-    const y = (t: number) => low - (low - up) * away(t);
-    // Stellar closes ledgers all the while.
-    const ticks: [number, number, number, number][] = [];
-    for (let n = Math.floor(t + (w - head) / speed); head - (t - n) * speed > 0; n--) ticks.push([head - (t - n) * speed, low, head - (t - n) * speed, low + 6]);
-    stroke(c, INK, 0.3, ...ticks);
-    trail(paper, t, speed, y, (t) => silent(t) > 0.5);
-    for (let n = Math.floor(t / 0.4); head - (t - n * 0.4) * speed > 0; n--) {
-      const q = turn(n * 0.4, 17);
-      const age = t - n * 0.4;
-      c.fillStyle = `rgb(${INK} / ${(0.25 + 0.6 * Math.exp(-age * 1.5)) * ease(age / 0.3)})`;
-      if (q > 1.2 && q < 6) c.fillRect(head - age * speed - 2, up - 11, 4, 4);
+  /** Block by block the session goes dark. An hour later, the ring, its data is back on Stellar; then a session takes it again. */
+  out({ c, w, h }, t) {
+    const q = turn(t, 18);
+    const u = h / 10.4;
+    const at = (x: number, y: number, z: number, [left, top]: Spot): Spot => [left + (x - y) * u * 0.87, top + (x + y) * u * 0.5 - z * u];
+    const [session, home]: Spot[] = [[w / 2 - 6.4 * u, h * 0.67], [w / 2 + 6.4 * u, h * 0.72]] as [Spot, Spot];
+    const floor: [number, number, number, number][] = [];
+    for (let i = -40; i <= 40; i += 4) floor.push([...at(i, -40, 0, session!), ...at(i, 40, 0, session!)], [...at(-40, i, 0, session!), ...at(40, i, 0, session!)]);
+    stroke(c, INK, 0.08, ...floor);
+    const size = 1.65;
+    for (let n = 0; n < 18; n++) {
+      const [x, y, z] = [(Math.floor(n / 3) % 3) - 1.5, (n % 3) - 1.5, Math.floor(n / 9)].map((v) => v * 1.9) as [number, number, number];
+      const spot = (i: number, j: number, k: number) => at(x + i * size, y + j * size, z + k * size, session!);
+      const isDark = ease((q - 3 - (17 - n) * 0.13) / 0.4) - ease((q - 14 - n * 0.1) / 0.4);
+      c.beginPath();
+      for (const corner of [spot(0, 0, 1), spot(1, 0, 1), spot(1, 0, 0), spot(1, 1, 0), spot(0, 1, 0), spot(0, 1, 1)]) c.lineTo(...corner);
+      c.closePath();
+      c.fillStyle = "#0f1011";
+      c.fill();
+      for (const to of [spot(0, 1, 1), spot(1, 0, 1), spot(1, 1, 0)]) {
+        c.moveTo(...spot(1, 1, 1));
+        c.lineTo(...to);
+      }
+      stroke(c, INK, 0.7 * (1 - isDark));
+      c.setLineDash([2, 3]);
+      stroke(c, INK, 0.3 * isDark);
+      c.setLineDash([]);
     }
-    square(c, head, y(t), 1 - silent(t));
+    const moved = ease((q - 10) / 1.7) - ease((q - 14.6) / 1.7);
+    for (const r of [1.6, 1.2]) shape(c, [at(-r, -r, 0, home!), at(r, -r, 0, home!), at(r, r, 0, home!), at(-r, r, 0, home!)], (r > 1.5 ? 0.5 : 0.25) + 0.45 * moved);
+    const isAsked = during(q, 5.6, 11.4, 0.6);
+    for (const [share, alpha] of [[1, 0.18], [clamp((q - 6) / 3.9), 0.95]] as const) {
+      c.beginPath();
+      for (let i = 0; i <= 60; i++) c.lineTo(...at(2.8 * Math.cos((i / 30) * share * Math.PI - 2.36), 2.8 * Math.sin((i / 30) * share * Math.PI - 2.36), 0, home!));
+      stroke(c, INK, alpha * isAsked);
+    }
+    const [a, b] = [at(0, 0, 3.9, session!), at(0, 0, 0.3, home!)];
+    square(c, mix(a[0], b[0], moved), mix(a[1], b[1], moved) - Math.sin(Math.PI * moved) * u);
   },
 };
 
 /** The moment that says most, for who wants no motion. */
-const STILL: Record<string, number> = { tokens: 10.5, timers: 60.08, random: 5.2, actions: 7.6, out: 12.6 };
+const STILL: Record<string, number> = { tokens: 7.7, timers: 60.08, random: 5.4, actions: 7.6, out: 10.8 };
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const boxes = [...document.querySelectorAll<HTMLCanvasElement>(".art")].map((canvas, i) => {
   const c = canvas.getContext("2d")!;
@@ -208,7 +254,7 @@ const boxes = [...document.querySelectorAll<HTMLCanvasElement>(".art")].map((can
     const [w, h, sharp] = [canvas.clientWidth, canvas.clientHeight, Math.min(2, devicePixelRatio)];
     [canvas.width, canvas.height] = [w * sharp, h * sharp];
     c.setTransform(sharp, 0, 0, sharp, 0, 0);
-    const paper = { c, w, up: Math.round(h * 0.17) + 0.5, low: Math.round(h * 0.86) + 0.5, head: Math.round(w * 0.74) };
+    const paper = { c, w, h, up: Math.round(h * 0.17) + 0.5, low: Math.round(h * 0.86) + 0.5, head: Math.round(w * 0.74) };
     const name = canvas.dataset.art!;
     box.paint = (t) => {
       c.clearRect(0, 0, w, h);

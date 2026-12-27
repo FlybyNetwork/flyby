@@ -202,8 +202,8 @@ pre .note { color: #7f8794; }
 .kit :is(h3, dt) { font-size: 1.02rem; font-weight: 550; }
 .kit :is(p, dd) { margin: 0.25rem 0 0; font-size: 0.94rem; color: var(--soft); }
 /* The light is on what happens now. */
-.art { display: block; width: calc(100% + 3.2rem); height: 9rem; margin: 0 -1.6rem 0.9rem; mask: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.4) 24%, #000 66%, #000 78%, transparent); }
-.art[data-art="random"] { mask: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent); }
+.art { display: block; width: calc(100% + 3.2rem); height: 9rem; margin: 0 -1.6rem 0.9rem; mask: linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent); }
+.art:is([data-art="timers"], [data-art="actions"]) { mask: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.4) 24%, #000 66%, #000 78%, transparent); }
 .art[data-art="prices"] { mask: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.45) 20%, #000 84%); }
 output.live { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
 
