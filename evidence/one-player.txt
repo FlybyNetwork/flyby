@@ -1,0 +1,12 @@
+27 December 2026, 06:54 to 06:55 UTC. The server that runs all our apps, 8 cores of an AMD EPYC (Genoa), our engine.
+Player and session on the same server. Five times:
+
+$ node scripts/crowd.ts http://127.0.0.1:8787 1 1000 1
+
+1000 of 1000 taps by 1 players, 64 a second, 132 blocks/s sign to confirmed: median 15.2 ms, p95 22.7 ms, worst 33.7 ms
+1000 of 1000 taps by 1 players, 68 a second, 100 blocks/s sign to confirmed: median 13.9 ms, p95 21.7 ms, worst 92.6 ms
+1000 of 1000 taps by 1 players, 64 a second, 132 blocks/s sign to confirmed: median 14.8 ms, p95 23.9 ms, worst 36.4 ms
+1000 of 1000 taps by 1 players, 65 a second, 134 blocks/s sign to confirmed: median 14.8 ms, p95 22.7 ms, worst 48.6 ms
+1000 of 1000 taps by 1 players, 67 a second, 119 blocks/s sign to confirmed: median 14.2 ms, p95 21.7 ms, worst 45.4 ms
+
+The middle of the five medians is 14.8 ms.

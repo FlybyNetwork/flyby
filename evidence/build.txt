@@ -1,0 +1,23 @@
+27 December 2026, 17:45 to 17:47 UTC, Apple M1 Max, macOS 26. 25d28d8
+stellar 30.0.1 (f2a7b74175c34585f3b30a1abf42a2d41cbcc390)
+thruput 0.49.1 (commit e68283df)
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+
+$ npm run contracts -- dice
+$ npm run contracts -- predict
+$ shasum -a 256 ...   # what is in contracts/, then what was built
+== dice
+6c12f69c896dd29e1ed3e974bdc1cba740ee3573490228ec906c0a21b0ac2ff3  contracts/engine/dice.rv32a
+e14e476c28c1d683e60f93dcaebd347280f7dbf19e36089edff89dbca6808541  contracts/stellar/flyby_dice.wasm
+built:
+6c12f69c896dd29e1ed3e974bdc1cba740ee3573490228ec906c0a21b0ac2ff3  engine/target/thruput/dice.rv32a
+e14e476c28c1d683e60f93dcaebd347280f7dbf19e36089edff89dbca6808541  stellar/target/wasm32v1-none/release/flyby_dice.wasm
+== predict
+a789df4263e696436492420281e6dfab260ee3aaa8d761fdb28c4b0795680729  contracts/engine/predict.rv32a
+1c4c7b6a1439b0b10e24271a054ad1e9af184bf1ab7b590fe5ff249edb7a16ea  contracts/stellar/flyby_predict.wasm
+built:
+a789df4263e696436492420281e6dfab260ee3aaa8d761fdb28c4b0795680729  engine/target/thruput/predict.rv32a
+1c4c7b6a1439b0b10e24271a054ad1e9af184bf1ab7b590fe5ff249edb7a16ea  stellar/target/wasm32v1-none/release/flyby_predict.wasm
+
+$ git status --short
+(nothing changed)

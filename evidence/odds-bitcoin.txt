@@ -1,0 +1,46 @@
+26 December 2026, 06:07 to 06:32 UTC, Apple M1 Max. The code was the same as today, but for two added lines that saved the fitted odds to files.
+
+$ python3 backtest.py prices
+quarter from 2025-06-26: -6.6% ± 0.4% blindly
+quarter from 2025-09-25: -2.8% ± 0.3% blindly
+quarter from 2025-12-25: -4.0% ± 0.4% blindly
+quarter from 2026-03-26: -5.0% ± 0.3% blindly
+quarter from 2026-06-25: -6.1% ± 0.4% blindly
+quarter from 2026-09-24: -2.1% ± 0.5% blindly
+
+blindly, all over the board: -4.3% ± 0.2% of each stake, 112 squares on sale
+kept by the pool each week, in hundredths: +11.4 +11.4 +6.9 +5.3 +4.5 +4.3 +6.5 +4.7 +3.3 +3.7 +8.4 +9.9 +9.4 +5.2 +5.3 +1.5 +2.6 +5.6 +1.4 +0.9 -0.0 +0.5 +1.5 +2.8 +4.5 +7.7 +9.0 +6.0 +8.2 +7.6 +6.6 +2.9 -0.8 +1.6 +5.0 +2.3 +2.7 +3.2 +3.1 +4.6 +6.0 +4.2 +3.8 +4.9 +7.7 +6.2 +5.8 +7.5 +6.1 +1.1 +4.6 +4.9 +4.5 +4.8 +5.4 +4.6 +6.5 +8.4 +12.4 +13.1 +1.8 +6.0 +6.2 +8.8 +4.7 +6.2 +7.0 +6.4 +4.3 +5.7 +4.8 +4.9 -0.1 +0.7 +2.4 -4.9 -2.1 -0.0
+20355 cells, 1.0% of them paid by more than two errors; chance alone gives 2.3%
+kept to what paid in the first half: -2.4% ± 0.3% in the second
+the best of the pairs, chosen after the fact from 49
+  +2.8% ± 1.2% on 1.2% of squares: speed and move over two minutes
+  +1.3% ± 0.5% on 1.1% of squares: row, ahead or behind and size of the last move
+  +1.0% ± 0.3% on 3.6% of squares: row, ahead or behind and move over two minutes
+  +2.0% ± 1.4% on 1.1% of squares: speed and hour of the week
+  +0.8% ± 0.4% on 2.4% of squares: place in the row and minute of the hour
+  +0.6% ± 0.4% on 3.6% of squares: wait and minute of the hour
+the player who studies all of it at once, in the last four quarters:
+  taps where it hopes for over 0%: +2.6% ± 0.3% on 25.7% of squares
+  taps where it hopes for over 3%: +4.6% ± 0.5% on 13.4% of squares
+  taps where it hopes for over 6%: +6.5% ± 0.7% on 7.0% of squares
+  taps where it hopes for over 10%: +10.1% ± 0.9% on 3.1% of squares
+
+a pool of 40,000 over 91 days, begun on each third day:
+  6 taps each half minute, anywhere: down a fifth 2% of times, least 74%, ends at 539%
+  24 taps, anywhere: down a fifth 11% of times, least 9%, ends at 1816%
+  24 taps, as much as the contract takes, anywhere: down a fifth 7% of times, least 33%, ends at 1694409%
+  6 taps each half minute, all on one side: down a fifth 0% of times, least 83%, ends at 556%
+  24 taps, all on one side: down a fifth 9% of times, least 17%, ends at 1914%
+  24 taps, as much as the contract takes, all on one side: down a fifth 17% of times, least 7%, ends at 1776346%
+
+the other way round, fitted on the days from 2025-06-26 and judged on those before: -3.6% ± 0.1% blindly
+20127 cells, 5.1% of them paid by more than two errors; chance alone gives 2.3%
+kept to what paid in the first half: +0.3% ± 0.3% in the second
+the best of the pairs, chosen after the fact from 75
+  +10.1% ± 1.5% on 0.2% of squares: wait and speed
+  +2.3% ± 0.3% on 17.2% of squares: seconds of the minute and hour of the week
+  +2.7% ± 0.7% on 2.8% of squares: speed and move over five minutes
+  +2.2% ± 0.3% on 17.9% of squares: seconds of the minute and minute of the hour
+  +2.2% ± 0.3% on 13.3% of squares: wait and seconds of the minute
+  +2.4% ± 0.8% on 3.0% of squares: speed and move over two minutes
+
