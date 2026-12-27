@@ -256,25 +256,24 @@ export class Passage {
     this.#stroke(HOT, 0.95, 1.5);
     for (let k = Math.floor(from / ROUND); k * ROUND < now; k++) {
       const start = k * ROUND;
-      // A commit writes a copy to Stellar, while the record stays up.
+      // A commit drops a copy straight down to Stellar, while the record stays up.
       const sent = now - start - COMMIT;
       if (sent > 0) {
         c.beginPath();
         on = false;
         const down = (t: number) => 1 - ease(t / TURN);
-        for (let t = 0; t <= Math.min(sent, TURN); t += 0.02) {
-          const h = down(t);
+        for (let h = 1; h >= down(sent) - 0.001; h -= 0.01) {
           if (!isSeen(h)) {
             on = false;
             continue;
           }
-          const [x, y] = this.#spot(start + COMMIT + t, now, h);
+          const [x, y] = this.#spot(start + COMMIT, now, h);
           if (on) c.lineTo(x, y);
           else c.moveTo(x, y);
           on = true;
         }
         this.#stroke(HOT, 0.95, 1.5);
-        if (!depth || !over || sent < TURN / 2) this.#copy(this.#spot(start + COMMIT + Math.min(sent, TURN), now, down(sent)), clamp(sent * 8), Math.exp(-Math.max(0, sent - TURN) * 2.5) * (sent > TURN ? 1 : 0));
+        if (!depth || !over || sent < TURN / 2) this.#copy(this.#spot(start + COMMIT, now, down(sent)), clamp(sent * 8), Math.exp(-Math.max(0, sent - TURN) * 2.5) * (sent > TURN ? 1 : 0));
       }
       if (over) for (const [at, word] of [[0, "Lock"], [COMMIT, "Commit"], [RELEASE, "Release"]] as const) this.#word(word, start + at, now);
     }
@@ -286,10 +285,10 @@ export class Passage {
     if (!seen) return;
     const c = this.#c;
     const small = this.#w < 700;
-    const [x, y] = this.#spot(at + TURN / 2, now, this.kind === "depth" ? 0.4 : 0.5);
+    const [x, y] = this.#spot(word === "Commit" ? at : at + TURN / 2, now, this.kind === "depth" ? 0.4 : 0.5);
     c.font = `550 ${small ? 12 : 15}px "Geist Variable", system-ui, sans-serif`;
     c.fillStyle = `rgb(${INK} / ${0.92 * seen})`;
-    c.fillText(word, x + (small ? 13 : 24), y + 5);
+    c.fillText(word, x + (word === "Commit" ? 12 : small ? 13 : 24), y + 5);
   }
 
   #copy([x, y]: Spot, seen: number, flash: number) {

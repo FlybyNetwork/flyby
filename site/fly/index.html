@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Fly a counter</title>
+    <meta name="description" content="Lock a counter on Stellar, change it on the session, commit it and bring it home. Every step comes with its transaction. No wallet needed." />
+    <meta name="theme-color" content="#08090a" />
+    <meta property="og:title" content="Fly a counter" />
+    <meta property="og:description" content="Lock a counter on Stellar, change it on the session, commit it and bring it home. Every step comes with its transaction. No wallet needed." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main">
+      <div class="opening">
+        <h1>Fly a counter</h1>
+        <p class="lede">Lock it on Stellar, change it on the session, bring it home. Every step comes with its transaction.</p>
+      </div>
+
+      <section id="flight" aria-label="Both layers, live">
+        <canvas id="strips" role="img" aria-label="Two layers in fine lines. Above, the session's blocks run past, many each second. Below, Stellar draws one ledger. A record rises from one ledger to the session, changes there, and comes back down into a later ledger. Both ledgers stay marked."></canvas>
+        <div class="rung session">
+          <h2 class="label">Flyby session</h2>
+          <p class="height" id="block">–</p>
+          <small id="pace">Measuring its pace</small>
+        </div>
+        <div class="rung stellar">
+          <h2 class="label">Stellar</h2>
+          <p class="height" id="ledger">–</p>
+          <small id="layer">Waiting for a ledger</small>
+        </div>
+        <button id="still" type="button">Pause</button>
+        <div id="surface">
+          <div id="controls">
+            <h2>Try it. <span>Hand a counter to the session, change it, bring it home.</span></h2>
+            <button id="go" class="main" type="button" disabled>Send a counter up</button>
+            <button id="own" type="button" disabled>Use my own wallet</button>
+            <div id="aboard" hidden>
+              <button id="add" class="main" type="button">Add 1</button>
+              <button id="timer" type="button">Add 20 on a timer</button>
+              <button id="roll" type="button">Add a dice roll</button>
+              <button id="commit" type="button">Commit to Stellar</button>
+              <button id="home" type="button">Bring it home</button>
+            </div>
+            <p><span id="notice" role="status"></span> <span id="waited" aria-hidden="true"></span></p>
+          </div>
+          <div class="count">
+            <p><span class="label stellar">On Stellar</span><b id="there">0</b></p>
+            <p><span class="label session">On the session</span><b id="here">–</b></p>
+            <p><span class="label">Your tap</span><b id="tap">–</b></p>
+          </div>
+          <div class="record" role="log" aria-label="Your counter's flight so far">
+            <ol id="log"></ol>
+            <p class="empty">Test money, no wallet needed. Each step shows here, with its Stellar transaction.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/fly.ts"></script>
+  </body>
+</html>

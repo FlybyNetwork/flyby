@@ -13,6 +13,7 @@ footer.ground { display: none; }
 .v2 .words h1 { margin-inline: 0; max-width: 42rem; font-size: clamp(2.5rem, 4.6vw, 4rem); }
 .v2 .words :is(.over, .lede) { margin-inline: 0; }
 .v2 .doors { justify-content: flex-start; }
+.first .passage { margin-inline: 0; }
 .v3 .passage { height: 34rem; margin-top: -4.5rem; }
 .v4 .passage { height: 36rem; margin-top: -2rem; }
 .v5 .passage { width: min(var(--page), 100% - 2.2rem); margin-inline: auto; margin-top: 2.2rem; border: 1px solid var(--line); border-radius: 28px; background: linear-gradient(#0e0f11, #0a0b0c); overflow: hidden; height: 22rem; }
@@ -30,3 +31,15 @@ footer.ground { display: none; }
   #pick button { padding: 0 0.7rem; }
   #pick button span { display: none; }
 }
+/* The apps drift at both sides of the headline, each in the same thin frame. */
+.around a { position: absolute; width: var(--w); left: calc(50% + var(--x)); top: var(--y); border-radius: 14px; border: 1px solid rgb(255 255 255 / 0.12); overflow: hidden; opacity: var(--o); transform: perspective(60rem) rotateY(var(--r)); animation: drift var(--t) ease-in-out infinite alternate; transition: opacity 0.3s, border-color 0.3s; }
+.around a:hover { opacity: 1; border-color: rgb(255 255 255 / 0.35); }
+.around img { display: block; width: 100%; height: auto; }
+.around a:nth-child(1) { --x: -44rem; --y: 11rem; --w: 17rem; --o: 0.75; --r: 22deg; --t: 9s; }
+.around a:nth-child(2) { --x: 27.5rem; --y: 13rem; --w: 17rem; --o: 0.85; --r: -22deg; --t: 11s; }
+.around a:nth-child(3) { --x: -33rem; --y: 2.2rem; --w: 9.5rem; --o: 0.45; --r: 12deg; --t: 8s; }
+.around a:nth-child(4) { --x: 24.5rem; --y: 3.4rem; --w: 10rem; --o: 0.5; --r: -12deg; --t: 10s; }
+.around a:nth-child(5) { --x: -53rem; --y: 0; --w: 12rem; --o: 0.35; --r: 18deg; --t: 12s; }
+.around a:nth-child(6) { --x: 40rem; --y: 1rem; --w: 12rem; --o: 0.35; --r: -18deg; --t: 9.5s; }
+@keyframes drift { from { translate: 0 -0.5rem; } to { translate: 0 0.7rem; } }
+@media (max-width: 72rem) { .around { display: none; } }

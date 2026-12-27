@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => ({
     license,
     rollupOptions: {
       input: [
-        ...["index", "use/index", "apps/index", "explorer/index", "status/index", "security/index", "prices/index", "404"].map((name) => page(`${name}.html`)),
+        ...["index", "fly/index", "use/index", "apps/index", "explorer/index", "status/index", "security/index", "prices/index", "404"].map((name) => page(`${name}.html`)),
         ...PAGES.map(({ path }) => page(`.${path}index.html`)),
       ],
     },
