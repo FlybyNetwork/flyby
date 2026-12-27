@@ -2,7 +2,7 @@
 <meta name="description" content="Records, sessions, operators, the hub, the port and the gateway: the parts of Flyby and how they fit." />
 <article>
   <h1>How a session works</h1>
-  <p class="lede">Your contract lends one record to a fast chain and gets it back. These are the parts that make that safe to do.</p>
+  <p class="lede">Your contract lends one record to a fast chain and gets it back. These are the parts that do it.</p>
           <dl class="terms">
             <div><dt>Record</dt><dd>The piece of state you hand over: a key and up to 4&nbsp;KB of bytes. Flyby never looks inside.</dd></div>
             <div><dt>Session</dt><dd>A fast chain that runs <a href="https://github.com/thruputchain">Thruput</a> contracts. Its target is a block every 10&nbsp;ms while someone uses it, and 2 blocks a second when nobody has for five minutes.</dd></div>

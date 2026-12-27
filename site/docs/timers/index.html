@@ -38,7 +38,7 @@ pub fn count_every(&amp;mut self, delegation: u64, ms: u32, times: u32) {
 <section id="good-to-know">
 <h2>Good to know</h2>
 <ul>
-<li>Ask what time it is, not how many ticks there were. A tick can be late, so move things by the time that passed.</li>
+<li>A tick can be late, so don't count ticks. Look at the clock and move things by the time that passed.</li>
 <li>Return false when the record is gone. A tick that fails ten times in a row is dropped.</li>
 <li>One app can have 1,000 timers and random requests waiting, and all apps together 20,000. The session drops one beyond that and does not come back for it, though it still reads as set. When it is full, contracts that never received a record from Stellar lose theirs first. So let anyone do by hand what a timer should have done. Nobody can do that for a random request: its tag stays taken, so let the player end the round without it.</li>
 <li>One timer can serve many records. Go through them in <code>flyby_tick</code>, a few at a time.</li>

@@ -60,7 +60,7 @@ let forfeit = if kept_back { deposit / FORFEIT } else { 0 };</code></pre>
     <h2>What it does not do</h2>
     <ul>
       <li>The deposit is public and has to cover the bid, so it gives away the most you could have bid. Deposit more than you bid.</li>
-      <li>A tenth is a price, not a wall: someone who seals many bids can still pay it and choose. Keep more if that matters for your sale.</li>
+      <li>Losing a tenth doesn't stop everyone: someone who seals many bids can still pay it and choose. Keep more if that matters for your sale.</li>
       <li>The seller can call the sale off until it is settled, also after bids were shown. Everyone gets their deposit back, but the bids are public by then. The operator could do the same without the seller asking, and nothing on the session or on Stellar would show it.</li>
       <li>The contract does not deliver what was sold. It records the buyer's address on Stellar, and your contract can hand something over there.</li>
       <li>If the operator goes silent, the sale and the deposits wait until it returns. The contract leaves out <code>rollback</code> on purpose: the seller could be paid on the session and still take the lot back on Stellar as unsold.</li>
