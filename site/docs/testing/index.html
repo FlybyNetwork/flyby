@@ -36,7 +36,7 @@ fn run&lt;R: xdr::WriteXDR + 'static&gt;(
     f: impl FnOnce() -&gt; R + std::panic::UnwindSafe + 'static,
 ) -&gt; TransactResult {
     self.0.transact(|tx| tx.call(&amp;who(caller)).run(f))
-}</code></pre><p>A record arrives when the operator calls <code>receive</code>. Then call your contract as a player, and move the clock with <code>next_block</code>. Do that too between two calls that change <a href="/docs/session/#one-block">the same value</a>: on a session one of them waits, but in a test it fails.</p><pre data-src="engine/counter/tests/session.rs"><code>fn increment(&amp;self) -&gt; TransactResult {
+}</code></pre><p>A record arrives when the operator calls <code>receive</code>. Then call your contract as a player, and move the clock with <code>next_block</code>. Do that too between two calls that read <a href="/docs/session/#one-block">the same value</a> and then write it: on a session one of them waits, but in a test it fails.</p><pre data-src="engine/counter/tests/session.rs"><code>fn increment(&amp;self) -&gt; TransactResult {
     self.run("alice", || counter().increment(1))
 }</code></pre><pre data-name="Run them"><code>cd engine
 cargo test -p garden          # an app made with npm run new
@@ -58,7 +58,7 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
 </section>
 <section id="the-stellar-contract">
 <h2>The contract on Stellar</h2>
-<p>Use the Soroban test environment with the real hub in it. <code>TestHub</code> from <code>flyby_hub::testutils</code> has an operator on it, whose <code>commit</code> signs what a session would. A new app starts with this test:</p><pre data-src="stellar/counter/src/test.rs"><code>fn world() -&gt; (Env, TestHub, CounterClient&lt;'static&gt;) {
+<p>Use the Soroban test environment with the real hub in it. <code>TestHub</code> from <code>flyby_hub::testutils</code> has an operator on it, whose <code>commit</code> signs what a session would. A new app starts with these tests:</p><pre data-src="stellar/counter/src/test.rs"><code>fn world() -&gt; (Env, TestHub, CounterClient&lt;'static&gt;) {
     let chain = Env::default();
     chain.mock_all_auths();
     let hub = TestHub::new(&amp;chain);
@@ -86,6 +86,18 @@ fn a_count_goes_out_and_comes_home() {
     assert_eq!(counter.count(&amp;user), 7);
     assert!(commit(2, 8, true));
     assert_eq!(counter.increment(&amp;user), 9);
+}
+
+#[test]
+fn only_the_hub_brings_a_count_home() {
+    let (chain, _, counter) = world();
+    let user = Address::generate(&amp;chain);
+    // From here on, nobody has signed anything.
+    chain.set_auths(&amp;[]);
+    let state = Bytes::from_array(&amp;chain, &amp;9u64.to_be_bytes());
+    let forged = counter.try_flyby_undelegate(&amp;user.clone().to_xdr(&amp;chain), &amp;state);
+    assert!(forged.is_err());
+    assert_eq!(counter.count(&amp;user), 0);
 }</code></pre><pre data-name="Run them"><code>cd stellar
 cargo test -p flyby-garden     # an app made with npm run new
 cargo test -p flyby-counter    # the counter's own</code></pre>

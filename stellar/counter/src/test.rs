@@ -33,3 +33,15 @@ fn a_count_goes_out_and_comes_home() {
     assert!(commit(2, 8, true));
     assert_eq!(counter.increment(&user), 9);
 }
+
+#[test]
+fn only_the_hub_brings_a_count_home() {
+    let (chain, _, counter) = world();
+    let user = Address::generate(&chain);
+    // From here on, nobody has signed anything.
+    chain.set_auths(&[]);
+    let state = Bytes::from_array(&chain, &9u64.to_be_bytes());
+    let forged = counter.try_flyby_undelegate(&user.clone().to_xdr(&chain), &state);
+    assert!(forged.is_err());
+    assert_eq!(counter.count(&user), 0);
+}

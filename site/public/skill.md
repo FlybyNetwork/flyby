@@ -158,7 +158,7 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/garden/index.js";
 import { readOptions } from "@flyby/sdk";
 
 const onStellar = new Home({ ...readOptions(flyby.status.network), contractId: home });
-const { result } = await onStellar.count({ user });
+const count = (await onStellar.count({ user })).result.unwrap(); // throws what the contract refused with
 ```
 
 To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call its `again()`
