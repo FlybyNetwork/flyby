@@ -82,7 +82,8 @@ No Rust? `docker compose up` does the same in a container.
 `npm start` installs Thruput's own release, and everything works on it. Much of its
 work for a block is the same for one call as for thousands, though, and a session makes a block
 for a few calls. [`fast-engine`](fast-engine) has patches that make those cheaper, for Linux on x86-64.
-What each one does, and where it matters what it means for a power cut, stands at its top. Docker builds it:
+What each one does, and where it matters what it means for a power cut, stands at its top. Docker builds it on
+any machine, but only Linux runs it:
 
 ```sh
 docker build --platform linux/amd64 --output type=local,dest=.engine fast-engine
@@ -123,7 +124,7 @@ The contract on the session receives it, changes it, and calls `commit` or
 ```sh
 npm run new -- garden              # makes apps/garden: both contracts, their deployment and a page
 npm run contracts -- garden        # builds the contracts, and again after you change them
-npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page
+npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page on port 5180
 ```
 
 It starts out as a working counter, which is yours to change, or as something closer to
@@ -132,7 +133,8 @@ or `--from stream` to the first line. Each comes with tests;
 `/docs/templates/` explains them. For the counter, `/docs/first-app/` on the
 session's page goes through it step by step. Building contracts needs
 the [`stellar` command-line tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer (`brew install stellar-cli`),
-and `rustup target add wasm32v1-none`; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
+and `rustup target add wasm32v1-none`. If an older `stellar` is in the way, `cargo install stellar-cli --locked --root .tools`
+takes 10 to 15 minutes and is used first; `npm start` has installed the rest. For a client without a page, see `examples/counter.ts`.
 
 ## If you have an hour
 
@@ -390,12 +392,12 @@ The rest is for who builds on it or runs one.
 ## Tests
 
 ```sh
-npm run check:tutorial                        # follows the first-app page in a copy, word for word
+npm run check:tutorial                        # follows the first-app page in a copy, word for word; not beside an `apps/garden` of yours
 npm run check:templates                       # makes, builds and tests an app from every template
 (cd stellar && cargo test)                    # the hub, the price oracle, Overgrow's standings
 (cd engine && cargo test)                     # session contracts, the apps' rules
 python3 contracts/break-rules.py tapline      # breaks each rule of a contract in turn, and says which no test caught; takes hours
-npm test                                      # gateway; needs `npm start -- --network local` once
+npm test                                      # gateway; needs `npm start -- --network local` once, with port 8400 free
 npm run latency --workspace gateway           # tap and timer speeds on your machine; `-- 10 50 100` for 100 players at once
 ```
 
