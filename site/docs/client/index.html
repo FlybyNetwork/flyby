@@ -35,15 +35,21 @@ export async function connect(theme: object): Promise&lt;StellarSigner> {
 <section id="hand-over">
 <h2>Hand over, and wait</h2>
 <p>Delegating is a call to your own contract. It lands with the next ledger, and the record reaches the session a moment later. <code>flyby.arrived</code> waits for that:</p><pre data-src="apps/starter/src/trip.ts"><code>async handOver() {
-  // An earlier try may have worked without an answer, or been sent home.
-  let id = (await this.#record())?.delegation;
-  const isHome = async () => (await this.#record())?.delegation !== id;
-  if (id === undefined || !(await this.flyby.arrived(id, isHome))) {
-    id = await this.#delegate();
-    await this.flyby.arrived(id);
-  }
+  // An earlier try may have worked without an answer.
+  if (await this.resume()) return;
+  const id = await this.#delegate();
+  await this.flyby.arrived(id);
   this.delegation = id;
-}</code></pre><p>Look for the record first, as here. A page that was closed halfway finds what it left behind.</p>
+}
+
+/** Goes on with a counter that is still on the session. False if it is home, or gets there meanwhile. */
+async resume() {
+  const id = (await this.#record())?.delegation;
+  const isHome = async () => (await this.#record())?.delegation !== id;
+  if (id === undefined || !(await this.flyby.arrived(id, isHome))) return false;
+  this.delegation = id;
+  return true;
+}</code></pre><p>Keep the player's keys in the browser and call <code>resume</code> when the page opens. Then a reload in the middle loses nothing.</p>
 </section>
 <section id="find-session">
 <h2>Find the session that has it</h2>
