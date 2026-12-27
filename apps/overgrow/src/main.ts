@@ -37,6 +37,8 @@ const painter = new Painter(canvas);
 const play = startSounds($<HTMLButtonElement>("mute"));
 let board: Board | undefined;
 let grownAt = 0;
+/** When the garden was first read. */
+let firstAt = 0;
 let players: Players = [];
 let bots: string[] = [];
 let me: Gardener | undefined;
@@ -137,10 +139,9 @@ function showPretend(on: boolean) {
 }
 
 function showClock() {
-  const silent = performance.now() - grownAt;
-  const asleep = silent > 3000;
-  // One that is awake grows four times a second.
-  showPretend(silent > 1500 && seatOf(me?.name) < 0);
+  // One that is awake grows four times a second. Once it was seen to, a silence can also be the line's.
+  const asleep = !!board && performance.now() - (grownAt || firstAt) > (grownAt ? 3000 : 1000);
+  showPretend(asleep && seatOf(me?.name) < 0);
   const step = Number(board?.step ?? 0);
   const left = Math.ceil(((step < ROUND ? ROUND : ROUND + REST) - step) * (BEAT_MS / 1000));
   $("left").textContent = asleep || !board ? "" : `${left} s`;
@@ -335,7 +336,8 @@ async function open() {
       if (board && next.step !== board.step) grownAt = performance.now();
       if (board && next.round !== board.round && seatOf(player.name) >= 0) (notice("Grow!", 1200), play("grow"));
       board = next;
-      painter.show(next.cells);
+      firstAt ||= performance.now();
+      if (!pretending) painter.show(next.cells);
       showSizes();
     },
     seats: (next) => {

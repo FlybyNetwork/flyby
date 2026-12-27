@@ -190,7 +190,8 @@ export class Chart {
       : last.price;
 
     const mine = [...marks];
-    const rows = rowsFor(this.middle / STEP, prices, board, mine);
+    const start = now - this.size.past * 1000;
+    const rows = rowsFor(this.middle / STEP, prices.filter(({ at }) => at >= start), board, this.aimed ? [...mine, this.aimed] : mine);
     if (!this.goal) this.rows = this.goal = rows;
     // Squares under a finger should not grow and shrink with every price.
     else if (rows > this.goal || rows < this.goal - 2) this.goal = rows;
