@@ -246,8 +246,9 @@ pages at <http://localhost:5172/security/> and `/docs/`.
   reads it all back, so start a new session every two days at full speed. When disk or memory is nearly full, only cash-outs
   and the ways out that the operator lists still pass; the public session lists those of our own apps. [Running one](https://flyby.network/docs/operator/).
 - **Tapline and Exchange are for test money.** On past prices Tapline's pool kept about 4 of every 100 staked on Bitcoin's
-  board, from 2 to 7 by quarter, and about 12 on XLM's, in a test of eight hours. In the week of a crash it lost 4.9. A player
-  who sees prices before the board does, or a program that learnt from months of them, can beat it:
+  board, from 2 to 7 by quarter, and 12 to 18 on XLM's, in tests on one day. In the week of a crash it lost 4.9.
+  Sales close five seconds before a square starts, and still a player who sees Binance's trades and futures before the board
+  does got back about 118 of every 100 on Bitcoin's. A program that learnt from months of prices got about 105:
   [how the odds were tested](https://tapline.trade/odds/).
 - **Holdfast** trusts a player's aim, so a changed page can aim by machine ([what else it cannot stop](https://holdfast.flyby.network/about/#cannot)).
   Two can play at full speed behind one internet address; with more, players are held back now and then.

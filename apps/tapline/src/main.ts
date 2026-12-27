@@ -110,7 +110,7 @@ if (pair !== PAIRS.btc) {
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
   $("line").textContent = `The line is ${pair.name}'s price, live.`;
   $("square").textContent = `Each square is five seconds and ${pair.square} of ${pair.name}'s price.`;
-  $("keeps").textContent = "In a short test the pool kept about 12 of every 100 staked, three times what it keeps on Bitcoin's.";
+  $("keeps").textContent = "In tests on one day the pool kept 12 to 18 of every 100 staked, three to four times what it keeps on Bitcoin's.";
   // Who has played before does not see that.
   $("terms").prepend("These squares pay less than Bitcoin's. ");
 }
