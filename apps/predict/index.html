@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Up or down: where is bitcoin in 30 seconds?</title>
-    <meta name="description" content="Stake test money on whether bitcoin rises or falls over 30 seconds. Winners take what the other side matched." />
+    <meta name="description" content="Stake test money on whether bitcoin rises or falls over 30 seconds, with a Stellar wallet or a passkey made in one tap." />
     <meta name="theme-color" content="#a9d8ee" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Up or down" />
     <meta property="og:title" content="Up or down: where is bitcoin in 30 seconds?" />
-    <meta property="og:description" content="Stake test money on whether bitcoin rises or falls over 30 seconds. Winners take what the other side matched." />
+    <meta property="og:description" content="Stake test money on whether bitcoin rises or falls over 30 seconds, with a Stellar wallet or a passkey made in one tap." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -27,6 +27,7 @@
           <p>Will bitcoin rise or fall over the next round of 30 seconds? Winners take what the other side matched. Test money only.</p>
           <p id="price" aria-label="Bitcoin's price">–</p>
           <p id="running"></p>
+          <button id="account" type="button">Sign up / Log in</button>
         </header>
 
         <div class="chart" aria-hidden="true">
@@ -36,10 +37,9 @@
         </div>
 
         <section class="account" aria-label="Your money">
-          <p>You have <strong id="balance">0</strong> test XLM on the session.</p>
+          <p id="balance"></p>
           <div class="row">
-            <button id="start" disabled>Get 100 test XLM</button>
-            <button id="out" disabled>Cash out to Stellar</button>
+            <button id="out" disabled>Cash out</button>
             <button id="claim" disabled>Collect</button>
           </div>
           <p id="notice" role="status">Looking for the session</p>
@@ -79,7 +79,8 @@
         <section>
           <h2>What is kept where</h2>
           <p><b>On the session,</b> which aims for a block every 10 milliseconds while people use it: the price, the stakes, the pots, and your balance while you play.</p>
-          <p><b>On Stellar:</b> the result of the last round anyone staked on, and the test XLM behind every balance. Cashing out sends yours to your Stellar account.</p>
+          <p><b>On Stellar:</b> the result of the last round anyone staked on, and the test XLM behind every balance. Cashing out sends yours to the account you logged in with.</p>
+          <p><b>In this browser:</b> a key for each account you log in with, which plays its rounds without asking you each time. What you win waits for you here, so come back with the same browser and account.</p>
         </section>
 
         <section>

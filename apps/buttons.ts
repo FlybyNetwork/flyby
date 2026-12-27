@@ -46,7 +46,7 @@ export function buttons(works: () => string[], drawn: () => void) {
 
   function draw() {
     const now = busy ? [] : works();
-    for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute)")) able(b, now.includes(b.id));
+    for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute, #account)")) able(b, now.includes(b.id));
     drawn();
   }
 
