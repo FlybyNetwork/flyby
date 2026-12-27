@@ -249,6 +249,8 @@ const setUpSite = () => Promise.all([
 ]);
 /** Lets the players of an app take their money out of it, also while the session is nearly out of room. */
 function letOut(file: string) {
+  // A market that could not be made.
+  if (!existsSync(join(root, file))) return;
   const { app, waysOut } = JSON.parse(readFileSync(join(root, file), "utf8")) as { app: string; waysOut?: string[] };
   const list = join(root, "gateway/data", network, "ways-out.json");
   try {

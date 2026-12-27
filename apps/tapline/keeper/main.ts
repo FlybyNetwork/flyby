@@ -1,12 +1,12 @@
 // Usage: npm run keeper -- [--gateway http://127.0.0.1:8787] [--dir data/local] [--pool 40000]
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { lasting, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
-import { DOLLAR, PAIRS } from "../src/market.ts";
+import { DOLLAR, type Pair, PAIRS } from "../src/market.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
 
@@ -21,25 +21,26 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator } = flyby.status;
-// The game was played in XLM before. Bets that are open there still have to be settled,
-// whether or not the new market gets its pool.
-let last: Awaited<ReturnType<typeof startKeeper>> | undefined;
-const old = join(values.dir, `keeper-${flyby.status.port}.json`);
-if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
-  const ended = (last = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, pair: PAIRS.btc, ending: true, report: log }));
-  const end = async () => {
+/** Of Bitcoin's market the files are older than there were others. */
+const fileOf = (kind: string, name: string) => join(values.dir, `${kind}-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`);
+const ending = new Set<Awaited<ReturnType<typeof startKeeper>>>();
+/** Bets that are open in a market that was replaced still have to be settled, whether or not the new one gets its pool. */
+async function end(old: string, pair: Pair) {
+  const ended = await startKeeper(flyby, { file: old, pool: 0n, leastStake: 0n, pair, ending: true, report: log });
+  ending.add(ended);
+  const done = async () => {
     // The last settlement may still be undone, and nobody looks again after this.
     await lasting(flyby);
     await ended.stop();
     // Its keys stay, as the old pool is theirs.
     renameSync(old, `${old}.${toBase58(ended.app)}.ended`);
     // Stopping it once more would write the file anew.
-    last = undefined;
+    ending.delete(ended);
     log({ kind: "ended", app: toBase58(ended.app) });
   };
   const look = async () => {
     try {
-      if (ended.isDone()) return await end();
+      if (ended.isDone()) return await done();
     } catch (e) {
       log({ kind: "retrying", job: "end", why: String(e) });
     }
@@ -47,22 +48,35 @@ if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) {
   };
   void look();
 }
+for (const [name, pair] of Object.entries(PAIRS)) {
+  const old = fileOf("keeper", name);
+  if (existsSync(old) && JSON.parse(readFileSync(old, "utf8")).app) await end(old, pair);
+}
 
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
-// One after the other, as both pools come from the same faucet.
-for (const [name, pair] of Object.entries(PAIRS)) {
+/** Makes a market, or goes on with it. The page reads its file to find it. */
+async function open(name: string, pair: Pair) {
   const keeper = await startKeeper(flyby, {
-    file: join(values.dir, `market-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`),
+    file: fileOf("market", name),
     pool: BigInt(values.pool) * DOLLAR,
     leastStake: DOLLAR / 10n,
     pair,
     report: (event) => log({ ...event, market: name }),
   });
   keepers.push(keeper);
-  // The page reads this to find the market.
   writeFileSync(new URL(pair.file, page), JSON.stringify({ hub, operator, app: toBase58(keeper.app), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }));
+}
+const { btc, ...others } = PAIRS;
+await open("btc", btc);
+// One after the other, as all pools come from the same faucet. The first market runs already, and goes on without them.
+for (const [name, pair] of Object.entries(others)) {
+  await open(name, pair).catch((e) => {
+    // One of an earlier session would send players nowhere.
+    rmSync(new URL(pair.file, page), { force: true });
+    log({ kind: "warning", why: `There is no market for ${pair.name} until the next start: ${e}` });
+  });
 }
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
@@ -71,7 +85,7 @@ setInterval(fill, 600_000);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
-    await Promise.all([...keepers, last].map((keeper) => keeper?.stop()));
+    await Promise.all([...keepers, ...ending].map((keeper) => keeper.stop()));
     process.exit(0);
   });
 }

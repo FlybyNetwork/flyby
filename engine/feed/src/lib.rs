@@ -12,6 +12,9 @@ const SECOND: u64 = 1_000_000_000;
 const KEPT: u64 = 604_800;
 /// A longer silence than this starts the averages again.
 const PATIENCE: u64 = 3;
+/// The averages are kept in this part of a unit: in whole ones, an average over 256 seconds takes no notice of a change
+/// smaller than 256, which is much for a token of a few cents.
+const FINE: u64 = 1024;
 
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +25,14 @@ pub struct Bar {
     pub close: u64,
 }
 
+/// The quote's averages, times `FINE`.
+#[contract_type]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Averages {
+    pub fast: u64,
+    pub slow: u64,
+}
+
 #[thruput_sdk::storage]
 #[cfg_attr(feature = "dev", derive(Debug))]
 pub struct Feed {
@@ -30,6 +41,7 @@ pub struct Feed {
     bars: Map<u64, Value<Bar>>,
     /// When the last price was seen.
     seen: Value<u64>,
+    averages: Value<Averages>,
 }
 
 impl Feed {
@@ -39,15 +51,21 @@ impl Feed {
     }
 
     /// Counts the second that just closed into the averages.
-    fn close(&self, quote: &mut Quote, second: u64) {
+    fn close(&mut self, quote: &mut Quote, second: u64) {
         let Some(before) = second.checked_sub(5).and_then(|s| self.bar(s)) else {
             return;
         };
-        let size = quote.price.abs_diff(before.close);
+        let size = quote.price.abs_diff(before.close).saturating_mul(FINE);
         let seen = second.saturating_sub(quote.since).saturating_sub(4);
         if seen > 0 {
-            quote.fast = average(quote.fast, size, seen.min(32));
-            quote.slow = average(quote.slow, size, seen.min(256));
+            let last = self.averages.get();
+            let now = Averages {
+                fast: average(last.fast, size, seen.min(32)),
+                slow: average(last.slow, size, seen.min(256)),
+            };
+            self.averages.set_exclusive(&now);
+            quote.fast = (now.fast + FINE / 2) / FINE;
+            quote.slow = (now.slow + FINE / 2) / FINE;
         }
     }
 }
@@ -95,9 +113,11 @@ impl FlybyFeed for Feed {
             close: price,
         };
         let mut quote = fresh;
-        if let Some(last) = self.quote.try_get().none_if_missing() {
-            let before = *last.at / SECOND;
-            if second - before <= PATIENCE {
+        let last = self.quote.try_get().none_if_missing();
+        match last.filter(|last| second - *last.at / SECOND <= PATIENCE) {
+            None => self.averages.set_exclusive(&Averages::default()),
+            Some(last) => {
+                let before = *last.at / SECOND;
                 quote = last;
                 if second > before {
                     self.close(&mut quote, before);

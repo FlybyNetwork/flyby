@@ -148,6 +148,27 @@ fn averages_follow_the_size_of_moves() {
     assert_eq!((quote.since, quote.fast), (c.start + 77, 0));
 }
 
+/// The page's copy gives the same, in `apps/tapline/src/feed.test.ts`.
+#[test]
+fn averages_follow_a_price_of_few_units() {
+    let c = Chain::new();
+    for second in 0..60 {
+        c.push(second * 1000, 1000 + second * 20);
+    }
+    assert_eq!((c.quote().fast, c.quote().slow), (100, 100));
+    // It rests, and both come down, though each second takes less than one off.
+    for second in 60..360 {
+        c.push(second * 1000, 2180);
+    }
+    assert_eq!((c.quote().fast, c.quote().slow), (0, 15));
+
+    // After a silence nothing is left of them, also where the first second that counts has none before it.
+    for second in [400, 401, 403, 405, 406, 407, 408] {
+        c.push(second * 1000, 2180);
+    }
+    assert_eq!((c.quote().fast, c.quote().slow), (0, 0));
+}
+
 #[test]
 fn old_seconds_are_forgotten_not_confused() {
     let c = Chain::new();

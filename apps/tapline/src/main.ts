@@ -42,6 +42,7 @@ const dollars = (amount: bigint) =>
   `$${(Number(amount / (DOLLAR / 100n)) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const pair = new URLSearchParams(location.search).has("xlm") ? PAIRS.xlm : PAIRS.btc;
+const otherPair = pair === PAIRS.btc ? PAIRS.xlm : PAIRS.btc;
 
 const prices: { at: number; price: number }[] = [];
 const marks = new Map<string, Mark>();
@@ -96,6 +97,8 @@ if (pair !== PAIRS.btc) {
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
   $("square").textContent = `Each square is five seconds and ${pair.square} of ${pair.name}'s price.`;
   $("keeps").textContent = "These odds are newer than Bitcoin's and ask more, so expect to get less back.";
+  // Who has played before does not see that.
+  $("terms").prepend("These squares pay less than Bitcoin's. ");
 }
 choices($("stakes"), STAKES, stake, (dollars) => `$${dollars}`, (dollars) => void (stake = dollars));
 
@@ -402,6 +405,9 @@ async function open() {
   const app = engineAddress(market.app);
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
+  // Bets on the other board go on, and are paid into the same balance.
+  const other = await fetch(`/${otherPair.file}`).then((r) => r.json() as Promise<{ app: string }>).catch(() => undefined);
+  $("pairs").hidden = !other;
   player = new Player(flyby, app);
   whenClosing(flyby);
   const me = player.address.join();
@@ -451,7 +457,7 @@ async function open() {
   };
   let heard = performance.now();
   flyby.follow({
-    contracts: [feed, app],
+    contracts: [feed, app, ...(other ? [engineAddress(other.app)] : [])],
     connected: resync,
     take: (events) => {
       let mine = false;
@@ -471,6 +477,15 @@ async function open() {
         }
         const event = decodeTap(e);
         if (event?.topics.player.join() !== me) continue;
+        if (e.contract === other?.app) {
+          const paid = event.name === "SettleEvent" ? event.fields.paid : 0n;
+          if (paid) {
+            play(paid > event.fields.stake ? "won" : "back", { row: 0, times: Number(paid) / Number(event.fields.stake) });
+            notice(`Your square on ${otherPair.name}'s board paid ${dollars(paid)}.`);
+          }
+          mine = true;
+          continue;
+        }
         take(event, true);
         player!.changed(BigInt(e.block));
         mine = true;
