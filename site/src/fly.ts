@@ -166,7 +166,7 @@ function sendUp(flyby: Flyby, contracts: { home: string; app: string }, wallet?:
       // Stellar's events may have told of it before the call returned.
       recent.forEach(logFlight);
       leftAt = ledger;
-      log("Counter handed over", spent(performance.now() - start));
+      log("Counter locked", spent(performance.now() - start));
       $("go").hidden = true;
       $("aboard").hidden = false;
       void watchCount(trip);

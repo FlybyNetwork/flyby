@@ -6,7 +6,7 @@ import { isTestnet } from "./pulse.ts";
 
 export const NAMES: Record<string, string> = {
   operator_registered: "Operator joined",
-  delegated: "Handed over",
+  delegated: "Locked",
   deposited: "Tokens in",
   committed: "Committed",
   action_ran: "Contract called",

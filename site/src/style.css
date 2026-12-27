@@ -172,6 +172,7 @@ pre .note { color: #7f8794; }
 
 /* What is included */
 .kit { margin-top: 2.2rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--line); border-radius: 20px; background: var(--line); overflow: hidden; }
+.kit:not(:has(> :nth-child(3))) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
 .kit > * { padding: 1.5rem 1.6rem 1.7rem; background: var(--panel); text-decoration: none; transition: background-color 0.2s; }
 .kit > a:hover { background: #131416; }
 .kit :is(h3, dt) { font-size: 1.02rem; font-weight: 550; }
