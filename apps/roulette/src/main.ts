@@ -62,14 +62,10 @@ let look: ReturnType<typeof startLook> | undefined;
 let table: Awaited<ReturnType<Player["table"]>>;
 /** Undefined until it is read for the first time. */
 let money: bigint | undefined;
-/** What the bets of this visit won or lost. */
-let result = 0n;
 /** Rounds that this player saw end. */
 const told = new Set<number>();
 /** The rounds bet on from this page. */
 const played = new Set<number>();
-/** Those of them that `result` has, as the contract paid them. */
-const counted = new Set<number>();
 /** The last ball that this player had chips on, to be told while the next bets are open. */
 let last: { round: number; number: number; brought: string; isWon: boolean } | undefined;
 let chip = 1;
@@ -158,8 +154,10 @@ function draw() {
   showBets(seen, seen.asked, hasLanded ? number : undefined);
   put($("mine"), dollars(staked + waits));
   put($("all"), dollars(total(seen.all)));
-  put($("result"), signed(result));
-  $("result").className = result > 0n ? "up" : "";
+  const net = me?.last?.net;
+  put($("result"), net === undefined ? "–" : signed(net));
+  $("result").className = net && net > 0n ? "up" : "";
+  put($("took"), staked && !waits && !total(seen.asked) ? "Final" : "Chips are final once down.");
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   // A chip can be down before the dollars it is paid with are here.
   const comes = money !== undefined && (money < 0n || (isGetting && money < LEAST));
@@ -252,6 +250,7 @@ function land(round: number, seen: Round) {
   const won = due(seen.mine, seen.run!.number);
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
   told.add(round);
+  me!.ended(round, won - staked);
   const { number } = seen.run!;
   last = { round, number, brought: brought(staked, won), isWon: won > staked };
   if (!table) say(`${called(number)}: ${inLine(last.brought)}.`);
@@ -269,10 +268,7 @@ async function settle() {
     let [away, back, lost] = [0n, 0n, 0n];
     for (const one of await me.owed(last, now)) {
       const { amount, round, staked } = one;
-      if (played.has(round) && !counted.has(round)) {
-        counted.add(round);
-        result += amount - staked;
-      }
+      me.ended(round, amount - staked);
       if (money !== undefined) money += amount;
       try {
         await guess.until(() => me!.collect(one), () => { if (money !== undefined) money -= amount; }, again);
@@ -421,9 +417,7 @@ async function bet(spot: number) {
       if (await gift.ready()) say("Here are more test dollars.");
       isReady = true;
       played.add(round);
-      const from = performance.now();
       await player.bet(round, spot, amount);
-      put($("took"), `Chips are final in ${Math.round(performance.now() - from)} ms`);
       const seen = rounds.get(round);
       if (seen) Object.assign(seen, { isThrown: true, asked: on(seen.asked, -amount) });
     }, () => add(-amount), () => again());
