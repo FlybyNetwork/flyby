@@ -85,7 +85,7 @@ let opening = false;
 const guess = guesses();
 /** What Stellar says of the loan, also when the session says nothing. */
 let loan: Partial<Awaited<ReturnType<Game["loan"]>>> = {};
-const HELLO = "Every roll adds to the pot. A one loses it. Bank it to keep it.";
+const HELLO = "Bank the pot before a one takes it.";
 
 const { on, say, draw } = buttons(
   () => {
@@ -122,6 +122,11 @@ const { on, say, draw } = buttons(
   },
 );
 
+/** For who cannot see it on the screen. */
+function heard(text: string) {
+  $("said").textContent = text;
+  return "";
+}
 /** How long to leave an empty faucet alone. */
 const REST_S = 30;
 let funding: Promise<void> | undefined;
@@ -133,7 +138,7 @@ function funded() {
         return await game.fund();
       } catch (e) {
         console.warn(e);
-        say(`${/faucet/i.test((e as Error).message) ? "The test faucet is empty for now" : "The session does not answer"}. We'll keep trying.`);
+        say(/faucet/i.test((e as Error).message) ? "The faucet is empty for now." : "The session does not answer.");
         for (let left = REST_S; left > 0; left--) {
           $("again").textContent = `Next try in 0:${String(left).padStart(2, "0")}`;
           await new Promise((done) => setTimeout(done, 1000));
@@ -152,7 +157,7 @@ async function refill() {
   if (!signIn.who || !now || game.isFunded) return;
   say("Getting your game ready");
   await funded();
-  if (now) say("Your game is still open. Roll.");
+  if (now) say(heard("Your game is still open."));
 }
 
 let goingOn = false;
@@ -163,7 +168,7 @@ async function goOn() {
   try {
     if (!(await game.resume())) return;
     await again();
-    if (now && $("notice").textContent === HELLO) say("Your game is still open.");
+    if (now && $("notice").textContent === HELLO) say(heard("Your game is still open."));
     await refill();
   } finally {
     goingOn = false;
@@ -201,7 +206,7 @@ on("start", "Getting your game ready", async () => {
   draw();
   await game.start().finally(() => { opening = false; });
   await again();
-  return "Your game is open. Roll.";
+  return heard("Your game is open.");
 });
 on("roll", "Rolling", async () => {
   // The die tumbles from the press on.
@@ -219,7 +224,7 @@ on("roll", "Rolling", async () => {
     land(face);
     if (/session tokens/.test((e as Error).message)) {
       game.isFunded = false;
-      void funded().then(() => say("Ready again. Roll."));
+      void funded().then(() => say(heard("Ready again.")));
       return "Getting your game ready";
     }
     throw e;
@@ -237,7 +242,7 @@ on("bank", "", async () => {
   replay("score", "up");
   draw();
   await guess.until(game.bank, () => { if (now === banked) [now, rolls] = [was, had]; }, again);
-  return `${was.pot} banked. It reaches Stellar in a few seconds.`;
+  return heard(`${was.pot} banked.`);
 });
 on("home", "Ending the game and taking your score home", async () => {
   if (rolls.at(-1) === 1) rolls = [];
@@ -247,13 +252,13 @@ on("home", "Ending the game and taking your score home", async () => {
   }
   rolls = [];
   await Promise.all([again(), stellar()]);
-  return "Your score is home on Stellar.";
+  return heard("Your score is home on Stellar.");
 });
 on("back", "Taking back the last score that reached Stellar", async () => {
   await game.takeBack();
   rolls = [];
   await Promise.all([again(), stellar()]);
-  return "Your score is home on Stellar.";
+  return heard("Your score is home on Stellar.");
 });
 
 const { again } = game.watch(guess, (side, pot) => {
@@ -264,7 +269,7 @@ const { again } = game.watch(guess, (side, pot) => {
   change = side === 1 ? `−${now?.pot ?? 0}` : `+${side}`;
   play(face === 1 ? "gone" : "landed", { face });
   replay("pot", face === 1 ? "down" : "up");
-  say(face === 1 ? `A one. ${now?.pot ? `The ${now.pot} is gone` : "The pot was empty"}.` : `${face}. The pot is ${pot}.`);
+  say(heard(face === 1 ? `A one. ${now?.pot ? `The ${now.pot} is gone` : "The pot was empty"}.` : `${face}. The pot is ${pot}.`));
 }, (found) => {
   now = found;
   draw();

@@ -110,6 +110,7 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 .do { grid-area: do; position: relative; text-align: center; }
 #buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
 #notice { max-width: 36rem; min-height: 1.5em; margin: 1rem auto 0; color: var(--ink); text-wrap: balance; }
+#said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #again { min-height: 1.5em; font-family: var(--mono); font-size: 0.8125rem; color: var(--flying); }
 nav { display: flex; align-items: center; gap: 0.5rem; min-height: 3rem; padding: 0 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
 nav button { padding: 0 1rem; font-size: inherit; font-weight: 400; }
