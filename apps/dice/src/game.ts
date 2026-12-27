@@ -14,6 +14,7 @@ const { RollEvent } = dice.v0_1;
 export class Game {
   delegation?: bigint;
   readonly user: string;
+  readonly contracts;
   #flyby;
   #player;
   #app;
@@ -22,12 +23,13 @@ export class Game {
 
   constructor(
     flyby: Flyby,
-    readonly contracts: { home: string; app: string },
+    contracts: { home: string; app: string },
     /** Of a throwaway test account, and of the player on the session. */
     keys: { stellar: Uint8Array; engine: Uint8Array },
   ) {
     const owner = Keypair.fromRawEd25519Seed(keys.stellar);
     this.#flyby = flyby;
+    this.contracts = contracts;
     this.user = owner.publicKey();
     this.#player = flyby.wallet(keys.engine);
     this.#app = engineAddress(contracts.app);
@@ -118,12 +120,12 @@ export class Game {
     this.delegation = undefined;
   }
 
-  /** Whether the score is on loan, was asked to come home, and whether `takeBack` would work. */
+  /** Whether the score is on loan, and which loan, was asked to come home, and whether `takeBack` would work. */
   async loan() {
     const record = await this.#record();
     const from = record?.rollback_from;
     const late = !!from && (await openRpc(this.#flyby.status.network).getLatestLedger()).sequence >= from;
-    return { away: !!record, asked: !!from, late };
+    return { away: !!record, delegation: record?.delegation, asked: !!from, late };
   }
 
   /** What Stellar holds: this player's score, and the ten best pots of all. */
