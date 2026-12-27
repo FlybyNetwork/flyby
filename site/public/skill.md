@@ -14,7 +14,7 @@ the app is done. An app is two contracts and a client.
 
 ## Start
 
-Needs Node 22.18 or newer, and Rust. From the root of the Flyby repository:
+Needs Node 22.18 or newer, and Rust with `rustup`, which fetches the pinned version by itself. From the root of the Flyby repository:
 
 ```sh
 npm start          # a session on Stellar testnet, its page and nine apps. Goes on until you stop it
@@ -30,7 +30,8 @@ Building contracts needs two more tools:
 
 ```sh
 rustup target add wasm32v1-none
-brew install stellar-cli         # 30 or newer. Without Homebrew: https://developers.stellar.org/docs/tools/cli
+brew install stellar-cli         # 30 or newer: check `stellar --version`, and `brew upgrade stellar-cli` an old one
+                                 # without Homebrew: https://developers.stellar.org/docs/tools/cli
 ```
 
 Do not compile the Stellar tool with cargo unless you must, as that alone takes over ten minutes.
@@ -110,6 +111,9 @@ Calls of one block run side by side, and each sees the state from before that bl
 - Plain `set` is only for what does not depend on the value from before. When two calls read 4 and both `set` 5, both
   succeed, and one of the two is lost without an error.
 - Keep apart what different players change, such as in a `Map` by player, and nobody waits for anybody.
+- In a test nobody waits: two such calls in one block fail there. Call `next_block` between them.
+
+A function answers with 1,024 bytes at most, a few of them for the length. Give a larger state in parts.
 
 A page hears of a change only if your contract logs an event: `#[derive(Event)]` on a struct, `log_event(&…)` where the
 state changes, and its name in `#[contract(emits(…))]`. The counter has none; `apps/dice/contract/src/lib.rs` does.
@@ -119,13 +123,15 @@ state changes, and its name in `#[contract(emits(…))]`. The counter has none; 
 A board, a match or a garden has no player who owns it. Give it a fixed key, such as `b"room"`, and let whoever
 deploys the app hand it over, once when you deploy and again after it came home. On the session, `get_caller()` says who
 plays: a page makes a key with `flyby.wallet`, and nobody signs up. A key costs nothing, so one person can be many
-players. `apps/overgrow` works like this, both contracts and the page.
+players. Start from `--from predict`, whose market is such a record: its `deploy.ts` hands it over (`join`), and only
+if it is not away already (`joined`). `apps/overgrow` is a whole game on one.
 
 ### Also there
 
-Timers (`schedule`, every 50 ms or slower), random values (`request`, with a seed from the player and a tag of their own),
-BTC/USD and XLM/USD prices (`quote`, `range`) and tokens (`exit` to cash out). The operator
-knows a random value as soon as you ask for it, so take no more bets from then on.
+Timers (`schedule`, every 50 ms or slower): a timer that was dropped still reads as set, so let any call that finds its
+work overdue do it and schedule again ([more](https://flyby.network/docs/timers/)). Random values (`request`, with a seed from the player and a tag of their own),
+for which you take no more bets once you asked, as the operator knows the value at once. BTC/USD and XLM/USD prices
+(`quote`, `range`). Tokens (`exit` to cash out).
 
 ## Client
 
@@ -142,6 +148,16 @@ await run(player, call);                    // signs, sends, waits
 
 Every whole number of the contract on the session is a `bigint` here, `u32` and `i32` too. In the client of the one on
 Stellar, `u32` and `i32` are a `number`.
+
+To show what Stellar holds, nobody has to sign:
+
+```ts
+import { Client as Home } from "@flyby/sdk/bindings/stellar/garden/index.js";
+import { readOptions } from "@flyby/sdk";
+
+const home = new Home({ ...readOptions(flyby.status.network), contractId: app.home }); // from public/app.json
+const { result } = await home.count({ user });
+```
 
 To keep a page up to date, use `flyby.watch({ contracts, read, show })` and call its `again()`
 after your own calls. It reads again after each event that your contracts log, never overlaps reads and retries failed ones.

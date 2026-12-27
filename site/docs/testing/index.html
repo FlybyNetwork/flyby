@@ -36,7 +36,7 @@ fn run&lt;R: xdr::WriteXDR + 'static&gt;(
     f: impl FnOnce() -&gt; R + std::panic::UnwindSafe + 'static,
 ) -&gt; TransactResult {
     self.0.transact(|tx| tx.call(&amp;who(caller)).run(f))
-}</code></pre><p>A record arrives when the operator calls <code>receive</code>. Then call your contract as a player, and move the clock with <code>next_block</code>:</p><pre data-src="engine/counter/tests/session.rs"><code>fn increment(&amp;self) -&gt; TransactResult {
+}</code></pre><p>A record arrives when the operator calls <code>receive</code>. Then call your contract as a player, and move the clock with <code>next_block</code>. Do that too between two calls that change <a href="/docs/session/#one-block">the same value</a>: on a session one of them waits, but in a test it fails.</p><pre data-src="engine/counter/tests/session.rs"><code>fn increment(&amp;self) -&gt; TransactResult {
     self.run("alice", || counter().increment(1))
 }</code></pre><pre data-name="Run them"><code>cd engine
 cargo test -p garden          # an app made with npm run new
