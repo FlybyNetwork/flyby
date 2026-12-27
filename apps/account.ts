@@ -68,12 +68,15 @@ export class Account {
     return owner() ?? this.chosen ?? this.stellar.publicKey();
   }
 
-  /** The place in this browser for something of this player alone. What an app kept at `place` for its only player moves there. */
-  protected mine(place: string) {
+  /** The place in this browser for something of this player alone. What an app kept at `place` for its only player moves
+   * there. If there is something already, `both` makes one of the two, and without it the earlier one stays where it is. */
+  protected mine(place: string, both?: (mine: string, earlier: string) => string) {
     const mine = `${place}-${toBase58(this.address)}`;
     const earlier = localStorage.getItem(place);
-    if (earlier !== null) {
-      if (localStorage.getItem(mine) === null) localStorage.setItem(mine, earlier);
+    if (earlier === null) return mine;
+    const now = localStorage.getItem(mine);
+    if (now === null || both) {
+      localStorage.setItem(mine, now === null ? earlier : both!(now, earlier));
       localStorage.removeItem(place);
     }
     return mine;

@@ -7,7 +7,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 export const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
 /** As in a browser, what is stored shows as the object's own keys. */
-class Store {
+export class Store {
   [key: string]: unknown;
   getItem(key: string) {
     return (this[key] as string) ?? null;

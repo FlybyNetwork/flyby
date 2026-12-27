@@ -22,6 +22,8 @@ const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
 
 /** Where the rounds that a player bet on are kept, by table and player. */
 const ROUNDS = "roulette-rounds-";
+/** None of two lists is lost, as nobody would collect what its rounds brought. */
+const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 
 export interface Owed {
   app: ContractAddress;
@@ -51,7 +53,7 @@ export class Player extends Account {
     this.token = stellar;
     this.dollar = engineAddress(engine);
     this.askedFor = this.mine(`roulette-asked-${engine}`);
-    for (const key of Object.keys(localStorage)) if (key.startsWith(ROUNDS) && !key.slice(ROUNDS.length).includes("-")) this.mine(key);
+    for (const key of Object.keys(localStorage)) if (key.startsWith(ROUNDS) && !key.slice(ROUNDS.length).includes("-")) this.mine(key, both);
   }
 
   private get at() {
@@ -211,7 +213,7 @@ export class Player extends Account {
     lasting(this.flyby).then(() => this.forget(app, [round]), (e) => console.warn("The round stays on the list:", e));
   }
 
-  private place = (app: ContractAddress) => this.mine(ROUNDS + toBase58(app));
+  private place = (app: ContractAddress) => this.mine(ROUNDS + toBase58(app), both);
   private rounds = (app: ContractAddress): number[] => JSON.parse(localStorage.getItem(this.place(app)) ?? "[]");
 
   private keep(app: ContractAddress, rounds: number[]) {

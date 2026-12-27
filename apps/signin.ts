@@ -1,11 +1,11 @@
 // One way in for every app: the button in the header, the dialog that asks who plays, and the menu of whoever is signed in.
 // Its look is in signin.css, and its colours are the app's.
 
-import type { ContractSigner, StellarNetwork, StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim } from "./account.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
-import { listWallets, loadWallets, pickWallet, reopen, type Wallet, WalletError } from "./wallet.ts";
+import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { brief, signedIn, site, type Who, whoIs } from "./who.ts";
 
 export interface SignedIn {
@@ -17,8 +17,11 @@ export interface SignedIn {
 
 export interface SignIn {
   readonly who: SignedIn | undefined;
-  /** Who plays. Opens the dialog if nobody is signed in, and rejects with `NotSignedIn` if it is closed. */
-  need(): Promise<SignedIn>;
+  /** Who plays. Opens the dialog if nobody is signed in, and rejects with `NotSignedIn` if it is closed or somebody signs in
+   * elsewhere. `wanted` says what for: if the page has to start over for whoever signs in, `wanted` below has it then. */
+  need(wanted?: string): Promise<SignedIn>;
+  /** What was wanted just before the page started over for whoever signed in. Given once. */
+  wanted(): string | undefined;
   onChange(told: (who: SignedIn | undefined) => void): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
   out(): void;
@@ -37,17 +40,29 @@ export interface SignInOptions {
   stays?: () => string | undefined;
 }
 
-/** The dialog was closed, and nobody signed in. */
+/** The dialog was closed, or somebody signed in elsewhere: what was wanted is not to go on. */
 export class NotSignedIn extends Error {}
 
 /** Its page at an explorer. */
 export const pageOf = (address: string) => `https://testnet.steexp.com/${address.startsWith("C") ? "contract" : "account"}/${address}`;
 
-const FINE = "Everything runs on Stellar's test network. The money is worth nothing.";
+/** An account whose payments have to say who they are for, as at an exchange. */
+class NeedsMemo extends Error {}
+/** The network has no passkeys, which may be known only after the press. */
+class NoPasskeys extends Error {}
+/** The session does not answer, so there is no telling which network it is on. */
+class NoSession extends Error {}
+const PATIENCE_MS = 10_000;
+/** After this long nobody waits for what they pressed. */
+const WANTED_MS = 30_000;
+
+const isTestnet = (net: StellarNetwork) => net.passphrase.startsWith("Test");
+const fineFor = (net?: StellarNetwork) => `${net && isTestnet(net) ? "Everything runs on Stellar's test network." : "Everything here is for testing."} The money is worth nothing.`;
 const WAYS = [
   { how: "wallet", label: "Connect Wallet", what: "Freighter, LOBSTR, xBull and others", now: "" },
   { how: "new", label: "Create New Passkey Wallet", what: "Your fingerprint, face or device PIN. No app, no seed phrase", now: "Your device asks you to confirm" },
   { how: "old", label: "Log In With Existing Passkey Wallet", what: "Made one before? Use it again", now: "Pick your passkey on your device" },
+  { how: "test", label: "Use a Test Account", what: "This browser makes and keeps its key. For this private network only", now: "" },
 ] as const;
 type Way = (typeof WAYS)[number]["how"];
 
@@ -57,6 +72,7 @@ const ICONS: Record<Way, string> = {
   wallet: svg('<rect x="2.75" y="5" width="14.5" height="11" rx="2"/><path d="M2.75 8.5h14.5M13 12.25h1.25"/>'),
   new: svg('<path d="M4.4 13.5c.4-1.1.6-2.3.6-3.5a5 5 0 0 1 8.6-3.5M15 10c0 1.9-.3 3.7-.9 5.400M7.5 16.200c.7-1.9 1-4 1-6.200a1.5 1.5 0 0 1 3 0c0 2.5-.4 4.9-1.2 7.100M3.3 6.700A7.750 7.750 0 0 1 14.5 3.700M16.9 6.500c.5 1.1.8 2.3.8 3.5 0 .8 0 1.5-.1 2.2"/>'),
   old: svg(KEY),
+  test: svg('<path d="M7.75 3.25h4.5M8.5 3.25v5L4.25 15a1.25 1.25 0 0 0 1.1 1.75h9.3a1.25 1.25 0 0 0 1.1-1.75L11.5 8.25v-5M6.25 12.25h7.5"/>'),
 };
 const CROSS = svg('<path d="m5.5 5.5 9 9m0-9-9 9"/>');
 const BACK = svg('<path d="M12 5 7 10l5 5"/>');
@@ -71,13 +87,16 @@ function el<T extends keyof HTMLElementTagNameMap>(tag: T, more: Attributes = {}
 
 /** Why this browser cannot use a passkey here, if so. */
 function whyNoPasskey(net?: StellarNetwork) {
-  if (net && !net.passphrase.startsWith("Test")) return "Works on Stellar's test network only";
+  if (net && !isTestnet(net)) return "Works on Stellar's test network only";
   if (/^[\d.]+$|:/.test(site())) return "Open this page by its name instead of its number: a passkey belongs to a name";
   if (!("PublicKeyCredential" in window)) return "This browser cannot use passkeys. Try a newer one";
 }
 
 function whyNot(e: unknown, way: Way) {
-  if (e instanceof NoAccount) return "That passkey has no account on Stellar's test network. Create a new one.";
+  if (e instanceof NoAccount) return "That passkey has no account on Stellar right now. Log in with it once more, and one is made.";
+  if (e instanceof NeedsMemo) return "Payments to that address need a memo, so what you win could not reach it. Use an account of your own, not an exchange's.";
+  if (e instanceof NoPasskeys) return `${e.message}.`;
+  if (e instanceof NoSession) return "The session does not answer right now. Try again in a moment.";
   if (e instanceof WalletError) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
     return way === "new" ? "Your device did not confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
@@ -85,18 +104,18 @@ function whyNot(e: unknown, way: Way) {
   return way === "wallet" ? "The wallets did not load. Check your connection and try again." : "That did not work. Check your connection and try again.";
 }
 
-/** Asks who plays. `done` is told once, and never after `closed`. Gives what closes it. */
-function ask({ name, line, network }: SignInOptions, done: (who: Who) => void, closed: () => void) {
-  /** What was asked for last. An answer to anything earlier comes too late. */
-  let asked = 0;
-  let isOver = false;
+/** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. Gives what closes it. */
+function ask({ name, line, network }: SignInOptions, done: (who: Who) => string | undefined, closed: () => void) {
+  /** What was asked for last. Once it is over, nothing more of it may start, and an answer comes too late. */
+  let asked = new AbortController();
+  let isBusy = false;
   let net: StellarNetwork | undefined;
   // One passkey serves all apps there, so it is not named after one of them.
   const maker = site() === "flyby.network" ? "Flyby" : name;
 
-  const fine = el("p", { className: "sign-fine", role: "status" }, FINE);
+  const fine = el("p", { className: "sign-fine", role: "status" }, fineFor());
   const say = (text: string) => {
-    fine.textContent = text || FINE;
+    fine.textContent = text || fineFor(net);
     fine.className = text ? "sign-fine sign-wrong" : "sign-fine";
   };
 
@@ -120,64 +139,98 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => void, c
   dialog.setAttribute("aria-labelledby", "sign-title");
 
   function show(view: HTMLElement, focus?: HTMLElement) {
-    asked++;
+    begin();
     busy();
     say("");
     for (const one of [first, second]) one.inert = one !== view;
     focus?.focus();
   }
 
+  /** Ends what was asked before. */
+  function begin() {
+    asked.abort(new NotSignedIn("The dialog has moved on"));
+    return (asked = new AbortController()).signal;
+  }
+
   /** While something is asked of the person, `way` says so and nothing else can be pressed. */
   function busy(way?: Way) {
+    isBusy = !!way;
     const why = whyNoPasskey(net);
     for (const { how, button, about, what } of ways) {
-      const cannot = how === "wallet" ? undefined : why;
+      const cannot = how === "new" || how === "old" ? why : undefined;
       about.textContent = cannot ?? what;
+      button.hidden = how === "test" && (!net || isTestnet(net));
       button.disabled = !!cannot || (!!way && way !== how);
       button.ariaBusy = String(way === how);
     }
     for (const row of list.querySelectorAll("button")) row.disabled = !!way;
   }
 
-  async function press(way: Way) {
+  /** The network, or that the session does not answer. */
+  async function reach(until: AbortSignal) {
+    let timer = 0;
+    if (!net) fine.textContent = "Waiting for the session.";
+    try {
+      net = await Promise.race([network(), new Promise<never>((_, fail) => {
+        timer = window.setTimeout(() => fail(new NoSession()), PATIENCE_MS);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+    until.throwIfAborted();
+    say("");
+    return net;
+  }
+
+  function press(way: Way) {
     if (way === "wallet") return openList();
-    await attempt(way, async () => {
-      net = await network();
-      return way === "new" ? createPasskey(net, maker) : findPasskey(net, maker);
+    return attempt(way, async (until) => {
+      const on = await reach(until);
+      if (way === "test") return { address: testAccount().publicKey(), how: "wallet", id: TEST };
+      // Known only now that the network is.
+      const why = whyNoPasskey(on);
+      if (why) throw new NoPasskeys(why);
+      return way === "new" ? createPasskey(on, maker, until) : findPasskey(on, maker, until);
     });
   }
 
-  async function attempt(way: Way, sign: () => Promise<Who>) {
-    const mine = ++asked;
+  async function attempt(way: Way, sign: (until: AbortSignal) => Promise<Who>) {
+    if (isBusy) return;
+    const until = begin();
     const from = document.activeElement;
     say("");
     busy(way);
+    let why: string | undefined;
     try {
-      const who = await sign();
-      if (mine === asked && !isOver) end(who);
+      const who = await sign(until);
+      if (until.aborted) return;
+      why = done(who);
+      if (!why) return;
     } catch (e) {
+      if (until.aborted) return;
       console.warn(e);
-      if (mine !== asked || isOver) return;
-      busy();
-      say(whyNot(e, way));
-      if (from instanceof HTMLElement) from.focus();
+      why = whyNot(e, way);
     }
+    busy();
+    say(why);
+    if (from instanceof HTMLElement) from.focus();
   }
 
   async function openList() {
+    if (isBusy) return;
     show(second, back);
-    const mine = asked;
+    const until = asked.signal;
     list.replaceChildren(el("p", {}, "Looking for your wallets"));
     try {
       const wallets = await listWallets();
-      if (mine !== asked || isOver) return;
+      if (until.aborted) return;
       list.replaceChildren(...wallets.map(rowOf));
       const around = wallets.find(({ isAround }) => isAround);
       if (around) pick(around);
       else if (document.activeElement === back) list.querySelector("button")?.focus();
     } catch (e) {
+      if (until.aborted) return;
       console.warn(e);
-      if (mine !== asked || isOver) return;
       show(first, ways[0]!.button);
       say(whyNot(e, "wallet"));
     }
@@ -191,24 +244,29 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => void, c
     return el("div", { role: "listitem" }, row);
   }
 
-  const pick = ({ id, name }: Wallet) => void attempt("wallet", async () => {
+  const pick = ({ id, name }: Wallet) => void attempt("wallet", async (until) => {
     fine.textContent = `Confirm it in ${name}.`;
     const address = await pickWallet(id);
+    until.throwIfAborted();
     if (!StrKey.isValidEd25519PublicKey(address)) throw new WalletError(`${id} gave no account`);
+    const on = await reach(until);
+    fine.textContent = "Looking up your account.";
+    if (await needsMemo(on, address)) throw new NeedsMemo(address);
     return { address, how: "wallet", id };
   });
 
-  function end(who?: Who) {
+  let isOver = false;
+  function end() {
     if (isOver) return;
     isOver = true;
+    begin();
     dialog.close();
     // What had the focus gets it back from the browser, and by then what comes next may want it.
     dialog.remove();
-    if (who) done(who);
-    else closed();
+    closed();
   }
 
-  dialog.onclose = () => end();
+  dialog.onclose = end;
   // The box fills the dialog, so only a press beside it is on the dialog itself. One that began in the box selects text.
   let isBeside = false;
   dialog.onpointerdown = (e) => { isBeside = e.target === dialog; };
@@ -219,15 +277,20 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => void, c
   // Before a button is pressed, as a browser shows a passkey or a wallet's window only right after that.
   void network().then((now) => {
     net = now;
-    if (ways.every(({ button }) => button.ariaBusy !== "true")) busy();
+    if (isBusy) return;
+    busy();
+    if (!fine.className.includes("sign-wrong")) say("");
   }, () => {});
   loadWallets().catch(() => {});
   if (!whyNoPasskey()) loadPasskeys().catch(() => {});
-  return () => end();
+  return end;
 }
 
+/** As in signin.css. */
+const WIDE = 288;
+
 /** The address, and the way out. */
-function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined) {
+function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean) {
   const copy = el("button", { type: "button", onclick: () => {
     navigator.clipboard.writeText(address).then(() => {
       copy.textContent = "Copied";
@@ -242,30 +305,31 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     sure.querySelector("p")!.textContent = `${left} will stay with this account in this browser. Log in with it again to get back to it.`;
     sure.querySelector("button")!.focus();
   } }, "Log out");
-  const actions = el("div", {}, copy, el("a", { href: pageOf(address), target: "_blank", rel: "noopener" }, "See it on Stellar"), leave);
+  const look = el("a", { href: pageOf(address), target: "_blank", rel: "noopener" }, "See it on Stellar");
+  const actions = el("div", {}, copy, look, leave);
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
   const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, el("p", { className: "sign-address" }, address), actions, sure);
   menu.popover = "auto";
   document.body.append(menu);
+  menu.onbeforetoggle = (e) => {
+    if ((e as ToggleEvent).newState !== "open") return;
+    actions.hidden = false;
+    sure.hidden = true;
+    look.hidden = !isPublic();
+    // Below the button, and on the page also where that is narrow.
+    const { bottom, right } = button.getBoundingClientRect();
+    const wide = document.documentElement.clientWidth;
+    Object.assign(menu.style, { top: `${bottom + 8}px`, right: `${Math.max(16, Math.min(wide - right, wide - WIDE - 16))}px` });
+  };
   menu.ontoggle = (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     button.ariaExpanded = String(isOpen);
     if (isOpen) copy.focus();
   };
-  /** Below the button, and on the page also where that is narrow. */
-  const place = () => {
-    const { bottom, right } = button.getBoundingClientRect();
-    const wide = document.documentElement.clientWidth;
-    Object.assign(menu.style, { top: `${bottom + 8}px`, right: `${Math.max(16, Math.min(wide - right, wide - menu.offsetWidth - 16))}px` });
-  };
   addEventListener("resize", () => menu.hidePopover());
-  return () => {
-    actions.hidden = false;
-    sure.hidden = true;
-    menu.showPopover({ source: button } as never);
-    place();
-  };
+  // The browser opens and closes it then. A click that only opens it would do so again after the press beside it closed it.
+  (button as HTMLButtonElement).popoverTargetElement = menu;
 }
 
 /** Starts the sign-in of an app. It has to come before anything reads the player's keys. */
@@ -274,23 +338,28 @@ export function startSignIn(options: SignInOptions): SignIn {
   const told: ((who: SignedIn | undefined) => void)[] = [];
   let who: SignedIn | undefined;
   /** While the dialog is open. */
-  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; close: () => void } | undefined;
-  let openMenu = () => {};
+  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; close: () => void; wanted?: string } | undefined;
   /** False in a browser that keeps nothing for us: then only this page knows who signed in. */
   let isKept = true;
+  let net: StellarNetwork | undefined;
+  const later = `${app}-wanted`;
 
-  function enter(kept: Who, isNews: boolean) {
-    if (isNews) {
-      signedIn(kept);
-      isKept = whoIs()?.address === kept.address;
-    }
+  /** False if the account has keys of its own here, and the page has others. */
+  function enter(kept: Who) {
     if (!claim(app, kept.address)) return false;
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
-    openMenu = menuOf(button, who, out, options.stays ?? (() => undefined));
+    menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net));
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.
-    if (how === "passkey") setTimeout(() => network().then((net) => readyBehind(net, name, kept)).catch(console.warn));
+    setTimeout(async () => {
+      try {
+        net = await network();
+        if (how === "passkey") await readyBehind(net, name, kept);
+      } catch (e) {
+        console.warn(e);
+      }
+    });
     return true;
   }
 
@@ -301,30 +370,51 @@ export function startSignIn(options: SignInOptions): SignIn {
     button.ariaHasPopup = "dialog";
   }
 
-  /** Goes on as `kept`, or starts the page over if that account has keys of its own here. */
-  function goOn(kept: Who, isNews: boolean) {
-    const now = asking;
-    if (!enter(kept, isNews)) return location.reload();
+  /** Somebody signed in with the dialog. Gives why that does not work here, if so. */
+  function here(kept: Who) {
+    isKept = signedIn(kept);
+    const now = asking!;
+    if (!enter(kept)) {
+      // Started over, the page would know nothing of this, and ask again.
+      if (!isKept) return "This browser does not let the page remember you, and it has to for this account. Allow cookies and site data, then try again.";
+      try {
+        if (now.wanted !== undefined) sessionStorage.setItem(later, JSON.stringify({ wanted: now.wanted, at: Date.now() }));
+      } catch {
+        // Then they press again.
+      }
+      location.reload();
+      return;
+    }
     asking = undefined;
-    now?.close();
+    now.close();
     for (const tell of told) tell(who);
-    now?.done(who!);
+    now.done(who!);
   }
 
-  function need(): Promise<SignedIn> {
+  function need(wanted?: string): Promise<SignedIn> {
     if (who) return Promise.resolve(who);
     if (asking) return asking.answer;
     let done!: (who: SignedIn) => void;
     let fail!: (why: Error) => void;
     const answer = new Promise<SignedIn>((then, or) => ([done, fail] = [then, or]));
-    const close = ask(options, (kept) => goOn(kept, true), () => {
-      // Closed because they signed in elsewhere: then there is an answer.
+    const close = ask(options, here, () => {
       if (!asking) return;
       asking = undefined;
-      fail(new NotSignedIn("Nobody signed in"));
+      fail(new NotSignedIn("The dialog was closed"));
     });
-    asking = { answer, done, close };
+    asking = { answer, done, close, wanted };
     return answer;
+  }
+
+  function wanted() {
+    try {
+      const text = sessionStorage.getItem(later);
+      sessionStorage.removeItem(later);
+      const { wanted, at } = JSON.parse(text!);
+      if (who && typeof wanted === "string" && Math.abs(Date.now() - at) < WANTED_MS) return wanted;
+    } catch {
+      // Nothing was.
+    }
   }
 
   function out() {
@@ -335,16 +425,22 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** Another tab, or another app that shares the sign-in, may have changed who is signed in. */
   function look() {
     const now = whoIs();
-    if (!isKept || now?.address === who?.address) return;
-    if (who || !now) location.reload();
-    else goOn(now, false);
+    if ((who && !isKept) || now?.address === who?.address) return;
+    if (who || !now || !enter(now)) return location.reload();
+    // What was pressed in this tab was pressed before, and maybe nobody looks at it.
+    asking?.close();
+    for (const tell of told) tell(who);
   }
 
   const before = whoIs();
-  if (before && !enter(before, false)) throw new Error("startSignIn has to come before the player's keys are read");
+  if (before) {
+    if (!enter(before)) throw new Error("startSignIn has to come before the player's keys are read");
+    // Some browsers forget after a week what a page wrote, so each visit writes it anew.
+    signedIn(before);
+  }
   draw();
-  button.onclick = () => (who ? openMenu() : void need().catch(() => {}));
+  button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, wanted, onChange: (tell) => void told.push(tell), out };
 }

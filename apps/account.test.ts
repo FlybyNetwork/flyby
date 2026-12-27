@@ -172,6 +172,19 @@ test("a deposit that lands after another account was chosen is not taken for the
   assert.equal(localStorage.getItem(earlier), null);
 });
 
+test("what an app kept for its only player is never dropped unread", () => {
+  const player = new Player(session().flyby);
+  const mine = (both?: (a: string, b: string) => string) => localStorage.getItem(player["mine"]("app-lots", both));
+  localStorage.setItem("app-lots", "one");
+  assert.equal(mine(), "one");
+  assert.equal(localStorage.getItem("app-lots"), null);
+  localStorage.setItem("app-lots", "two");
+  assert.equal(mine(), "one");
+  assert.equal(localStorage.getItem("app-lots"), "two");
+  assert.equal(mine((a, b) => `${a} ${b}`), "one two");
+  assert.equal(localStorage.getItem("app-lots"), null);
+});
+
 /** The module as a page that was just opened has it. */
 let pages = 0;
 const page = () => import(`./account.ts?page=${++pages}`) as Promise<typeof import("./account.ts")>;

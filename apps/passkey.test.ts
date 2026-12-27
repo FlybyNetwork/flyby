@@ -11,12 +11,14 @@ const text = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 const deployer = Keypair.random().publicKey();
 Object.assign(globalThis, { location: { hostname: "localhost" } });
 
-interface Saved { credentialId: string; publicKey: Uint8Array; contractId: string; createdAt: number }
+interface Saved { credentialId: string; publicKey: Uint8Array; contractId: string; createdAt: number; nickname?: string }
 /** What this browser keeps of passkeys, and what the device answers. */
 const saved = new Map<string, Saved>();
 let next: { credential: Saved } | Error;
 let answer: { credentialId: string; rawResponse: { response: object } };
 let options: Record<string, unknown>;
+/** Once the person confirmed it on their device. */
+let confirmed: Promise<void> | undefined;
 
 const func = Operation.invokeContractFunction({ contract: Asset.native().contractId(net.passphrase), function: "make", args: [] })
   .body;
@@ -29,24 +31,31 @@ modules.module("smart-account-kit", {
     IndexedDBStorage: class {
       get = async (id: string) => saved.get(id) ?? null;
       getAll = async () => [...saved.values()];
+      save = async (one: Saved) => void saved.set(one.credentialId, one);
+      delete = async (id: string) => void saved.delete(id);
     },
     SmartAccountKit: class {
       deployerPublicKey = deployer;
       told = (_: { credential: Saved }) => {};
       constructor(given: Record<string, unknown>) { options = given; }
       events = { on: (_: string, told: typeof this.told) => { this.told = told; } };
-      createWallet = async () => {
+      createWallet = async (_: string, _user: string, { nickname }: { nickname: string }) => {
+        await confirmed;
         if (next instanceof Error) throw next;
+        next.credential.nickname = nickname;
         saved.set(next.credential.credentialId, next.credential);
         this.told(next);
         throw new Error("Stellar is slow");
       };
       authenticatePasskey = async () => answer;
-      credentials = { deploy: async () => ({ relayerPayload }) };
+      credentials = { deploy: async (id: string) => {
+        if (!saved.has(id)) throw new Error("not in storage");
+        return { relayerPayload };
+      } };
     },
   },
 });
-const { createPasskey, findPasskey, NoAccount, ready } = await import("./passkey.ts");
+const { createPasskey, findPasskey, NoAccount, passkey, ready } = await import("./passkey.ts");
 const { WalletError } = await import("./wallet.ts");
 
 /** Stellar as far as a passkey's account needs it. */
@@ -141,7 +150,7 @@ test("an account that somebody else made at the passkey's address is not taken f
   await assert.rejects(ready(net, "App", who), /belongs to another/);
   saved.clear();
   answer = await mine.answers();
-  await assert.rejects(findPasskey(net, "App"), NoAccount);
+  await assert.rejects(findPasskey(net, "App"), /belongs to another/);
   seen.made = mine.signer;
   seen.code = new Uint8Array(32);
   await assert.rejects(findPasskey(net, "App"), /other code/);
@@ -159,14 +168,61 @@ test("an existing passkey finds its account on Stellar, on any device, and alway
   }
   assert.equal(found.size, 1);
   assert.match([...found][0]!, /^C[A-Z2-7]{55}$/);
-  seen.made = undefined;
-  await assert.rejects(findPasskey(net, "App"), NoAccount);
 });
 
-test("a passkey that another app made has its account made there, not here", async () => {
+test("a passkey without an account has it made after it was used twice, in a browser that never saw it", async () => {
+  const seen = stellar();
+  const one = await device();
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => (seen.sent++, seen.made = one.signer, { status: "PENDING" }));
+  answer = await one.answers();
+  await assert.rejects(findPasskey(net, "App"), NoAccount);
+  answer = await one.answers();
+  const who = await findPasskey(net, "App");
+  assert.equal(who.key, text(one.publicKey));
+  assert.equal((await ready(net, "App", who)).address, who.address);
+  assert.equal(seen.sent, 1);
+});
+
+test("a passkey that another app made has its account made here, too", async () => {
+  const seen = stellar();
+  const one = await device();
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => (seen.sent++, seen.made = one.signer, { status: "PENDING" }));
+  const who = await made(one);
+  // The other app's page: nothing in its storage.
+  saved.clear();
+  localStorage.removeItem(`passkey-unmade-${who.address}`);
+  await ready(net, "App", who);
+  assert.equal(seen.sent, 1);
+});
+
+test("nobody is asked for a passkey once the dialog is closed, and one confirmed after that is forgotten", async () => {
   stellar();
-  const who = { address: VERIFIER, how: "passkey", id: "abcd" } as const;
-  await assert.rejects(ready(net, "App", who), NoAccount);
+  const closed = new AbortController();
+  const { id, publicKey } = await device();
+  next = { credential: { credentialId: text(id), publicKey, contractId: VERIFIER, createdAt: 1 } };
+  let confirm = () => {};
+  confirmed = new Promise((done) => (confirm = done));
+  const making = createPasskey(net, "App", closed.signal);
+  await new Promise((done) => setTimeout(done, 5));
+  closed.abort();
+  confirm();
+  await assert.rejects(making);
+  confirmed = undefined;
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(saved.size, 0);
+  assert.deepEqual(Object.keys(localStorage), []);
+  await assert.rejects(createPasskey(net, "App", closed.signal));
+  assert.equal(saved.size, 0);
+  await assert.rejects(findPasskey(net, "App", closed.signal), { name: "AbortError" });
+});
+
+test("a passkey made for another site name is not taken for this one's", async () => {
+  const seen = stellar();
+  const [old, fresh] = [await device(), await device()];
+  saved.set("old", { credentialId: "old", publicKey: old.publicKey, contractId: VERIFIER, createdAt: 9, nickname: "Exchange test account - 12/27/2026" });
+  next = { credential: { credentialId: text(fresh.id), publicKey: fresh.publicKey, contractId: Address.contract(fresh.publicKey.slice(1, 33)).toString(), createdAt: 1 } };
+  seen.made = fresh.signer;
+  for (let visit = 0; visit < 2; visit++) assert.equal((await passkey(net, "App")).address, next.credential.contractId);
 });
 
 test("a device that says no is told from a failure", async () => {

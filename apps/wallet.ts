@@ -1,4 +1,5 @@
 import type { StellarSigner } from "@flyby/sdk";
+import { contract, Keypair } from "@stellar/stellar-sdk";
 
 /** What the player's wallet answered instead of a signature. */
 export class WalletError extends Error {}
@@ -64,10 +65,23 @@ export async function pickWallet(id: string) {
   return (await ask(all.fetchAddress())).address;
 }
 
+/** Goes for a wallet on a network that no wallet knows. */
+export const TEST = "test-account";
+
+/** An account whose key this browser keeps. */
+export function testAccount() {
+  const saved = localStorage.getItem(TEST);
+  if (saved) return Keypair.fromSecret(saved);
+  const fresh = Keypair.random();
+  localStorage.setItem(TEST, fresh.secret());
+  return fresh;
+}
+
 /** A wallet that was picked before, also on another page. It is only asked once there is something to sign. */
 export const reopen = (id: string, address: string): StellarSigner => ({
   address,
   signTransaction: async (xdr, options) => {
+    if (id === TEST) return contract.basicNodeSigner(testAccount(), options!.networkPassphrase!).signTransaction(xdr, options);
     const { kit: all } = await loaded({});
     all.setWallet(id);
     return ask(all.signTransaction(xdr, options));

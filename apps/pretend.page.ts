@@ -1,0 +1,73 @@
+// A page for tests, with as much of a browser as the sign-in uses, and what somebody does in its dialog.
+
+import { Store } from "./pretend.ts";
+
+/** As much of a page's elements as the sign-in uses. */
+export class Element extends EventTarget {
+  [key: string]: unknown;
+  children: Element[] = [];
+  parent?: Element;
+  dataset: Record<string, string> = {};
+  style = {};
+  textContent = "";
+  tag = "";
+  append(...inside: (Element | string)[]) {
+    for (const one of inside) {
+      if (typeof one === "string") this.textContent += one;
+      else this.children.push(Object.assign(one, { parent: this }));
+    }
+  }
+  replaceChildren(...inside: Element[]) {
+    this.children = [];
+    this.append(...inside);
+  }
+  remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); }
+  setAttribute() {}
+  get all(): Element[] { return this.children.flatMap((one) => [one, ...one.all]); }
+  querySelectorAll(tag: string) { return this.all.filter((one) => one.tag === tag); }
+  querySelector(tag: string) { return this.querySelectorAll(tag)[0]; }
+  focus() {}
+  showModal() { this.open = true; }
+  hidePopover() {}
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    (this.onclose as () => void)();
+  }
+  press() { (this.onclick as () => void)(); }
+}
+export const body = new Element();
+/** What the page listens to, apart from its elements. */
+let events = new EventTarget();
+export const tell = (event: string) => events.dispatchEvent(new Event(event));
+/** The page is gone, and with it what it heard and showed. */
+export function leave() {
+  events = new EventTarget();
+  body.replaceChildren();
+  document.hidden = false;
+}
+const addEventListener = (...given: Parameters<EventTarget["addEventListener"]>) => events.addEventListener(...given);
+export const page = { reloads: 0 };
+export const document = ({
+  body, activeElement: null, hidden: false, createElement: (tag: string) => Object.assign(new Element(), { tag }), addEventListener,
+});
+Object.assign(globalThis, {
+  document,
+  sessionStorage: new Store(),
+  window: { PublicKeyCredential: {}, setTimeout: setTimeout.bind(globalThis) },
+  HTMLElement: Element,
+  location: { hostname: "localhost", reload: () => void page.reloads++ },
+  addEventListener,
+});
+
+/** So that whatever waits for an answer has it. */
+export const turns = async () => { for (let i = 0; i < 40; i++) await null; };
+export const dialog = () => body.children.find(({ tag }) => tag === "dialog");
+/** The button with this text or name. */
+export const buttonOf = (label: string) => dialog()!.all.find((one) =>
+  one.tag === "button" && [one, ...one.all].some(({ textContent, ariaLabel }) => textContent === label || ariaLabel === label))!;
+export const press = async (label: string) => {
+  buttonOf(label).press();
+  await turns();
+};
+export const says = (what: RegExp) => dialog()!.all.some(({ textContent }) => what.test(textContent));

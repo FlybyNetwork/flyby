@@ -22,7 +22,7 @@ const at = (hostname: string) => Object.assign(globalThis, {
 afterEach(() => cookies.clear());
 
 const wallet: Who = { address: Keypair.random().publicKey(), how: "wallet", id: "xbull" };
-const passkey: Who = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "aB-_9" };
+const passkey: Who = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "aB-_9", key: `B${"x".repeat(86)}` };
 
 test("all apps below flyby.network share who is signed in and the passkey's site, and others keep both to themselves", () => {
   at("roulette.flyby.network");
@@ -51,7 +51,7 @@ test("what is broken or not ours means that nobody is signed in", () => {
   const odd = [
     "", "{", "null", "7", "[]", '"G"', "%E0%A4%A", JSON.stringify({ ...wallet, address: wallet.address.slice(1) }), JSON.stringify({ ...wallet, how: "passkey" }),
     JSON.stringify({ ...passkey, how: "wallet" }), JSON.stringify({ ...wallet, how: "test" }), JSON.stringify({ ...wallet, id: "<b>" }), JSON.stringify({ address: wallet.address, how: "wallet" }),
-    JSON.stringify({ ...wallet, address: [wallet.address] }),
+    JSON.stringify({ ...wallet, address: [wallet.address] }), JSON.stringify({ ...passkey, key: undefined }), JSON.stringify({ ...passkey, key: "Bx" }),
   ];
   for (const text of odd) {
     at("localhost");
