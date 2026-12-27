@@ -59,12 +59,12 @@ button:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
 /* Header */
 header.top { position: sticky; top: 1rem; z-index: 5; display: flex; flex-wrap: wrap; gap: 0.2rem 1.8rem; align-items: center; margin: 1rem var(--edge) 0; padding: 0.55rem 0.6rem 0.55rem 1.3rem; background: rgb(20 21 23 / 0.78); backdrop-filter: blur(18px) saturate(1.4); border: 1px solid rgb(255 255 255 / 0.08); border-radius: 999px; }
 .brand { display: flex; align-items: center; gap: 0.5rem; font-size: 1.1rem; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
-.brand svg { width: 1.6rem; }
+.brand svg { width: 1.2rem; height: 1.4rem; }
 .brand circle { fill: currentColor; }
-.brand path { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.brand path { fill: none; stroke: currentColor; stroke-width: 5.2; stroke-linecap: round; }
 /* The line flies past the planet as the page opens. */
 .top .brand path { stroke-dasharray: 1 1.2; animation: flyby 1.4s 0.15s cubic-bezier(0.45, 0, 0.15, 1) backwards; }
-.top .brand circle { transform-origin: 21px 16px; animation: planet 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.top .brand circle { transform-origin: 33px 29px; animation: planet 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
 @keyframes flyby { from { stroke-dashoffset: 1.1; } }
 @keyframes planet { from { scale: 0; } }
 .top nav { display: flex; flex-wrap: wrap; gap: 0 1.4rem; }

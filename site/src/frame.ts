@@ -1,7 +1,7 @@
 // The header and footer every page shares. Plain strings, so the build can
 // write them into the pages and the browser can add them in development.
 
-const MARK = `<svg width="26" height="20" viewBox="0 3 34 26" aria-hidden="true"><circle cx="21" cy="16" r="5" /><path pathLength="1" d="M2 9c8-4 12-4 19-4a11 11 0 0 1 0 22c-7 0-11 0-19-4" /></svg>`;
+const MARK = `<svg width="19" height="22" viewBox="9 5 48 56" aria-hidden="true"><circle cx="33" cy="29" r="6.8" /><path pathLength="1" d="M13 57V29a20 20 0 0 1 20-20h20" /></svg>`;
 
 export const HEADER = `<header class="top">
   <a class="skip" href="#main">Skip to the page</a>
