@@ -17,9 +17,9 @@ npm start        # then open http://localhost:5172 and send the counter up
 ```
 
 This starts a session on Stellar testnet with the site and ten apps. A faucet pays, so you don't need a wallet. The
-first run also installs the engine, which takes a few minutes.
+first run takes a few minutes longer, to install the engine.
 
-- Have 8 GB of memory and well over 10 GB of free disk. With less than 10 left a session slows down.
+- Have 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
 - `npm start -- --apps site,tapline` starts only those two, for a smaller machine.
 - `npm start -- --network local` uses a private Stellar network in Docker.
 - Ports 5171 to 5179, 5181, 5182, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
@@ -167,8 +167,7 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
 - `contracts/`: the built contracts, so running Flyby needs no contract build.
 - `fast-engine/`: our engine patches. `live/`: how we serve the public session.
 
-Holdfast's page isn't here, because its bought models may not be passed on as files. Its contract, its arena
-and its session code are.
+Holdfast's page isn't here, because its bought models may not be passed on as files.
 
 ### Tests
 
