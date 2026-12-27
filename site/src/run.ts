@@ -44,7 +44,7 @@ export function move(now: number, isRare: boolean) {
   else run.pace += (measured - run.pace) * (1 - Math.exp(-passed * 0.7));
   const behind = target - run.block;
   // Far off, as at the start or after a rest of the page, it begins anew.
-  if (Math.abs(behind) > Math.max(300, 5 * run.pace)) run.block = target;
+  if (isRare || Math.abs(behind) > Math.max(300, 5 * run.pace)) run.block = target;
   else run.block += Math.max(0.5 * run.pace, Math.min(1.6 * run.pace, run.pace + behind * 0.6)) * passed;
   if (!run.ledger || latest - run.ledger > 6) [run.ledger, run.every, closed] = [latest, wanted, now];
   run.every += (wanted - run.every) * (isRare ? 1 : 1 - Math.exp(-passed * 0.5));
