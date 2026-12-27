@@ -138,8 +138,8 @@ These are the main limits. [What could go wrong](https://flyby.network/security/
   can't leave, and nor can the auction's records.
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,
   or steer a value that players share with a last bet of its own. Our code for this has had no outside audit.
-- **Passkey accounts** stay in one browser. Clear its data or change device, and the apps can't find them again. The library
-  behind them hasn't been audited.
+- **Passkey accounts** live on Stellar, and any device that has the passkey finds them again. What was still on the session
+  under a browser's own key stays in that browser. The library behind them hasn't been audited.
 
 ### What's unfinished
 
