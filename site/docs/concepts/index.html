@@ -1,16 +1,16 @@
 <title>How a session works</title>
 <meta name="description" content="Records, sessions, operators, the hub, the port and the gateway: the parts of Flyby and how they fit." />
 <article>
-  <h1>How a session works</h1>
-  <p class="lede">Your contract lends one record to a fast chain and gets it back. These are the parts that do it.</p>
-          <dl class="terms">
-            <div><dt>Record</dt><dd>The piece of state you hand over: a key and up to 4&nbsp;KB of bytes. Flyby never looks inside.</dd></div>
-            <div><dt>Session</dt><dd>A fast chain that runs <a href="https://github.com/thruputchain">Thruput</a> contracts. Its target is a block every 10&nbsp;ms while someone uses it, and 2 blocks a second when nobody has for five minutes.</dd></div>
-            <div><dt>Operator</dt><dd>Whoever runs the session. It orders the calls and signs the commits. <a href="/security/">You trust it</a>.</dd></div>
-            <div><dt>Council</dt><dd>Others who run every block again and sign what came out the same. <a href="/docs/council/">A session can have one</a>.</dd></div>
-            <div><dt>Hub</dt><dd>The contract on Stellar that holds delegated records and deposited tokens. It takes only commits signed by the record's operator, in order, once each.</dd></div>
-            <div><dt>Port</dt><dd>The hub's other half on the session. Your session contract receives records from it and commits through it.</dd></div>
-            <div><dt>Gateway</dt><dd>The program that runs the engine, carries arrivals and commits between the two chains, and serves apps over HTTP.</dd></div>
-            <div><dt>Delegation</dt><dd>One flight of one record. Its number names the record on the session until it goes home.</dd></div>
-          </dl>
+<h1>How a session works</h1>
+<p class="lede">Your contract lends one record to a fast chain and gets it back.</p>
+<dl class="terms">
+<div><dt>Record</dt><dd>The state you hand over: a key and up to 4&nbsp;KB of bytes. Flyby never looks inside.</dd></div>
+<div><dt>Session</dt><dd>The fast chain, which runs <a href="https://github.com/thruputchain">Thruput</a> contracts. It aims for a block every 10&nbsp;ms, or 2 a second after five minutes without users.</dd></div>
+<div><dt>Operator</dt><dd>Whoever runs the session. They order the calls and sign the commits. <a href="/security/">You trust them</a>.</dd></div>
+<div><dt>Council</dt><dd>Others who rerun every block and sign if it matches. <a href="/docs/council/">It's optional</a>.</dd></div>
+<div><dt>Hub</dt><dd>The contract on Stellar that holds delegated records and deposited tokens. It takes only the operator's commits, in order, once each.</dd></div>
+<div><dt>Port</dt><dd>The hub's other half, on the session. Records arrive and commits leave through it.</dd></div>
+<div><dt>Gateway</dt><dd>The program that connects the two chains and serves apps over HTTP.</dd></div>
+<div><dt>Delegation</dt><dd>One trip of one record. Its number names the record until it goes home.</dd></div>
+</dl>
 </article>

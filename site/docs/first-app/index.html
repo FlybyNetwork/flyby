@@ -1,44 +1,34 @@
 <title>Your first app</title>
 <meta name="description" content="Make a Flyby app, give it a rule of its own, test it, put it on a button and read the result from Stellar." />
 <article>
-        <h1>Your first app</h1>
-        <p class="lede">
-          You start from a counter that already works on both chains. You make it double, stop it at a thousand,
-          and show its best score from Stellar.
-        </p>
-        <p>
-          You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the
-          <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> command-line tool</a>, version 30 or newer (<code>brew install stellar-cli</code>).
-        </p>
+<h1>Your first app</h1>
+<p class="lede">You'll take a working counter, make it double, stop it at a thousand and show the best score from Stellar.</p>
+<p>You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> tool</a>, version 30 or newer (<code>brew install stellar-cli</code>).</p>
 
-        <section id="make">
-          <h2>Make it</h2>
-          <p>Start a session on Stellar testnet and leave it running.</p>
-          <pre data-name="In the repository"><code>npm install
+<section id="make">
+<h2>Create the app</h2>
+<p>Start a session and leave it running.</p>
+<pre data-name="In the repository"><code>npm install
 npm start</code></pre>
-          <p>In a second terminal, make an app called garden, build its contracts and open its page.</p>
-          <pre data-name="In a second terminal"><code>npm run new -- garden
+<p>Make an app called garden.</p>
+<pre data-name="In a second terminal"><code>npm run new -- garden
 npm run contracts -- garden
 npm run dev -w @flyby/garden</code></pre>
-          <p>
-            Open <a href="http://127.0.0.1:5180">127.0.0.1:5180</a> and press the buttons from left to right.
-            The counter leaves Stellar, counts on the session, commits and comes home. Everything is in
-            <code>apps/garden</code>:
-          </p>
-          <ul>
-            <li><code>stellar</code> is the contract on Stellar. It owns the counters.</li>
-            <li><code>contract</code> is the contract on the session. It changes them while they are there.</li>
-            <li><code>src/trip.ts</code> calls both of them, and <code>src/main.ts</code> is the page.</li>
-            <li><code>deploy.ts</code> puts the contracts on both chains again whenever you change them.</li>
-          </ul>
-        </section>
+<p>Open <a href="http://127.0.0.1:5180">127.0.0.1:5180</a> and press the buttons from left to right. They delegate the counter, change it, commit it and bring it home. The code is in <code>apps/garden</code>:</p>
+<ul>
+<li><code>stellar</code>: the contract that owns the counters</li>
+<li><code>contract</code>: the one that changes them on the session</li>
+<li><code>src/trip.ts</code>, which calls both, and <code>src/main.ts</code>, the page</li>
+<li><code>deploy.ts</code>, which deploys the contracts when they change</li>
+</ul>
+</section>
 
-        <section id="rule">
-          <h2>Add a rule</h2>
-          <p>Doubling should stop at a thousand. Name the refusal first, so the page can say why. It goes under <code>BadState = 5,</code>.</p>
-          <pre data-src="apps/garden/contract/src/lib.rs" data-after="BadState = 5,"><code>    TooBig = 6,</code></pre>
-          <p>Then add the call, under <code>increment</code>.</p>
-          <pre data-src="apps/garden/contract/src/lib.rs" data-after="    pub fn increment(&amp;mut self, delegation: u64) {
+<section id="rule">
+<h2>Add a rule</h2>
+<p>Doubling should stop at a thousand. Name the error first, under <code>BadState = 5,</code>.</p>
+<pre data-src="apps/garden/contract/src/lib.rs" data-after="BadState = 5,"><code>    TooBig = 6,</code></pre>
+<p>Then add the call, under <code>increment</code>.</p>
+<pre data-src="apps/garden/contract/src/lib.rs" data-after="    pub fn increment(&amp;mut self, delegation: u64) {
         self.only_player(delegation);
         self.counts.at_mut(&amp;delegation).increase(1);
     }"><code>    pub fn double(&amp;mut self, delegation: u64) {
@@ -47,23 +37,17 @@ npm run dev -w @flyby/garden</code></pre>
         ensure(count &lt; 1000, CounterError::TooBig);
         self.counts.at_mut(&amp;delegation).increase(count);
     }</code></pre>
-          <p>
-            <code>only_player</code> comes with the starter. It lets in only the key that the counter's owner
-            named when handing it over.
-          </p>
-          <p>
-            Any number of <code>increment</code> calls fit in one block, because they only add.
-            <code>double</code> reads the count first, and calls of one block all see it as it was before that
-            block: two of them turn 5 into 15, not 20. Where that matters, keep the number in a
-            <code>Value</code> and write it with <code>set_exclusive</code>. One of the two then waits for a
-            later block and sees what the other did. <a href="/docs/session/#one-block">More about this</a>
-          </p>
-        </section>
+<ul>
+<li><code>only_player</code> lets in only the key that the counter's owner named when handing it over.</li>
+<li>All calls in a block see the count from before it, so two doubles turn 5 into 15, not 20. <code>increment</code> only adds, so any number of those fit.</li>
+<li>If that matters, use a <code>Value</code> and <code>set_exclusive</code>. The second call then waits for a later block. <a href="/docs/session/#one-block">More about this</a></li>
+</ul>
+</section>
 
-        <section id="test">
-          <h2>Test it</h2>
-          <p>The tests run both halves of the session, with no network. Add this at the end of the file.</p>
-          <pre data-src="apps/garden/contract/tests/session.rs"><code>#[test]
+<section id="test">
+<h2>Test the rule</h2>
+<p>Add this at the end of the file. It needs no network.</p>
+<pre data-src="apps/garden/contract/tests/session.rs"><code>#[test]
 fn doubling_stops_at_a_thousand() {
     let s = Session::new();
     s.receive(1, HOME, 600).assert_success();
@@ -74,63 +58,50 @@ fn doubling_stops_at_a_thousand() {
     let refused = s.run("alice", || counter().double(1));
     assert_eq!(refused.assert_abort_as::&lt;CounterError>(), CounterError::TooBig);
 }</code></pre>
-          <pre data-name="In the engine folder"><code>cargo test -p garden</code></pre>
-        </section>
+<pre data-name="In the engine folder"><code>cargo test -p garden</code></pre>
+</section>
 
-        <section id="button">
-          <h2>Give it a button</h2>
-          <p>Build the contracts again. That also writes <code>src/garden.ts</code>, the typed client for the session.</p>
-          <pre data-name="In the repository"><code>npm run contracts -- garden</code></pre>
-          <p>Under <code>add</code>, call the new method. Naming it again as the last argument of <code>run</code> turns a refusal into its name.</p>
-          <pre data-src="apps/garden/src/trip.ts" data-after="  add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));"><code>  double = () => {
+<section id="button">
+<h2>Add a button</h2>
+<p>Build the contracts again. That also writes <code>src/garden.ts</code>, the typed client.</p>
+<pre data-name="In the repository"><code>npm run contracts -- garden</code></pre>
+<p>Under <code>add</code>, call the new method. The last argument of <code>run</code> gives errors their names.</p>
+<pre data-src="apps/garden/src/trip.ts" data-after="  add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));"><code>  double = () => {
     const { double } = Counter.v0_1;
     return run(this.#player, double.invocation(this.#app, gas(), this.#which), double);
   };</code></pre>
-          <p>Put a button under “Add one”.</p>
-          <pre data-src="apps/garden/index.html" data-after="        &lt;button id=&quot;add&quot; disabled>Add one&lt;/button>"><code>        &lt;button id="double" disabled>Double it&lt;/button></code></pre>
-          <p>Then replace the line that starts with <code>const away</code>. It lists the buttons that work while the counter is away.</p>
-          <pre data-src="apps/garden/src/main.ts" data-instead="const away = [&quot;add&quot;, &quot;commit&quot;, &quot;home&quot;];"><code>const away = ["add", "double", "commit", "home"];
+<p>Put a button under “Add one”.</p>
+<pre data-src="apps/garden/index.html" data-after="        &lt;button id=&quot;add&quot; disabled>Add one&lt;/button>"><code>        &lt;button id="double" disabled>Double it&lt;/button></code></pre>
+<p>Replace the line that starts with <code>const away</code>, the buttons that work while the counter is away.</p>
+<pre data-src="apps/garden/src/main.ts" data-instead="const away = [&quot;add&quot;, &quot;commit&quot;, &quot;home&quot;];"><code>const away = ["add", "double", "commit", "home"];
 on("double", "", async () => {
   await trip.double();
   await show();
 }, away);</code></pre>
-          <p>
-            Stop the page and start it again with <code>npm run dev -w @flyby/garden</code>, which deploys the new
-            contract. Add one, then double until it refuses. The page says <code>TooBig</code>, and the count stays
-            where it was.
-          </p>
-        </section>
+<p>Stop the page and run <code>npm run dev -w @flyby/garden</code> again, which deploys the new contract. Add one, then double until the page says <code>TooBig</code>.</p>
+</section>
 
-        <section id="best">
-          <h2>Read Stellar</h2>
-          <p>
-            The starter keeps a high score on Stellar. Each commit carries an
-            <a href="/docs/commits/">action</a> that updates it in the same transaction, for every counter there is.
-            Anyone can read it without going near the session. Under <code>isAway</code>, add:
-          </p>
-          <pre data-src="apps/garden/src/trip.ts" data-after="  async isAway() {
+<section id="best">
+<h2>Read the best score</h2>
+<p>The starter keeps the best score of all counters on Stellar. Each commit updates it with an <a href="/docs/commits/">action</a>. To read it, add this under <code>isAway</code>:</p>
+<pre data-src="apps/garden/src/trip.ts" data-after="  async isAway() {
     return Boolean(await this.#record());
   }"><code>  best = async () => (await this.#home.high_score()).result;</code></pre>
-          <p>Show it under “On Stellar”.</p>
-          <pre data-src="apps/garden/index.html" data-after="        &lt;div>&lt;dt>On Stellar&lt;/dt>&lt;dd id=&quot;there&quot;>0&lt;/dd>&lt;/div>"><code>        &lt;div>&lt;dt>Best of all&lt;/dt>&lt;dd id="best">–&lt;/dd>&lt;/div></code></pre>
-          <p>Read it after each commit, under the line that calls <code>trip.commit()</code>.</p>
-          <pre data-src="apps/garden/src/main.ts" data-after="  $(&quot;there&quot;).textContent = String(await trip.commit());"><code>  $("best").textContent = String(await trip.best());</code></pre>
-          <p>Double your counter a few times and commit. The best score is now yours, on Stellar.</p>
-        </section>
+<p>Show it under “On Stellar”.</p>
+<pre data-src="apps/garden/index.html" data-after="        &lt;div>&lt;dt>On Stellar&lt;/dt>&lt;dd id=&quot;there&quot;>0&lt;/dd>&lt;/div>"><code>        &lt;div>&lt;dt>Best of all&lt;/dt>&lt;dd id="best">–&lt;/dd>&lt;/div></code></pre>
+<p>Read it after each commit, under the line that calls <code>trip.commit()</code>.</p>
+<pre data-src="apps/garden/src/main.ts" data-after="  $(&quot;there&quot;).textContent = String(await trip.commit());"><code>  $("best").textContent = String(await trip.best());</code></pre>
+<p>Double a few times and commit to set a new best score.</p>
+</section>
 
-        <section id="yours">
-          <h2>Make it yours</h2>
-          <ul>
-            <li>Change what a record holds. Flyby carries up to 4&nbsp;KB of bytes and never looks inside.</li>
-            <li>Have your contract called <a href="/docs/timers/">on a timer</a>, with no program of yours calling it.</li>
-            <li>Ask for a <a href="/docs/random/">random value</a> or read a <a href="/docs/prices/">price</a>.</li>
-            <li>Take <a href="/docs/tokens/">tokens</a> in from Stellar and pay them out again.</li>
-            <li>Read <a href="/security/">what your users trust</a> before you ask them to.</li>
-            <li><a href="/docs/online/">Put it online</a>, for others to play.</li>
-          </ul>
-          <p>
-            For larger examples, read <code>apps/tapline</code>, <code>apps/overgrow</code> and
-            <code>apps/exchange</code>. They use the same public interface you just did.
-          </p>
-        </section>
-      </article>
+<section id="yours">
+<h2>Next steps</h2>
+<ul>
+<li>Put anything in a record, up to 4&nbsp;KB.</li>
+<li>Add <a href="/docs/timers/">a timer</a>, <a href="/docs/random/">random values</a>, <a href="/docs/prices/">prices</a> or <a href="/docs/tokens/">tokens</a>.</li>
+<li>Read <a href="/security/">what your users have to trust</a>.</li>
+<li><a href="/docs/online/">Put it online</a>.</li>
+<li>For larger examples, see <code>apps/tapline</code>, <code>apps/overgrow</code> and <code>apps/exchange</code>.</li>
+</ul>
+</section>
+</article>
