@@ -1,0 +1,27 @@
+// How fast blocks come, from the heights that were read.
+
+export interface Reading {
+  at: number;
+  block: number;
+}
+
+/** Heights are looked at this far back. */
+const WINDOW_MS = 2500;
+/** Across a longer gap the page was hidden, and the pace may have been another. Slow answers come within this. */
+const GAP_MS = 7000;
+
+/** The readings that still count, with this one. */
+export function heard(readings: Reading[], now: Reading) {
+  const last = readings.at(-1);
+  if (!last || now.block < last.block || now.at - last.at > GAP_MS) return [now];
+  // One from before the window is needed to span it.
+  const from = readings.findLastIndex(({ at }) => now.at - at > WINDOW_MS);
+  return [...readings.slice(Math.max(0, from)), now];
+}
+
+/** Blocks a second, or `undefined` while there is too little to tell by. */
+export function perSecond(readings: Reading[]) {
+  const [first, last] = [readings[0]!, readings.at(-1)!];
+  const span = last.at - first.at;
+  return span > 400 ? ((last.block - first.block) * 1000) / span : undefined;
+}

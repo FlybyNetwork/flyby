@@ -29,7 +29,7 @@ export const hero = {
   },
   /** Which ledger it was, from Stellar itself. */
   told(ledger: number, isBack: boolean) {
-    mine?.told(ledger, isBack);
+    mine?.told(ledger, isBack, performance.now());
   },
   /** Its value has changed. */
   change(value: string) {

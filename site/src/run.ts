@@ -24,7 +24,7 @@ export const run = {
 };
 
 onSession((s, crowded) => {
-  measured = s?.perSecond ?? 0;
+  measured = s ? s.perSecond ?? measured : 0;
   run.silent.session = s ? "" : crowded ? "too many calls from your network" : "not answering";
 });
 onLedger((l) => {

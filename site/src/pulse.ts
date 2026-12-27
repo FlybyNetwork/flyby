@@ -1,10 +1,9 @@
 // How fast the session and Stellar are going, worked out from what they answer.
 
 import type { Status } from "@flyby/sdk";
+import { heard, perSecond, type Reading } from "./pace.ts";
 
 export const GATEWAY: string = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
-/** Blocks are read this far back to work out the pace. */
-const WINDOW_MS = 2500;
 const GAPS = 12;
 /** Whoever takes longer than this to answer counts as down. */
 export const ANSWER_MS = 4000;
@@ -31,7 +30,7 @@ type Listener<T> = (value: T | undefined, crowded?: boolean) => void;
 
 const sessions = new Set<Listener<Session>>();
 const ledgers = new Set<Listener<Ledger>>();
-let readings: { at: number; block: number }[] = [];
+let readings: Reading[] = [];
 let latest: Session | undefined;
 let every = 2000;
 let running = false;
@@ -125,15 +124,11 @@ async function readSession() {
       if (!answer.ok) throw new Error(String(answer.status));
       const status = (await answer.json()) as Status;
       const at = performance.now();
-      if (status.block < (readings.at(-1)?.block ?? 0)) readings = [];
-      readings.push({ at, block: status.block });
-      while (readings.length > 2 && at - readings[1]!.at > WINDOW_MS) readings.shift();
-      const first = readings[0]!;
-      const span = at - first.at;
+      readings = heard(readings, { at, block: status.block });
       latest = {
         status,
         block: status.block,
-        perSecond: span > 400 ? ((status.block - first.block) * 1000) / span : latest?.perSecond,
+        perSecond: perSecond(readings) ?? (readings.length > 1 ? latest?.perSecond : undefined),
       };
     } catch {
       latest = undefined;

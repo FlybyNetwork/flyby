@@ -43,6 +43,23 @@ test("one that is called home while it still rises goes up first", () => {
   assert.deepEqual([record.at(2100).up, record.at(2100).down], [1, 0]);
 });
 
+test("a ledger that was guessed wrong is moved to the right one, not swapped", () => {
+  const record = new Traveller(0, 7);
+  record.leave(100, 0);
+  record.told(101, false, 1000);
+  record.settle(3000);
+  record.land(103, 5000);
+  record.told(104, true, 7000);
+  let last = record.at(0), longest = 0;
+  for (let time = 7000; time < 9000; time += 16) {
+    const now = record.at(time);
+    if (last.home) longest = Math.max(longest, Math.abs(now.home! - last.home));
+    last = now;
+  }
+  assert(longest < 0.05, `${longest}`);
+  assert.deepEqual([record.at(1000).left, last.left, last.home], [100, 101, 104]);
+});
+
 test("one that wanders goes from ledger to ledger without a jump, however late they are", () => {
   const record = new Traveller(0, 1);
   let last = record.at(0), longest = 0;

@@ -15,7 +15,7 @@ export const glide = (t: number, from: number, to: number) => {
 export interface Flight {
   up: number;
   down: number;
-  /** The ledger it left Stellar in, once that has closed, and the one it came back in. */
+  /** The ledger it left Stellar in, once that has closed, and the one it came back in: between two while it moves to the right one. */
   left?: number;
   home?: number;
   /** How far it has moved from the ledger that is open to `left`, or `home`, 0 to 1. */
@@ -64,6 +64,8 @@ export class Traveller {
   #landedAt?: number;
   #beatAt = -Infinity;
   #goneAt?: number;
+  /** From where the two ledgers move to those that were told. */
+  #moves: { left?: { from: number; at: number }; home?: { from: number; at: number } } = {};
   #stays = 0;
   #block = 0;
   readonly bornAt: number;
@@ -82,9 +84,11 @@ export class Traveller {
   }
 
   /** Which ledger it really was, for a guess was made. */
-  told(ledger: number, isBack: boolean) {
-    if (!isBack) this.#left = ledger;
-    else this.#home = ledger;
+  told(ledger: number, isBack: boolean, time: number) {
+    const before = this.at(time)[isBack ? "home" : "left"];
+    if (isBack) this.#home = ledger;
+    else this.#left = ledger;
+    if (before !== undefined) this.#moves[isBack ? "home" : "left"] = { from: before, at: time };
   }
 
   change(value: number | string, block: number, time: number) {
@@ -133,7 +137,7 @@ export class Traveller {
       this.#past = [{ from: this.#left, to: this.#home!, at: time }, ...this.#past].slice(0, WAYS);
       [this.#left, this.#upAt] = [this.#home, time];
       this.#turn = this.#home = this.#landedAt = undefined;
-      [this.#downFrom, this.#stays] = [0, 0];
+      [this.#downFrom, this.#stays, this.#moves] = [0, 0, {}];
     }
   }
 
@@ -150,12 +154,13 @@ export class Traveller {
 
   at(time: number): Flight {
     const since = (at: number) => (time - at) / 1000;
+    const moved = (to?: number, move?: { from: number; at: number }) => (to === undefined || !move ? to : mix(move.from, to, glide(since(move.at), 0, 0.8)));
     const hasLeft = this.#upAt !== undefined;
     const hasLanded = this.#landedAt !== undefined;
     return {
       value: String(this.value),
-      left: hasLeft ? this.#left : undefined,
-      home: hasLanded ? this.#home : undefined,
+      left: hasLeft ? moved(this.#left, this.#moves.left) : undefined,
+      home: hasLanded ? moved(this.#home, this.#moves.home) : undefined,
       set: hasLanded ? glide(since(this.#landedAt!), 0, 0.6) : hasLeft ? (this.#past.length ? 1 : glide(since(this.#upAt!), 0, 0.6)) : 0,
       up: this.#up(time), down: this.#down(time),
       beat: Math.exp(-since(this.#beatAt) * 6),
