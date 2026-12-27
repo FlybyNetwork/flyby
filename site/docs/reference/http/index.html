@@ -91,7 +91,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <li><code>engine</code> gets tokens for storage, and 1,000 TESTUSD while the session has any.</li>
 <li><code>stellar</code>, optional, is made and funded if it's new.</li>
 <li><code>tokens</code>, optional, asks for 1 to 20 instead of 20. A call needs more than 5 at hand and uses hardly any.</li>
-<li>An address may ask 30 times an hour. A request for 6 tokens or fewer counts as six twentieths of one, or as half with <code>stellar</code>.</li>
+<li>An address may ask 30 times an hour. A request for 6 tokens or fewer counts as six twentieths of one, so 100 new players an hour can share an address.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
   -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…" }'</code></pre><pre data-name="Answer"><code>{}</code></pre>
 </section>
