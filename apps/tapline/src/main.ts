@@ -400,7 +400,11 @@ function closed(why: string) {
 whenMoved(`/${pair.file}`, () => location.reload());
 
 async function open() {
-  const market = await fetch(`/${pair.file}`).then((r) => r.json() as Promise<{ hub: string; operator: number; app: string }>);
+  const market = await fetch(`/${pair.file}`).then((r) => r.json() as Promise<{ hub: string; operator: number; app: string }>).catch((e) => {
+    // An answer that is no market: XLM has none here, and Bitcoin's goes on.
+    if (pair === PAIRS.xlm && e instanceof SyntaxError) location.replace("/");
+    throw e;
+  });
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
   const flyby = await openFlyby(GATEWAY, { expect: market });
   const app = engineAddress(market.app);
