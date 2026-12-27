@@ -2,41 +2,51 @@
 <meta name="description" content="Run a whole Flyby stack on your machine: a private Stellar network, a session and the page." />
 <article>
 <h1>Run it locally</h1>
-<p class="lede">A session on testnet needs only one command. For work without a network, or with nobody else on it, run your own Stellar too.</p>
+<p class="lede">Run a session of your own, on Stellar testnet or on a private Stellar network.</p>
 <section id="three-ways">
-<h2>Three ways to run it</h2>
-<div class="wide" tabindex="0" role="region" aria-label="Ways to run Flyby"><table class="plain"><thead><tr><th>Command</th><th>What you get</th></tr></thead><tbody><tr><td><code>npm start</code></td><td>A session on Stellar testnet, a copy of this site and the apps</td></tr>
-<tr><td><code>npm start -- --network local</code></td><td>The same on a private Stellar network, which it starts in Docker</td></tr>
-<tr><td><code>docker compose up</code></td><td>The testnet one in a container, without installing Rust</td></tr>
+<h2>Commands</h2>
+<div class="wide" tabindex="0" role="region" aria-label="Ways to run Flyby"><table class="plain"><thead><tr><th>Command</th><th>What you get</th></tr></thead><tbody><tr><td><code>npm start</code></td><td>A session on Stellar testnet, this site and the apps</td></tr>
+<tr><td><code>npm start -- --network local</code></td><td>The same on a private Stellar network, in Docker</td></tr>
+<tr><td><code>docker compose up</code></td><td>The testnet one in a container, without Rust</td></tr>
+<tr><td><code>npm start -- --apps site,tapline</code></td><td>Only the pages you name, for a smaller machine</td></tr>
 </tbody></table></div>
-<p>All eleven pages together want 8&nbsp;GB of memory. In a container with 3&nbsp;GB ten of them came up, in 5 minutes and 5 seconds, and then its memory ran full. Have well over 10&nbsp;GB of disk free, as with less than 10 left a session slows down.</p>
-<p>On a smaller machine start a part of it: <code>npm start -- --apps site,tapline</code> runs the session with only this site and Tapline. The names are <code>site</code>, <code>tapline</code>, <code>overgrow</code>, <code>exchange</code>, <code>holdfast</code>, <code>dice</code>, <code>auction</code>, <code>predict</code>, <code>budget</code>, <code>stream</code> and <code>roulette</code>.</p>
-</section>
-<section id="what-listens-where">
-<h2>What listens where</h2>
-<div class="wide" tabindex="0" role="region" aria-label="Ports"><table class="plain"><thead><tr><th>Port</th><th>What</th></tr></thead><tbody><tr><td>8787</td><td>The gateway, which your app talks to</td></tr>
-<tr><td>8788</td><td>The engine. Only the gateway talks to it</td></tr>
-<tr><td>5172</td><td>This site and the counter</td></tr>
-<tr><td>5173, 5174, 5175</td><td>Tapline, Overgrow and Exchange</td></tr>
-<tr><td>5171, 5176 to 5179</td><td>The templates: stream, then dice, auction, up or down, budget</td></tr>
-<tr><td>5182</td><td>Roulette</td></tr>
-<tr><td>5181</td><td>Holdfast's arena. Its page is <a href="https://holdfast.flyby.network">online</a> only, as it is not in the repository</td></tr>
-<tr><td>5180</td><td>An app you made with <code>npm run new</code></td></tr>
-<tr><td>8400</td><td>The private Stellar network, if you asked for one</td></tr>
-</tbody></table></div>
+<ul>
+<li>All eleven pages want 8&nbsp;GB of memory. In a container with 3&nbsp;GB, ten came up in 5 minutes and 5 seconds, and then the memory ran full.</li>
+<li>Have well over 10&nbsp;GB of disk free. With less than 10 left, a session slows down.</li>
+<li>Names for <code>--apps</code>: <code>site</code>, <code>tapline</code>, <code>overgrow</code>, <code>exchange</code>, <code>holdfast</code>, <code>dice</code>, <code>auction</code>, <code>predict</code>, <code>budget</code>, <code>stream</code> and <code>roulette</code>.</li>
+</ul>
 </section>
 <section id="only-the-gateway">
-<h2>Only the gateway</h2>
-<p>You need no page or example to work on your own app:</p><pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet</code></pre><p>It prints when it is ready. <a href="/docs/operator/">Its options</a>.</p>
+<h2>Gateway only</h2>
+<p>Your own app needs none of the pages:</p>
+<pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet</code></pre>
+<p>It prints when it's ready. <a href="/docs/operator/">Its options</a>.</p>
 </section>
 <section id="look-inside">
-<h2>Look inside</h2>
+<h2>Inspect a session</h2>
 <pre data-name="While it runs"><code>curl http://127.0.0.1:8787/status
-npm run example</code></pre><p>The first gives the hub, the operator number and every contract on the session. The second takes a record and a token all the way through and prints each Stellar transaction. The <a href="/explorer/">explorer</a> shows what the hub saw in the last hour.</p>
+npm run example</code></pre>
+<p>The first lists the hub, the operator and every contract. The second takes a record and a token there and back. The <a href="/explorer/">explorer</a> shows the hub's last hour.</p>
 </section>
 <section id="stop-and-start-again">
-<h2>Stop and start again</h2>
-<p>Ctrl+C stops it. Keys, records and history stay in <code>gateway/data</code>, so the next start goes on where this one stopped. A session's history only grows. When it is large, bring your records and tokens home, stop, and move that folder away: the next start makes a new session.</p>
-<p>The private Stellar network forgets everything when its container goes. The gateway's local data is of no use after that either.</p>
+<h2>Stop and clear</h2>
+<ul>
+<li>Ctrl+C stops it. Keys, records and history stay in <code>gateway/data</code>, and the next start goes on from there.</li>
+<li>The history only grows. To clear it, release your records, cash out your tokens, stop, and move that folder away. The next start makes a new session.</li>
+<li>The private Stellar network forgets everything when its container goes. The gateway's local data is no use after that.</li>
+</ul>
+</section>
+<section id="what-listens-where">
+<h2>Ports</h2>
+<div class="wide" tabindex="0" role="region" aria-label="Ports"><table class="plain"><thead><tr><th>Port</th><th>What</th></tr></thead><tbody><tr><td>8787</td><td>The gateway, which your app talks to</td></tr>
+<tr><td>8788</td><td>The engine, for the gateway only</td></tr>
+<tr><td>5172</td><td>This site and the counter</td></tr>
+<tr><td>5173, 5174, 5175</td><td>Tapline, Overgrow, Exchange</td></tr>
+<tr><td>5171, 5176 to 5179</td><td>Stream, then dice, auction, up or down, budget</td></tr>
+<tr><td>5180</td><td>An app you made with <code>npm run new</code></td></tr>
+<tr><td>5181</td><td>Holdfast's arena. Its page isn't in the repository, only <a href="https://holdfast.flyby.network">online</a></td></tr>
+<tr><td>5182</td><td>Roulette</td></tr>
+<tr><td>8400</td><td>The private Stellar network, if you asked for one</td></tr>
+</tbody></table></div>
 </section>
 </article>

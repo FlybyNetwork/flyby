@@ -15,8 +15,8 @@
   <body>
     <main id="main" class="explorer">
       <div class="opening">
-        <h1>Both chains, as they move</h1>
-        <p class="lede">Block figures come from the session. Everything else is read from a Stellar node by your browser.</p>
+        <h1>Explorer</h1>
+        <p class="lede">Blocks and random values come from the session. Your browser reads the rest from a Stellar node.</p>
       </div>
       <dl class="readings" aria-label="Live figures">
         <div data-reading="block"><dt>Session block</dt><dd><b>–</b><small>Asking the session</small></dd></div>
@@ -26,22 +26,22 @@
       </dl>
 
       <section id="ledgers">
-        <h2>The last 120 ledgers</h2>
-        <p id="ledgers-note">Each bar is a ledger. Its height is how many events this session had in it.</p>
+        <h2>Last 120 ledgers</h2>
+        <p id="ledgers-note">Taller bars had more events from this session.</p>
         <div id="bars" role="img" aria-label="Events in each of the last 120 ledgers"></div>
       </section>
 
       <section id="lookup">
-        <h2>Look up a contract</h2>
+        <h2>Contract lookup</h2>
         <form id="search">
-          <label for="address">An app's or a token's address on Stellar</label>
+          <label for="address">App or token address on Stellar</label>
           <div><input id="address" name="contract" spellcheck="false" autocomplete="off" placeholder="C…" /><button class="main" type="submit">Look it up</button><button id="clear" type="button" hidden>Show everything</button></div>
         </form>
         <div id="found" aria-live="polite"></div>
       </section>
 
       <section id="events">
-        <h2 id="events-title">Everything in the last hour</h2>
+        <h2 id="events-title">Last hour</h2>
         <div id="kinds" role="group" aria-label="Show"></div>
         <div class="wide" tabindex="0" role="region" aria-label="Events">
           <table>
@@ -54,23 +54,23 @@
       </section>
 
       <section id="random">
-        <h2>Random values, checked here</h2>
-        <p>The operator's key and the player's request leave only one possible value. Your browser checks the proof of each one as it arrives. <a href="/docs/random/#check-a-value">How the check works</a></p>
+        <h2>Random values</h2>
+        <p>Your browser checks each proof as it arrives. <a href="/docs/random/#check-a-value">How the check works</a></p>
         <div class="wide" tabindex="0" role="region" aria-label="Random values">
           <table>
             <thead><tr><th>For</th><th>Value</th><th>Check</th><th>Block</th></tr></thead>
-            <tbody id="draws"><tr><td colspan="4">None since you opened this page. <a href="/">Add a dice roll</a> to the counter in another tab, and it shows here.</td></tr></tbody>
+            <tbody id="draws"><tr><td colspan="4">None since you opened this page. <a href="/fly/">Add a dice roll</a> to a counter in another tab.</td></tr></tbody>
           </table>
         </div>
       </section>
 
       <section id="testnet">
-        <h2>Kept on Stellar testnet</h2>
-        <p>One full trip and one won round, from earlier sessions with an earlier version of the hub. These links go to a public block explorer.</p>
+        <h2>Testnet examples</h2>
+        <p>From earlier sessions, with an earlier version of the hub. The links go to a public block explorer.</p>
         <ul class="kept">
-          <li><a href="https://testnet.steexp.com/tx/fc64e3c8aa98f97f44b5cfa227e72fdbc48c0d2db112e94864e5a7754f3d4a06">A record is handed over</a></li>
+          <li><a href="https://testnet.steexp.com/tx/fc64e3c8aa98f97f44b5cfa227e72fdbc48c0d2db112e94864e5a7754f3d4a06">A record is locked</a></li>
           <li><a href="https://testnet.steexp.com/tx/23e0517693833792f5079d274f5ecee2c3082aa09d4b4dc8b2115a8091650395">Its new state is committed, and an action runs</a></li>
-          <li><a href="https://testnet.steexp.com/tx/62520cd38970abe7f6e29cdf57845a2e1dac22c0a6c7f92053829cb8888a44ec">It goes home</a></li>
+          <li><a href="https://testnet.steexp.com/tx/62520cd38970abe7f6e29cdf57845a2e1dac22c0a6c7f92053829cb8888a44ec">It's released</a></li>
           <li><a href="https://testnet.steexp.com/tx/9ca91cb7eace93e78d990536b5e1e25ad80ed8017e2e67971fe89d50862ce62e">50 XLM is deposited</a></li>
           <li><a href="https://testnet.steexp.com/tx/7b16cce85c45fa0e4a2cf77e5ddccf3b3657e29147f5eb08e4be7d663f995764">20 XLM is cashed out to someone else</a></li>
           <li><a href="https://testnet.steexp.com/tx/942948b0d4d98bd446d12c3e2107d2b88a16c2e948a4198ed95155b07c702447">A round of Overgrow is won</a></li>

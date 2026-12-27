@@ -1,6 +1,7 @@
 // Checks a public deployment from outside. The names are the ones in compose.yaml:
 // VITE_FLYBY=https://… VITE_TAPLINE=… VITE_GATEWAY=… and so on for each app node live/check.ts
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
@@ -34,6 +35,21 @@ for (const page of pages) {
   }
   console.log("ok", page);
 }
+
+// Agents find the guide from the bare address, whoever they say they are.
+const guide = await (await get(`${VITE_FLYBY}/skill.md`)).text();
+assert.match(guide, /git clone https:/, "skill.md does not say where the code is");
+const asked = async (path: string, headers: Record<string, string>) => {
+  const answer = await fetch(VITE_FLYBY + path, { headers, signal: AbortSignal.timeout(20_000) });
+  assert.equal(answer.status, 200, `${path} for ${JSON.stringify(headers)}`);
+  return await answer.text();
+};
+for (const agent of ["curl/8.7.1", "python-requests/2.32", "Claude-User/1.0", "ClaudeBot/1.0", "ChatGPT-User/1.0", "GPTBot/1.2", "PerplexityBot/1.0", "Google-Extended", "node"])
+  for (const path of ["/", "/llms.txt", "/agents.txt", "/skill.md"]) assert.match(await asked(path, { "user-agent": agent }), /skill\.md|name: flyby/, `${path} for ${agent}`);
+assert.match(await asked("/", { accept: "text/markdown, text/html, */*" }), /^# Flyby\n/);
+const { skills } = JSON.parse(await asked("/.well-known/agent-skills/index.json", {})) as { skills: { url: string; digest: string }[] };
+assert.equal(skills[0]!.digest, `sha256:${createHash("sha256").update(guide).digest("hex")}`);
+console.log("ok, agents find the guide");
 
 type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number }; council?: { threshold: number; members: { url: string }[] } };
 const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as Status;

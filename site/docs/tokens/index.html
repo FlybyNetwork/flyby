@@ -1,30 +1,12 @@
 <title>Tokens</title>
 <meta name="description" content="Move Stellar tokens onto a session and cash them out again." />
 <article>
-  <h1>Tokens</h1>
-  <p class="lede">Players deposit on Stellar, spend on the session at block speed, and cash out to any Stellar address.</p>
-          <p>
-            A deposit on Stellar gives the player the same amount of a standard token on the session. Leaving
-            destroys it there and pays it out on Stellar, to any address.
-          </p>
-          <pre data-src="stellar/hub/src/lib.rs, on Stellar"><code>/// Credits `amount` to `player`, any address on the session engine.
-pub fn deposit(
-    env: Env,
-    from: Address,
-    operator: u32,
-    token: Address,
-    player: BytesN&lt;32>,
-    amount: i128,
-) -> Result&lt;u64, Error></code></pre>
-          <pre data-src="engine/sdk/src/lib.rs, on the session"><code>/// Destroys the caller's tokens here and pays them out on Stellar.
-fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
-          <p>
-            Cash-outs go one a ledger. The way out for a silent operator covers records, not tokens: deposits need
-            the operator's signature to leave.
-          </p>
+<h1>Tokens</h1>
+<p class="lede">Players deposit on Stellar, spend on the session at block speed, and cash out to any Stellar address.</p>
 <section id="from-the-page">
-<h2>From the page</h2>
-<p>A whole trip for a player with a test account. The tokens will belong to <code>player</code>, <a href="/docs/keys/#make-one">a key of this page</a>, so save its bytes before the deposit:</p><pre data-name="Your page"><code>const xlm = flyby.status.tokens[0]!;
+<h2>In the page</h2>
+<p>The tokens will belong to <code>player</code>, <a href="/docs/keys/#make-one">a key of this page</a>, so save its bytes before the deposit.</p>
+<pre data-name="Your page"><code>const xlm = flyby.status.tokens[0]!;
 const token = engineAddress(xlm.engine);
 const me = player.account.address;
 
@@ -35,10 +17,30 @@ while (await flyby.balance(token, me) &lt; 100n * TOKEN) await new Promise((done
 
 await flyby.approve(player, token, game, 50n * TOKEN);  // the game may take up to 50
 const { receipt } = await flyby.withdraw(player, token, account.publicKey(), 20n * TOKEN);
-await flyby.paidOut(token, receipt);  // Stellar has it now</code></pre><p><a href="/docs/client/#deposits-that-survive">Deposits that survive a reload</a>.</p>
+await flyby.paidOut(token, receipt);  // Stellar has it now</code></pre>
+<p><a href="/docs/client/#deposits-that-survive">If the page closes during a deposit</a>.</p>
 </section>
 <section id="in-your-contract">
 <h2>In your contract</h2>
-<p>The session's tokens follow Thruput's ERC-20. After <code>approve</code>, your contract takes a stake with <code>transfer_from</code> and pays out with <code>transfer</code>, in the same call that changes the game. <code>apps/tapline/contract</code> does both.</p><p>Keep one rule and test it: what your contract holds is always at least what it owes. Set the most a round can pay aside before you take the bet.</p>
+<p>Session tokens follow Thruput's ERC-20. After <code>approve</code>, take a stake with <code>transfer_from</code> and pay out with <code>transfer</code>, as <code>apps/tapline/contract</code> does.</p>
+<p>Your contract must always hold at least what it owes, so test that. Set aside the most a round can pay before you take the bet.</p>
+</section>
+<section id="underneath">
+<h2>Functions</h2>
+<pre data-src="stellar/hub/src/lib.rs, on Stellar"><code>/// Credits `amount` to `player`, any address on the session engine.
+pub fn deposit(
+    env: Env,
+    from: Address,
+    operator: u32,
+    token: Address,
+    player: BytesN&lt;32>,
+    amount: i128,
+) -> Result&lt;u64, Error></code></pre>
+<pre data-src="engine/sdk/src/lib.rs, on the session"><code>/// Destroys the caller's tokens here and pays them out on Stellar.
+fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
+<ul>
+<li>Cash-outs go one a ledger.</li>
+<li>If the operator goes silent, deposits are stuck. They need its signature to leave.</li>
+</ul>
 </section>
 </article>

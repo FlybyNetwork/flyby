@@ -1,32 +1,12 @@
 <title>Random values</title>
 <meta name="description" content="Random values for a session contract, one possible for each request, each with a proof that anyone can check." />
 <article>
-  <h1>Random values</h1>
-  <p class="lede">Your contract asks for a value and gets one a block or two later. Nobody can choose the value for a seed, not even the operator, and it comes with a proof. The operator does see it first, and could refuse to answer.</p>
-          <p>
-            The operator has one secret key for the whole session, and everyone knows the public half. That key, your address, your tag,
-            how often you have used it and the player's seed leave one possible value. The random contract takes it only with a proof.
-            This is called a verifiable random function, or VRF. Ours follows <a href="https://www.rfc-editor.org/rfc/rfc9381">RFC 9381</a> in design, on another curve.
-          </p>
-          <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a block or two from now.
-/// Take `seed` from your user: without one, the operator can tell the value early.
-/// Give each user a `tag` of their own, such as the delegation.
-fn request(&amp;mut self, tag: u64, seed: [u8; 32]);
-
-/// Implemented by a contract that asks for random values.
-pub trait FlybyRandomApp {
-    /// Check the caller is the random contract.
-    fn flyby_random(&amp;mut self, tag: u64, value: [u8; 32]);
-}</code></pre>
-          <p id="trust">A player never knows the operator's key, so no player can tell a value early. The operator can, from the moment it sees the seed.
-            It cannot change the value, but it could drop a call whose value it does not like, or not answer. A request without an answer is visible to everyone.
-            If others can ask with the same tag, or your contract counts the tags up, it could also ask by itself first until the count or the tag suits it. So use a tag that only this player can ask with, as the example below does, and use it again for the next request.
-            It can also tell which seeds of its own would win, so an operator must not play for money itself. Where several players add to one seed, as at Roulette's table, it can choose the result with a last part of its own. Our code for this has had no outside audit.
-            If your contract keeps refusing a value, the operator tries for about a week.</p>
-          <p>Others can read it shortly before it is delivered, so take no more bets once you have asked for one.</p>
+<h1>Random values</h1>
+<p class="lede">Your contract asks for a value and gets one a block or two later, with a proof. A request has one possible value, and nobody can change it. The operator does see it first, and could refuse to answer.</p>
 <section id="a-roll">
-<h2>A roll of the counter</h2>
-<p>Ask in one call and use the value in another. The tag tells you which request it answers.</p><pre data-src="engine/counter/src/lib.rs"><code>/// Adds the roll of a die. The player's `seed` keeps the operator from knowing it early.
+<h2>Roll a die</h2>
+<p>Ask in one call and use the value in another. The tag tells you which request it answers.</p>
+<pre data-src="engine/counter/src/lib.rs"><code>/// Adds the roll of a die. The player's `seed` keeps the operator from knowing it early.
 pub fn roll(&amp;mut self, delegation: u64, seed: [u8; 32]) {
     self.only_player(delegation);
     self.config.get().random.client().request(delegation, seed);
@@ -39,32 +19,59 @@ fn flyby_random(&amp;mut self, delegation: u64, value: [u8; 32]) {
     );
     let [a, b, c, d, ..] = value;
     self.add(delegation, 1 + u32::from_be_bytes([a, b, c, d]) as i128 % 6);
-}</code></pre><p>The page makes a new seed for every call:</p><pre data-name="Your page"><code>import { randomSeed, run } from "@flyby/sdk";
+}</code></pre>
+<p>The page makes a new seed for every call:</p>
+<pre data-name="Your page"><code>import { randomSeed, run } from "@flyby/sdk";
 
 await run(player, roll.invocation(app, gas(), { delegation, seed: randomSeed() }));</code></pre>
+<p>Both sides in full:</p>
+<pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for `flyby_random` on the calling contract, a block or two from now.
+/// Take `seed` from your user: without one, the operator can tell the value early.
+/// Give each user a `tag` of their own, such as the delegation.
+fn request(&amp;mut self, tag: u64, seed: [u8; 32]);
+
+/// Implemented by a contract that asks for random values.
+pub trait FlybyRandomApp {
+    /// Check the caller is the random contract.
+    fn flyby_random(&amp;mut self, tag: u64, value: [u8; 32]);
+}</code></pre>
 </section>
 <section id="from-bytes-to-a-number">
-<h2>From bytes to a number</h2>
-<p>You get 32 bytes. For a number below <i>n</i>, read eight of them and take the remainder; for any <i>n</i> a game uses, the lean towards small numbers is far too small to matter. For several numbers from one value, use different bytes of it.</p>
+<h2>Bytes to numbers</h2>
+<p>You get 32 bytes. For a number below <i>n</i>, read eight of them and take the remainder. Small numbers come up more often, but far too little to matter in a game. For several numbers, use different bytes.</p>
 </section>
 <section id="close-the-bets-first">
-<h2>Close the bets first</h2>
+<h2>Close bets first</h2>
+<p>Others can read a value shortly before your contract gets it. So:</p>
 <ol>
 <li>Take bets.</li>
-<li>Close them, and call <code>request</code> in that same call or a later one.</li>
+<li>Close them, then call <code>request</code> in the same call or a later one.</li>
 <li>Settle in <code>flyby_random</code>.</li>
 </ol>
-<p>A contract that still takes bets after asking can be beaten by someone who works the value out early.</p>
+</section>
+<section id="trust">
+<h2>Trust</h2>
+<p>The value follows from the operator's secret key, your address, the tag, how often it was used and the player's seed. No player can tell it early. The operator can, once it sees the seed. It can't change the value, but it could:</p>
+<ul>
+<li>Drop a call whose value it doesn't like, or not answer. Everyone can see a request without an answer.</li>
+<li>Ask first until the count or tag suits it, if others can use the same tag or your contract counts tags up. Use a tag that only this player can ask with, as above, and use it again next time.</li>
+<li>Tell which seeds of its own would win. An operator must not play for money.</li>
+<li>Choose the result where several players add to one seed, as in Roulette, by adding the last part.</li>
+</ul>
+<p>This is a verifiable random function (VRF), designed after <a href="https://www.rfc-editor.org/rfc/rfc9381">RFC 9381</a> but on another curve. Our code has had no outside audit.</p>
+<p>If your contract keeps refusing a value, the operator tries for about a week.</p>
 </section>
 <section id="check-a-value">
 <h2>Check a value</h2>
-<p>The random contract logs two events: the request, which carries the operator's public key, and the answer, which carries the proof. Read the key when your page opens, before anyone asks. Then give all three to <code>checkRandom</code>:</p><pre data-name="Your page"><code>import { checkRandom, engineAddress } from "@flyby/sdk";
+<p>Give <code>checkRandom</code> the request and answer events, and the key you read when the page opened:</p>
+<pre data-name="Your page"><code>import { checkRandom, engineAddress } from "@flyby/sdk";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 
 const { client, status } = flyby;
 const { value: key } = await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random) });
 
 // later, with the two events
-if (!(await checkRandom(asked, answered, key))) warn("This is not the value it should be");</code></pre><p>It checks the proof in the player's own browser, as the contract did. The key matters as much as the proof: with one made after the request, an operator could get the value it wants. So the random contract has to be the one from this repository, which keeps one key for good. <a href="/docs/council/#what-a-member-checks">Council members</a> make sure of that. The <a href="/explorer/#random">explorer</a> does this for every value as it arrives.</p>
+if (!(await checkRandom(asked, answered, key))) warn("This is not the value it should be");</code></pre>
+<p>Read the key before anyone asks. With one made later, an operator could get the value it wants. Our random contract keeps one key for good, and <a href="/docs/council/#what-a-member-checks">council members</a> make sure it's the one in use. The <a href="/explorer/#random">explorer</a> checks every value as it arrives.</p>
 </section>
 </article>

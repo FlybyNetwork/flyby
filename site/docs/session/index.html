@@ -1,24 +1,9 @@
-<title>The contract on the session</title>
-<meta name="description" content="Receive and release delegated records in a Thruput contract." />
+<title>Session contract</title>
+<meta name="description" content="Receive and release locked records in a Thruput contract." />
 <article>
-  <h1>The contract on the session</h1>
-  <p class="lede">It changes the state, as fast as blocks come. Two functions let it hold records from Stellar.</p>
-          <p>
-            This contract is Rust, but not Soroban. It runs on <a href="https://github.com/thruputchain">Thruput</a>,
-            the engine under a session, and uses <code>flyby-engine</code>. Ordinary Thruput contracts run on
-            a session unchanged; the two functions below are what lets one hold records. If you know Soroban:
-          </p>
-          <div class="wide" tabindex="0" role="region" aria-label="Soroban and Thruput"><table class="plain">
-            <thead><tr><th>In Soroban</th><th>On the session</th></tr></thead>
-            <tbody>
-              <tr><td><code>user.require_auth()</code></td><td><code>get_caller()</code>, who signed the call or the contract that made it</td></tr>
-              <tr><td><code>env.storage()</code> and a key</td><td>Fields of the contract, such as <code>Map&lt;u64, Value&lt;u64>></code>, with <code>.at(&amp;key)</code> to read and <code>.at_mut(&amp;key)</code> to write. A <code>Value</code> has <code>get</code> and <code>set</code>, a <code>Balance</code> has <code>get</code>, <code>increase</code> and <code>decrease</code>, which undoes the call where it would go below zero. <a href="https://docs.rs/thruput-sdk/latest/thruput_sdk/storage/">All of them</a></td></tr>
-              <tr><td><code>Err(Error::TooBig)</code></td><td><code>ensure(small, Error::TooBig)</code>, which undoes the call</td></tr>
-              <tr><td><code>env.ledger().timestamp()</code></td><td><code>get_block_timepoint()</code>, in nanoseconds</td></tr>
-              <tr><td><code>env.events()</code></td><td><code>log_event(&amp;event)</code></td></tr>
-            </tbody>
-          </table></div>
-          <pre data-src="engine/sdk/src/lib.rs"><code>/// Implemented by a contract that runs delegated records.
+<h1>Session contract</h1>
+<p class="lede">This contract changes your state, as fast as blocks come. Two functions let it hold records from Stellar.</p>
+<pre data-src="engine/sdk/src/lib.rs"><code>/// Implemented by a contract that runs delegated records.
 pub trait FlybyApp {
     /// A record arrived. Check the caller is the port and that `app` is your
     /// own contract on Stellar: anyone can delegate a record to any contract.
@@ -36,11 +21,8 @@ pub trait FlybyApp {
     /// the caller is the port's operator.
     fn flyby_release(&amp;mut self, delegation: u64);
 }</code></pre>
-          <p>
-            Anyone can delegate a record to any contract, so check that the caller is the port and that
-            <code>app</code> is your own contract on Stellar.
-          </p>
-          <pre data-src="engine/counter/src/lib.rs"><code>fn flyby_receive(
+<p>In code a lock is a <code>delegation</code>, and <code>flyby_receive</code> takes the locked record in. Anyone can lock a record for your contract. Check that the caller is the port and <code>app</code> is your contract on Stellar:</p>
+<pre data-src="engine/counter/src/lib.rs"><code>fn flyby_receive(
     &amp;mut self,
     delegation: u64,
     app: &amp;StellarAddress,
@@ -81,20 +63,31 @@ fn flyby_release(&amp;mut self, delegation: u64) {
     port.client().release(delegation, state);
 }</code></pre>
 <section id="one-block">
-<h2>Two calls in one block</h2>
-          <p>
-            Calls of one block run side by side, and each sees the state as it was before that block. This is where
-            a session differs most from Soroban, and the wrong kind of write loses changes without an error.
-          </p>
-          <ul>
-            <li>To count, use a <code>Balance</code> and <code>increase</code>. Any number of those fit in one block, and all count.</li>
-            <li>To read a value and then change it, write it with <code>set_exclusive</code>. Of two such calls one waits for a later block by itself, and then sees what the other did.</li>
-            <li>Plain <code>set</code> is only for what does not depend on the value from before. When two calls read 4 and both <code>set</code> 5, both succeed, and one of the two is lost.</li>
-          </ul>
-          <p>The dice game writes each game like this:</p>
-          <pre data-src="apps/dice/contract/src/lib.rs"><code>/// Exclusive, so a roll and a bank in one block cannot both count.
+<h2>Calls in one block</h2>
+<p>Calls in a block all see the state from before it. The wrong kind of write loses changes without an error.</p>
+<ul>
+<li>To count, use a <code>Balance</code> and <code>increase</code>. Any number of those fit in one block.</li>
+<li>To change a value you've read, use <code>set_exclusive</code>. Of two such calls, one waits for a later block and sees what the other did.</li>
+<li>Use <code>set</code> only if the old value doesn't matter. If two calls read 4 and both <code>set</code> 5, both succeed and one is lost.</li>
+</ul>
+<p>The dice game writes each game like this:</p>
+<pre data-src="apps/dice/contract/src/lib.rs"><code>/// Exclusive, so a roll and a bank in one block cannot both count.
 fn put(&amp;mut self, delegation: u64, game: &amp;Game) {
     self.games.at_mut(&amp;delegation).set_exclusive(game);
 }</code></pre>
+</section>
+<section id="from-soroban">
+<h2>Soroban equivalents</h2>
+<p>This contract runs on <a href="https://github.com/thruputchain">Thruput</a> and uses <code>flyby-engine</code>. Ordinary Thruput contracts run on a session unchanged.</p>
+<div class="wide" tabindex="0" role="region" aria-label="Soroban and Thruput"><table class="plain">
+<thead><tr><th>In Soroban</th><th>On the session</th></tr></thead>
+<tbody>
+<tr><td><code>user.require_auth()</code></td><td><code>get_caller()</code>, the signer or the calling contract</td></tr>
+<tr><td><code>env.storage()</code> and a key</td><td>Fields such as <code>Map&lt;u64, Value&lt;u64>></code>. Read with <code>.at(&amp;key)</code>, write with <code>.at_mut(&amp;key)</code>. A <code>Value</code> has <code>get</code> and <code>set</code>. A <code>Balance</code> has <code>get</code>, <code>increase</code> and <code>decrease</code>, which undoes the call if it would go below zero. <a href="https://docs.rs/thruput-sdk/latest/thruput_sdk/storage/">All of them</a></td></tr>
+<tr><td><code>Err(Error::TooBig)</code></td><td><code>ensure(small, Error::TooBig)</code>, which undoes the call</td></tr>
+<tr><td><code>env.ledger().timestamp()</code></td><td><code>get_block_timepoint()</code>, in nanoseconds</td></tr>
+<tr><td><code>env.events()</code></td><td><code>log_event(&amp;event)</code></td></tr>
+</tbody>
+</table></div>
 </section>
 </article>

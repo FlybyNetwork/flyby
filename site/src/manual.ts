@@ -11,10 +11,10 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
   {
     group: "Start",
     pages: [
-      ["/docs/", "What Flyby is"],
+      ["/docs/", "Overview"],
       ["/docs/quickstart/", "Quickstart"],
       ["/docs/first-app/", "Your first app"],
-      ["/docs/concepts/", "How a session works"],
+      ["/docs/concepts/", "Sessions"],
       ["/docs/local/", "Run it locally"],
       ["/docs/online/", "Put it online"],
     ],
@@ -22,8 +22,8 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
   {
     group: "Build",
     pages: [
-      ["/docs/stellar/", "The contract on Stellar"],
-      ["/docs/session/", "The contract on the session"],
+      ["/docs/stellar/", "Stellar contract"],
+      ["/docs/session/", "Session contract"],
       ["/docs/commits/", "Commits and actions"],
       ["/docs/keys/", "Session keys"],
       ["/docs/timers/", "Timers"],
@@ -63,9 +63,9 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
     pages: [
       ["/docs/operator/", "Run an operator"],
       ["/docs/council/", "A council"],
-      ["/docs/troubleshooting/", "When something goes wrong"],
+      ["/docs/troubleshooting/", "Troubleshooting"],
       ["/docs/faq/", "Questions"],
-      ["/docs/changelog/", "What changed"],
+      ["/docs/changelog/", "Changelog"],
     ],
   },
 ];
