@@ -167,8 +167,8 @@ silent, your contract takes its record back.
 - **The gateway** (`gateway`) runs the engine, carries both directions, and serves
   apps. It can stop and restart at any point without losing or repeating a record, a
   deposit or an action.
-  Five minutes after the last call it slows to 2 blocks a second, or 5 seconds after the
-  last look at a page that shows its height, since every block is kept on disk.
+  Every block is kept on disk, so five seconds after the last call, or look at a page that
+  shows the height, our engine makes about ten a second, and five minutes after it 2.
 - **The SDK** is three small libraries: `stellar/sdk` and `engine/sdk` for
   contracts, `sdk` for TypeScript.
 - **The page** (`site`) reads the hub's events from a Stellar node, not from the gateway.

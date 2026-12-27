@@ -46,7 +46,7 @@ test("an engine that makes blocks on demand makes them steadily while someone is
   assert.equal(pace.blockMs(), 500);
 });
 
-test("once calls make the blocks no empty ones come between, and a little less than that changes nothing", async (t) => {
+test("once calls make the blocks no empty ones come between, and none come steadily for nobody", async (t) => {
   const { url, said, becomes } = await engine(t);
   let [calls, each, at] = [0, 0, performance.now()];
   const sent = () => {
@@ -59,6 +59,8 @@ test("once calls make the blocks no empty ones come between, and a little less t
     each = perSecond;
   };
   const pace = startPace(url, 10, failed, 60_000, undefined, true, sent);
+  const looking = setInterval(() => pace.shown(), 1000);
+  t.after(() => clearInterval(looking));
   t.after(pace.stop);
   await becomes(GAP_MS, 9);
   make(50);
@@ -72,6 +74,12 @@ test("once calls make the blocks no empty ones come between, and a little less t
   make(20);
   await becomes(GAP_MS, 9);
   assert.equal(said.mode, "instant");
+  clearInterval(looking);
+  await sleep(5000);
+  await becomes(GAP_MS, HEARTBEAT_MS);
+  assert.equal(pace.blockMs(), 10, "still awake, with nobody at it");
+  await pace.called();
+  await becomes(GAP_MS, 9);
 });
 
 test("a council has to run each block, so none comes without need, and it is waited for while it rests too", async (t) => {

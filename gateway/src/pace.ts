@@ -15,8 +15,9 @@ export const GAP_MS = 2;
 export const HEARTBEAT_MS = 100;
 /** Calls a second from which they make the blocks, as an empty one in between holds up the next call, and below which they no longer do. */
 const [BUSY, CALM] = [90, 60];
-/** How long a page that shows the height counts as someone being there. It asks again every second or two. */
-const SHOWS_MS = 5000;
+/** Blocks come steadily for this long after a call, or a look at a page that shows the height, which asks every second
+ * or two. A stray call must not fill the disk for as long as it keeps the session awake. */
+const HERE_MS = 5000;
 
 export type Pace = ReturnType<typeof startPace>;
 
@@ -35,7 +36,9 @@ export function startPace(
 ) {
   const idleMs = Math.max(IDLE_MS, fastMs);
   const stop = new AbortController();
-  let until = Date.now() + lingerMs;
+  // By a clock that nobody sets.
+  let until = performance.now() + lingerMs;
+  let here = performance.now() + HERE_MS;
   let sparing = false;
   let busy = false;
   let counted = { calls: sent(), at: performance.now() };
@@ -54,7 +57,7 @@ export function startPace(
     // Calls of background programs come while it rests too, and a council that is behind has to be waited for then as well.
     const gap = sparing ? ms : quickMs > fastMs ? quickMs : GAP_MS;
     // An empty block takes a little time too, so that one asked for every 9 ms comes every 10.
-    const steady = ms === fastMs && !sparing && !busy && !behind;
+    const steady = ms === fastMs && performance.now() < here && !sparing && !busy && !behind;
     return { mode: "instant", minGapMilliseconds: gap, heartbeatMilliseconds: steady ? Math.ceil(ms * 0.9) : Math.max(ms, HEARTBEAT_MS) };
   }
 
@@ -99,7 +102,7 @@ export function startPace(
     while (!stop.signal.aborted) {
       await wait();
       count();
-      await set(Date.now() < until && !sparing ? quickMs : idleMs);
+      await set(performance.now() < until && !sparing ? quickMs : idleMs);
       await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
     }
   })();
@@ -108,14 +111,16 @@ export function startPace(
     blockMs: () => blockMs,
     /** Someone made a call or began to follow events. */
     async called() {
-      until = Math.max(until, Date.now() + lingerMs);
+      here = performance.now() + HERE_MS;
+      until = Math.max(until, performance.now() + lingerMs);
       if (sparing || (blockMs === quickMs && !unsure)) return;
       const faster = hurry();
       if (!onDemand) await faster;
     },
     /** A page shows the height to someone. */
     shown() {
-      until = Math.max(until, Date.now() + SHOWS_MS);
+      here = performance.now() + HERE_MS;
+      until = Math.max(until, here);
       if (!sparing && blockMs !== quickMs) void hurry();
     },
     /** Whether to run slowly even with someone there. */
