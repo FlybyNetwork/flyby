@@ -126,7 +126,9 @@ export class Chart {
   private canvas: HTMLCanvasElement;
   /** Row height in dollars. */
   private step: number;
-  private digits: number;
+  /** Kept, as to make one for every price would take a fifth of a frame's drawing. */
+  private rowFormat: Intl.NumberFormat;
+  private priceFormat: Intl.NumberFormat;
   private pen: CanvasRenderingContext2D;
   private middle = 0;
   private rows = ROWS;
@@ -159,7 +161,8 @@ export class Chart {
   constructor(canvas: HTMLCanvasElement, { row, digits }: Pair, tapped: (column: number, row: number) => void) {
     this.canvas = canvas;
     this.step = Number(row) / 1e8;
-    this.digits = digits;
+    this.rowFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: this.step < 1 ? 5 : 0, maximumFractionDigits: 8 });
+    this.priceFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
     this.pen = canvas.getContext("2d")!;
     const style = getComputedStyle(canvas);
     this.colours = Object.fromEntries(NAMES.map((name) => [name, style.getPropertyValue(`--${name}`).trim()])) as Record<Name, string>;
@@ -276,7 +279,7 @@ export class Chart {
 
   /** The lowest price of a row, in dollars. */
   label(row: number) {
-    return (row * this.step).toLocaleString("en-US", { minimumFractionDigits: this.step < 1 ? 5 : 0, maximumFractionDigits: 8 });
+    return this.rowFormat.format(row * this.step);
   }
 
   /** The lowest row to ask for. */
@@ -343,7 +346,8 @@ export class Chart {
     pen.rect(0, 0, width, height);
     pen.clip();
     this.grid(first, end, tip.x, this.x(firstOnSale(now, lead) * COLUMN * 1000), width, height);
-    const text = Math.max(11, Math.min(16, columnWidth / 7.4, rowHeight / 3));
+    // In half pixels: a size that is new in every frame has all its letters made again.
+    const text = Math.round(2 * Math.max(11, Math.min(16, columnWidth / 7.4, rowHeight / 3))) / 2;
     this.squares(first, end, columnWidth, rowHeight, text, width, step, marked, mine, at, stake, back);
     this.fade(width, height);
     this.closing(tip.x, gate, height);
@@ -584,7 +588,7 @@ export class Chart {
     const { pen, colours } = this;
     const { width, height, small } = this.size;
     const size = small ? 10 : 11;
-    const label = price.toLocaleString("en-US", small && this.step >= 1 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: this.digits, maximumFractionDigits: this.digits });
+    const label = (small && this.step >= 1 ? this.rowFormat : this.priceFormat).format(small && this.step >= 1 ? Math.round(price) : price);
     const tagged = Math.ceil(label.length * this.figure(size)) + 10;
     this.tag = tagged + 6;
     const now = Math.min(height - 9, Math.max(9, tip));
@@ -757,7 +761,7 @@ export class Chart {
     const side = width < 60 ? 5 : 6;
     const inset = width < 60 ? 5 : 7;
     // In a low row more would run into the odds.
-    const room = height < 44 ? 2 : SHOWN;
+    const room = height < 52 ? 2 : SHOWN;
     for (let i = 0; i < Math.min(room, there.length); i++) {
       const one = there[i]!;
       const left = x + inset + i * (side + 3);
