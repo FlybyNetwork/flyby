@@ -1,5 +1,5 @@
 import { type ContractSigner, engineAddress, type Flyby, gas, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account, TooLittle } from "../../account.ts";
 import type { SignedIn } from "../../signin.ts";
 import { WalletError } from "../../wallet.ts";
@@ -9,10 +9,10 @@ import { Exchange } from "./exchange.ts";
 export const START = 1000;
 
 export const steps = (how: SignedIn["how"]) => [
-  "Look up your account on Stellar",
-  `Deposit ${START.toLocaleString("en")} test XLM, which you approve ${how === "wallet" ? "in your wallet" : "with your passkey"}`,
-  "Wait for it to reach the exchange",
-  `Let the exchange take what you trade, up to ${(START * 1000).toLocaleString("en")} of each`,
+  "Getting your account ready",
+  `Approve ${START.toLocaleString("en")} test XLM ${how === "wallet" ? "in your wallet" : "with your passkey"}`,
+  `Depositing ${START.toLocaleString("en")} test XLM`,
+  "Letting the exchange take what you trade",
 ];
 
 type At = (step: number) => void;
@@ -38,6 +38,11 @@ export class Trader extends Account {
     const dollar = token("TESTUSD");
     super(flyby, app, { name: "exchange", start: BigInt(START) * TOKEN, spends: [token("XLM"), dollar] });
     this.dollar = dollar;
+  }
+
+  /** Where this browser keeps what the player put in: for this exchange only, as another one starts from nothing. */
+  get putInAt() {
+    return `exchange-put-in-${toBase58(this.app)}-${toBase58(this.address)}`;
   }
 
   dollars() {
