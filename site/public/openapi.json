@@ -441,6 +441,179 @@
           }
         }
       }
+    },
+    "/names": {
+      "get": {
+        "operationId": "getNames",
+        "summary": "What players are called",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "query",
+            "required": true,
+            "description": "Up to 100 accounts on the session, with commas between them",
+            "schema": {
+              "type": "string"
+            },
+            "example": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The names of those who have one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "names",
+                    "at"
+                  ],
+                  "properties": {
+                    "names": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "at": {
+                      "type": "integer",
+                      "description": "The gateway's clock, in milliseconds"
+                    }
+                  }
+                },
+                "example": {
+                  "names": {
+                    "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG": "Late Phase 59"
+                  },
+                  "at": 1798416000000
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "More than 100 accounts",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "setName",
+        "summary": "Sets the name of the player who signs it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "name",
+                  "at",
+                  "signature"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "The player's Ed25519 key in base58"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "2 to 16 characters of one alphabet. An empty one takes the last away"
+                  },
+                  "at": {
+                    "type": "integer",
+                    "description": "The time in milliseconds, at most five minutes off and later than that of the last name"
+                  },
+                  "signature": {
+                    "type": "string",
+                    "description": "Of the bytes that nameMessage(name, at) in @flyby/sdk gives, in base58"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The name as it is kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "name": "Late Phase 59"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signature is not that of the key",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The time is too far off, or not later than that of the last name",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name is not possible, in a sentence for the player",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many. Wait and try again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
