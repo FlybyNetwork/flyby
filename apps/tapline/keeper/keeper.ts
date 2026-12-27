@@ -15,8 +15,6 @@ import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 
 const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url);
-/** Opening is refused within a second of the start; this leaves time to spare. */
-const FIRST = 2;
 /** Settlements under way at once. The gateway answers only so many calls a second,
  * and a rush of taps must leave room to open and close columns. */
 const MOST_SETTLING = 32;
@@ -188,9 +186,11 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     },
   });
 
+  // Opening is refused as sales are over; this leaves time to spare.
+  const first = 1 + Math.ceil(Number(options.pair.lead) / COLUMN);
   const timer = setInterval(() => {
     const now = columnAt(Date.now());
-    for (let column = now + FIRST; column <= now + COLUMNS && !options.ending; column++) {
+    for (let column = now + first; column <= now + COLUMNS && !options.ending; column++) {
       if (columns.has(column) || !isSold(column) || Date.now() < resting) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {

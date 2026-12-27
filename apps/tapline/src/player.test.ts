@@ -177,7 +177,7 @@ test("a look back that ends before the player's own taps says so", async () => {
     wallet: () => ({ account: { address: address(2) } }),
     client: { getEvents: async () => ({ events: [], nextCursor: String(++pages) }) },
   } as unknown as Flyby;
-  assert.deepEqual(await new Player(flyby, address(1)).history(), { taps: [], settlements: [], isWhole: false });
+  assert.deepEqual(await new Player(flyby, address(1)).history(), { taps: [], settlements: [], blocks: [], isWhole: false });
   assert.equal(pages, 20);
 });
 

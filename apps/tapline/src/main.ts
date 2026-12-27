@@ -416,13 +416,17 @@ async function open() {
     () => !document.hidden,
   );
   document.addEventListener("visibilitychange", wins.show);
-  let isBefore = true;
-  /** What the stream may have missed of the other board. What ended before this page opened is no news. */
+  // Each board is a page of its own, and a square may win while one makes way for the other.
+  const left = `tapline-seen-${[market.app, other?.app].sort().join()}`;
+  const last = sessionStorage.getItem(left);
+  let [seen, newest] = [last ? BigInt(last) : undefined, 0n];
+  addEventListener("pagehide", () => newest && sessionStorage.setItem(left, String(newest)));
+  /** What the stream missed of the other board, since the last block that a board in this tab saw. */
   const missed = async () => {
     // Who never tapped has no bets there, and need not search the session's past for them.
-    const found = news(told, elsewhere && localStorage.getItem(TAPPED) ? (await elsewhere.history()).settlements : []);
-    if (!isBefore) wins.add(found);
-    isBefore = false;
+    const { settlements, blocks } = elsewhere && localStorage.getItem(TAPPED) ? await elsewhere.history() : { settlements: [], blocks: [] };
+    const since = (seen ??= blocks.reduce((a, b) => (a > b ? a : b), 0n));
+    wins.add(news(told, settlements.filter((_, i) => blocks[i]! > since)));
   };
   player = new Player(flyby, app);
   whenClosing(flyby);
@@ -478,6 +482,7 @@ async function open() {
     take: (events) => {
       let mine = false;
       for (const e of events) {
+        newest = BigInt(e.block);
         const quote = flyby_engine.v0_1.PriceEvent.decode(e);
         if (quote) {
           const at = Number(quote.fields.at / 1_000_000n);
