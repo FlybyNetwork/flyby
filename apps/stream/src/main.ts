@@ -75,7 +75,7 @@ let put = 0n;
 const isUnpaid = () => !!now?.over && !put && !now.paid;
 /** Only the browser that opened it can put the first money in, and pause it. */
 const isMine = () => !watched && !!now && toBase58(now.from) === toBase58(me.address);
-/** How much of what each stream paid out Stellar has. */
+/** How much of what each stream paid out Stellar has, once that is known. */
 const arrived = new Map<bigint, bigint>();
 const landed = () => (now && arrived.get(now.id)) ?? 0n;
 /** How long it took to pause it or have it go on, from the press until the session had it. */
@@ -136,9 +136,11 @@ const { on, say, draw } = buttons(() => [
   $("payer").textContent = isUnpaid() ? "Paid in" : now?.over ? "Not earned" : !watched ? "You pay" : now ? `${brief(fromEngine(now.payer))} pays` : "";
   $("holds").textContent = isUnpaid() ? "" : now?.over ? `goes back to ${watched ? "them" : "you"}` : isOpen ? (watched ? "not earned yet" : "still yours") : "to pay";
   $("how").textContent = isPaused ? "earned, paused" : "earned";
+  const isKnown = !now || arrived.has(now.id);
+  $("there").hidden = !isKnown;
   $("paid").textContent = xlm(landed());
-  $("coming").hidden = !now || now.paid <= landed();
-  $("coming").textContent = `${xlm((now?.paid ?? 0n) - landed())} XLM on its way to Stellar`;
+  $("coming").hidden = !now || (isKnown && now.paid <= landed());
+  $("coming").textContent = isKnown ? `${xlm((now?.paid ?? 0n) - landed())} XLM on its way to Stellar` : `Asking Stellar how much of ${xlm(now!.paid)} XLM has arrived`;
   $("hand").hidden = !!watched || !now || isUnpaid();
   if (now) $<HTMLAnchorElement>("link").href = page(now.id);
   // Before there is one, nobody is named yet.
@@ -168,7 +170,7 @@ function count() {
   $("rest").textContent = coins(whole - sum);
   const share = (part: bigint) => (now && whole ? String(Number((part * 10_000n) / whole) / 10_000) : "0");
   $("tape").style.setProperty("--earned", share(sum));
-  $("tape").style.setProperty("--paid", share(now?.paid ?? 0n));
+  $("tape").style.setProperty("--paid", share(landed()));
   requestAnimationFrame(count);
 }
 
@@ -189,8 +191,6 @@ async function read() {
 }
 
 function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
-  // Once the next one is on its way, the last one is gone.
-  if (found?.over && !$("steps").hidden) found = undefined;
   // The list of another stream goes at once: finding this one's can take a while.
   if (found?.id !== now?.id) {
     $("payouts").replaceChildren();
@@ -202,6 +202,7 @@ function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
     put = all();
     if (!watched) me.put = put;
   }
+  if (now && !now.paid) arrived.set(now.id, 0n);
   draw();
   void list();
   void follow();
@@ -216,7 +217,9 @@ async function follow() {
   if (awaited === mine) return;
   awaited = mine;
   const has = (amount: bigint) => {
-    if ((arrived.get(id) ?? 0n) < amount) arrived.set(id, amount);
+    // One that the page has not read yet may be on its way as well.
+    const there = amount > 0n ? amount : 0n;
+    if (!arrived.has(id) || arrived.get(id)! < there) arrived.set(id, there);
     draw();
   };
   try {
@@ -321,10 +324,10 @@ async function start() {
   }
   const who = await signIn.need();
   reached(0);
-  // On a slow line the passkey would never be asked for in time if the second press asked all of this again.
+  // On a slow line the passkey would never be asked for in time if the second press asked all of this again. What it asks is
+  // whether another one was opened meanwhile, which is a single question.
   const isLooked = looked?.of === `${who.address} ${named}` && performance.now() - looked.at < 60_000;
-  if (isLooked) await again();
-  else await found().catch((e) => {
+  await found().catch((e) => {
     console.warn("Could not read Stellar:", e);
     throw new Told("Stellar didn't answer, so nothing was started. Try again in a moment.");
   });
@@ -390,8 +393,8 @@ on("pause", "", async () => {
   took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press. On Stellar alone it's a signature and the next ledger, about 5 s.`;
   await again();
   return "";
-  // An end takes Stellar a while, and the worker goes on earning until then.
-}, "end");
+  // Both can wait for Stellar for a while, and the worker goes on earning until then.
+}, ["end", "out"]);
 $("copy").addEventListener("click", () => {
   navigator.clipboard.writeText(page(now!.id)).then(() => {
     $("copy").textContent = "Copied";

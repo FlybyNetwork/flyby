@@ -1,4 +1,4 @@
-import { clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
@@ -15,6 +15,8 @@ const { CollectEvent, OverEvent } = stream.v0_1;
 export const START = 100;
 /** The most seconds that a stream can run, as in stellar/src/lib.rs. */
 export const LONGEST = 258_600;
+/** So many are looked up at the same time. */
+const ABREAST = 5;
 /** Of two streams the one that was opened last. The other ends by itself. */
 const later = (one: string, other: string) => (BigInt(JSON.parse(one).session) > BigInt(JSON.parse(other).session) ? one : other);
 
@@ -28,6 +30,8 @@ interface Place {
 
 export class Payer extends Account {
   #contract: string;
+  /** Up to which number none of a payer's runs any more. */
+  #done = new Map<string, number>();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -80,9 +84,11 @@ export class Payer extends Account {
     await this.call(collect.invocation(this.app, gas(), { id }), collect);
   }
 
-  /** Stops the pay at once, or has it go on. Only the browser that opened the stream may. */
+  /** Stops the pay at once, or has it go on. Only the browser that opened the stream may. It moves no money, so it waits for no
+   * other call, as a cash-out can take a while. */
   async pause(id: bigint, paused: boolean) {
-    await this.call(pause.invocation(this.app, gas(), { id, paused }), pause);
+    const { receipt } = await run(this.wallet, pause.invocation(this.app, gas(), { id, paused }), pause);
+    this.changed(receipt.blockHeight);
   }
 
   /** Waits until Stellar has paid the worker all that this stream has sent them by now. Tells first how much of it is still to come. */
@@ -123,14 +129,28 @@ export class Payer extends Account {
     return this.flyby.paidOut(token, { events: [last.event] }, to);
   }
 
-  /** Looks on Stellar for the last stream of whoever signed in that still runs, among their newest five, and keeps it as the last
-   * one here: another browser may have opened it. */
+  /** Looks on Stellar for the last stream of whoever signed in that still runs, and keeps it as the last one here: another
+   * browser may have opened it. */
   async find(payer: string, home: Pick<Home, "streams" | "stream"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
-    const count = (await home.streams({ payer })).result;
-    const ids = [1n, 2n, 3n, 4n, 5n].filter((back) => back <= count).map((back) => count - back);
-    const last = await Promise.all(ids.map(async (id) => ({ id, ...(await home.stream({ payer, id })).result.unwrap() })));
-    const one = last.find(({ over, operator }) => !over && operator === this.flyby.status.operator);
-    if (one) localStorage.setItem(this.#saved, JSON.stringify({ id: String(one.id), session: String(one.session), payer }));
+    const before = localStorage.getItem(this.#saved);
+    const all = Number((await home.streams({ payer })).result);
+    let areDone = true;
+    for (let count = all; count > (this.#done.get(payer) ?? 0); count -= ABREAST) {
+      const ids = Array.from({ length: Math.min(count, ABREAST) }, (_, i) => BigInt(count - 1 - i));
+      const newest = await Promise.all(ids.map(async (id) => {
+        const one = { id, ...(await home.stream({ payer, id })).result.unwrap() };
+        if (one.over || one.operator !== this.flyby.status.operator) return { ...one, runs: false };
+        // The session knows first that one is over, but only what Stellar has is final.
+        areDone = false;
+        return { ...one, runs: !(await this.look(one.session))?.over };
+      }));
+      const one = newest.find(({ runs }) => runs);
+      if (!one) continue;
+      // Another tab may have opened one meanwhile.
+      if (localStorage.getItem(this.#saved) === before) localStorage.setItem(this.#saved, JSON.stringify({ id: String(one.id), session: String(one.session), payer }));
+      return;
+    }
+    if (areDone) this.#done.set(payer, all);
   }
 
   /** Pays everyone, in case the timer did not. */

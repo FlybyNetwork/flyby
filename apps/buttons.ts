@@ -53,8 +53,8 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
   /** Those at work. */
   const busy = new Set<string>();
   /** What may be pressed while another one is at work. */
-  const beside = new Map<string, string>();
-  const isFree = (id: string) => !busy.size || (busy.size === 1 && busy.has(beside.get(id)!));
+  const beside = new Map<string, string[]>();
+  const isFree = (id: string) => !busy.size || (busy.size === 1 && !!beside.get(id)?.some((other) => busy.has(other)));
   const say = (text: string) => { $("notice").textContent = text; };
 
   function draw() {
@@ -63,9 +63,9 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
     drawn(busy.size > 0);
   }
 
-  /** `work` returns what to say once it is done, or nothing if its events say it. `during` is the one other button that it need not wait for. */
-  function on(id: string, doing: string, work: () => Promise<string>, during?: string) {
-    if (during) beside.set(id, during);
+  /** `work` returns what to say once it is done, or nothing if its events say it. `during` has the other buttons that it need not wait for. */
+  function on(id: string, doing: string, work: () => Promise<string>, during: string[] = []) {
+    beside.set(id, during);
     const button = $<HTMLButtonElement>(id);
     button.addEventListener("click", async (event) => {
       event.preventDefault();

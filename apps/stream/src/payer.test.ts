@@ -7,7 +7,7 @@ import { toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { earned, needed, Payer } from "./payer.ts";
-import { stream as types } from "./stream.ts";
+import { Streams, stream as types } from "./stream.ts";
 
 const at = (seconds: number) => BigInt(seconds) * 1_000_000_000n;
 const stream = { per_second: 5n, since: at(100), ends: at(160), time: at(60), left: 200n, owed: 3n, paid: 10n } as types.v0_1.Stream;
@@ -79,35 +79,54 @@ test("each player has a stream of their own, and one from before there was a sig
   assert.equal(localStorage.getItem(another), "theirs");
 });
 
-test("a stream that another browser opened is found on Stellar, if it still runs on this session", async () => {
+test("a stream that another browser opened is found on Stellar, if it still runs on this session", async (t) => {
+  const mine = `${place}-${toBase58(address(2))}`;
+  /** Looks among streams that are over on Stellar but for these, and gives the one kept and what was asked. */
+  const find = async (count: number, those: Record<number, { over?: boolean; operator?: number; session?: bigint }>, me = payer().me) => {
+    const seen: string[] = [];
+    t.mock.method(me, "look", async (session: bigint) => (seen.push(`session ${session}`), { over: session === 60n }));
+    await me.find(passkey, {
+      streams: async () => (seen.push("streams"), { result: BigInt(count) }),
+      stream: async ({ payer, id }: { payer: string; id: bigint }) => {
+        assert.equal(payer, passkey);
+        seen.push(`stream ${id}`);
+        return { result: { unwrap: () => ({ over: !those[Number(id)], operator: 1, session: id + 10n, ...those[Number(id)] }) } };
+      },
+    } as unknown as Parameters<typeof me.find>[1]);
+    const found = me.place;
+    localStorage.removeItem(mine);
+    return { me, seen, found };
+  };
+  assert.equal((await find(0, {})).found, undefined, "they never had one");
+  assert.equal((await find(3, {})).found, undefined);
+  assert.equal((await find(3, { 2: { operator: 2 } })).found, undefined, "it runs on another session");
+  assert.deepEqual((await find(3, { 2: {} })).found, { id: 2n, session: 12n, payer: passkey });
+  assert.deepEqual((await find(3, { 1: {} })).found, { id: 1n, session: 11n, payer: passkey }, "a short one was opened after it, and is over");
+  const ended = await find(3, { 2: { session: 60n } });
+  assert.equal(ended.found, undefined, "the session ended it, and Stellar has yet to hear of it");
+  assert.equal((await find(3, { 2: {} }, ended.me)).found?.id, 2n, "a crash undid that");
+  localStorage.setItem(mine, JSON.stringify({ id: "2", session: "5", payer: Keypair.random().publicKey() }));
+  assert.deepEqual((await find(3, { 2: {} })).found, { id: 2n, session: 12n, payer: passkey }, "another payer's has the same number");
+  // However many came after it.
+  assert.equal((await find(23, { 0: {} })).found?.id, 0n);
+  // Those that are over stay so, and only later ones are asked for.
+  const { me, seen } = await find(7, {});
+  assert.equal(seen.length, 8);
+  assert.deepEqual((await find(7, {}, me)).seen, ["streams"]);
+  const later = await find(8, { 7: {} }, me);
+  assert.deepEqual([later.found?.id, later.seen.includes("stream 1")], [7n, false]);
+});
+
+test("a pause waits for no other call of this player", async (t) => {
   const { me } = payer();
-  const now = { over: false, operator: 1, session: 6n };
-  /** What those before the newest are like. */
-  let older: object = { over: true };
-  let count = 0n;
-  const home = {
-    streams: async () => ({ result: count }),
-    stream: async ({ payer, id }: { payer: string; id: bigint }) => (assert.equal(payer, passkey), { result: { unwrap: () => (id === count - 1n ? now : { ...now, ...older, session: id }) } }),
-  } as unknown as Parameters<typeof me.find>[1];
-  await me.find(passkey, home);
-  assert.equal(me.place, undefined, "they never had one");
-  count = 3n;
-  for (const other of [{ over: true }, { operator: 2 }]) {
-    Object.assign(now, { over: false, operator: 1 }, other);
-    await me.find(passkey, home);
-    assert.equal(me.place, undefined);
-  }
-  Object.assign(now, { over: false, operator: 1 });
-  await me.find(passkey, home);
-  assert.deepEqual(me.place, { id: 2n, session: 6n, payer: passkey });
-  localStorage.setItem(`${place}-${toBase58(address(2))}`, JSON.stringify({ id: "2", session: "5", payer: Keypair.random().publicKey() }));
-  await me.find(passkey, home);
-  assert.deepEqual(me.place, { id: 2n, session: 6n, payer: passkey }, "another payer's has the same number");
-  // A short one was opened after it, and is over.
-  Object.assign(now, { over: true });
-  older = { over: false };
-  await me.find(passkey, home);
-  assert.deepEqual(me.place, { id: 1n, session: 1n, payer: passkey });
+  const { wallet, inTurn } = me as unknown as { wallet: object; inTurn(send: () => Promise<void>): Promise<void> };
+  const sent: unknown[] = [];
+  t.mock.method(Streams.v0_1.pause, "invocation", (_app: unknown, _gas: unknown, args: unknown) => args);
+  Object.assign(wallet, { executeAndWait: async ({ invocation }: { invocation: unknown }) => (sent.push(invocation), { receipt: { success: true, events: [], blockHeight: 3n } }) });
+  // A cash-out that Stellar does not answer.
+  void inTurn.call(me, () => new Promise(() => {}));
+  await me.pause(7n, true);
+  assert.deepEqual(sent, [{ id: 7n, paused: true }]);
 });
 
 /** A call's events: what it had the token send, and which stream that was for. */

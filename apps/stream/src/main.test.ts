@@ -15,7 +15,7 @@ class Part {
   disabled = false;
   ariaDisabled = "false";
   children: Part[] = [];
-  style = { setProperty() {} };
+  style = { vars: {} as Record<string, string>, setProperty(name: string, value: string) { this.vars[name] = value; } };
   classes = new Set<string>();
   classList = { toggle: (name: string, on: boolean) => void this.classes[on ? "add" : "delete"](name) };
   pressed: ((e: object) => unknown)[] = [];
@@ -30,6 +30,7 @@ class Part {
 const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const frames: (() => void)[] = [];
+const frame = () => { for (const draw of frames.splice(0)) draw(); };
 const BUTTONS = ["open", "fund", "pause", "end", "close", "collect", "out", "copy"];
 Object.assign(globalThis, {
   document: {
@@ -72,6 +73,7 @@ mock.module("./payer.ts", { namedExports: {
     address = from;
     landed = async (_id: bigint, to: string, coming: (amount: bigint) => void) => {
       assert.equal(to, worker);
+      if (isSilent) throw new Error("Stellar is silent");
       coming(unpaid);
       return stellar;
     };
@@ -124,10 +126,12 @@ mock.module("../../signin.ts", { namedExports: {
   NotSignedIn: class extends Error {}, pageOf: (address: string) => `see ${address}`,
   startSignIn: () => ({ who: { address: "ME", how }, need: async () => ({ address: "ME", how }), wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
+/** Holds up a cash-out. */
+let paying = Promise.resolve();
 /** Holds up what an end on Stellar does on the session. */
 let ending = Promise.resolve();
 mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
-mock.module("../../trust.ts", { namedExports: { payable: async () => void stellarAsked.push("payable") } });
+mock.module("../../trust.ts", { namedExports: { payable: async () => (stellarAsked.push("payable"), paying) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
 test("what was sent cannot be sent again before the page has read what is left to send", async () => {
@@ -212,6 +216,20 @@ test("a pause stops the count and the coins at once, and says how long this pres
   act();
   await settled();
   assert.deepEqual([did, part("end").disabled], [["pause 2", "go on 2"], false]);
+  // Nor for a cash-out, which asks Stellar a lot.
+  let go = () => {};
+  paying = new Promise((_, failed) => { go = () => failed(new Error("no answer")); });
+  part("out").press();
+  await settled();
+  assert.equal(part("out").disabled, true);
+  part("pause").press();
+  await settled();
+  assert.equal(did.at(-1), "pause 2");
+  part("pause").press();
+  await settled();
+  go();
+  await settled();
+  paying = Promise.resolve();
   // The browser that opened it elsewhere put the money in, and only that one can.
   stream = { ...stream, from: elsewhere };
   await look();
@@ -259,22 +277,39 @@ test("a payout that is in the worker's account stays there when the next stream 
   did.length = 0;
   await start();
   assert.deepEqual(did, ["prepare", "open for ME"]);
+  assert.deepEqual(seen(), ["40", true]);
+  assert.deepEqual([part("payer").textContent, part("hand").hidden], ["Not earned", false]);
+});
+
+test("until Stellar says how much has arrived, the page says that it is asking", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  part("steps").hidden = true;
+  [place, isSilent] = [{ id: 3n, session: 4n }, true];
   await look();
   await settled();
-  assert.deepEqual(seen(), ["40", true]);
+  assert.deepEqual([part("there").hidden, part("coming").hidden, part("coming").textContent], [true, false, "Asking Stellar how much of 40 XLM has arrived"]);
+  frame();
+  assert.equal(part("tape").style.vars["--paid"], "0");
+  isSilent = false;
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual([part("there").hidden, part("coming").hidden, part("paid").textContent], [false, true, "40"]);
 });
 
 test("after a reload what is in the worker's account is not said to be on its way with the newest payout", async () => {
   part("steps").hidden = true;
   let pay = () => {};
-  [place, unpaid, stellar] = [{ id: 4n, session: 5n }, 20n * TOKEN, new Promise((done) => { pay = done; })];
+  [place, put, unpaid, stellar] = [{ id: 4n, session: 5n }, 80n * TOKEN, 20n * TOKEN, new Promise((done) => { pay = done; })];
   await look();
   await settled();
   assert.deepEqual([part("paid").textContent, part("coming").textContent], ["20", "20 XLM on its way to Stellar"]);
+  frame();
+  assert.deepEqual([part("tape").style.vars["--earned"], part("tape").style.vars["--paid"]], ["0.5", "0.25"], "the bar says the same");
   pay();
   await settled();
   assert.deepEqual([part("paid").textContent, part("coming").hidden], ["40", true]);
-  unpaid = 0n;
+  [put, unpaid] = [0n, 0n];
 });
 
 test("no second stream starts while one from another browser runs, or while nobody can tell", async (t) => {
@@ -345,8 +380,9 @@ test("a press that comes too late for the passkey spares the next one what Stell
   assert.deepEqual([stellarAsked, did], [["find", "memo", "account", "payable"], ["prepare"]]);
   stellarAsked.length = did.length = 0;
   await start(worker);
-  assert.deepEqual([stellarAsked, did], [[], ["prepare", `open for ${worker}`]]);
+  assert.deepEqual([stellarAsked, did], [["find"], ["prepare", `open for ${worker}`]], "one may have been opened elsewhere meanwhile");
   // It is only kept for that press, and for that worker.
+  stellarAsked.length = 0;
   await start(worker);
   assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
   stellarAsked.length = 0;
@@ -412,7 +448,7 @@ test("a link to a stream of an earlier session, or to none, says so", async () =
     assert.equal(part("state").textContent, says);
     Object.assign(part("rate"), { value: "1" });
     Object.assign(part("time"), { value: "3" });
-    frames.at(-1)!();
+    frame();
     assert.equal(part("rest").textContent, "0.0000", "what the hidden form would cost is nobody's");
     assert.equal(part("open").hidden, true);
   }
