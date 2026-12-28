@@ -61,6 +61,17 @@ function notice(text: string, ms = 2500) {
   quietAt = ms ? performance.now() + ms : 0;
 }
 
+let waiting: (string | Node)[] | undefined;
+/** Says what came of a cash-out. While its player plays on, that waits for the panel. */
+function tell(...what: (string | Node)[]) {
+  waiting = isPlaying() ? what : undefined;
+  if (waiting) return;
+  notice("", 15_000);
+  $("notice").replaceChildren(...what);
+}
+
+const named = (name: string) => `${nameOf(name)}${bots.includes(name) ? " (bot)" : ""}`;
+
 const game = new Game({
   step: (frame) => {
     sight.step(frame, game.now() - performance.now());
@@ -79,7 +90,7 @@ const game = new Game({
     overAt = performance.now();
     void standings();
     if (winner && winner.name === me?.name && result) (result.line = `You won the round with ${money(winner.worth)} XLM.`), show();
-    else if (winner) notice(`${nameOf(winner.name)} won the round with ${money(winner.worth)}`, 5500);
+    else if (winner) notice(`${named(winner.name)} won the round with ${money(winner.worth)}`, 5500);
   },
 });
 const seat = () => game.seatOf(me?.name);
@@ -310,11 +321,14 @@ function left({ name, why, by, worth }: Gone, eater = game.sitters[by]?.name) {
     if (why === "eaten" && isPlaying() && eater === me?.name) {
       play("ate", { size: worth / STAKE });
       if (followed) painter.wave(followed, radius(STAKE), 3 * radius(STAKE), { text: `+${money(worth)}`, isHot: true });
-      notice(`You ate ${nameOf(name)}`, 1800);
+      notice(`You ate ${named(name)}`, 1800);
     }
     return;
   }
   stop();
+  // The next life may be over before this page has drawn it.
+  const biggest = most;
+  most = 0;
   // The payment comes a step or a few later.
   for (const ms of [200, 600, 1500, 4000]) setTimeout(() => void purse(), ms);
   if (why === "back") {
@@ -322,11 +336,11 @@ function left({ name, why, by, worth }: Gone, eater = game.sitters[by]?.name) {
     return show();
   }
   // It is taken off the ground, or taken over.
-  if (followed) painter.wave(followed, why === "eaten" ? radius(STAKE) : 4 * radius(most), why === "eaten" ? 5 * radius(STAKE) : 0, { ms: why === "eaten" ? 500 : 350, isHot: why !== "eaten", text: why === "eaten" ? undefined : money(worth) });
+  if (followed) painter.wave(followed, why === "eaten" ? radius(STAKE) : 4 * radius(biggest), why === "eaten" ? 5 * radius(STAKE) : 0, { ms: why === "eaten" ? 500 : 350, isHot: why !== "eaten", text: why === "eaten" ? undefined : money(worth) });
   const more = gain(worth), change = `${more < 0 ? "−" : "+"}${money(Math.abs(more))}`;
-  result = why === "eaten" ? { title: `${eater ? nameOf(eater) : "Someone"}${bots.includes(eater ?? "") ? " (bot)" : ""} ate you`, line: `You lost your ${STAKE / Number(TOKEN)} XLM.` }
+  result = why === "eaten" ? { title: `${eater ? named(eater) : "Someone"} ate you`, line: `You lost your ${STAKE / Number(TOKEN)} XLM.` }
     : { title: `${change} XLM`, line: `You got out with ${money(worth)} XLM.`, isWon: more > 0 };
-  if (why === "eaten" && most) result.line += ` Your cell was worth ${money(most)} at its biggest.`;
+  if (why === "eaten" && biggest) result.line += ` Your cell was worth ${money(biggest)} at its biggest.`;
   if (why === "over") result.line = `The round is over. You got ${money(worth)} XLM.`;
   play(why === "eaten" ? "eaten" : why === "left" ? "out" : "over");
   if (why === "left") void standings();
@@ -445,13 +459,11 @@ $("home").onclick = async () => {
   button.disabled = true;
   try {
     const who = await signIn.need();
-    // Who plays on meanwhile only hears that it is there.
     const say = (text: string) => isPlaying() || notice(text, 0);
     await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
     if (owed) await me!.collect();
     say(`Cashing out to ${brief(who.address)}`);
-    const arrived = await cashOut(me!, flyby, purse);
-    notice(arrived, isPlaying() ? 2500 : 15_000);
+    tell(await cashOut(me!, flyby, purse, tell));
   } catch (e) {
     if (!(e instanceof NotSignedIn)) notice(whyNot(e), 6000);
   } finally {
@@ -484,8 +496,10 @@ async function standings() {
   const { flyby, contracts } = await joined;
   const all = await best(flyby, engineAddress(contracts.app)).catch(() => undefined);
   if (!all) return;
-  $("none").hidden = !!all.length;
-  $("standings").replaceChildren(...all.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
+  $("best").hidden = !all.length;
+  const people = all.filter(({ name }) => !contracts.bots.includes(name));
+  $("none").hidden = !!people.length;
+  $("standings").replaceChildren(...people.map(({ name, worth }, i) => row(String(i + 1), name, money(worth), nameTag(name))));
 }
 
 /** For whoever wants no motion the example is a picture, of the moment when the first is caught. */
@@ -520,6 +534,7 @@ function frame() {
   drawnAt = now;
   pulse(now);
   if (quietAt && now > quietAt) notice("", 0);
+  if (waiting && !isPlaying() && !$("notice").textContent) tell(...waiting);
   const wasExample = isExample;
   isExample = !isPlaying() && !game.sitters.some(Boolean) && !(game.round.isOver && now - overAt < RESULT_MS);
   // Everybody is out at once also when the session closes, and nothing in the arena says that.
