@@ -48,8 +48,8 @@ function draw() {
     .slice(-shown)
     .reverse()
     .map((e) => ({
-      // Names come later than the first events.
-      id: `${known.size} ${e.id}`,
+      // Names come later than the first events, and only the rows that they are for are made anew.
+      id: `${known.get(e.about ?? "") ?? ""} ${e.id}`,
       make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), txLink(e.tx)]),
     }));
   if (rows.length === 0) {
