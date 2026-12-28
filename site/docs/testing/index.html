@@ -49,6 +49,14 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
 <li>Call <code>next_block</code> between two calls that write <a href="/docs/session/#one-block">the same value</a> with <code>set_exclusive</code>. On a session one of them waits, but in a test it fails.</li>
 <li>Two plain <code>set</code>s to the same new value both pass, as on a session. Check the value too.</li>
 </ul>
+<h3>Time and timers</h3>
+<p>To move the clock, make a block at a time in nanoseconds: <code>env.advance_block_at(TimePoint::new(…))</code>.</p>
+<p>Timers don't run by themselves in a test. Add <code>flyby-tasks = { workspace = true, features = ["dev"] }</code> under <code>[dev-dependencies]</code>, put it next to the port as <code>tasks</code>, and run each tick once it's due:</p>
+<pre data-src="apps/auction/contract/tests/auction.rs"><code>fn tick(&amp;self) -&gt; TransactResult {
+    self.run("operator", || {
+        FlybyTasksClient::new(&amp;who("tasks")).run(&amp;who("auction"), ID)
+    })
+}</code></pre>
 </section>
 <section id="what-to-test">
 <h2>Test cases</h2>
