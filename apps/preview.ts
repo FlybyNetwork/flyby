@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import { CELL, named } from "./cell.ts";
@@ -32,8 +33,9 @@ const LOOK = `<style>
       :is(nav, footer):has(> .flyby) { flex-wrap: wrap; }
       .flyby { display: flex; justify-content: flex-end; gap: 1.5em; margin-left: auto; font-size: 0.8125rem; color: var(--soft, var(--faint)); }
       nav > .flyby { padding-right: 1rem; }
-      .flyby a { margin: 0; padding: 0; line-height: 2.75rem; white-space: nowrap; color: inherit; text-decoration: none; }
+      .flyby a { display: block; margin: 0; padding: 0; line-height: 2.75rem; white-space: pre; color: inherit; text-decoration: none; }
       .flyby a:hover { text-decoration: underline; }
+      .flyby svg { height: 0.95em; margin: 0 0.25em 0 0.1em; vertical-align: -0.14em; }
     </style>`;
 
 /** Puts the next app beside the link to Flyby. An app that is not ours has none. */
@@ -43,6 +45,33 @@ export function footed(html: string, at: string, names: Record<string, string> =
   const next = APPS[(i + 1) % APPS.length]!;
   return html.replace(BUILT, `<span class="flyby">${BUILT} <a href="${addressOf(next, names)}">Next app: ${next[1]}</a></span>`).replace("</head>", `  ${LOOK}
   </head>`);
+}
+
+/** The colour of our mark on each app's tab. */
+export const COLOURS: Record<string, string> = {
+  tapline: "#ffdc3d",
+  holdfast: "#dcab55",
+  budget: "#5fe0b7",
+  stream: "#fdda24",
+  exchange: "#45b082",
+  auction: "#5fe0b7",
+  engulf: "#7df07a",
+  predict: "#8fd3ff",
+  roulette: "#fdda24",
+  coinflip: "#6fd3ff",
+  dice: "#6fd3ff",
+};
+const ICON = readFileSync(new URL("../site/public/favicon.svg", import.meta.url), "utf8").trim(), WHITE = "#f7f8f8";
+const MARK = `<svg viewBox="9 5 48 56" aria-hidden="true">${/<circle.*(?=<\/g>)/.exec(ICON)![0].replaceAll(WHITE, "currentColor")}</svg>`;
+
+/** Puts our mark on the page's tab and before our name in its foot. An app that is not ours has neither. */
+export function marked(html: string, at: string) {
+  const colour = COLOURS[at.slice("VITE_".length).toLowerCase()];
+  if (!colour) return html;
+  const icon = ICON.replaceAll(WHITE, colour).replaceAll('"', "'").replaceAll("#", "%23");
+  return html
+    .replace('<link rel="icon" href="data:," />', `<link rel="icon" href="data:image/svg+xml,${icon}" />\n    <link rel="apple-touch-icon" href="http://localhost:5172/apple-touch-icon.png" />`)
+    .replace("Built on Flyby</a>", `Built on ${MARK}Flyby</a>`);
 }
 
 /** Makes the app's name a button for the list of them all. An app that is not ours keeps its name alone. */
@@ -83,7 +112,7 @@ export const preview = (at: string, pages = ["index.html"]) =>
         name: "addresses",
         transformIndexHtml: (html) => {
           const names = loadEnv(mode, process.cwd(), "VITE_");
-          return footed(pictured(html, names[at]), at, names).replaceAll("http://localhost:5172", names.VITE_FLYBY ?? "http://localhost:5172");
+          return marked(footed(pictured(html, names[at]), at, names), at).replaceAll("http://localhost:5172", names.VITE_FLYBY ?? "http://localhost:5172");
         },
       },
     ],

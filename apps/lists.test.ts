@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { Plugin } from "vite";
 import { whyNotName } from "../sdk/src/names.ts";
 import { FOOTER } from "../site/src/frame.ts";
 import { CELL, named as filled } from "./cell.ts";
-import { APPS, footed, switched } from "./preview.ts";
+import { APPS, COLOURS, footed, marked, preview, switched } from "./preview.ts";
 
 const text = (path: string): string =>
   // Each region serves Holdfast, and the rest is in one place.
@@ -96,6 +97,33 @@ test("every page of every app leads to Flyby, and to the next app until all were
   assert.deepEqual(sorted(seen), apps);
   assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_TAPLINE: "https://tapline.test" }), /<a href="https:\/\/tapline\.test">Next app: Tapline</);
   assert.doesNotMatch(footed(text("apps/dice/index.html"), "VITE_ADDRESS"), /Next app/);
+});
+
+test("every page of every app has our mark on its tab and in its foot, and a developer's own app neither", async () => {
+  const shape = / d="(M[^"]+)"/.exec(text("site/public/favicon.svg"))![1]!;
+  assert.deepEqual(sorted(Object.keys(COLOURS)), apps);
+  for (const path of ["site/src/frame.ts", "site/index.html"]) assert.ok(text(path).includes(`d="${shape}"`), `${path} draws another mark`);
+  const home = "apple-touch-icon.png";
+  assert.ok(text("site/vite.config.ts").includes(`href="/${home}"`) && existsSync(new URL(`../site/public/${home}`, import.meta.url)));
+  /** A page's text as the app's build leaves it. */
+  const built = async (html: string, at: string) => {
+    const { plugins } = await preview(at)({ mode: "test", command: "build" });
+    const { transformIndexHtml } = (plugins as Plugin[]).find(({ name }) => name === "addresses")!;
+    return (transformIndexHtml as (html: string) => string)(html);
+  };
+  for (const app of apps) {
+    // Tapline's play page only leads on to the board.
+    const pages = readdirSync(new URL(app, import.meta.url), { recursive: true, encoding: "utf8" }).filter((path) => /^(?!play)([\w-]+\/)?index\.html$/.test(path) && !/^(dist|data)/.test(path));
+    for (const page of pages) {
+      const html = text(`apps/${app}/${page}`), own = await built(html, `VITE_${app.toUpperCase()}`);
+      const [, icon = ""] = /<link rel="icon" href="data:image\/svg\+xml,([^"]+)"/.exec(own) ?? [];
+      assert.ok(icon.includes(`d='${shape}'`) && icon.includes(`%23${COLOURS[app]!.slice(1)}`) && !icon.includes("#"), `${app}/${page}`);
+      assert.match(own, /rel="apple-touch-icon"/);
+      assert.match(own, new RegExp(`Built on <svg[^>]+>.*${shape}.*</svg>Flyby</a>`), `${app}/${page}`);
+      assert.equal(marked(html, "VITE_ADDRESS"), html);
+      assert.match(html, /<link rel="icon" href="data:," \/>/, `${app}/${page}`);
+    }
+  }
 });
 
 test("the name on every page of every app opens the list of them all, in the site's order", () => {
