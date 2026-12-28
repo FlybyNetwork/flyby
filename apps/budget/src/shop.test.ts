@@ -24,34 +24,34 @@ function shop(payments: Paid[]) {
       latestIndexedBlockHeight: session.height,
     };
   };
-  const made = new Shop({ client: { getEvents } } as unknown as Flyby, toBase58(address(1)), address(2));
+  const made = new Shop({ client: { getEvents } } as unknown as Flyby, toBase58(address(1)), address(2), 8);
   return { session, shop: made, take: () => made.take().map(({ budget, order }) => `${budget}/${order}`) };
 }
 
 test("two budgets may use the same order number, and each payment is answered once", async () => {
   const { shop: at, take } = shop([[5n, 1n, 1n], [6n, 2n, 1n], [6n, 2n, 1n], [7n, 2n, 2n, PRICE - 1n]]);
-  await at.look(8);
+  await at.look();
   assert.deepEqual(take(), ["1/1", "2/1"]);
-  await at.look(8);
+  await at.look();
   assert.deepEqual(take(), []);
 });
 
 test("a shop that starts again answers only the newest few, as it kept the price of no others", async () => {
   const payments = Array.from({ length: 30 }, (_, i): Paid => [BigInt(i), 1n, BigInt(i)]);
   const { shop: at, take } = shop(payments);
-  await at.look(8);
+  await at.look();
   assert.deepEqual(take(), payments.slice(-8).map(([, budget, order]) => `${budget}/${order}`));
 });
 
 test("the history is read once, also by a shop that was never paid", async () => {
   const payments: Paid[] = [];
   const { session, shop: at, take } = shop(payments);
-  await at.look(8);
+  await at.look();
   assert.equal(session.blocks, 1000n);
   session.height = 1010n;
   // One in the last block that was read already, and one after it.
   payments.push([1000n, 1n, 1n], [1005n, 1n, 2n]);
-  await at.look(8);
+  await at.look();
   assert.equal(session.blocks, 1010n);
   assert.deepEqual(take(), ["1/1", "1/2"]);
 });

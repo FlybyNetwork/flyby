@@ -77,6 +77,9 @@ pub struct Budget {
     /// When it can spend `per_minute` at once again.
     pub full_at: TimePoint,
     pub over: bool,
+    /// Once it is over: what went back to the owner, and in which block.
+    pub returned: i128,
+    pub over_in: i64,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -137,7 +140,8 @@ impl Budgets {
     fn finish(&mut self, id: u64, mut budget: Budget) {
         let Budget { owner, spent, .. } = budget;
         let returned = core::mem::take(&mut budget.left);
-        budget.over = true;
+        (budget.over, budget.returned) = (true, returned);
+        budget.over_in = *get_block_height();
         self.budgets.at_mut(&id).set_exclusive(&budget);
         let Config { port, token, .. } = self.config.get();
         if returned > 0 {
@@ -280,6 +284,8 @@ impl FlybyApp for Budgets {
             spent: 0,
             full_at: get_block_timepoint(),
             over: false,
+            returned: 0,
+            over_in: 0,
         });
     }
 

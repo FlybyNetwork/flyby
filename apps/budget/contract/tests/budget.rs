@@ -197,7 +197,12 @@ fn what_is_not_spent_goes_back_to_the_owner() {
     ended(&end, 300, 700);
     w.at(ENDS + 2);
     assert_eq!(w.balance("budgets"), 0);
-    assert!(w.budget().over);
+    let over = w.budget();
+    assert_eq!(
+        (over.over, over.spent, over.returned, over.left),
+        (true, 300, 700, 0)
+    );
+    assert!(over.over_in > 0);
 }
 
 #[test]

@@ -1,5 +1,5 @@
 // A program that spends a budget from outside the page. It has a key of its own, kept in data/, and can do only what the budget's
-// owner signed. What it buys and when is up to you: change what `spend` pays for.
+// owner signed. What it buys and when is up to you: change what `work` pays for.
 // Usage: node apps/budget/agent.ts <the session's address> <the budgets' contract on it>. The page shows both.
 
 import { randomBytes } from "node:crypto";
@@ -20,20 +20,20 @@ const flyby = await openFlyby(gateway, { background: true });
 const { key } = load(new URL(`./data/agent-${contract}.json`, import.meta.url).pathname, () => ({ key: randomBytes(32).toString("hex") }));
 const program = new Program(flyby, app, Buffer.from(key, "hex"));
 await program.ready();
-console.log(`Your program's address: ${toBase58(program.address)}\nPaste it on the page and open a budget. The program starts once the money is in.`);
+console.log(`Your program's address: ${toBase58(program.address)}\nPaste it on the page and open a budget. It starts once the money is in, and spends every budget that names it, whoever opened it.`);
 
-const REFUSED: Record<string, string> = { NotEnough: "The budget is spent.", TooLate: "The budget's time is up.", NotHere: "The budget is over." };
-for (let pages = 20; ; pages = 1) {
-  try {
-    const budget = await program.find(PRICE, pages);
-    if (budget) {
-      console.log(`Budget ${budget.id}: ${xlm(budget.left)} XLM, ${xlm(budget.per_minute)} at once, all for ${toBase58(budget.to)}`);
-      let count = 0;
-      await program.spend(budget.id, PRICE, { paid: (order) => console.log(`${++count}. Paid ${xlm(PRICE)} XLM for order ${order}`) });
-    }
-  } catch (e) {
-    const why = (e as Error).message;
-    console.log(REFUSED[why] ?? `${why}. Trying again.`);
-  }
-  await new Promise((done) => setTimeout(done, 1000));
-}
+const REFUSED: Record<string, string> = { NotEnough: "The money is spent.", TooLate: "Its time is up.", NotHere: "It is over." };
+let last = "";
+await program.work(PRICE, {
+  found: (id, { left, per_minute, to }) => console.log(`Budget ${id}: ${xlm(left)} XLM, ${xlm(per_minute)} at once, all for ${toBase58(to)}`),
+  paid: (id, order) => {
+    last = "";
+    console.log(`Budget ${id}: paid ${xlm(PRICE)} XLM for order ${order}`);
+  },
+  done: (id, why) => console.log(`Budget ${id}: ${REFUSED[why]}`),
+  trouble: (e) => {
+    const why = e instanceof Error ? e.message : String(e);
+    if (why !== last) console.log(`${why}. Trying again.`);
+    last = why;
+  },
+});

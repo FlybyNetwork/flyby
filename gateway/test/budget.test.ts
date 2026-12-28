@@ -34,13 +34,17 @@ async function until<T>(what: string, read: () => Promise<T | undefined | false>
 
 test("a program outside the page spends the budget it was given, and Stellar pays the owner the rest", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-  const gateway = spawn("node", [join(root, "gateway/src/main.ts"), "--dir", dir, "--port", "9687"], { stdio: "ignore" });
+  const gateway = spawn("node", [join(root, "gateway/src/main.ts"), "--dir", dir, "--port", "9687"], { stdio: ["ignore", "ignore", "inherit"] });
+  const gone = new Promise((done) => gateway.once("exit", done));
   t.after(async () => {
     gateway.kill();
-    await new Promise((done) => gateway.once("exit", done));
+    await gone;
     rmSync(dir, { recursive: true, force: true });
   });
-  const flyby: Flyby = await until("the session", () => openFlyby(URL).catch(() => undefined), 180);
+  const flyby: Flyby = await until("the session", () => openFlyby(URL).catch(() => {
+    assert.equal(gateway.exitCode, null, "the gateway stopped");
+    return undefined;
+  }), 180);
   const out = join(dir, "app.json");
   await promisify(execFile)("node", ["deploy.ts", "--gateway", URL, "--dir", join(dir, "app"), "--out", out], { cwd: join(root, "apps/budget") });
   const contracts: { home: string; app: string } = JSON.parse(readFileSync(out, "utf8"));
@@ -48,7 +52,10 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   await me.start(() => {}, () => {});
 
   const agent = spawn("node", ["apps/budget/agent.ts", URL, contracts.app], { cwd: root });
-  t.after(() => agent.kill());
+  t.after(() => {
+    agent.kill();
+    rmSync(join(root, `apps/budget/data/agent-${contracts.app}.json`), { force: true });
+  });
   let said = "";
   for (const from of [agent.stdout, agent.stderr]) from.on("data", (text) => { said += text; });
   const [, its] = await until("the program's address", async () => /address: (\w+)/.exec(said)).catch((e) => { throw new Error(`${e.message}: ${said}`); });
@@ -80,7 +87,8 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   const coin = flyby.status.tokens[0]!;
   assert.deepEqual([await flyby.balance(engineAddress(coin.engine), shop), over.spent % PRICE, over.left], [over.spent, 0n, 0n]);
 
-  await me.returned(id);
+  assert.equal(over.returned, AMOUNT - over.spent);
+  await me.returned(id, over);
   const hub = openHub(net, flyby.status.hub);
   const app = engineAddress(contracts.app);
   assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);

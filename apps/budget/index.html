@@ -21,14 +21,14 @@
   <body>
     <header>
       <h1>Budget</h1>
-      <p id="balance" aria-label="Balance" hidden><b id="has"></b> XLM</p>
+      <p id="balance" aria-label="Balance" hidden><b id="has"></b> test XLM</p>
       <button id="account" type="button">Sign up / Log in</button>
     </header>
 
     <main>
       <div class="top">
         <h2>Give a program a spending limit</h2>
-        <p class="plan">It buys by itself, within the limits you set here. On Stellar each purchase would take a ledger, about five seconds, and a fee.</p>
+        <p class="plan">Set how much it can spend, how fast and for how long. It then buys by itself. On Stellar each purchase would cost a fee and take about five seconds.</p>
       </div>
       <section class="terms">
         <dl class="live" hidden>
@@ -47,7 +47,7 @@
             </select>
           </label>
           <label class="plan wide"><span>Address of your own program (<a href="#own">how</a>)</span>
-            <input id="agent" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Empty: this page runs one" />
+            <input id="agent" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leave empty and this page runs one" />
           </label>
         </div>
         <div class="row">
@@ -59,7 +59,7 @@
         <p id="state" class="small"></p>
         <p id="there" class="small" hidden>You opened it in another browser. Its purchases show there.</p>
         <p id="links" class="small" hidden>On Stellar: <a id="contract" target="_blank" rel="noopener">the budgets</a> and <a id="yours" target="_blank" rel="noopener">your account</a></p>
-        <p class="small plan">"Most at once" refills over a minute.</p>
+        <p class="small plan">"Most at once" is what it can spend in one go. That refills over a minute.</p>
       </section>
 
       <section class="works" aria-label="What the program can spend">
@@ -74,7 +74,7 @@
 
       <section class="shop">
         <h2>Purchases</h2>
-        <p class="small">The program buys bitcoin's price from a shop, for 0.01 XLM each time. The shop has earned <b id="earned">0</b> XLM.</p>
+        <p class="small">The program buys Bitcoin's price from a shop, for 0.01 XLM each time. The shop has earned <b id="earned">0</b> XLM.</p>
         <p id="none" class="small">Nothing bought yet. The program starts by itself once a budget is open.</p>
         <ol id="orders" aria-label="Purchases, newest first"></ol>
       </section>
@@ -88,12 +88,12 @@
     <article role="region" aria-label="How it works">
       <section>
         <h2>The limits</h2>
-        <p>They're checked at every payment. Right at the start or after a pause, one minute can cost up to twice "Most at once".</p>
-        <p>When the time is up, a timer sends what's left to your Stellar account. If over a thousand budgets run at once, yours may get no timer: then a button here does it. A budget can run for 3 days at most.</p>
+        <p>The contract checks them at every payment. At the start or after a pause, the program can spend "Most at once" right away, and again as it refills. So that minute can cost up to twice as much.</p>
+        <p>When the time is up, a timer sends what's left to your Stellar account. A budget can run for 3 days at most. If over a thousand budgets run at once, yours may get no timer. Then a button here sends the money back.</p>
       </section>
       <section>
         <h2>A stolen key</h2>
-        <p>The program can pay only this page's shop: that's in what you sign. Whoever steals its key can pay the shop within the limits, and nobody else. This page makes a new key for each budget.</p>
+        <p>This page makes a new key for each budget. Whoever steals it can only pay this page's shop, and only within your limits. The shop's address is part of what you sign.</p>
       </section>
       <section id="own">
         <h2>Your own program</h2>
@@ -101,7 +101,7 @@
         <ol>
           <li>In a copy of the repository, run <pre tabindex="0"><code id="command">node apps/budget/agent.ts</code></pre></li>
           <li>Paste the address it prints next to the limits, and open the budget.</li>
-          <li>It finds the budget by itself and starts to buy.</li>
+          <li>It finds the budget by itself and starts to buy. It spends every budget that names it, also one that somebody else opened.</li>
         </ol>
         <p>To have it do something else, change <code>agent.ts</code>.</p>
       </section>

@@ -1,7 +1,7 @@
 import { engineAddress, type Flyby, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { past } from "../../past.ts";
 import { budget } from "./budget.ts";
+import { since } from "./since.ts";
 
 const { PayEvent } = budget.v0_1;
 /** What it asks for one look at the price. */
@@ -22,44 +22,18 @@ export const newest = (answers: Record<string, string>, most: number) => {
 
 /** A shop that answers an order once it sees the money, which needs no account or API key. */
 export class Shop {
-  #client: Flyby["client"];
-  #filters: ReturnType<typeof PayEvent.filter>[];
   #known = new Set<string>();
   #waiting: Payment[] = [];
-  /** Payments up to this block were read. */
-  #read?: bigint;
+  #paid: () => Promise<Payment[]>;
 
-  constructor(flyby: Flyby, app: string, address: ContractAddress) {
-    this.#client = flyby.client;
-    this.#filters = [PayEvent.filter({ addresses: [engineAddress(app)], topics: { to: address } })];
+  /** Of the payments from before it opened it answers the newest `few`. A new shop has none to find, however far back it looks. */
+  constructor(flyby: Pick<Flyby, "client">, app: string, address: ContractAddress, few: number) {
+    this.#paid = since(flyby.client, [PayEvent.filter({ addresses: [engineAddress(app)], topics: { to: address } })], paid, few, 20);
   }
 
-  /** Reads the session's history: once back to the newest `few` payments, then only what came since, so
-   * that one made while this shop was cut off is answered too. */
-  async look(few: number) {
-    const filters = this.#filters;
-    const from = this.#read;
-    if (from === undefined) {
-      // Before the payments, or one that comes meanwhile would be missed.
-      const now = await this.#client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
-      // A new shop has no payments to find, however far back it looks.
-      const found = await past(this.#client, filters, paid, (seen) => seen.length >= few, 20);
-      // Those before them were answered when they were new, and nobody has kept at what price.
-      found.slice(0, few).reverse().forEach(this.#add);
-      this.#read = now.latestIndexedBlockHeight;
-      return;
-    }
-    let cursor: string | null = null;
-    let newest: bigint | undefined;
-    do {
-      const page: Awaited<ReturnType<Flyby["client"]["getEvents"]>> = await this.#client.getEvents(
-        cursor ? { filters, cursor } : { filters, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: from } } },
-      );
-      for (const { event } of page.events) this.#add(paid(event));
-      newest ??= page.latestIndexedBlockHeight;
-      cursor = page.nextCursor;
-    } while (cursor);
-    this.#read = newest;
+  /** Reads the session's history, so that a payment made while this shop was cut off is answered too. */
+  async look() {
+    for (const payment of await this.#paid()) this.#add(payment);
   }
 
   /** The orders to answer now, oldest first. Each is given once. */
@@ -67,13 +41,13 @@ export class Shop {
     return this.#waiting.splice(0);
   }
 
-  #add = (payment: Payment | undefined) => {
-    if (!payment || payment.amount < PRICE) return;
+  #add(payment: Payment) {
+    if (payment.amount < PRICE) return;
     const key = `${payment.budget}/${payment.order}`;
     if (this.#known.has(key)) return;
     this.#known.add(key);
     this.#waiting.push(payment);
-  };
+  }
 }
 
 function paid(event: Parameters<typeof PayEvent.decode>[0]): Payment | undefined {

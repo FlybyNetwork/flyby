@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
-import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction } from "@stellar/stellar-sdk";
-import { toBase58 } from "@thruputchain/client";
+import { Account, Keypair, nativeToScVal, type Operation, rpc, scValToNative, SorobanDataBuilder, StrKey, type Transaction } from "@stellar/stellar-sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { isWaiting, Owner } from "./owner.ts";
@@ -75,54 +75,91 @@ test("of a budget kept here and one that an old tab still kept as before, the la
   assert.equal(localStorage.getItem(place), null);
 });
 
-test("what went into the last one is kept apart for each session, which all count from one", () => {
-  const { flyby } = session();
-  const next = { ...flyby, status: { ...flyby.status, operator: 2 } } as typeof flyby;
-  const contracts = { home, app: toBase58(address(1)) };
-  const saved = JSON.stringify({ id: "11", session: "6", key: [7] });
-  localStorage.setItem(`${place}-${toBase58(address(2))}`, saved);
-  localStorage.setItem(`budget-open-${home}-2-${toBase58(address(2))}`, saved);
-  const [me, there] = [new Owner(flyby, contracts), new Owner(next, contracts)];
-  assert.equal(me.place!.session, there.place!.session);
-  me.put = 5n;
-  assert.deepEqual([me.put, there.put], [5n, 0n]);
-});
-
 test("a budget waits only until its first money, also once all of that is spent", () => {
   assert.deepEqual([[0n, 0n], [5n, 0n], [0n, 5n]].map(([left, spent]) => isWaiting({ left: left!, spent: spent! })), [true, false, false]);
 });
 
+/** Stellar with an owner's budgets, the newest last, each with the program that spends it. */
+const stellar = (...budgets: { over?: boolean; operator?: number; session?: bigint; agent?: Uint8Array }[]) => ({
+  budgets: async () => ({ result: BigInt(budgets.length) }),
+  budget: async ({ id }: { id: bigint }) => ({ result: { unwrap: () => ({ over: false, operator: 1, session: 70n + id, agent: address(7), ...budgets[Number(id)] }) } }),
+}) as unknown as NonNullable<Parameters<Owner["find"]>[2]>;
+
 test("a budget that another browser opened is found on Stellar while it runs, and never takes the place of its own key", async () => {
   const { me } = owner();
-  const on = (count: bigint, budget: object) => ({
-    budgets: async () => ({ result: count }),
-    budget: async ({ id }: { id: bigint }) => ({ result: { unwrap: () => ({ over: false, operator: 1, session: 70n + id, ...budget }) } }),
-  }) as unknown as NonNullable<Parameters<Owner["find"]>[1]>;
-  await me.find(passkey, on(0n, {}));
-  await me.find(passkey, on(2n, { over: true }));
-  await me.find(passkey, on(2n, { operator: 2 }));
+  await me.find(passkey, undefined, stellar());
+  await me.find(passkey, undefined, stellar({ over: true }, { over: true }));
+  await me.find(passkey, undefined, stellar({ operator: 2 }));
   assert.equal(localStorage.getItem(place + mine), null);
-  await me.find(passkey, on(2n, {}));
+  // The newest that runs, though a later one is over.
+  await me.find(passkey, undefined, stellar({}, {}, { over: true }));
   assert.deepEqual(me.place, { id: 1n, session: 71n, key: undefined, owner: passkey });
   assert.equal(me.program, undefined);
   localStorage.setItem(place + mine, JSON.stringify({ id: "1", session: "71", key: [7], owner: passkey }));
-  await me.find(passkey, on(2n, {}));
+  await me.find(passkey, undefined, stellar({}, {}));
   assert.ok(me.place!.key);
+  // That one is over on the session, which Stellar doesn't know yet, and the one before runs on.
+  await me.find(passkey, 1n, stellar({}, {}));
+  assert.equal(me.place!.id, 0n);
   // Each owner counts from one.
   const another = Keypair.random().publicKey();
-  await me.find(another, on(2n, { session: 80n }));
+  await me.find(another, undefined, stellar({}, { session: 80n }));
   assert.deepEqual([me.place!.session, me.place!.owner], [80n, another]);
 });
 
-test("the rest is seen to arrive also if the end shows a moment late, or not on the first page", async () => {
+test("a budget that another tab opens while this one asks Stellar keeps its key", async () => {
+  const { me } = owner();
+  localStorage.removeItem(place + mine);
+  const home = stellar({}, {});
+  const { budget } = home;
+  Object.assign(home, { budget: async (asked: { owner: string; id: bigint }) => {
+    localStorage.setItem(place + mine, JSON.stringify({ id: "1", session: "71", key: [7], owner: passkey }));
+    return budget(asked);
+  } });
+  await me.find(passkey, undefined, home);
+  assert.deepEqual(me.place!.key, Uint8Array.of(7));
+});
+
+test("a page that was reloaded while it opened a budget still has the key of its program", async () => {
+  localStorage.removeItem(place + mine);
+  const { me, asked } = owner();
+  const key = Keypair.random(), account = key.publicKey();
+  const who = { address: account, how: "wallet", signer: async () => key } as unknown as SignedIn;
+  mock.method(rpc.Server.prototype, "simulateTransaction", async ({ operations: [call] }: Transaction) => {
+    const { func } = call as Operation.InvokeHostFunction;
+    assert(func.type === "hostFunctionTypeInvokeContract");
+    asked.push({ source: "", args: func.invokeContract.args.map((arg) => scValToNative(arg)) });
+    return { _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder(), result: { auth: [], retval: nativeToScVal(0n, { type: "u64" }) } };
+  });
+  // It is signed and sent, and the page is gone before Stellar answers.
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => { throw new TypeError("Failed to fetch"); });
+  await assert.rejects(me.open(who, limits));
+  const agent = Uint8Array.from(asked[0]!.args[1] as Uint8Array);
+  const { me: again } = owner();
+  await again.find(account, undefined, stellar({ agent }));
+  assert.equal(again.place!.id, 0n);
+  assert.ok(again.place!.key, "its key");
+  assert.equal(localStorage.getItem(`budget-program-${toBase58(agent as ContractAddress)}`), null, "kept once");
+});
+
+test("the rest is seen to arrive also if the session tells of the end a moment late, or does not answer at first", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
   const { flyby } = session();
   const asked: unknown[] = [], paid: unknown[] = [];
-  const pages = [{ events: [] }, { events: [], nextCursor: "older" }, { events: [{ transactionHash: "end" }] }];
+  const pages = [() => { throw new Error("busy"); }, () => ({ events: [] }), () => ({ events: [{ transactionHash: "end" }] })];
   Object.assign(flyby, { paidOut: async (_: unknown, receipt: unknown) => void paid.push(receipt) });
   Object.assign(flyby.client, {
-    getEvents: async ({ cursor }: { cursor?: string }) => (asked.push(cursor), { nextCursor: null, ...pages[asked.length - 1] }),
+    getEvents: async ({ start }: { start: unknown }) => (asked.push(start), pages[asked.length - 1]!()),
     getTransactionReceipt: async ({ transactionHash }: { transactionHash: string }) => transactionHash,
   });
-  await new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n);
-  assert.deepEqual([asked, paid], [[undefined, undefined, "older"], ["end"]]);
+  const done = new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n, { over_in: 9n });
+  for (let i = 0; i < 2; i++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(1000);
+  }
+  await done;
+  assert.deepEqual(paid, ["end"]);
+  // However much came after it.
+  assert.deepEqual(asked, Array(3).fill({ order: "ascending", anchor: { kind: "atHeight", blockHeight: 9n } }));
 });

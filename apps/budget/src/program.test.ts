@@ -53,13 +53,90 @@ test("once the money is spent it says so and stops", async () => {
   assert.equal(orders.length, 2);
 });
 
-test("a program elsewhere finds the budget that has money for it", async () => {
-  const { it, at, flyby } = program();
+/** A program elsewhere, on a session with these budgets, where a page of history is a thousand events of anybody's. */
+function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; over?: boolean; fails?: string }>, events: bigint[]) {
+  const { it, flyby } = program();
+  const at = { ms: 1_000_000, paid: [] as [bigint, number][], asked: {} as Record<string, number>, fails: false };
+  mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += Math.max(ms, 1); queueMicrotask(done); });
+  const fullAt: Record<string, number> = {};
+  mock.method(Budgets.v0_1.budget, "view", async ({ args: { id } }: { args: { id: bigint } }) => {
+    const one = budgets[String(id)];
+    return { value: one && { over: !!one.over, left: one.left, per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n } };
+  });
+  mock.method(it, "pay", async (id: bigint, amount: bigint) => {
+    const key = String(id), one = budgets[key]!, { perMinute = TOKEN } = one;
+    at.asked[key] = (at.asked[key] ?? 0) + 1;
+    if (at.fails) throw new Error("No answer");
+    if (one.fails) throw new Error(one.fails);
+    const full = Math.max(fullAt[key] ?? 0, at.ms) + Number(amount * BigInt(MINUTE)) / Number(perMinute);
+    if (amount > perMinute || full > at.ms + MINUTE) throw new Error("TooFast");
+    if (amount > one.left) throw new Error("NotEnough");
+    fullAt[key] = full;
+    one.left -= amount;
+    at.paid.push([id, at.ms]);
+  });
   mock.method(budget.v0_1.FundEvent, "decode", (id: bigint) => ({ topics: { budget: id } }));
-  const asked: unknown[] = [];
-  Object.assign(flyby.client, { getEvents: async (query: unknown) => (asked.push(query), { events: [3n, 2n, 2n].map((event) => ({ event })), nextCursor: null }) });
-  assert.equal((await it.find(TOKEN))?.id, 2n);
-  at.left = TOKEN - 1n;
-  assert.equal(await it.find(TOKEN), undefined);
-  assert.equal(asked.length, 2);
+  type Asked = { limit?: number; cursor?: string; start?: { order: string; anchor: { blockHeight?: bigint } } };
+  // One event a block. Those of 0 are of others, and only counted.
+  Object.assign(flyby.client, { getEvents: async ({ cursor, start }: Asked) => {
+    const [way, from] = cursor ? [cursor[0], Number(cursor.slice(1))] : start!.order === "descending" ? ["d", events.length] : ["a", Number(start!.anchor.blockHeight)];
+    const page = way === "d" ? events.slice(Math.max(from - 1000, 0), from).reverse() : events.slice(Math.max(from - 1, 0), from + 999);
+    const next = way === "d" ? from - 1000 : from + 1000;
+    return {
+      events: page.filter(Boolean).map((event) => ({ event, blockHeight: 1n })), latestIndexedBlockHeight: BigInt(events.length),
+      nextCursor: (way === "d" ? next > 0 : next < events.length) ? `${way}${next}` : null,
+    };
+  } });
+  const said: string[] = [];
+  const work = (ms: number) => {
+    const end = at.ms + ms;
+    return it.work(TOKEN / 100n, {
+      found: (id) => said.push(`found ${id}`), paid() {}, done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
+    }, { now: () => at.ms, isOn: () => at.ms < end });
+  };
+  return { at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
+}
+
+test("a program elsewhere finds its budget however much happened since, and goes on with it after calls that failed", async () => {
+  const { at, said, work, paidOf } = elsewhere({ 2: { left: 10n * TOKEN } }, [2n, ...Array(2500).fill(0n)]);
+  const start = at.ms;
+  Object.defineProperty(at, "fails", { get: () => at.ms > start + 5000 && at.ms < start + 10_000 });
+  await work(MINUTE);
+  assert.deepEqual([said[0], new Set(said.slice(1))], ["found 2", new Set(["No answer"])]);
+  // A hundred at once, and nearly a hundred more in the minute.
+  assert.ok(paidOf(2n) > 150, String(paidOf(2n)));
+});
+
+test("budgets that can buy nothing, or little, hold up no other", async () => {
+  const { at, said, work, paidOf } = elsewhere({
+    2: { left: 10n * TOKEN },
+    // Below the price, slow, past its time without a timer, over, and with too little left.
+    3: { left: TOKEN, perMinute: 1n },
+    4: { left: TOKEN, perMinute: TOKEN / 100n },
+    5: { left: TOKEN, fails: "TooLate" },
+    6: { left: 0n, over: true },
+    7: { left: TOKEN / 1000n },
+  }, [2n, 3n, 4n, 5n, 6n, 7n]);
+  await work(MINUTE);
+  assert.ok(paidOf(2n) > 150, String(paidOf(2n)));
+  assert.ok(paidOf(4n) >= 1 && paidOf(4n) <= 2);
+  assert.deepEqual([at.asked["3"], at.asked["5"], at.asked["6"], at.asked["7"]], [undefined, 1, undefined, undefined]);
+  assert.deepEqual(said, ["found 2", "found 4", "found 5", "done 5 TooLate"]);
+});
+
+test("a budget that comes later, or gets more money once it was spent, is spent too", async () => {
+  const events = [2n], budgets: Record<string, { left: bigint }> = { 2: { left: TOKEN / 50n } };
+  const { said, work, paidOf } = elsewhere(budgets, events);
+  const push = said.push.bind(said);
+  // Once it is told that the first is spent, more comes.
+  said.push = (line) => {
+    if (line === "done 2 NotEnough" && events.length === 1) {
+      budgets["2"]!.left += TOKEN / 50n;
+      budgets["3"] = { left: TOKEN / 100n };
+      events.push(2n, 3n);
+    }
+    return push(line);
+  };
+  await work(10_000);
+  assert.deepEqual([paidOf(2n), paidOf(3n)], [4, 1]);
 });
