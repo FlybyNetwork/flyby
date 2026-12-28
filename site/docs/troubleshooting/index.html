@@ -2,7 +2,7 @@
 <meta name="description" content="What you might see while building on Flyby, why, and what to do." />
 <article>
 <h1>Troubleshooting</h1>
-<p class="lede">Common problems and their fixes. For error codes, see the <a href="/docs/reference/errors/">list of errors</a>.</p>
+<p class="lede">For error codes, see the <a href="/docs/reference/errors/">list of errors</a>. For timers that stop, see <a href="/docs/timers/#good-to-know">timers</a>.</p>
 <section id="the-record-never-arrives">
 <h2>Missing records</h2>
 <p>A record you locked doesn't show up on the session.</p>
@@ -47,10 +47,6 @@
 <li>No event: it may still be waiting for its commit, or it was <a href="/docs/commits/#dropped">dropped</a>.</li>
 </ul>
 </section>
-<section id="a-timer-stopped">
-<h2>Stopped timers</h2>
-<p>After ten refused ticks in a row a timer is dropped, though <code>task</code> still shows it. Schedule it again, and let <code>flyby_tick</code> return false rather than fail.</p>
-</section>
 <section id="a-deposit-is-refused">
 <h2>Refused deposits</h2>
 <ul>
@@ -58,10 +54,6 @@
 <li><code>BadToken</code>: the token delivered less than was sent.</li>
 <li>"<code>kept</code> holds a different deposit": clear it once a deposit is done.</li>
 </ul>
-</section>
-<section id="a-cash-out-is-slow">
-<h2>Slow cash-outs</h2>
-<p>Cash-outs go one a ledger. Tokens other than XLM need a trustline on the receiving account, and are tried again until it has one.</p>
 </section>
 <section id="the-session-is-slow">
 <h2>Slow sessions</h2>

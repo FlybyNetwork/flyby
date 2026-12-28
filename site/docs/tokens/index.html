@@ -39,7 +39,7 @@ pub fn deposit(
 <pre data-src="engine/sdk/src/lib.rs, on the session"><code>/// Destroys the caller's tokens here and pays them out on Stellar.
 fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <ul>
-<li>Cash-outs go one a ledger.</li>
+<li>Cash-outs go one a ledger. Tokens other than XLM need a trustline on the receiving account, and are tried again until it has one.</li>
 <li>If the operator goes silent, deposits are stuck. They need its signature to leave.</li>
 </ul>
 </section>

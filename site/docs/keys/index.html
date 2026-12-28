@@ -2,7 +2,7 @@
 <meta name="description" content="Let a player act on a session without a wallet pop-up for each move." />
 <article>
 <h1>Session keys</h1>
-<p class="lede">The player approves once, on Stellar. Then a key in the page signs every move. It can't sign anything on Stellar.</p>
+<p class="lede">The player approves once, on Stellar, with <a href="/docs/client/#sign-in">a wallet or a passkey</a>. Then a key in the page signs every move. It can't sign anything on Stellar.</p>
 <section id="make-one">
 <h2>Create a key</h2>
 <pre data-name="Your page"><code>const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
@@ -88,9 +88,5 @@ let account = account.or_throw(AppError::NotSignedIn);</code></pre>
 <li>A contract account, such as one behind a passkey, can't sign a text. Name the key when you lock the record instead.</li>
 </ul>
 <p>Don't guard money with this alone. The operator runs the check, so on Stellar it's only their word. It also doesn't look at Stellar: an account's first key counts even if its owner took its rights away there, or shares them with other keys.</p>
-</section>
-<section id="one-approval">
-<h2>Wallets</h2>
-<p>Players can use a test account, a browser wallet or a passkey. <a href="/docs/client/#sign-in">How to offer them</a>.</p>
 </section>
 </article>

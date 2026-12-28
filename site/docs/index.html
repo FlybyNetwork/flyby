@@ -6,7 +6,7 @@
 <ol class="ways">
 <li><b>Lock</b> Your contract on Stellar locks a record of up to 4&nbsp;KB, such as a game or an order book. In code this is <code>delegate</code>.</li>
 <li><b>Run</b> A second contract changes it on the session. Players sign without pop-ups.</li>
-<li><b>Commit</b> Stellar gets the new state, for any contract to read. The record stays on the session.</li>
+<li><b>Commit</b> Stellar gets the new state, at most once a ledger, for any contract to read. The record stays on the session.</li>
 <li><b>Release</b> Your contract gets the record back, and only Stellar can change it again.</li>
 </ol>
 <p>We run a public session, and <a href="/docs/operator/">you can run your own</a>. See <a href="/use/#choose">when to use one</a>.</p>
