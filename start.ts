@@ -93,13 +93,13 @@ process.stdout.on("error", () => {});
 process.stderr.on("error", () => {});
 
 /** Runs a part until it prints a line that has `ready` in it. Gives whether it said that its contracts are older than this code. */
-const start = (name: string, cwd: string, args: string[], ready: string, again = false) => untilReady(name, {
+const start = (name: string, cwd: string, args: string[], ready: string, again = false, old = false) => untilReady(name, {
   spawn: () => {
     const child = spawn(process.execPath, ["--import", ORPHANED, ...args], { cwd: join(root, cwd), stdio: ["pipe", "pipe", "inherit"], detached: true });
     children.push(child);
     return child;
   },
-  ready, again, isStopping: () => stopping, stop: () => void stop(1),
+  ready, again, old, isStopping: () => stopping, stop: () => void stop(1),
 });
 
 /** Once all is up, a part that fails stops nothing. */
@@ -256,7 +256,7 @@ const parts = {
     setUp: () => setUp(name).then(() => letOut(`apps/${name}/public/app.json`)),
     isOld: () => isOld(`apps/${name}/public/app.json`),
     program: ["auction", "predict", "roulette"].includes(name)
-      ? () => start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live) : undefined,
+      ? (old) => start(name, `apps/${name}`, ["house/main.ts", ...at], '"kind":"ready"', live, old) : undefined,
     page: (old) => page(name, `apps/${name}`, port, old), say, network,
   })])) as Record<keyof typeof templates, () => Promise<void>>),
 };

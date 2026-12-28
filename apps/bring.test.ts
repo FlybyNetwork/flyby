@@ -1,48 +1,55 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mock, test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { bringUp, untilReady } from "./bring.ts";
 
-test("programs of two apps with old contracts do not run, and everything else goes on", { timeout: 5000 }, async () => {
+/** Runs a program of one line, waiting for one with old contracts half a second. */
+const program = (line: string, stop: () => void, again = false, isStopping = () => false) => (old = false) => untilReady("part", {
+  spawn: () => spawn(process.execPath, ["-e", line], { stdio: ["ignore", "pipe", "ignore"] }),
+  ready: '"kind":"ready"', again, old, patience: 500, isStopping, stop,
+});
+const READY = `console.log('{"kind":"ready"}');`;
+const quiet = (t: TestContext) => {
+  t.mock.method(console, "log", () => {});
+  t.mock.method(console, "error", () => {});
+};
+
+test("the programs of two apps with old contracts run, and neither one's end nor the other's silence holds up the rest", { timeout: 20_000 }, async (t) => {
+  quiet(t);
   const did: string[] = [];
   const said: string[] = [];
-  const app = (name: string, old: boolean) => bringUp(name, {
+  const app = (name: string, old: boolean, line: string) => bringUp(name, {
     setUp: async () => did.push(`${name} setup`),
     isOld: () => old,
-    // One that does not fit never gets ready.
-    program: () => (did.push(`${name} program`), old ? new Promise(() => {}) : Promise.resolve()),
+    program: (old) => (did.push(`${name} program`), program(line, () => did.push(`${name} stopped everything`))(old)),
     page: async (isOld) => did.push(`${name} page${isOld ? " as it is" : ""}`),
     say: (text) => said.push(text),
     network: "testnet",
   });
-  await Promise.all([app("auction", true), app("roulette", true), app("predict", false)]);
-  assert.deepEqual(did.sort(), ["auction page as it is", "auction setup", "predict page", "predict program", "predict setup", "roulette page as it is", "roulette setup"]);
+  await Promise.all([app("auction", true, "process.exitCode = 1"), app("roulette", true, "setTimeout(() => {}, 3000)"), app("predict", false, `${READY} setTimeout(() => {}, 3000)`)]);
+  assert.deepEqual(did.sort(), ["auction page as it is", "auction program", "auction setup", "predict page", "predict program", "predict setup", "roulette page as it is", "roulette program", "roulette setup"]);
   assert.equal(said.length, 2);
   for (const [i, name] of ["auction", "roulette"].entries()) assert.match(said[i]!, new RegExp(`^${name}: .*apps/${name} && node deploy.ts --dir data/testnet --replace`));
 });
 
-/** Runs a program of one line, and tells whether everything was stopped, and whether it said that its contracts are old. */
+/** Tells whether everything was stopped, and whether the contracts are old. */
 async function ran(line: string, again = false) {
-  let isStopping = false;
+  let isOver = false;
   return new Promise<string>((done) => {
-    untilReady("part", {
-      spawn: () => spawn(process.execPath, ["-e", line], { stdio: ["ignore", "pipe", "ignore"] }),
-      ready: '"kind":"ready"', again, isStopping: () => isStopping, stop: () => done("all stopped"),
-    }).then((old) => {
-      isStopping = true;
+    program(line, () => done("all stopped"), again, () => isOver)().then((old) => {
+      isOver = true;
       done(old ? "goes on, old" : "goes on");
     });
   });
 }
 
 test("a program that stops ends everything, unless it said that its contracts are old", { timeout: 20_000 }, async (t) => {
-  mock.method(console, "log", () => {});
-  mock.method(console, "error", () => {});
-  t.after(() => mock.restoreAll());
+  quiet(t);
   const old = `console.log('{"kind":"old contract"}');`;
-  assert.equal(await ran(`console.log('{"kind":"ready"}')`), "goes on");
-  assert.equal(await ran(`${old} console.log('{"kind":"ready"}')`), "goes on, old");
+  assert.equal(await ran(READY), "goes on");
+  assert.equal(await ran(old + READY), "goes on, old");
   assert.equal(await ran("process.exitCode = 1"), "all stopped");
   assert.equal(await ran(`${old} process.exitCode = 1`), "goes on, old");
   assert.equal(await ran(`${old} process.exitCode = 1`, true), "goes on, old");
+  assert.equal(await ran(`${old} setTimeout(() => {}, 3000)`), "goes on, old");
 });

@@ -4,25 +4,35 @@ import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 
+/** An app with older contracts is waited for so long. */
+const PATIENCE_MS = 60_000;
+
 export interface Part {
   spawn: () => ChildProcess;
   /** What is in the line that it prints once it is ready. */
   ready: string;
   /** Whether it is started again if it stops. */
   again: boolean;
+  /** Whether its contracts are older than this code. Some only say so themselves. */
+  old?: boolean;
+  patience?: number;
   isStopping: () => boolean;
   /** Stops everything. */
   stop: () => void;
 }
 
 /**
- * Runs a part and waits until it is ready. If it stops, everything does, unless it is `again`. One that says its contracts are
- * older than this code may not work with them: if it stops, everything else goes on without it.
- * Gives whether it said so.
+ * Runs a part and waits until it is ready. If it stops, everything does, unless it is `again`. One whose contracts are older than
+ * this code may not work with them: if it stops, or never gets ready, everything else goes on.
+ * Gives whether they are older.
  */
-export function untilReady(name: string, { spawn, ready, again, isStopping, stop }: Part) {
+export function untilReady(name: string, { spawn, ready, again, old = false, patience = PATIENCE_MS, isStopping, stop }: Part) {
   return new Promise<boolean>((done) => {
-    let old = false;
+    const isOld = () => {
+      old = true;
+      setTimeout(() => done(true), patience).unref();
+    };
+    if (old) isOld();
     const run = () => {
       const child = spawn();
       // Its last lines come before this, and after its exit.
@@ -36,7 +46,7 @@ export function untilReady(name: string, { spawn, ready, again, isStopping, stop
       });
       createInterface(child.stdout!).on("line", (line) => {
         console.log(`${name}: ${line}`);
-        old ||= line.includes('"kind":"old contract"');
+        if (!old && line.includes('"kind":"old contract"')) isOld();
         if (line.includes(ready)) done(old);
       });
     };
@@ -49,18 +59,19 @@ export interface Template {
   /** Whether the setup left contracts in use that are older than this code. */
   isOld: () => boolean;
   /** Runs what plays or works beside the contracts, until it is ready. */
-  program?: () => Promise<unknown>;
+  program?: (old: boolean) => Promise<unknown>;
   page: (old: boolean) => Promise<unknown>;
   say: (text: string) => void;
   network: string;
 }
 
-/** Brings up an app that a deploy.ts sets up. Its program is made for the contracts in this code, so it does not run beside older ones. */
+/** Brings up an app that a deploy.ts sets up. Its program runs beside older contracts too, as they may need it: the auction's opens bids. */
 export async function bringUp(name: string, { setUp, isOld, program, page, say, network }: Template) {
   await setUp();
   const old = isOld();
   if (program && old) {
-    say(`${name}: its program is made for the contracts in this code, and older ones are in use, so it does not run. The rest goes on. To use the new ones: (cd apps/${name} && node deploy.ts --dir data/${network} --replace), then start again. What users left in the old ones stays there.`);
-  } else await program?.();
+    say(`${name}: its contracts are older than this code, so its program may not work with them. Everything else goes on. To use the new ones: (cd apps/${name} && node deploy.ts --dir data/${network} --replace), then start again. What users left in the old ones stays there.`);
+  }
+  await program?.(old);
   await page(old);
 }
