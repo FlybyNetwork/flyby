@@ -1,8 +1,8 @@
 //! Predict: will the price be higher in ten seconds? A bet starts at once, at the feed's newest price, and the bank takes
 //! the other side in the same call: whoever is right gets the stake twice. Its Stellar half is `apps/predict/stellar`.
 //!
-//! A bet ends as it began, at the newest price: the timer reads it a moment after the end. If the timer is late, the feed's
-//! history decides, and then the result is the same whoever settles the bet, and however late.
+//! A bet ends as it began, at the newest price: the timer reads it a moment after the end. If nobody does so in time, the
+//! feed's history decides, and then the result is the same whoever settles the bet, and however late.
 //!
 //! The tokens held always cover the bank and twice every open stake.
 #![cfg_attr(not(feature = "dev"), no_std)]
@@ -21,11 +21,11 @@ const MS: u64 = 1_000_000;
 const SECOND_MS: u64 = 1_000;
 /// How long a bet runs.
 pub const RUN_MS: u64 = 10_000;
-/// A tick reads the newest price only so long after the end of a bet. Anyone can run the timer once it is due, so in a longer
-/// time somebody could choose the moment.
-pub const PROMPT_MS: u64 = 200;
+/// A bet ends at the newest price only for so long after its end. Anyone can settle it then, so in a longer time somebody
+/// could choose the moment.
+pub const PROMPT_MS: u64 = 100;
 /// No bet starts or ends at a price that is older than this.
-pub const STALE_MS: u64 = 2_000;
+pub const STALE_MS: u64 = 700;
 /// So many seconds from the end of a bet on are looked through for a price if its timer was late. If none has one, the stake goes back.
 pub const WAIT: u64 = 5;
 /// The feed forgets a price after a week. Before that starts, a bet has no result any more: else whoever settles it
@@ -41,9 +41,11 @@ pub const SIDE: i128 = 4;
 pub const MOST_OPEN: usize = 50;
 /// So many of them fit into the 1,024 bytes that a call can return.
 pub const LISTED: usize = 10;
-/// Stellar gets the record this often at most. Not longer than a bet runs, so that its timer's second tick can send what
-/// the first one could not.
-pub const SAVE_MS: u64 = 10_000;
+/// One call ends so many bets at most, for it not to run out of gas.
+pub const AT_ONCE: usize = 10;
+/// Stellar gets the record this often at most. A little less than a bet runs, as its timer's second tick has to be able to
+/// send, and comes early if the first one was late.
+pub const SAVE_MS: u64 = 9_000;
 /// One tick to settle a bet, one to tell Stellar, and some more in case they were late.
 const TICKS: u32 = 5;
 
@@ -129,12 +131,15 @@ pub struct Look {
     pub bets: Vec<Bet>,
 }
 
-/// When Stellar was last sent the record, in milliseconds, and how many bets had ended in it.
+/// When Stellar was last sent the record, in milliseconds, how many bets had ended in it, and which bet's timer comes again
+/// to send what is new since, and when: one for all, as the session runs only so many timers for an app.
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sent {
     pub at: u64,
     pub bets: u64,
+    pub by: u64,
+    pub next: u64,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -234,12 +239,12 @@ impl Predict {
 
     /// The price that a bet ends at, which is 0 if there was none for too long. None while there is none yet.
     ///
-    /// For `PROMPT_MS` it is the newest one, and only for the timer. From then on it is the middle of the second that the bet
-    /// ends in, or of the first one after it that has a price: the feed keeps no more of a second than its lowest and highest.
-    fn end_price(&self, ends: u64, is_timer: bool) -> Option<u64> {
+    /// For `PROMPT_MS` it is the newest one. From then on it is the middle of the second that the bet ends in, or of the
+    /// first one after it that has a price: the feed keeps no more of a second than its lowest and highest.
+    fn end_price(&self, ends: u64) -> Option<u64> {
         let late = now_ms().checked_sub(ends)?;
         if late <= PROMPT_MS {
-            return is_timer.then(|| self.newest_price()).flatten();
+            return self.newest_price();
         }
         let (from, now) = (ends / SECOND_MS, now_ms() / SECOND_MS);
         let age = now - from;
@@ -285,8 +290,8 @@ impl Predict {
         self.last.set_exclusive(&state(&bytes));
     }
 
-    /// Sends Stellar what it does not have yet, and says whether that has to wait.
-    fn send(&mut self) -> bool {
+    /// Sends Stellar what it does not have yet, and says whether this bet's timer has to come again for it.
+    fn send(&mut self, id: u64) -> bool {
         let Some(market) = self.here() else {
             return false;
         };
@@ -295,15 +300,56 @@ impl Predict {
         if bets == sent.bets {
             return false;
         }
+        if now < sent.next && id != sent.by {
+            return false;
+        }
         if now < sent.at + SAVE_MS {
+            let next = now + RUN_MS;
+            self.sent.set_exclusive(&Sent {
+                by: id,
+                next,
+                ..sent
+            });
             return true;
         }
-        self.sent.set_exclusive(&Sent { at: now, bets });
+        self.sent.set_exclusive(&Sent {
+            at: now,
+            bets,
+            by: 0,
+            next: 0,
+        });
         self.config.get().port.client().commit(market, last);
         false
     }
 
-    fn end(&mut self, bet: Bet, is_timer: bool) {
+    /// Ends this player's bets that are over. Whatever writes the list of them does this, or players could keep the timer
+    /// from it, bet by bet, until they like the price.
+    fn end_due(&mut self, player: &ContractAddress) {
+        let mut left = AT_ONCE;
+        for id in self.open_of(player) {
+            let bet = self.bets.at(&id).get();
+            // Later ones end later.
+            if now_ms() < bet.ends {
+                break;
+            }
+            if let Some(end) = self.end_price(bet.ends) {
+                self.end(bet, end);
+                left -= 1;
+            }
+            if left == 0 {
+                break;
+            }
+        }
+    }
+
+    /// Ends this bet, and what else is over of its player.
+    fn finish(&mut self, bet: Bet) {
+        let end = self.end_price(bet.ends);
+        self.end(bet, end.or_throw(PredictError::NotOver));
+        self.end_due(&bet.player);
+    }
+
+    fn end(&mut self, bet: Bet, end: u64) {
         let Bet {
             id,
             player,
@@ -311,8 +357,6 @@ impl Predict {
             stake,
             ..
         } = bet;
-        let end = self.end_price(bet.ends, is_timer);
-        let end = end.or_throw(PredictError::NotOver);
         let paid = bet.pays(end);
         self.bets.at_mut(&id).delete_exclusive();
         let mut open = self.open_of(&player);
@@ -389,10 +433,11 @@ impl Predict {
         ensure(self.here().is_some(), PredictError::NotHere);
         ensure(amount >= LEAST, PredictError::TooSmall);
         let start = self.newest_price().or_throw(PredictError::NoPrice);
+        let player = get_caller();
+        self.end_due(&player);
         let (one, side) = self.most(up);
         ensure(amount <= one, PredictError::TooLarge);
         ensure(amount <= side, PredictError::SideFull);
-        let player = get_caller();
         let mut open = self.open_of(&player);
         ensure(open.len() < MOST_OPEN, PredictError::TooMany);
 
@@ -423,11 +468,11 @@ impl Predict {
         bet
     }
 
-    /// Ends a bet that the timer was too late for, by the feed's history, and pays it. Anyone may ask for it.
+    /// Ends a bet that is over and pays it, as the timer does. Anyone may ask for it, should the timer not come.
     pub fn settle(&mut self, id: u64) {
         let bet = self.bets.at(&id).try_get().none_if_missing();
-        self.end(bet.or_throw(PredictError::NoBet), false);
-        self.send();
+        self.finish(bet.or_throw(PredictError::NoBet));
+        self.send(id);
     }
 }
 
@@ -451,7 +496,12 @@ impl FlybyApp for Predict {
         let bets = number(lent.as_slice(), 0);
         self.market.set_exclusive(&delegation);
         self.here.set_exclusive(&true);
-        self.sent.set_exclusive(&Sent { at: 0, bets });
+        self.sent.set_exclusive(&Sent {
+            at: 0,
+            bets,
+            by: 0,
+            next: 0,
+        });
         self.last.set_exclusive(&lent);
     }
 
@@ -479,9 +529,8 @@ impl FlybyTick for Predict {
         ensure(tasks == get_caller(), PredictError::NotAllowed);
         // Of one without a result yet this fails, and comes again.
         if let Some(bet) = self.bets.at(&id).try_get().none_if_missing() {
-            self.end(bet, true);
+            self.finish(bet);
         }
-        // Another tick follows for what it is too soon to send.
-        self.send()
+        self.send(id)
     }
 }
