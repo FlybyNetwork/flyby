@@ -416,6 +416,19 @@ export function playerKeys(free: string, fresh: () => string) {
   return text;
 }
 
+const isTaken = (app: string, text: string) => Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
+
+/** Whether other tabs have given the keys that this page plays with to an account, or put others in their place. */
+export function isOutdated(app: string) {
+  return FREE.some((end) => {
+    const text = inUse.get(app + end);
+    if (text === undefined) return false;
+    const now = localStorage.getItem(claimed ? placeOf(app, claimed.account) : app + end);
+    // Where all was cleared, this page has the only copy.
+    return now === null ? isTaken(app, text) : now !== text;
+  });
+}
+
 /** Gives the keys that nobody has to an account that has none in this browser yet. True if the page can go on with the keys
  * it plays with, false if the account's are others, and the page has to start over with those. With `goesAlong` the keys that
  * the page plays with replace the account's. */
@@ -424,10 +437,10 @@ export function claim(app: string, account: string, goesAlong = false) {
   for (const free of FREE.map((end) => app + end)) {
     const text = localStorage.getItem(free);
     if (text === null) continue;
-    const isTaken = Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
-    if (!isTaken && (localStorage.getItem(theirs) === null || (goesAlong && inUse.get(free) === text))) localStorage.setItem(theirs, text);
+    const taken = isTaken(app, text);
+    if (!taken && (localStorage.getItem(theirs) === null || (goesAlong && inUse.get(free) === text))) localStorage.setItem(theirs, text);
     // Written before it is removed, so a crash between the two leaves a copy, which nobody else may have.
-    if (isTaken || localStorage.getItem(theirs) === text) localStorage.removeItem(free);
+    if (taken || localStorage.getItem(theirs) === text) localStorage.removeItem(free);
   }
   const playing = FREE.map((end) => inUse.get(app + end)).find((text) => text !== undefined);
   if (playing !== undefined && playing !== localStorage.getItem(theirs)) return false;

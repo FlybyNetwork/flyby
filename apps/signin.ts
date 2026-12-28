@@ -3,7 +3,7 @@
 
 import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim } from "./account.ts";
+import { claim, isOutdated } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { Told } from "./money.ts";
 import { copyButton, nameField, offerName } from "./names.ts";
@@ -607,10 +607,12 @@ export function startSignIn(options: SignInOptions): SignIn {
     location.reload();
   }
 
-  /** Another tab, or another app that shares the sign-in, may have changed who is signed in. */
+  /** Another tab, or another app that shares the sign-in, may have changed who is signed in, or whose the keys are. */
   function look() {
     const now = whoIs();
-    if ((who && !isKept) || now?.address === who?.address) return;
+    if (who && !isKept) return;
+    // Somebody may have come and gone while this tab slept.
+    if (now?.address === who?.address) return isOutdated(app) ? location.reload() : undefined;
     if (who || !now || !enter(now)) return location.reload();
     // What was pressed in this tab was pressed before, and maybe nobody looks at it.
     asking?.dialog?.end();

@@ -237,6 +237,21 @@ test("the keys that a page plays with replace an account's own only if they go a
   assert.deepEqual([stored(`app-keys-${first}`), stored(`app-keys-${second}`)], ["two", "three"]);
 });
 
+test("a page knows when its keys went to an account, or others took their place, while it slept", async () => {
+  const [one, asleep, other] = [await page(), await page(), await page()];
+  for (const { playerKeys } of [one, asleep]) playerKeys("app-test-keys", () => "one");
+  assert.equal(asleep.isOutdated("app"), false);
+  one.claim("app", first);
+  assert.deepEqual([one.isOutdated("app"), asleep.isOutdated("app")], [false, true]);
+  other.playerKeys("app-test-keys", () => "two");
+  assert.equal(asleep.isOutdated("app"), true);
+  other.claim("app", first, true);
+  assert.deepEqual([one.isOutdated("app"), other.isOutdated("app")], [true, false]);
+  // Then this page has the only copy.
+  localStorage.removeItem(`app-keys-${first}`);
+  assert.equal(other.isOutdated("app"), false);
+});
+
 test("keys that were copied to an account but not removed yet, as in a crash, go to nobody else", async () => {
   localStorage.setItem(`app-keys-${first}`, "one");
   localStorage.setItem("app-test-keys", "one");
