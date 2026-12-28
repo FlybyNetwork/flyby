@@ -31,8 +31,6 @@ export interface Queued extends Omit<Bundle, "commits" | "actions"> {
   commits: Omit<Commit, "after">[];
   /** Each with the record it was sent for. */
   actions: (ActionCall & { delegation: bigint })[];
-  /** The last block of the engine that any of it is from. */
-  block?: bigint;
 }
 
 export interface CashOut {

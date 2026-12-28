@@ -18,10 +18,6 @@ const LINGER_MS = 300_000;
 const FAR_BEHIND = 300;
 /** It is not waited for longer than this between blocks, which is still quick to play at. */
 const WAIT_MS = 100;
-/** While a session with a council opens, a block comes this seldom: its members can only start once it is open, and have to run all of them. */
-export const OPENING_MS = 250;
-/** Members that were there and do not answer are waited for this long. */
-const GONE_MS = 5000;
 /** An engine that makes a block when a call comes leaves this much between two. */
 export const GAP_MS = 2;
 /** Without calls it makes one this often: slowly for a council that is behind, as it has to run each, and while calls make them. */
@@ -66,12 +62,10 @@ export function startPace(
   let blockMs = fastMs;
   /** The most that the council can keep up with, as far as we know. */
   let quickMs = fastMs;
-  /** When enough of the council were last there. */
-  let seenAt: number | undefined;
   /** Unknown is not enough: with too few members there, what they have to run grows with each block. */
   let keepsUp = !behind;
-  /** What the engine was last told. It starts at full speed, or slowly for a council. */
-  let told = behind ? "" : JSON.stringify({ ...driver(fastMs), ...(onDemand && { heartbeatMilliseconds: HEARTBEAT_MS }) });
+  /** What the engine was last told. It starts at full speed. */
+  let told = JSON.stringify({ ...driver(fastMs), ...(onDemand && { heartbeatMilliseconds: HEARTBEAT_MS }) });
   /** A change without an answer may have been made. */
   let unsure = false;
   let change = Promise.resolve();
@@ -142,11 +136,7 @@ export function startPace(
 
   async function wait() {
     const blocks = await behind?.().catch(onError);
-    const now = performance.now();
-    if (blocks !== undefined) seenAt = now;
-    else if (seenAt !== undefined && now < seenAt + GONE_MS) return;
-    // Until they come nothing can go to Stellar, and each has to run all that was made without it.
-    if (blocks === undefined) quickMs = behind && seenAt === undefined ? Math.max(fastMs, WAIT_MS) : fastMs;
+    if (blocks === undefined) quickMs = fastMs;
     else if (blocks > FAR_BEHIND) quickMs = Math.max(fastMs, Math.min(WAIT_MS, Math.ceil(quickMs * 1.5)));
     else if (blocks < FAR_BEHIND / 3) quickMs = Math.max(fastMs, Math.floor(quickMs / 1.5));
     keepsUp = !behind || (blocks !== undefined && quickMs === fastMs);

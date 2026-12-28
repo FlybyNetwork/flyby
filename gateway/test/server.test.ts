@@ -408,33 +408,6 @@ test("a session waits for a council that cannot keep up, and hurries again once 
   await becomes(10);
 });
 
-test("a session goes slowly until its council has come", async (t) => {
-  let ms = 250;
-  const engine = createServer(async (req, res) => {
-    const { params } = JSON.parse(Buffer.concat(await req.toArray()).toString());
-    ms = Number(params.intervalMilliseconds);
-    res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: null }));
-  }).listen(9740, "127.0.0.1");
-  let behind: number | undefined;
-  const pace = startPace("http://127.0.0.1:9740", 10, () => {}, 60_000, async () => behind);
-  t.after(async () => {
-    await pace.stop();
-    engine.close();
-  });
-  await sleep(60_000);
-  await pace.called();
-  assert.deepEqual([ms], [100]);
-  behind = 5000;
-  await sleep(2500);
-  // One look that fails is not a council that left.
-  behind = undefined;
-  await sleep(1500);
-  assert.deepEqual([ms], [100]);
-  behind = 20;
-  for (let i = 0; i < 200 && ms !== 10; i++) await sleep(50);
-  assert.deepEqual([ms], [10]);
-});
-
 test("an engine that fails or hangs gives callers an error, and soon", async (t) => {
   let hangs = false;
   const engine = createServer(async (_, res) => {

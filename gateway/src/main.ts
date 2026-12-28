@@ -13,7 +13,7 @@ import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { startAlarm } from "./alarm.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
-import { GAP_MS, OPENING_MS, startPace } from "./pace.ts";
+import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
@@ -121,7 +121,6 @@ const session = await startSession({
   hub: values.hub,
   port: Number(values.port) + 1,
   blockMs,
-  openingMs: Math.max(blockMs, OPENING_MS),
   feeds: extra.map((f) => f.name),
   url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
   council,

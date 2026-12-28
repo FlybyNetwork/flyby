@@ -14,7 +14,6 @@ import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, remembered, startBridge } from "../src/bridge.ts";
-import { Behind } from "../src/council.ts";
 import { Payments } from "../src/payments.ts";
 import {
   type Bundle,
@@ -234,7 +233,6 @@ function open(
   file = owing([]),
   held = () => false,
   isFull = () => false,
-  reached = async (): Promise<number | undefined> => undefined,
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -252,7 +250,6 @@ function open(
   const bridge = startBridge({
     held,
     isFull,
-    reached,
     stellar: { getEvents: hub.getEvents },
     client: engine,
     calls: hub.calls,
@@ -509,146 +506,6 @@ test("an app that commits faster than Stellar takes it stays bounded and current
     await b.stop();
     assert(most <= 200 + Number(records) + 300, `${most} bundles waited`);
     assert.equal(hub.ran.length, Number(last / 5n));
-  }
-});
-
-/** A council that has come to a block, and holds a question about a later one for a while. */
-function slowCouncil(hub: PretendHub, blocks: Record<string, bigint>) {
-  const council = { height: 1n, there: true, asked: [] as string[] };
-  const { commit } = hub.calls;
-  hub.calls.commit = async (b) => {
-    const what = b.commits.map((c) => `${b.app === app ? "a" : "b"}${c.number}`).join();
-    council.asked.push(what);
-    if (!council.there) throw new Behind("Only 1 of 3 signatures");
-    if (blocks[what]! > council.height) {
-      await sleep(300);
-      throw new Behind(`Not seen up to block ${council.height}`);
-    }
-    return commit(b);
-  };
-  return Object.assign(council, { reached: async () => (council.there ? Number(council.height) : undefined) });
-}
-
-test("a commit goes as soon as the council has come to it, and keeps no other waiting", async () => {
-  const hub = new PretendHub();
-  const other = toEngine(StrKey.encodeContract(Buffer.alloc(32, 8)));
-  hub.give(app, 1n);
-  hub.give(fromEngine(other), 2n);
-  const engine = new PretendEngine();
-  const council = slowCouncil(hub, { a1: 10n, a2: 5000n, b1: 20n });
-  const b = open(hub, {}, engine, {}, owing([]), () => false, () => false, council.reached);
-  const commits = (of: string, d: bigint) => hub.records.get(`${of}/${d}`)!.commits;
-  try {
-    engine.commit([1n], 1n, [], undefined, 10n);
-    await until("the first question", () => council.asked.length === 1);
-    engine.commit([2n], 1n, [], undefined, 20n, other);
-    await sleep(3500);
-    // Until it is there, nobody is asked again.
-    assert.deepEqual(council.asked, ["a1"]);
-    // A newer state does not make the one before it wait for a later block.
-    engine.commit([1n], 2n, [], undefined, 5000n);
-    await sleep(700);
-    council.height = 10n;
-    await until("the first commit", () => commits(app, 1n) === 1n, 1.5);
-    council.height = 20n;
-    await until("the other app's", () => commits(fromEngine(other), 2n) === 1n, 1.5);
-    council.height = 5000n;
-    await until("the newer state", () => commits(app, 1n) === 2n, 1.5);
-    assert.deepEqual(council.asked, ["a1", "a1", "b1", "a2"]);
-  } finally {
-    await b.stop();
-  }
-});
-
-test("a council that has come to a commit and does not sign it is asked ever less often", async () => {
-  const hub = new PretendHub();
-  hub.give(app, 1n);
-  const engine = new PretendEngine();
-  const council = slowCouncil(hub, { a1: 10n });
-  const b = open(hub, {}, engine, {}, owing([]), () => false, () => false, async () => 50);
-  try {
-    engine.commit([1n], 1n, [], undefined, 10n);
-    await sleep(6000);
-    assert(council.asked.length >= 2 && council.asked.length <= 4, `${council.asked.length} questions`);
-    assert.equal(hub.records.get(`${app}/1`)!.commits, 0n);
-  } finally {
-    await b.stop();
-  }
-});
-
-test("a commit and a cash-out go as soon as the council is there, however late, and nobody is asked before", { timeout: 90_000 }, async () => {
-  const hub = new PretendHub();
-  hub.give(app, 1n);
-  const engine = new PretendEngine();
-  const council = slowCouncil(hub, { a1: 10n });
-  council.there = false;
-  const { cashOut: pay } = hub.calls;
-  let payments = 0;
-  hub.calls.cashOut = async (out) => {
-    payments++;
-    if (!council.there) throw new Behind("Only 1 of 3 signatures");
-    return pay(out);
-  };
-  const b = open(hub, {}, engine, {}, owing([cashOut("late", 5n)]), () => false, () => false, council.reached);
-  try {
-    engine.commit([1n], 1n, [], undefined, 10n);
-    await sleep(60_000);
-    // The cash-out came first, and says as much of the commit.
-    assert.deepEqual([council.asked, payments], [[], 1]);
-    // They come, and have yet to catch up.
-    council.there = true;
-    await until("the cash-out", () => hub.paid.size === 1, 1.5);
-    await sleep(3000);
-    assert.deepEqual(council.asked, []);
-    council.height = 10n;
-    await until("the commit", () => hub.records.get(`${app}/1`)!.commits === 1n, 1.5);
-  } finally {
-    await b.stop();
-  }
-});
-
-test("a look at the council that fails does not end the looking", async () => {
-  const hub = new PretendHub();
-  hub.give(app, 1n);
-  const engine = new PretendEngine();
-  const council = slowCouncil(hub, { a1: 10n });
-  let looks = 0;
-  const b = open(hub, {}, engine, {}, owing([]), () => false, () => false, async () => (++looks === 1 || looks === 4 ? undefined : council.reached()));
-  try {
-    engine.commit([1n], 1n, [], undefined, 10n);
-    await until("some looks", () => looks >= 8, 10);
-    assert.deepEqual(council.asked, ["a1"]);
-    council.height = 10n;
-    await until("the commit", () => hub.records.get(`${app}/1`)!.commits === 1n, 1.5);
-  } finally {
-    await b.stop();
-  }
-});
-
-test("a commit the council has come to does not wait for a newer one behind it", async () => {
-  const hub = new PretendHub();
-  const others = [8, 9].map((n) => toEngine(StrKey.encodeContract(Buffer.alloc(32, n))));
-  hub.give(app, 1n);
-  others.forEach((other, i) => hub.give(fromEngine(other), BigInt(i + 2)));
-  const engine = new PretendEngine();
-  const council = slowCouncil(hub, { a1: 100n, b1: 200n, b2: 5000n });
-  const b = open(hub, {}, engine, {}, owing([]), () => false, () => false, council.reached);
-  try {
-    engine.commit([1n], 1n, [], undefined, 100n);
-    await until("the first question", () => council.asked.length === 1);
-    engine.commit([2n], 1n, [], undefined, 200n, others[0]);
-    // One far ahead keeps the bridge looking at the council.
-    engine.commit([3n], 2n, [], undefined, 5000n, others[1]);
-    await sleep(700);
-    hub.delay = 1500;
-    council.height = 200n;
-    await until("the other app's", () => council.asked.length === 2);
-    assert.equal(council.asked[1], "b1");
-    // While that is on its way, a newer one comes behind the one that is ready.
-    engine.commit([1n], 2n, [], undefined, 6500n);
-    await until("the one that was ready", () => hub.records.get(`${app}/1`)!.commits === 1n, 6);
-  } finally {
-    await b.stop();
   }
 });
 

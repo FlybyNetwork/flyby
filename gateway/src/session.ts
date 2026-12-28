@@ -34,7 +34,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
-import { type Council, isCouncil, meetCouncil, reachedBy } from "./council.ts";
+import { type Council, isCouncil, meetCouncil } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers } from "./numbers.ts";
@@ -88,8 +88,6 @@ export interface SessionOptions {
   hub?: string;
   port: number;
   blockMs: number;
-  /** The same for a session with a council, until something else sets its speed. */
-  openingMs?: number;
   /** Where the members of the council answer, and how many must sign with the operator
    * among them. Fixed once the session is set up. */
   council?: { urls: string[]; threshold: number };
@@ -145,14 +143,11 @@ export async function startSession(options: SessionOptions) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   // First, so that of two started at once only one makes the keys.
   const letGo = holdFolder(dir);
-  const file = join(dir, "session.json");
   let keys: Keys;
   let node: Awaited<ReturnType<typeof startNode>>;
   try {
     keys = loadKeys(dir);
-    // A session keeps its council, also when it is started again without naming it.
-    const hasCouncil = existsSync(file) ? !!(load(file) as Saved).council : !!options.council;
-    node = await startNode({ ...options, blockMs: (hasCouncil && options.openingMs) || options.blockMs, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
+    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
     throw e;
@@ -162,6 +157,7 @@ export async function startSession(options: SessionOptions) {
     const journal = new Journal(join(dir, "journal.db"), node.url);
     const client = await connect(node.url, { fetch: journal.fetch });
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
+    const file = join(dir, "session.json");
     const numbersFile = join(dir, "numbers.json");
     if (!existsSync(file)) {
       // Those of a session that is gone, and that the new one owes nothing.
@@ -280,7 +276,6 @@ export async function startSession(options: SessionOptions) {
     const bridge = startBridge({
       held: () => held !== false,
       isFull: options.isFull,
-      reached: async () => saved.council && reachedBy(saved.council),
       payments,
       stellar,
       calls: { ...calls, commit: (bundle, signal) => turns.run("", () => calls.commit(bundle, signal), signal) },
