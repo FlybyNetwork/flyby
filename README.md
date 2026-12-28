@@ -274,8 +274,9 @@ timers, random values and prices.
 
 A session is one node, run by one operator, with no other validators. It runs `thruput node`, which its own help calls
 "a local development node". `npm start` installs Thruput's release, and everything works on that.
-From outside you can't see which engine a session runs. It does hand out its contracts' code, and
-`node evidence/code.mjs https://session.flyby.network` compares that with `contracts/engine`. That's the session's own answer.
+With our build a session's `/status` says `"onDemand":true`, otherwise it leaves that out. It also hands out its contracts' code,
+and `node evidence/code.mjs https://session.flyby.network` compares that with `contracts/engine`. Both are the session's own word.
+From outside you can't prove which engine or code it runs.
 
 The public session runs it with [our patches](fast-engine), for Linux on x86-64. Each patch says at its top what it does, and
 what it means for a power cut where that matters. To build it:
@@ -372,12 +373,12 @@ They're the core, about 1,700 lines.
 
 ### Tests
 
-They need Docker for a private Stellar network, and what [building contracts](#your-own-app) needs. Stop your session first, as the
-private one uses the same ports.
+`npm test` needs Docker for a private Stellar network. Stop your session first, as the private one uses the same ports. Only the
+templates' test needs what [building contracts](#your-own-app) does.
 
 ```sh
 npm start -- --network local   # once, until every page is up, then Ctrl-C. Port 8400 has to be free
-npm test                       # all tests in TypeScript: what the apps share, each app, the gateway
+npm test                       # most of the TypeScript: what the apps share, each app, the gateway
 (cd stellar && cargo test)     # the hub and the apps' Stellar contracts
 (cd engine && cargo test)      # session contracts, the apps' rules
 npm run check:templates        # makes, builds and tests an app from every template

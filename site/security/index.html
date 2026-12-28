@@ -79,9 +79,10 @@
         <ul>
           <li>The counter, dice, Roulette, Coin flip, Tapline, Up or down and Exchange keep what they had before. For Exchange that's the market as it was when its record was lent, without the saves since.</li>
           <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> end, but what was spent or earned stays unknown. That moves no money.</li>
-          <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, or it's empty, they keep what they had before. If it's right, it replaces what they show. After an empty one, the standings of %CELL% and Holdfast read as empty until your contract has the record back.</li>
+          <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, or it's empty, they keep what they had before. If it's right, it replaces what they show.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
         </ul>
+        <p>Until your contract has the record back, an empty last commit shows. The standings of %CELL% and Holdfast, and the records of Coin flip, Roulette, Up or down and Exchange, read as empty. The oracle gives no price, and the counter can't be read. After any other commit they can't read, calls to all of these but the oracle fail.</p>
       </section>
 
       <section id="unfinished">
@@ -120,7 +121,8 @@
         <p>The <a href="/explorer/">explorer</a> reads the hub's events straight from a Stellar node. To run our tests:</p>
         <pre data-name="In the repository"><code>(cd stellar && cargo test)
 (cd engine && cargo test)
-npm test    # needs `npm start -- --network local` once</code></pre>
+npm test    # needs Docker, and `npm start -- --network local` once</code></pre>
+        <p>Stop your own session first. A private network uses the same ports.</p>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>
