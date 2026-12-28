@@ -22,7 +22,7 @@ const modules = new (mock.constructor as new () => typeof mock)();
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, _name: unknown, who: Who) => void behind.push(who.address), NoAccount,
+  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
 } });
 modules.module("./wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [{ id: "xbull", name: "xBull", isHere: true }], pickWallet: () => picks(),
@@ -461,13 +461,14 @@ test("each visit writes anew who is signed in, and has a passkey's account made 
   Object.defineProperty(document, "cookie", { configurable: true, get: () => value, set: (text: string) => void written.push(text) });
   Object.assign(globalThis, { location: shared });
   try {
-    const { signIn, button } = await open();
+    const { signIn, button } = await open(undefined, undefined, { name: "This page" });
     assert.equal(signIn.who?.address, PASSKEY.address);
     assert.equal(written.length, 1);
     assert(written[0]!.startsWith(`${value}; `) && written[0]!.includes("Max-Age=31536000"));
     assert.equal(button.popoverTargetElement, body.children.find(({ id }) => id === "sign-menu"));
     await new Promise((done) => setTimeout(done, 5));
-    assert.deepEqual(behind, [PASSKEY.address]);
+    // A page of a test before may still call.
+    assert.deepEqual(behind.filter((one) => one.startsWith("This page")), [`This page: ${PASSKEY.address}`]);
   } finally {
     Object.assign(globalThis, { location: own });
     delete (document as { cookie?: string }).cookie;
