@@ -262,7 +262,7 @@ export async function witness({ session, dir, port, stellar, upTo, say }: Witnes
       } else if (right && Date.now() - spoke > SAY_MS) {
         const rate = (block - began!.block) / (Date.now() - began!.at) * 1000;
         tellAll(right.block, right.time);
-        say(`  ${rate.toFixed(0)} blocks a second${upTo && rate > 0 ? `, about ${number(Math.ceil((upTo - block) / rate / 60))} min to go` : ""}`);
+        say(`  ${rate.toFixed(0)} blocks a second${upTo && upTo > block && rate > 0 ? `, about ${number(Math.ceil((upTo - block) / rate / 60))} min to go` : ""}`);
       }
       if (Date.now() - spoke > SAY_MS) spoke = Date.now();
       await sleep(trouble ? REST_MS : 1000, undefined, { signal: stop }).catch(() => {});

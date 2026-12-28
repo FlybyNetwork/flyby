@@ -1,6 +1,6 @@
 // A witness at work on Stellar testnet: it finds a session right, and then names the commit that the operator made up.
 // Usage: node evidence/witness.ts [port]
-// It takes about six minutes. It needs the engine, which `npm start` installs, some 3 GB of memory, and 4 free ports from 9861 on.
+// It takes about nine minutes. It needs the engine, which `npm start` installs, some 3 GB of memory, and 4 free ports from 9861 on.
 // One person runs all of it here, so it shows that the check works, and not that somebody independent did it.
 
 import { spawn } from "node:child_process";
