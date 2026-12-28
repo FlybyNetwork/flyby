@@ -10,9 +10,9 @@ Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
-makes a block every 10 ms while people use it, on a server like ours. With `npm start` and 50 users at once a block took 15 to 18 ms
-there. The record changes in the session, is committed to Stellar when the app asks, and is released at the end. An app is two
-contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
+makes a block every 10 ms while people use it, on a server like ours. With many users at once a block takes longer:
+`evidence/README.md` has the numbers, also for the engine that `npm start` runs. The record changes in the session, is committed to
+Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
 A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.
 `npm start` runs Thruput's release. Our public session adds our patches, for short blocks and many small calls on one machine. Session contracts use Thruput's
@@ -132,7 +132,7 @@ the timer that ends it. If you need no bids or money, start from the counter and
 
 For one board that all share, use a fixed key, such as `b"room"`, and have whoever deploys the app lock it, at first and
 after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unless it's locked already (`joined`).
-`apps/engulf` is a whole game on one, with money in it.
+`apps/outgrow` is a whole game on one, with money in it.
 
 `get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players.
 

@@ -24,7 +24,8 @@ in one block can run side by side, even when they change the same data, and have
 build if compute stopped being a limit". Flyby is our answer. Thruput has only a development network so far, and how it will relate to
 Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
 
-- **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool.
+- **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank
+  them for it.
 - **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine: short
   blocks, many small calls, one machine. The public session runs with them, `npm start` with Thruput's release. In our setup, one user on the
   same server, a change came back in 12 ms with 27 of them and in 20 ms with the release ([measured](evidence/engines.txt)).
@@ -170,8 +171,8 @@ if the operator signed it.
 - Our public session made 104 blocks a second over ten minutes on 28 December ([the count](evidence/pace.txt)). Count them:
   `node evidence/pace.mjs https://session.flyby.network 1`
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)).
-- With 200 users on the same server a call took 134 ms with our patches to the engine, and a fresh session made 73 to 81 blocks a second.
-  With Thruput's release, which `npm start` runs, it was 157 ms, and 52 to 56 blocks. [All measurements](evidence/README.md#speed)
+- With 200 users on the same server a call took 134 ms, and a fresh session made 73 to 81 blocks a second, on our server with the
+  [engine patches](engine-patches) we publish. [All measurements, also with `npm start`'s engine](evidence/README.md#speed)
 
 ## Related work
 

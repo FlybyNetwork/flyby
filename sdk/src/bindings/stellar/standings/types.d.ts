@@ -21,7 +21,7 @@ export interface Winner {
      */
     player: Uint8Array;
     /**
-     * What the game ranks by: Holdfast's wins, or the most hundredths of an XLM that somebody got out of Engulf with.
+     * What the game ranks by: Holdfast's wins, or the most hundredths of an XLM that somebody got out of Outgrow with.
      */
     score: number;
 }

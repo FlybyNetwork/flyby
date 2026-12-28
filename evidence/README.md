@@ -11,12 +11,12 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | A council of four signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | A session in use makes a block every 10 ms on our server | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
-| A fresh session on our server: 12 ms with our patches, 20 with Thruput's release, and the table for 1, 50 and 200 users | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
+| The [table](#speed) for 1, 50 and 200 users in a fresh session on our server | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
 | Eight players of Holdfast behind one address, who all run and fire without a pause, have no call refused. An address that sends all it can adds 14 to 49 ms to the others' median | [one-address.txt](one-address.txt), made by [one-address.ts](one-address.ts) | The commands below, with `node evidence/one-address.ts http://127.0.0.1:8787` as the last | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | A lock cost 0.018 to 0.043 XLM on testnet, a commit 0.0006 to 0.0075 and a release 0.0011 to 0.0025 | [fees.txt](fees.txt), with the command | It's in the file | Single transactions of 26 to 28 December 2026, read on the 28th |
 | With nobody there a session keeps about 2 GB a day | [at-rest.txt](at-rest.txt), with the commands | They are in the file, for a session whose data has a disk of its own | Our US server, on Stellar testnet, 28 December 2026 |
 | A tap from a home took 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
-| From a home a turn in Outgrow came back in a step of the contract after 95 ms at the median, 198 at worst. A step comes every 50 ms | [steer.txt](steer.txt), made by [steer.ts](steer.ts) | `node evidence/steer.ts https://engulf.flyby.network https://session.flyby.network` | Node on a busy Mac, over a home's line to our public session, 28 December 2026. 300 turns, nine of ten within 118 ms |
+| From a home a turn in Outgrow came back in a step of the contract after 95 ms at the median, 198 at worst. A step comes every 50 ms | [steer.txt](steer.txt), made by [steer.ts](steer.ts) | `node evidence/steer.ts https://outgrow.flyby.network https://session.flyby.network` | Node on a busy Mac, over a home's line to our public session, 28 December 2026. 300 turns, nine of ten within 118 ms |
 | Placing an offer took 66 ms at the median on Exchange and 4.1 s in Stellar's own order book, cancelling it 65 ms and 3.5 s | [offers.txt](offers.txt), made by [offers.ts](offers.ts) | `node evidence/offers.ts 20` | Node on a Mac at a home, on Stellar testnet, 28 December 2026 |
 | Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
 | On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
@@ -71,7 +71,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
 | Price check | [66c90cee…](https://testnet.steexp.com/tx/66c90ceeb1dc5f6af67099d321de09a35dd5632f91c6d17ca2f5a39e24f45bb6) | An earlier `stellar/worth`, from before the price guard, reads our oracle and Reflector, and says what 1,000 XLM are worth: 111.66 dollars (28 December) |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, in Europe (28 December), also on Roulette's hub |
-| Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). The game's code is in `apps/engulf`, after its first name |
+| Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). The game's code is in `apps/outgrow` |
 | Roulette | [88274da9…](https://testnet.steexp.com/tx/88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e) | The latest numbers are committed after a ball |
 | Coin flip | [5dd81ad7…](https://testnet.steexp.com/tx/5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f) | The count of landed coins and of heads is committed after a flip. It's on the same hub as Roulette's (28 December) |
 | [Dice](https://dice.flyby.network), also [the example to copy](https://flyby.network/docs/templates/dice/) for random values | [dbfaf420…](https://testnet.steexp.com/tx/dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4) | A score is committed, and offered to the table of best pots in that transaction |
@@ -118,8 +118,7 @@ the total of an operator's deposits. In a dry run it accepted a wrong count and 
 ## Speed
 
 Our public session made 104 blocks a second over ten minutes on 28 December, one every 9.6 ms ([the count](pace.txt)).
-With 200 users at once a fresh session made 73 to 81 with our patches to the engine, and 52 to 56 with Thruput's release. With nobody
-there it makes one or two.
+With nobody there a session makes one or two.
 
 On the server that runs our apps, with our patches to the engine:
 
@@ -130,19 +129,20 @@ On the server that runs our apps, with our patches to the engine:
 - A call from the server itself was signed, run and confirmed in 15 ms at the median, beside the nine apps we had then
   ([27 December](one-player.txt)).
 
+The engine is the work of Thruput's developers, and we thank them for it. Our patches fit it to how a session uses it.
+
 On a fresh session, for users on the same server (medians, with the 95th percentile in brackets). `npm start` runs Thruput's release. Both
 ran as one node on our server, on a private Stellar network, so this is how a session uses the engine and says nothing about Thruput's own network:
 
 | Users | Thruput's release | [With our patches](https://flyby.network/docs/operator/#our-engine) |
 | --- | --- | --- |
-| 1 | 20 ms (25) | 12 ms (16) |
-| 50 | 62 ms (89), 750 calls a second | 40 ms (67), 1,070 calls a second |
-| 200 | 157 ms (225), 930 calls a second | 134 ms (185), 1,300 calls a second |
+| 1 | 20 ms (25), 97 to 99 blocks a second | 12 ms (16), 105 to 110 blocks a second |
+| 50 | 62 ms (89), 750 calls and 57 to 66 blocks a second | 40 ms (67), 1,070 calls and 118 to 122 blocks a second |
+| 200 | 157 ms (225), 930 calls and 52 to 56 blocks a second | 134 ms (185), 1,300 calls and 73 to 81 blocks a second |
 
 The timings with the patches are from before patch 21 in `engine-patches/hogd`. [How the rows were picked](#what-to-know-when-you-read-them).
 
-On the same server and with one user, a session made 97 to 99 blocks a second with the release and 105 to 110 with the patches. With 50 users
-it was 57 to 66 and 118 to 122. To count your own session's, run `node evidence/pace.mjs http://127.0.0.1:8787 1`.
+The blocks are the range over the rounds. To count your own session's, run `node evidence/pace.mjs http://127.0.0.1:8787 1`.
 
 With `npm start`, more than three busy players of Holdfast behind one internet address are held back now and then, as our gateway counts a
 call three times there. With the patches [eight aren't](one-address.txt), even if all of them fire without a pause.

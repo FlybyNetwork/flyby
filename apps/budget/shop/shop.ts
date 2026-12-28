@@ -94,9 +94,9 @@ export function standing({ client, status }: Pick<Flyby, "client" | "status">, a
       else found.push({ budget: id, spent: value.spent, block });
       if (block > last) last = block;
     }
-    // The events can be behind.
+    // The events can be behind, and the last block can still get more. A session at rest makes one every second or so.
     for (const end = Date.now() + 10_000; found.length; await new Promise((done) => setTimeout(done, 50))) {
-      if ((await client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } })).latestIndexedBlockHeight >= last) break;
+      if ((await client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } })).latestIndexedBlockHeight > last) break;
       if (Date.now() > end) throw new Error("The session's events are far behind");
     }
     return found;
@@ -114,6 +114,8 @@ export class Shop {
   #waiting = new Map<bigint, (Payment & { nth: number })[]>();
   /** The newest block up to which it has taken all payments. */
   #seen: bigint;
+  /** What it answered since the budgets were last read, until they are compared. */
+  #answered?: Payment[];
 
   constructor(feed: Feed, files: Files) {
     this.#feed = keeping(feed);
@@ -149,19 +151,27 @@ export class Shop {
     if (upTo !== undefined) this.#seen = upTo;
   }
 
+  /** To be called before the budgets are read for `settle`, as it answers meanwhile. */
+  compares() {
+    this.#answered = [];
+  }
+
   /** Counts as missed what a budget spent and nobody can tell the shop of any more, such as when more was paid while it was away than it
    * reads. Not to be called while it answers, nor before it took all payments up to these blocks. */
   settle(standings: Standing[]) {
     for (const { budget, spent, block } of standings) {
       const sold = this.#of(budget);
       const waits = (this.#waiting.get(budget) ?? []).reduce((sum, one) => (one.block <= block ? sum + one.amount : sum), 0n);
-      const missed = spent - settled(sold) - waits;
+      // Not what was paid after the budget was read.
+      const later = (this.#answered ?? []).reduce((sum, one) => (one.budget === budget && one.block > block ? sum + one.amount : sum), 0n);
+      const missed = spent - (settled(sold) - later) - waits;
       if (missed <= 0n) continue;
       const now = { ...sold, missed: String(BigInt(sold.missed ?? 0) + missed) };
       this.#files.write(budget, now);
       this.#sold.set(budget, now);
       this.#files.show(budget);
     }
+    this.#answered = undefined;
   }
 
   /** Answers what it can. What has no second left to sell waits for the next, and so does what could not be written down. */
@@ -185,7 +195,8 @@ export class Shop {
       if (!done) continue;
       this.#files.write(budget, sold);
       this.#sold.set(budget, sold);
-      queue.splice(0, done);
+      const answered = queue.splice(0, done);
+      this.#answered?.push(...answered);
       if (!queue.length) this.#waiting.delete(budget);
       this.#files.show(budget);
     }
@@ -237,12 +248,13 @@ export function open(
    * gives signs of life meanwhile, also if that fails. */
   let [isUnsure, isFinding] = [true, false];
   /** What it read, until the budgets are compared with it. */
-  let standings: Standing[] = [];
+  let standings: Standing[] | undefined;
   async function find() {
     if (!isUnsure || isFinding) return;
     [isUnsure, isFinding] = [false, true];
     try {
       await budgets.find();
+      shop.compares();
       const read = await budgets.standing();
       // Else the session was away meanwhile, and may have lost some of this.
       if (!isUnsure) standings = read;
@@ -267,12 +279,14 @@ export function open(
         shop.take(found, look.upTo);
         found = [];
         await shop.answer();
-        if (Date.now() - signed >= SIGN_MS) {
+        if (Math.abs(Date.now() - signed) >= SIGN_MS) {
           shop.note();
           alive((signed = Date.now()));
         }
-        shop.settle(before);
-        if (standings === before) standings = [];
+        if (before && standings === before) {
+          shop.settle(before);
+          standings = undefined;
+        }
         if (!isUnsure && !isFinding) last = "";
       } catch (e) {
         trouble(e);
@@ -299,7 +313,7 @@ export function open(
   files.serve(OLD_MS);
   // Before the page is built, which takes the file along.
   alive(0);
-  const unfollow = follow({ contracts: [engineAddress(app)], connected: () => { [isUnsure, standings] = [true, []]; void find(); return act(); }, take: () => void act() });
+  const unfollow = follow({ contracts: [engineAddress(app)], connected: () => { [isUnsure, standings] = [true, undefined]; void find(); return act(); }, take: () => void act() });
   const timers = [setInterval(() => { if (shop.isBehind) void act(); }, SOON_MS), setInterval(() => { void find(); void act(); }, IDLE_MS), setInterval(tidy, MINUTE_MS)];
   void act();
   void find();

@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Apps on Flyby</title>
-    <meta name="description" content="Eleven apps that run on Flyby: an exchange, pay by the second, a budget for a program, an auction, two markets on Bitcoin's price, a shooter and other games. Try them, or copy one." />
+    <meta name="description" content="Eleven apps that run on Flyby: two markets on Bitcoin's price, an exchange, pay by the second, a budget for a program, an auction, a shooter and other games. Try them, or copy one." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Apps on Flyby" />
-    <meta property="og:description" content="Eleven apps that run on Flyby: an exchange, pay by the second, a budget for a program, an auction, two markets on Bitcoin's price, a shooter and other games. Try them, or copy one." />
+    <meta property="og:description" content="Eleven apps that run on Flyby: two markets on Bitcoin's price, an exchange, pay by the second, a budget for a program, an auction, a shooter and other games. Try them, or copy one." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -34,34 +34,18 @@
         </div>
       </section>
 
-      <section id="holdfast" class="project">
-        <a class="app" data-app="holdfast">
-          <div class="clip"><img src="/src/clips/holdfast.jpg" width="1024" height="576" loading="lazy" alt="Holdfast: a rifle fires at an opponent who stands in a yard of containers." /></div>
+      <section id="exchange" class="project">
+        <a class="app" data-app="exchange">
+          <div class="clip"><img src="/src/clips/exchange.jpg" width="960" height="540" loading="lazy" alt="Exchange: candles of the XLM price beside the order book, and an order being filled." /></div>
         </a>
         <div>
-          <h2><a data-app="holdfast">Holdfast</a></h2>
-          <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
-          <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
-          <p class="see">It runs in Europe and in the US, as two sessions. The page picks the one that answers fastest and has room, or you choose. Players in different regions don't meet.</p>
-          <p class="see">On Stellar: the best twenty players, without our bots.</p>
-          <p class="see">What the session adds: up to forty calls a second from each player, all checked by a contract.</p>
-          <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
-          <p class="see">Source of the contract: <code>apps/holdfast</code></p>
-        </div>
-      </section>
-
-      <section id="budget" class="project">
-        <a class="app" data-app="budget">
-          <div class="clip"><img src="/src/clips/budget.jpg" width="960" height="540" loading="lazy" alt="Budget: how much a program can spend now, out of all it was given." /></div>
-        </a>
-        <div>
-          <h2><a data-app="budget">Budget</a></h2>
-          <p class="line">Give a program money to spend, with limits you sign.</p>
-          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
-          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account.</p>
-          <p class="see">What the session adds: many payments a second, each checked against the limits. For a few a minute, a smart account on Stellar is better: it can have a limit too, and the money stays yours.</p>
-          <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
-          <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
+          <h2><a data-app="exchange">Exchange</a></h2>
+          <p class="line">An order book where you tap a price to leave an offer.</p>
+          <p>The contract matches the best price first, then the oldest offer. A market maker trades too, and the page says how much.</p>
+          <p class="see">On Stellar: deposits, cash-outs, and about once a minute the last price, the volume and what the market holds and owes. Offers stay on the session, and money leaves it only with the operator's signature.</p>
+          <p class="see">What the session adds: an offer took 66&nbsp;ms from a home, so you can follow a price that moves. For real assets, Stellar's own order book is better.</p>
+          <p class="see"><a class="button" data-app="exchange">Open Exchange</a></p>
+          <p class="see">Source: <code>apps/exchange</code></p>
         </div>
       </section>
 
@@ -80,18 +64,18 @@
         </div>
       </section>
 
-      <section id="exchange" class="project">
-        <a class="app" data-app="exchange">
-          <div class="clip"><img src="/src/clips/exchange.jpg" width="960" height="540" loading="lazy" alt="Exchange: candles of the XLM price beside the order book, and an order being filled." /></div>
+      <section id="budget" class="project">
+        <a class="app" data-app="budget">
+          <div class="clip"><img src="/src/clips/budget.jpg" width="960" height="540" loading="lazy" alt="Budget: how much a program can spend now, out of all it was given." /></div>
         </a>
         <div>
-          <h2><a data-app="exchange">Exchange</a></h2>
-          <p class="line">An order book where you tap a price to leave an offer.</p>
-          <p>The contract matches the best price first, then the oldest offer. A market maker trades too, and the page says how much.</p>
-          <p class="see">On Stellar: deposits, cash-outs, and about once a minute the last price, the volume and what the market holds and owes. Offers stay on the session, and money leaves it only with the operator's signature.</p>
-          <p class="see">What the session adds: an offer took 66&nbsp;ms from a home, so you can follow a price that moves. For real assets, Stellar's own order book is better.</p>
-          <p class="see"><a class="button" data-app="exchange">Open Exchange</a></p>
-          <p class="see">Source: <code>apps/exchange</code></p>
+          <h2><a data-app="budget">Budget</a></h2>
+          <p class="line">Give a program money to spend, with limits you sign.</p>
+          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
+          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account.</p>
+          <p class="see">What the session adds: many payments a second, each checked against the limits. For a few a minute, a smart account on Stellar is better: it can have a limit too, and the money stays yours.</p>
+          <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
+          <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
         </div>
       </section>
 
@@ -110,21 +94,6 @@
         </div>
       </section>
 
-      <section id="engulf" class="project">
-        <a class="app" data-app="engulf">
-          <div class="clip"><img src="/src/clips/engulf.jpg" width="960" height="540" loading="lazy" alt="%CELL%: a green cell has just eaten another for 6.01 XLM and is worth 16.45, beside a grey one on a black board." /></div>
-        </a>
-        <div>
-          <h2><a data-app="engulf">%CELL%</a></h2>
-          <p class="line">Eat dots and smaller cells, and get out before a bigger one eats you.</p>
-          <p>A cell is as big as the test XLM in it. A contract moves everyone twenty times a second, decides who is eaten, and pays whoever gets out.</p>
-          <p class="see">On Stellar: the twenty who got out with the most in one life, without our bots, and what came in and went out in each of the last ten rounds. Cash-outs leave the session only with the operator's signature.</p>
-          <p class="see">What the session adds: the contract moves everyone twenty times a second.</p>
-          <p class="see"><a class="button" data-app="engulf">Open %CELL%</a></p>
-          <p class="see">Source: <code>apps/engulf</code></p>
-        </div>
-      </section>
-
       <section id="predict" class="project">
         <a class="app" data-app="predict">
           <div class="clip"><img src="/src/clips/predict.jpg" width="960" height="540" loading="lazy" alt="Up or down: bitcoin's price during a round, against the price it started from." /></div>
@@ -137,6 +106,37 @@
           <p class="see">What the session adds: rounds of 12 seconds. For rounds from about half a minute on, Stellar alone is enough, and the contract can hold the stakes itself.</p>
           <p class="see"><a class="button" data-app="predict">Open Up or down</a></p>
           <p class="see"><a href="/docs/templates/predict/">How it works, and how to copy it</a></p>
+        </div>
+      </section>
+
+      <section id="holdfast" class="project">
+        <a class="app" data-app="holdfast">
+          <div class="clip"><img src="/src/clips/holdfast.jpg" width="1024" height="576" loading="lazy" alt="Holdfast: a rifle fires at an opponent who stands in a yard of containers." /></div>
+        </a>
+        <div>
+          <h2><a data-app="holdfast">Holdfast</a></h2>
+          <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
+          <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
+          <p class="see">It runs in Europe and in the US, as two sessions. The page picks the one that answers fastest and has room, or you choose. Players in different regions don't meet.</p>
+          <p class="see">On Stellar: the best twenty players, without our bots.</p>
+          <p class="see">What the session adds: up to forty calls a second from each player, all checked by a contract.</p>
+          <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
+          <p class="see">Source of the contract: <code>apps/holdfast</code></p>
+        </div>
+      </section>
+
+      <section id="outgrow" class="project">
+        <a class="app" data-app="outgrow">
+          <div class="clip"><img src="/src/clips/outgrow.jpg" width="960" height="540" loading="lazy" alt="%CELL%: a green cell has just eaten another for 6.01 XLM and is worth 16.45, beside a grey one on a black board." /></div>
+        </a>
+        <div>
+          <h2><a data-app="outgrow">%CELL%</a></h2>
+          <p class="line">Eat dots and smaller cells, and get out before a bigger one eats you.</p>
+          <p>A cell is as big as the test XLM in it. A contract moves everyone twenty times a second, decides who is eaten, and pays whoever gets out.</p>
+          <p class="see">On Stellar: the twenty who got out with the most in one life, without our bots, and what came in and went out in each of the last ten rounds. Cash-outs leave the session only with the operator's signature.</p>
+          <p class="see">What the session adds: the contract moves everyone twenty times a second.</p>
+          <p class="see"><a class="button" data-app="outgrow">Open %CELL%</a></p>
+          <p class="see">Source: <code>apps/outgrow</code></p>
         </div>
       </section>
 

@@ -39,7 +39,7 @@ const { network, host, hub, live } = values;
 /** The apps that a deploy.ts sets up. Their contracts run by themselves, so once they are deployed only their pages are left, and a computer to play with in some of them. */
 const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171", roulette: "5182", coinflip: "5183" };
 /** Where each page is while it is not `live`. */
-const ports = { site: "5172", tapline: "5173", engulf: "5184", exchange: "5175", ...templates, holdfast: "5181" };
+const ports = { site: "5172", tapline: "5173", outgrow: "5184", exchange: "5175", ...templates, holdfast: "5181" };
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
 for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
@@ -372,8 +372,8 @@ const parts = {
   // A larger pool lasts longer, but takes minutes to fill on a small machine.
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
-  engulf: () => start("engulf", "apps/engulf", ["host/main.ts", ...at], '"kind":"ready"', live)
-    .then((old) => (letOut("apps/engulf/public/game.json", old), page("engulf", "apps/engulf", ports.engulf, old))),
+  outgrow: () => start("outgrow", "apps/outgrow", ["host/main.ts", ...at], '"kind":"ready"', live)
+    .then((old) => (letOut("apps/outgrow/public/game.json", old), page("outgrow", "apps/outgrow", ports.outgrow, old))),
   exchange: () => start("exchange", "apps/exchange", [...node, "maker/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/exchange/public/market.json", old), page("exchange", "apps/exchange", ports.exchange, old))),
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
