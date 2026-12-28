@@ -258,7 +258,8 @@ async function readOnce() {
         await sleep(3000);
         continue;
       }
-      console.log(`Oracle: its example has read no price yet. The next run tries again. The contract said: ${asked.result.unwrapErr().message}`);
+      // The message is what the contract has written at its error, and the one for an old price has nothing there.
+      console.log(`Oracle: its example has read no price yet. The next run tries again. The contract said: ${asked.result.unwrapErr().message || "The price is too old."}`);
       return;
     }
     // It changes nothing, so it would not be sent unless forced.
@@ -271,7 +272,7 @@ async function readOnce() {
 }
 
 const isOn = await takeOver();
-if (isOn) await readOnce().catch((e) => console.warn("Oracle: its example could not read a price. The next run tries again.", e));
+if (isOn) await readOnce().catch((e) => console.warn(`Oracle: its example could not read a price. The next run tries again. The reason: ${String(e?.message || e).split("\n")[0]}`));
 mkdirSync(dirname(values.out), { recursive: true });
 const said = JSON.stringify({ home, worth: saved.worth?.tx });
 writeFileSync(values.out, said);
