@@ -50,6 +50,9 @@ main > h2 { padding: 0.75rem var(--edge) 1.5rem; font-size: 1.5rem; }
 .price ~ .price { padding: 0 var(--edge) 0 2.5rem; }
 .price b { margin-right: 0.3rem; font-size: clamp(2rem, 4.2vw, 3.5rem); line-height: 1.1; letter-spacing: -0.05em; }
 
+/* Its longest text takes two lines on many screens, and the buttons must not move with it. */
+#tip { min-height: 3em; }
+
 /* The start price is the middle of both: the line of the running round goes on between the two sides of the next. */
 .chart, #sides { grid-row: 3; margin: 1.5rem 0; }
 .chart, #sides { border-block: 1px dashed var(--edge-line); }
