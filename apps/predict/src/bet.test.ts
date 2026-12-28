@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { TOKEN } from "@flyby/sdk";
+import { add, COVER, cover, due, type House, missed, NONE, ours, type Pair, promise, reply, standing, worth } from "./bet.ts";
+
+const xlm = (amount: number) => BigInt(amount) * TOKEN;
+const pots = (up: number, down: number): Pair => [xlm(up), xlm(down)];
+const house: House = { stake: NONE, has: xlm(1000) };
+
+test("a button says what the bet pays with what our computer covers, and no more", () => {
+  const says = (amount: number, isUp = true, now: Pair = NONE, its: House | null = house) => promise(isUp, xlm(amount), now, its ?? undefined);
+  assert.equal(says(5), "5 gets 10 if it rises");
+  assert.equal(says(200, false), "200 gets 400 if it falls");
+  assert.equal(says(1000), "1,000 gets 1,200 if it rises, or 800 back");
+  assert.equal(says(999_999), "999,999 gets 1,000,199 if it rises, or 999,799 back");
+  // It has less than it could stake, or has staked on this round already.
+  assert.equal(says(100, true, NONE, { stake: NONE, has: xlm(30) }), "100 gets 130 if it rises, or 70 back");
+  assert.equal(says(100, true, pots(150, 150), { stake: pots(0, 150), has: xlm(850) }), "100 gets 180 if it rises, or 20 back");
+  // Others' bets cover it too, and those on the same side share what there is.
+  assert.equal(says(10, true, pots(0, 300)), "10 gets 20 if it rises");
+  assert.equal(says(500, true, pots(500, 0)), "500 gets 600 if it rises, or 400 back");
+  assert.equal(says(5, false, NONE, null), "5 comes back unless somebody bets on up");
+  assert.equal(says(5, true, NONE, { stake: NONE, has: 0n }), "5 comes back unless somebody bets on down");
+});
+
+test("what a button says is what the contract pays once our computer has answered", () => {
+  for (const bet of [1, 5, 199, 200, 201, 1000]) for (const now of [pots(0, 0), pots(7, 7), pots(300, 100), pots(3, 400)]) for (const isUp of [true, false]) {
+    const after = add(now, isUp, xlm(bet)), answer = reply(after, house.stake, house.has);
+    const [up, down] = answer ? add(after, answer.up, answer.amount) : after;
+    const paid = due({ outcome: isUp ? 0n : 1n, up, down }, add(NONE, isUp, xlm(bet)));
+    const said = Number(/gets ([\d,.]+)/.exec(promise(isUp, xlm(bet), now, house))![1]!.replaceAll(",", ""));
+    assert.ok(Math.abs(said - Number(paid) / Number(TOKEN)) < 0.01, `${bet} on ${isUp} with ${now}`);
+    assert.ok(said <= Number(paid) / Number(TOKEN), "never more than is paid");
+  }
+});
+
+test("a bet that is there pays as the round stands, and one that nobody covers says so", () => {
+  assert.equal(standing(true, xlm(5), pots(5, 0)), "Nobody covers your 5 yet");
+  assert.equal(standing(true, xlm(5), pots(5, 5)), "Your 5 gets 10 if it rises");
+  assert.equal(standing(false, xlm(30), pots(10, 30)), "Your 30 gets 40 if it falls, or 20 back");
+  assert.equal(worth(pots(5, 0), pots(5, 0), false), xlm(5));
+});
+
+test("the page tells how much of a side is our computer's, and how much it can still cover", () => {
+  assert.deepEqual([[20, 0], [20, 5], [20, 20], [0, 0]].map(([pot, its]) => ours(xlm(pot!), xlm(its!))), ["", ", 5 our computer's", ", all our computer's", ""]);
+  assert.deepEqual([house, { stake: pots(50, 30), has: xlm(1000) }, { stake: NONE, has: xlm(3) }, { stake: pots(0, 200), has: xlm(1000) }].map(cover), [COVER, xlm(120), xlm(3), 0n]);
+});
+
+test("whoever was away is told how their bets ended", () => {
+  const ended = (round: number, staked: number, amount: number) => ({ round: BigInt(round), staked: xlm(staked), amount: xlm(amount) });
+  const said = (...bets: ReturnType<typeof ended>[]) => missed(bets, (round) => `round ${round}`);
+  assert.deepEqual(said(ended(1, 20, 0)), { how: "lost", text: "While you were away, you lost 20 XLM on round 1" });
+  assert.deepEqual(said(ended(1, 20, 40)), { how: "won", text: "While you were away, you won 20 XLM on round 1" });
+  assert.deepEqual(said(ended(1, 20, 20)), { how: "", text: "While you were away, your bet on round 1 came back" });
+  assert.deepEqual(said(ended(1, 20, 40), ended(2, 5, 0)), { how: "won", text: "While you were away, 2 rounds with your bets ended. In all, you won 15 XLM" });
+  assert.equal(said(ended(1, 5, 10), ended(2, 5, 0)).text, "While you were away, 2 rounds with your bets ended. In all, you got back what you bet");
+});

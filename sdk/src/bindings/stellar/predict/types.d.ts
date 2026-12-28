@@ -12,16 +12,39 @@ export declare const Error: {
 export interface Round {
     down: bigint;
     end: bigint;
+    /**
+     * It ran from 30 seconds times one more than this after 1970, for 30 seconds.
+     */
     number: bigint;
     outcome: Outcome;
     /**
-     * Prices with eight decimal places; zero for one that was missing.
+     * Bitcoin's price in dollars, with eight decimal places. Zero for one that was missing.
      */
     start: bigint;
     /**
      * What was staked on each side.
      */
     up: bigint;
+}
+/**
+ * The market as it was when its newest round ended. The operator of its session signs it, and Stellar does not check it.
+ */
+export interface Market {
+    downs: bigint;
+    /**
+     * What the market holds, and what the stakes that nobody claimed yet can take out, in the token's smallest units.
+     */
+    held: bigint;
+    owed: bigint;
+    /**
+     * All rounds so far that somebody had a stake in, and how many of them ended up and down. The others gave every stake back.
+     */
+    played: bigint;
+    /**
+     * The latest of the rounds, newest first.
+     */
+    rounds: Array<Round>;
+    ups: bigint;
 }
 /**
  * Enum: Outcome
@@ -36,7 +59,7 @@ export declare enum Outcome {
      */
     Down = 1,
     /**
-     * Everyone got their stake back.
+     * Every stake can be claimed back.
      */
     Void = 2
 }

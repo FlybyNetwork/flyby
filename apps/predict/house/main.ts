@@ -1,5 +1,6 @@
 // Runs the computer that evens out the two sides. Usage: npm run house -- [--gateway http://127.0.0.1:8787] [--dir data/dev]
 
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
@@ -19,6 +20,10 @@ const { app } = load<{ app?: string }>(join(values.dir, `app-${flyby.status.port
   throw new Error(`No market in ${values.dir} for this session: run deploy.ts first`);
 });
 const stop = await startHouse(flyby, app!, join(values.dir, `house-${flyby.status.port}.json`), log);
+// The page reads this to say which bets are its own. Not in app.json, which every setup writes anew.
+const page = new URL("../public/", import.meta.url);
+mkdirSync(page, { recursive: true });
+writeFileSync(new URL("house.json", page), JSON.stringify({ app, bot: stop.address }));
 log({ kind: "ready" });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

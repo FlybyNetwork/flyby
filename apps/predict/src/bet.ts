@@ -1,0 +1,73 @@
+// What a bet pays, and what the page says of it.
+
+import { TOKEN } from "@flyby/sdk";
+import { xlm } from "../../money.ts";
+import type { predict } from "./predict.ts";
+
+/** As in contract/src/lib.rs. */
+export const LEAST = TOKEN / 10n;
+/** The most that our computer stakes on a round. */
+export const COVER = 200n * TOKEN;
+
+/** On up and on down. */
+export type Pair = readonly [bigint, bigint];
+export const NONE: Pair = [0n, 0n];
+export const add = ([up, down]: Pair, isUp: boolean, amount: bigint): Pair => (isUp ? [up + amount, down] : [up, down + amount]);
+
+/** What a stake pays, as `due` in contract/src/lib.rs works it out. */
+export function due({ outcome, up, down }: Pick<predict.v0_1.Closed, "outcome" | "up" | "down">, [mineUp, mineDown]: Pair) {
+  if (outcome === 2n) return mineUp + mineDown;
+  const [right, wrong, won, lost] = outcome === 0n ? [up, down, mineUp, mineDown] : [down, up, mineDown, mineUp];
+  const matched = right < wrong ? right : wrong;
+  return won + (won * matched) / right + (lost * (wrong - matched)) / wrong;
+}
+
+/** What `mine` pays if the round ends up or down. With nobody on one side, everyone gets their bet back. */
+export const worth = ([up, down]: Pair, mine: Pair, isUp: boolean) => due({ outcome: !up || !down ? 2n : isUp ? 0n : 1n, up, down }, mine);
+
+/** What our computer stakes on a round, and on which side: what the smaller one lacks. */
+export function reply([up, down]: Pair, [mineUp, mineDown]: Pair, balance: bigint) {
+  const lacks = up > down ? up - down : down - up;
+  const amount = [lacks, COVER - mineUp - mineDown, balance].reduce((least, one) => (one < least ? one : least));
+  return amount < LEAST ? undefined : { up: up < down, amount };
+}
+
+/** What our computer has on a round, and what it has left. */
+export interface House { stake: Pair; has: bigint }
+/** How much more of a round it can cover. */
+export const cover = ({ stake: [up, down], has }: House) => [COVER - up - down, has].reduce((least, one) => (one < least ? one : least));
+
+const says = (what: string, bet: bigint, isUp: boolean, pots: Pair) => {
+  const mine = add(NONE, isUp, bet);
+  const [right, wrong] = [worth(pots, mine, isUp), worth(pots, mine, !isUp)];
+  return `${what} gets ${xlm(right)} if it ${isUp ? "rises" : "falls"}${wrong ? `, or ${xlm(wrong)} back` : ""}`;
+};
+
+/** What a bet that is typed pays if it goes on this side and nobody else bets any more but our computer. */
+export function promise(isUp: boolean, bet: bigint, pots: Pair, house?: House) {
+  const after = add(pots, isUp, bet);
+  const answer = house && reply(after, house.stake, house.has);
+  const all = answer ? add(after, answer.up, answer.amount) : after;
+  return all[isUp ? 1 : 0] ? says(xlm(bet), bet, isUp, all) : `${xlm(bet)} comes back unless somebody bets on ${isUp ? "down" : "up"}`;
+}
+
+/** What a bet that is there pays as the round stands. */
+export const standing = (isUp: boolean, bet: bigint, pots: Pair) =>
+  pots[isUp ? 1 : 0] ? says(`Your ${xlm(bet)}`, bet, isUp, pots) : `Nobody covers your ${xlm(bet)} yet`;
+
+/** How much of a side is our computer's. */
+export const ours = (pot: bigint, its: bigint) => (its <= 0n ? "" : its >= pot ? ", all our computer's" : `, ${xlm(its)} our computer's`);
+
+/** A bet on a round that is over: what was staked and what that paid. */
+export interface Ended { round: bigint; staked: bigint; amount: bigint }
+
+/** How bets ended while nobody looked. `named` gives a round's time. */
+export function missed(bets: Ended[], named: (round: bigint) => string) {
+  const gained = bets.reduce((sum, { staked, amount }) => sum + amount - staked, 0n);
+  const how = gained > 0n ? "won" : gained < 0n ? "lost" : "";
+  const sum = how && `you ${how} ${xlm(gained > 0n ? gained : -gained)} XLM`;
+  const text = bets.length === 1
+    ? `While you were away, ${sum ? `${sum} on ${named(bets[0]!.round)}` : `your bet on ${named(bets[0]!.round)} came back`}`
+    : `While you were away, ${bets.length} rounds with your bets ended. In all, ${sum || "you got back what you bet"}`;
+  return { how, text };
+}

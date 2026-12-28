@@ -4,26 +4,15 @@ import { engineAddress, type Flyby, gas, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { Told } from "../../money.ts";
-import { Predict, type predict } from "./predict.ts";
+import { due, type House, LEAST, type Pair } from "./bet.ts";
+import { Predict } from "./predict.ts";
 
 const { market, pots, stakeOf, result, stake, claim } = Predict.v0_1;
 export const START = 100;
-/** As in contract/src/lib.rs. */
-export const LEAST = TOKEN / 10n;
 /** Where the rounds that a player has stakes on are kept, by contract and player. */
 const ROUNDS = "predict-rounds-";
 /** None of two lists is lost, as nobody would collect what its rounds brought. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
-
-type Pair = readonly [bigint, bigint];
-
-/** What a stake pays, as `due` in contract/src/lib.rs works it out. */
-export function due({ outcome, up, down }: Pick<predict.v0_1.Closed, "outcome" | "up" | "down">, [mineUp, mineDown]: Pair) {
-  if (outcome === 2n) return mineUp + mineDown;
-  const [right, wrong, won, lost] = outcome === 0n ? [up, down, mineUp, mineDown] : [down, up, mineDown, mineUp];
-  const matched = right < wrong ? right : wrong;
-  return won + (won * matched) / right + (lost * (wrong - matched)) / wrong;
-}
 
 export class Player extends Account {
   constructor(flyby: Flyby, contracts: { app: string }) {
@@ -47,6 +36,15 @@ export class Player extends Account {
     return { pots: all.value as Pair, mine: mine.value as Pair };
   }
 
+  /** What our computer has on a round, and what it has left. */
+  async house(round: bigint, player: ContractAddress): Promise<House> {
+    const [stake, has] = await Promise.all([
+      stakeOf.view({ ...this.#ask(this.app), args: { round, player } }),
+      this.flyby.balance(engineAddress(this.flyby.status.tokens[0]!.engine), player),
+    ]);
+    return { stake: stake.value as Pair, has };
+  }
+
   async result(round: bigint, app = this.app) {
     return (await result.view({ ...this.#ask(app), args: { round } })).value ?? undefined;
   }
@@ -58,14 +56,19 @@ export class Player extends Account {
     await this.call(stake.invocation(this.app, gas(), { round, up, amount }), stake);
   }
 
-  /** The rounds that owe this player something, also on contracts that this one replaced. */
+  /** The rounds that owe this player something. */
   async owed() {
+    return (await this.ended()).filter(({ amount }) => amount > 0n);
+  }
+
+  /** This player's bets on rounds that are over, also on contracts that this one replaced. One that is owed nothing is told once. */
+  async ended() {
     const mine = `-${toBase58(this.address)}`;
     const apps = Object.keys(localStorage).filter((key) => key.startsWith(ROUNDS) && key.endsWith(mine))
       .map((key) => key.slice(ROUNDS.length, -mine.length));
     const all = apps.map((app) => engineAddress(app)).map(async (app) => {
       try {
-        return await this.#owedBy(app);
+        return await this.#endedOn(app);
       } catch (e) {
         if (toBase58(app) === toBase58(this.app)) throw e;
         // An earlier session's contract is gone with it.
@@ -76,7 +79,7 @@ export class Player extends Account {
   }
 
   /** Rounds that are over and owe nothing are forgotten. */
-  async #owedBy(app: ContractAddress) {
+  async #endedOn(app: ContractAddress) {
     const rounds = this.#rounds(app);
     if (!rounds.length) return [];
     // Before the stakes, so that one in a round found over is among them.
@@ -84,7 +87,7 @@ export class Player extends Account {
     const seen = await Promise.all(
       rounds.map(async (round) => {
         const [closed, { mine }] = await Promise.all([this.result(round, app), this.stakes(round, app)]);
-        const staked = mine[0] + mine[1] > 0n;
+        const staked = mine[0] + mine[1];
         // A round that nobody has a stake in never gets a result.
         const over = !!closed || (round < open && !staked);
         return { app, round, over, staked, amount: closed ? due(closed, mine) : 0n };
@@ -96,7 +99,7 @@ export class Player extends Account {
       // The contract pays for the storage of a lost stake until it is deleted.
       if (lost.staked) this.claim(lost).catch((e) => console.warn("Could not delete a lost stake:", e));
     }
-    return seen.filter((s) => s.amount > 0n);
+    return seen.filter((s) => s.over && s.staked);
   }
 
   async claim({ app, round }: { app: ContractAddress; round: bigint }) {

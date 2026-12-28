@@ -4,7 +4,8 @@ import { TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { claim } from "../../account.ts";
 import { address, localStorage, session } from "../../pretend.ts";
-import { due, Player } from "./player.ts";
+import { due } from "./bet.ts";
+import { Player } from "./player.ts";
 import { Predict, type predict } from "./predict.ts";
 
 const [app, before] = [toBase58(address(1)), toBase58(address(3))];
@@ -61,6 +62,13 @@ test("a round is remembered until it owes nothing, and one nobody staked in unti
   assert.deepEqual(claimed, [`${app} 2`]);
   await player.claim(owed[0]!);
   assert.deepEqual(kept(app), ["4", "5"]);
+});
+
+test("a bet that ended is told with what was on it, a lost one once, and one that was never taken not at all", async () => {
+  const { player } = playing(app, ["1", "2", "3", "5"]);
+  const told = async () => (await player.ended()).map(({ round, staked, amount }) => [round, staked, amount]);
+  assert.deepEqual(await told(), [[1n, 10n, 13n], [2n, 10n, 0n]]);
+  assert.deepEqual(await told(), [[1n, 10n, 13n]]);
 });
 
 test("what a replaced contract owes is found and can be collected", async () => {
