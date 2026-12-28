@@ -1,0 +1,93 @@
+{
+  "works": [
+    {
+      "title": "Armor Plate :: Luna has gone prop",
+      "author": "Shorty_Digitan",
+      "link": "https://sketchfab.com/3d-models/armor-plate-luna-has-gone-prop-a5d9ca0838e047508e5c981c473e24fb",
+      "licence": "CC BY 4.0",
+      "licenceLink": "https://creativecommons.org/licenses/by/4.0/",
+      "use": "Among the game's model files; not shown in this version.",
+      "changes": "Isolated one plate from the display pair, centred and reoriented it, reduced the colour map to 512 px and the normal and material maps to 256 px for Holdfast. The two-hand version scales height and width to 84% and depth to 60.48%."
+    },
+    {
+      "title": "Footsteps sounds",
+      "author": "Dryoma",
+      "link": "https://dryoma.itch.io/footsteps-sounds",
+      "licence": "CC BY 4.0",
+      "licenceLink": "https://creativecommons.org/licenses/by/4.0/",
+      "use": "The footsteps on grass, mud, rock and stone.",
+      "changes": "Takes chosen, trimmed, levelled and re-encoded."
+    },
+    {
+      "title": "Crimson Trace CTS-1550 Red Dot Sight",
+      "author": "Orshia 3D",
+      "link": "https://sketchfab.com/3d-models/crimson-trace-cts-1550-red-dot-sight-a29f7326e13c454a9de1a027c74dd8ae",
+      "licence": "CC BY 4.0",
+      "licenceLink": "https://creativecommons.org/licenses/by/4.0/",
+      "use": "The red dot sight.",
+      "changes": "Converted for Holdfast: simplified materials and textures, reoriented and recentred, the original glass and aiming mark removed. The game draws the animated mark separately."
+    },
+    {
+      "title": "Forest Floor Foley Vol. 1",
+      "author": "Benjamin Kirk",
+      "licence": "Free for games",
+      "use": "Sounds by Benjamin Kirk: the footsteps on leaves, gravel and wood, and the twigs that crack underfoot.",
+      "terms": "Served only packed inside the game; not to be taken out of it, resold or passed on as sound files."
+    },
+    {
+      "title": "Barlow",
+      "author": "The Barlow Project Authors",
+      "link": "https://github.com/jpt/barlow",
+      "licence": "SIL Open Font License 1.1",
+      "licenceLink": "#licence-barlow",
+      "use": "The text of the game's screens."
+    },
+    {
+      "title": "three.js",
+      "author": "three.js authors",
+      "link": "https://github.com/mrdoob/three.js",
+      "licence": "MIT",
+      "licenceLink": "#licence-three-js",
+      "use": "Draws the game."
+    },
+    {
+      "title": "three-mesh-bvh",
+      "author": "Garrett Johnson",
+      "link": "https://github.com/gkjohnson/three-mesh-bvh",
+      "licence": "MIT",
+      "licenceLink": "#licence-three-mesh-bvh",
+      "use": "Fast ray casts against models."
+    },
+    {
+      "title": "Vite",
+      "author": "VoidZero Inc. and Vite contributors",
+      "link": "https://github.com/vitejs/vite",
+      "licence": "MIT",
+      "licenceLink": "#licence-vite",
+      "use": "Builds the game; its module preload helper ships in it."
+    },
+    {
+      "title": "libm",
+      "author": "Jorge Aparicio and the Rust libm contributors",
+      "link": "https://github.com/rust-lang/compiler-builtins",
+      "licence": "MIT",
+      "licenceLink": "#licence-libm",
+      "use": "The sin, cos, exp, atan2 and pow of the game's rules."
+    },
+    {
+      "title": "musl libc",
+      "author": "Rich Felker, et al.",
+      "link": "https://www.musl-libc.org/",
+      "licence": "MIT",
+      "licenceLink": "#licence-musl-libc",
+      "use": "The maths that libm is based on."
+    },
+    {
+      "title": "fdlibm",
+      "author": "Sun Microsystems, Inc.",
+      "licence": "Sun Microsystems notice",
+      "licenceLink": "#licence-fdlibm",
+      "use": "The maths algorithms behind libm and musl."
+    }
+  ]
+}

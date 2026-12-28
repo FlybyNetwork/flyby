@@ -1,0 +1,63 @@
+{
+  "leafpath-kirk": [
+    "Footsteps_On_Leaf_Path_18",
+    "Footsteps_On_Leaf_Path_20",
+    "Footsteps_On_Leaf_Path_16",
+    "Footsteps_On_Leaf_Path_02",
+    "Footsteps_On_Leaf_Path_13",
+    "Footsteps_On_Leaf_Path_14"
+  ],
+  "gravel-kirk": [
+    "Footsteps_On_Gravel_06",
+    "Footsteps_On_Gravel_16",
+    "Footsteps_On_Gravel_08",
+    "Footsteps_On_Gravel_21",
+    "Footsteps_On_Gravel_24",
+    "Footsteps_On_Gravel_22"
+  ],
+  "wood-kirk": [
+    "Footsteps_On_Wooden_Bridge_01",
+    "Footsteps_On_Wooden_Bridge_05",
+    "Footsteps_On_Wooden_Bridge_09",
+    "Footsteps_On_Wooden_Bridge_08"
+  ],
+  "sand-fantozzi": [
+    "SandL1",
+    "SandR1",
+    "SandL2",
+    "SandR2",
+    "SandL3"
+  ],
+  "water-land": [
+    "553863__brunoauzet at 19s49",
+    "553863__brunoauzet at 20s87",
+    "553863__brunoauzet at 10s00",
+    "553863__brunoauzet at 22s85",
+    "553863__brunoauzet at 16s32",
+    "553863__brunoauzet at 14s12"
+  ],
+  "water-b": [
+    "553863__brunoauzet at 55s88",
+    "553863__brunoauzet at 41s17",
+    "553863__brunoauzet at 47s12",
+    "553863__brunoauzet at 42s51",
+    "553863__brunoauzet at 54s78",
+    "553863__brunoauzet at 40s25"
+  ],
+  "dirt-drive": [
+    "dirt-017",
+    "dirt-002",
+    "dirt-008",
+    "dirt-020",
+    "dirt-019",
+    "dirt-010"
+  ],
+  "floor-drive": [
+    "floor-009",
+    "floor-014",
+    "floor-005",
+    "floor-010",
+    "floor-021",
+    "floor-006"
+  ]
+}

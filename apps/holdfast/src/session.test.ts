@@ -379,10 +379,10 @@ test("a seated player hears that the arena is closed", async () => {
 
 const ARENAS = ["eu", "us"].map((name) => ({ name, gateway: `https://session.${name}`, site: `https://${name}` }));
 
-/** A browser at an address, where the gateways of these regions answer. */
-function browse(t: TestContext, search: string, up: string[]) {
+/** A browser at an address, where the gateways of these regions answer. `near` is the region that the page once found to be the nearest. */
+function browse(t: TestContext, search: string, up: string[], near?: string) {
   const asked: string[] = [], down = new Set<string>();
-  const kept = new Map<string, string>();
+  const kept = new Map(near ? [["holdfast-region-near", near]] : []);
   const location = { href: `https://eu/${search}`, get search() { return new URL(this.href).search; } };
   Object.assign(globalThis, {
     location,
@@ -431,16 +431,29 @@ test("the region found stays for the visit and is in the address", async (t) => 
 });
 
 test("a region that cannot be opened is given up for the next try", async (t) => {
-  const { kept, location } = browse(t, "?region=eu", ["us"]);
+  const { kept, location } = browse(t, "?region=eu", ["us"], "eu");
   opens = async () => {
     throw new Error("not the session that was expected");
   };
   await assert.rejects(enter(ARENAS, {}), /not the session that was expected/);
-  assert.equal(kept.size, 0);
+  assert.equal(kept.get("holdfast-region"), undefined);
   opens = async () => ({});
   const seated = await enter(ARENAS, {});
   ({ stop } = seated);
   assert.deepEqual([seated.region, location.search], ["us", "?region=us"]);
+});
+
+test("whoever picked a region or was invited to it is not taken to another when it does not let them in", async (t) => {
+  const { location } = browse(t, "?region=eu", ["eu", "us"]);
+  opens = async () => {
+    throw new Error("not the session that was expected");
+  };
+  await assert.rejects(enter(ARENAS, {}), /not the session that was expected/);
+  await assert.rejects(enter(ARENAS, {}), /not the session that was expected/);
+  opens = async () => ({});
+  const seated = await enter(ARENAS, {});
+  ({ stop } = seated);
+  assert.deepEqual([seated.region, location.search], ["eu", "?region=eu"]);
 });
 
 test("a region that fails as it is opened ahead is asked again when the player goes in", async (t) => {
@@ -467,7 +480,7 @@ test("a region whose line went down between the opening ahead and the going in i
 });
 
 test("a session gone silent is opened again if its region answers, and given up for another if not", async (t) => {
-  const { asked, down } = browse(t, "?region=eu", ["eu", "us"]);
+  const { asked, down } = browse(t, "?region=eu", ["eu", "us"], "eu");
   ({ stop } = await enter(ARENAS, {}));
   asked.length = 0;
   match.quiet = () => 2000;
@@ -550,7 +563,7 @@ test("a line lost while taking a seat, or before any news, is no reason to go el
 });
 
 test("a full arena sends the next try to another region, and then may be tried again", async (t) => {
-  const { kept, asked } = browse(t, "?region=eu", ["eu", "us"]);
+  const { kept, asked } = browse(t, "?region=eu", ["eu", "us"], "eu");
   join = () => {
     someone(7, "somebody quicker");
     throw refused("SeatTaken");
@@ -559,7 +572,7 @@ test("a full arena sends the next try to another region, and then may be tried a
     asked.length = 0;
     await assert.rejects(enter(ARENAS, {}), /All the places are taken/);
     await new Promise(setImmediate);
-    assert.deepEqual([asked[0], kept.size], [`https://${name}/game.json`, 0]);
+    assert.deepEqual([asked[0], kept.get("holdfast-region")], [`https://${name}/game.json`, undefined]);
   }
   join = (seat) => someone(seat, "me", { alive: false });
   ({ stop } = await enter(ARENAS, {}));
