@@ -11,7 +11,6 @@ import { patient } from "../../patient.ts";
 import { ended, unsure } from "../../send.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { WalletError } from "../../wallet.ts";
 import { Bidder, LEAST, NAME, type Owner } from "./bidder.ts";
 
 const clock = sessionClock();
@@ -375,11 +374,7 @@ async function asSeller<T>(work: (seller: Owner) => Promise<T>) {
   await payable(flyby.status.network, who, flyby.status.tokens[0]!.stellar, say);
   const seller = await who.signer();
   say(`${who.how === "passkey" ? "Confirm it on your device" : "Approve it in your wallet"}. Stellar then takes about 10 seconds.`);
-  try {
-    return await work(seller);
-  } catch (e) {
-    throw e instanceof WalletError ? new Error("you did not approve it") : e;
-  }
+  return work(seller);
 }
 
 /** For who cannot see it on the screen. */

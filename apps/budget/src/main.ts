@@ -2,16 +2,16 @@ import { engineAddress, TOKEN } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
-import { $, buttons } from "../../buttons.ts";
+import { $, buttons, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
-import { typed, xlm } from "../../money.ts";
+import { Told, typed, xlm } from "../../money.ts";
 import { patient } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { Owner } from "./owner.ts";
+import { Owner, START } from "./owner.ts";
 import { type Payment, PRICE, Shop } from "./shop.ts";
 
 const SHOWN = 8;
@@ -67,6 +67,16 @@ let isAsking = false;
 const isTooLate = ({ how }: SignedIn) => (isAsking = how === "passkey" && performance.now() - pressedAt > 2000);
 const READY = "Ready. Press Approve, and your device asks for your passkey.";
 
+/** What the contract refuses, in words. */
+const REFUSED = {
+  NotEnough: "The budget is spent. Add to it, or open the next one once it ends.",
+  TooLate: "The budget's time is up. What's left goes back to you.",
+  NotHere: "This budget is over. Open a new one.",
+  TooFast: "The budget is at its limit. Wait a moment and try again.",
+  NotOver: "The budget still runs. Try again in a few seconds.",
+  BadAmount: "The budget can't take that amount. Try a smaller one.",
+};
+
 const { on, say, draw } = buttons(() => [
   ...(balance >= TOKEN ? ["out"] : []),
   ...(!now || now.over ? ["open"] : []),
@@ -82,7 +92,7 @@ const { on, say, draw } = buttons(() => [
   $("spent").textContent = xlm(now?.spent ?? 0n);
   $("ends").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   $("state").textContent = !now?.over ? "" : `The last one is over and spent ${xlm(now.spent)} XLM. ${
-    put > now.spent ? `The other ${xlm(put - now.spent)} XLM goes to your account on Stellar.` : ""}`;
+    put > now.spent ? `The other ${xlm(put - now.spent)} XLM goes to your Stellar account.` : ""}`;
   // What was said of it while it ran is no longer so.
   if (now?.over && RUNNING.includes($("notice").textContent)) $("notice").textContent = "";
   $("run").textContent = running ? "Stop the program" : "Start the program";
@@ -93,6 +103,7 @@ const { on, say, draw } = buttons(() => [
   const can = !open ? Number(amount < limit ? amount : limit) : secs ? allowed(now!) : 0;
   $("can").textContent = (can / Number(TOKEN)).toFixed(2);
   $("now").textContent = open ? `of ${xlm(limit)} XLM it can spend now` : "XLM it could spend at once";
+  $("none").hidden = !!$("orders").childElementCount;
   board(amount, open ? now!.spent : 0n, can);
 
   // What makes no sense now is not there.
@@ -103,7 +114,7 @@ const { on, say, draw } = buttons(() => [
   $("open").textContent = isAsking ? `Approve ${xlm(amount)} XLM, ${xlm(limit)} at once` : "Open the budget";
   $("add").hidden = $("end").hidden = !secs;
   $("close").hidden = !late();
-});
+}, REFUSED);
 
 const [MORE, STOPPED] = ["The program has more to spend now.", "The program has stopped buying."];
 const RUNNING = [MORE, STOPPED];
@@ -173,7 +184,7 @@ function start(id: bigint) {
   running = true;
   $("pace").textContent = "";
   say("");
-  work(id).catch((e) => { running = false; say(e.message); });
+  work(id).catch((e) => { running = false; say(whyNot(e, REFUSED)); });
   return "";
 }
 
@@ -189,13 +200,12 @@ async function work(id: bigint) {
       await program.pay(id, till, PRICE, order);
       pace("Buying as fast as it can.");
     } catch (e) {
-      const why = (e as Error).message;
-      if (why !== "TooFast") {
-        pace(`It stopped: ${{ NotEnough: "the budget is spent", TooLate: "its time is up", NotHere: "the budget is over" }[why] ?? why}.`);
+      if ((e as Error).message !== "TooFast") {
+        pace(`The program stopped. ${whyNot(e, REFUSED)}`);
         running = false;
         break;
       }
-      pace("It reached its limit, and waits for more.");
+      pace("It's at its limit and waits for more.");
     }
     await new Promise((done) => setTimeout(done, 250));
   }
@@ -230,7 +240,7 @@ on("out", "Cashing out", async () => {
 on("open", "", async () => {
   const [amount, perMinute] = [typed(value("amount")), typed(value("limit"))];
   const time = Number(value("time"));
-  if (perMinute < PRICE) throw new Error(`One purchase costs ${xlm(PRICE)} XLM, so allow at least that`);
+  if (perMinute < PRICE) throw new Told(`One purchase costs ${xlm(PRICE)} XLM, so allow at least that at once.`);
   if (!signIn.who) {
     // Before anything else: who does not sign in leaves nothing behind.
     try {
@@ -248,7 +258,7 @@ on("open", "", async () => {
     await signIn.money(say);
     await again();
   }
-  if (amount > balance) throw new Error(`That is more than the ${xlm(balance)} XLM you have. Cash out, and the next budget starts with 100 again`);
+  if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less, or cash out: your next budget then starts with ${START} again.`);
   // Side by side, as the device asks for a passkey only soon after the press.
   await Promise.all([payable(network, who, xlmOnStellar, say), patient(() => me.prepare(), say)]);
   if (isTooLate(who)) return READY;
@@ -273,7 +283,7 @@ on("run", "", async () => {
   $("pace").textContent = "";
   return STOPPED;
 });
-on("close", "Taking back what is left", async () => {
+on("close", "Taking back what's left", async () => {
   await me.close(me.place!.session);
   await again();
   say("");
@@ -284,9 +294,9 @@ on("end", "Asking Stellar to end it", async () => {
   const who = await signIn.need();
   say(`Asking Stellar to end it: ${confirm(who)}`);
   await me.end(who);
-  say("Stellar has your request. Waiting for the session to act on it.");
+  say("Stellar has your request. Waiting for the session to act on it");
   if (!(await ended(() => me.look(session)))) {
-    return "Stellar has your request, but the session has not acted on it. Until it does, the program can go on spending within your limits.";
+    return "Stellar has your request, but the session hasn't acted on it. Until it does, the program can go on spending within your limits.";
   }
   await again();
   say("");

@@ -65,10 +65,10 @@ const PATIENCE_MS = 10_000;
 const WANTED_MS = 30_000;
 
 const isTestnet = (net: StellarNetwork) => net.passphrase.startsWith("Test");
-const fineFor = (net?: StellarNetwork) => `${net && isTestnet(net) ? "Everything runs on Stellar's test network." : "Everything here is for testing."} The money is worth nothing.`;
+const fineFor = (net?: StellarNetwork) => `${net && isTestnet(net) ? "Everything runs on Stellar's test network." : "Everything here is for testing."} The money is test money.`;
 const WAYS = [
   { how: "wallet", label: "Connect Wallet", what: "Freighter, LOBSTR, xBull and others", now: "" },
-  { how: "new", label: "Create New Passkey Wallet", what: "Your fingerprint, face or device PIN. No app, no seed phrase", now: "Your device asks you to confirm" },
+  { how: "new", label: "Create New Passkey Wallet", what: "Your fingerprint, face or device PIN", now: "Your device asks you to confirm" },
   { how: "old", label: "Log In With Existing Passkey Wallet", what: "Made one before? Use it again", now: "Pick your passkey on your device" },
   { how: "test", label: "Use a Test Account", what: "This browser makes and keeps its key. For this private network only", now: "" },
 ] as const;
@@ -97,19 +97,19 @@ function el<T extends keyof HTMLElementTagNameMap>(tag: T, more: Attributes = {}
 function whyNoPasskey(net?: StellarNetwork) {
   if (net && !isTestnet(net)) return "Works on Stellar's test network only";
   if (/^[\d.]+$|:/.test(site())) return "Open this page by its name instead of its number: a passkey belongs to a name";
-  if (!("PublicKeyCredential" in window)) return "This browser cannot use passkeys. Try a newer one";
+  if (!("PublicKeyCredential" in window)) return "This browser can't use passkeys. Try a newer one";
 }
 
 function whyNot(e: unknown, way: Way) {
-  if (e instanceof NoAccount) return "That passkey has no account on Stellar right now. Log in with it once more, and one is made.";
-  if (e instanceof NeedsMemo) return "Payments to that address need a memo, so what you win could not reach it. Use an account of your own, not an exchange's.";
+  if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
+  if (e instanceof NeedsMemo) return "Payments to that address need a memo, which we can't add. Use an account of your own, not an exchange's.";
   if (e instanceof NoPasskeys) return `${e.message}.`;
-  if (e instanceof NoSession) return "The session does not answer right now. Try again in a moment.";
+  if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
   if (e instanceof WalletError) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
-    return way === "new" ? "Your device did not confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
+    return way === "new" ? "Your device didn't confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
   }
-  return way === "wallet" ? "The wallets did not load. Check your connection and try again." : "That did not work. Check your connection and try again.";
+  return way === "wallet" ? "The wallets didn't load. Check your connection and try again." : "That didn't work. Check your connection and try again.";
 }
 
 /** Asks who plays. `done` is told who, and gives why that does not work here, if so. `closed` is told once. */
@@ -398,7 +398,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     const now = asking!;
     if (!enter(kept)) {
       // Started over, the page would know nothing of this, and ask again.
-      if (!isKept) return "This browser does not let the page remember you, and it has to for this account. Allow cookies and site data, then try again.";
+      if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {
         if (options.arrival) sessionStorage.setItem(arriving, String(Date.now()));
         if (now.wanted !== undefined) sessionStorage.setItem(later, JSON.stringify({ wanted: now.wanted, at: Date.now() }));
@@ -496,7 +496,7 @@ export function startSignIn(options: SignInOptions): SignIn {
           isBack = true;
         } catch (e) {
           console.warn(e);
-          if (isOpen()) await dialog.trouble(/still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It has not arrived yet." : "You are offline.");
+          if (isOpen()) await dialog.trouble(/still empty/.test(String(e)) ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
         }
       }
       stop();

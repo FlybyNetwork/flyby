@@ -76,7 +76,7 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
     return;
   }
   step(`Looking up ${brief(who.address)}`);
-  if (await needsMemo(net, who.address)) throw new NotTaken("Your address needs a memo, which a cash-out cannot carry. Log in with an account of your own, not an exchange's");
+  if (await needsMemo(net, who.address)) throw new NotTaken("Your address needs a memo, which a cash-out can't carry. Log in with an account of your own, not an exchange's");
   if (token === Asset.native().contractId(net.passphrase)) {
     if (!(await openRpc(net).getAccount(who.address).then(() => true, () => false))) await friendbot(net, who.address);
     return;
