@@ -44,7 +44,7 @@ button:hover { border-color: var(--soft); }
 .main { min-width: 11rem; color: var(--bg); background: var(--ink); border-color: var(--ink); }
 /* After a while only, or a quick answer makes them flicker. */
 #buttons button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; transition: 0.2s 0.2s; }
-.quiet, nav button, #take, #wait { color: var(--soft); border-color: transparent; }
+.quiet, nav button, #take, #wait, #join { color: var(--soft); border-color: transparent; }
 
 
 header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 1.5rem; border-bottom: 1px solid var(--line); }
@@ -65,6 +65,7 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 #last { display: flex; gap: 0.3rem; height: 1.5rem; margin-top: 0.75rem; list-style: none; }
 #last li { display: grid; place-items: center; width: 1.5rem; font: 0.75rem var(--mono); color: var(--soft); border: 1px solid var(--edge); border-radius: 50%; }
 #last .won { color: var(--mine); border-color: var(--mine); }
+#fast { max-width: 15rem; min-height: 3em; margin-top: 0.75rem; font-size: 0.8125rem; color: var(--soft); }
 #check { margin-top: 0.5rem; }
 #check button { padding: 0; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
 #check:not(.known) { visibility: hidden; }
@@ -89,7 +90,7 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 #buttons button { min-width: 0; padding: 0; }
 #ride:not([aria-disabled="true"]) { color: var(--mine); border-color: var(--mine); }
 #against { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; min-height: 44px; }
-:is(#take, #wait) { padding: 0 0.5rem; font-weight: 400; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
+:is(#take, #wait, #join) { padding: 0 0.5rem; font-weight: 400; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
 #notice { max-width: 36rem; min-height: 1.5em; color: var(--ink); text-wrap: balance; }
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 nav { display: flex; align-items: center; gap: 0.5rem; min-height: 3rem; padding: 0 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
@@ -111,7 +112,7 @@ nav a { margin-left: auto; padding: 0.9rem 1rem; color: var(--soft); text-decora
 dt { font-size: 0.8125rem; color: var(--soft); }
 dl div + div { margin-top: 0.75rem; }
 dd { overflow-wrap: anywhere; }
-#about dd { font-family: inherit; color: inherit; }
+:is(#about dd, #stellar) { font-family: inherit; color: inherit; }
 .hex {
   display: grid; place-items: center; width: 1.75rem; aspect-ratio: 0.866; font: 0.8125rem var(--mono); color: var(--ink);
   background: center / 100% 100% url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-45 -52 90 104'><path d='M0-50l43.300 25v50L0 50l-43.300-25v-50z' fill='none' stroke='%2334363c' stroke-width='2.500'/></svg>");

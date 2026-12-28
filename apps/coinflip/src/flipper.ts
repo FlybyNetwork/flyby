@@ -12,7 +12,7 @@ import { Coinflip, coinflip } from "./coinflip.ts";
 import { LOST_MS, STAKES } from "./stakes.ts";
 
 const { flip, leave, giveBack, look, count } = Coinflip.v0_1;
-const { LandEvent, TossEvent } = coinflip.v0_1;
+const { CountEvent, LandEvent, TossEvent } = coinflip.v0_1;
 const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 export const START = 100;
 
@@ -72,6 +72,25 @@ export const isHeads = (value: Uint8Array) => value[0]! < 128;
 export const seedOf = ({ player, rival }: Pick<Flip, "player" | "rival">) =>
   rival ? sha256(new Uint8Array([...rival.seed, ...player.seed])) : player.seed;
 
+/** As `link` in contract/src/lib.rs. */
+export function link(before: Uint8Array, { tag, player, rival, stake, heads }: Flip, value: Uint8Array) {
+  const bytes = new Uint8Array(217), numbers = new DataView(bytes.buffer);
+  bytes.set(before);
+  numbers.setBigUint64(32, tag);
+  bytes.set(player.address, 40);
+  bytes.set(player.seed, 72);
+  if (rival) {
+    bytes.set(rival.address, 104);
+    bytes.set(rival.seed, 136);
+  }
+  // Of its 16 bytes the first 8 are none, as there are not that many tokens.
+  numbers.setBigUint64(176, stake);
+  bytes[184] = Number(heads);
+  bytes.set(value, 185);
+  return sha256(bytes);
+}
+const COIN = new TextEncoder().encode("coin");
+
 type Asked = NonNullable<ReturnType<typeof RandomRequestEvent.decode>> & { blockHeight: bigint };
 type Answered = NonNullable<ReturnType<typeof RandomEvent.decode>> & { blockHeight: bigint };
 
@@ -81,6 +100,7 @@ const read = (kept: string): Sent => JSON.parse(kept, (key, value) => (key === "
 
 export class Flipper extends Account {
   #random;
+  #home: string;
   #key?: Uint8Array;
   /** The newest block that `look` has seen. */
   #block = 0;
@@ -89,10 +109,11 @@ export class Flipper extends Account {
   /** The last coin that was in the air at an older one. */
   #flew?: { place: string; flip: Flip; at: number };
 
-  constructor(flyby: Flyby, contracts: { app: string }) {
+  constructor(flyby: Flyby, contracts: { app: string; home: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
     super(flyby, engineAddress(contracts.app), { name: "coinflip", start: BigInt(START) * TOKEN, spends: [token] });
     this.#random = engineAddress(flyby.status.random);
+    this.#home = contracts.home;
   }
 
   #place = () => this.mine(SENT + toBase58(this.app));
@@ -231,6 +252,24 @@ export class Flipper extends Account {
       value: hex(value), seed: hex(seed), key: sent.key, asked: asked.blockHeight, answered: answered.blockHeight,
       isRight: this.seedIn(flip) === sent.seed && isHeads(value) === heads && await checkRandom(asked, answered, key),
     };
+  }
+
+  /** Whether the hash that Stellar has of all flips takes in this one, with the number it landed by: works it out again, from
+   * this one to the last that Stellar was told of. Nothing if Stellar was not told of it yet. */
+  async onStellar({ flip }: Landed, value: string) {
+    // First, so that what it was told of is among the events.
+    const state = (await this.flyby.record(this.#home, COIN))?.state;
+    if (!state) throw new Told("The coin has gone back to Stellar, so there's nothing to compare with right now.");
+    if (state.length !== 64) return;
+    const flips = new DataView(state.buffer, state.byteOffset).getBigUint64(0);
+    const all = await past(this.flyby.client, [CountEvent.filter({ addresses: [this.app] })], (e) => CountEvent.decode(e)?.fields, (seen) => seen.some((one) => idOf(one.flip) === idOf(flip)));
+    const mine = all.findIndex((one) => idOf(one.flip) === idOf(flip));
+    if (mine < 0) throw new Told("It isn't among the session's last flips, so it can't be checked against Stellar.");
+    const { number, before } = all[mine]!;
+    if (flips < number) return;
+    let hash: Uint8Array = before;
+    for (const one of all.slice(0, mine + 1).reverse()) if (one.number <= flips) hash = link(hash, one.flip, one.value);
+    return { number, flips, isRight: hex(all[mine]!.value) === value && same(hash, state.subarray(32)) };
   }
 }
 
