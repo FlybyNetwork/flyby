@@ -173,7 +173,8 @@ input { flex: 1; min-width: 0; height: 100%; padding: 0 0.6rem; font-size: 1rem;
 #send:hover:enabled, #deposit:hover:enabled { filter: brightness(1.12); }
 #send:active:enabled, #deposit:active:enabled { translate: 0 1px; }
 
-#state { min-height: 5.25rem; font-size: 0.8125rem; line-height: 1.45; }
+/* Room for a time and two lines each of what happened and of its block, so what is below stays put. It never shrinks below its text. */
+#state { flex: none; box-sizing: content-box; min-height: 6.4rem; font-size: 0.8125rem; line-height: 1.45; }
 #head { font-size: 0.875rem; font-weight: 500; color: var(--ink); }
 #head:empty { display: none; }
 #head.time { font: 400 1.375rem/1.2 var(--mono); letter-spacing: -0.05em; }
@@ -256,7 +257,8 @@ body > footer { flex: none; display: flex; flex-wrap: wrap; align-items: center;
   main[data-view="Book"] { grid-template-rows: auto auto auto; }
   aside { overflow: visible; border-left: 0; border-top: 1px solid var(--line); }
   aside > * { padding: 0.75rem 1rem; }
-  #state { order: -1; min-height: 3.6rem; padding-block: 0.6rem; }
+  /* Less room on a short screen, or the amount would be behind the buttons at the bottom. */
+  #state { order: -1; min-height: min(5.2rem, 100dvh - 42rem); padding-block: 0.6rem; }
   #ticket { border-top: 1px solid var(--line); }
   /* Under the field, as the buttons at the bottom do not move. */
   #short { order: 1; }
