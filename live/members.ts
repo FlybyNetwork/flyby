@@ -14,5 +14,7 @@ export function membersHere(kept: { url: string }[], asked: number | undefined, 
   const members = asked === undefined ? running : [...running, ...SLOTS.filter((slot) => !running.includes(slot))].slice(0, asked);
   /** Where the gateway finds each, as the session has it. */
   const urls = members.map((slot) => saved.find((member) => slotOf(member) === slot)?.url ?? addressesOf(slot)[0]!);
-  return { elsewhere, members, urls };
+  /** Those whose address here was another one before, if their folder is here. */
+  const moved = SLOTS.filter((slot) => !running.includes(slot) && elsewhere.some(({ url }) => url.endsWith(`/council/${slot + 1}/`)));
+  return { elsewhere, members, moved, urls };
 }

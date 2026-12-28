@@ -46,7 +46,7 @@ export function learnApps({ hub }: Status, learned: () => void) {
 }
 
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
-export const nameOf = (e: Entry) => (e.fields.released ? "Released" : (NAMES[e.name] ?? e.name));
+export const nameOf = (e: Entry) => (e.fields.released ? "Released" : e.fields.calledOff ? "Keys kept" : (NAMES[e.name] ?? e.name));
 /** A link to a block explorer, or plain text on a network that has none. */
 export function link(path: string, text: string) {
   if (!explorer) return document.createTextNode(text);
@@ -83,7 +83,7 @@ export function detail(e: Entry) {
     case "cashed_out":
       return `${amount()} to ${short(String(f.to))}`;
     case "signers_changing":
-      return `They can take over from ledger ${f.from}`;
+      return f.calledOff ? "The change is called off" : `They can take over from ledger ${f.from}`;
     case "signers_changed":
       return "The list announced before counts from now on";
     case "action_ran":

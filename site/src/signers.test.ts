@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { changeText, OPEN, readChange } from "./signers.ts";
+import { changeText, markCalledOff, OPEN, readChange } from "./signers.ts";
 
 const [old, fresh] = [1, 2].map((n) => Buffer.alloc(32, n)) as [Buffer, Buffer];
 const present = { owner: "G", signers: [old], threshold: 1, arrivals: 0n };
@@ -37,4 +37,19 @@ test("a hub from before says nothing, and one that can't be read is not taken fo
   await assert.rejects(readChange(fails("Network Error"), 1), /Network Error/);
   assert.match(await readChange(hub(() => ({ result: change, simulation: { latestLedger: 19_000 } })), 1), /from ledger 20,000/);
   assert.equal(await readChange(hub(() => ({ result: undefined })), 1), "");
+});
+
+test("the list of events tells a change that calls off another from new keys", async (t) => {
+  // They need a page and Vite.
+  t.mock.module("./shell.ts", { namedExports: { APPS: {} } });
+  t.mock.module("./pulse.ts", { namedExports: { isTestnet: () => true } });
+  const { detail, nameOf } = await import("./entries.ts");
+  const hub = { operator: async () => ({ result: { unwrap: () => present } }) } as never;
+  const event = (signers: Buffer[], name = "signers_changing") => ({ id: "1", name, tx: "", ledger: 5000, at: new Date(), fields: { signers, threshold: 1, from: 20_000 } });
+  const [off, on, late] = [event([old]), event([fresh]), event([old])];
+  assert.deepEqual(await Promise.all([markCalledOff(off, 5000, hub, 1), markCalledOff(on, 5000, hub, 1), markCalledOff(late, 20_000, hub, 1)]), [true, false, false]);
+  assert.deepEqual([nameOf(off), detail(off)], ["Keys kept", "The change is called off"]);
+  assert.match(detail(on), /from ledger 20000/);
+  // Those keys may have been accepted since.
+  assert.match(detail(late), /from ledger 20000/);
 });

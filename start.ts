@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
-import { membersHere, SLOTS } from "./live/members.ts";
+import { membersHere } from "./live/members.ts";
 
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
@@ -52,8 +52,8 @@ const memberAt = (i: number) => (live && process.env.VITE_GATEWAY ? `${process.e
 const council = Number(values.council);
 if (!Number.isInteger(council) || council < 0 || council > 5) throw new Error("A council has up to five members here");
 // A session keeps its council and where each member is, so members that ran here have to run again.
-const { elsewhere, members, urls } = membersHere(saved, values.council ? council : undefined, (i) => [memberAt(i), here(i)]);
-const moved = SLOTS.find((i) => elsewhere.some((m) => m.url.endsWith(`/council/${i + 1}/`)) && existsSync(join(root, "gateway", folderOf(i))));
+const { elsewhere, members, moved: away, urls } = membersHere(saved, values.council ? council : undefined, (i) => [memberAt(i), here(i)]);
+const moved = away.find((i) => existsSync(join(root, "gateway", folderOf(i))));
 if (moved !== undefined) {
   console.error(`Member ${moved + 1} of this session's council ran here as ${elsewhere.find((m) => m.url.endsWith(`/council/${moved + 1}/`))!.url}, and is now at ${memberAt(moved)}. The session would look for it at the old address, and nothing would go to Stellar. Change its url in ${session}, or go back to the old address.`);
   process.exit(1);

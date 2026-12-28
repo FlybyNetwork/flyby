@@ -37,14 +37,11 @@ function show(name: string, good: boolean | undefined | null, text: string) {
 }
 
 let status: Status | undefined;
-/** The last that is known of a session that stopped, as it does while its keys are changed. */
-let last: Status | undefined;
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
   status = s?.status;
-  last = status ?? last;
   begin();
   if (!s) {
     show("session", crowded ? undefined : false, crowded ? "Too many calls from your network. Trying again" : "It isn't answering");
@@ -164,5 +161,5 @@ async function often(check: () => Promise<void>) {
   }
 }
 const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
-void watchChange(document.getElementById("keys")!, () => last);
+void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));

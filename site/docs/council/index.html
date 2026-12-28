@@ -37,6 +37,7 @@
     <p>The hub takes no fewer. <code>--threshold</code>, which counts the operator too, can ask for more. To get two different histories signed, an operator needs two dishonest members, or the only one there is.</p>
     <ul>
       <li>A member watches one session for good. For a new one, empty its folder. <code>key.json</code> may stay.</li>
+      <li>Someone new can only join in a session's first seven days, as a member checks every deposit from the start and Stellar forgets them after that. Before the new keys are accepted, its address has to answer <code>"state": "watching"</code> with a <code>block</code> close to the session's.</li>
       <li>Keep its folder safe. Without it, or with an older copy, a member forgets what it signed and could sign another history.</li>
       <li>The operator can <a href="/docs/operator/#new-keys">replace keys</a>, if as many sign as for a payment. With up to three members that's all of them, so a member's lost key can't be replaced. Sign that only for an operator you've talked to: whoever stole its key can ask too.</li>
       <li>Read the keys and the threshold on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
