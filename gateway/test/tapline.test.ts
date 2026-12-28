@@ -25,6 +25,7 @@ import { PRICE as UNIT, postPrices, type PriceSource } from "../src/prices.ts";
 import { startSession } from "../src/session.ts";
 import { assetContract } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
+import { shows } from "./shows.ts";
 
 const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -165,9 +166,9 @@ test("totals that Stellar refuses are heard of, and the owner's smallest withdra
   assert.deepEqual([first.ok, await isRefused(flyby, app)], [false, true]);
   assert.equal((await readTotals(flyby, book)).totals, undefined);
   const told = async () => (await whole(() => isTold.view({ ...at, args: undefined }))).value;
-  assert.equal(await told(), true, "the session doesn't know");
+  await shows(told, true, "the session doesn't know");
   await run(owner, withdraw.invocation(app, gas(), { amount: 1n }), withdraw);
-  assert.equal(await told(), false);
+  await shows(told, false, "the withdrawal didn't clear it");
   await send();
   const next = await until("the next answer", async () => { const said = await verdictOf(status, book, first); return said.number !== first.number && said; });
   assert(BigInt(next.number!) > BigInt(first.number!) && next.ok === false);
