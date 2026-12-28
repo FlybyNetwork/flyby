@@ -6,7 +6,10 @@
 //!
 //! A round's first bet has the bank set aside what a full table can win from it on one number, as only one lands. From
 //! then on every spot has room for so many tokens of its own. So the tokens held always cover the bank and every bet that is
-//! not collected yet, and nobody can use up the room of a spot without betting on it.
+//! not collected yet.
+//!
+//! A bet takes room on its spot from the others until it is taken back. So many accounts together can fill a spot, take it all
+//! back just before the close, and keep others off it at no risk.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -294,8 +297,26 @@ impl Roulette {
         }
     }
 
+    /// Forgets a round if all bets on it were taken back: what the bank set aside is free again, and no ball is thrown.
+    fn forget(&mut self, round: u64) -> bool {
+        let seats = self.seats.at(&round).get();
+        if (0..SPOTS).any(|spot| self.rooms.at(&(round, spot)).get() < seats * most(spot)) {
+            return false;
+        }
+        for spot in 0..SPOTS {
+            self.rooms.at_mut(&(round, spot)).delete_exclusive();
+        }
+        self.seats.at_mut(&round).delete_exclusive();
+        self.balls.at_mut(&round).delete_exclusive();
+        self.bank.increase(seats * SEAT);
+        true
+    }
+
     /// Asks for the value that lands the ball, once.
     fn throw(&mut self, round: u64) {
+        if self.forget(round) {
+            return;
+        }
         self.balls.at_mut(&round).set_exclusive(&Ball {
             stage: Stage::Rolling,
             number: 0,
@@ -397,7 +418,7 @@ impl Roulette {
         self.bank.get()
     }
 
-    /// The ball of a round, once someone bet on it.
+    /// The ball of a round, once someone bet on it. None if they took it all back.
     pub fn ball(&self, round: u64) -> Option<Ball> {
         self.balls.at(&round).try_get().none_if_missing()
     }

@@ -763,6 +763,52 @@ fn a_round_that_never_lands_gives_back_only_what_was_left_on_it() {
     t.assert_settled();
 }
 
+#[test]
+fn a_round_whose_bets_were_all_taken_back_throws_no_ball() {
+    for by_a_player in [false, true] {
+        let t = Table::new();
+        let round = t.first;
+        t.bet("alice", 17, 10);
+        t.bet("bob", RED, 5);
+        t.take_back("alice", 17, 10 * ONE).assert_success();
+        t.take_back("bob", RED, 5 * ONE).assert_success();
+        assert_ne!(t.bank(), BANK * ONE);
+        t.at(BETS_MS + 1);
+        let thrown = if by_a_player {
+            t.run("bob", move || game().spin(round))
+        } else {
+            t.tick(round)
+        };
+        thrown.assert_success();
+        t.env.advance_block();
+        let asked = thrown.filter_events::<RandomRequestEvent>(&who("random"));
+        assert_eq!(asked.len(), 0);
+        let ball = t.run("bob", move || game().ball(round));
+        assert_eq!(ball.assert_return_as::<Option<Ball>>(), None);
+        // The whole bank is there again, and nothing is left to end or to land.
+        assert_eq!(t.bank(), BANK * ONE);
+        assert_eq!(t.pots(round).iter().sum::<i128>(), 0);
+        t.assert_settled();
+        fails(
+            t.run("bob", move || game().spin(round)),
+            RouletteError::NotNow,
+        );
+        t.at(BETS_MS + LOST_MS);
+        fails(
+            t.run("bob", move || game().void(round)),
+            RouletteError::NotNow,
+        );
+        assert_eq!(t.bank(), BANK * ONE);
+    }
+    // One bet that is left is enough for a ball.
+    let t = Table::new();
+    t.bet("alice", 48, 10);
+    t.take_back("alice", 48, 10 * ONE - LEAST).assert_success();
+    let proof = t.close();
+    t.land(proof).assert_success();
+    assert_eq!(t.bank(), BANK * ONE + LEAST);
+}
+
 /// The bank set aside enough for one player here, and what goes back makes room for as much again, not more.
 #[test]
 fn what_is_taken_back_makes_room_for_as_much_and_no_more() {
@@ -850,6 +896,23 @@ fn costs() {
     );
     let collect = move || game().collect(round, &vec![17]);
     measure("collecting", "alice", Box::new(collect));
+    let next = round + 1;
+    t.at(ROUND_MS + 1);
+    let bet = move || {
+        game().bet(
+            next,
+            &vec![Bet {
+                spot: 17,
+                amount: ONE,
+            }],
+        )
+    };
+    measure("the first bet of the next round", "alice", Box::new(bet));
+    let back = move || game().take_back(next, 17, ONE);
+    measure("taking the only bet back", "alice", Box::new(back));
+    t.at(ROUND_MS + BETS_MS + 1);
+    let end = move || FlybyTasksClient::new(&who("tasks")).run(&who("roulette"), next);
+    measure("ending a round without bets", "operator", Box::new(end));
 }
 
 #[test]
