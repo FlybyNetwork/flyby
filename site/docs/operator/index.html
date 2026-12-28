@@ -64,7 +64,7 @@
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub.</li>
-      <li>A changed <a href="/docs/templates/auction/">auction</a> contract needs <code>--replace</code>. End the running lots first: until then nobody opens their bids.</li>
+      <li>A changed <a href="/docs/templates/auction/">auction</a> contract needs <code>--replace</code>. Let the running lots end first, before you update: the new version opens no bids on the old contract. If that one has a <code>refund</code> call, it gives the money of a bid that was never opened back only when asked. Nothing asks any more, so call it yourself for each such bidder.</li>
     </ul>
   </section>
   <section id="names">
