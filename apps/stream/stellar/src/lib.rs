@@ -45,7 +45,7 @@ pub struct Stream {
     /// The stream's number on that session.
     pub session: u64,
     pub over: bool,
-    /// All that was earned. None while it runs, and if the session never said.
+    /// All that was earned. None while it runs, and if the session never said an amount.
     pub earned: Option<i128>,
 }
 
@@ -144,12 +144,15 @@ impl Streams {
         Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key))
     }
 
-    /// Ends a stream whose session did not answer `end`. This brings back no money.
+    /// Ends a stream whose session did not answer `end`. This moves no money: the worker keeps what was paid out,
+    /// and only the session can send the worker and the payer what is still theirs, and only once.
     pub fn rollback(env: Env, payer: Address, id: u64) -> Result<(), Error> {
         payer.require_auth();
         let key = key(&env, &payer, id);
         let state = hub(&env).rollback(&env.current_contract_address(), &key);
-        close(&env, payer, id, &state)
+        // A session can commit anything. If it is no amount, what was earned stays unknown.
+        close(&env, payer.clone(), id, &state)
+            .or_else(|_| close(&env, payer, id, &Bytes::new(&env)))
     }
 
     /// How many streams a payer has opened. The next one gets this number.

@@ -54,7 +54,7 @@ export interface Budget {
      */
     session: bigint;
     /**
-     * None while it runs, and if the session never said.
+     * None while it runs, and if the session never said an amount.
      */
     spent: bigint | null;
     /**
