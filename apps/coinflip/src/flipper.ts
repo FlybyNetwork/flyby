@@ -1,10 +1,11 @@
 // Flips on the session, by whoever signed in.
 
-import { checkRandom, engineAddress, type Flyby, gas, needsTokens, NotTaken, randomSeed, refusal, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, needsTokens, NotTaken, randomSeed, refusal, TOKEN } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Account } from "../../account.ts";
+import { checkDraw, nextRequest, NO_SEED, type Slot } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { past } from "../../past.ts";
 import { fund } from "../../storage.ts";
@@ -17,11 +18,6 @@ const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 export const START = 100;
 
 export type Flip = coinflip.v0_1.Flip;
-/** What the random contract knows a request by, beside its seed: the number follows from these too. */
-interface Slot {
-  tag: bigint;
-  count: bigint;
-}
 export interface Landed {
   flip: Flip;
   /** Whether it shows heads. Nothing if it never landed. */
@@ -36,8 +32,10 @@ export interface Sent {
   seed: string;
   /** The operator's key as it was before. One that is read after the flip proves less. */
   key: string;
-  /** What its request would be known by, as read before. Nothing if that got no answer. */
+  /** What its request would be known by, as read before. Nothing if that got no answer, or if it was sent to wait. */
   slot?: Slot;
+  /** It was sent to wait for a person. */
+  waits?: boolean;
   /** A block from before, and the time by this device's clock. */
   block: number;
   since: number;
@@ -120,11 +118,7 @@ const read = (kept: string) => JSON.parse(kept, (key, value) => (NUMBERS.include
 export class Flipper extends Account {
   #random;
   #home: string;
-  #key?: Promise<Uint8Array>;
-  /** What the random contract will know this player's next coin by. */
-  #slot?: Promise<Slot | undefined>;
-  /** The last coin that this player tossed and that has landed. */
-  #tossed?: Flip;
+  #key?: Uint8Array;
   /** The newest block that `look` has seen. */
   #block = 0;
   /** Where stakes were kept for coins that are gone with their session. */
@@ -154,10 +148,13 @@ export class Flipper extends Account {
   get done(): Done | undefined {
     const kept = localStorage.getItem(this.mine(DONE));
     const { app, ...one } = kept ? read(kept) : {};
-    return app === toBase58(this.app) ? one : undefined;
+    return app && same(app, this.app) ? one : undefined;
   }
   set done(one) {
-    if (one) localStorage.setItem(this.mine(DONE), written({ ...one, app: toBase58(this.app) }));
+    const was = this.done;
+    // Of two tabs, the one that did not send it knows less.
+    if (one && !one.sent && was?.sent && idOf(was.flip) === idOf(one.flip)) return;
+    if (one) localStorage.setItem(this.mine(DONE), written({ ...one, app: this.app }));
     else localStorage.removeItem(this.mine(DONE));
   }
 
@@ -202,50 +199,13 @@ export class Flipper extends Account {
   }
 
   /** What to keep of a stake before it is sent. */
-  async note(heads: boolean, stake: bigint, seed: Uint8Array): Promise<Sent> {
-    const key = await this.#readKey();
-    const slot = await this.#slot ?? await this.ahead();
-    return { heads, stake, seed: hex(seed), key: hex(key), slot, block: this.#block, since: Date.now() };
-  }
-
-  /** Reads the key and what the next coin will be known by, so that a flip need not wait for them. */
-  ahead() {
-    this.#readKey().catch(console.warn);
-    return this.#slot = this.#readSlot().catch((e) => void console.warn(e));
-  }
-
-  /** The same after a coin that has landed. The session's past may not have that one yet, so what was sent for it says more. */
-  after({ flip, heads }: Landed, sent?: Sent) {
-    if (!same(flip.player.address, this.address) || (this.#tossed && flip.at < this.#tossed.at)) return;
-    this.#tossed = flip;
-    if (heads !== null && sent?.slot?.tag === flip.tag) this.#slot = Promise.resolve({ tag: flip.tag, count: sent.slot.count + 1n });
-    else void this.ahead();
-  }
-
-  /** As `tag` and `give_back` in contract/src/lib.rs and `request` in engine/random/src/lib.rs have it: a coin that is given
-   * back takes its tag with it, and any other is one more by the same. Nothing if the past does not tell. */
-  async #readSlot(): Promise<Slot | undefined> {
-    const first = BigInt(`0x${hex(this.address.slice(0, 8))}`), about = { addresses: [this.#random], topics: { app: this.app } };
-    const isMine = (tag?: bigint) => tag !== undefined && BigInt.asUintN(64, tag - first) < 1000n;
-    let last: Slot | undefined, isCut = false, isNew = !this.#tossed;
-    /** What came after the last request, the newest first. */
-    const ends: { tag: bigint; isBack: boolean }[] = [];
-    await past(this.flyby.client, [
-      RandomRequestEvent.filter(about), RandomEvent.filter(about), LandEvent.filter({ addresses: [this.app], topics: { player: this.address } }),
-    ], (e) => {
-      if (last) return;
-      const [ask, answer, landed] = [RandomRequestEvent.decode(e)?.fields, RandomEvent.decode(e)?.fields, LandEvent.decode(e)?.fields];
-      if (isMine(ask?.tag)) return last = { tag: ask!.tag, count: ask!.count };
-      if (isMine(answer?.tag)) ends.push({ tag: answer!.tag, isBack: false });
-      if (landed && same(landed.flip.player.address, this.address)) {
-        ends.push({ tag: landed.flip.tag, isBack: landed.heads === null });
-        isNew ||= landed.flip.at >= this.#tossed!.at;
-      }
-    }, () => !!last, undefined, () => (isCut = true));
-    if (!isNew) return;
-    if (!last) return isCut ? undefined : { tag: first, count: 1n };
-    const { tag, count } = last, end = ends.findLast((one) => one.tag === tag);
-    return end && (end.isBack ? { tag: BigInt.asUintN(64, tag + 1n), count: 1n } : { tag, count: count + 1n });
+  async note(heads: boolean, stake: bigint, seed: Uint8Array, waits = false): Promise<Sent> {
+    const [key, slot] = await Promise.all([
+      this.#key ?? this.#readKey(),
+      waits ? undefined : nextRequest((signal) => flip.view({ ...this.#at, args: { heads, stake, seed: NO_SEED, waits }, caller: this.address, signal })),
+    ]);
+    this.#key = key;
+    return { heads, stake, seed: hex(seed), key: hex(key), slot, waits, block: this.#block, since: Date.now() };
   }
 
   /** `waits` leaves the stake for a person if nobody is there with the same on the other side. */
@@ -283,19 +243,13 @@ export class Flipper extends Account {
   /** The seed in it that is said to be this player's. */
   seedIn = ({ player, rival }: Flip) => hex(same(player.address, this.address) ? player.seed : rival!.seed);
 
-  /** Whether this player waited, and somebody else tossed it. */
-  hasWaited = ({ rival }: Flip) => !!rival && same(rival.address, this.address);
-
   /** Who has the other side, and nobody if it is the bank. */
   other({ player, rival }: Flip) {
     const other = same(player.address, this.address) ? rival : player;
     return other && toBase58(other.address);
   }
 
-  #readKey = () => this.#key ??= FlybyRandom.v0_1.key.view({ client: this.flyby.client, address: this.#random, args: undefined }).then(({ value }) => value, (e) => {
-    this.#key = undefined;
-    throw e;
-  });
+  #readKey = async () => (await FlybyRandom.v0_1.key.view({ client: this.flyby.client, address: this.#random, args: undefined })).value;
 
   /** How this player's flip ended, for a page that did not hear of it: this one, or the one that a stake went on. */
   async landed(one: Sent | Flip, app = this.app): Promise<Landed | undefined> {
@@ -312,9 +266,9 @@ export class Flipper extends Account {
     return all.find(is);
   }
 
-  /** The number behind a flip, and whether it follows from the seed that this browser `sent` and lands on this side. It is the
-   * only one there could be if its request also has the slot that was read before: any other gives another number. */
-  async proof({ flip, heads }: Landed, sent: Pick<Sent, "seed" | "key" | "slot">) {
+  /** The number behind a flip, and what it `is`: wrong also if it lands on the other side, or if the flip is not the one that
+   * this browser `sent`. */
+  async proof({ flip, heads }: Landed, sent: Pick<Sent, "seed" | "key" | "slot" | "heads" | "stake">) {
     const [seed, key, { tag }] = [seedOf(flip), unhex(sent.key), flip];
     const about = { addresses: [this.#random], topics: { app: this.app } };
     const asks: Asked[] = [], answers: Answered[] = [];
@@ -328,15 +282,11 @@ export class Flipper extends Account {
     const [asked] = asks;
     const answered = answers.find(({ fields }) => fields.count === asked?.fields.count);
     if (!asked || !answered) throw new Told("Too many others have flipped since, so it can't be checked any more.");
-    const { value } = answered.fields, was = sent.slot;
-    const slot: "theirs" | "unread" | "same" | "other" = this.hasWaited(flip) ? "theirs"
-      : !was ? "unread" : was.tag === tag && was.count === asked.fields.count ? "same" : "other";
-    // Another tab or device has gone ahead, so what this page knows is out of date.
-    if (slot === "other") void this.ahead();
+    const { value } = answered.fields;
+    const isIts = this.seedIn(flip) === sent.seed && this.side(flip) === sent.heads && flip.stake === sent.stake && isHeads(value) === heads;
     return {
-      slot,
+      is: isIts ? await checkDraw(asked, answered, { app: this.app, key, slot: sent.slot, isShared: !!flip.rival }) : "wrong" as const,
       value: hex(value), seed: hex(seed), key: sent.key, asked: asked.blockHeight, answered: answered.blockHeight,
-      isRight: this.seedIn(flip) === sent.seed && isHeads(value) === heads && await checkRandom(asked, answered, key),
     };
   }
 

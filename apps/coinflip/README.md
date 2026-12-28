@@ -30,9 +30,10 @@ transaction fail when they lose, and the player gets no proof to check.
 4. "Proof of your last flip" checks the random value, works the hash out again from that flip to the last one Stellar has,
    and compares the two.
 
-The value follows from the operator's key, the seed, and the tag and count that `flyby_random` knows the request by. The page
-reads the key, the tag and the count before it sends the seed, and the proof compares all three. If another tag or count came
-up, another value was possible, and the proof says so.
+The value follows from the operator's key, the seed, and the tag and count that `flyby_random` knows the request by. Before the
+page sends its seed, it has the session try the same flip without one, and keeps the key, the tag and the count of that. The
+proof compares all three, and the side and stake. If another tag or count came up, as when the player also flips in another
+tab, or if the session didn't answer within a second, the proof says that the page can't rule out another value.
 
 ## What you have to trust
 
@@ -40,9 +41,9 @@ up, another value was possible, and the proof says so.
   back after a minute. The bank does not lose then: the gateway drops requests once 1,000 of an app are waiting, so a player
   could send more flips than get an answer, and would win those. The operator can also drop a
   flip before the coin goes up.
-- For whoever waited, the tag and count are the other player's. The session tells them, and the page can't check them.
-- Against a person, the operator could tell whoever joins how the coin will land. A seed that is hidden until somebody has
-  joined would prevent it, but whoever waits would have to keep the page open.
+- Against a person, both seeds are in the value. The operator could be the other player and try seeds until you lose, or tell
+  whoever joins how the coin will land. So the proof never calls such a flip the only one possible. A seed that is hidden
+  until somebody has joined would prevent it, but whoever waits would have to keep the page open.
 
 ## Run it
 

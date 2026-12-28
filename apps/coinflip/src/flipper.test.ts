@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test";
 import { type Flyby, NoAnswer, NoTokens, NotTaken, randomProver, TOKEN, TooFewTokens } from "@flyby/sdk";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
+import { sayDraw } from "../../draws.ts";
 import { landing } from "./coin.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
 import { type Flip, Flipper, hex, isHeads, isSure, LandEvent, link, seedOf } from "./flipper.ts";
@@ -38,7 +39,7 @@ function telling(t: TestContext, of: object, kind: Kind) {
 const foreign = (many: number): Told[] => Array.from({ length: many }, () => ({ kind: "other", event: {} }));
 
 /** This player's flip as the session's events tell it, after which `since` came. */
-async function flipped(t: TestContext, { isMet = false, others = {} as object, since = [] as Told[], between = [] as Told[] } = {}) {
+async function flipped(t: TestContext, { isMet = false, player = undefined as Flip["player"] | undefined, rival = undefined as Flip["rival"] | undefined, others = {} as object, since = [] as Told[], between = [] as Told[] } = {}) {
   const { key, prove } = randomProver(bytes(5));
   const log: Told[] = [...since], home: { state?: Uint8Array } = {};
   const { asked, getEvents } = engine(log);
@@ -56,7 +57,7 @@ async function flipped(t: TestContext, { isMet = false, others = {} as object, s
   t.mock.method(FlybyRandom.v0_1.key, "view", async () => ({ value: await key }));
   const me = new Flipper(flyby, { app: toBase58(APP), home: "C1" });
   const flip: Flip = {
-    player: { address: me.address, seed: bytes(1) }, rival: isMet ? { address: bytes(10), seed: bytes(2) } : null, heads: true, stake: TOKEN, at: 0n, tag: 77n,
+    player: player ?? { address: me.address, seed: bytes(1) }, rival: rival ? rival : isMet ? { address: bytes(10), seed: bytes(2) } : null, heads: true, stake: TOKEN, at: 0n, tag: 77n,
   };
   const request = { app: APP, tag: flip.tag, count: 3n, seed: seedOf(flip), ...others };
   const proof = await prove(request);
@@ -67,17 +68,17 @@ async function flipped(t: TestContext, { isMet = false, others = {} as object, s
     { kind: "answer", event: { topics: { app }, fields: { tag: rest.tag, count: rest.count, proof, value } } }, ...between,
     { kind: "ask", event: { topics: { app }, fields: { ...rest, key: await key } } },
   );
-  return { me, flip, value, asked, log, home, heads: isHeads(value), sent: { seed: hex(bytes(1)), key: hex(await key) } };
+  return { me, flip, value, asked, log, home, heads: isHeads(value), sent: { heads: true, stake: TOKEN, seed: hex(bytes(1)), key: hex(await key) } };
 }
 
 test("a flip holds only with its own side and the seed that was sent", async (t) => {
   for (const isMet of [false, true]) {
     const { me, flip, heads, sent, value } = await flipped(t, { isMet });
     const proof = await me.proof({ flip, heads }, sent);
-    assert.deepEqual([proof.isRight, proof.value, proof.asked], [true, hex(value), 1n]);
-    assert.equal((await me.proof({ flip, heads: !heads }, sent)).isRight, false);
-    assert.equal((await me.proof({ flip, heads }, { ...sent, key: hex(bytes(9)) })).isRight, false, "a key that was another before");
-    assert.equal((await me.proof({ flip, heads }, { ...sent, seed: hex(bytes(3)) })).isRight, false);
+    assert.deepEqual([proof.is, proof.value, proof.asked], [isMet ? "shared" : "unread", hex(value), 1n]);
+    assert.equal((await me.proof({ flip, heads: !heads }, sent)).is, "wrong");
+    assert.equal((await me.proof({ flip, heads }, { ...sent, key: hex(bytes(9)) })).is, "wrong", "a key that was another before");
+    assert.equal((await me.proof({ flip, heads }, { ...sent, seed: hex(bytes(3)) })).is, "wrong");
   }
 });
 
@@ -86,61 +87,77 @@ test("of all numbers that a seed and a key can give, only the one whose tag and 
   for (let count = 1n; count <= 8n; count++) {
     const { me, flip, heads, sent } = await flipped(t, { others: { count } });
     sides.add(heads);
-    const { isRight, slot: is } = await me.proof({ flip, heads }, { ...sent, slot });
-    assert.deepEqual([isRight, is], [true, count === 3n ? "same" : "other"], `count ${count}`);
+    assert.equal((await me.proof({ flip, heads }, { ...sent, slot })).is, count === 3n ? "same" : "other", `count ${count}`);
   }
   assert.equal(sides.size, 2, "both sides were to be had");
   const { me, flip, heads, sent } = await flipped(t);
-  const is = async (flip: Flip, slot?: { tag: bigint; count: bigint }) => (await me.proof({ flip, heads }, { ...sent, slot })).slot;
-  assert.deepEqual([await is(flip, { tag: 76n, count: 3n }), await is(flip)], ["other", "unread"]);
-  const met = await flipped(t, { others: { seed: seedOf({ player: { address: bytes(10), seed: bytes(2) }, rival: { address: bytes(9), seed: bytes(1) } }) } });
-  const theirs: Flip = { ...met.flip, player: { address: bytes(10), seed: bytes(2) }, rival: { address: bytes(9), seed: bytes(1) } };
-  const proof = await met.me.proof({ flip: theirs, heads: met.heads }, { ...met.sent, slot });
-  assert.deepEqual([proof.isRight, proof.slot], [true, "theirs"], "whoever waited can't know it");
+  const is = async (more: object, its: Partial<Flip> = {}) => (await me.proof({ flip: { ...flip, ...its }, heads }, { ...sent, slot, ...more })).is;
+  assert.deepEqual([await is({}), await is({ slot: { tag: 76n, count: 3n } }), await is({ slot: undefined })], ["same", "other", "unread"]);
+  // The session tells of a flip on the other side, or for more.
+  assert.deepEqual([await is({}, { heads: false }), await is({}, { stake: 25n * TOKEN })], ["wrong", "wrong"]);
 });
 
-test("before the seed goes out, the page knows the tag and count of the request", async (t) => {
-  const first = 0x0909090909090909n;
-  const ask = (tag: bigint, count: bigint): Told => ({ kind: "ask", event: { topics: { app: APP }, fields: { tag, count, seed: bytes(1) } } });
-  const answer = (tag: bigint, count: bigint): Told => ({ kind: "answer", event: { topics: { app: APP }, fields: { tag, count } } });
-  const land = (tag: bigint, at: bigint, heads: boolean | null = true) => ({ kind: "land" as const, event: { fields: { heads, flip: {
-    player: { address: bytes(9), seed: bytes(1) }, rival: null, heads: true, stake: TOKEN, at, tag,
-  } } } });
-  const { me } = await flipped(t);
-  const log: Told[] = [];
-  const { asked, getEvents } = engine(log);
-  Object.assign((me as unknown as { flyby: Flyby }).flyby.client, { getEvents });
-  const slot = async (...newestFirst: Told[]) => {
-    log.splice(0, log.length, ...newestFirst);
-    await me.ahead();
-    return (await me.note(true, TOKEN, bytes(2))).slot;
-  };
-  assert.deepEqual(await slot(...others(3)), { tag: first, count: 1n }, "a player's first");
-  assert.deepEqual(await slot(...others(300), land(first, 2n), answer(first, 2n), ask(first, 2n), land(first, 1n), answer(first, 1n), ask(first, 1n)), { tag: first, count: 3n });
-  assert.deepEqual(await slot(land(first, 1n, null), ask(first, 4n)), { tag: first + 1n, count: 1n }, "given back");
-  assert.deepEqual(await slot(answer(first, 4n), land(first, 1n, null), ask(first, 4n)), { tag: first + 1n, count: 1n }, "given back, and answered since");
-  assert.deepEqual(await slot(land(first, 1n, null), answer(first, 4n), ask(first, 4n)), { tag: first, count: 5n }, "answered too late to count");
-  assert.deepEqual(await slot(answer(first, 4n), land(first + 1n, 2n), answer(first + 1n, 1n), ask(first + 1n, 1n)), { tag: first + 1n, count: 2n });
-  assert.equal(await slot(ask(first, 5n)), undefined, "still in the air");
-  assert.equal(await slot(...foreign(30_000)), undefined, "more than it looks through");
+test("a flip from another tab, between the try and the real one, leaves this one unproven and nobody accused", async (t) => {
+  /** How many requests of this player the session has had. */
+  let had = 2n;
+  const { me, flip, heads } = await flipped(t, { others: { count: 4n } });
+  t.mock.method(Coinflip.v0_1.flip, "view", (async () => ({ events: [{ kind: "ask", event: { fields: { tag: 77n, count: had + 1n } } }] })) as never);
+  const sent = await me.note(true, TOKEN, bytes(1));
+  // The other tab's gets the count that this one was told, and this one the next.
+  had++;
+  const { is } = await me.proof({ flip, heads }, sent);
+  const [text, state] = sayDraw(is, "This flip", "flips");
+  assert.deepEqual([sent.slot, is, state], [{ tag: 77n, count: 3n }, "other", "part"]);
+  assert.match(text, /can't rule out another number/);
+  assert.doesNotMatch(text, /checks out|picked|operator may/);
+  // The one that is told of the right count is the only one there could be.
+  assert.equal((await me.proof({ flip, heads }, await me.note(true, TOKEN, bytes(1)))).is, "same");
+});
 
-  // Flip after flip nothing is read again, and one that the past does not have yet is waited for.
-  const one = { tag: first, count: 5n };
-  const { flip } = land(first, 10n).event.fields as { flip: Flip };
-  asked.times = 0;
-  me.after({ flip, heads: true }, { heads: true, stake: TOKEN, seed: "", key: "", block: 1, since: 0, slot: one });
-  assert.deepEqual([(await me.note(true, TOKEN, bytes(2))).slot, asked.times], [{ tag: first, count: 6n }, 0]);
-  me.after({ flip: { ...flip, at: 9n }, heads: null });
-  assert.deepEqual([(await me.note(true, TOKEN, bytes(2))).slot, asked.times], [{ tag: first, count: 6n }, 0], "an older one that is found late");
-  log.splice(0, log.length, land(first, 10n), answer(first, 5n), ask(first, 5n));
-  me.after({ flip: { ...flip, at: 11n }, heads: true });
-  assert.equal((await me.note(true, TOKEN, bytes(2))).slot, undefined, "another tab's, not among the past events yet");
-  log.unshift(land(first, 11n), answer(first, 6n), ask(first, 6n));
-  assert.deepEqual((await me.note(true, TOKEN, bytes(2))).slot, { tag: first, count: 7n });
-  // Without an answer the flip goes out all the same.
-  Object.assign((me as unknown as { flyby: Flyby }).flyby.client, { getEvents: async () => { throw new Error("no answer"); } });
-  await me.ahead();
-  assert.equal((await me.note(true, TOKEN, bytes(2))).slot, undefined);
+test("a number that was asked for under another contract is wrong", async (t) => {
+  for (let n = 20; n < 26; n++) {
+    const { me, flip, heads, sent } = await flipped(t, { others: { app: bytes(n) } });
+    assert.equal((await me.proof({ flip, heads }, { ...sent, slot: { tag: 77n, count: 3n } })).is, "wrong");
+  }
+});
+
+test("against a person no number is the only one, whoever waited and whoever tossed it", async (t) => {
+  const slot = { tag: 77n, count: 3n }, sides = new Set<boolean>();
+  for (let n = 30; n < 36; n++) {
+    const [ours, theirs] = [{ address: bytes(9), seed: bytes(1) }, { address: bytes(10), seed: bytes(n) }];
+    // They waited and this player came, or both waited and the contract made this one the player, as `meet` does.
+    for (const waits of [false, true]) {
+      const { me, flip, heads, sent } = await flipped(t, { rival: theirs });
+      sides.add(heads);
+      assert.equal((await me.proof({ flip, heads }, { ...sent, waits, slot } as typeof sent)).is, "shared");
+    }
+    const { me, flip, heads, sent } = await flipped(t, { player: theirs, rival: ours });
+    assert.equal((await me.proof({ flip, heads }, { ...sent, heads: false, slot })).is, "shared");
+  }
+  assert.equal(sides.size, 2, "their seed can pick the side");
+});
+
+test("before the seed goes out the page has the session try the flip, and reads what its request would be", async (t) => {
+  const { me, asked } = await flipped(t, { since: foreign(30_000) });
+  const tried: { args: { seed: Uint8Array }; caller: Uint8Array }[] = [];
+  const { flyby_engine } = await import("@flyby/sdk/bindings/flyby_random.ts");
+  let answer = async (_: AbortSignal): Promise<{ events: Told[] }> => ({ events: [{ kind: "other", event: {} }, { kind: "ask", event: { fields: { tag: 78n, count: 4n } } }] });
+  t.mock.method(Coinflip.v0_1.flip, "view", ((asks: typeof tried[number] & { signal: AbortSignal }) => (tried.push(asks), answer(asks.signal))) as never);
+  assert.ok(flyby_engine.v0_1.RandomRequestEvent);
+  const seed = bytes(2);
+  assert.deepEqual((await me.note(true, TOKEN, seed)).slot, { tag: 78n, count: 4n });
+  assert.deepEqual([tried[0]!.caller, hex(tried[0]!.args.seed), asked.times], [me.address, "00".repeat(32), 0], "without the seed, and without a look at the past");
+  // Whoever waits gets a person, and then it proves nothing.
+  const waits = await me.note(true, TOKEN, seed, true);
+  assert.deepEqual([waits.slot, waits.waits, tried.length], [undefined, true, 1]);
+  answer = async () => { throw new Error("InTheAir"); };
+  assert.equal((await me.note(true, TOKEN, seed)).slot, undefined);
+  // One that never comes holds up nothing for long.
+  answer = (signal) => new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)));
+  const start = performance.now(), idle = setTimeout(() => {}, 5000);
+  assert.equal((await me.note(true, TOKEN, seed)).slot, undefined);
+  clearTimeout(idle);
+  assert.ok(performance.now() - start < 3000);
 });
 
 test("a number that was asked for with another seed is not taken for this flip", async (t) => {
@@ -232,7 +249,7 @@ const others = (many: number): Told[] => Array.from({ length: many }, (_, i) => 
 
 test("a flip is checked behind hundreds of others and a thousand foreign numbers, and not for ever", async (t) => {
   const { me, flip, heads, sent, asked } = await flipped(t, { since: [...others(300), ...foreign(2500)], between: foreign(1000) });
-  assert.equal((await me.proof({ flip, heads }, sent)).isRight, true);
+  assert.equal((await me.proof({ flip, heads }, sent)).is, "unread");
   assert.ok(asked.times > 4);
   const far = await flipped(t, { since: foreign(30_000) });
   await assert.rejects(far.me.proof({ flip: far.flip, heads: far.heads }, sent), /Too many others/);
@@ -372,14 +389,26 @@ test("a stake that waits is known to the next visit", async (t) => {
 });
 
 test("the last flip can still be checked after a reload, but not at another version of the game", async (t) => {
-  const { me, flip, heads, sent } = await flipped(t, { isMet: true });
+  const { me, flip, heads, sent } = await flipped(t);
   const slot = { tag: 77n, count: 3n };
-  const one = { flip, heads, won: heads, stake: flip.stake, ms: 210, sent: { heads: true, stake: TOKEN, ...sent, slot, block: 1, since: 5 } };
+  const one = { flip, heads, won: heads, stake: flip.stake, ms: 210, sent: { ...sent, slot, block: 1, since: 5 } };
   assert.equal(me.done, undefined);
   me.done = one;
   const kept = me.done!;
   assert.deepEqual(kept, one);
-  assert.deepEqual(await me.proof(kept, kept.sent!).then(({ isRight, slot }) => [isRight, slot]), [true, "same"]);
+  assert.equal((await me.proof(kept, kept.sent!)).is, "same");
+  // Another tab that did not send it knows less, and the next flip counts again.
+  me.done = { ...one, sent: undefined };
+  assert.deepEqual(me.done, one);
+  const next = { ...one, flip: { ...flip, at: 9n }, sent: undefined };
+  me.done = next;
+  assert.equal(me.done!.flip.at, 9n);
+  // One whose base58 begins with an x.
+  const app = Array.from({ length: 65_536 }, (_, n) => new Uint8Array(32).with(0, n >> 8).with(1, n & 255)).find((app) => toBase58(app as ContractAddress).startsWith("x"));
+  assert.ok(app);
+  Object.assign(me, { app });
+  me.done = one;
+  assert.deepEqual(me.done, one);
   Object.assign(me, { app: bytes(12) });
   assert.equal(me.done, undefined);
   me.done = undefined;

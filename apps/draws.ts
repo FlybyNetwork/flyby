@@ -1,0 +1,58 @@
+// What a page can say of a random value. It follows from the operator's key and the request: app, tag, count and seed. With one
+// key and seed another count gives another value, so a page has to know tag and count before its seed goes out.
+
+import { checkRandom } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
+
+const { RandomRequestEvent } = flyby_engine.v0_1;
+type Event = Parameters<typeof RandomRequestEvent.decode>[0];
+type Asked = Parameters<typeof checkRandom>[0];
+type Answered = Parameters<typeof checkRandom>[1];
+
+/** What the random contract knows a request by, beside its app and its seed. */
+export interface Slot {
+  tag: bigint;
+  count: bigint;
+}
+
+/** A request must not wait for long to be read ahead. */
+const AHEAD_MS = 1000;
+/** For a call that is only tried: the real one must not be known yet. */
+export const NO_SEED = new Uint8Array(32) as Asked["fields"]["seed"];
+
+/** What the request of a call would be known by. `tried` has the session run the call without keeping it, with `NO_SEED`. Nothing
+ * if there is no answer in time. */
+export async function nextRequest(tried: (signal: AbortSignal) => Promise<{ events: readonly Event[] }>): Promise<Slot | undefined> {
+  try {
+    const { events } = await tried(AbortSignal.timeout(AHEAD_MS));
+    const [ask] = events.flatMap((e) => RandomRequestEvent.decode(e)?.fields ?? []);
+    return ask && { tag: ask.tag, count: ask.count };
+  } catch (e) {
+    console.warn(e);
+  }
+}
+
+/** Only `same` leaves no other value. In the next three it fits the key and the seed, but somebody else had a part in the seed, the
+ * request is not the one that this browser knew of, or it knew of none. */
+export type Draw = "same" | "shared" | "other" | "unread" | "wrong";
+
+/** Checks a value of this `app` with the `key` and the `slot` as they were read before the seed was sent. */
+export async function checkDraw(asked: Asked, answered: Answered, { app, key, slot, isShared }: { app: Uint8Array; key: Uint8Array; slot?: Slot; isShared?: boolean }): Promise<Draw> {
+  if (asked.topics.app.some((byte, i) => byte !== app[i]) || !(await checkRandom(asked, answered, key))) return "wrong";
+  if (isShared) return "shared";
+  if (!slot) return "unread";
+  return slot.tag === asked.fields.tag && slot.count === asked.fields.count ? "same" : "other";
+}
+
+/** What to say of it, and how the panel looks. `it` is what was drawn, and `times` what the player did for it. */
+export function sayDraw(draw: Draw, it: string, times: "flips" | "rolls") {
+  const fits = "The number fits the seed and the operator's key";
+  const text = {
+    same: `${it} checks out. The seed, the operator's key and your count of ${times} could give no other number. Your browser worked it out just now.`,
+    shared: "The number fits the operator's key, both players' seeds and the count that the session gave. But the operator could have been the other player and picked that seed, so your browser can't rule out another number.",
+    other: `${fits}. But your count of ${times} was another one than your browser got beforehand, as when you also play in another tab. So your browser can't rule out another number.`,
+    unread: `${fits}. It also depends on your count of ${times}, and your browser didn't get that beforehand. So it can't rule out another number.`,
+    wrong: `${it} does not check out. It isn't what your browser sent, or the seed and the operator's key do not give this number.`,
+  }[draw];
+  return [text, draw === "same" ? "right" : draw === "wrong" ? "wrong" : "part"] as const;
+}
