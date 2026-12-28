@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, deserializeSignedTransaction, fromHex0x, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
 import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -177,6 +177,159 @@ test("a line that takes long to bring the first word is given more time", async 
   t.after(flyby.follow({ contracts: [contract], take: () => {}, connected: () => ready++ }));
   for (const end = Date.now() + 25_000; ready < 2 && Date.now() < end; ) await sleep(50);
   assert.deepEqual([ready, asked], [2, 3]);
+});
+
+test("a page whose stream is refused hears so until it has one, also when a line is lost in between, and reads nothing meanwhile", async (t) => {
+  let isFull = true, asked = 0;
+  const { url } = await gateway(t, (response) => {
+    asked++;
+    if (!isFull) return void response.write(`: ready 6\n\n${event}`);
+    // Every third is lost, or stands before a gateway that is down.
+    if (asked % 6 === 5) response.destroy();
+    else if (asked % 6 === 2) response.writeHead(502).end("Bad gateway");
+    else response.writeHead(429).end("Too many streams from one place");
+  });
+  const flyby = await openFlyby(url);
+  const [told, late]: boolean[][] = [[], []];
+  flyby.onCrowded((is) => told!.push(is));
+  let [events, connected, shown] = [0, 0, 0];
+  t.after(flyby.follow({ contracts: [contract], connected: () => connected++, take: () => events++ }));
+  await sleep(3800);
+  assert(asked >= 6, `${asked}`);
+  assert.deepEqual([told, events, connected], [[true], 0, 0]);
+  const { stop } = flyby.watch({ contracts: [contract], read: async () => {}, show: () => shown++ });
+  flyby.onCrowded((is) => late!.push(is));
+  let gone = 0;
+  flyby.onCrowded(() => gone++)();
+  await sleep(1800);
+  assert.deepEqual([told, late, shown], [[true], [true], 1]);
+  stop();
+  assert.deepEqual(told, [true], "the other one still waits");
+  isFull = false;
+  await sleep(1000);
+  assert.deepEqual([told, late, events, connected], [[true, false], [true, false], 1, 1]);
+  assert.equal(gone, 1, "it was told once, and then taken away");
+});
+
+test("a refused stream is asked for twice a second for ten seconds, and then ever more seldom, until somebody comes back", async (t) => {
+  const page = Object.assign(new EventTarget(), { hidden: false }), window = new EventTarget();
+  const { url } = await gateway(t, () => {});
+  Object.assign(globalThis, { document: page, addEventListener: window.addEventListener.bind(window) });
+  t.after(() => { for (const name of ["document", "addEventListener"]) Reflect.deleteProperty(globalThis, name); });
+  const flyby = await openFlyby(url);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0, tries: number[] = [];
+  t.mock.method(globalThis, "fetch", async () => {
+    tries.push(now);
+    // Neither takes it for another beginning.
+    if (now === 13) throw new TypeError("Failed to fetch");
+    return new Response("Too many streams from one place", { status: now === 19 ? 503 : 429 });
+  });
+  const told: boolean[] = [];
+  flyby.onCrowded((is) => told.push(is));
+  const stop = flyby.follow({ contracts: [contract], take: () => {} });
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
+  const until = async (end: number) => {
+    for (; now < end; now += 0.5) {
+      await settle();
+      t.mock.timers.tick(500);
+    }
+    await settle();
+  };
+  await until(100);
+  assert.deepEqual(tries, [...Array.from({ length: 20 }, (_, i) => i / 2), 10, 11, 13, 15, 19, 23, 31, 47, 77]);
+  tries = [];
+  page.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+  assert.deepEqual(tries, [100]);
+  await until(110);
+  assert.deepEqual(tries, [100]);
+  window.dispatchEvent(new Event("online"));
+  await until(112);
+  assert.deepEqual(tries, [100, 110, 110.5, 111, 111.5, 112], "another network has refused nothing");
+  assert.deepEqual(told, [true], "but there is no stream yet");
+  stop();
+  await until(200);
+  assert.equal(tries.length, 6);
+  assert.deepEqual(told, [true, false]);
+});
+
+test("one refusal alone is not told", async (t) => {
+  let asked = 0;
+  const { url } = await gateway(t, (response) => {
+    if (asked++) response.write(": ready 6\n\n");
+    else response.writeHead(429).end("Too many streams from one place");
+  });
+  const flyby = await openFlyby(url);
+  let told = 0;
+  flyby.onCrowded(() => told++);
+  await new Promise<void>((connected) => t.after(flyby.follow({ contracts: [contract], connected, take: () => {} })));
+  assert.equal(asked, 2);
+  assert.equal(told, 0);
+});
+
+test("a listener of onCrowded that throws neither ends a stream nor keeps the others from hearing it", async (t) => {
+  let asked = 0;
+  const { url } = await gateway(t, (response) => {
+    if (++asked > 2) response.write(": ready 6\n\n");
+    else response.writeHead(429).end("Too many streams from one place");
+  });
+  const flyby = await openFlyby(url);
+  const [first, other]: boolean[][] = [[], []];
+  flyby.onCrowded((is) => { first!.push(is); throw new Error("a mistake"); });
+  flyby.onCrowded((is) => other!.push(is));
+  let connected = 0;
+  t.after(flyby.follow({ contracts: [contract], connected: () => connected++, take: () => {} }));
+  await sleep(2500);
+  assert.deepEqual([first, other], [[true, false], [true, false]]);
+  assert.deepEqual([asked, connected], [3, 1]);
+});
+
+test("a stream stops also if a listener of onCrowded throws at that", async (t) => {
+  let asked = 0, isOpen = false;
+  const { url } = await gateway(t, (response) => {
+    if (++asked < 3) return void response.writeHead(429).end("Too many streams from one place");
+    isOpen = true;
+    response.on("close", () => { isOpen = false; });
+  });
+  const flyby = await openFlyby(url);
+  flyby.onCrowded((is) => { if (!is) throw new Error("a mistake"); });
+  const stop = flyby.follow({ contracts: [contract], take: () => {} });
+  await sleep(1500);
+  assert.deepEqual([asked, isOpen], [3, true]);
+  stop();
+  await sleep(1200);
+  assert.deepEqual([asked, isOpen], [3, false]);
+});
+
+test("a listener of onCrowded that stops its streams leaves no other with what was before", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const flyby = await openFlyby(url);
+  t.mock.method(globalThis, "fetch", async () => new Response("Too many streams from one place", { status: 429 }));
+  const stops: (() => void)[] = [], [first, other]: boolean[][] = [[], []];
+  flyby.onCrowded((is) => {
+    first!.push(is);
+    if (is) for (const stop of stops) stop();
+  });
+  flyby.onCrowded((is) => other!.push(is));
+  for (let i = 0; i < 2; i++) stops.push(flyby.follow({ contracts: [contract], take: () => {} }));
+  await sleep(1500);
+  assert.deepEqual([first, other], [[true, false], []]);
+  let last: boolean | undefined;
+  flyby.onCrowded((is) => { last = is; });
+  assert.equal(last, undefined);
+});
+
+test("a contract that logs too much to follow is not put down to the visitor's network", async (t) => {
+  let asked = 0;
+  const { url } = await gateway(t, (response) => (asked++, void response.writeHead(429).end("That contract logs too much to follow")));
+  const flyby = await openFlyby(url);
+  let told = 0;
+  flyby.onCrowded(() => told++);
+  t.after(flyby.follow({ contracts: [contract], take: () => {} }));
+  await sleep(1800);
+  assert(asked >= 3, `${asked}`);
+  assert.equal(told, 0);
 });
 
 test("a call that is never answered ends, and another session than the one expected is not used", async (t) => {
@@ -354,14 +507,83 @@ test("calls and deployments have as long to arrive however fast a session makes 
   });
   for (blockMs of [10, 2]) {
     const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
-    await run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n })).catch(() => {});
+    const call = FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n });
+    await run(wallet, call).catch(() => {});
+    await run(wallet, call, undefined, 8000).catch(() => {});
     await deploy(wallet, engineCode("flyby_feed"), 0n).catch(() => {});
     const calls = [FlybyFeed.v0_1.push.call({ address: contract, gasLimit: gas(), args: { price: 1n, seen: 0n, until: 1n } })];
     await wallet.executeCallsAndWait({ calls, gasLimit: gas() }).catch(() => {});
   }
-  // Three seconds and one twice, as blocks of 10 ms and of 2, and the few made while the call was put together.
+  // Three seconds, eight for who waits that long, and one twice, as blocks of 10 ms and of 2, and the few made while the call was put together.
   const hundreds = Object.fromEntries(Object.entries(until).map(([ms, blocks]) => [ms, blocks.map((n) => Math.floor(n / 100) * 100)]));
-  assert.deepEqual(hundreds, { 10: [300, 100, 100], 2: [1500, 500, 500] });
+  assert.deepEqual(hundreds, { 10: [300, 800, 100, 100], 2: [1500, 4000, 500, 500] });
+});
+
+test("a call after a rest takes no trip to ask for the newest block, if the page has just heard of one", async (t) => {
+  let asked: string[] = [];
+  let expiry = 0;
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 });
+    const { id, method, params } = JSON.parse(String(request!.body));
+    asked.push(method);
+    const says: Record<string, () => object> = {
+      getVersionInfo: () => ({ implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] }),
+      getNetworkInfo: () => ({ networkHash: "1".repeat(32) }),
+      getChainTip: () => ({ blockHeight: "3000", blockHash: "1".repeat(32) }),
+      sendTransaction: () => {
+        const { tx } = deserializeSignedTransaction(fromHex0x(params.signedTransaction));
+        expiry = Number(tx.uniquifier.block_expiry_height);
+        const transactionHash = toBase58(hashTransaction(tx) as never);
+        return { transactionHash, admission: "accepted", receipt: { transactionHash, blockHeight: "2001", events: [], execution: { result: "return", returnData: "0x" }, gasUsed: "1" } };
+      },
+    };
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]!() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  const flyby = await openFlyby("http://127.0.0.1:1");
+  const wallet = flyby.wallet(new Uint8Array(32).fill(7));
+  let rested = 0;
+  // As after a sleep, which some browsers' `performance.now()` leaves out.
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + rested);
+  /** The trips of a call after ten seconds without one, if a block was heard of then, so long after it was asked for. */
+  const trips = async (heard?: bigint, late = 0) => {
+    rested += 11_000;
+    asked = [];
+    if (heard) flyby.saw(heard, Date.now() - late);
+    await run(wallet, push);
+    // Whether this is still the same engine is another question.
+    return asked.filter((method) => method !== "getNetworkInfo");
+  };
+  assert.deepEqual(await trips(2000n), ["sendTransaction"]);
+  assert(expiry >= 2300 && expiry < 2400, `three seconds from the block it heard of, not ${expiry}`);
+  assert.deepEqual(await trips(), ["getChainTip", "sendTransaction"]);
+  assert.deepEqual(await trips(2500n, 1500), ["sendTransaction"]);
+  assert(expiry >= 2950 && expiry < 3050, `and the blocks since it was asked for, not ${expiry}`);
+  assert.deepEqual(await trips(2600n, 3200), ["getChainTip", "sendTransaction"], "a call signed for that one would be too late");
+  assert(expiry >= 3300, String(expiry));
+});
+
+test("a session that took long to open has its newest block asked for before the first call", async (t) => {
+  const asked: string[] = [];
+  let late = 0;
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + late);
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/status")) {
+      late = 3200;
+      return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 });
+    }
+    const { id, method } = JSON.parse(String(request!.body));
+    asked.push(method);
+    const says: Record<string, object> = {
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
+      getNetworkInfo: { networkHash: "1".repeat(32) },
+      getChainTip: { blockHeight: "1320", blockHash: "1".repeat(32) },
+    };
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  await run((await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7)), push).catch(() => {});
+  assert(asked.includes("getChainTip"), asked.join());
 });
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */

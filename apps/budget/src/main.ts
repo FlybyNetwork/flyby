@@ -301,8 +301,10 @@ async function work(id: bigint) {
 }
 
 /** The shop's answers, so that a page opened again shows the prices that were bought. */
-const ANSWERS = `budget-answers-${toBase58(till)}`;
-let answers: Record<string, string> = JSON.parse(localStorage.getItem(ANSWERS) ?? "{}");
+const ANSWERS = `budget-answers-${contracts.app}-${toBase58(till)}`;
+/** They were kept for all contracts together before. Those whose order is a time are of one purchase all the same. */
+const earlier = Object.entries<string>(JSON.parse(localStorage.getItem(`budget-answers-${toBase58(till)}`) ?? "{}")).filter(([key]) => Number(key.split("/")[1]) > 1e12);
+let answers: Record<string, string> = { ...Object.fromEntries(earlier), ...JSON.parse(localStorage.getItem(ANSWERS) ?? "{}") };
 /** The shop's answer to an order. */
 function receipt({ budget, amount, order }: Payment, now: bigint) {
   const key = `${budget}/${order}`;

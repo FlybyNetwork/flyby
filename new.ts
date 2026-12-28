@@ -23,7 +23,7 @@ if (existsSync(join(root, "apps", from ?? "starter", "src", `${name}.ts`))) fail
 const copy = (from: string, to: string) =>
   cpSync(join(root, from), join(app, to), {
     recursive: true,
-    filter: (path) => !["node_modules", "data", "dist", "public", "test_snapshots"].includes(basename(path)),
+    filter: (path) => !["node_modules", "data", "dist", "public", "test_snapshots", "README.md"].includes(basename(path)),
   });
 const change = (file: string, ...changes: [from: string, to: string][]) => {
   const path = join(app, file);
@@ -39,9 +39,12 @@ if (from) template(from);
 else counter();
 execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
 
+const stellar = process.platform === "darwin" ? "brew install stellar-cli"
+  : `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="${join(root, ".tools/bin")}"`;
 console.log(`
 Made apps/${name}. Building it needs \`rustup target add wasm32v1-none\` and
-\`stellar\` 30 or newer: brew install stellar-cli, or https://developers.stellar.org/docs/tools/cli. Next, with \`npm start\` running in another terminal:
+\`stellar\` 30 or newer: ${stellar}
+Next, with \`npm start\` running in another terminal:
 
   npm run contracts -- ${name}       builds its contracts, and again after you change them
   npm run dev -w @flyby/${name}      deploys them and opens its page

@@ -13,16 +13,16 @@ export const pictured = (html: string, at = "") => html.replace(/content="(\/soc
 /** In the order of the site's own list: each app's foot leads to the one after it, and the last one's to the first. */
 export const APPS: [name: string, title: string, port: number][] = [
   ["tapline", "Tapline", 5173],
-  ["engulf", CELL, 5184],
-  ["exchange", "Exchange", 5175],
   ["holdfast", "Holdfast", 5181],
+  ["budget", "Budget", 5179],
+  ["stream", "Stream", 5171],
+  ["exchange", "Exchange", 5175],
+  ["auction", "Sealed bids", 5177],
+  ["engulf", CELL, 5184],
+  ["predict", "Up or down", 5178],
   ["roulette", "Roulette", 5182],
   ["coinflip", "Coin flip", 5183],
   ["dice", "Dice", 5176],
-  ["auction", "Sealed bids", 5177],
-  ["predict", "Up or down", 5178],
-  ["budget", "Budget", 5179],
-  ["stream", "Stream", 5171],
 ];
 const BUILT = '<a href="http://localhost:5172">Built on Flyby</a>';
 const LOOK = `<style>
