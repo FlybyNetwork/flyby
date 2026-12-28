@@ -1,0 +1,38 @@
+[package]
+name = "coinflip"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+doctest = false
+test = false
+
+[[bin]]
+name = "coinflip"
+path = "src/main.rs"
+required-features = ["entrypoints"]
+test = false
+bench = false
+
+[features]
+entrypoints = []
+dev = ["thruput-sdk/dev", "flyby-engine/dev"]
+
+[dependencies]
+flyby-engine = { workspace = true }
+thruput-erc20-if = { workspace = true }
+
+[target.'cfg(target_arch = "riscv32")'.dependencies]
+thruput-sdk = { workspace = true, features = ["alloc"] }
+
+[target.'cfg(not(target_arch = "riscv32"))'.dependencies]
+thruput-sdk = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+coinflip = { path = ".", features = ["dev"] }
+flyby-port = { workspace = true, features = ["dev"] }
+flyby-token = { workspace = true, features = ["dev"] }
+flyby-random = { workspace = true, features = ["dev"] }
