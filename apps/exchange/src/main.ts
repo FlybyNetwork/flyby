@@ -432,7 +432,7 @@ async function press(order: NewOrder, cost?: number) {
   if (signIn.who && ready) return place(order, cost);
   try {
     if (!signIn.who) await signIn.need(JSON.stringify(order));
-    await look();
+    if (!isLooked || !isComing()) await look();
   } catch (e) {
     if (!(e instanceof NotSignedIn)) say("No answer", "The exchange isn't answering, so nothing was sent. Try again in a moment.");
     return;
