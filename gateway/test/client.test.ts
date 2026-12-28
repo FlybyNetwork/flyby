@@ -10,10 +10,6 @@ import { Account, Address, Keypair, nativeToScVal, type Operation, rpc as stella
 import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { Engulf } from "../../apps/engulf/src/engulf.ts";
-import { Game } from "../../apps/engulf/src/game.ts";
-import { Match } from "../../apps/holdfast/src/game.ts";
-import { Holdfast } from "../../apps/holdfast/src/holdfast.ts";
 import { engineCode } from "../src/artifacts.ts";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
@@ -183,146 +179,80 @@ test("a line that takes long to bring the first word is given more time", async 
   assert.deepEqual([ready, asked], [2, 3]);
 });
 
-test("a page whose stream is refused says so, reads now and then, asks ever more seldom, and goes on once it is let in", async (t) => {
-  let isFull = true;
-  const tries: number[] = [];
+test("a page whose stream is refused hears so until it has one, also when a line is lost in between, and reads nothing meanwhile", async (t) => {
+  let isFull = true, asked = 0;
   const { url } = await gateway(t, (response) => {
-    tries.push(performance.now());
-    if (isFull) return void response.writeHead(429).end("Too many streams from one place");
-    response.write(`: ready 6\n\n${event}`);
+    asked++;
+    if (!isFull) return void response.write(`: ready 6\n\n${event}`);
+    // Every third is lost, or stands before a gateway that is down.
+    if (asked % 6 === 5) response.destroy();
+    else if (asked % 6 === 2) response.writeHead(502).end("Bad gateway");
+    else response.writeHead(429).end("Too many streams from one place");
   });
   const flyby = await openFlyby(url);
-  const told: boolean[] = [];
-  flyby.onCrowded((isCrowded) => told.push(isCrowded));
-  let [events, reads, shown, live, refused] = [0, 0, 0, 0, 0];
-  t.after(flyby.follow({ contracts: [contract], connected: () => reads++, take: () => events++ }));
-  t.after(flyby.watch({ contracts: [contract], read: async () => {}, show: () => shown++ }).stop);
-  t.after(flyby.follow({ contracts: [contract], connected: () => live++, refused: () => refused++, take: () => {} }));
-  await sleep(12_000);
-  // Each asks at 0, 0.5, 1.5, 3.5 and 7.5 seconds.
-  assert.equal(tries.length, 15);
-  assert.deepEqual(told, [true]);
-  // What is watched is also read at once.
-  assert.deepEqual([shown, refused], [6, 5], "a read with each try, so ever more seldom");
-  assert.deepEqual([events, reads, live], [0, 0, 0], "`connected` is for a stream that is there");
+  const [told, late]: boolean[][] = [[], []];
+  flyby.onCrowded((is) => told!.push(is));
+  let [events, connected, shown] = [0, 0, 0];
+  t.after(flyby.follow({ contracts: [contract], connected: () => connected++, take: () => events++ }));
+  await sleep(3800);
+  assert(asked >= 6, `${asked}`);
+  assert.deepEqual([told, events, connected], [[true], 0, 0]);
+  const { stop } = flyby.watch({ contracts: [contract], read: async () => {}, show: () => shown++ });
+  flyby.onCrowded((is) => late!.push(is));
+  flyby.onCrowded((is) => is || assert.fail("told"))();
+  await sleep(1800);
+  assert.deepEqual([told, late, shown], [[true], [true], 1]);
+  stop();
+  assert.deepEqual(told, [true], "the other one still waits");
   isFull = false;
-  for (const end = Date.now() + 10_000; told.length < 2 && Date.now() < end; ) await sleep(20);
-  await sleep(100);
-  assert.deepEqual(told, [true, false]);
-  assert.deepEqual([events, reads, live], [1, 1, 1]);
-  const before = [reads, refused];
-  await sleep(5000);
-  assert.deepEqual([reads, refused], before, "the stream tells what is new now");
+  await sleep(1000);
+  assert.deepEqual([told, late, events, connected], [[true, false], [true, false], 1, 1]);
 });
 
-test("a refused page asks at once when somebody comes back to it, and a read that fails waits for the next try", async (t) => {
+test("a refused stream is asked for twice a second for ten seconds, and then ever more seldom, until somebody comes back", async (t) => {
   const page = Object.assign(new EventTarget(), { hidden: false }), window = new EventTarget();
+  const { url } = await gateway(t, () => {});
   Object.assign(globalThis, { document: page, addEventListener: window.addEventListener.bind(window) });
   t.after(() => { for (const name of ["document", "addEventListener"]) Reflect.deleteProperty(globalThis, name); });
-  let [tries, refused, isSlow] = [0, 0, false];
-  const { url } = await gateway(t, (response) => (tries++, void (isSlow || response.writeHead(429).end("Too many streams from one place"))));
   const flyby = await openFlyby(url);
-  const told: boolean[][] = [[], []];
-  flyby.onCrowded((isCrowded) => told[0]!.push(isCrowded));
-  const stop = flyby.follow({ contracts: [contract], take: () => {}, refused: () => { refused++; throw new Error("no answer"); } });
-  t.after(stop);
-  // The next try is at 7.5 seconds.
-  await sleep(4500);
-  assert.deepEqual([tries, refused], [4, 4]);
-  const turn = async (hidden: boolean) => {
-    page.hidden = hidden;
-    page.dispatchEvent(new Event("visibilitychange"));
-    await sleep(200);
-    return [tries, refused];
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0, tries: number[] = [];
+  t.mock.method(globalThis, "fetch", async () => {
+    tries.push(now);
+    // Neither takes it for another beginning.
+    if (now === 13) throw new TypeError("Failed to fetch");
+    return new Response("Too many streams from one place", { status: now === 19 ? 503 : 429 });
+  });
+  const stop = flyby.follow({ contracts: [contract], take: () => {} });
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
+  const until = async (end: number) => {
+    for (; now < end; now += 0.5) {
+      await settle();
+      t.mock.timers.tick(500);
+    }
+    await settle();
   };
-  assert.deepEqual(await turn(true), [4, 4]);
-  assert.deepEqual(await turn(false), [5, 5]);
-  // Another network may have room.
+  await until(100);
+  assert.deepEqual(tries, [...Array.from({ length: 20 }, (_, i) => i / 2), 10, 11, 13, 15, 19, 23, 31, 47, 77]);
+  tries = [];
+  page.dispatchEvent(new Event("visibilitychange"));
+  await settle();
   window.dispatchEvent(new Event("online"));
-  await sleep(200);
-  assert.deepEqual([tries, refused], [6, 6]);
-  // Who asks late is told what is so already, and a try that the page itself gave up says nothing.
-  flyby.onCrowded((isCrowded) => told[1]!.push(isCrowded));
-  isSlow = true;
-  assert.deepEqual(await turn(false), [7, 6]);
-  assert.deepEqual(await turn(true), [8, 6]);
-  assert.deepEqual(told, [[true], [true]]);
+  await settle();
+  assert.deepEqual(tries, [100, 100]);
   stop();
-  assert.deepEqual(await turn(false), [8, 6]);
-  assert.deepEqual(told, [[true, false], [true, false]]);
-});
-
-test("a game whose stream is lost and then refused counts as silent, and is read again only once it is back", async (t) => {
-  const { ground, sitters, round } = Engulf.v0_1;
-  const views = [ground, sitters, round, Holdfast.v0_1.fighters, Holdfast.v0_1.round];
-  const says = (value: unknown) => (async () => ({ value, stateBlockHeight: 9n })) as never;
-  const reads = [new Uint8Array(), [], [1n, 0n, false], [], { number: 1n, starts: 0n, ends: 0n, winner: null }].map((value, i) => t.mock.method(views[i]!, "view", says(value)).mock);
-  let isFull = false;
-  const { url, open } = await gateway(t, (response) => void (isFull ? response.writeHead(429).end("Too many streams from one place") : response.write(": ready 6\n\n: at 7\n\n")));
-  const flyby = await openFlyby(url);
-  t.mock.method(flyby.client, "getBlockByHeight", async () => ({ blockTimepoint: 0n }));
-  const games = [new Game(), new Match()];
-  for (const game of games) t.after(game.follow(flyby, contract));
-  for (const end = Date.now() + 5000; !games.every((game) => game.isRead) && Date.now() < end; ) await sleep(20);
-  assert(games.every((game) => game.isRead && game.quiet() < 2500));
-  const before = reads.map((read) => read.callCount());
-  isFull = true;
-  for (const response of open) response.end();
-  await sleep(4000);
-  assert(games.every((game) => game.quiet() > 3000), `${games.map((game) => game.quiet())}`);
-  assert.deepEqual(reads.map((read) => read.callCount()), before);
-  isFull = false;
-  await sleep(4500);
-  assert(games.every((game) => game.quiet() > 0));
-  assert(reads.every((read, i) => read.callCount() > before[i]!));
+  await until(200);
+  assert.deepEqual(tries, [100, 100]);
 });
 
 test("a contract that logs too much to follow is not put down to the visitor's network", async (t) => {
   let asked = 0;
-  const { url } = await gateway(t, (response) => {
-    asked++;
-    response.writeHead(429).end("That contract logs too much to follow");
-  });
+  const { url } = await gateway(t, (response) => (asked++, void response.writeHead(429).end("That contract logs too much to follow")));
   const flyby = await openFlyby(url);
   flyby.onCrowded(() => assert.fail("told"));
-  let reads = 0;
-  t.after(flyby.follow({ contracts: [contract], refused: () => reads++, take: () => {} }));
-  await sleep(3300);
-  // Every half second.
-  assert(asked >= 5, `${asked}`);
-  assert.equal(reads, 0);
-});
-
-test("an app that failed at an event reads its state again only while the stream is there", async (t) => {
-  let isFull = false;
-  const { url } = await gateway(t, (response) => {
-    if (isFull) return void response.writeHead(429).end("Too many streams from one place");
-    isFull = true;
-    response.end(`: ready 6\n\n${event}`);
-  });
-  const flyby = await openFlyby(url);
-  let [reads, refused] = [0, 0];
-  t.after(flyby.follow({ contracts: [contract], connected: () => reads++, refused: () => refused++, take: () => { throw new Error("a mistake"); } }));
-  // It would read again after a second.
-  await sleep(2500);
-  assert.equal(reads, 1);
-  assert(refused > 0);
-});
-
-test("a stream refused for minutes is asked for every 30 seconds at most", async (t) => {
-  const { url } = await gateway(t, () => {});
-  const flyby = await openFlyby(url);
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  let now = 0;
-  const [tries, reads]: number[][] = [[], []];
-  t.mock.method(globalThis, "fetch", async () => (tries!.push(now), new Response("Too many streams from one place", { status: 429 })));
-  t.after(flyby.follow({ contracts: [contract], take: () => {}, refused: () => reads!.push(now) }));
-  for (; now <= 100; now += 0.5) {
-    for (let i = 0; i < 5; i++) await new Promise(setImmediate);
-    t.mock.timers.tick(500);
-  }
-  assert.deepEqual(tries, [0, 0.5, 1.5, 3.5, 7.5, 15.5, 31.5, 61.5, 91.5]);
-  assert.deepEqual(reads, tries);
+  t.after(flyby.follow({ contracts: [contract], take: () => {} }));
+  await sleep(1800);
+  assert(asked >= 3, `${asked}`);
 });
 
 test("a call that is never answered ends, and another session than the one expected is not used", async (t) => {

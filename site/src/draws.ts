@@ -4,7 +4,7 @@ import { checkRandom, engineAddress, openFlyby } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
 import { row, short } from "./entries.ts";
-import { GATEWAY, outOfReach } from "./pulse.ts";
+import { GATEWAY } from "./pulse.ts";
 
 const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 type Asked = NonNullable<ReturnType<typeof RandomRequestEvent.decode>>;
@@ -18,9 +18,6 @@ export async function showDraws(list: HTMLElement) {
   const { value: operator } = await FlybyRandom.v0_1.key.view({ client: flyby.client, address });
   const asked = new Map<string, Asked>();
   let empty = true;
-  const why = row([outOfReach(true)]);
-  why.firstElementChild!.setAttribute("colspan", "4");
-  flyby.onCrowded((is) => (is ? list.prepend(why) : why.remove()));
   flyby.follow({
     contracts: [address],
     take: async (events) => {

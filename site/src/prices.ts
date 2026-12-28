@@ -5,7 +5,7 @@ import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { lately } from "../../apps/lately.ts";
 import { ownContracts, short } from "./entries.ts";
-import { GATEWAY, isTestnet, outOfReach } from "./pulse.ts";
+import { GATEWAY, isTestnet } from "./pulse.ts";
 
 const SPAN_MS = 60_000;
 const ASK_MS = 3000;
@@ -31,11 +31,6 @@ const flyby = await (async () => {
   }
 })();
 const { feeds, network } = flyby.status;
-let isCrowded = false;
-flyby.onCrowded((is) => {
-  isCrowded = is;
-  if (!is) $("fast-note").textContent = "Waiting for a price";
-});
 let oracle: Oracle | undefined;
 /** Asks for the oracle's address until it is there. */
 async function findOracle() {
@@ -75,30 +70,22 @@ function show(feed: (typeof feeds)[number]) {
     const at = performance.now() - ago;
     if (open && at >= (run.at(-1)?.at ?? -Infinity)) run.push({ at, price: Number(price) / 1e8 });
   };
-  const look = async () => {
-    const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address, args: undefined });
-    if (!value) return;
-    const at = Number(value.at / 1_000_000n);
-    // Some clocks are off by seconds.
-    const ago = Date.now() - at < 5000 ? 0 : Date.now() - at;
-    hear(value.price, ago);
-    if (ago > SPAN_MS) old = at;
-    return { at, ago };
-  };
   const unfollow = flyby.follow({
     contracts: [address],
-    refused: look,
     connected: async () => {
-      const since = performance.now();
-      const last = await look();
-      if (last && last.ago <= SPAN_MS && !filled) {
-        const now = performance.now() - last.ago;
+      const { value } = await FlybyFeed.v0_1.quote.view({ client: flyby.client, address, args: undefined });
+      if (!value) return;
+      const at = Number(value.at / 1_000_000n);
+      // Some clocks are off by seconds.
+      const ago = Date.now() - at < 5000 ? 0 : Date.now() - at;
+      hear(value.price, ago);
+      if (ago > SPAN_MS) old = at;
+      else if (!filled) {
+        const now = performance.now() - ago;
         filled = true;
-        const kept = await lately(flyby.client, address, last.at, SPAN_MS / 1000, 3).catch(() => []);
-        const before = kept.map((p) => ({ at: now - (last.at - p.at), price: p.price }));
-        // Looks while it was refused have gaps between them.
-        const heard = run.filter((p) => p.at >= since);
-        if (before.length) run = [...before.filter((p) => p.at < (heard[0]?.at ?? Infinity)), ...heard];
+        const kept = await lately(flyby.client, address, at, SPAN_MS / 1000, 3).catch(() => []);
+        const before = kept.map((p) => ({ at: now - (at - p.at), price: p.price }));
+        run.unshift(...before.filter((p) => p.at < (run[0]?.at ?? Infinity)));
       }
     },
     take: (events) => {
@@ -142,9 +129,8 @@ function show(feed: (typeof feeds)[number]) {
     run = keep(run);
     stair = keep(stair);
     const last = run.at(-1);
-    if (last) $("fast").textContent = dollars(last.price);
-    if (isCrowded) $("fast-note").textContent = outOfReach(true);
-    else if (last) {
+    if (last) {
+      $("fast").textContent = dollars(last.price);
       const lately = run.filter((m) => m.at > now - 1000).length;
       $("fast-note").textContent = old
         ? `Stopped. Posted ${new Date(old).toLocaleString()}`
