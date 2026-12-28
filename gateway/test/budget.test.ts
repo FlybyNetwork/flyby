@@ -1,39 +1,28 @@
 // Budget on real chains: apps/budget/agent.ts, run as its page says, finds the budget it was given, spends it within the limits, and
-// the rest is with the owner on Stellar. Needs a local Stellar network; see NETWORKS.local in the SDK. It takes a minute.
+// the rest is with the owner on Stellar. Needs a local Stellar network; see NETWORKS.local in the SDK. It takes a minute and a half.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import { Keypair } from "@stellar/stellar-sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { clientOptions, deploy, engineAddress, friendbot, fund, gas, NETWORKS, openFlyby, openHub, run, toEngine, TOKEN } from "@flyby/sdk";
-import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import type { ContractAddress } from "@thruputchain/client";
+import { engineAddress, type Flyby, friendbot, NETWORKS, openFlyby, openHub, readOptions, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
-import "../../apps/pretend.ts";
-import { Budgets, budget as events } from "../../apps/budget/src/budget.ts";
+import { localStorage } from "../../apps/pretend.ts";
+import type { SignedIn } from "../../apps/signin.ts";
+import { budget } from "../../apps/budget/src/budget.ts";
 import { Owner } from "../../apps/budget/src/owner.ts";
 import { PRICE } from "../../apps/budget/src/shop.ts";
-import { engineCode } from "../src/artifacts.ts";
-import { startSession } from "../src/session.ts";
-import { uploadCode } from "../src/stellar.ts";
-import { whole } from "./whole.ts";
 
 const net = NETWORKS.local;
-const dir = mkdtempSync(join(tmpdir(), "flyby-"));
-const [AMOUNT, LIMIT] = [TOKEN, TOKEN / 10n];
-let session: Awaited<ReturnType<typeof startSession>>;
-
-before(async () => {
-  session = await startSession({ dir, stellar: net, port: 9687, blockMs: 10, report: () => {}, onError: console.error });
-});
-after(async () => {
-  await session?.stop();
-  rmSync(dir, { recursive: true, force: true });
-});
+const root = join(import.meta.dirname, "../..");
+const URL = "http://127.0.0.1:9687";
+const [AMOUNT, LIMIT, TIME] = [TOKEN, TOKEN / 10n, 20];
 
 async function until<T>(what: string, read: () => Promise<T | undefined | false>, seconds = 60) {
   for (const end = Date.now() + seconds * 1000; ; await sleep(100)) {
@@ -44,66 +33,63 @@ async function until<T>(what: string, read: () => Promise<T | undefined | false>
 }
 
 test("a program outside the page spends the budget it was given, and Stellar pays the owner the rest", async (t) => {
-  const { client, wallet } = session;
-  const token = session.tokens.find(({ symbol }) => symbol === "XLM")!;
-  const owner = Keypair.random();
-  await friendbot(net, owner.publicKey());
-  const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_budget") });
-  const home = (await made.signAndSend()).result;
-  const { initialize, budget: read, fund: put } = Budgets.v0_1;
-  const app = await deploy(wallet, engineCode("budget"), 20n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, token: token.engine } }));
-  await (await home.set_session({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
+  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+  const gateway = spawn("node", [join(root, "gateway/src/main.ts"), "--dir", dir, "--port", "9687"], { stdio: "ignore" });
+  t.after(async () => {
+    gateway.kill();
+    await new Promise((done) => gateway.once("exit", done));
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const flyby: Flyby = await until("the session", () => openFlyby(URL).catch(() => undefined), 180);
+  const out = join(dir, "app.json");
+  await promisify(execFile)("node", ["deploy.ts", "--gateway", URL, "--dir", join(dir, "app"), "--out", out], { cwd: join(root, "apps/budget") });
+  const contracts: { home: string; app: string } = JSON.parse(readFileSync(out, "utf8"));
+  const me = new Owner(flyby, contracts);
+  await me.start(() => {}, () => {});
 
-  const agent = spawn(process.execPath, ["apps/budget/agent.ts", "http://127.0.0.1:9687", toBase58(app)], { cwd: new URL("../..", import.meta.url).pathname });
+  const agent = spawn("node", ["apps/budget/agent.ts", URL, contracts.app], { cwd: root });
   t.after(() => agent.kill());
   let said = "";
   for (const from of [agent.stdout, agent.stderr]) from.on("data", (text) => { said += text; });
   const [, its] = await until("the program's address", async () => /address: (\w+)/.exec(said)).catch((e) => { throw new Error(`${e.message}: ${said}`); });
 
   // Two owners open one at the same time, and neither is in the other's way.
-  const another = Keypair.random();
-  await friendbot(net, another.publicKey());
-  const shop = new Uint8Array(32).fill(7) as ContractAddress, from = wallet.account.address;
-  const open = async (who: Keypair) => {
-    const as = new Home({ ...clientOptions(net, who), contractId: home.options.contractId });
-    const terms = { owner: who.publicKey(), agent: Buffer.from(engineAddress(its!)), to: Buffer.from(shop), per_minute: LIMIT, time: 20n, from: Buffer.from(from) };
-    return as.open(terms);
-  };
-  const [mine, theirs] = await Promise.all([open(owner), open(another)]);
-  const ids = await Promise.all([mine, theirs].map(async (tx) => (await tx.signAndSend()).result.unwrap()));
-  assert.deepEqual(ids, [0n, 0n]);
-  const { session: id } = (await home.budget({ owner: owner.publicKey(), id: 0n })).result.unwrap();
+  const [owner, another] = await Promise.all([0, 1].map(async () => {
+    const key = Keypair.random();
+    await friendbot(net, key.publicKey());
+    return { address: key.publicKey(), how: "wallet", signer: async () => key } as unknown as SignedIn;
+  })) as [SignedIn, SignedIn];
+  const shop = new Uint8Array(32).fill(7) as ContractAddress;
+  const terms = { perMinute: LIMIT, time: TIME, to: shop, agent: engineAddress(its!) };
+  const [id] = await Promise.all([me.open(owner, terms), me.open(another, terms)]);
+  const home = new Home({ ...readOptions(net), contractId: contracts.home });
+  for (const { address } of [owner, another]) assert.equal((await home.budgets({ owner: address })).result, 1n);
 
   // Another browser of the owner's finds it on Stellar.
-  const me = new Owner(await openFlyby("http://127.0.0.1:9687", { background: true }), { home: home.options.contractId, app: toBase58(app) });
-  await me.find(owner.publicKey());
+  for (const key of Object.keys(localStorage)) if (key.startsWith("budget-open-")) localStorage.removeItem(key);
+  await me.find(owner.address);
   assert.deepEqual([me.place?.id, me.place?.session, me.program], [0n, id, undefined]);
 
-  const at = { client, address: app, args: { id } };
-  await until("the budget", async () => (await whole(() => read.view(at))).value);
-  await fund(wallet, wallet.account.address, 20n * TOKEN).catch(() => {});
-  await until("XLM", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: token.engine, args: { addr: from } }))).value >= AMOUNT || (await session.giveXlm(from, AMOUNT).catch(() => {}), false));
-  await run(wallet, ERC20.v0_1.adjustAllowance.invocation(token.engine, gas(), { spender: app, difference: AMOUNT }));
-  const spent: Record<string, bigint> = {};
-  spent.fund = (await run(wallet, put.invocation(app, gas(), { id, amount: AMOUNT }), put)).receipt.gasUsed;
-
+  await me.fund(id, AMOUNT);
   const over = await until("the end", async () => {
-    const now = (await whole(() => read.view(at))).value;
+    const now = await me.look(id);
     return now?.over && now;
   });
-  // The most at once, and what came back in 20 seconds.
-  assert.ok(over.spent >= LIMIT && over.spent <= LIMIT + (LIMIT * 20n) / 60n, `spent ${over.spent}; ${said}`);
-  const paid = (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: token.engine, args: { addr: shop } }))).value;
-  assert.deepEqual([paid, over.spent % PRICE, over.left], [over.spent, 0n, 0n]);
-  const { events: [pay] } = await client.getEvents({ filters: [events.v0_1.PayEvent.filter({ addresses: [app] })], limit: 1, start: { order: "ascending", anchor: { kind: "atBeginning" } } });
-  spent.pay = (await client.waitForTransactionReceipt(pay!.transactionHash)).gasUsed;
-  const { events: [end] } = await client.getEvents({ filters: [events.v0_1.OverEvent.filter({ addresses: [app], topics: { budget: id } })], limit: 1, start: { order: "ascending", anchor: { kind: "atBeginning" } } });
-  spent.end = (await client.waitForTransactionReceipt(end!.transactionHash)).gasUsed;
+  // The most at once, and what came back in that time.
+  assert.ok(over.spent > LIMIT && over.spent <= LIMIT + (LIMIT * BigInt(TIME)) / 60n, `spent ${over.spent}: ${said}`);
+  const coin = flyby.status.tokens[0]!;
+  assert.deepEqual([await flyby.balance(engineAddress(coin.engine), shop), over.spent % PRICE, over.left], [over.spent, 0n, 0n]);
 
   await me.returned(id);
-  const hub = openHub(net, session.hub.options.contractId);
-  assert.equal((await hub.paid({ operator: session.operator, token: token.stellar, player: Buffer.from(app), to: owner.publicKey() })).result, AMOUNT - over.spent);
-  await until("the record", async () => (await home.budget({ owner: owner.publicKey(), id: 0n })).result.unwrap().spent === over.spent);
-  t.diagnostic(`gas: ${Object.entries(spent).map(([call, used]) => `${call} ${used}`).join(", ")}; ${over.spent / PRICE} payments`);
+  const hub = openHub(net, flyby.status.hub);
+  const app = engineAddress(contracts.app);
+  assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);
+  await until("the record", async () => (await home.budget({ owner: owner.address, id: 0n })).result.unwrap().spent === over.spent);
+
+  const { FundEvent, OverEvent, PayEvent } = budget.v0_1;
+  const spent = await Promise.all(Object.entries({ fund: FundEvent, pay: PayEvent, end: OverEvent }).map(async ([call, event]) => {
+    const { events } = await flyby.client.getEvents({ filters: [event.filter({ addresses: [app] })], limit: 1, start: { order: "ascending", anchor: { kind: "atBeginning" } } });
+    return `${call} ${(await flyby.client.waitForTransactionReceipt(events[0]!.transactionHash)).gasUsed}`;
+  }));
+  t.diagnostic(`gas: ${spent.join(", ")}; ${over.spent / PRICE} payments`);
 });

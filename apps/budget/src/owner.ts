@@ -12,11 +12,12 @@ import { look, Program } from "./program.ts";
 const { fund, close } = Budgets.v0_1;
 const { OverEvent } = budget.v0_1;
 export const START = 100;
+const [LOOKS, LOOK_MS] = [20, 250];
 
 /** Whether an open budget still waits for its first money. Until that comes, its end is only that of the wait. */
 export const isWaiting = ({ left, spent }: { left: bigint; spent: bigint }) => left + spent === 0n;
 /** Of two budgets the one that was opened last. The other ends by itself. */
-const later = (one: string, other: string) => (BigInt(JSON.parse(one).id) > BigInt(JSON.parse(other).id) ? one : other);
+const later = (one: string, other: string) => (BigInt(JSON.parse(one).session) > BigInt(JSON.parse(other).session) ? one : other);
 
 /** A budget's number among its owner's on Stellar, and on the session. */
 interface Place {
@@ -105,7 +106,7 @@ export class Owner extends Account {
    * browser may have opened it, which has what its program signs with. */
   async find(owner: string, home: Pick<Home, "budgets" | "budget"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
     const id = (await home.budgets({ owner })).result - 1n;
-    if (id < 0n || this.place?.id === id) return;
+    if (id < 0n || (this.place?.id === id && this.place.owner === owner)) return;
     const { over, operator, session } = (await home.budget({ owner, id })).result.unwrap();
     if (over || operator !== this.flyby.status.operator) return;
     localStorage.setItem(this.#saved, JSON.stringify({ id: String(id), session: String(session), owner }));
@@ -115,7 +116,16 @@ export class Owner extends Account {
   async returned(id: bigint) {
     const { client } = this.flyby;
     const filters = [OverEvent.filter({ addresses: [this.app], topics: { budget: id } })];
-    const { events: [over] } = await client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
+    const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
+    type Page = Awaited<ReturnType<typeof client.getEvents>>;
+    let over: Page["events"][number] | undefined, cursor: string | null = null;
+    // An event can be asked for a moment later than what it did, and a page can be empty though it isn't the last.
+    for (let tries = 0; !over && tries < LOOKS; tries++) {
+      if (tries && !cursor) await new Promise((done) => setTimeout(done, LOOK_MS));
+      const page: Page = await client.getEvents(cursor ? { filters, limit: 1, cursor } : { filters, limit: 1, start });
+      over = page.events[0];
+      cursor = page.nextCursor;
+    }
     const receipt = over && (await client.getTransactionReceipt({ transactionHash: over.transactionHash }));
     if (!receipt) throw new Error("The session does not show how it ended");
     await this.flyby.paidOut(engineAddress(this.flyby.status.tokens[0]!.engine), receipt);

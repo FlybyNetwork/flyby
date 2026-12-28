@@ -108,4 +108,21 @@ test("a budget that another browser opened is found on Stellar while it runs, an
   localStorage.setItem(place + mine, JSON.stringify({ id: "1", session: "71", key: [7], owner: passkey }));
   await me.find(passkey, on(2n, {}));
   assert.ok(me.place!.key);
+  // Each owner counts from one.
+  const another = Keypair.random().publicKey();
+  await me.find(another, on(2n, { session: 80n }));
+  assert.deepEqual([me.place!.session, me.place!.owner], [80n, another]);
+});
+
+test("the rest is seen to arrive also if the end shows a moment late, or not on the first page", async () => {
+  const { flyby } = session();
+  const asked: unknown[] = [], paid: unknown[] = [];
+  const pages = [{ events: [] }, { events: [], nextCursor: "older" }, { events: [{ transactionHash: "end" }] }];
+  Object.assign(flyby, { paidOut: async (_: unknown, receipt: unknown) => void paid.push(receipt) });
+  Object.assign(flyby.client, {
+    getEvents: async ({ cursor }: { cursor?: string }) => (asked.push(cursor), { nextCursor: null, ...pages[asked.length - 1] }),
+    getTransactionReceipt: async ({ transactionHash }: { transactionHash: string }) => transactionHash,
+  });
+  await new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n);
+  assert.deepEqual([asked, paid], [[undefined, undefined, "older"], ["end"]]);
 });
