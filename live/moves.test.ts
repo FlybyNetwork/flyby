@@ -18,4 +18,8 @@ test("a healthy session at rest passes, as the check wakes its programs, and one
   await moves(url, "The keeper", url, undefined, 1000);
   runs = false;
   await assert.rejects(moves(url, "The keeper", url, undefined, 1000), /The keeper has done nothing for 1 seconds/);
+  await assert.rejects(moves(url, "The keeper", url, undefined, 1000, async (app) => `${app} waits`), /^Error: The keeper: abc waits$/);
+  for (const unknown of [async () => undefined, async () => Promise.reject(new Error("offline"))]) {
+    await assert.rejects(moves(url, "The keeper", url, undefined, 1000, unknown), /has done nothing/);
+  }
 });
