@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["sdk", "hub", "counter", "guard", "worth", "standings", "probe", "apps/*/stellar"]
+# Its test snapshots stay in an older clone, without a Cargo.toml.
+exclude = ["apps/engulf"]
 # `apps` is a link, so that every source is inside this folder: cargo puts the full path of any other into the build.
 
 [workspace.package]

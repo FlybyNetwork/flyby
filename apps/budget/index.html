@@ -15,7 +15,7 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="A board of hexagons, one for each purchase a budget pays for, some of them lit" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2308090a'/><path d='M16 4l10.400 6v12L16 28 5.600 22V10z' fill='%235fe0b7'/></svg>" />
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -28,7 +28,7 @@
     <main>
       <div class="top">
         <h2>Give a program a spending limit</h2>
-        <p class="plan">Set how much it can spend, how fast and for how long. It then buys by itself. On Stellar each purchase would cost a fee and take about five seconds.</p>
+        <p class="plan">Set how much it can spend, how fast and for how long. It then buys by itself. As a plain payment on Stellar, each purchase would cost a fee and take about five seconds.</p>
       </div>
       <section class="terms">
         <dl class="live" hidden>
@@ -37,7 +37,7 @@
           <div><dt id="until">Ends in</dt><dd><b id="ends"></b></dd></div>
         </dl>
         <div class="fields">
-          <label>Amount, in XLM <input id="amount" type="number" inputmode="decimal" min="0" step="any" value="5" /></label>
+          <label class="plan">Amount, in XLM <input id="amount" type="number" inputmode="decimal" min="0" step="any" value="5" /></label>
           <label class="plan">Most at once <input id="limit" type="number" inputmode="decimal" min="0" step="any" value="1" /></label>
           <label class="plan">Time
             <select id="time">
@@ -52,12 +52,12 @@
         </div>
         <div class="row">
           <button id="open" class="solid" disabled>Open the budget</button>
-          <button id="add" disabled hidden>Add the amount</button>
+          <button id="add" disabled hidden>Add what you signed for</button>
           <button id="end" disabled hidden>End it now</button>
           <button id="close" disabled hidden>Take back what's left</button>
         </div>
         <p id="state" class="small"></p>
-        <p id="there" class="small" hidden>You opened it in another browser. Its purchases show there.</p>
+        <p id="there" class="small" hidden>This budget pays a shop that isn't there any more. End it to get the rest back.</p>
         <p id="links" class="small" hidden>On Stellar: <a id="contract" target="_blank" rel="noopener">the budgets</a> and <a id="yours" target="_blank" rel="noopener">your account</a></p>
         <p class="small plan">"Most at once" is what it can spend in one go. That refills over a minute.</p>
       </section>
@@ -74,7 +74,8 @@
 
       <section class="shop">
         <h2>Purchases</h2>
-        <p class="small">The program buys Bitcoin's price from a shop, for 0.01 XLM each time. The shop has earned <b id="earned">0</b> XLM.</p>
+        <p class="small">The program buys Bitcoin's price from a shop, one second for 0.01 XLM. No second comes twice. It pays only while the shop answers.</p>
+        <p id="got" class="small"></p>
         <p id="none" class="small">Nothing bought yet. The program starts by itself once a budget is open.</p>
         <ol id="orders" aria-label="Purchases, newest first"></ol>
       </section>
@@ -88,8 +89,9 @@
     <article role="region" aria-label="How it works">
       <section>
         <h2>The limits</h2>
-        <p>The contract checks them at every payment. At the start or after a pause, the program can spend "Most at once" right away, and again as it refills. So that minute can cost up to twice as much.</p>
+        <p>You sign them on Stellar: the amount, the most at once, the time and the shop. The contract on the session checks them at every payment, and takes no more money than the amount. At the start or after a pause, the program can spend "Most at once" right away, and again as it refills. So that minute can cost up to twice as much.</p>
         <p>When the time is up, a timer sends what's left to your Stellar account. A budget can run for 3 days at most. If over a thousand budgets run at once, yours may get no timer. Then a button here sends the money back.</p>
+        <p>At the end the contract on Stellar compares what was spent with what you signed. If it was more than the amount, or more than the limit allows in that time, it notes that, and this page tells you.</p>
       </section>
       <section>
         <h2>A stolen key</h2>
@@ -101,26 +103,28 @@
         <ol>
           <li>In a copy of the repository, run <code>npm ci</code> once, and then <pre tabindex="0"><code id="command">node apps/budget/agent.ts</code></pre></li>
           <li>Paste the address it prints next to the limits, and open the budget.</li>
-          <li>It finds the budget by itself and starts to buy. It spends every budget that names it, also one that somebody else opened.</li>
+          <li>It finds the budget by itself, starts to buy and prints what it gets. It spends every budget that names it, also one that somebody else opened.</li>
         </ol>
         <p>To have it do something else, change <code>agent.ts</code>.</p>
       </section>
       <section>
         <h2>Session or Stellar</h2>
-        <p>A Stellar smart account can have a spending limit too. The money then stays in your own account, which is better for a few payments a minute.</p>
-        <p>On a session a program can pay many times between two ledgers. For that, the operator holds the money until the budget ends.</p>
+        <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single shop often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money.</p>
+        <p>What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
         <ul>
           <li>One operator runs the session and holds the money until the budget ends. If it goes silent, you can take the record back on Stellar, but not the money.</li>
+          <li>Stellar gets only the sum from the operator. It can't check the single payments, whom they went to, or that the sum is true.</li>
           <li>The shop is paid before it answers, and nothing makes it answer.</li>
+          <li>Anyone can read these prices on the session for free. The shop stands in for one that sells data.</li>
           <li>This is an unaudited prototype on a test network. Use test money only.</li>
         </ul>
       </section>
       <section>
         <h2>Good to know</h2>
-        <p>The shop runs in this page, and so does the program unless you run your own. Each has its own key. The program pays with an order number, and the shop answers once that number is paid. No account or API key is involved.</p>
+        <p>The shop is a program of ours. When it sees a payment on the session, it writes the next second of the price to the budget's file, which this page and your program read. The program that buys runs in this page unless you run your own. No account or API key is involved.</p>
         <p>This page is a template. <a href="http://localhost:5172/docs/templates/budget/">Read how it works</a>, or copy it:</p>
         <pre tabindex="0"><code>npm run new -- myapp --from budget</code></pre>
       </section>

@@ -17,6 +17,8 @@ mod test;
 const LONGEST: u64 = 258_600;
 /// As in the contract on the session.
 const MOST: i128 = 1 << 50;
+/// How far the clocks here and on the session can be apart, in seconds. A ledger's time may be a minute ahead.
+const APART: u64 = 120;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -38,6 +40,8 @@ pub struct Stream {
     pub per_second: i128,
     /// The seconds it runs, once money is put in on the session.
     pub time: u64,
+    /// When these terms were signed, by the ledger's clock.
+    pub opened: u64,
     /// Who puts the first money in on the session, which starts the time.
     pub from: BytesN<32>,
     /// Whose session it went to. Another one uses the same numbers for its own.
@@ -47,6 +51,9 @@ pub struct Stream {
     pub over: bool,
     /// All that was earned. None while it runs, and if the session never said an amount.
     pub earned: Option<i128>,
+    /// Whether the session said an amount that these terms don't allow. It comes home all the same: refusing it would
+    /// also keep back the other streams of the same commit.
+    pub broke: bool,
 }
 
 #[contracttype]
@@ -124,11 +131,13 @@ impl Streams {
             to,
             per_second,
             time,
+            opened: env.ledger().timestamp(),
             from,
             operator,
             session,
             over: false,
             earned: None,
+            broke: false,
         };
         let place = Key::Stream(payer, id);
         env.storage().persistent().set(&place, &stream);
@@ -185,13 +194,22 @@ fn key(env: &Env, payer: &Address, id: u64) -> Bytes {
     (payer.clone(), id).to_xdr(env)
 }
 
+/// The most that a stream's terms let someone earn by now. Over its whole time that is exact by the session's clock. One
+/// that ends early is timed by the clock here.
+fn most(env: &Env, stream: &Stream) -> i128 {
+    let since = env.ledger().timestamp().saturating_sub(stream.opened);
+    stream.per_second * i128::from(stream.time.min(since + APART))
+}
+
 /// `state` is what was earned, or nothing if the stream comes back as it went.
 fn close(env: &Env, payer: Address, id: u64, state: &Bytes) -> Result<(), Error> {
     let mut stream = Streams::stream(env.clone(), payer.clone(), id)?;
     stream.over = true;
     if !state.is_empty() {
         let earned: BytesN<16> = state.clone().try_into().map_err(|_| Error::BadState)?;
-        stream.earned = Some(i128::from_be_bytes(earned.to_array()));
+        let earned = i128::from_be_bytes(earned.to_array());
+        stream.broke = earned < 0 || earned > most(env, &stream);
+        stream.earned = Some(earned);
     }
     let place = Key::Stream(payer, id);
     env.storage().persistent().set(&place, &stream);

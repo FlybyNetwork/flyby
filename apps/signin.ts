@@ -5,6 +5,7 @@ import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type 
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
+import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
@@ -68,8 +69,10 @@ export interface SignInOptions {
 /** The dialog was closed, or somebody signed in elsewhere: what was wanted is not to go on. */
 export class NotSignedIn extends Error {}
 
+export const EXPLORER = "https://testnet.steexp.com";
 /** Its page at an explorer. */
-export const pageOf = (address: string) => `https://testnet.steexp.com/${address.startsWith("C") ? "contract" : "account"}/${address}`;
+export const pageOf = (address: string) => `${EXPLORER}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
+export const txPage = (tx: string) => `${EXPLORER}/tx/${tx}`;
 
 /** An account whose payments have to say who they are for, as at an exchange. */
 class NeedsMemo extends Error {}
@@ -405,6 +408,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     }
     draw();
   };
+  pressBeside();
   // A keyboard on the screen may take some of the height, for the name.
   let width = innerWidth;
   addEventListener("resize", () => {

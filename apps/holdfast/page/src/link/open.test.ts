@@ -9,12 +9,12 @@ vi.mock("../../../src/session.ts", () => ({
   enter: (_: unknown, on: { connected(): void }) => {
     order.push("key");
     connects.now = () => on.connected();
-    if (!refuse.why) return Promise.resolve({ match: {}, player, seat: 0, bots: [] });
+    if (!refuse.why) return Promise.resolve({ match: {}, player, seat: 0, bots: [], region: near.region });
     return Promise.reject(new Error(refuse.why));
   },
 }));
 const connects = vi.hoisted(() => ({ now: () => {} }));
-const player = vi.hoisted(() => ({ name: "me", isKept: async () => false }));
+const player = vi.hoisted(() => ({ name: "me", winsOf: async () => 0 }));
 const won = vi.hoisted(() => [] as string[]);
 vi.mock("./firstWin.ts", () => ({ wonRound: (who: string) => won.push(who) }));
 vi.mock("./link.ts", () => ({ ContractLink: class {} }));
@@ -65,6 +65,20 @@ it("names the region that a player picked and that keeps them out, and none that
   expect(await of("All the places are taken.")).toEqual(["The match is full", undefined]);
 });
 
+it("forgets the block of the last shot on getting in or connecting again, as a later one may have gone unheard", async () => {
+  const { contractLink } = await import("./open.ts");
+  const { net } = await import("./chip.ts");
+  refuse.why = "";
+  await contractLink({} as never);
+  net.block = 41;
+  connects.now();
+  expect(net.block).toBe(undefined);
+  net.block = 41;
+  const keep = (net.keep = vi.fn());
+  await contractLink({} as never);
+  expect([net.block, keep.mock.calls.length]).toEqual([undefined, 1]);
+});
+
 it("notes a win of a round that ended while the line was down, on getting in again and on connecting again", async () => {
   const { contractLink } = await import("./open.ts");
   refuse.why = "";
@@ -72,14 +86,14 @@ it("notes a win of a round that ended while the line was down, on getting in aga
   await contractLink({} as never);
   await settle();
   expect(won).toEqual([]);
-  player.isKept = async () => true;
+  player.winsOf = async () => 1;
   connects.now();
   await settle();
   expect(won).toEqual(["me"]);
   await contractLink({} as never);
   await settle();
   expect(won).toEqual(["me", "me"]);
-  player.isKept = async () => Promise.reject(new Error("Failed to fetch"));
+  player.winsOf = async () => Promise.reject(new Error("Failed to fetch"));
   connects.now();
   await settle();
   expect(won.length).toBe(2);

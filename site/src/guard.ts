@@ -35,7 +35,7 @@ export function read(look: Look): { price?: number; note: string; rows: Row[] } 
   const rows = look.answers.map(({ source, last, state }) => {
     const price = state.tag === "Missing" || state.tag === "Failed" ? undefined : Number(last.price) / UNIT;
     const off = agreed && price ? `${(Math.ceil((1e4 * Math.abs(price - agreed)) / agreed) / 100).toFixed(2)}% ${price > agreed ? "above" : "below"} the price` : "Too far from the median";
-    const note = state.tag === "Counted" ? (agreed === undefined ? "Fresh" : "Agrees")
+    const note = state.tag === "Counted" ? (agreed === undefined ? "Not too old" : "Agrees")
       : state.tag === "Stale" ? `Left out. Too old since ${clock(Number(state.values[0]) * 1000)}`
       : state.tag === "Missing" ? "Left out. It gave no price"
       : state.tag === "Failed" ? "Left out. The call to it failed"
@@ -47,6 +47,6 @@ export function read(look: Look): { price?: number; note: string; rows: Row[] } 
   const fresh = counted + look.answers.filter((a) => a.state.tag === "Apart").length;
   const failed = look.answers.find((a) => a.state.tag === "Failed" && a.source.kind.tag !== "Flyby")?.source.kind.tag;
   const note = agreed !== undefined ? `${counted} of ${all} oracles are within 2% of the price.`
-    : `No price now. ${failed ? `The call to ${failed} failed, and the guard has to reach all three independent oracles` : fresh < FEWEST ? `Only ${fresh} of ${all} oracles have a fresh one, and it takes ${FEWEST}` : `Fewer than ${FEWEST} of ${all} oracles agree within 2%`}. A contract that asks is told so, and gets no price.`;
+    : `No price now. ${failed ? `The call to ${failed} failed, and the guard has to reach all three independent oracles` : fresh < FEWEST ? `Only ${fresh} of ${all} oracles have one that isn't too old, and it takes ${FEWEST}` : `Fewer than ${FEWEST} of ${all} oracles agree within 2%`}. A contract that asks is told so, and gets no price.`;
   return { price: agreed, note, rows };
 }

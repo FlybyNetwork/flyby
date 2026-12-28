@@ -70,6 +70,8 @@ impl Session {
             game().initialize(&Config {
                 port: Address::new(who("port")),
                 home: HOME,
+                // As many as the host sets: each call that reads them has to fit in its memory.
+                bots: ["bot", "b2", "b3", "b4", "b5", "b6", "b7"].map(who).into(),
             });
         })
         .assert_success();
@@ -1735,6 +1737,92 @@ fn nobody_leaves_in_the_block_of_their_own_shot() {
     s.run("ann", || game().leave(0)).assert_success();
 }
 
+/// Or they would deny the kill, and be back unhurt before the shooter is.
+#[test]
+fn nobody_leaves_a_fight() {
+    let s = duel();
+    let shoot = |s: &Session| {
+        let p = s.fighter(1).pose.at;
+        s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
+        s.pass(SHOT_MS);
+    };
+    shoot(&s);
+    assert!(s.fighter(1).alive);
+    s.run("ben", || game().leave(1)).refused(HoldfastError::TooSoon);
+    // Whoever only fired may go.
+    s.stay();
+    s.pass(HEAL_MS - 200);
+    s.run("ben", || game().leave(1)).refused(HoldfastError::TooSoon);
+    // Every hit counts anew.
+    shoot(&s);
+    s.stay();
+    s.pass(HEAL_MS - 200);
+    s.run("ben", || game().leave(1)).refused(HoldfastError::TooSoon);
+    s.pass(200);
+    s.run("ben", || game().leave(1)).assert_success();
+    s.pass(10);
+    assert_eq!(s.fighters().len(), 1);
+}
+
+#[test]
+fn whoever_went_away_may_leave_soon_after_a_hit() {
+    let s = Session::open();
+    s.enter("ann", 0);
+    s.enter("ben", 1);
+    s.put(0, ANN);
+    s.put(1, BEN);
+    s.pass(AWAY_MS - 1000);
+    let p = s.fighter(1).pose.at;
+    s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
+    s.pass(10);
+    assert!(s.fighter(1).alive && s.hurt(1) > 0);
+    s.run("ben", || game().leave(1)).refused(HoldfastError::TooSoon);
+    s.pass(1000);
+    assert!(!s.fighter(1).alive);
+    s.run("ben", || game().leave(1)).assert_success();
+}
+
+#[test]
+fn a_bot_under_fire_makes_room_at_once() {
+    let s = Session::open();
+    s.enter("ann", 0);
+    s.enter("bot", 1);
+    s.put(0, ANN);
+    s.put(1, BEN);
+    s.pass(SHIELD_MS);
+    let p = s.fighter(1).pose.at;
+    s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
+    s.pass(10);
+    assert!(s.fighter(1).alive && s.hurt(1) > 0);
+    s.run("bot", || game().leave(1)).assert_success();
+    s.pass(10);
+    s.run("ben", || game().join(1)).assert_success();
+}
+
+#[test]
+fn whoever_is_down_or_past_the_round_may_leave() {
+    let s = duel();
+    pop(&s, "ann", 0, 1);
+    s.run("ben", || game().leave(1)).assert_success();
+
+    let s = duel();
+    let ends = s.round().ends;
+    let left = || ends - s.now.get() / 1_000_000;
+    while left() > 1000 {
+        s.stay();
+        s.pass((left() - 1000).clamp(1, AWAY_MS / 2));
+    }
+    let p = s.fighter(1).pose.at;
+    s.fire("ann", 0, at(p.x, p.y, AIM), 0).assert_success();
+    s.pass(10);
+    s.run("ben", || game().leave(1)).refused(HoldfastError::TooSoon);
+    // Nobody has ended the round yet.
+    s.pass(left());
+    s.run("ben", || game().leave(1)).assert_success();
+    s.pass(10);
+    assert_eq!(s.round().number, 2);
+}
+
 #[test]
 fn a_shot_hits_what_was_on_the_screen() {
     let s = duel();
@@ -1938,6 +2026,28 @@ fn a_round_won_is_kept_on_stellar() {
 }
 
 #[test]
+fn a_round_won_by_a_bot_is_not_kept() {
+    let s = Session::open();
+    s.enter("bot", 0);
+    s.enter("ben", 1);
+    s.put(0, ANN);
+    s.put(1, BEN);
+    s.pass(SHIELD_MS);
+    s.stay();
+    pop(&s, "bot", 0, 1);
+    s.pass(ROUND_MS);
+    let ended = s.run("anyone", || game().end());
+    ended.assert_success();
+    // Whoever plays is told who won all the same.
+    let winners: Vec<_> = ended.filter_events::<RoundEvent>(&who("game")).iter().map(|e| e.payload().winner).collect();
+    assert_eq!(winners, [Some(who("bot"))]);
+    s.pass(10);
+    assert_eq!(s.standings(), []);
+    let sent = s.run("anyone", || port().delegation(1)).assert_return_as::<Option<Delegation>>();
+    assert_eq!(sent.unwrap().commits, 0);
+}
+
+#[test]
 fn only_the_port_brings_the_games_own_room_and_only_once() {
     let bring = |s: &Session, caller: &str, delegation: u64, app: StellarAddress, state: &[u8]| {
         let state: State = state.try_into().unwrap();
@@ -2011,6 +2121,8 @@ fn whoever_takes_a_seat_that_was_left_starts_afresh() {
     s.fire("ann", 0, at(BEN.x, BEN.y, AIM), 0).assert_success();
     s.fire("ben", 1, at(1000, 1000, AIM), 0).assert_success();
     s.run("ann", || game().leave(1)).refused(HoldfastError::NotAllowed);
+    s.stay();
+    s.pass(HEAL_MS);
     s.run("ben", || game().leave(1)).assert_success();
     s.pass(10);
     s.told("ben", 1, vec![], 0).refused(HoldfastError::NotAllowed);

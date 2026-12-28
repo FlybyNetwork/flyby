@@ -247,3 +247,18 @@ test("what went into the last one is kept apart for each session, which all coun
   me.put = 5n;
   assert.deepEqual([me.put, there.put], [5n, 0n]);
 });
+
+test("a press brings more test money when the next stream takes more than is left, and only then", async () => {
+  const made = session();
+  const me = new Payer(made.flyby, { home, app: toBase58(address(1)) });
+  const engine = toBase58(address(8));
+  made.balances[engine] = 40n * TOKEN;
+  const none = () => {};
+  await me.start(none, none);
+  me.takes = 40n * TOKEN;
+  await me.start(none, none);
+  assert.equal(made.asked.deposits.length, 0);
+  me.takes = 60n * TOKEN;
+  await me.start(none, none);
+  assert.deepEqual([made.asked.deposits.length, made.balances[engine]], [1, 140n * TOKEN]);
+});

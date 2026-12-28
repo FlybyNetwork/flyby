@@ -32,7 +32,7 @@ December 2026 that was 11 rounds in 100 at 10 seconds, 10 at 12 and 5 at 30. On 
 | --- | --- |
 | `contract/` | The market, on a session: bets, rounds, results, payouts |
 | `stellar/` | Its record on Stellar: counts, what the market holds and owes, and the last ten rounds with bets |
-| `house/` | Our bot, which bets on the smaller side until both are equal, up to 200 XLM a round |
+| `house/` | Our bot, which bets on the smaller side until both are equal, up to 200 XLM a round, rarely twice that if an answer comes late |
 | `src/` | The page |
 
 The [guide](../../site/docs/templates/predict/index.html) explains the contract, and `npm run new -- mygame --from predict` copies the app.
