@@ -362,9 +362,11 @@ function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof rea
 /** Reads what Stellar says. */
 async function stellar() {
   const read = await me.lots(pages, chosen ?? linked);
-  const isThere = linked === undefined || chosen !== undefined || read.lots.some((l) => l.id === linked);
+  const isFound = read.lots.some((l) => l.id === linked);
+  const isThere = linked === undefined || chosen !== undefined || isFound;
   // One that was just put up can take a moment to be there.
   if (!isThere && !isLost) return void (isLost = true);
+  if (isFound) isLost = false;
   const changed = JSON.stringify(read.lots, plain) !== JSON.stringify(lots, plain);
   ({ lots, more } = read);
   listed = true;

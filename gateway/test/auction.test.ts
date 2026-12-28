@@ -135,8 +135,8 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   }));
   opened.sort((a, b) => a - b);
   t.diagnostic(`${opened.length} of ${BIDDERS} bids were opened by their pages in ${tries} tries, half of them ${opened[opened.length >> 1]} ms after the end and the last after ${opened.at(-1)}`);
-  // How many of them have the time is up to the machine.
-  assert.ok(opened.length);
+  // How many of them have the time is up to the machine, but with a second instead of nine only a few would.
+  assert.ok(opened.length >= BIDDERS / 2);
   await settled(lot, best);
 
   const told: { kind?: string; bids?: number; unread?: number }[] = [];

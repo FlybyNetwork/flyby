@@ -585,6 +585,22 @@ test("of two bids alike only the one that won is marked", async (t) => {
   assert.deepEqual(part("#bids").children.map(({ className }) => className), ["shown best", "shown"]);
 });
 
+test("a linked lot that comes with the second look is like any other: what to do next goes once it is over", async () => {
+  Object.assign(location, { hash: "#7" });
+  await import(`./main.ts?${"late"}`);
+  await settled();
+  lots.push({ ...lots[0]!, id: 7n, auction: 17n, title: "Lot 7" });
+  sales["17"] = open();
+  alarm!.run();
+  await settled();
+  assert.equal(part("#title").textContent, "Lot 7");
+  part("#notice").textContent = "Your bid on Lot 7 is sealed.";
+  sales["17"] = open(true);
+  await again();
+  assert.equal(part("#notice").textContent, "");
+  lots.pop();
+});
+
 test("a link to a lot that is not there says so, after a second look", async () => {
   Object.assign(location, { hash: "#999" });
   lots[0]!.over = true;
