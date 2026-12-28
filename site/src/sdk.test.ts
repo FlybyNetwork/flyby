@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { THRUPUT } from "../../gateway/src/version.ts";
 import { cratesOf, isOurs, pack, publicCommit, release, revOf } from "../../sdk/pack.ts";
 import { FILE, fileOf, whyNotCalled } from "../../sdk/src/project.ts";
 import { createServer as createVite } from "vite";
@@ -208,6 +209,20 @@ test("a project takes another app, and keeps nothing of one that failed", () => 
     assert.equal(status, 1);
     assert.match(String(said), why);
   }
+});
+
+test("setting up says what comes next, and an old stellar how to get a new one that is found first", () => {
+  const project = join(at, "tooled");
+  cpSync(template, project, { recursive: true });
+  assert.match(JSON.parse(readFileSync(join(project, "package.json"), "utf8")).scripts.setup, / && echo Done, and your PATH can stay as it is\. Next: npm run contracts$/);
+  const own = join(project, ".tools/bin");
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
+  tool("stellar", "echo stellar 28.1.0");
+  const { status, stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" });
+  rmSync(join(tools, "stellar"));
+  assert.equal(status, 1);
+  assert(stderr.includes(`this one is 28, at ${join(tools, "stellar")}. `) && stderr.trimEnd().endsWith(`| sh -s -- --dir="${realpathSync(project)}/.tools/bin"`), stderr);
 });
 
 test("a stop while the files are copied ends it, and leaves nothing", { timeout: 30_000 }, async () => {

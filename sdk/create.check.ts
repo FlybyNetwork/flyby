@@ -48,7 +48,8 @@ try {
   await run("garden", "npm", "install");
   await run("garden", "npm", "run", "contracts");
   rmSync(join(at, "garden/contracts/engine"), { recursive: true });
-  await run("garden", "npm", "run", "contracts", "--", "event", "garden");
+  const { stdout } = spawnSync("npm", ["run", "contracts", "--", "event", "garden"], { cwd: join(at, "garden"), env, stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" });
+  if (!stdout.endsWith("Built event. Next: npm run dev -w @flyby/event\nBuilt garden. Next: npm run dev -w @flyby/garden\n")) throw new Error(`The build ended with ${stdout.slice(-300)}`);
   for (const name of ["garden", "event"]) if (!existsSync(join(at, `garden/contracts/engine/${name}.rv32a`))) throw new Error(`${name} is not built`);
   await run("garden", "npm", "run", "check");
   await run("garden/engine", "cargo", "test", "-q");

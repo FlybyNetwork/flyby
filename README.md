@@ -69,7 +69,7 @@ npm run dev -w @flyby/garden       # with `npm start` running: deploys them and 
 ```
 
 Without this repository, `npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden` makes the same as a project of its own, which uses
-our public session. [How to add the SDK and the crates to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
+our public session. With Rust installed, it took about 4 minutes until the app was on our session ([each step](evidence/own-project.txt)). [How to add the SDK and the crates to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
 
 It starts as a counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. `--from stream` copies one of
 [five other templates](https://flyby.network/docs/templates/). To build contracts you also need:
