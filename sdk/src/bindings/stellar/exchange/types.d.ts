@@ -1,0 +1,50 @@
+/**
+* Error Enum: Error
+*/
+export declare const Error: {
+    1: {
+        message: string;
+    };
+};
+/**
+ * A market as it was at `at`. The operator of its session signs it, and Stellar does not check it. Amounts are in the
+ * smallest units of the two tokens, and a price is what 10,000,000 units of the base token cost in units of the quote
+ * token. What is not known is 0. Times are in Unix seconds.
+ */
+export interface Market {
+    ask: bigint;
+    at: bigint;
+    /**
+     * What the market holds of each token, and what its open offers would take back.
+     */
+    base_held: bigint;
+    base_owed: bigint;
+    /**
+     * The best offers.
+     */
+    bid: bigint;
+    /**
+     * Since when `high`, `low` and `volume` are counted.
+     */
+    from: bigint;
+    high: bigint;
+    /**
+     * The price of the newest trade. Two accounts of one person can set it, so do not settle anything by it.
+     */
+    last: bigint;
+    /**
+     * When the newest trade was.
+     */
+    last_at: bigint;
+    low: bigint;
+    quote_held: bigint;
+    quote_owed: bigint;
+    /**
+     * All trades there ever were.
+     */
+    trades: bigint;
+    /**
+     * Of the base token.
+     */
+    volume: bigint;
+}

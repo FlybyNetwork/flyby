@@ -35,7 +35,7 @@ test("the limits are the contract's own", () => {
   assert.match(contract, /MOST_LOTS: u64 = 1 << 50;/);
   assert.match(contract, /MOST_PRICE: u64 = 1 << 40;/);
   assert.deepEqual([MOST, MOST_PRICE], [2 ** 50, 2 ** 40]);
-  assert.match(contract, /order\.lots >= least/);
+  assert.match(contract, /order\.lots >= config\.least/);
   assert.match(readFileSync(new URL("../maker/maker.ts", import.meta.url), "utf8"), /least: BigInt\(LEAST\)/);
   assert.equal(lots("1"), LEAST);
   // `start` lets the app take that many times the deposit.

@@ -19,9 +19,10 @@ bench = false
 
 [features]
 entrypoints = []
-dev = ["thruput-sdk/dev"]
+dev = ["thruput-sdk/dev", "flyby-engine/dev"]
 
 [dependencies]
+flyby-engine = { workspace = true }
 thruput-erc20-if = { workspace = true }
 
 [target.'cfg(target_arch = "riscv32")'.dependencies]
@@ -32,4 +33,5 @@ thruput-sdk = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 exchange = { path = ".", features = ["dev"] }
+flyby-port = { workspace = true, features = ["dev"] }
 flyby-token = { workspace = true, features = ["dev"] }

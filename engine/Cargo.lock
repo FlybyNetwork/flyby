@@ -334,6 +334,8 @@ name = "exchange"
 version = "0.1.0"
 dependencies = [
  "exchange",
+ "flyby-engine",
+ "flyby-port",
  "flyby-token",
  "thruput-erc20-if",
  "thruput-sdk",

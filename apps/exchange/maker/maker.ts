@@ -5,13 +5,14 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
-import { deploy, engineAddress, type Flyby, gas, lasting, run, TOKEN } from "@flyby/sdk";
+import { deploy, engineAddress, type Flyby, gas, lasting, run, toEngine, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { gather, load, sameCode, save } from "../../saved.ts";
 import { answers } from "../src/book.ts";
 import { Exchange, exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
+import { makeHome, startSaver, stellarOf, WASM } from "./saver.ts";
 import { close, edgeAt, type Funds, type Offer, quotes, result, scarce, type Settings, type Trade, worth } from "./quotes.ts";
 
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
@@ -43,6 +44,8 @@ interface Saved {
   engine: string;
   app?: string;
   approved?: string;
+  /** Of a book of its own: the contract on Stellar that its record is from. */
+  home?: string;
   /** The deposit under way, so that a restart does not make a second one. */
   deposit?: string;
   /** What the book was made from. */
@@ -78,12 +81,17 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   const [base, quote] = found.map((t) => engineAddress(t!.engine)) as [typeof me, typeof me];
   const feed = engineAddress(feedAt.engine);
 
-  if (!joined) sameCode(saved, [readFileSync(CODE)], report);
+  if (!joined) sameCode(saved, [readFileSync(CODE), readFileSync(WASM)], report);
   if (!saved.app) {
     await flyby.faucet(me, owner.publicKey());
     if (joined) saved.app = joined;
     else {
-      const setUp = { base, quote, lot: BigInt(LOT), least: BigInt(LEAST) };
+      if (!saved.home) {
+        saved.home = await makeHome(flyby, owner);
+        store();
+      }
+      const link = { port: engineAddress(status.port), home: toEngine(saved.home) };
+      const setUp = { base, quote, lot: BigInt(LOT), least: BigInt(LEAST), link };
       const app = await deploy(wallet, readFileSync(CODE), 150n * TOKEN, (at) =>
         Exchange.v0_1.initialize.invocation(at, gas(), setUp),
       );
@@ -308,11 +316,16 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
   })();
 
+  // A book from before there was a record goes on without one.
+  const endSaves = saved.home ? startSaver(flyby, wallet, app, saved.home, stellarOf(flyby, owner, saved.home, app), report) : undefined;
+
   return {
     app,
     me,
+    home: saved.home,
     stop: async () => {
       stopping = true;
+      endSaves?.();
       await work;
       await put([]);
     },

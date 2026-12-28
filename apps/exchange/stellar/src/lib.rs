@@ -1,0 +1,162 @@
+//! Exchange on Stellar: lends the record of a market to a session, where the market is, and answers other
+//! contracts with what the market last wrote to it.
+#![no_std]
+
+use flyby_stellar::HubClient;
+use soroban_sdk::{
+    contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env,
+};
+
+#[cfg(test)]
+mod test;
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Error {
+    BadState = 1,
+}
+
+/// A market as it was at `at`. The operator of its session signs it, and Stellar does not check it. Amounts are in the
+/// smallest units of the two tokens, and a price is what 10,000,000 units of the base token cost in units of the quote
+/// token. What is not known is 0. Times are in Unix seconds.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Market {
+    pub at: u64,
+    /// Since when `high`, `low` and `volume` are counted.
+    pub from: u64,
+    /// All trades there ever were.
+    pub trades: u64,
+    /// When the newest trade was.
+    pub last_at: u64,
+    /// The price of the newest trade. Two accounts of one person can set it, so do not settle anything by it.
+    pub last: i128,
+    pub high: i128,
+    pub low: i128,
+    /// Of the base token.
+    pub volume: i128,
+    /// The best offers.
+    pub bid: i128,
+    pub ask: i128,
+    /// What the market holds of each token, and what its open offers would take back.
+    pub base_held: i128,
+    pub base_owed: i128,
+    pub quote_held: i128,
+    pub quote_owed: i128,
+}
+
+#[contracttype]
+enum Key {
+    Hub,
+    Owner,
+    Last,
+}
+
+#[contract]
+pub struct Exchange;
+
+#[contractimpl]
+impl Exchange {
+    pub fn __constructor(env: Env, hub: Address, owner: Address) {
+        env.storage().instance().set(&Key::Hub, &hub);
+        env.storage().instance().set(&Key::Owner, &owner);
+    }
+
+    /// Hands the record to a market on a session. The hub refuses one that is away already.
+    pub fn open(env: Env, operator: u32, engine_app: BytesN<32>) -> u64 {
+        only_owner(&env);
+        hub(&env).delegate(
+            &env.current_contract_address(),
+            &record(&env),
+            &stored(&env),
+            &operator,
+            &engine_app,
+            &Bytes::new(&env),
+        )
+    }
+
+    /// Asks the session to bring the record home.
+    pub fn close(env: Env) -> u32 {
+        only_owner(&env);
+        hub(&env).request_undelegation(&env.current_contract_address(), &record(&env))
+    }
+
+    /// Takes the record back from a session that did not answer `close`.
+    pub fn rollback(env: Env) {
+        only_owner(&env);
+        let state = hub(&env).rollback(&env.current_contract_address(), &record(&env));
+        // A session can commit anything. If it is no market, the record stays as it was lent.
+        if let Ok(Some(_)) = decode(&state) {
+            env.storage().instance().set(&Key::Last, &state);
+        }
+    }
+
+    /// The market as it last wrote it, and nothing before the first time.
+    pub fn market(env: Env) -> Result<Option<Market>, Error> {
+        let lent = hub(&env).record(&env.current_contract_address(), &record(&env));
+        decode(&lent.map_or_else(|| stored(&env), |r| r.state))
+    }
+
+    pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
+        hub(&env).address.require_auth();
+        if key != record(&env) {
+            return Err(Error::BadState);
+        }
+        // One that comes back empty says nothing of the market so far.
+        if decode(&state)?.is_some() {
+            env.storage().instance().set(&Key::Last, &state);
+        }
+        Ok(())
+    }
+}
+
+fn record(env: &Env) -> Bytes {
+    Bytes::from_slice(env, b"market")
+}
+
+fn hub(env: &Env) -> HubClient<'_> {
+    let storage = env.storage().instance();
+    // Stellar archives a contract nobody renews: this gives it 30 more days.
+    storage.extend_ttl(518_400 / 2, 518_400);
+    let address: Address = storage.get(&Key::Hub).unwrap();
+    HubClient::new(env, &address)
+}
+
+fn only_owner(env: &Env) {
+    let owner: Address = env.storage().instance().get(&Key::Owner).unwrap();
+    owner.require_auth();
+}
+
+fn stored(env: &Env) -> Bytes {
+    let last = env.storage().instance().get(&Key::Last);
+    last.unwrap_or_else(|| Bytes::new(env))
+}
+
+fn decode(state: &Bytes) -> Result<Option<Market>, Error> {
+    if state.is_empty() {
+        return Ok(None);
+    }
+    let bytes: BytesN<192> = state.try_into().map_err(|_| Error::BadState)?;
+    let bytes = bytes.to_array();
+    let time = |i: usize| u64::from_be_bytes(bytes[i * 8..][..8].try_into().unwrap());
+    let amount = |i: usize| i128::from_be_bytes(bytes[32 + i * 16..][..16].try_into().unwrap());
+    if (0..10).any(|i| amount(i) < 0) {
+        return Err(Error::BadState);
+    }
+    Ok(Some(Market {
+        at: time(0),
+        from: time(1),
+        trades: time(2),
+        last_at: time(3),
+        last: amount(0),
+        high: amount(1),
+        low: amount(2),
+        volume: amount(3),
+        bid: amount(4),
+        ask: amount(5),
+        base_held: amount(6),
+        base_owed: amount(7),
+        quote_held: amount(8),
+        quote_owed: amount(9),
+    }))
+}
