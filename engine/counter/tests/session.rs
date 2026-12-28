@@ -1,6 +1,6 @@
 //! The port, the token and the counter working together on one session.
 
-use flyby_counter::{Config, CounterClient, CounterError};
+use ::flyby_counter::{Config, CounterClient, CounterError};
 use flyby_engine::*;
 use flyby_token::{ERC20Client, ERC20Error};
 use thruput_sdk::*;
@@ -39,7 +39,7 @@ impl Session {
         let env = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_counter::register_mock_contract(&env).deploy_contract_to(&who("counter"));
+        ::flyby_counter::register_mock_contract(&env).deploy_contract_to(&who("counter"));
         let s = Session(env);
         s.run("operator", || {
             port().initialize(&who("operator"));

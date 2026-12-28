@@ -10,6 +10,19 @@ jobs:
   copies:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - npm run check:tutorial
+          - npm run check:templates
+          - npm run check:create
+          # The oldest that the docs promise. Without `env` the npx inside would take over the packages of the one outside.
+          - npx --yes -p node@22.18.0 -p npm@10 env -u npm_config_package npm run check:create
+          # The early versions of 24 differ in how they treat links.
+          - npx --yes -p node@24.6.0 env -u npm_config_package npm run check:create
+          # And 12 of npm refuses what the others install.
+          - npx --yes -p npm@12 env -u npm_config_package npm run check:create
     env:
       THRUPUT: 0.49.1
       STELLAR_CLI: 30.1.0
@@ -32,18 +45,4 @@ jobs:
           echo "$HOME/stellar" >> "$GITHUB_PATH"
           rustup target add wasm32v1-none
       - run: npm ci
-      - run: npm run check:tutorial
-      # Also after a tutorial that failed.
-      - if: ${{ !cancelled() }}
-        run: npm run check:templates
-      - if: ${{ !cancelled() }}
-        run: npm run check:create
-      # The oldest that the docs promise. Without `env` the npx inside would take over the packages of the one outside.
-      - if: ${{ !cancelled() }}
-        run: npx --yes -p node@22.18.0 -p npm@10 env -u npm_config_package npm run check:create
-      # The early versions of 24 differ in how they treat links.
-      - if: ${{ !cancelled() }}
-        run: npx --yes -p node@24.6.0 env -u npm_config_package npm run check:create
-      # And 12 of npm refuses what the others install.
-      - if: ${{ !cancelled() }}
-        run: npx --yes -p npm@12 env -u npm_config_package npm run check:create
+      - run: ${{ matrix.run }}

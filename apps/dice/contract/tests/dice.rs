@@ -1,5 +1,5 @@
+use ::dice::*;
 use core::cell::Cell;
-use dice::*;
 use flyby_engine::*;
 use flyby_random::prover::{key, prove, value};
 use thruput_sdk::*;
@@ -40,7 +40,7 @@ impl Table {
         let env = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         flyby_random::register_mock_contract(&env).deploy_contract_to(&who("random"));
-        dice::register_mock_contract(&env).deploy_contract_to(&who("dice"));
+        ::dice::register_mock_contract(&env).deploy_contract_to(&who("dice"));
         let t = Table {
             env,
             rolls: Cell::new(0),
@@ -92,7 +92,8 @@ impl Table {
                 (0..=255u8).map(with).find(lands).unwrap()
             })
             .assert_return_as::<([u8; 32], Proof)>();
-        self.run("alice", move || dice().roll(1, seed)).assert_success();
+        self.run("alice", move || dice().roll(1, seed))
+            .assert_success();
         self.env.advance_block();
         proof
     }
@@ -296,7 +297,10 @@ fn strangers_get_nowhere() {
     fails(elsewhere, DiceError::Stranger);
     let forged = || {
         let key = b"record".as_slice().try_into().unwrap();
-        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
+        let (state, data) = (
+            [].as_slice().try_into().unwrap(),
+            [].as_slice().try_into().unwrap(),
+        );
         FlybyAppClient::new(&who("dice")).flyby_receive(2, &HOME, key, state, data)
     };
     fails(t.run("mallory", forged), DiceError::NotAllowed);

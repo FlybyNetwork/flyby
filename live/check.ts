@@ -53,7 +53,7 @@ const { skills } = JSON.parse(await asked("/.well-known/agent-skills/index.json"
 assert.equal(skills[0]!.digest, `sha256:${createHash("sha256").update(guide).digest("hex")}`);
 console.log("ok, agents find the guide");
 
-// Projects name each file that sdk/release.ts ever made, and it leaves them in site/data.
+// Projects name each file that sdk/release.ts ever made, and it leaves them in site/data. Another checkout doesn't know them.
 const kept = new URL("../site/data/", import.meta.url);
 const released = existsSync(kept) ? readdirSync(kept).filter((name) => /^flyby-sdk-\w+\.tgz$/.test(name)) : [];
 for (const name of released) {

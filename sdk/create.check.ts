@@ -41,13 +41,13 @@ async function run(folder: string, command: string, ...args: string[]) {
   const [code] = await once(spawn(command, args, { cwd: join(at, folder), env, stdio: ["ignore", "inherit", "inherit"] }), "exit");
   if (code !== 0) throw new Error(`${command} ${args.join(" ")} failed. It is still in ${at}`);
 }
-/** Another app beside the first. */
+/** Another app beside the first, with a name that the SDK of the session's contracts has too. */
 function second() {
   const apps = join(at, "garden/apps");
-  cpSync(join(apps, "garden"), join(apps, "second"), { recursive: true });
-  for (const file of readdirSync(join(apps, "second"), { recursive: true, encoding: "utf8" })) {
-    const path = join(apps, "second", file);
-    if (/\.(ts|rs|toml|json|html)$/.test(file)) writeFileSync(path, renamed(readFileSync(path, "utf8"), "garden", "second"));
+  cpSync(join(apps, "garden"), join(apps, "event"), { recursive: true });
+  for (const file of readdirSync(join(apps, "event"), { recursive: true, encoding: "utf8" })) {
+    const path = join(apps, "event", file);
+    if (/\.(ts|rs|toml|json|html)$/.test(file)) writeFileSync(path, renamed(readFileSync(path, "utf8"), "garden", "event"));
   }
 }
 try {
@@ -57,8 +57,8 @@ try {
   await run("garden", "npm", "install");
   await run("garden", "npm", "run", "contracts");
   rmSync(join(at, "garden/contracts/engine"), { recursive: true });
-  await run("garden", "npm", "run", "contracts", "--", "second", "garden");
-  for (const name of ["garden", "second"]) if (!existsSync(join(at, `garden/contracts/engine/${name}.rv32a`))) throw new Error(`${name} is not built`);
+  await run("garden", "npm", "run", "contracts", "--", "event", "garden");
+  for (const name of ["garden", "event"]) if (!existsSync(join(at, `garden/contracts/engine/${name}.rv32a`))) throw new Error(`${name} is not built`);
   await run("garden", "npm", "run", "check");
   await run("garden/engine", "cargo", "test", "-q");
   await run("garden/stellar", "cargo", "test", "-q");
@@ -78,7 +78,7 @@ try {
 
   // On another computer, once the newest is another file. The project's own stays. An image gets the lists first and the rest later.
   files.delete(FILE);
-  for (const file of ["package.json", "package-lock.json", ".npmrc", "apps/garden/package.json", "apps/second/package.json"]) cpSync(join(at, "garden", file), join(at, "elsewhere", file));
+  for (const file of ["package.json", "package-lock.json", ".npmrc", "apps/garden/package.json", "apps/event/package.json"]) cpSync(join(at, "garden", file), join(at, "elsewhere", file));
   await run("elsewhere", "npm", "ci", "--cache", join(at, "cache"));
   cpSync(join(at, "garden/apps"), join(at, "elsewhere/apps"), { recursive: true, filter: (path) => basename(path) !== "node_modules" });
   await run("elsewhere", "npm", "run", "build", "-w", "@flyby/garden");

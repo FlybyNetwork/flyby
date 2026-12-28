@@ -39,6 +39,8 @@ const change = (file: string, ...changes: [from: string, to: string][]) => {
 
 if (from) template(from);
 else counter();
+// deploy.ts imports what the contracts' build makes, so it couldn't say this itself.
+change("package.json", ['"dev": "', '"dev": "test -e ../../contracts/engine/${PWD##*/}.rv32a || { echo Build the contracts first: npm run contracts -- ${PWD##*/} >&2; exit 1; } && ']);
 if (out) {
   own(out);
   process.exit();
@@ -123,7 +125,7 @@ function own(out: string) {
     ["Start one in another terminal and leave it running: npm start", "npm run dev uses ours, unless VITE_GATEWAY names another"],
   );
   // An install can leave the app's own client out: without scripts, or before the app's folder is there.
-  change("package.json", ['"dev": "', '"dev": "flyby link && '], ['"build": "', '"build": "flyby link && ']);
+  change("package.json", ["node deploy.ts", "flyby link && node deploy.ts"], ['"build": "', '"build": "flyby link && ']);
   // Also in a build, which would look for a session on each visitor's computer.
   change("src/main.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));

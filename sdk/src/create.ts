@@ -3,9 +3,9 @@
 // The project is in the packed SDK, where sdk/pack.ts puts it.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { IGNORED, NAME, SDK, whyNotCalled } from "./project.ts";
+import { FILE, IGNORED, NAME, SDK, whyNotCalled } from "./project.ts";
 
 const CLIENTS = "node_modules/@flyby/sdk/dist/bindings/stellar";
 
@@ -13,20 +13,24 @@ const CLIENTS = "node_modules/@flyby/sdk/dist/bindings/stellar";
 if (!process.features.typescript) fail(`This needs Node 22.18 or newer, and here is ${process.version}. Nothing was changed`);
 const template = join(import.meta.dirname, "../template");
 const [what = "", ...rest] = process.argv.slice(2);
-// Stays to tidy up when somebody stops it: npm gets the signal too.
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {});
 if (what === "link") link();
 else if (what === "--fill") fill(rest[0]!, rest[1]!);
-else create(what, rest[0]);
+else create(what, ...rest);
 
-/** `sdk` is where to install the SDK from. The files that stay are beside it. */
-function create(name: string, sdk = SDK) {
-  const why = whyNotCalled(name, template) ?? (existsSync(name) && `There is a ${name} here already`);
+/** `sdk` is the address to install the SDK from. The files that stay are beside it. */
+function create(name: string, sdk = SDK, ...more: string[]) {
+  // npm would take any other word for a package of somebody's.
+  if (more.length || !/^https?:\/\//.test(sdk) || !sdk.endsWith(`/${FILE}`)) fail(`It takes only a name: npx --allow-remote=root ${SDK} garden`);
+  const why = whyNotCalled(name, template)
+    || (existsSync(name) && `There is a ${name} here already`)
+    // Cargo reads them as patterns, and finds no app.
+    || (/[*?[]/.test(process.cwd()) && "Cargo can't build in a folder with *, ? or [ in its path, and this one has that. Go to another folder");
   if (why) fail(why);
   const stop = (why: string) => {
     rmSync(name, { recursive: true, force: true });
     fail(why);
   };
+  outlast();
   mkdirSync(name);
   try {
     writeFileSync(join(name, "package.json"), "{}");
@@ -62,6 +66,7 @@ function fill(name: string, sdk: string) {
   writeFileSync(join(name, ".gitignore"), `${IGNORED.join("\n")}\n`);
   // With git, `npm run dev` can tell whether the contracts were changed after they were built.
   if (spawnSync("git", ["rev-parse", "--git-dir"], { cwd: name }).status) spawnSync("git", ["init", "-q"], { cwd: name });
+  outlast();
   try {
     install(name);
   } catch {
@@ -91,14 +96,21 @@ function link() {
   // An image for a server may have only the lists of packages at first.
   if (!existsSync("apps")) return;
   for (const name of readdirSync("apps")) {
-    const path = join(CLIENTS, name);
-    const there = lstatSync(path, { throwIfNoEntry: false });
     if (!existsSync(join("apps", name, "stellar"))) continue;
-    if (there && !there.isSymbolicLink()) fail(`apps/${name} needs another name, also in its contracts: the SDK has a contract called ${name}, and the app would get that one's client`);
-    // rmSync fails on a link to a folder in some versions of Node 24 and 25.
-    if (there) unlinkSync(path);
-    symlinkSync(relative(CLIENTS, join("apps", name, "src/bindings")), path);
+    const path = join(CLIENTS, name);
+    try {
+      symlinkSync(relative(CLIENTS, join("apps", name, "src/bindings")), path);
+    } catch (e) {
+      // It's there already, or another command made it just now.
+      if (!lstatSync(path, { throwIfNoEntry: false })) throw e;
+    }
+    if (!lstatSync(path).isSymbolicLink()) fail(`apps/${name} needs another name, also in its contracts: the SDK has a contract called ${name}, and the app would get that one's client`);
   }
+}
+
+/** Stays to tidy up when somebody stops it while npm runs, which gets the signal too. */
+function outlast() {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {});
 }
 
 function install(folder: string, ...what: string[]) {

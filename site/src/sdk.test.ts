@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -125,6 +125,12 @@ test("in a project the app's own client is where the SDK's are", () => {
   assert.deepEqual(look(link()), quiet, "in an image that has no apps yet");
 });
 
+test("npm run dev says when the contracts have yet to be built", () => {
+  const { status, stderr } = spawnSync("npm", ["run", "dev"], { cwd: join(template, "apps/yourapp"), encoding: "utf8" });
+  assert.equal(status, 1);
+  assert.match(stderr, /^Build the contracts first: npm run contracts -- yourapp$/m);
+});
+
 test("a project in any folder serves its page, and not its own data", async () => {
   const project = join(at, "data/a (b) [c] {d,e} +f! *");
   const app = join(project, "apps/yourapp");
@@ -144,6 +150,43 @@ test("a project in any folder serves its page, and not its own data", async () =
   }
 });
 
+test("commands that start together all find the client, also in packages of somebody else's", async () => {
+  const project = join(at, "together");
+  const clients = join(project, "node_modules/@flyby/sdk/dist/bindings/stellar");
+  cpSync(sdk, join(project, "node_modules/@flyby/sdk"), { recursive: true });
+  for (const name of ["garden", "orchard"]) mkdirSync(join(project, "apps", name, "stellar"), { recursive: true });
+  const link = async () => {
+    const child = spawn(process.execPath, [join(project, "node_modules/@flyby/sdk/dist/create.js"), "link"], { cwd: project, stdio: ["ignore", "ignore", "pipe"] });
+    let said = "";
+    child.stderr.on("data", (chunk) => (said += chunk));
+    return [(await once(child, "close"))[0], said];
+  };
+  for (let i = 0; i < 5; i++) {
+    for (const name of ["garden", "orchard"]) rmSync(join(clients, name), { force: true });
+    // The second time the links are there already.
+    for (let j = 0; j < 2; j++) for (const one of await Promise.all(Array.from({ length: 6 }, link))) assert.deepEqual(one, [0, ""]);
+  }
+  chmodSync(clients, 0o555);
+  assert.deepEqual(await link(), [0, ""]);
+  chmodSync(clients, 0o755);
+});
+
+test("a stop while the files are copied ends it, and leaves nothing", { timeout: 30_000 }, async () => {
+  const folder = join(at, "stopped");
+  const tools = join(at, "tools");
+  for (const dir of [folder, tools]) mkdirSync(dir);
+  const tool = (name: string, text: string) => writeFileSync(join(tools, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  tool("npm", `case $1 in prefix) pwd ;; install) [ -e node_modules ] || { mkdir -p node_modules/@flyby; cp -R "${sdk}" node_modules/@flyby/sdk; } ;; esac`);
+  // Its first call comes right after the copying. Ctrl-C reaches the whole group.
+  tool("git", "kill -INT 0; sleep 1");
+  const child = spawn(process.execPath, [join(sdk, "dist/create.js"), "garden"], { cwd: folder, detached: true, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, PATH: `${tools}:${process.env.PATH}` } });
+  let said = "";
+  child.stderr.on("data", (chunk) => (said += chunk));
+  assert.deepEqual(await once(child, "close"), [1, null]);
+  assert.match(said, /nothing of it is left/);
+  assert.deepEqual(readdirSync(folder), []);
+});
+
 test("an app that has the name of a client of the SDK's is told so", () => {
   const project = join(at, "clash");
   cpSync(sdk, join(project, "node_modules/@flyby/sdk"), { recursive: true });
@@ -151,6 +194,23 @@ test("an app that has the name of a client of the SDK's is told so", () => {
   const { status, stderr } = spawnSync(process.execPath, [join(project, "node_modules/@flyby/sdk/dist/create.js"), "link"], { cwd: project, encoding: "utf8" });
   assert.equal(status, 1);
   assert.match(stderr, /apps\/dice .* another name/);
+});
+
+test("nothing is made in a folder where its contracts couldn't build, nor from another package", () => {
+  const make = (cwd: string, ...args: string[]) => {
+    const { status, stderr } = spawnSync(process.execPath, [join(sdk, "dist/create.js"), ...args], { cwd, encoding: "utf8" });
+    assert.equal(status, 1);
+    return stderr;
+  };
+  for (const name of ["a [b]", "a *b", "a ?b"]) {
+    mkdirSync(join(at, name));
+    assert.match(make(join(at, name), "garden"), /^Cargo can't build in a folder with/, name);
+    assert.deepEqual(readdirSync(join(at, name)), []);
+  }
+  const empty = join(at, "empty");
+  mkdirSync(empty);
+  for (const words of [["is-odd"], ["--from", "dice"], ["flyby-sdk.tgz"], ["https://example.com/other.tgz"], ["https://flyby.network/flyby-sdk.tgz", "is-odd"]]) assert.match(make(empty, "garden", ...words), /^It takes only a name: npx /, words.join(" "));
+  assert.deepEqual(readdirSync(empty), []);
 });
 
 test("no project is made inside another one, and nothing of it is left there", () => {
