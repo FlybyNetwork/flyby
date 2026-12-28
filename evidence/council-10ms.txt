@@ -1,0 +1,30 @@
+Commit e27f30bf. node evidence/council.ts 9881 10, with our engine, ended once it had these numbers
+2026-12-28T14:25:32.377Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members
+Hub CCMOQVO7ERVKWHEGGQ7HJ6N6S7QHIEFOHKBZX2LXFH4XSA376BZ3VWL2, new, and byte for byte contracts/stellar/flyby_hub.wasm
+The hub wants 4 signatures from operator 1: its own, and those of any 3 of these 4 members
+  member 1  GAYGLG6AKNQKJLJOQIACJ5X4LU6HBPTPL4S7E3CX4Q46CREGV4SJTNDQ, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 2  GBXQ623BXD22ZAC654XGYLNM6L4VNNFEZK3C6P4X37VQT5BYLOFPULPK, asks rpc.ankr.com
+  member 3  GD6ZYOAADUAYOEIE6BFZNNKI7WW7VHRDRZBKPBNSGWFF4WSKFWBSAFAF, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 4  GDOABPSP3IVQAOBXUUFGEYWAGVIVQFQBGWSVDSYOXOUSRAH6MIMCRRH2, asks rpc.ankr.com
+App CD2HOYDE66JGW2LJ6E2IOAB6SYQBAW3Q36HHHPAXCFNKMOAEOYHE4G53
+Owner of the counter GAQSDOKM6PNK5M2MRUT4MJRPVRS7UFVAP2LBFSOJO6LOH4HPY6356KPV
+Engine thruput 0.49.1 (commit e68283df) flyby.1, a block every 10 ms at most
+
+It signs what is right
+The owner locks the counter for the session, at 0
+  https://testnet.steexp.com/tx/570ab45a0ec516bc3f7a2d874c3bd3f7ebcdcec901cc14189579dd0a3c513df1
+Five taps, and a commit of 5, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/eabb133f698959294d267895692959567631daed7f46cacff494fa9398e89872
+20 of 50 deposited XLM are cashed out to a friend, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/e280c57a11bbbf6f476e41dd29ef6de1ac6f7b499a6374e27f1414b5bf8dbdcd
+
+What it costs
+10 commits one after another. A member's answer took 1820 ms at the median and 3711 at most (40 answers).
+  The members ran 21 blocks a second, and were 68 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.2 s at the median
+Memory after 3721 blocks:
+  member 1  1254 MB, 1035 of it its engine's
+  member 2  1259 MB, 1035 of it its engine's
+  member 3  1255 MB, 1035 of it its engine's
+  member 4  1258 MB, 1034 of it its engine's
+  the session 1313 MB, 1026 of it its engine's

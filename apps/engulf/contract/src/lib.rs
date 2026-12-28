@@ -73,6 +73,8 @@ pub struct Config {
     pub token: Address<ERC20Client>,
     /// Gets what lies about if the room goes home with nobody in the arena.
     pub house: ContractAddress,
+    /// The house's own players, who get no place in the standings.
+    pub bots: Vec<ContractAddress>,
 }
 
 /// What only the player's own calls write.
@@ -452,13 +454,15 @@ impl Engulf {
         bytes.as_slice().try_into().ok().or_throw(EngulfError::BadState)
     }
 
-    /// Tells who is out, owes them what they are worth with their `share` of it, and keeps on Stellar who was worth the most without.
+    /// Tells who is out, owes them what they are worth with their `share` of it, and keeps on Stellar who was worth the most without,
+    /// bots aside.
     /// Whoever is the last to get out ends the round, for nobody gets into it any more: then Stellar gets its record too.
     /// `dots` are as in storage if there are none.
     fn settle(&mut self, clock: &mut Clock, arena: &Arena, dots: Option<&[Dot]>, seats: &[Option<Seat>], outs: Vec<Out>, share: &dyn Fn(u64) -> u64) {
         if outs.is_empty() {
             return;
         }
+        let Config { port, rounds, bots, .. } = self.config.get();
         let (mut paid, mut best) = (0, 0);
         let mut standings = None;
         for mut out in outs {
@@ -472,6 +476,9 @@ impl Engulf {
             self.owe(clock, player, out.worth);
             paid += out.worth;
             best = out.worth.max(best);
+            if bots.contains(&player) {
+                continue;
+            }
             let all = standings.get_or_insert_with(|| (decode(&self.standings.get()), false));
             all.1 |= rank(&mut all.0, player, (own / CENT) as u32);
         }
@@ -484,7 +491,6 @@ impl Engulf {
         }
         let is_over = clock.here == 0;
         if let Some(room) = self.open_room().filter(|_| is_over || ranked.is_some()) {
-            let Config { port, rounds, .. } = self.config.get();
             // An action only goes along with a commit, so there is one even if nobody ranks higher.
             port.client().commit(room, self.standings.get());
             if is_over {

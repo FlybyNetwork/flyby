@@ -79,7 +79,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       const rounds = toEngine(saved.rounds);
       return (at) =>
         Engulf.v0_1.initialize.invocation(at, gas(), {
-          config: { port: engineAddress(port), home, rounds, tasks: engineAddress(tasks), token: coin, house: purse.account.address },
+          config: { port: engineAddress(port), home, rounds, tasks: engineAddress(tasks), token: coin, house: purse.account.address, bots: saved.bots.map((key) => flyby.wallet(Buffer.from(key, "hex")).account.address) },
         });
     },
   });
