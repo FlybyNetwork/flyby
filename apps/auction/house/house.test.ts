@@ -143,6 +143,16 @@ test("lots of a contract that was replaced keep nothing from being sold, and are
   assert.ok(saved().lots.every(({ app }: { app: string }) => app === APP));
 });
 
+test("a lot of its own contract that cannot be read is left in the end too", async (t) => {
+  shop = [];
+  const sales = { get 9(): Sale { throw new Error("It is laid out in another way"); } };
+  const { to, saved } = await house(t, { left: { lots: [{ app: APP, auction: "9", at: START }] }, sales, isAlone: true });
+  await to(590_000);
+  assert.equal(saved().lots.length, 1);
+  await to(620_000);
+  assert.deepEqual(saved().lots, []);
+});
+
 test("a lot that nobody bid on ends also without its timer", async (t) => {
   shop = [];
   const { to, calls, saved } = await house(t, { left: { app: undefined, lots: [{ app: APP, auction: "9", at: START }] }, sales: { 9: sale(START + 5_000) }, isAlone: true });
