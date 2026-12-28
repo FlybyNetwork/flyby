@@ -113,7 +113,7 @@ export const noAnswerFrom = (title: string) => `${title} isn't answering. Pick a
 
 /** On a page built without the bought files. */
 const STAND_INS =
-  "The soldiers, their gun and how they move are bought files that this copy was built without. Plain shapes stand in for them.";
+  "This copy was built without the soldiers, their gun and their moves, as those are bought files. You see plain shapes in their place.";
 
 /** Whether a session answered: its status, not a static host's page or error for an unknown path. */
 export async function offered(url: string, net = fetch): Promise<boolean> {

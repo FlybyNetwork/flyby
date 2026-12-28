@@ -202,7 +202,7 @@ The main limits are here, and all that we know of on the [security page](https:/
 - `gateway/`: commits go through `src/sent.ts`, `src/bridge.ts` and `src/stellar.ts`. A council member is `src/member.ts`.
 - `sdk/`: the TypeScript client. `examples/counter.ts` uses it without a page.
 - `apps/`: [our apps](https://flyby.network/apps/), the templates and the price oracle.
-- `apps/holdfast/`: `contract/` decides every step, shot and round, and `host/` starts the arena and its computer players.
+- `apps/holdfast/`: `contract/` decides every step, shot and round, and `host/` starts the arena and its bots.
   `page/` is the game in the browser, and `page/rules/` how it moves and shoots before the contract has answered. Run it with
   `npm start -- --apps holdfast`.
 - `site/`: flyby.network and its docs.
