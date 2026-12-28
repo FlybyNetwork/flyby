@@ -56,7 +56,6 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
 
   for (const bad of [
     update("1", { stale: true }),
-    update("1", { divergence_warning: true }),
     update("0"),
     update("1", {}, 104_000),
     update("1", {}, NaN),
@@ -78,6 +77,23 @@ test("Stellar Index's price is used only while it vouches for it and is heard", 
   await until(() => quiet.latest()?.price === 3);
   await sleep(350);
   assert.equal(quiet.latest(), undefined);
+});
+
+test("a price that Stellar Index warns of can stop another, but not vouch for it", async (t) => {
+  stream = undefined;
+  const source = stellarIndex("crypto:BTC", api, 60_000);
+  t.after(source.stop);
+  await until(() => !!stream);
+  stream!.write(update("100", { divergence_warning: true }));
+  await until(() => !!source.latest());
+  const posted = (price: number, oracle?: number) => backed(checked(says(price), source, 0.01), source, says(oracle)).latest()?.price;
+  assert.equal(posted(108, 100), undefined);
+  assert.equal(posted(100.5, 100), 100.5);
+  assert.equal(posted(100.5), undefined);
+
+  stream!.write(update("100"));
+  await until(() => posted(100.5) === 100.5);
+  assert.equal(posted(108, 100), undefined);
 });
 
 test("a stream that only shows it is alive is given up", async (t) => {

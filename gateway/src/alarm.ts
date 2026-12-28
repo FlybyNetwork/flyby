@@ -1,3 +1,4 @@
+import { vouches } from "./index-price.ts";
 import type { PriceSource } from "./prices.ts";
 
 const CHECK_MS = 60_000;
@@ -13,7 +14,7 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
       let there = true;
       let heard = Date.now();
       timers.push(setInterval(() => {
-        if (source.latest()) heard = Date.now();
+        if (vouches(source)) heard = Date.now();
         const now = Date.now() - heard < AWAY_MS;
         if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
         there = now;

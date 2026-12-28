@@ -26,7 +26,7 @@ const nanoseconds = (ms: number) => BigInt(Math.round(ms)) * 1_000_000n;
 
 export interface PriceSource {
   /** `at` is when the source said it, by this clock. */
-  latest(): { price: number; at: number } | undefined;
+  latest(): { price: number; at: number; /** The source itself warns of it. */ isDoubted?: boolean } | undefined;
   stop(): void;
 }
 

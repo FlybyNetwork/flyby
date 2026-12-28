@@ -35,7 +35,7 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <div><dt>XLM/USD</dt><dd>The average of Binance, OKX, Bybit, Kraken and Bitstamp, posted 1 to 10 times a second. It stops half a second after fewer than two are heard.</dd></div>
 </dl>
 <ul>
-<li>Both also stop while they're over 1% from Stellar Index or 10% from Reflector. If Stellar Index is silent, only the 10% check is left. If both are, the feed stops.</li>
+<li>Both also stop while they're over 1% from Stellar Index or 10% from Reflector. If Stellar Index is silent or withholds its price, only the 10% check is left. If both are silent, the feed stops. A price that Stellar Index itself warns of can still stop ours, but doesn't count as a second source.</li>
 <li><a href="https://stellarindex.io">Stellar Index</a> is our own average of many exchanges, maybe including these.</li>
 <li><a href="https://reflector.network">Reflector</a> is an oracle on Stellar, up to a few minutes behind. Its check is skipped if it has no price from the last 15 minutes.</li>
 <li>One USDT counts as one dollar. If it loses its peg, prices are off until a check stops them.</li>
