@@ -48,6 +48,9 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
       <li>A budget pays one address. For several shops, open one for each, or send a list with the limits and check it in <code>pay</code>.</li>
       <li>A program in the page runs only while that's open. A reload starts it again.</li>
       <li>The page also shows a budget opened on another device, but only while it runs, and of several the newest. One opened while the page was cut off shows after a reload, or once its program pays. What each one spent stands on Stellar once it's over.</li>
+      <li>Use the page in one tab. Another one doesn't show that the program runs in this one. If the page is reloaded or an answer is lost while the first money goes in, start the program by hand.</li>
+      <li>A budget that got no timer may not be found in another browser after three days. Take back what's left in the one that opened it.</li>
+      <li>After a long sleep in a busy session, the page shows how things stood before until it has read what it missed.</li>
       <li>One budget makes one payment a block, because two at once could spend the same money.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>

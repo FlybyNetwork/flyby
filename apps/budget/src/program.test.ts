@@ -47,6 +47,23 @@ test("a clock that is wrong by an hour neither stalls it nor lets it hurry", asy
   }
 });
 
+test("a program spends as much on a computer whose clock is wrong, by whatever it is", async () => {
+  for (const ahead of [0, -30_000, -61_000, -120_000, -3_600_000, 60_000]) {
+    const { it, at, orders, now } = program({ left: 5n * TOKEN, ahead });
+    await assert.rejects(it.spend(1n, TOKEN / 100n, { now, isOn: () => at.ms < 1_000_000 + 5 * MINUTE }), /NotEnough/, `${ahead}: ${orders.length}`);
+    assert.equal(orders.length, 500);
+    assert.ok(at.asked <= 520, `${ahead}: ${at.asked}`);
+    mock.restoreAll();
+  }
+});
+
+test("a program that is started again while the budget is at its limit goes on at the budget's pace", async () => {
+  const { it, at, orders, now } = program();
+  at.fullAt = at.ms + MINUTE;
+  await it.spend(1n, TOKEN / 100n, { now, isOn: () => at.ms < 1_000_000 + MINUTE });
+  assert.ok(orders.length >= 97 && at.asked <= orders.length + 10, `${orders.length} of ${at.asked}`);
+});
+
 test("a clock that is ahead by seconds doesn't have it ask all the time", async () => {
   for (const ahead of [0, 2000, 5000]) {
     const { it, at, orders, now } = program({ perMinute: TOKEN / 10n, ahead });

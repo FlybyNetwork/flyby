@@ -12,7 +12,7 @@ import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
-import { isWaiting, Owner, START } from "./owner.ts";
+import { isWaiting, Owner, type Place, START } from "./owner.ts";
 import { exact, newest, type Payment, PRICE, Shop } from "./shop.ts";
 
 const SHOWN = 8;
@@ -56,7 +56,7 @@ const { FundEvent, PayEvent } = budget.v0_1;
 let earned = 0n;
 let price: bigint | undefined;
 /** The budget that this tab's program spends. */
-let running: bigint | undefined;
+let running: Place | undefined;
 /** The loop that spends. One that was stopped may still be asleep when the next starts. */
 let working: symbol | undefined;
 let spending = Promise.resolve();
@@ -140,7 +140,7 @@ const { on, say, draw } = buttons(() => [
   // In full once it no longer grows, and rounded down until then.
   $("can").textContent = (can < most ? Math.floor(can / 1e5) / 100 : most / Number(TOKEN)).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 7 });
   $("now").textContent = open ? `of ${exact(limit)} XLM it can spend now` : "XLM it could spend at once";
-  $("none").textContent = earned < PRICE ? "Nothing bought yet. The program starts by itself once a budget is open."
+  $("none").textContent = earned < PRICE ? `Nothing bought yet.${open ? "" : " The program starts by itself once a budget is open."}`
     : `You have spent ${xlm(earned)} XLM here. The single purchases are too far back to show.`;
   $("none").hidden = !!$("orders").childElementCount || !$("there").hidden || (open && !isHere());
   board(amount, open ? now!.spent : 0n, can);
@@ -160,9 +160,11 @@ const { on, say, draw } = buttons(() => [
 /** Whether a budget is open. */
 function isOpen() { return !!now && !now.over; }
 /** Whether this tab's program spends it now. */
-function isOn() { return running !== undefined && running === session; }
+function isOn() { return !!running && running.session === session; }
+/** The budget that this page shows, also if another tab opened one since: what its program spends, or else the last one here. */
+const shown = () => running ?? me.place;
 /** Whether the program that spends it runs in this browser. */
-const isOurs = () => !!me.place?.key;
+const isOurs = () => !!shown()?.key;
 /** Whether its purchases show here: another browser has a shop of its own. */
 const isHere = () => !!now && toBase58(now.to) === toBase58(till);
 /** Whether it waits for its first money, which only the browser that opened it can put in. */
@@ -232,7 +234,7 @@ function board(all: bigint, spent: bigint, can: number) {
 
 async function read() {
   if (!signIn.who) return { mine: 0n, approved: false, shops: 0n, found: undefined, session: undefined, stored: undefined };
-  const place = me.place;
+  const place = shown();
   const [mine, approved, shops, found, , quote] = await Promise.all([
     me.balance(),
     me.approved(),
@@ -253,6 +255,8 @@ function show({ mine, approved, shops, found, session: its, stored }: Awaited<Re
     if (paid.length) localStorage.setItem(ANSWERS, JSON.stringify((answers = newest(answers, 2 * SHOWN))));
   }
   const ran = isOpen(), was = session;
+  // Money came from elsewhere, so it isn't spent any more.
+  if (found && now && its === was && found.left > now.left) stopped = undefined;
   [balance, ready, earned, now, session] = [mine, approved && mine >= TOKEN, shops, found, its];
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
   // What was said of it while it ran is no longer so.
@@ -262,17 +266,17 @@ function show({ mine, approved, shops, found, session: its, stored }: Awaited<Re
   draw();
 }
 
-function start(id: bigint) {
-  running = id;
+function start(place: Place) {
+  running = place;
   stopped = undefined;
-  sessionStorage.setItem(GOES_ON, String(id));
+  sessionStorage.setItem(GOES_ON, String(place.session));
   say("");
-  void work(id);
+  void work(place.session);
   return "";
 }
 
 function stop(why = "") {
-  stopped = { id: running, why };
+  stopped = { id: running?.session, why };
   running = undefined;
   sessionStorage.removeItem(GOES_ON);
 }
@@ -281,7 +285,7 @@ function stop(why = "") {
 async function work(id: bigint) {
   const mine = (working = Symbol());
   // One that was stopped while it paid says nothing more.
-  const isOn = () => running === id && working === mine;
+  const isOn = () => running?.session === id && working === mine;
   const spend = async () => (await me.program(id, isOn)).spend(id, PRICE, { isOn, now: clock.now });
   // The last one here may still be asleep. A tab that was duplicated goes on by itself too, but one is enough.
   const before = spending;
@@ -359,9 +363,9 @@ on("open", "", async () => {
   if (isTooLate(who)) return READY;
   looked = undefined;
   say(`Signing the limits on Stellar: ${confirm(who)}`);
-  let id: bigint;
+  let opened: Place;
   try {
-    id = await me.open(who, { perMinute, time, to: till, agent });
+    opened = await me.open(who, { perMinute, time, to: till, agent });
   } catch (e) {
     if (!(e instanceof NoAnswer)) throw e;
     say("No answer yet. Looking if your budget is open");
@@ -377,16 +381,16 @@ on("open", "", async () => {
   // Shown already if the money fails to go in: it waits for that, and a second one is not needed.
   await again();
   // A reload may come right after the money.
-  if (!agent) sessionStorage.setItem(GOES_ON, String(id));
-  await sure(me.fund(id, amount));
+  if (!agent) sessionStorage.setItem(GOES_ON, String(opened.session));
+  await sure(me.fund(opened.session, amount));
   await again();
-  return agent ? "Your program can spend it now." : start(id);
+  return agent ? "Your program can spend it now." : start(opened);
 });
 on("add", "Adding to the budget", async () => {
   isOfBudget = true;
   const amount = typed(value("amount"));
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less.`);
-  await sure(me.fund(me.place!.session, amount));
+  await sure(me.fund(shown()!.session, amount));
   // Such as that the budget was spent.
   stopped = undefined;
   // What it changed is read while the next button works again.
@@ -395,24 +399,27 @@ on("add", "Adding to the budget", async () => {
 });
 on("run", "", async () => {
   isOfBudget = true;
-  if (!isOn()) return start(me.place!.session);
+  if (!isOn()) return start(shown()!);
   stop();
+  // One payment may still be on its way.
+  say("Stopping the program");
+  await spending;
   return "The program has stopped buying.";
 });
 on("close", "Taking back what's left", async () => {
   isOfBudget = true;
-  await sure(me.close(me.place!.session));
+  await sure(me.close(shown()!.session));
   await again();
   say("");
   return "";
 });
 on("end", "Asking Stellar to end it", async () => {
   isOfBudget = true;
-  const { session } = me.place!;
+  const place = shown()!, { session } = place;
   const who = await signIn.need();
   say(`Asking Stellar to end it: ${confirm(who)}`);
-  await sure(me.end(who));
-  if (running === session) stop();
+  await sure(me.end(who, place));
+  if (running?.session === session) stop();
   say("Stellar has your request. Waiting for the session to act on it");
   if (!(await ended(() => me.look(session)))) {
     return "Stellar has your request, but the session hasn't acted on it. Until it does, the program can go on spending within your limits.";
@@ -464,11 +471,12 @@ async function look() {
   for (;; await new Promise((done) => setTimeout(done, 2000))) {
     try {
       await again();
-      stuck = "";
+      let why = "";
       if (signIn.who && !isOpen() && await me.find(signIn.who.address)) {
         await again();
-        if (!isOpen()) stuck = "Your budget is on its way from Stellar to the session.";
+        if (!isOpen()) why = "Your budget is on its way from Stellar to the session.";
       }
+      stuck = why;
       isKnown = !!signIn.who && !stuck;
       draw();
       if (!stuck) return;
@@ -530,5 +538,5 @@ void lookFor().then(async () => {
   // Before that, a clock that is fast says the time is up.
   await clock.told();
   const { place } = me;
-  if (place?.key && running === undefined && now && left() > 0 && !isWaiting(now) && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place.session);
+  if (place?.key && running === undefined && now && left() > 0 && !isWaiting(now) && sessionStorage.getItem(GOES_ON) === String(place.session)) start(place);
 });

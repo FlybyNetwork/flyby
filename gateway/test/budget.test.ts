@@ -68,7 +68,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   })) as [SignedIn, SignedIn];
   const shop = new Uint8Array(32).fill(7) as ContractAddress;
   const terms = { perMinute: LIMIT, time: TIME, to: shop, agent: engineAddress(its!) };
-  const [id] = await Promise.all([me.open(owner, terms), me.open(another, terms)]);
+  const [{ session: id }, other] = await Promise.all([me.open(owner, terms), me.open(another, terms)]);
   const home = new Home({ ...readOptions(net), contractId: contracts.home });
   for (const { address } of [owner, another]) assert.equal((await home.budgets({ owner: address })).result, 1n);
 
@@ -93,6 +93,11 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   const app = engineAddress(contracts.app);
   assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);
   await until("the record", async () => (await home.budget({ owner: owner.address, id: 0n })).result.unwrap().spent === over.spent);
+
+  // The other owner ends theirs before its time.
+  await me.end(another, other);
+  await until("the early end", async () => (await me.look(other.session))?.over);
+  await until("its record", async () => (await home.budget({ owner: another.address, id: 0n })).result.unwrap().over);
 
   const { FundEvent, OverEvent, PayEvent } = budget.v0_1;
   const spent = await Promise.all(Object.entries({ fund: FundEvent, pay: PayEvent, end: OverEvent }).map(async ([call, event]) => {

@@ -45,7 +45,8 @@ export async function through<T>(work: () => Promise<T>, isOn = () => true) {
 /** What it knows of a budget that it spends. */
 interface Running {
   id: bigint;
-  /** How long one payment takes to come back, and when all did, in milliseconds. */
+  /** How long one payment takes to come back, and when all did, in milliseconds by the clock here. That starts as if all could be
+   * spent, as the contract's clock may be another, and the contract says "TooFast" if not. */
   time: number;
   fullAt: number;
   /** When to try the next one. */
@@ -165,17 +166,17 @@ export class Program {
     let isPaid = true;
     try {
       await this.pay(one.id, amount, order);
-      one.fullAt = Math.max(one.fullAt, from) + one.time;
+      // No more than all of it can be on its way back, unless the clock was set back.
+      one.fullAt = Math.min(Math.max(one.fullAt, from), from + MINUTE_MS) + one.time;
     } catch (e) {
       if ((e as Error).message !== "TooFast") throw e;
       isPaid = false;
-      one.fullAt = Number(((await look(this.#flyby, this.#app, one.id))?.full_at ?? 0n) / 1_000_000n);
+      one.fullAt = from + MINUTE_MS;
     }
     const at = now();
-    // One that came too soon by the contract's clock would again, if the one here is ahead.
     one.next = at + (isPaid ? Math.min(Math.max(one.fullAt + one.time - MINUTE_MS - at, PAUSE_MS), LONGEST_MS) : LONGEST_MS);
     return isPaid ? order : undefined;
   }
 }
 
-const running = (id: bigint, amount: bigint, { per_minute, full_at }: Budget): Running => ({ id, time: back(amount, per_minute), fullAt: Number(full_at / 1_000_000n), next: -Infinity });
+const running = (id: bigint, amount: bigint, { per_minute }: Budget): Running => ({ id, time: back(amount, per_minute), fullAt: -Infinity, next: -Infinity });

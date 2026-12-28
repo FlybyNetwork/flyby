@@ -16,7 +16,10 @@ if (!gateway || !contract) {
   process.exit(1);
 }
 const app = engineAddress(contract);
-const flyby = await openFlyby(gateway, { background: true });
+const flyby = await openFlyby(gateway, { background: true }).catch(() => {
+  console.error(`The session at ${gateway} doesn't answer. Check the address and your connection, and start this again.`);
+  process.exit(1);
+});
 const { key } = load(join(import.meta.dirname, "data", `agent-${contract}.json`), () => ({ key: randomBytes(32).toString("hex") }));
 const program = new Program(flyby, app, Buffer.from(key, "hex"));
 console.log("Getting ready. In a busy session that can take a few minutes.");

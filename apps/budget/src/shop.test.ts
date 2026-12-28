@@ -121,3 +121,18 @@ test("a new page looks back through so many pages at most, and a program through
   // A session younger than that is read from its start.
   assert.deepEqual(await since(history(5).client, [], read(() => true), { blocks: 30n })(), [1, 2, 3, 4, 5]);
 });
+
+test("if the session no longer knows the place in its history, the look starts over", async () => {
+  let isDead = false;
+  const getEvents = async ({ limit, cursor }: { limit: number; cursor?: string }) => {
+    if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: 2n };
+    if (cursor && isDead) throw Object.assign(new Error("Invalid cursor"), { context: { kind: "invalidCursor" } });
+    if (cursor) throw new Error("busy");
+    return { events: [{ event: 1 }], nextCursor: isDead ? null : "page 2", latestIndexedBlockHeight: 2n };
+  };
+  const look = since({ getEvents } as never, [], (event) => event as unknown as number, {});
+  await assert.rejects(look(), /busy/);
+  isDead = true;
+  await assert.rejects(look(), /Invalid cursor/);
+  assert.deepEqual(await look(), [1]);
+});

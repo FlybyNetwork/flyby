@@ -25,7 +25,7 @@ export const isWaiting = ({ left, spent }: { left: bigint; spent: bigint }) => l
 const later = (one: string, other: string) => (BigInt(JSON.parse(one).session) > BigInt(JSON.parse(other).session) ? one : other);
 
 /** A budget's number among its owner's on Stellar, and on the session. */
-interface Place {
+export interface Place {
   id: bigint;
   session: bigint;
   /** What its program signs with, if that runs here. */
@@ -103,7 +103,7 @@ export class Owner extends Account {
     const { session } = await home.budget({ owner: who.address, id }).then(({ result }) => result.unwrap()).catch(unsure);
     this.#keep(who.address, { id, session, agent: address });
     await this.flyby.arrived(session).catch(unsure);
-    return session;
+    return { id, session, key: agent ? undefined : key, owner: who.address };
   }
 
   async fund(id: bigint, amount: bigint) {
@@ -171,9 +171,8 @@ export class Owner extends Account {
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
-  /** Ends the last one early. The session then sends back what is left. */
-  async end(who: SignedIn) {
-    const { id, owner } = this.place!;
+  /** Ends one early, the last one if none is named. The session then sends back what is left. */
+  async end(who: SignedIn, { id, owner }: Place = this.place!) {
     const from = owner ? await who.signer() : this.stellar;
     (await sendAs(await this.#home(from).end({ owner: owner ?? this.stellar.publicKey(), id }), from)).unwrap();
   }
