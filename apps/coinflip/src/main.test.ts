@@ -81,7 +81,7 @@ let stellar: ({ number: bigint; flips: bigint; hash?: string; isRight?: boolean 
 let stored: object | undefined;
 /** How often what the next request would be known by was asked for, and what that takes. */
 const refreshes: boolean[] = [];
-let aheads = 0, readsAhead = Promise.resolve(), failsAhead = false;
+let aheads = 0, readsAhead = Promise.resolve();
 const orThrow = <T>(one: T | Error) => { if (one instanceof Error) throw one; return one; };
 let tosses = 0n;
 /** Another time for each toss. */
@@ -110,10 +110,9 @@ mock.module("./flipper.ts", { namedExports: {
     landed = async () => { calls.push("ask"); return hide ? undefined : landed; };
     older = async () => left;
     readKey = async () => {};
-    isAhead = false;
-    ahead = async () => { aheads++; this.isAhead = !failsAhead; await readsAhead; };
+    ahead = async () => { aheads++; await readsAhead; };
     refresh = (isNew: boolean) => void refreshes.push(isNew);
-    note = (heads: boolean, stake: bigint, seed: Uint8Array) => (this.isAhead = false, { heads, stake, seed: hex(seed), key: "key", block: 1, since: Date.now() });
+    note = (heads: boolean, stake: bigint, seed: Uint8Array) => ({ heads, stake, seed: hex(seed), key: "key", block: 1, since: Date.now() });
     giveBack = async (_: Flip, app?: string) => { calls.push(app ? `give back ${app}` : "give back"); };
     proof = async (_: object, { seed }: { seed: string }) => { calls.push(`proof ${seed}`); const now = await proven; if (!now) throw new Error("enough"); return now; };
     onStellar = async () => (calls.push("stellar"), stellar.length ? orThrow(stellar.shift()) : { number: 1n, flips: 1n, isRight: true });
@@ -525,6 +524,12 @@ test("the next count is read again as long as it isn't there", async () => {
   isReady = true;
   await read().then(show);
   assert.deepEqual(refreshes, [false, true]);
+  isOpen = false;
+  await read().then(show);
+  assert.equal(refreshes.length, 2, "nor while the game is on Stellar");
+  isOpen = true;
+  await read().then(show);
+  assert.deepEqual(refreshes.splice(2), [true]);
   await press("flip");
   await read().then(show);
   assert.equal(refreshes.length, 2, "nor while the coin is up");

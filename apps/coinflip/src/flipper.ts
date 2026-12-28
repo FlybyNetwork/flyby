@@ -203,7 +203,6 @@ export class Flipper extends Account {
 
   /** Reads what the proof of the next flip has to know from before it. */
   ahead = () => this.#next.read();
-  get isAhead() { return this.#next.isRead; }
   refresh = (isNew: boolean) => this.#next.refresh(isNew);
 
   /** What to keep of a stake before it is sent. */

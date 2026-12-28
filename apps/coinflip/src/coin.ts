@@ -256,17 +256,20 @@ export function startCoin(canvas: HTMLCanvasElement) {
     /** Brings it down on a side. Done when it hits the table. */
     land(heads: boolean, how: "won" | "lost"): Promise<void> {
       return new Promise((done) => {
+        const down = new AbortController();
         const hit = () => {
+          down.abort();
           look = how;
           done();
         };
-        // One that nobody looks at gets no frames.
-        if (isStill.matches || document.hidden || tossed === undefined) {
+        const lie = () => {
           [tossed, fall, angle] = [undefined, undefined, heads ? 0 : Math.PI];
           hit();
           go();
-          return;
-        }
+        };
+        // One that nobody looks at gets no frames, also if they leave while it comes down.
+        if (isStill.matches || document.hidden || tossed === undefined) return lie();
+        document.addEventListener("visibilitychange", () => document.hidden && lie(), { signal: down.signal });
         const from = Math.max(now(), tossed + RISE);
         fall = { from, way: landing(angle + SPIN * (from - last), heads), hit };
         go();

@@ -131,14 +131,14 @@ test("ahead of a flip the page has the session try one without the seed, and rea
   const on = await trying(t), { me, asked, tried } = on, seed = bytes(1);
   assert.equal(me.note(true, TOKEN, seed).key, undefined);
   await me.ahead();
-  assert.deepEqual([me.isAhead, tried[0]!.caller, hex(tried[0]!.args.seed), asked.times], [true, me.address, "00".repeat(32), 0], "without a look at the past");
+  assert.deepEqual([tried[0]!.caller, hex(tried[0]!.args.seed), asked.times], [me.address, "00".repeat(32), 0], "without a look at the past");
   const sent = me.note(true, TOKEN, seed);
-  assert.deepEqual([sent.slot, sent.key?.length, me.isAhead], [{ tag: 77n, count: 4n }, 64, false]);
+  assert.deepEqual([sent.slot, sent.key?.length], [{ tag: 77n, count: 4n }, 64]);
   assert.equal((await me.proof(on, sent)).is, "same");
   assert.equal(me.note(true, TOKEN, seed).slot, undefined, "it is for one flip");
   on.answer = async () => { throw new Error("InTheAir"); };
   await me.ahead();
-  assert.deepEqual([me.isAhead, me.note(true, TOKEN, seed).slot], [false, undefined]);
+  assert.equal(me.note(true, TOKEN, seed).slot, undefined);
   await assert.rejects(me.proof(on, { ...sent, key: undefined }), /hadn't got the operator's key/);
 });
 
@@ -153,7 +153,7 @@ test("a flip waits for no answer, and one that comes after it is not taken for t
   assert.equal(sent.slot, undefined);
   answers[0]!();
   await new Promise((done) => setTimeout(done, 0));
-  assert.deepEqual([me.isAhead, me.note(true, TOKEN, seed).slot], [false, undefined]);
+  assert.equal(me.note(true, TOKEN, seed).slot, undefined);
   // Of two reads the later one counts, whichever answers first.
   const both = [me.ahead(), me.ahead()];
   on.answer = async () => next(77n, 5n);
