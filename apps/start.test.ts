@@ -218,7 +218,7 @@ test("a run of the oracle that works says once what is wrong", { timeout: 60_000
   const dir = await folder({ "apps/oracle/deploy.ts": 'import { appendFileSync } from "node:fs"; appendFileSync("runs", "."); console.error("The guard is not done");' });
   const { child, over, until, said } = run(dir, "--apps", "site");
   await until("Ctrl-C stops everything");
-  const runs = () => readFileSync(join(dir, "site/runs"), "utf8").length;
+  const runs = () => (existsSync(join(dir, "site/runs")) ? readFileSync(join(dir, "site/runs"), "utf8").length : 0);
   while (runs() < 2) await sleep(20);
   child.kill("SIGTERM");
   assert.equal(await over, 0);
