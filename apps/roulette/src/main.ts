@@ -16,7 +16,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { seated, tappedBefore } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { type Bets, BETS_MS, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { type Bets, BETS_MS, broughtBy, called, CHIPS, closes, dollars, due, inUnits, LEAST, lying, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** A chip put down later than this before bets close would hardly get there. */
@@ -32,6 +32,8 @@ interface Round extends Bets {
   run?: Run;
   /** The ball was seen to rest, or it did before this page came. */
   isTold: boolean;
+  /** Who bet on it without being a computer, if anyone but this player did. */
+  people?: number;
 }
 const nothing = Array<bigint>(SPOTS).fill(0n);
 const fresh = (): Round => ({ all: nothing, mine: nothing, computers: nothing, asked: nothing, isThrown: false, isTold: false });
@@ -69,6 +71,9 @@ const played = new Set<number>();
 /** The last ball that this player had chips on, to be told while the next bets are open. */
 let last: { round: number; number: number; brought: string; isWon: boolean } | undefined;
 let chip = 1;
+/** This page's chips that the table took and has not given back, the newest last. */
+let down: { round: number; spot: number; amount: bigint }[] = [];
+let isUndoing = false;
 /** The first dollars were asked for and are not shown yet. */
 let isGetting = false;
 /** What the row of numbers shows: a table, without its newest number while that ball runs. */
@@ -141,7 +146,7 @@ function draw() {
       ? waiting(gift.waits, money !== undefined && money >= LEAST)
       : before
       ? [called(before.number), `${before.brought}. Bets are open again.`]
-      : ["Tap the table to bet", "A chip can't be taken back."]
+      : ["Tap the table to bet", "Undo takes your last chip back until bets close."]
     : waits
     ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded
@@ -157,7 +162,8 @@ function draw() {
   const net = me?.last?.net;
   put($("result"), net === undefined ? "–" : signed(net));
   $("result").className = net && net > 0n ? "up" : "";
-  put($("took"), staked && !waits && !total(seen.asked) ? "Final" : "Chips are final once down.");
+  put($("people"), seen.people ? `${seen.people} ${seen.people === 1 ? "person" : "people"} at the table` : "");
+  drawUndo(round, isOpen && left > TRAVEL_MS, total(seen.asked) > 0n);
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   // A chip can be down before the dollars it is paid with are here.
   const comes = money !== undefined && (money < 0n || (isGetting && money < LEAST));
@@ -182,6 +188,46 @@ function draw() {
     if (at >= 0) toNumber(at + (latest.length > before.length ? 1 : 0));
   }
 }
+
+/** The last chip that can still come back. */
+const lastDown = (round: number) => down.findLast((one) => one.round === round);
+
+function drawUndo(round: number, isInTime: boolean, isAsked: boolean) {
+  const button = $<HTMLButtonElement>("undo");
+  const one = isInTime ? lastDown(round) : undefined;
+  if (!one && document.activeElement === button) $("grid").querySelector<HTMLElement>("[tabindex='0']")?.focus();
+  button.hidden = !one;
+  // Not `disabled`, which would take the keyboard's place away for the blink that a call takes.
+  button.ariaDisabled = String(isUndoing || isAsked);
+  if (one) button.ariaLabel = `Undo: take ${dollars(one.amount)} back from ${spoken(one.spot)}`;
+}
+
+$("undo").onclick = async () => {
+  const { round, isOpen } = roundAt(clock.now());
+  const one = lastDown(round);
+  if (!me || !one || !isOpen || isUndoing || total(rounds.get(round)?.asked ?? [])) return;
+  isUndoing = true;
+  say("");
+  draw();
+  try {
+    await guess.until(() => me!.takeBack(one.round, one.spot, one.amount), () => {}, again);
+    down = down.filter((other) => other !== one);
+    play("chip");
+  } catch (e) {
+    console.warn(e);
+    play("refused");
+    const sum = dollars(one.amount);
+    say(isShort(e) ? `Your account needs a free top-up first, so your ${sum} stays down. Getting it now.`
+      : e instanceof Error && e.message.includes("Closed") ? `Bets closed first. Your ${sum} stays down.`
+      : refusal(e) || e instanceof NotTaken ? `The table did not give your ${sum} back.` : `No answer to that. What is down shows on the table.`);
+    // It may have come back without an answer, and must not be asked for twice.
+    if (!isShort(e)) down = down.filter((other) => other !== one);
+    else gift.ready().catch(console.warn);
+  } finally {
+    isUndoing = false;
+    draw();
+  }
+};
 
 /** Keeps the time, and the running ball, in sight of someone who scrolled down the table or reads about a number. */
 function follow(isOpen: boolean, left: number) {
@@ -244,13 +290,12 @@ requestAnimationFrame(function frame() {
 function land(round: number, seen: Round) {
   seen.isTold = true;
   const late = clock.now() - rests(round);
-  const staked = total(seen.mine);
-  // Of an older round `settle` tells, and of one with a chip that has no answer yet.
-  if (late > 1500 || !staked || total(seen.asked) || told.has(round)) return;
-  const won = due(seen.mine, seen.run!.number);
+  const { staked, back: won, net } = broughtBy(seen.mine, seen.run!.number);
+  // Of an older round `settle` tells, and of one with a chip or an Undo that has no answer yet.
+  if (late > 1500 || !staked || total(seen.asked) || isUndoing || told.has(round)) return;
   play(won > staked ? "won" : won ? "back" : "lost", { times: Number(won) / Number(staked) });
   told.add(round);
-  me!.ended(round, won - staked);
+  me!.ended(round, net);
   const { number } = seen.run!;
   last = { round, number, brought: brought(staked, won), isWon: won > staked };
   if (!table) say(`${called(number)}: ${inLine(last.brought)}.`);
@@ -267,8 +312,8 @@ async function settle() {
     while (now < rests(last)) last--;
     let [away, back, lost] = [0n, 0n, 0n];
     for (const one of await me.owed(last, now)) {
-      const { amount, round, staked } = one;
-      me.ended(round, amount - staked);
+      const { amount, round, staked, net } = one;
+      me.ended(round, net);
       if (money !== undefined) money += amount;
       try {
         await guess.until(() => me!.collect(one), () => { if (money !== undefined) money -= amount; }, again);
@@ -337,7 +382,8 @@ const joined = join().then(({ flyby, contracts }) => {
         money = funds.held;
         // What was collected is not among the bets any more.
         const seen = rounds.get(round)!;
-        if (!seen.isTold) Object.assign(seen, lying(seen, bets, clock.now() < closes(round)));
+        const isOpen = clock.now() < closes(round);
+        if (!seen.isTold) Object.assign(seen, lying(seen, bets, isOpen), { people: bets.people ?? (isOpen ? undefined : seen.people) });
         showCash(money);
       }
       draw();
@@ -418,6 +464,7 @@ async function bet(spot: number) {
       isReady = true;
       played.add(round);
       await player.bet(round, spot, amount);
+      down.push({ round, spot, amount });
       const seen = rounds.get(round);
       if (seen) Object.assign(seen, { isThrown: true, asked: on(seen.asked, -amount) });
     }, () => add(-amount), () => again());
@@ -459,7 +506,10 @@ setInterval(() => {
   const isLate = !isOpen && !!seen?.isThrown && !seen.run && now - closes(round) > 1000 && performance.now() - asked > 1000;
   if (me && (round !== current || isLate)) {
     asked = performance.now();
-    if (round !== current) void settle();
+    if (round !== current) {
+      down = down.filter((one) => one.round === round);
+      void settle();
+    }
     current = round;
     again().catch(console.warn);
   }
