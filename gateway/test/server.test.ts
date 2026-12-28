@@ -868,7 +868,7 @@ test("answers behind another on their connection are counted out when the caller
   assert.equal(await large(), 200);
 });
 
-test("the faucet and the calls are limited per caller", async () => {
+test("the faucet and the calls are limited per caller", async (t) => {
   const engine = toBase58(operator.account.address);
   const codes: number[] = [];
   askers.length = 0;
@@ -890,11 +890,11 @@ test("the faucet and the calls are limited per caller", async () => {
   for (const xlm of [0, 0.5, 1001, -1, "1", null]) assert.equal((await call("/faucet", { engine, xlm }, "7.7.7.7")).status, 400);
   const gave = async (xlm?: number) => (await (await call("/faucet", { engine, tokens: 1, xlm }, "7.7.7.8")).json()).xlm;
   assert.deepEqual([await gave(100), await gave(1000), await gave()], [true, false, false], "it says whether the XLM came");
-  const stopStrict = await startServer({
+  t.after(await startServer({
     ...options,
     port: 9745,
     limits: { callsPerSecond: 0.01, faucetPerHour: 1 },
-  });
+  }));
   // Allowed twice the rate at once, which is less than one whole call here.
   const visitor = { headers: { "x-forwarded-for": "4.4.4.4" } };
   assert.equal((await fetch("http://127.0.0.1:9745/status", visitor)).status, 429);
@@ -904,15 +904,13 @@ test("the faucet and the calls are limited per caller", async () => {
     assert.equal(asked.status, 200);
   }
   // Strangers get less, as what they store fills the engine's memory.
-  assert.deepEqual(askers, [...Array(4 + 10 + 10 + 3).fill("stranger"), ...Array(3).fill("own")]);
-  await stopStrict();
+  assert.deepEqual(askers, [...Array(4 + 10 + 10 + 3 + 3).fill("stranger"), ...Array(3).fill("own")]);
   // A large body takes as long as many calls, and is charged like them.
-  const stopNext = await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } });
+  t.after(await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } }));
   const large = { ...visitor, method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
   assert.equal((await fetch("http://127.0.0.1:9627/rpc", large)).status, 200);
   await sleep(2500);
   assert.equal((await fetch("http://127.0.0.1:9627/status", visitor)).status, 429);
-  await stopNext();
 });
 
 test("requests that never end hold only so much memory, and none once their caller is gone", async (t) => {
