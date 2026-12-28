@@ -35,9 +35,13 @@ impl World {
             .open(&self.payer, &self.to, &5, &60, &self.from)
     }
 
+    fn stream(&self, id: u64) -> Stream {
+        self.streams.stream(&self.payer, &id)
+    }
+
     fn finish(&self, id: u64, earned: i128) -> bool {
-        let session = self.streams.stream(&id).session;
-        let (app, key) = (&self.streams.address, &key(&self.chain, id));
+        let session = self.stream(id).session;
+        let (app, key) = (&self.streams.address, &key(&self.chain, &self.payer, id));
         let state = Bytes::from_array(&self.chain, &earned.to_be_bytes());
         self.hub.commit(app, key, session, 1, &state, true, None)
     }
@@ -49,10 +53,29 @@ fn what_was_earned_comes_home_once() {
     let (first, second) = (w.open(), w.open());
     assert_eq!((first, second), (0, 1));
     assert!(w.finish(first, 300));
-    let stream = w.streams.stream(&first);
+    let stream = w.stream(first);
     assert_eq!((stream.over, stream.earned), (true, Some(300)));
     assert!(!w.finish(first, 1));
-    assert!(!w.streams.stream(&second).over);
+    assert!(!w.stream(second).over);
+}
+
+#[test]
+fn each_payer_counts_their_own_streams() {
+    let mut w = world();
+    let first = w.open();
+    let second = w.open();
+    assert!(w.finish(second, 7));
+    let one = core::mem::replace(&mut w.payer, Address::generate(&w.chain));
+    assert_eq!(w.streams.streams(&w.payer), 0);
+    // Whatever another payer opened meanwhile, this one's number and record stay as they were expected.
+    assert_eq!((w.open(), w.streams.streams(&one)), (first, 2));
+    assert!(w.finish(first, 300));
+    assert_eq!(w.stream(first).earned, Some(300));
+    let of_one = w.streams.stream(&one, &first);
+    assert_eq!((of_one.payer, of_one.over), (one.clone(), false));
+    assert_eq!(w.streams.stream(&one, &second).earned, Some(7));
+    // Nobody ends what is not theirs by naming its number.
+    assert!(w.streams.try_end(&w.payer, &second).is_err());
 }
 
 #[test]
@@ -60,10 +83,10 @@ fn only_the_payer_opens_and_ends_a_stream() {
     let w = world();
     let id = w.open();
     assert_eq!(w.chain.auths()[0].0, w.payer);
-    w.streams.end(&id);
+    w.streams.end(&w.payer, &id);
     assert_eq!(w.chain.auths()[0].0, w.payer);
     w.chain.set_auths(&[]);
-    assert!(w.streams.try_end(&id).is_err());
+    assert!(w.streams.try_end(&w.payer, &id).is_err());
     assert!(w
         .streams
         .try_open(&w.payer, &w.to, &5, &60, &w.from)
@@ -74,11 +97,11 @@ fn only_the_payer_opens_and_ends_a_stream() {
 fn a_silent_session_cannot_keep_a_stream_open() {
     let w = world();
     let id = w.open();
-    let ready = w.streams.end(&id);
-    assert!(w.streams.try_rollback(&id).is_err());
+    let ready = w.streams.end(&w.payer, &id);
+    assert!(w.streams.try_rollback(&w.payer, &id).is_err());
     w.chain.ledger().set_sequence_number(ready);
-    w.streams.rollback(&id);
-    let stream = w.streams.stream(&id);
+    w.streams.rollback(&w.payer, &id);
+    let stream = w.stream(id);
     assert_eq!((stream.over, stream.earned), (true, None));
     assert!(!w.finish(id, 1));
 }

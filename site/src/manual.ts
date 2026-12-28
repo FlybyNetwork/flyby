@@ -3,6 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { named } from "../../apps/cell.ts";
 import { entries } from "./reference.ts";
 
 const site = join(import.meta.dirname, "..");
@@ -79,7 +80,7 @@ export const fileOf = (path: string) => join(site, path, "index.html");
 export const source = (path: string) => fill(readFileSync(fileOf(path), "utf8"));
 
 const fill = (html: string) =>
-  html.replace(/<source-entries src="([^"]+)" item="([^"]+)">(.*?)<\/source-entries>/gs, (_, src, item, notes) =>
+  named(html).replace(/<source-entries src="([^"]+)" item="([^"]+)">(.*?)<\/source-entries>/gs, (_, src, item, notes) =>
     entries(src, item, notes),
   );
 

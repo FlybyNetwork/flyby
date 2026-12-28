@@ -49,7 +49,7 @@ export namespace engulf {
 
     export interface Books { "arena": bigint; "dots": bigint; "waiting": bigint; "owed": bigint; }
 
-    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "house": __gh_protocol.ContractAddress; }
+    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "rounds": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "house": __gh_protocol.ContractAddress; }
 
     export interface End { "life": bigint; "out": __gh_codegen.engulf$v0_1$arena$Out; "eater": __gh_protocol.ContractAddress | null; }
 
@@ -433,6 +433,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("port"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("home"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+          { name: __gh_s("rounds"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
           { name: __gh_s("tasks"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("house"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { whyNotName } from "../sdk/src/names.ts";
+import { FOOTER } from "../site/src/frame.ts";
+import { CELL, named as filled } from "./cell.ts";
 import { APPS, footed } from "./preview.ts";
 
 const text = (path: string): string =>
@@ -28,7 +31,7 @@ test("every list of the apps has all of them", () => {
     [".github/workflows/check.yml", /-w apps\/(\w+)/g],
   ];
   for (const [path, what] of lists) assert.deepEqual(sorted(found(path, what)), apps, path);
-  const named = [...text("site/src/frame.ts").matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
+  const named = [...FOOTER.matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
   assert.deepEqual(APPS, named, "apps/preview.ts");
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
   assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
@@ -83,4 +86,15 @@ test("every page of every app leads to Flyby, and to the next app until all were
   assert.deepEqual(sorted(seen), apps);
   assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_AUCTION: "https://auction.test" }), /<a href="https:\/\/auction\.test">Next app: Sealed bids</);
   assert.doesNotMatch(footed(text("apps/dice/index.html"), "VITE_ADDRESS"), /Next app/);
+});
+
+test("the cell game has one name wherever people read it", () => {
+  const pages = ["apps", "site"].flatMap((at) => readdirSync(new URL(`../${at}`, import.meta.url), { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".html") && !/node_modules|dist|data/.test(path)).map((path) => `${at}/${path}`));
+  assert.ok(pages.includes("apps/engulf/index.html") && pages.includes("site/index.html"));
+  assert.deepEqual(pages.filter((path) => /\bEngulf\b/.test(text(path))), [], "a page says %CELL%");
+  assert.match(filled(text("apps/engulf/index.html")), new RegExp(`<h1>${CELL}</h1>`));
+  // Those two can't take it from cell.ts.
+  assert.ok(text("README.md").includes(`| ${CELL} |`), "README.md");
+  for (const name of [CELL, "Engulf"]) assert.ok(whyNotName(name), `sdk/src/names.ts: no player may be called ${name}`);
 });

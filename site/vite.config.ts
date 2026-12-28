@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { defineConfig, loadEnv } from "vite";
+import { named } from "../apps/cell.ts";
 import { license, server } from "../apps/preview.ts";
 import { FOOTER, HEADER, PREVIEW } from "./src/frame.ts";
 import { dress, PAGES, searchable } from "./src/manual.ts";
@@ -40,7 +41,7 @@ export default defineConfig(({ mode }) => ({
     {
       name: "frame",
       transformIndexHtml: (html) =>
-        html
+        named(html)
           .replace("<body>", `<body>${HEADER}`)
           .replace("</main>", `</main>${FOOTER}`)
           // Link previews need the picture's full address.

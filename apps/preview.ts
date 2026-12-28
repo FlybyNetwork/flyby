@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from "vite";
+import { CELL, named } from "./cell.ts";
 
 /** Vite serves everything in this repository to who knows the path, and the folders called data hold keys. */
 export const server = { fs: { deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", "**/data/**", "**/keys.json"] } };
@@ -12,7 +13,7 @@ export const pictured = (html: string, at = "") => html.replace(/content="(\/soc
 /** In the order of the site's own list: each app's foot leads to the one after it, and the last one's to the first. */
 export const APPS: [name: string, title: string, port: number][] = [
   ["tapline", "Tapline", 5173],
-  ["engulf", "Engulf", 5184],
+  ["engulf", CELL, 5184],
   ["exchange", "Exchange", 5175],
   ["holdfast", "Holdfast", 5181],
   ["roulette", "Roulette", 5182],
@@ -52,7 +53,7 @@ export const preview = (at: string, pages = ["index.html"]) =>
         name: "addresses",
         transformIndexHtml: (html) => {
           const names = loadEnv(mode, process.cwd(), "VITE_");
-          return footed(pictured(html, names[at]), at, names).replaceAll("http://localhost:5172", names.VITE_FLYBY ?? "http://localhost:5172");
+          return footed(pictured(named(html), names[at]), at, names).replaceAll("http://localhost:5172", names.VITE_FLYBY ?? "http://localhost:5172");
         },
       },
     ],

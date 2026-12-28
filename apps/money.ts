@@ -6,6 +6,9 @@ export class Told extends Error {}
 export const xlm = (amount: bigint) =>
   (Number(amount / (TOKEN / 100n)) / 100).toLocaleString("en", { maximumFractionDigits: 2 });
 
+/** All of an amount of XLM, for a rate or a remainder that can be less than 0.01. */
+export const exact = (amount: bigint) => (Number(amount) / Number(TOKEN)).toLocaleString("en", { maximumFractionDigits: 7 });
+
 /** What a person typed, in the smallest unit. A comma is a point, but for one that may as well be part of a thousand. A page that
  * then shows it with `xlm` takes two `places` at most, so that it is what they see. */
 export function typed(text: string, places: 2 | 7 = 7) {

@@ -63,7 +63,7 @@ const INSIDE = new RegExp([
 ].join("|"));
 
 /** Ours, wallets', and what pages call somebody by. */
-const OURS = /^(?:flyby|tapline|holdfast|engulf|stellar|admin|moderator|official|support|freighter|lobstr|xbull)|(?:flyby|tapline|holdfast|engulf|stellar|admin|moderator|official|support|freighter|lobstr|xbull)$/;
+const OURS = /^(?:flyby|tapline|holdfast|outgrow|engulf|stellar|admin|moderator|official|support|freighter|lobstr|xbull)|(?:flyby|tapline|holdfast|outgrow|engulf|stellar|admin|moderator|official|support|freighter|lobstr|xbull)$/;
 const TAKEN = new Set(["bot", "bots", "computer", "computers", "marketmaker", "mod", "staff", "albedo", "you", "nobody"]);
 
 /** Why nobody may be called that, in a sentence for them. Of a `tidy` name. */

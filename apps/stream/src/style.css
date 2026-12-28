@@ -57,6 +57,10 @@ h3 { font-size: 0.9375rem; font-weight: 450; color: var(--text); }
 .from, .to { grid-row: 2; align-self: center; position: relative; }
 #back { position: absolute; top: calc(100% + 0.25rem); white-space: nowrap; }
 .to { grid-column: 3; }
+.quiet { min-height: 0; padding: 0; font: inherit; border: 0; text-decoration: underline; text-decoration-color: var(--edge-line); text-underline-offset: 0.25em; }
+#hand { position: absolute; top: calc(100% + 0.25rem); display: flex; gap: 1rem; white-space: nowrap; }
+#state.paused { color: var(--ink); }
+#took { grid-area: 4 / 2; align-self: start; justify-self: center; max-width: 26rem; margin-top: 1.75rem; text-align: center; }
 .sum b { display: block; font-size: clamp(2.5rem, 4.6vw, 4.25rem); line-height: 1.15; letter-spacing: -0.06em; }
 
 #flow { grid-area: 2 / 2; width: 100%; height: 100%; max-height: 26rem; align-self: center; overflow: visible; }
@@ -89,7 +93,6 @@ input { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; font: 450 1.0625re
 .payout { grid-area: 4 / 3; min-height: 9.5rem; }
 .payout button { width: 100%; margin-bottom: 0.75rem; }
 #payouts { display: flex; flex-wrap: wrap; gap: 0 1rem; max-height: 3rem; margin-top: 0.4rem; padding: 0; overflow: hidden; list-style: none; font: 0.8125rem/1.5rem var(--mono); color: var(--soft); }
-#payouts li::before { content: "↗ "; }
 
 #said { grid-row: 6; position: sticky; bottom: 0; z-index: 1; grid-column: 1 / -1; align-self: end; display: flex; align-items: center; gap: 0.75rem; min-height: 4.5rem; margin: 0 calc(-1 * var(--edge)); padding: 0.75rem var(--edge); background: #08090a; border-top: 1px solid var(--line); }
 #notice { margin-right: auto; font-size: 1.0625rem; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
@@ -103,7 +106,7 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
 @media (max-width: 64rem) {
   main, [role="alert"] ~ main { grid-template: none / 1fr 1fr; gap: 0 1rem; height: auto; min-height: 0; }
   .top h2 { font-size: 1.1875rem; }
-  .from, .to { grid-area: auto; margin-top: 0.75rem; }
+  .from, .to { grid-area: auto; align-self: start; margin-top: 0.75rem; }
   .to { order: 1; }
   #flow { order: 2; grid-area: auto / 1 / auto / -1; height: 9rem; }
   #tape { order: 2; grid-area: auto / 1 / auto / -1; margin-bottom: 0.75rem; }
@@ -113,7 +116,9 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   form { min-height: 0; }
   .payout { min-height: 6rem; }
   .sum b { font-size: 2.25rem; }
-  #back { position: static; }
+  #back, #hand { position: static; }
+  #hand { flex-wrap: wrap; gap: 0 1rem; }
+  #took { order: 2; grid-area: auto / 1 / auto / -1; justify-self: start; margin-top: 0.25rem; text-align: left; }
   #said { order: 4; grid-row: auto; }
 }
 /* A phone on its side. */

@@ -21,9 +21,11 @@ h2 { font-size: 1.75rem; letter-spacing: -0.03em; margin-bottom: 1.25rem; }
 .lede { font-size: 1.25rem; line-height: 1.45; max-width: 36rem; margin-top: 1rem; }
 section { margin-top: clamp(3rem, 6vw, 4.5rem); padding-top: 1.5rem; border-top: 1px solid var(--line); }
 section > p { max-width: 40rem; }
-section > p + p { margin-top: 0.9rem; }
+section > :is(p, ul) + p { margin-top: 0.9rem; }
+ul { max-width: 40rem; padding-left: 1.1rem; }
+li + li { margin-top: 0.4rem; }
 .rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 1.5rem; }
-.rules h2, .rules > p { grid-column: 1 / -1; margin: 0; }
+.rules h2, .rules > ul { grid-column: 1 / -1; margin: 0; }
 figure svg { display: block; width: 100%; margin-bottom: 0.9rem; border: 1px solid var(--line); }
 figcaption b { display: block; font-weight: 500; color: var(--ink); }
 .mine { fill: #173a1c; stroke: var(--hot); stroke-width: 2; vector-effect: non-scaling-stroke; }
@@ -37,6 +39,11 @@ dl div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.2rem
 dl div:first-child { border-top: 0; padding-top: 0; }
 dt { color: var(--ink); }
 dd { max-width: 38rem; }
+.wide { overflow-x: auto; margin: 1.25rem 0; }
+table { min-width: 100%; border-collapse: collapse; font: 0.875rem/1.4 "Geist Mono Variable", ui-monospace, monospace; }
+th, td { padding: 0.55rem 0 0.55rem 1.5rem; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); }
+th { font: 0.8125rem/1.4 "Geist Variable", system-ui, sans-serif; color: var(--soft); border: 0; }
+:is(th, td):first-child { padding-left: 0; text-align: left; }
 footer { display: flex; flex-wrap: wrap; gap: 0 2rem; margin-top: clamp(3.5rem, 8vw, 6rem); padding: 1rem 0 2rem; border-top: 1px solid var(--line); font-size: 0.875rem; line-height: 2.75rem; color: var(--soft); }
 footer span { margin-left: auto; }
 footer > .flyby { margin-left: 0; }

@@ -4,7 +4,9 @@
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, xdr::ToXdr, Address, Bytes, BytesN, Env,
+    contract, contracterror, contractimpl, contracttype,
+    xdr::{FromXdr, ToXdr},
+    Address, Bytes, BytesN, Env,
 };
 
 #[cfg(test)]
@@ -53,8 +55,10 @@ enum Key {
     Owner,
     /// The operator and the contract on its session that holds the money.
     Session,
-    Streams,
-    Stream(u64),
+    /// How many a payer has opened. Each counts their own, so that two who open one at the same time do not
+    /// stand in each other's way.
+    Streams(Address),
+    Stream(Address, u64),
 }
 
 #[contract]
@@ -77,8 +81,8 @@ impl Streams {
             .set(&Key::Session, &(operator, engine_app));
     }
 
-    /// Lets `to` earn on the session for `time` seconds, and returns the stream's
-    /// number. The money is added there.
+    /// Lets `to` earn on the session for `time` seconds, and returns the number
+    /// that the stream has among its payer's. The money is added there.
     pub fn open(
         env: Env,
         payer: Address,
@@ -96,8 +100,9 @@ impl Streams {
         }
         let session = env.storage().instance().get(&Key::Session);
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
-        let id = Self::streams(env.clone());
-        env.storage().instance().set(&Key::Streams, &(id + 1));
+        let id = Self::streams(env.clone(), payer.clone());
+        let count = Key::Streams(payer.clone());
+        env.storage().persistent().set(&count, &(id + 1));
         let mut data = Bytes::from(from.clone());
         data.extend_from_array(&per_second.to_be_bytes());
         data.extend_from_array(&time.to_be_bytes());
@@ -108,14 +113,14 @@ impl Streams {
         data.append(&to.clone().to_xdr(&env));
         let session = hub(&env).delegate(
             &env.current_contract_address(),
-            &key(&env, id),
+            &key(&env, &payer, id),
             &Bytes::new(&env),
             &operator,
             &engine_app,
             &data,
         );
         let stream = Stream {
-            payer,
+            payer: payer.clone(),
             to,
             per_second,
             time,
@@ -125,38 +130,43 @@ impl Streams {
             over: false,
             earned: None,
         };
-        env.storage().persistent().set(&Key::Stream(id), &stream);
+        let place = Key::Stream(payer, id);
+        env.storage().persistent().set(&place, &stream);
         Ok(id)
     }
 
     /// Ends a stream early. Pay builds up until the session acts on this. What was
     /// earned by then is paid out, and the rest comes back.
-    pub fn end(env: Env, id: u64) -> Result<u32, Error> {
-        Self::stream(env.clone(), id)?.payer.require_auth();
-        Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key(&env, id)))
+    pub fn end(env: Env, payer: Address, id: u64) -> Result<u32, Error> {
+        payer.require_auth();
+        Self::stream(env.clone(), payer.clone(), id)?;
+        let key = key(&env, &payer, id);
+        Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key))
     }
 
     /// Ends a stream whose session did not answer `end`. This brings back no money.
-    pub fn rollback(env: Env, id: u64) -> Result<(), Error> {
-        Self::stream(env.clone(), id)?.payer.require_auth();
-        let state = hub(&env).rollback(&env.current_contract_address(), &key(&env, id));
-        close(&env, id, &state)
+    pub fn rollback(env: Env, payer: Address, id: u64) -> Result<(), Error> {
+        payer.require_auth();
+        let key = key(&env, &payer, id);
+        let state = hub(&env).rollback(&env.current_contract_address(), &key);
+        close(&env, payer, id, &state)
     }
 
-    /// How many streams there have been. The next one gets this number.
-    pub fn streams(env: Env) -> u64 {
-        env.storage().instance().get(&Key::Streams).unwrap_or(0)
+    /// How many streams a payer has opened. The next one gets this number.
+    pub fn streams(env: Env, payer: Address) -> u64 {
+        let count = env.storage().persistent().get(&Key::Streams(payer));
+        count.unwrap_or(0)
     }
 
-    pub fn stream(env: Env, id: u64) -> Result<Stream, Error> {
-        let stream = env.storage().persistent().get(&Key::Stream(id));
+    pub fn stream(env: Env, payer: Address, id: u64) -> Result<Stream, Error> {
+        let stream = env.storage().persistent().get(&Key::Stream(payer, id));
         stream.ok_or(Error::NoStream)
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
-        let id: BytesN<8> = key.try_into().map_err(|_| Error::BadState)?;
-        close(&env, u64::from_be_bytes(id.to_array()), &state)
+        let (payer, id) = <(Address, u64)>::from_xdr(&env, &key).map_err(|_| Error::BadState)?;
+        close(&env, payer, id, &state)
     }
 }
 
@@ -168,18 +178,19 @@ fn hub(env: &Env) -> HubClient<'_> {
     HubClient::new(env, &address)
 }
 
-fn key(env: &Env, id: u64) -> Bytes {
-    Bytes::from_array(env, &id.to_be_bytes())
+fn key(env: &Env, payer: &Address, id: u64) -> Bytes {
+    (payer.clone(), id).to_xdr(env)
 }
 
 /// `state` is what was earned, or nothing if the stream comes back as it went.
-fn close(env: &Env, id: u64, state: &Bytes) -> Result<(), Error> {
-    let mut stream = Streams::stream(env.clone(), id)?;
+fn close(env: &Env, payer: Address, id: u64, state: &Bytes) -> Result<(), Error> {
+    let mut stream = Streams::stream(env.clone(), payer.clone(), id)?;
     stream.over = true;
     if !state.is_empty() {
         let earned: BytesN<16> = state.clone().try_into().map_err(|_| Error::BadState)?;
         stream.earned = Some(i128::from_be_bytes(earned.to_array()));
     }
-    env.storage().persistent().set(&Key::Stream(id), &stream);
+    let place = Key::Stream(payer, id);
+    env.storage().persistent().set(&place, &stream);
     Ok(())
 }
