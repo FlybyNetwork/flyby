@@ -34,7 +34,7 @@ mock.module("@flyby/sdk/bindings/stellar/auction/index.js", {
 });
 const { Bidder } = await import("./bidder.ts");
 const { copyFor, readCopy } = await import("./seal.ts");
-const { bid, open, reader, refund, settle } = Auction.v0_1;
+const { bid, open, reader, settle } = Auction.v0_1;
 const reads = nacl.box.keyPair();
 
 const home = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -73,7 +73,7 @@ test("what a player sells stays on their list, and is sold by whoever signed in"
   assert.equal((await bidder.lots()).lots.at(-1)!.id, 7n);
 });
 
-test("a page opens its own bid once the session says that bidding is over, and takes back what nobody opened", async (t) => {
+test("a page opens its own bid once the session says that bidding is over, at once if our program cannot", async (t) => {
   const { flyby } = session();
   let now = 0n;
   const ms = 1_000_000n;
@@ -83,33 +83,40 @@ test("a page opens its own bid once the session says that bidding is over, and t
   });
   const bidder = new Bidder(flyby, { home, app });
   const sent: [name: string, args: { seal?: Uint8Array; copy?: Uint8Array; amount?: bigint; salt?: Uint8Array }][] = [];
-  for (const [name, method] of Object.entries({ bid, open, refund, settle })) t.mock.method(method, "invocation", (_app: unknown, _gas: unknown, args: unknown) => [name, args]);
-  t.mock.method(reader, "view", async () => ({ value: reads.publicKey }));
+  for (const [name, method] of Object.entries({ bid, open, settle })) t.mock.method(method, "invocation", (_app: unknown, _gas: unknown, args: unknown) => [name, args]);
+  let there: { key: Uint8Array; at: bigint } | undefined = { key: reads.publicKey, at: 0n };
+  t.mock.method(reader, "view", async () => ({ value: there }));
   t.mock.method(bidder, "call" as never, async (args: typeof sent[0]) => void sent.push(args));
   await bidder.bid({ id: 0n, auction: 4n }, 5n);
   const { seal, copy } = sent.pop()![1];
   assert.equal(readCopy(reads, copy!)!.amount, 5n);
   const sale = { ends: 10_000n * ms, closes: 25_000n * ms, over: false };
-  let left: { seal: Uint8Array } | undefined = { seal: seal! };
-  t.mock.method(bidder, "look", async () => ({ sale, bid: left }));
+  const left = { seal: seal! };
+  t.mock.method(bidder, "look", async () => ({ sale, bid: left, reader: there }));
   // Everyone can read what is refused, so nothing goes out early.
   now = 9_999n * ms;
-  assert.equal(await bidder.tend(4n), 12_000n * ms);
-  now = 11_999n * ms;
+  assert.equal(await bidder.tend(4n), 10_000n * ms);
+  assert.equal(await bidder.tend(4n), 10_000n * ms);
+  now = 10_000n * ms;
+  assert.equal(await bidder.tend(4n), 15_000n * ms);
+  now = 14_999n * ms;
   await bidder.tend(4n);
   assert.equal(sent.length, 0);
-  now = 12_000n * ms;
+  now = 15_000n * ms;
   assert.ok(await bidder.tend(4n));
   const [name, { amount, salt }] = sent.pop()!;
   assert.deepEqual([name, amount, salt!.length], ["open", 5n, 32]);
+  // It lost its key, was not there yet when the bid was sealed, or is gone.
+  now = 10_000n * ms;
+  for (there of [{ key: new Uint8Array(32), at: now }, undefined, { key: reads.publicKey, at: now - 120_000n * ms }]) {
+    await bidder.tend(4n);
+    assert.equal(sent.pop()?.[0], "open");
+  }
   // Its timer stopped.
   now = 31_000n * ms;
   await bidder.tend(4n);
   assert.deepEqual(sent.splice(0).map(([name]) => name), ["settle"]);
   sale.over = true;
-  assert.equal(await bidder.tend(4n), undefined);
-  assert.deepEqual(sent.splice(0).map(([name]) => name), ["refund"]);
-  left = undefined;
   assert.equal(await bidder.tend(4n), undefined);
   assert.equal(sent.length, 0);
 });
@@ -125,25 +132,36 @@ test("a copy is for its reader alone, and nothing in it can be changed", () => {
   assert.equal(readCopy(reads, new Uint8Array()), undefined);
 });
 
-test("the bids of others come without an amount until they are opened, and one that was refused not at all", async () => {
+test("the bids of others come without an amount until they are opened, and it shows which ones went back", async (t) => {
   const { flyby } = session();
-  const event = (bidder: number, more: object) => ({ fields: { bidder: address(bidder), ...more } });
-  // The newest first. Two were refused, and one of them bid again.
-  const events = new Map<unknown, unknown[]>([
-    [auction.v0_1.BidEvent, [event(2, { seal: 22 }), event(6, { seal: 6 }), event(5, { seal: 5 }), event(8, { seal: 8 }), event(2, { seal: 2 })]],
-    [auction.v0_1.OpenEvent, [event(5, { amount: 31n })]],
-    [auction.v0_1.RefuseEvent, [event(8, {}), event(2, {})]],
-  ]);
-  Object.assign(flyby.client, { getContractEvents: async ({ event }: { event: unknown }) => ({ events: [...events.get(event)!] }) });
+  const { BidEvent, OpenEvent, RefuseEvent } = auction.v0_1;
+  const event = (kind: object, bidder: number, more = {}) => ({ event: { kind, fields: { bidder: address(bidder), ...more } }, blockHeight: 1n });
+  for (const kind of [BidEvent, OpenEvent, RefuseEvent]) {
+    t.mock.method(kind, "filter", () => ({}));
+    t.mock.method(kind, "decode", ((given: { kind: object }) => (given.kind === kind ? given : undefined)) as never);
+  }
+  // The newest first, and in between a page with none of them, as the session looks through a thousand events for one.
+  const pages = [
+    [event(OpenEvent, 5, { amount: 31n }), event(RefuseEvent, 2), event(BidEvent, 6, { seal: 6 })],
+    [],
+    [event(BidEvent, 5, { seal: 5 }), event(BidEvent, 2, { seal: 2 })],
+  ];
+  let asked = 0;
+  Object.assign(flyby.client, { getEvents: async ({ cursor }: { cursor?: string }) => (asked++, { events: pages[Number(cursor ?? 0)], nextCursor: String(Number(cursor ?? 0) + 1) }) });
+  const bidders = [2, 5, 6].map(address);
+  t.mock.method(Auction.v0_1.bidders, "view", (async ({ args }: { args: { auction: bigint; from: bigint } }) => ({ value: args.auction === 4n ? bidders.slice(Number(args.from)) : [] })) as never);
   const who = (bidder: number) => toBase58(address(bidder));
   const found = await new Bidder(flyby, { home, app }).bids(4n);
-  assert.deepEqual(found.toSorted((a, b) => Number(a.seal) - Number(b.seal)), [
-    { address: who(5), name: "", isMine: false, seal: 5, amount: 31n },
-    { address: who(6), name: "", isMine: false, seal: 6, amount: undefined },
-    { address: who(2), name: "You", isMine: true, seal: 22, amount: undefined },
+  assert.deepEqual(found, [
+    { address: who(2), name: "You", isMine: true, seal: 2, amount: undefined, isBack: true },
+    { address: who(5), name: "", isMine: false, seal: 5, amount: 31n, isBack: false },
+    { address: who(6), name: "", isMine: false, seal: 6, amount: undefined, isBack: false },
   ]);
+  assert.equal(asked, 3);
   const named = await new Bidder(flyby, { home, app }).bids(4n, [who(6)]);
   assert.equal(named.find(({ seal }) => Number(seal) === 6)!.name.replace("\u00ad", ""), "Computer");
+  assert.deepEqual(await new Bidder(flyby, { home, app }).bids(9n), []);
+  assert.equal(asked, 6);
 });
 
 test("nothing is approved if Stellar's server asks for more than the sale", async () => {

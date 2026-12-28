@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sealed bids: an auction where nobody sees your bid until bidding is over</title>
-    <meta name="description" content="Seal a bid. When the clock runs out all of them open, and the highest buys. Test money only." />
+    <title>Sealed bids: no other bidder sees your bid until bidding is over</title>
+    <meta name="description" content="Other bidders can't see your bid, only our program that opens them all when the clock runs out. The highest buys. Test money only." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Sealed bids" />
-    <meta property="og:title" content="Sealed bids: nobody sees your bid until bidding is over" />
-    <meta property="og:description" content="Seal a bid. When the clock runs out all of them open, and the highest buys. Test money only." />
+    <meta property="og:title" content="Sealed bids: no other bidder sees your bid until bidding is over" />
+    <meta property="og:description" content="Other bidders can't see your bid, only our program that opens them all when the clock runs out. The highest buys. Test money only." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -93,7 +93,7 @@
       <h2 id="about-name">How it works</h2>
       <ol>
         <li><strong>Seal.</strong> You send a hash of your bid and a secret number, and set the lot's top price aside, as everyone does. Neither says how much you bid.</li>
-        <li><strong>Open.</strong> With it goes a copy that only our own program can read. When bidding ends it opens every bid, and the contract checks each against its hash. Your page does the same if it is open.</li>
+        <li><strong>Open.</strong> With it goes a copy that only our own program can read. So other bidders can't see your bid, but our program can. When bidding ends it opens all of them at once, and the contract checks each against its hash. Your page opens yours if the program is down.</li>
         <li><strong>Pay.</strong> The highest bid buys, and of equal ones the first. The seller is paid on Stellar. All else comes back at once, also for a bid that nobody opened.</li>
       </ol>
       <p>So that there is always something for sale, a program of ours puts things up, and two computers, marked as such, bid on those and on nothing else.</p>
@@ -106,9 +106,9 @@
       </dl>
       <h3>What you have to trust</h3>
       <ul>
-        <li><strong>The operator.</strong> It holds the money, and could read your bid before the others open. It could also leave a bid out or call off a sale. If it goes silent, no money leaves without it.</li>
+        <li><strong>The operator.</strong> It holds the money, and has the key to every bid, so it can read yours early. It could also leave a bid out or call off a sale. If it goes silent, no money leaves without it.</li>
         <li><strong>The seller.</strong> They can call it off until it is sold, and everyone gets everything back. The contract does not deliver what was sold.</li>
-        <li><strong>Other bidders.</strong> One person can seal several bids. A bid that our program cannot read goes back at once, or they could wait for yours before they open theirs. While the program is down, they can.</li>
+        <li><strong>Other bidders.</strong> One person can seal several bids. A bid that our program cannot read goes back as the others open, or they could wait for yours before they open theirs. While the program is down, they can. A lot takes 64 bids, so they could also fill it.</li>
         <li><strong>The code.</strong> It is a prototype and nobody has audited it. Use test money only.</li>
       </ul>
       <h3>Build your own</h3>

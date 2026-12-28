@@ -59,7 +59,9 @@ globalThis.fetch = (async () => ({ json: async () => ({ app, seller: "HOUSE", bo
 const sales: Record<string, { ends: bigint; closes: bigint; over: boolean; best?: object }> = {};
 /** This player's bid in each while it is sealed, and all of them. */
 const mine: Record<string, object> = {};
-const others: Record<string, { name: string; isMine: boolean; amount?: bigint }[]> = {};
+const others: Record<string, { name: string; isMine: boolean; amount?: bigint; isBack?: boolean }[]> = {};
+/** Our program that opens the bids, if it is there. */
+let reader: object | undefined = {};
 /** Holds up the reads of the session. */
 let slow: Promise<void> | undefined;
 let funded = false;
@@ -69,12 +71,12 @@ const arrival = () => new Promise<void>((done) => { arrive = done; });
 const bids: unknown[][] = [];
 let refusal: string | undefined;
 mock.module("./bidder.ts", { namedExports: {
-  LEAST: TOKEN, START: 100, NAME: "auction",
+  LEAST: TOKEN, START: 100, NAME: "auction", opensAlone: (reader?: object) => !!reader,
   Bidder: class {
     lots = async () => ({ lots, more: false });
     address = "me";
     look = async (auction: bigint) => {
-      const found = { sale: sales[String(auction)], bid: mine[String(auction)] };
+      const found = { sale: sales[String(auction)], bid: mine[String(auction)], reader };
       await slow;
       return found;
     };
@@ -93,7 +95,8 @@ mock.module("./bidder.ts", { namedExports: {
     };
   },
 } });
-mock.module("../../signin.ts", { namedExports: { startSignIn: () => ({ who: {}, wanted: () => undefined, onChange() {} }), NotSignedIn: class extends Error {} } });
+const signIn = { who: {} as object | undefined, wanted: () => undefined, onChange() {} };
+mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn: class extends Error {} } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app },
   flyby: {
@@ -228,4 +231,69 @@ test("the bids are turned over one after the other, the lowest first, and only t
   assert.deepEqual(seen, ["0:00.0", "7 XLM", "12 XLM", "31 XLM"]);
   assert.equal(part("#phase").textContent, "Sold to the highest bid.");
   assert.equal(part("#mine").textContent, "You bid 12 XLM. The 50 set aside are back.");
+});
+
+test("an amount that is none, on a lot that closes meanwhile, leaves every button working", async () => {
+  [sales["11"], sales["12"], bids.length] = [open(), open(), 0];
+  await choose("Lot 1");
+  part("#amount").value = "3,5 XLM";
+  sales["11"] = { ...open(), ends: at(-1000) };
+  await press(part("#bid"));
+  ticks.forEach((tick) => tick());
+  await choose("Lot 2");
+  part("#amount").value = "3,5";
+  await press(part("#bid"));
+  assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 35_000_000n]]);
+});
+
+test("a bid that came too late goes to the next lot to the last place", async () => {
+  [sales["11"], bids.length] = [{ ...open(), ends: at(-1000) }, 0];
+  await choose("Lot 1");
+  sales["11"] = open();
+  await again();
+  sales["11"] = { ...open(), ends: at(-1000) };
+  part("#amount").value = "1.2345678";
+  await press(part("#bid"));
+  part("#amount").value = "1.2345678".slice(0, 9);
+  await again();
+  await press(part("#next"));
+  assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 12_345_678n]]);
+});
+
+test("what is filled in first can be bid as it is", async () => {
+  Object.assign(lots[1]!, { top: 2000n * TOKEN });
+  await choose("Lot 1");
+  part("#amount").value = "";
+  await choose("Lot 2");
+  assert.equal(part("#amount").value, "1000");
+  Object.assign(lots[1]!, { top: 50n * TOKEN });
+});
+
+test("a player is told to stay unless our program is there, and what became of a bid that nobody opened", async () => {
+  sales["11"] = open();
+  mine["11"] = { seal: 1 };
+  await choose("Lot 1");
+  assert.match(part("#mine").textContent, /It opens by itself, also if you leave/);
+  reader = undefined;
+  await again();
+  assert.match(part("#mine").textContent, /Keep this page open/);
+  delete mine["11"];
+  sales["11"] = { ...open(true), ends: at(-1000) };
+  others["11"] = [{ name: "You", isMine: true, isBack: true }];
+  await again();
+  assert.equal(part("#mine").textContent, "Your bid was not opened. The 50 XLM set aside are back.");
+  reader = {};
+  delete others["11"];
+});
+
+test("a lot that is full says so, and the bid can go to the next", async () => {
+  [sales["11"], refusal, bids.length] = [open(), "The auction refused it: Full", 0];
+  await choose("Lot 1");
+  part("#amount").value = "10";
+  await press(part("#bid"));
+  refusal = undefined;
+  assert.equal(part("#notice").textContent, "Lot 1 has as many bids as it can take.");
+  await again();
+  await press(part("#next"));
+  assert.deepEqual(bids, [[{ id: 2n, auction: 12n }, 10n * TOKEN]]);
 });

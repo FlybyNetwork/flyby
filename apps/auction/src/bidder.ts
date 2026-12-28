@@ -3,29 +3,45 @@
 import { bytes32, checkAllowed, clientOptions, type ContractSigner, engineAddress, type Flyby, gas, readOptions, signFor, type StellarSigner, toEngine, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import type { contract } from "@stellar/stellar-sdk";
-import { toBase58 } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
+import { past } from "../../past.ts";
 import { unsure } from "../../send.ts";
 import { Auction, auction as events } from "./auction.ts";
 import { copyFor, sealOf, type Secret } from "./seal.ts";
 
-const { sale, bidOf, reader, bid, open, refund, settle } = Auction.v0_1;
+const { sale, bidOf, bidders, reader, bid, open, settle } = Auction.v0_1;
 const { BidEvent, OpenEvent, RefuseEvent } = events.v0_1;
 /** What its keys in the browser start with. */
 export const NAME = "auction";
 export const START = 100;
 /** The lowest top price, as in contract/src/lib.rs. */
 export const LEAST = TOKEN;
-/** Its own bid is opened by a page only this long after the end, as our program does it at once for everybody. */
-const OURS_MS = 2000;
+/** Its own bid is opened by a page only this long after the end if our program is there, which does it at once for everybody. One
+ * that our program cannot read is opened right at the end, before that program gives it back. */
+const OURS_MS = 5000;
+/** Our program says every 45 seconds that it is there. */
+const AWAY_MS = 120_000;
 /** By then its timer would have ended a sale. */
 const LATE_MS = 5000;
 /** Where what was sealed is kept, by contract, session, lot and player. */
 const BIDS = "auction-bids-";
 /** None of two lists is lost: without its secret number a page cannot open a bid. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
+/** Most bidders in one answer from the session, as in contract/src/lib.rs. */
+export const BIDDERS = 30;
 /** Most lots in one answer from Stellar. */
 export const PAGE = 20n;
+
+/** What a page keeps of a bid it sealed: also the key it gave our program a copy for, none if there was no program. */
+export interface Kept extends Secret {
+  key?: Uint8Array;
+}
+type Reader = { key: Uint8Array; at: bigint } | undefined;
+/** Whether a bid opens without its page: our program is there at that time on the session, and can read it. Of one sealed
+ * elsewhere this page cannot tell, so it takes that for right. */
+export const opensAlone = (reader: Reader, kept: Kept | undefined, now: bigint) =>
+  !!reader && now < reader.at + BigInt(AWAY_MS) * 1_000_000n && (!kept?.key || String(kept.key) === String(reader.key));
 
 /** Whoever signed in, ready to approve what they sell. */
 export type Owner = StellarSigner | ContractSigner;
@@ -60,37 +76,42 @@ export class Bidder extends Account {
     return { lots, more: from > 0n };
   }
 
-  /** Everyone's bids, or the newest two hundred, in the order they came. An amount is there only once it was opened.
-   * `computers` are ours. */
+  /** Everyone's bids, in the order they came. An amount is there only once it was opened.
+   * One that `isBack` never was. `computers` are ours. */
   async bids(auction: bigint, computers: string[] = []) {
-    const about = {
-      addresses: [this.app], topics: { auction }, start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 200,
-    } as const;
     const { client } = this.flyby;
-    const [sealed, opened, refused] = await Promise.all([
-      client.getContractEvents({ event: BidEvent, ...about }),
-      client.getContractEvents({ event: OpenEvent, ...about }),
-      client.getContractEvents({ event: RefuseEvent, ...about }),
-    ]);
-    const amounts = new Map(opened.events.map(({ fields }) => [String(fields.bidder), fields.amount]));
-    const last = new Map(sealed.events.reverse().map(({ fields }) => [String(fields.bidder), fields]));
-    const times = (events: { fields: { bidder: Uint8Array } }[], who: string) => events.filter(({ fields }) => String(fields.bidder) === who).length;
-    return [...last].filter(([who]) => times(sealed.events, who) > times(refused.events, who)).map(([who, { bidder, seal }]) => {
+    let count = 0;
+    for (let page; !page || page.length === BIDDERS; count += page.length) {
+      page = (await bidders.view({ client, address: this.app, args: { auction, from: BigInt(count) } })).value;
+    }
+    if (!count) return [];
+    const [sealed, amounts, back] = [new Map<string, { bidder: ContractAddress; seal: Uint8Array }>(), new Map<string, bigint>(), new Set<string>()];
+    const about = { addresses: [this.app], topics: { auction } };
+    // From the newest back to the first bid, before which nothing was opened.
+    await past(client, [BidEvent.filter(about), OpenEvent.filter(about), RefuseEvent.filter(about)], (event) => {
+      const [bid, open, refused] = [BidEvent.decode(event), OpenEvent.decode(event), RefuseEvent.decode(event)];
+      if (bid) sealed.set(String(bid.fields.bidder), bid.fields);
+      if (open) amounts.set(String(open.fields.bidder), open.fields.amount);
+      if (refused) back.add(String(refused.fields.bidder));
+      return true;
+    }, () => sealed.size >= count);
+    return [...sealed].reverse().map(([who, { bidder, seal }]) => {
       const isMine = who === String(this.address);
       const address = toBase58(bidder);
       // It breaks there in a narrow column.
-      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : "", isMine, seal, amount: amounts.get(who) };
+      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : "", isMine, seal, amount: amounts.get(who), isBack: back.has(who) };
     });
   }
 
-  /** The auction and this player's bid, as they stand on the session. */
+  /** The auction, this player's bid and who else can open it, as they stand on the session. */
   async look(auction: bigint) {
     const ask = { client: this.flyby.client, address: this.app };
-    const [found, mine] = await Promise.all([
+    const [found, mine, { value: opener }] = await Promise.all([
       sale.view({ ...ask, args: { auction } }),
       bidOf.view({ ...ask, args: { auction, bidder: this.address } }),
+      reader.view({ ...ask, args: undefined }),
     ]);
-    return { sale: found.value ?? undefined, bid: mine.value ?? undefined };
+    return { sale: found.value ?? undefined, bid: mine.value ?? undefined, reader: opener ?? undefined };
   }
 
   async sell(seller: Owner, title: string, top: bigint, timeMs: number) {
@@ -111,34 +132,31 @@ export class Bidder extends Account {
 
   async bid({ id, auction }: { id: bigint; auction: bigint }, amount: bigint) {
     this.#remember(id);
+    const { value: opener } = await reader.view({ client: this.flyby.client, address: this.app, args: undefined });
     const secret = { amount, salt: crypto.getRandomValues(new Uint8Array(32)) };
     // Kept before it is sent, so that this page can open it too.
-    this.#keep(auction, [...this.#secrets(auction), secret]);
-    const [seal, { value: key }] = await Promise.all([
-      sealOf(auction, this.address, secret),
-      reader.view({ client: this.flyby.client, address: this.app, args: undefined }),
-    ]);
-    const copy = key ? copyFor(key, secret) : new Uint8Array();
+    this.#keep(auction, [...this.#secrets(auction), { ...secret, key: new Uint8Array(opener?.key ?? []) }]);
+    const [seal, copy] = [await sealOf(auction, this.address, secret), opener ? copyFor(opener.key, secret) : new Uint8Array()];
     await this.call(bid.invocation(this.app, gas(), { auction, seal, copy, buyer: toEngine(this.account) }), bid);
   }
 
-  /** Does by itself what else nobody might do for a lot of this player: opens their bid, ends a sale whose timer stopped,
-   * takes back what was put down. Gives the time on the session at which to look again, or nothing if there is no more to do. */
+  /** Does by itself what else nobody might do for a lot of this player: opens their bid, ends a sale whose timer stopped. Gives the time on the session at which to look again, or nothing if there is no more to do. */
   async tend(auction: bigint) {
     const now = await this.#time();
-    const { sale, bid } = await this.look(auction);
+    const { sale, bid, reader } = await this.look(auction);
     const after = (ms: number) => BigInt(ms) * 1_000_000n;
     if (!sale) return now + after(LATE_MS);
-    const args = { auction, bidder: this.address };
-    if (sale.over) {
-      if (bid) await this.call(refund.invocation(this.app, gas(), args), refund);
-      return;
-    }
+    if (sale.over) return;
+    const kept = bid && (await this.secret(auction, bid.seal));
     // Everyone can read a call that is refused, so none is sent before the session's own clock says that bidding is over.
-    if (now < sale.ends + after(OURS_MS)) return sale.ends + after(OURS_MS);
+    if (now < sale.ends) return sale.ends;
+    const due = sale.ends + after(opensAlone(reader, kept, now) ? OURS_MS : 0);
+    if (now < due) return due;
     if (now > sale.closes + after(LATE_MS)) await this.call(settle.invocation(this.app, gas(), { auction }), settle);
-    const secret = bid && now < sale.closes ? await this.secret(auction, bid.seal) : undefined;
-    if (secret) await this.call(open.invocation(this.app, gas(), { ...args, amount: secret.amount, salt: bytes32(secret.salt) }), open);
+    if (kept && now < sale.closes) {
+      const secret = { amount: kept.amount, salt: bytes32(kept.salt) };
+      await this.call(open.invocation(this.app, gas(), { auction, bidder: this.address, ...secret }), open);
+    }
     return now + after(OURS_MS);
   }
 
@@ -164,9 +182,9 @@ export class Bidder extends Account {
 
   #place = (auction: bigint) => this.mine(`${BIDS}${this.#home}-${this.flyby.status.operator}-${auction}`, both);
 
-  #secrets(auction: bigint): Secret[] {
-    const saved: { amount: string; salt: number[] }[] = JSON.parse(localStorage.getItem(this.#place(auction)) ?? "[]");
-    return saved.map(({ amount, salt }) => ({ amount: BigInt(amount), salt: Uint8Array.from(salt) }));
+  #secrets(auction: bigint): Kept[] {
+    const saved: { amount: string; salt: number[]; key?: number[] }[] = JSON.parse(localStorage.getItem(this.#place(auction)) ?? "[]");
+    return saved.map(({ amount, salt, key }) => ({ amount: BigInt(amount), salt: Uint8Array.from(salt), key: key && Uint8Array.from(key) }));
   }
 
   /** What this browser sealed as `seal`, if it still knows. */
@@ -174,8 +192,8 @@ export class Bidder extends Account {
     for (const secret of this.#secrets(auction)) if (String(await sealOf(auction, this.address, secret)) === String(seal)) return secret;
   }
 
-  #keep(auction: bigint, secrets: Secret[]) {
-    const plain = secrets.map(({ amount, salt }) => ({ amount: String(amount), salt: [...salt] }));
+  #keep(auction: bigint, secrets: Kept[]) {
+    const plain = secrets.map(({ amount, salt, key }) => ({ amount: String(amount), salt: [...salt], key: key && [...key] }));
     localStorage.setItem(this.#place(auction), JSON.stringify(plain));
   }
 

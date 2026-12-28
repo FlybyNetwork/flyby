@@ -11,7 +11,7 @@ import { Auction } from "../src/auction.ts";
 import { PAGE } from "../src/bidder.ts";
 import { copyFor, sealOf } from "../src/seal.ts";
 
-const { sale: saleOf, bidOf, reader, bid } = Auction.v0_1;
+const { sale: saleOf, bidOf, reader, bid, settle } = Auction.v0_1;
 export const NAMES = [
   "A red kite", "A brass compass", "A paper boat", "A blue lamp", "A tin robot", "A jar of marbles", "A wooden whistle", "A map of the Moon",
 ];
@@ -32,6 +32,8 @@ const LEAD_MS = 10_000;
 const LOTS = 4;
 /** One that has not by now never will. */
 const LOST_MS = 600_000;
+/** A sale this long past its end has lost its timer. */
+const LATE_MS = 5000;
 /** A session makes about two blocks a second while it rests, and ours and other programs' calls add a few. With someone
  * there it makes ten at least. */
 const RESTING = 8;
@@ -115,7 +117,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
       // It may be called off before.
       if (left > 0) return Date.now() + Math.min(left, 30_000);
     }
-    if (saved.lots.length >= LOTS) return Date.now() + 30_000;
+    if (saved.lots.filter((lot) => lot.app === app).length >= LOTS) return Date.now() + 30_000;
     await flyby.hasRoom();
     const title = NAMES[Number(count % BigInt(NAMES.length))]!;
     const id = (await (await shop.open({ seller: owner.publicKey(), title, top: MOST, time_ms: LENGTH_MS })).signAndSend()).result.unwrap();
@@ -137,13 +139,18 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     const now = Date.now();
     if (!sale) return now - at > LOST_MS ? undefined : now + 1000;
     if (sale.over) return;
+    // It has to end also without a bid, for which the opener would look.
+    if (i === 0 && now > ms(sale.closes) + LATE_MS) {
+      await run(wallet, settle.invocation(address, gas(), { auction }), settle);
+      return now + LOOK_MS;
+    }
     const [{ amount, salt, bidMs }, ends] = [plan(saved.bidders[i]!.engine, of, number), ms(sale.ends)];
     if (mine || now >= ends) return Math.max(ends, now) + LOOK_MS;
     const due = ends - LENGTH_MS + bidMs;
     if (now < due) return due;
-    const { value: key } = await reader.view({ client, address, args: undefined });
-    if (!key || saved.app !== of || (await flyby.balance(coin, me)) < sale.top) return ends;
-    const [seal, copy] = [await sealOf(auction, me, { amount, salt }), copyFor(key, { amount, salt })];
+    const { value: opener } = await reader.view({ client, address, args: undefined });
+    if (!opener || saved.app !== of || (await flyby.balance(coin, me)) < sale.top) return ends;
+    const [seal, copy] = [await sealOf(auction, me, { amount, salt }), copyFor(opener.key, { amount, salt })];
     await run(wallet, bid.invocation(address, gas(), { auction, seal, copy, buyer: toEngine(owner.publicKey()) }), bid);
     return ends + LOOK_MS;
   }
@@ -158,7 +165,11 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
       const names = wallets.map((_, i) => `${lot.app} ${lot.auction} ${i}`);
       for (const [i, name] of names.entries()) {
         if (Date.now() < (due.get(name) ?? 0)) continue;
-        due.set(name, await step(lot, i).then((next) => next ?? Infinity, (e) => (failed(`lot ${name}`, e), Date.now() + LOOK_MS)));
+        due.set(name, await step(lot, i).then((next) => next ?? Infinity, (e) => {
+          failed(`lot ${name}`, e);
+          // A contract from before may be laid out in another way.
+          return Date.now() - lot.at > LOST_MS ? Infinity : Date.now() + LOOK_MS;
+        }));
       }
       if (names.some((name) => due.get(name) !== Infinity)) continue;
       for (const name of names) due.delete(name);

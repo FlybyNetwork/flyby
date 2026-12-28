@@ -12,6 +12,6 @@ await launch({
   Home,
   initialize: (at, { port, home, tasks, xlm }) =>
     Auction.v0_1.initialize.invocation(at, gas(), { config: { port, home, tasks, token: xlm } }),
-  waysOut: [Auction.v0_1.open, Auction.v0_1.refuse, Auction.v0_1.settle, Auction.v0_1.refund],
+  waysOut: [Auction.v0_1.open, Auction.v0_1.openAll, Auction.v0_1.settle],
   join: (home, session) => home.set_session(session),
 });

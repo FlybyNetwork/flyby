@@ -7,10 +7,13 @@
 //! highest opened so far.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
 use thruput_sdk::crypto::sha256;
-use thruput_sdk::storage::{Balance, Deletable, Map, Value};
+use thruput_sdk::storage::{Deletable, Map, Value};
 use thruput_sdk::*;
 
 thruput_sdk::declare_mock_contract!();
@@ -27,6 +30,10 @@ pub const MOST_STALLS: u32 = 3;
 pub const LEAST: i128 = 10_000_000;
 /// How long bids can be opened. It is over sooner once all of them are.
 pub const OPENING_MS: u64 = 15_000;
+/// As many as one call surely opens, so that who wins never hangs on how many bids there are.
+pub const MOST_BIDS: usize = 64;
+/// How many bidders fit in one answer of the session, which has 1,024 bytes at most.
+pub const PAGE: usize = 30;
 
 #[contract_exception]
 pub enum AuctionError {
@@ -45,8 +52,8 @@ pub enum AuctionError {
     /// This is not what was sealed.
     WrongSeal = 9,
     BadAmount = 10,
-    /// What is still sealed comes back once the auction is over.
-    NotOver = 11,
+    /// It has `MOST_BIDS`.
+    Full = 11,
 }
 
 /// A bid's amount and salt, sealed for whoever opens the bids: only they can read it.
@@ -93,11 +100,28 @@ pub struct Sale {
 
 /// A bid that nobody has opened yet.
 #[contract_type]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bid {
     pub seal: [u8; 32],
     pub buyer: StellarAddress,
     pub at: TimePoint,
+    pub copy: Copy,
+}
+
+/// Everyone who bid, in the order they came, and how many of the bids are still sealed.
+#[contract_type]
+#[derive(Clone, Debug, Default)]
+pub struct Roster {
+    pub bidders: Vec<ContractAddress>,
+    pub sealed: u32,
+}
+
+/// What the opener read in a copy.
+#[contract_type]
+pub struct Opened {
+    pub bidder: ContractAddress,
+    pub amount: i128,
+    pub salt: [u8; 32],
 }
 
 #[derive(Event, Clone, Debug)]
@@ -117,7 +141,8 @@ pub struct OpenEvent {
     pub amount: i128,
 }
 
-/// Its copy did not say what is in the seal, so the bidder got everything back.
+/// The bidder got everything back, unopened: the copy did not say what is in the seal, nobody
+/// opened it in time, or the auction was called off.
 #[derive(Event, Clone, Debug)]
 pub struct RefuseEvent {
     #[topic]
@@ -131,6 +156,16 @@ pub struct OverEvent {
     #[topic]
     pub auction: u64,
     pub best: Option<Best>,
+}
+
+/// Whoever opens the bids.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reader {
+    /// What copies are sealed for, an X25519 key.
+    pub key: [u8; 32],
+    /// When it last said that it is there.
+    pub at: TimePoint,
 }
 
 /// The last look at an auction.
@@ -148,16 +183,14 @@ pub struct Auction {
     config: Value<Config>,
     /// Who deployed this, and opens the bids.
     opener: Value<ContractAddress>,
-    /// What copies are sealed for, an X25519 key.
-    reader: Value<[u8; 32]>,
+    reader: Value<Reader>,
     /// By delegation.
     sales: Map<u64, Value<Sale>>,
     /// When lost time was last looked for. Apart from the sale, so that a look does not
     /// clash with a bid being opened.
     looks: Map<u64, Value<Look>>,
     bids: Map<(u64, ContractAddress), Value<Bid>>,
-    /// How many bids are still sealed. A balance, so that any number can come in one block.
-    sealed: Map<u64, Balance>,
+    rosters: Map<u64, Value<Roster>>,
 }
 
 /// What a bidder publishes while bidding is open. The salt keeps others from
@@ -185,41 +218,98 @@ fn encode(best: Option<Best>) -> State {
     state.or_throw(AuctionError::BadState)
 }
 
-impl Auction {
-    fn find(&self, auction: u64) -> Sale {
-        let sale = self.sales.at(&auction).try_get().none_if_missing();
-        sale.or_throw(AuctionError::NotHere)
-    }
+/// Whether no bid can be opened any more.
+fn is_done(sale: &Sale, roster: &Roster) -> bool {
+    let now = get_block_timepoint();
+    now >= sale.closes || now >= sale.ends && roster.sealed == 0
+}
 
+impl Auction {
     fn check_opener(&self) {
         ensure(get_caller() == self.opener.get(), AuctionError::NotAllowed);
     }
 
     fn running(&self, auction: u64) -> Sale {
-        let sale = self.find(auction);
-        ensure(!sale.over, AuctionError::NotHere);
+        let sale = self.sale(auction).filter(|sale| !sale.over);
+        sale.or_throw(AuctionError::NotHere)
+    }
+
+    /// An auction whose bids can be opened now.
+    fn opening(&self, auction: u64) -> Sale {
+        let sale = self.running(auction);
+        let now = get_block_timepoint();
+        let is_time = now >= sale.ends && now < sale.closes;
+        ensure(is_time, AuctionError::WrongTime);
         sale
     }
 
-    fn sealed_bid(&self, auction: u64, bidder: &ContractAddress) -> Bid {
-        let bid = self.bid_of(auction, bidder);
-        bid.or_throw(AuctionError::NoBid)
+    fn roster(&self, auction: u64) -> Roster {
+        let roster = self.rosters.at(&auction).try_get().none_if_missing();
+        roster.unwrap_or_default()
     }
 
-    /// Takes a bid out of those still sealed.
-    fn unseal(&mut self, auction: u64, bidder: &ContractAddress) {
+    /// Takes a bid out of those still sealed, if it is one of them.
+    fn take(&mut self, auction: u64, roster: &mut Roster, bidder: &ContractAddress) -> Option<Bid> {
+        let bid = self.bid_of(auction, bidder)?;
         self.bids.at_mut(&(auction, *bidder)).delete_exclusive();
-        self.sealed.at_mut(&auction).decrease(1);
+        roster.sealed -= 1;
+        Some(bid)
     }
 
     fn pay(&self, bidder: &ContractAddress, amount: i128) {
         self.config.get().token.client().transfer(bidder, amount);
     }
 
-    /// Whether no bid can be opened any more.
-    fn is_done(&self, auction: u64, sale: &Sale) -> bool {
-        let now = get_block_timepoint();
-        now >= sale.closes || now >= sale.ends && self.sealed.at(&auction).get() == 0
+    fn give_back(&self, auction: u64, bidder: &ContractAddress, sale: &Sale) {
+        self.pay(bidder, sale.top);
+        log_event(&RefuseEvent {
+            auction,
+            bidder: *bidder,
+        });
+    }
+
+    /// Counts an opened bid. Whoever is outbid gets everything back at once. Of equal
+    /// bids, the first one sealed buys.
+    fn count(
+        &self,
+        auction: u64,
+        sale: &mut Sale,
+        bidder: &ContractAddress,
+        bid: &Bid,
+        amount: i128,
+    ) {
+        log_event(&OpenEvent {
+            auction,
+            bidder: *bidder,
+            amount,
+        });
+        let new = Best {
+            bidder: *bidder,
+            buyer: bid.buyer,
+            amount,
+            at: bid.at,
+        };
+        let is_best = sale
+            .best
+            .is_none_or(|best| (amount, best.at) > (best.amount, bid.at));
+        let outbid = if is_best {
+            sale.best.replace(new)
+        } else {
+            Some(new)
+        };
+        if let Some(outbid) = outbid {
+            self.pay(&outbid.bidder, sale.top);
+        }
+    }
+
+    /// Ends the auction if all bids are open by now, and else keeps what is new.
+    fn go_on(&mut self, auction: u64, sale: Sale, roster: Roster) {
+        if is_done(&sale, &roster) {
+            return self.finish(auction, sale, roster, true);
+        }
+        self.rosters.at_mut(&auction).set_exclusive(&roster);
+        // Exclusive, so the higher of two bids in one block is not lost.
+        self.sales.at_mut(&auction).set_exclusive(&sale);
     }
 
     /// An auction stands still while the session is away, or a better bid could have
@@ -251,7 +341,13 @@ impl Auction {
         true
     }
 
-    fn finish(&mut self, auction: u64, mut sale: Sale, is_sold: bool) {
+    /// What is still sealed goes back.
+    fn finish(&mut self, auction: u64, mut sale: Sale, mut roster: Roster, is_sold: bool) {
+        for bidder in core::mem::take(&mut roster.bidders) {
+            if roster.sealed > 0 && self.take(auction, &mut roster, &bidder).is_some() {
+                self.give_back(auction, &bidder, &sale);
+            }
+        }
         let Config { port, token, .. } = self.config.get();
         if let Some(Best { bidder, amount, .. }) = sale.best {
             let price = if is_sold { amount } else { 0 };
@@ -284,14 +380,15 @@ impl Auction {
         self.opener.set_exclusive(&get_caller());
     }
 
-    /// Sets what copies are sealed for. A bid that is not opened by whoever has the
-    /// key can still be opened by its bidder.
-    pub fn read_with(&mut self, reader: [u8; 32]) {
+    /// Sets what copies are sealed for. The opener calls it again and again, so that a page can tell a
+    /// bidder who may not leave: a bid that nobody else opens can still be opened by its bidder.
+    pub fn read_with(&mut self, key: [u8; 32]) {
         self.check_opener();
-        self.reader.set_exclusive(&reader);
+        let at = get_block_timepoint();
+        self.reader.set_exclusive(&Reader { key, at });
     }
 
-    pub fn reader(&self) -> Option<[u8; 32]> {
+    pub fn reader(&self) -> Option<Reader> {
         self.reader.try_get().none_if_missing()
     }
 
@@ -302,6 +399,12 @@ impl Auction {
     pub fn bid_of(&self, auction: u64, bidder: &ContractAddress) -> Option<Bid> {
         let slot = self.bids.at(&(auction, *bidder));
         slot.try_get().none_if_missing()
+    }
+
+    /// Who bid, some at a time: all but the first `from` of them, as far as they fit in one answer.
+    pub fn bidders(&self, auction: u64, from: u32) -> Vec<ContractAddress> {
+        let bidders = self.roster(auction).bidders.into_iter();
+        bidders.skip(from as usize).take(PAGE).collect()
     }
 
     /// Seals a bid, one for each bidder, and puts down the lot's top price. `copy`
@@ -315,9 +418,18 @@ impl Auction {
             self.bid_of(auction, &bidder).is_none(),
             AuctionError::AlreadyBid,
         );
+        let mut roster = self.roster(auction);
+        ensure(roster.bidders.len() < MOST_BIDS, AuctionError::Full);
+        roster.bidders.push(bidder);
+        roster.sealed += 1;
+        self.rosters.at_mut(&auction).set_exclusive(&roster);
         let mut slot = self.bids.at_mut(&(auction, bidder));
-        slot.set_exclusive(&Bid { seal, buyer, at });
-        self.sealed.at_mut(&auction).lazy_increase(1);
+        slot.set_exclusive(&Bid {
+            seal,
+            buyer,
+            at,
+            copy: copy.clone(),
+        });
         let token = self.config.get().token.client();
         token.transfer_from(&bidder, &get_current_address(), sale.top);
         log_event(&BidEvent {
@@ -328,72 +440,47 @@ impl Auction {
         });
     }
 
-    /// Opens a bid once bidding is over. Anyone can who knows what is in it, so its bidder
-    /// need not be there. Whoever is outbid gets everything back at once. Of equal
-    /// bids, the first one sealed buys.
+    /// Opens one bid once bidding is over. Anyone can who knows what is in it, so its bidder
+    /// needs no opener.
     pub fn open(&mut self, auction: u64, bidder: &ContractAddress, amount: i128, salt: [u8; 32]) {
-        let mut sale = self.running(auction);
-        let now = get_block_timepoint();
+        let mut sale = self.opening(auction);
+        let mut roster = self.roster(auction);
+        let bid = self.take(auction, &mut roster, bidder);
+        let bid = bid.or_throw(AuctionError::NoBid);
         ensure(
-            now >= sale.ends && now < sale.closes,
-            AuctionError::WrongTime,
-        );
-        let Bid {
-            seal: sealed,
-            buyer,
-            at,
-        } = self.sealed_bid(auction, bidder);
-        ensure(
-            sealed == seal(auction, bidder, amount, &salt),
+            bid.seal == seal(auction, bidder, amount, &salt),
             AuctionError::WrongSeal,
         );
         ensure(amount > 0 && amount <= sale.top, AuctionError::BadAmount);
-        self.unseal(auction, bidder);
-        log_event(&OpenEvent {
-            auction,
-            bidder: *bidder,
-            amount,
-        });
-        let bid = Best {
-            bidder: *bidder,
-            buyer,
-            amount,
-            at,
-        };
-        let is_best = sale
-            .best
-            .is_none_or(|best| (amount, best.at, best.bidder) > (best.amount, at, *bidder));
-        let outbid = if is_best {
-            sale.best.replace(bid)
-        } else {
-            Some(bid)
-        };
-        if let Some(outbid) = outbid {
-            self.pay(&outbid.bidder, sale.top);
-        }
-        if self.is_done(auction, &sale) {
-            self.finish(auction, sale, true);
-        } else if is_best {
-            // Exclusive, so the higher of two bids in one block is not lost.
-            self.sales.at_mut(&auction).set_exclusive(&sale);
-        }
+        self.count(auction, &mut sale, bidder, &bid, amount);
+        self.go_on(auction, sale, roster);
     }
 
-    /// Gives a bid back whose copy does not open its seal. Else one person could seal
-    /// many, wait for the others to open, and open only the cheapest that wins.
-    pub fn refuse(&mut self, auction: u64, bidder: &ContractAddress) {
+    /// Opens all that the opener could read, at once. One that is not as it was sealed goes back in the
+    /// same call. Else one person could seal many, wait for the others to open, and open
+    /// only the cheapest that wins.
+    pub fn open_all(&mut self, auction: u64, bids: Vec<Opened>) {
         self.check_opener();
-        let sale = self.running(auction);
-        self.sealed_bid(auction, bidder);
-        self.unseal(auction, bidder);
-        self.pay(bidder, sale.top);
-        log_event(&RefuseEvent {
-            auction,
-            bidder: *bidder,
-        });
-        if self.is_done(auction, &sale) {
-            self.finish(auction, sale, true);
+        let mut sale = self.opening(auction);
+        let mut roster = self.roster(auction);
+        for Opened {
+            bidder,
+            amount,
+            salt,
+        } in &bids
+        {
+            // Its bidder may have opened it first.
+            let Some(bid) = self.take(auction, &mut roster, bidder) else {
+                continue;
+            };
+            let is_right = *amount > 0 && *amount <= sale.top;
+            if is_right && bid.seal == seal(auction, bidder, *amount, salt) {
+                self.count(auction, &mut sale, bidder, &bid, *amount);
+            } else {
+                self.give_back(auction, bidder, &sale);
+            }
         }
+        self.go_on(auction, sale, roster);
     }
 
     /// Pays the seller and sends the result home. The timer does this; anyone
@@ -405,17 +492,9 @@ impl Auction {
             let tasks = self.config.get().tasks;
             return tasks.client().schedule(auction, BEAT_MS, u32::MAX);
         }
-        ensure(self.is_done(auction, &sale), AuctionError::WrongTime);
-        self.finish(auction, sale, true);
-    }
-
-    /// Gives back what was put down for a bid that nobody opened. Anyone can call it.
-    pub fn refund(&mut self, auction: u64, bidder: &ContractAddress) {
-        let sale = self.find(auction);
-        ensure(sale.over, AuctionError::NotOver);
-        self.sealed_bid(auction, bidder);
-        self.unseal(auction, bidder);
-        self.pay(bidder, sale.top);
+        let roster = self.roster(auction);
+        ensure(is_done(&sale, &roster), AuctionError::WrongTime);
+        self.finish(auction, sale, roster, true);
     }
 }
 
@@ -466,7 +545,8 @@ impl FlybyApp for Auction {
             AuctionError::NotAllowed,
         );
         let sale = self.running(delegation);
-        self.finish(delegation, sale, false);
+        let roster = self.roster(delegation);
+        self.finish(delegation, sale, roster, false);
     }
 }
 
@@ -481,10 +561,14 @@ impl FlybyTick for Auction {
         let Some(mut sale) = self.sale(auction).filter(|sale| !sale.over) else {
             return false;
         };
-        if self.was_away(auction, &mut sale, false) || !self.is_done(auction, &sale) {
+        if self.was_away(auction, &mut sale, false) {
             return true;
         }
-        self.finish(auction, sale, true);
+        let roster = self.roster(auction);
+        if !is_done(&sale, &roster) {
+            return true;
+        }
+        self.finish(auction, sale, roster, true);
         false
     }
 }

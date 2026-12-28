@@ -11,7 +11,7 @@ import { patient } from "../../patient.ts";
 import { ended, unsure } from "../../send.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { Bidder, LEAST, NAME, type Owner } from "./bidder.ts";
+import { Bidder, LEAST, NAME, opensAlone, type Owner } from "./bidder.ts";
 
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
@@ -33,7 +33,7 @@ type Seen = Awaited<ReturnType<Bidder["look"]>> & {
   /** What this browser sealed. */
   secret: Awaited<ReturnType<Bidder["secret"]>>;
 };
-const NOTHING: Seen = { sale: undefined, bid: undefined, secret: undefined, bids: [] };
+const NOTHING: Seen = { sale: undefined, bid: undefined, reader: undefined, secret: undefined, bids: [] };
 let seen = NOTHING;
 /** Whether `seen` is of the chosen auction yet. */
 let looked = false;
@@ -71,7 +71,7 @@ let selling = false;
 /** Another one to bid on, once the chosen one is over. */
 let next: { id: bigint; auction: bigint; title: string; top: bigint; ends: bigint } | undefined;
 /** What was typed for a lot that closed before the bid was in. The next lot can have it. */
-let missed: string | undefined;
+let missed: bigint | undefined;
 /** Whether there is nothing more for this player to do with the chosen one. */
 const isDone = () => listed && (!lot() || ["over", "gone", "elsewhere"].includes(phase()));
 /** Where the chosen auction is. A lot reaches the session some seconds after it is put up. */
@@ -173,14 +173,15 @@ function tick() {
   $("clock").classList.toggle("won", now === "over" && isBest());
 }
 /** What was typed for the lot before, or the most this one takes. */
-const least = ({ top }: { top: bigint }) => (typed(missed!) < top ? typed(missed!) : top);
+const least = ({ top }: { top: bigint }) => (missed! < top ? missed! : top);
 
 /** The most columns there is room for. */
 const COLUMNS = 10;
 /** A column for each bid, all alike while they are sealed. An opened one drops to its amount. */
 function columns() {
   const { bids, bid, secret, sale } = seen;
-  const all = bid && !bids.some((b) => b.isMine) ? [...bids, { address: "", name: "You", isMine: true, amount: undefined }] : bids;
+  const all: Pick<typeof bids[number], "address" | "name" | "isMine" | "amount">[] = bids.filter((b) => b.isMine || !b.isBack);
+  if (bid && !all.some((b) => b.isMine)) all.push({ address: "", name: "You", isMine: true, amount: undefined });
   const [turns, count] = [opened(), turned()];
   const best = phase() === "over" ? sale?.best?.amount : undefined;
   /** Of two alike, the first to be sealed counts as the higher. */
@@ -206,17 +207,17 @@ function columns() {
 const isBest = () => String(seen.sale?.best?.bidder) === String(me.address);
 /** What this player has in it. */
 function mine() {
-  const { sale, bid, secret, bids } = seen;
+  const { bid, secret, bids, reader } = seen;
   const own = bids.find(({ isMine }) => isMine);
   if (!bid && !own) return "";
   const top = xlm(lot()!.top);
   if (phase() === "over") {
     if (isBest()) return "";
     if (own?.amount !== undefined) return `You bid ${xlm(own.amount)} XLM. The ${top} set aside are back.`;
-    return sale?.best ? `Your bid was not opened in time. The ${top} XLM set aside come back.` : `The ${top} XLM set aside come back.`;
+    return `Your bid was not opened. The ${top} XLM set aside are back.`;
   }
   if (phase() !== "bidding") return "";
-  return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. ${house ? "It opens by itself, also if you leave." : "Keep this page open, as it opens your bid."}`;
+  return `You sealed ${secret ? `${xlm(secret.amount)} XLM` : "a bid"}. ${opensAlone(reader, secret, time()) ? "It opens by itself, also if you leave." : "Keep this page open, as it opens your bid."}`;
 }
 
 function told() {
@@ -231,9 +232,9 @@ function told() {
     }
     case "gone": return "It never reached the session, so nobody could bid.";
     case "coming": return "On its way to the session.";
-    case "bidding": return "Nobody sees a bid until the clock runs out. Then all of them open, and the highest buys.";
+    case "bidding": return `No other bidder sees your bid until the clock runs out. ${seen.reader ? "Our program can, as it opens them all then." : "Then all of them open."}`;
     case "opening":
-      return time() < sale!.ends + 3_000_000_000n || sale!.over ? "The bids open, the lowest first."
+      return time() < sale!.ends + 7_000_000_000n || sale!.over ? "The bids open, the lowest first."
         : `${opened().length} of ${bids.length} bids are open. The others have ${seconds(sale!.closes)} s left.`;
     default:
       if (!sale?.best) return bids.length ? "No bid was opened." : "Nobody bid on it.";
@@ -319,7 +320,7 @@ function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof rea
   if (found && id === chosen) {
     // Whoever comes later sees what came of it at once.
     if (looked && !seen.sale?.over && !opened().length && found.bids.some(({ amount }) => amount !== undefined)) opening = { id: id!, at: performance.now() };
-    else if (!looked) $<HTMLInputElement>("amount").value ||= xlm(lot()!.top / 2n);
+    else if (!looked) $<HTMLInputElement>("amount").value ||= xlm(lot()!.top / 2n).replaceAll(",", "");
     [seen, looked] = [found, true];
   }
   draw();
@@ -345,13 +346,13 @@ let coming: Promise<void> | undefined;
 const money = () => (coming ??= patient(() => me.start(() => {}, () => {}), (text) => say(text)).then(again).finally(() => { coming = undefined; }));
 
 const FORM = ["amount", "what", "price", "time"];
-/** Offers what was typed for a lot that takes it no more to the next one. */
-function miss(amount: string, title: string) {
+/** Offers what was typed for a lot that takes it no more to the next one, if it is an amount. */
+function miss(amount: bigint | undefined, title: string, why = `Bidding on ${title} closed before your bid was in.`) {
   missed = amount;
   again().catch(console.warn);
-  return `Bidding on ${title} closed before your bid was in.`;
+  return why;
 }
-const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(value("amount"), lot()!.title.toString()));
+const off = (id: string) => say(id !== "bid" || !lot() ? "" : seen.bid ? "You have a bid on this one already." : miss(amountIn(value("amount")), lot()!.title.toString()));
 signInFirst(signIn, document, "#sell, #bid, #next, #cancel, #out", (id) =>
   ["sell", "bid"].includes(id) ? JSON.stringify({ id, on: String(chosen), form: FORM.map(value) }) : undefined, off);
 /** Whoever is signed in finds the money there before the first bid. */
@@ -415,23 +416,21 @@ on("older", "Looking further back", async () => {
   return "";
 });
 /** Seals a bid on a lot, whichever is chosen by the time that the money is there. */
-async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, typedIn: string) {
-  const amount = amountIn(typedIn);
-  if (!amount) return "Enter an amount above zero.";
+async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, amount: bigint) {
   if (amount > top) return `Bids here go up to ${xlm(top)} XLM.`;
   if (!ready) {
     await money();
     say("Sealing your bid");
   }
   const { sale } = await me.look(auction);
-  if (!sale || sale.over || time() >= sale.ends) return miss(typedIn, title.toString());
+  if (!sale || sale.over || time() >= sale.ends) return miss(amount, title.toString());
   if (balance < top) return `Every bidder sets the top price of ${xlm(top)} XLM aside, and you have ${xlm(balance)}.`;
   const call = () => me.bid({ id, auction }, amount);
   try {
     if (chosen === id && looked) {
       // Shown at once, and put back if the session refuses.
       const [was, had] = [seen, balance];
-      const hope = seen = { ...seen, bid: { at: 0n }, secret: { amount } } as unknown as Seen, left = balance -= top;
+      const hope = seen = { ...seen, bid: { at: 0n }, secret: { amount, key: seen.reader?.key ?? new Uint8Array() } } as unknown as Seen, left = balance -= top;
       draw();
       await guess.until(call, () => {
         if (seen === hope) seen = was;
@@ -440,15 +439,16 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
     } else await call().then(again);
   } catch (e) {
     // By the session's clock, which can be a little ahead of this one.
-    if (/WrongTime|NotHere/.test((e as Error).message)) return miss(typedIn, title.toString());
+    if (/WrongTime|NotHere/.test((e as Error).message)) return miss(amount, title.toString());
+    if (/Full/.test((e as Error).message)) return miss(amount, title.toString(), `${title} has as many bids as it can take.`);
     throw e;
   }
   missed = undefined;
   return chosen === id ? heard("Your bid is sealed.") : `Your bid on ${title} is sealed.`;
 }
-on("bid", "Sealing your bid", () => place(lot()!, value("amount")));
+on("bid", "Sealing your bid", () => place(lot()!, typed(value("amount"))));
 on("next", "", async () => {
-  const [to, amount] = [next!, missed && xlm(least(next!))];
+  const [to, amount] = [next!, missed && least(next!)];
   choose(to.id);
   if (!amount) return "";
   say("Sealing your bid");
@@ -482,7 +482,7 @@ const { again } = flyby.watch({
 /** When this player's lots need another look, by the session's clock. */
 const looks = new Map<bigint, bigint | undefined>();
 let isTending = false;
-/** Opens this player's bids and takes back what was set aside, if nobody else does. */
+/** Opens this player's bids and ends their sales, if nobody else does. */
 async function tend() {
   if (!signIn.who || isTending) return;
   isTending = true;
@@ -505,7 +505,7 @@ part(".back").onclick = () => {
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(tick, 50);
-setInterval(tend, 1000);
+setInterval(tend, 250);
 setInterval(() => again().catch(console.warn), 3000);
 const often = () => stellar().catch(console.warn).finally(() => setTimeout(often, 4000));
 often();

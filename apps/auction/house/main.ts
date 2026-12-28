@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
+import { watchRest } from "../../rest.ts";
 import { load } from "../../saved.ts";
 import { startHouse } from "./house.ts";
 import { startOpener } from "./opener.ts";
@@ -23,6 +24,8 @@ const { app, home, engine } = load<{ app?: string; home?: string; engine: string
 // Whoever deployed the contract.
 const wallet = flyby.wallet(Buffer.from(engine, "hex"));
 const stopOpener = await startOpener(flyby, app!, wallet, join(values.dir, `opener-${flyby.status.port}.json`), log);
+// It opens all within a second, for which the session has to be awake.
+const rest = watchRest(values.gateway, stopOpener.isDue);
 const stop = await startHouse(flyby, { app: app!, home: home! }, join(values.dir, `house-${flyby.status.port}.json`), log);
 // The page reads this to label them. Not in app.json, which every setup writes anew.
 const page = new URL("../public/", import.meta.url);
@@ -34,6 +37,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     stop();
     stopOpener();
+    rest.stop();
     process.exit(0);
   });
 }
