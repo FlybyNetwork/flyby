@@ -78,9 +78,15 @@ It starts as a working counter, which [Your first app](https://flyby.network/doc
 To build contracts you also need:
 
 - `rustup target add wasm32v1-none`
-- the [`stellar` tool](https://developers.stellar.org/docs/tools/cli), version 30 or newer: `brew install stellar-cli`, or
-  `cargo install stellar-cli --locked --root .tools`. On Linux, cargo first needs
-  `sudo apt install pkg-config libdbus-1-dev libudev-dev`.
+- the [`stellar` tool](https://developers.stellar.org/docs/tools/cli/install-cli), version 30 or newer. On a Mac, `brew install stellar-cli`.
+  On Linux, this puts Stellar's ready-made one where `npm run contracts` looks first, in seconds and without `sudo`:
+
+  ```sh
+  curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"
+  ```
+
+  Building it with `cargo install stellar-cli --locked --root .tools` takes about ten minutes, and on Linux needs
+  `sudo apt install pkg-config libdbus-1-dev libudev-dev` first.
 
 ## Who it's for
 

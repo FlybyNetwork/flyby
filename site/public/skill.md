@@ -34,7 +34,8 @@ To build contracts:
 ```sh
 rustup target add wasm32v1-none
 brew install stellar-cli         # 30 or newer: check `stellar --version`, and `brew upgrade stellar-cli` an old one
-                                 # without Homebrew: https://developers.stellar.org/docs/tools/cli
+# on Linux, in the repository's folder: Stellar's ready-made one, without sudo
+curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"
 ```
 
 Don't compile the Stellar tool with cargo unless you must: it takes over ten minutes.
