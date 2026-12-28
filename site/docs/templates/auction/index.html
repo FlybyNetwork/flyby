@@ -9,12 +9,13 @@
   <section id="why">
     <h2>Why a session</h2>
     <p>Bids stay hidden from other bidders and bidding closes to the second, without a second step for each bidder. The operator holds the money and the key to the bids in exchange, see <a href="#limits">Limits</a>.</p>
-    <div class="wide" tabindex="0" role="region" aria-label="Here and on Stellar alone"><table class="plain"><thead><tr><th></th><th>Here</th><th>The same auction on Stellar alone</th></tr></thead><tbody>
-      <tr><td>To bid</td><td>One call, no signature</td><td>A signed transaction with the deposit</td></tr>
-      <tr><td>To open it</td><td>Nothing, a program does</td><td>Coming back to sign a second one, or a program with the key there too</td></tr>
-      <tr><td>To get the money back</td><td>Nothing, it's in the call that opens the bids</td><td>A transfer for each bidder, which someone pays for</td></tr>
-      <tr><td>The result on Stellar</td><td>About 5 seconds after bidding ends</td><td>Once the last bid is opened</td></tr>
+    <div class="wide" tabindex="0" role="region" aria-label="What each step takes"><table class="plain"><thead><tr><th></th><th>In a session</th></tr></thead><tbody>
+      <tr><td>To bid</td><td>One call, no wallet prompt</td></tr>
+      <tr><td>To open it</td><td>Nothing, a program does</td></tr>
+      <tr><td>To get the money back</td><td>Nothing, it's in the call that opens the bids</td></tr>
+      <tr><td>The result on Stellar</td><td>About 5 seconds after bidding ends</td></tr>
     </tbody></table></div>
+    <p>Stellar alone can run a sealed-bid auction too. Bidders then send their deposit with the bid and come back to sign when bids are opened, unless a program there has the key.</p>
   </section>
   <section id="phases">
     <h2>Phases</h2>

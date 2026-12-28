@@ -77,7 +77,7 @@
     <article role="region" aria-label="How it works">
       <section>
         <h2>Pausing</h2>
-        <p>A pause here needs no prompt: a key in this browser signs it, and this page shows how long it took. On Stellar alone the pay would run on until the next ledger, about 5 seconds.</p>
+        <p>A pause here needs no prompt: a key in this browser signs it, and this page shows how long it took. The pay stops in the block that has the call.</p>
         <p>That's all this needs the session for. A contract on Stellar could count the pay the same way and hold the money itself, with no operator to trust. So keep amounts and times small here.</p>
         <p>What isn't earned during a pause goes back to the payer at the end.</p>
       </section>
@@ -90,6 +90,7 @@
         <h2>The end</h2>
         <p>A timer ends it on time, even if you both closed the page. If over a thousand streams run at once, yours may get no timer: then a button here ends it.</p>
         <p>Ending it early goes through Stellar. That takes a few seconds, or longer if the session is down or the operator holds it back. The page pauses the pay first, so nothing is earned meanwhile. From another browser it can't, and the worker earns until the session has ended it. You get the rest back.</p>
+        <p>If you decline to end it, look whether the pay is running. It can stay paused, and on a slow session it can go on while you're still asked to sign. The page shows which, and Pause or Go on sets it.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>

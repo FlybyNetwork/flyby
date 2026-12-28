@@ -50,7 +50,7 @@ let shared: string | undefined;
 let last: Done | undefined;
 /** The same until the next one lands, also after a reload: it can be checked. */
 let done: Done | undefined;
-/** When each of those went up that this page has seen from the start and that fit in one ledger. */
+/** When each of those went up that this page has seen from the start and that landed within QUICK_MS. */
 let quick: number[] = [];
 /** This player's coin in the air at an older version of this contract. */
 let behind: { app: ContractAddress; flip: Flip } | undefined;
@@ -61,8 +61,7 @@ let past: { heads: boolean; won: boolean }[] = [];
 let turn = 0;
 
 const joined = join();
-/** Stellar closes a ledger about this often. */
-const LEDGER_MS = 5000;
+const QUICK_MS = 5000;
 
 /** Before the player's keys are read. */
 const signIn = startSignIn({
@@ -172,14 +171,14 @@ function title() {
   return `${air ? "Your coin is in the air" : `You ${last!.won ? "won" : "lost"} ${xlm(flip.stake)} XLM`}: Coin flip`;
 }
 
-/** Who the last flip was against, how soon the session answered, and how many flips fit in a ledger of Stellar's. Before the
+/** Who the last flip was against, how soon the session answered, and how many flips landed within QUICK_MS. Before the
  * first one, why it is here. */
 function speed(): string[] {
-  if (!done) return ["The random number comes after your stake. On Stellar alone that's two ledgers, about 10 seconds. Here it's usually under a second once you're in, and your browser can check it."];
+  if (!done) return ["The random number comes after your stake, usually in under a second once you're in, and your browser can check it."];
   const { flip, ms } = done, other = me.other(flip), rest: string[] = [];
   if (ms !== undefined) {
     rest.push(`Answered in ${(ms / 1000).toFixed(2)} s.`);
-    if (quick.length > 1) rest.push(`${quick.length} flips in the time of one Stellar ledger.`);
+    if (quick.length > 1) rest.push(`${quick.length} flips within ${QUICK_MS / 1000} seconds.`);
   }
   return other ? ["Against ", other, [".", ...rest].join(" ")] : rest.length ? [rest.join(" ")] : [];
 }
@@ -348,7 +347,7 @@ async function land({ flip, heads: up }: Landed) {
     turn++;
     last = done = me.done = { flip, heads: up, won, stake: flip.stake, ms, sent };
     over("You have flipped again. Open the proof of the new flip.");
-    quick = ms === undefined ? [] : [...quick, since].filter((one) => landedAt - one < LEDGER_MS);
+    quick = ms === undefined ? [] : [...quick, since].filter((one) => landedAt - one < QUICK_MS);
     row = won ? row + 1 : 0;
     past.unshift({ heads: up, won });
     past = past.slice(0, 5);

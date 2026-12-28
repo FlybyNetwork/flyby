@@ -6,7 +6,7 @@
   <section id="what-a-member-checks">
     <h2>Checks</h2>
     <ul>
-      <li>The players' signatures on every call in <a href="/docs/reference/http/#blocks">the blocks</a>, so the operator can't make one up.</li>
+      <li>The users' signatures on every call in <a href="/docs/reference/http/#blocks">the blocks</a>, so the operator can't make one up.</li>
       <li>Every record and deposit, against the hub's events on a Stellar server of its own choice.</li>
       <li>That tokens are made only for a deposit on Stellar.</li>
       <li>That the hub, port, tokens, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. So join with the version the session was opened with, and update later.</li>
@@ -69,7 +69,7 @@
     <ul>
       <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up.</li>
-      <li>While too few are up, play goes on but nothing reaches Stellar.</li>
+      <li>While too few are up, the session goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
       <li>A commit or a cash-out waits until enough of them have run its block. If the members start late, the first
         commit can take several minutes on one machine, as they first have to run every block made without them.</li>
@@ -81,7 +81,7 @@
     <ul>
       <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
-      <li>The operator sees each <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that players share with a last bet of its own.</li>
+      <li>The operator sees each <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
       <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>
       <li>Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
     </ul>

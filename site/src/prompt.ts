@@ -1,12 +1,12 @@
 // The sentence for a coding agent: type what you want, or take one of the ideas it types by itself.
 
 const IDEAS = [
-  "a multiplayer snake game",
-  "a live poll with instant results",
-  "a sealed-bid auction",
+  "an order book for XLM and test dollars",
   "a tip jar that pays by the second",
-  "a two-player chess clock with a stake",
-  "an up-or-down game on the XLM price",
+  "a spending limit for my agent",
+  "a sealed-bid auction",
+  "a live poll with instant results",
+  "a multiplayer snake game",
 ];
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));

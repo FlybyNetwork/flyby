@@ -16,12 +16,12 @@ export const pictured = (html: string, at = "") => html.replace(/content="(\/soc
 export const APPS: [name: string, title: string, port: number, about: string][] = [
   ["tapline", "Tapline", 5173, "Tap where Bitcoin's price will go"],
   ["holdfast", "Holdfast", 5181, "A shooter that needs a mouse"],
-  ["budget", "Budget", 5179, "Give a bot money, with limits"],
-  ["stream", "Stream", 5171, "Pay someone by the second"],
   ["exchange", "Exchange", 5175, "An order book for XLM"],
+  ["stream", "Stream", 5171, "Pay someone by the second"],
+  ["budget", "Budget", 5179, "Give a bot money, with limits"],
   ["auction", "Sealed bids", 5177, "An auction with hidden bids"],
-  ["outgrow", CELL, 5184, "Sixteen cells eat each other"],
   ["predict", "Up or down", 5178, "Guess Bitcoin in 12 seconds"],
+  ["outgrow", CELL, 5184, "Sixteen cells eat each other"],
   ["roulette", "Roulette", 5182, "One table for everyone"],
   ["coinflip", "Coin flip", 5183, "Double or nothing"],
   ["dice", "Dice", 5176, "Bank your pot before a one"],
@@ -87,7 +87,7 @@ export function switched(html: string, at: string, names: Record<string, string>
     const row = `<b>${app[1]}</b> <span>${app[3]}</span>`;
     return app === own ? `<p aria-current="true">${row}</p>` : `<a href="${addressOf(app, names)}">${row}</a>`;
   });
-  const list = `<div id="apps-list" popover role="navigation" aria-label="Apps">${back}${rows.join("")}<a href="http://localhost:5172"><b>Flyby</b> <span>What they all run on</span></a></div>`.replace("<a ", "<a autofocus ");
+  const list = `<div id="apps-list" popover tabindex="-1" role="navigation" aria-label="Apps">${back}${rows.join("")}<a href="http://localhost:5172"><b>Flyby</b> <span>What they all run on</span></a></div>`.replace("<a ", "<a autofocus ");
   return html
     .replace(all, look ? `<span class="${look}">${button}</span>` : `${/^<[^>]+>/.exec(all)![0]}${button}`)
     // Before the app's own script, which may wait for the session.

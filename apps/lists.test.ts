@@ -35,7 +35,10 @@ test("every list of the apps has all of them", () => {
   const named = [...FOOTER.matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
   assert.deepEqual(APPS.map(([name, title, port]) => [name, title, port]), named, "apps/preview.ts");
   // The same order wherever people see them.
-  for (const [path, what] of lists.filter(([path]) => /^site\/((apps|status)\/)?index/.test(path))) assert.deepEqual(found(path, what), APPS.map(([name]) => name), path);
+  const order = APPS.map(([name]) => name), byUse = order.filter((name) => name !== "holdfast");
+  // The page about them has Holdfast beside the other games, after the markets and payments.
+  byUse.splice(byUse.indexOf("outgrow"), 0, "holdfast");
+  for (const [path, what] of lists.filter(([path]) => /^site\/((apps|status)\/)?index/.test(path))) assert.deepEqual(found(path, what), path === "site/apps/index.html" ? byUse : order, path);
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
   assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
   const copied = found("Dockerfile", /COPY .*apps\/(\w+)\/package\.json/g);
@@ -140,7 +143,7 @@ test("the name on every page of every app opens the list of them all, in the sit
       const open = switched(html, `VITE_${app.toUpperCase()}`, names, `/${page}`);
       assert.equal(open.match(/<button [^>]*popovertarget="apps-list"/g)?.length, 1, at);
       assert.ok(open.includes(`<span>${title}</span>`), at);
-      const [, list] = /<div id="apps-list" popover [^>]+>(.*)<\/div>/.exec(open)!;
+      const [, list] = /<div id="apps-list" popover tabindex="-1" [^>]+>(.*)<\/div>/.exec(open)!;
       const rows = [...list!.matchAll(/<(?:a(?: autofocus)? href="([^"]+)"|p aria-current="true")><b>([^<]+)<\/b> <span>[^<]+</g)].map(([, href, name]) => [href, name]);
       assert.deepEqual(rows, [...site.map(([href, name]) => [name === title ? undefined : href, name]), ["http://localhost:5172", "Flyby"]], at);
       assert.equal(list!.match(/ autofocus/g)?.length, 1, at);

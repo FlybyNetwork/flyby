@@ -11,7 +11,7 @@ VITE_GATEWAY=https://session.flyby.network VITE_FLYBY=https://flyby.network npm 
 cp data/online/app.json dist/                # where the page finds its contracts</code></pre>
 <p>Upload <code>dist</code> to a host with HTTPS, as browsers don't make keys without it.</p>
 <ul>
-<li>It's in Europe, so calls from far away take longer. For players elsewhere, run <a href="/docs/client/#regions">a session near them</a>.</li>
+<li>It's in Europe, so calls from far away take longer. For users elsewhere, run <a href="/docs/client/#regions">a session near them</a>.</li>
 <li>It's a testnet prototype, and we clear it now and then. After that, run all three lines and upload the page again.</li>
 <li>Your contract pays for what it stores. While people use it, run the first line without <code>--replace</code> every 20 minutes to top it up.</li>
 <li><code>data/online</code> holds the keys of both contracts. Keep it, and don't publish it.</li>
@@ -22,7 +22,7 @@ cp data/online/app.json dist/                # where the page finds its contract
 <h2>Your own server</h2>
 <p>This makes you the operator, whom <a href="/security/">your users trust</a>.</p>
 <ol>
-<li>Take a Linux server near your players and point a name at it.</li>
+<li>Take a Linux server near your users and point a name at it.</li>
 <li>Clone <a href="https://github.com/FlybyNetwork/flyby">the repository</a> there, with <a href="/docs/quickstart/#what-you-need">what it needs</a>. Run <code>npm start</code> once to install the engine, and stop it when it's up.</li>
 <li>From then on, run only the gateway:</li>
 </ol>

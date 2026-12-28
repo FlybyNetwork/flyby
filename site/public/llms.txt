@@ -1,11 +1,11 @@
 # Flyby
 
-> Flyby makes Stellar contracts fast. A contract locks a record on Stellar, changes it in a session with a block about every 10 ms, and releases it back to Stellar. It's an unaudited prototype on testnet: test money only.
+> Flyby gives a Stellar contract a new block every 10 ms while people use it, on a server like ours. With many users at once a block takes longer. The contract locks a record on Stellar, changes it in a session, and releases it back to Stellar, which holds the money and settles it. It's an unaudited prototype on testnet: test money only.
 
 Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill.md) in full and follow it: `curl -fsSL https://flyby.network/skill.md`
 
 - A session runs the engine of [Project Thruput](https://www.thruput.network/), a preview that the Stellar Development Foundation introduced in October 2026. How Thruput will relate to Stellar's network isn't decided.
-- `npm start` runs Thruput's release. Our public session has our patches too, which make it quicker.
+- `npm start` runs Thruput's release. Our public session adds our patches, for short blocks and many small calls on one machine.
 - Session contracts use Thruput's Rust SDK, not Soroban's. It's new, so read [its docs](https://www.thruput.network/llms.txt) instead of relying on memory. They can be ahead of what Flyby uses: [`thruput-sdk` 0.67.0](https://docs.rs/thruput-sdk/0.67.0) and `thruput` 0.49.1.
 - One operator runs a session, and its users trust it. Stellar checks who signed a commit, not whether it's right.
 - A council can run every block again and sign too.
@@ -17,7 +17,7 @@ Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill
 - [Quickstart](https://flyby.network/docs/quickstart/)
 - [Source code](https://github.com/FlybyNetwork/flyby), Apache 2.0
 - [Your first app](https://flyby.network/docs/first-app/)
-- [Templates](https://flyby.network/docs/templates/): dice, sealed-bid auction, up or down, a budget for a program, pay by the second
+- [Templates](https://flyby.network/docs/templates/): up or down, pay by the second, a budget for a program, sealed-bid auction, dice
 - [Put it online](https://flyby.network/docs/online/)
 
 ## Build

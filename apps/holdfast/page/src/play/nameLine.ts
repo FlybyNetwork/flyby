@@ -7,7 +7,7 @@ export function nameLine(line: HTMLElement, signIn: Pick<SignIn, "who" | "openNa
     change = document.createElement("button"),
     why = document.createElement("small");
   change.setAttribute("type", "button");
-  change.addEventListener("click", () => (signIn.who ? signIn.openName() : nameCard(change)));
+  change.addEventListener("click", () => (signIn.who ? signIn.openName(change) : nameCard(change)));
   let shown = "";
   ownName((own?: OwnName) => {
     const asks = !!signIn.who && !own?.isPicked,

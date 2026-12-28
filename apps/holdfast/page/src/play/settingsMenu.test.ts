@@ -694,7 +694,9 @@ describe("the keyboard lock and Ctrl binds in the menu", () => {
     menu.show("pause");
     btn(menu.el, "Leave match").click();
     btn(menu.el, "Leave match").click();
-    menu.leaving();
+    menu.leaving("No answer yet.");
+    expect(menu.el.textContent).toContain("No answer yet.");
+    menu.leaving("You were hit just now.");
     for (const press of [() => {}, () => menu.escape(true), arrow]) {
       press();
       expect(menu.page).toBe("pause");
