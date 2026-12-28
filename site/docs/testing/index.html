@@ -38,7 +38,7 @@ fn run&lt;R: xdr::WriteXDR + 'static&gt;(
 ) -&gt; TransactResult {
     self.0.transact(|tx| tx.call(&amp;who(caller)).run(f))
 }</code></pre>
-<p>The operator brings a record with <code>receive</code>. Then call your contract as a player, and move the clock with <code>next_block</code>:</p>
+<p>The operator brings a record with <code>receive</code>. Then call your contract as a user, and move the clock with <code>next_block</code>:</p>
 <pre data-src="engine/counter/tests/session.rs"><code>fn increment(&amp;self) -&gt; TransactResult {
     self.run("alice", || counter().increment(1))
 }</code></pre>
@@ -64,11 +64,11 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
 <li><code>receive</code> with a stranger's <code>app</code> is refused.</li>
 <li><code>flyby_receive</code> refuses anyone but the port.</li>
 <li><code>flyby_release</code> refuses anyone but the port's operator and whoever you let.</li>
-<li>Moves by another caller, or by the player of another record, are refused.</li>
+<li>Moves by another caller, or by the user of another record, are refused.</li>
 <li><code>flyby_release</code> works at any moment, even in the middle of something.</li>
 <li>A record can be locked again under a new number.</li>
 <li>State of the wrong size is refused, and your largest state fits in 4,096 bytes.</li>
-<li>With two players in <a href="/docs/session/#one-block">one block</a>, both calls count or one is refused.</li>
+<li>With two users in <a href="/docs/session/#one-block">one block</a>, both calls count or one is refused.</li>
 <li>After any order of calls, your contract holds the money it owes.</li>
 </ul>
 </section>

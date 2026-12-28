@@ -2,7 +2,7 @@
 <meta name="description" content="Move Stellar tokens onto a session and cash them out again." />
 <article>
 <h1>Tokens</h1>
-<p class="lede">Players deposit on Stellar, spend on the session, and cash out to any Stellar address.</p>
+<p class="lede">People deposit on Stellar, spend on the session, and cash out to any Stellar address.</p>
 <section id="from-the-page">
 <h2>In the page</h2>
 <p>The tokens will belong to <code>player</code>, <a href="/docs/keys/#make-one">a key in this page</a>, so save its bytes before the deposit.</p>
@@ -23,7 +23,7 @@ await flyby.paidOut(token, receipt);  // Stellar has it now</code></pre>
 <section id="in-your-contract">
 <h2>In your contract</h2>
 <p>Session tokens follow Thruput's ERC-20. After <code>approve</code>, take a stake with <code>transfer_from</code> and pay out with <code>transfer</code>, as <code>apps/tapline/contract</code> does.</p>
-<p>Test that your contract always holds at least what it owes. Before you take a bet, set aside the most it can pay.</p>
+<p>Test that your contract always holds at least what it owes. Before you take an order or a bet, set aside the most it can pay.</p>
 </section>
 <section id="underneath">
 <h2>Functions</h2>
@@ -41,7 +41,7 @@ fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <ul>
 <li>Cash-outs go one a ledger. What the account can't take yet waits and is tried again.</li>
 <li>Tokens other than XLM need a trustline on the receiving account. <code>withdraw</code> refuses without one, but doesn't notice one that is full or frozen. A contract's <code>exit</code> can't see Stellar, so check the address on your page first: <code>await lacksTrustline(flyby.status.network, xlm.stellar, address)</code> with your token in place of <code>xlm</code>, and <code>await needsMemo(flyby.status.network, address)</code> for an exchange's. Both are in <code>@flyby/sdk</code>, and pay only if both are false.</li>
-<li>An account that doesn't exist yet needs 1 XLM or more. Less waits until the account exists or the same player is owed 1 XLM at that address, and <code>withdraw</code> doesn't warn you.</li>
+<li>An account that doesn't exist yet needs 1 XLM or more. Less waits until the account exists or the same user is owed 1 XLM at that address, and <code>withdraw</code> doesn't warn you.</li>
 <li>If the operator goes silent, deposits are stuck. They need its signature to leave.</li>
 </ul>
 </section>

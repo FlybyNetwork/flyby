@@ -55,9 +55,9 @@
     <p>What contracts store has to fit in the engine's memory, or the engine stops until you give it more.</p>
     <ul>
       <li>It gets 2&nbsp;GB. Set <code>ENGINE_MEMORY=8G</code> for 8, which lets apps store about 4&nbsp;GB. Up to half the machine's memory is fine. Council members need as much.</li>
-      <li>What one address gets from the faucet follows it: 600 storage tokens at once with 2&nbsp;GB, enough for 100 new players, and 1,200 with 4&nbsp;GB, for 200. Each hour brings up to 600 more.</li>
+      <li>What one address gets from the faucet follows it: 600 storage tokens at once with 2&nbsp;GB, enough for 100 new users, and 1,200 with 4&nbsp;GB, for 200. Each hour brings up to 600 more.</li>
       <li>On Linux, the session slows down at 35% in use. From 55% it takes only cash-outs: timers and random values wait, the faucet rests, and arriving records are released again. <code>/status</code> shows the share.</li>
-      <li>Overwritten data takes up memory until the engine clears it. <code>fast-engine</code> does so for every 10% that fills up. The stock engine waits until 90%, so restart it before 35%.</li>
+      <li>Overwritten data takes up memory until the engine clears it. With our patches that happens for every 10% that fills up. Thruput's release does it at 90%, so restart that one before 35%.</li>
       <li id="ways-out">To let money in an app, such as a bet, out of a full session, list the calls for it in <code>ways-out.json</code> in the session's folder: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>. A call is <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code>. <code>npm start</code> does this for its apps from <code>waysOut</code> in <code>deploy.ts</code>. For yours, copy <code>app</code> and <code>waysOut</code> from <code>public/app.json</code>.</li>
     </ul>
   </section>
@@ -108,13 +108,13 @@ process.exit();</code></pre>
   </section>
   <section id="names">
     <h2>Names</h2>
-    <p>To take a player's name away and keep it from coming back, list it in <code>banned-names.json</code> in the session's folder: <code>["Some Name", "8uwDthWb…"]</code>. An address there can have no name at all. The gateway reads the file every ten seconds.</p>
+    <p>To take a user's name away and keep it from coming back, list it in <code>banned-names.json</code> in the session's folder: <code>["Some Name", "8uwDthWb…"]</code>. An address there can have no name at all. The gateway reads the file every ten seconds.</p>
   </section>
   <section id="backups">
     <h2>Keys and backups</h2>
     <ul>
       <li>Copy <code>keys.json</code> from the session's folder to one safe place. It never changes. Without it nobody can commit or pay out. Anyone who has it can sign as you.</li>
-      <li>Keep the folder on a mirrored disk. Only it and the council know what each player has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
+      <li>Keep the folder on a mirrored disk. Only it and the council know what each user has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
       <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
       <li>To move a session, stop it, move the folder and start it there.</li>
     </ul>

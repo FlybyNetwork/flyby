@@ -51,12 +51,12 @@ pub trait FlybyRandomApp {
 </section>
 <section id="trust">
 <h2>Trust</h2>
-<p>The value follows from the operator's secret key, your address, the tag, how often it was used and the player's seed. Only the operator can tell it early, once it sees the seed. It can't change the value, but it could:</p>
+<p>The value follows from the operator's secret key, your address, the tag, how often it was used and the user's seed. Only the operator can tell it early, once it sees the seed. It can't change the value, but it could:</p>
 <ul>
 <li>Drop a call whose value it doesn't like, or not answer. Everyone can see a request without an answer.</li>
-<li>Ask first until the value suits it, if others can use the same tag or your contract counts tags up. Give each player one tag that only they can use, as above.</li>
+<li>Ask first until the value suits it, if others can use the same tag or your contract counts tags up. Give each user one tag that only they can use, as above.</li>
 <li>Tell which seeds of its own would win. An operator must not play for money.</li>
-<li>Choose the result where several players add to one seed, by adding last. Roulette takes no seed for that reason: its operator knows each number early, and no bet can change it.</li>
+<li>Choose the result where several users add to one seed, by adding last. Roulette takes no seed for that reason: its operator knows each number early, and no bet can change it.</li>
 </ul>
 <p>This is a verifiable random function (VRF), after <a href="https://www.rfc-editor.org/rfc/rfc9381">RFC 9381</a> but on another curve. Nobody has audited our code.</p>
 <p>If your contract keeps refusing a value, the operator tries for about a week.</p>
