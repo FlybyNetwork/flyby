@@ -37,7 +37,7 @@ b, dd, #sum { font-family: var(--mono); font-weight: 400; font-variant-numeric: 
 a { color: inherit; text-underline-offset: 0.25em; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 button {
-  min-height: 2.75rem; padding: 0 1.25rem; font: 500 0.9375rem "Geist Variable", system-ui, sans-serif; color: var(--ink);
+  min-height: 44px; padding: 0 1.25rem; font: 500 0.9375rem "Geist Variable", system-ui, sans-serif; color: var(--ink);
   background: none; border: 1px solid var(--edge); border-radius: 6px; cursor: pointer; touch-action: manipulation;
 }
 button:hover { border-color: var(--soft); }
@@ -51,7 +51,7 @@ header { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; paddi
 h1 { margin-right: auto; }
 .money { font-size: 0.8125rem; color: var(--soft); white-space: nowrap; }
 .money b { margin-right: 0.2rem; font-size: 1rem; }
-#mute { display: grid; place-items: center; width: 2.75rem; padding: 0; color: var(--soft); border: 0; }
+#mute { display: grid; place-items: center; width: 44px; padding: 0; color: var(--soft); border: 0; }
 
 main {
   flex: 1; overflow-x: clip; display: grid; grid-template: "on coin odds" minmax(0, 1fr) "do do do" auto / 1fr minmax(0, 40rem) 1fr; gap: 0.5rem clamp(1rem, 3vw, 4rem);
@@ -88,14 +88,14 @@ h2 { font-size: 0.8125rem; font-weight: 400; color: var(--soft); }
 #buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; width: 22rem; max-width: 100%; }
 #buttons button { min-width: 0; padding: 0; }
 #ride:not([aria-disabled="true"]) { color: var(--mine); border-color: var(--mine); }
-#against { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; min-height: 2.75rem; }
+#against { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: center; min-height: 44px; }
 #wait { padding: 0 0.5rem; font-weight: 400; color: inherit; border: 0; text-decoration: underline var(--edge); text-underline-offset: 0.3em; }
 #notice { max-width: 36rem; min-height: 1.5em; color: var(--ink); text-wrap: balance; }
 #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 nav { display: flex; align-items: center; gap: 0.5rem; min-height: 3rem; padding: 0 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
 nav button { padding: 0 1rem; font-size: inherit; font-weight: 400; }
 nav :is(a, button) { white-space: nowrap; }
-nav a { margin-left: auto; padding: 0.75rem 1rem; color: var(--soft); text-decoration: none; }
+nav a { margin-left: auto; padding: 0.9rem 1rem; color: var(--soft); text-decoration: none; }
 #count { color: var(--soft); }
 
 [popover] {
@@ -106,7 +106,7 @@ nav a { margin-left: auto; padding: 0.75rem 1rem; color: var(--soft); text-decor
 [popover] h2 { font-size: 1.125rem; line-height: 2.75rem; color: var(--ink); }
 [popover] :is(p, dl, pre, ol) { margin-top: 0.75rem; }
 [popover] h3 { margin-top: 2rem; }
-.close { position: absolute; top: 1.5rem; right: 1.25rem; width: 2.75rem; padding: 0; border-color: transparent; }
+.close { position: absolute; top: 1.5rem; right: 1.25rem; width: 44px; padding: 0; border-color: transparent; }
 .close::before { content: "×"; font-size: 1.5rem; }
 dt { font-size: 0.8125rem; color: var(--soft); }
 dl div + div { margin-top: 0.75rem; }
