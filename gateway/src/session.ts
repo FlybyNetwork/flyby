@@ -70,6 +70,8 @@ const XLM_MOST = 5n * XLM_STOCK;
 export const XLM_LOW = (XLM_FULL * 3n) / 4n;
 /** How long an order may take to land, as the other token's waits for it. */
 const ORDER_SECONDS = 60;
+/** How long another Stellar server may take to show new signing keys. */
+const BEHIND_MS = 10_000;
 /** And how long the engine may take to say what the faucet has, while commits wait. */
 const ANSWER_MS = 10_000;
 /** What each of our engine contracts is given to pay for its storage. Strangers can use
@@ -171,7 +173,7 @@ export async function startSession(options: SessionOptions) {
       throw new Error(`${dir} already belongs to hub ${saved.hub}; use another folder`);
     }
     if (options.council && !saved.council) {
-      throw new Error(`${dir} was opened without a council; use another folder`);
+      throw new Error(`The session in ${dir} has no council, or none any more. Start it without --council and --threshold, or without COUNCIL for live/compose.yaml. A council from the start takes a new session, in another folder`);
     }
     if (options.council && !isCouncil(saved.council!, options.council)) {
       throw new Error(`${dir} has another council or threshold than --council and --threshold say. Start it without them, or without COUNCIL for live/compose.yaml, and it keeps its own. If a member moved, change its url in session.json`);
@@ -205,10 +207,14 @@ export async function startSession(options: SessionOptions) {
     });
     await patiently(() => checkVersion(hub), options.onError, (e) => e instanceof WrongHub);
     const { operator } = saved;
-    const onHub = (await patiently(() => hub.operator({ operator }), options.onError)).result.unwrap();
-    const known = [keys.signer, ...(saved.council?.members ?? []).map((m) => Keypair.fromPublicKey(m.key))].map((k) => k.publicKey());
-    if (onHub.signers.map((key) => StrKey.encodeEd25519PublicKey(key)).join() !== known.join() || onHub.threshold !== (saved.council?.threshold ?? 1)) {
-      throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
+    const known = [keys.signer.publicKey(), ...(saved.council?.members ?? []).map((m) => m.key)];
+    const isOurs = async () => {
+      const { signers, threshold } = (await patiently(() => hub.operator({ operator }), options.onError)).result.unwrap();
+      return signers.map((key) => StrKey.encodeEd25519PublicKey(key)).join() === known.join() && threshold === (saved.council?.threshold ?? 1);
+    };
+    // A Stellar server can be a few ledgers behind the one that took the new keys.
+    for (const end = Date.now() + BEHIND_MS; !(await isOurs()); await sleep(1000)) {
+      if (Date.now() > end) throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
       // For a minute, as an order from before the start can still be on its way.
