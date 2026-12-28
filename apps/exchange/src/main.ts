@@ -143,10 +143,14 @@ const isRead = new Set<number>();
 let reading = 0;
 let read: ((every: number, many: number) => Promise<Candle[]>) | undefined;
 
+const percent = (by: number) => `${by < 0 ? "−" : "+"}${Math.abs(by * 100).toFixed(2)}%`;
 const chart = new Chart($<HTMLCanvasElement>("chart"), (candle, isByKeys) => {
   if (!candle) return;
   const { from, open, high, low, close } = candle;
-  put("ohlc", `O ${priceOf(open)}  H ${priceOf(high)}  L ${priceOf(low)}  C ${priceOf(close)}`);
+  put("opened", `O ${priceOf(open)}  H ${priceOf(high)}  L ${priceOf(low)}  `);
+  put("ended", `C ${priceOf(close)}`);
+  // A phone has no room for the others.
+  put("by", `  ${percent(close / open - 1)}`);
   if (isByKeys) $("said").textContent = `${clock(from, EVERY[every] < 60_000)}: open ${priceOf(open)}, high ${priceOf(high)}, low ${priceOf(low)}, close ${priceOf(close)}`;
 });
 const depth = new Depth($<HTMLCanvasElement>("depth"), (reading, isByKeys) => {
@@ -191,7 +195,7 @@ function showPrice() {
     const minutes = Math.round((last.at - first.from) / 60_000);
     const by = last.price / first.open - 1;
     put("span", minutes > 57 ? "Last hour" : `Last ${minutes} min`);
-    put("moved", `${by < 0 ? "−" : "+"}${Math.abs(by * 100).toFixed(2)}%`);
+    put("moved", percent(by));
     $("moved").className = by < 0 ? "down" : "up";
     put("high", priceOf(Math.max(...hour.map((c) => c.high))));
     put("low", priceOf(Math.min(...hour.map((c) => c.low))));
