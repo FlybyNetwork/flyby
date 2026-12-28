@@ -9,7 +9,7 @@ import { hero } from "./hero.ts";
 import { forget, keep, kept, keptOf, leftBehind, whereIs } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
-import { distance, GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText } from "./pulse.ts";
+import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText, way } from "./pulse.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
 const SHOWN = 8;
@@ -34,6 +34,8 @@ let quiet: Flyby;
 let onStellar = 0n;
 let onSessionNow = 0n;
 let adds: number[] = [];
+/** What the page says an add takes. */
+let perTap = 0;
 /** Calls that changed the counter on this flight. A timer or a die is one, whatever it adds. */
 let calls = 0;
 let ledger = 0;
@@ -120,10 +122,9 @@ async function play(work: () => Promise<unknown>, done: (ms: number) => void) {
 function added(ms: number) {
   adds.push(ms);
   calls++;
-  const middle = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
-  log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(middle)} each`, "adds");
-  $("tap").textContent = spent(middle);
-  $("split").textContent = distance.split(middle)?.replace(", ", ",\n") ?? "";
+  perTap = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
+  log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(perTap)} each`, "adds");
+  $("tap").textContent = spent(perTap);
 }
 
 async function choose() {
@@ -386,7 +387,6 @@ onSession((s, crowded) => {
     : s.perSecond === undefined ? "Measuring its pace" : isResting(s)
       ? isLow(s.status) ? `${paceText(s)} blocks a second, to save room` : `Resting at ${paceText(s)} blocks a second. Any call wakes it`
       : `${paceText(s)} blocks a second now`;
-  if (!s && !crowded) $("split").textContent = "";
   if (!s && !closed) $("layer").textContent = "Its address comes from the session";
 }, 1000);
 onLedger((l) => {
@@ -397,6 +397,7 @@ onLedger((l) => {
 });
 let closed: Ledger | undefined;
 setInterval(() => hero.paused || tellLedger(), 100);
+setInterval(() => ($("way").textContent = way.text(perTap)), 500);
 function tellLedger() {
   if (!closed) return;
   const every = closed.everyMs ? `One every ${(closed.everyMs / 1000).toFixed(1)} s, the` : "The";

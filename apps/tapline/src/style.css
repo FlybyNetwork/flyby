@@ -141,13 +141,10 @@ body > footer a { color: var(--text); }
 /* One delay is enough: that of the last tap, once there is one. */
 #speed:empty, #speed:not(:empty) + #trip { display: none; }
 #speed, #trip, #log { font-size: 0.75rem; }
-/* What a tap was made of, where the bar has room for it. */
-#log:not(:empty) ~ #speed span { display: none; }
 #trip { min-width: 4.5em; text-align: right; }
 #trip:not(:empty)::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 0.5rem; border-radius: 50%; background: var(--win); vertical-align: 0.1em; }
 #log { display: flex; gap: 1.2rem; overflow: hidden; }
 
-@media (max-width: 1339px) { #speed span { display: none; } }
 @media (max-width: 1099px) { #latest span:nth-child(n + 3), #balance > span:first-child { display: none; } }
 @media (max-width: 899px) { #changes span:nth-child(2), #speed { display: none; } #per { display: none; } }
 

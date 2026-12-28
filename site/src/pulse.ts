@@ -1,8 +1,8 @@
 // How fast the session and Stellar are going, worked out from what they answer.
 
 import type { Status } from "@flyby/sdk";
-import { Distance } from "../../apps/distance.ts";
 import { heard, perSecond, type Reading } from "./pace.ts";
+import { Way } from "./way.ts";
 
 export const GATEWAY: string = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const GAPS = 12;
@@ -29,7 +29,8 @@ export interface Ledger {
 /** `crowded` says that the session does answer, only not to so many calls from one network. */
 type Listener<T> = (value: T | undefined, crowded?: boolean) => void;
 
-export const distance = new Distance();
+export const way = new Way();
+document.addEventListener("visibilitychange", () => document.hidden && way.forget());
 const sessions = new Set<Listener<Session>>();
 const ledgers = new Set<Listener<Ledger>>();
 let readings: Reading[] = [];
@@ -116,16 +117,17 @@ async function readSession() {
   for (;;) {
     await seen();
     try {
-      const asked = performance.now();
+      const answered = way.asked();
       const answer = await fetch(`${GATEWAY}/status${performance.now() - touched < LEFT_MS ? "?shown" : ""}`, { signal: AbortSignal.timeout(ANSWER_MS) });
       // It answers, only not to so many calls from one place. The last figures stand meanwhile.
       if (answer.status === 429) {
+        way.forget();
         if (!latest) for (const take of sessions) take(latest, true);
         await wait(every);
         continue;
       }
       if (!answer.ok) throw new Error(String(answer.status));
-      distance.heard(performance.now() - asked);
+      answered();
       const status = (await answer.json()) as Status;
       const at = performance.now();
       readings = heard(readings, { at, block: status.block });
@@ -135,7 +137,7 @@ async function readSession() {
         perSecond: perSecond(readings) ?? (readings.length > 1 ? latest?.perSecond : undefined),
       };
     } catch {
-      distance.lost();
+      way.forget();
       latest = undefined;
       readings = [];
     }

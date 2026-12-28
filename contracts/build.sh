@@ -36,8 +36,12 @@ for app in $apps; do
 done
 
 # Where cargo builds: a folder in each of the two, unless CARGO_TARGET_DIR or a setting of cargo's names another.
-target() { (cd "$1" && cargo metadata --no-deps --format-version 1) | sed 's/.*"target_directory":"\([^"]*\)".*/\1/'; }
-on_engine=$(target engine) on_stellar=$(target stellar)
+target() {
+  facts=$(cd "$1" && cargo metadata --no-deps --format-version 1) || return
+  printf '%s\n' "$facts" | sed 's/.*"target_directory":"\([^"]*\)".*/\1/'
+}
+on_engine=$(target engine)
+if [ -n "$stellar" ]; then on_stellar=$(target stellar); fi
 
 if [ $# -eq 0 ]; then
   (cd stellar && stellar contract build)
