@@ -29,7 +29,10 @@ const watch = new IntersectionObserver((all) => {
 }, { threshold: 0.2 });
 
 const clips = document.querySelectorAll<HTMLElement>(".clip");
-for (const clip of clips) watch.observe(clip);
+/** Films wait until the page has all it needs to stand. */
+const start = () => setTimeout(() => clips.forEach((clip) => watch.observe(clip)), 300);
+if (document.readyState === "complete") start();
+else addEventListener("load", start, { once: true });
 still.addEventListener("change", () => {
   if (still.matches) for (const film of document.querySelectorAll(".clip video")) film.remove();
   clips.forEach(run);
