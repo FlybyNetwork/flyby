@@ -178,7 +178,7 @@ test("an engine that makes blocks by the clock never rests, as calls would wait 
   const pace = startPace(url, 10, failed, 1);
   t.after(pace.stop);
   await sleep(1500);
-  assert.deepEqual([pace.blockMs(), pace.resting()], [500, false]);
+  assert.deepEqual([pace.blockMs(), pace.resting(), pace.alone()], [500, false, true], "though its programs may sleep");
 });
 
 test("pages that go on asking of a silent engine do not make a caller wait longer", async (t) => {

@@ -150,8 +150,8 @@ export function startPace(
 
   return {
     blockMs: () => blockMs,
-    /** Whether nobody is there, so that no program has to wait for anyone. */
-    alone: () => onDemand && performance.now() >= until,
+    /** Whether nobody is there, so that no program has to wait for anyone. That is so on any engine. */
+    alone: () => performance.now() >= until,
     /** Whether besides that nobody has anything open or waits for a payout, so that a price a second will do. */
     resting: () => resting,
     /** Has `waker` post the price of now before the first call after a rest goes on. */
