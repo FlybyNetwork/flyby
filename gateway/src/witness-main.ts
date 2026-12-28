@@ -5,7 +5,7 @@
 //   [--rpc https://…] [--dir data/witness] [--port 8770]
 
 import { parseArgs } from "node:util";
-import { installEngine } from "./install.ts";
+import { installUntil } from "./install.ts";
 import { type Compared, ENDS, verdict, words } from "./verdict.ts";
 
 const say = (text: string) => console.log(`${new Date().toISOString()}  ${text}`);
@@ -54,10 +54,7 @@ try {
     upTo: to === undefined ? undefined : Number(to),
     say,
     onCompared: (now) => (compared = now),
-  }, stop.signal, (options) => {
-    installEngine(say);
-    return startMember(options);
-  });
+  }, stop.signal, (options) => startMember({ ...options, install: (signal) => installUntil(signal, say) }));
 } catch (e) {
   if ((e as { code?: string }).code === "ERR_MODULE_NOT_FOUND") end("Its packages are missing. Run `npm ci` in the root folder first");
   end(/EADDRINUSE|^Port \d+ is taken/.test(words(e)) ? `${words(e)}. Name another one with --port, whose next one is free too` : e);

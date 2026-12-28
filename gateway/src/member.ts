@@ -23,7 +23,7 @@ import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
-import { died, holdFolder, startNode } from "./node.ts";
+import { clearPort, died, holdFolder, startNode } from "./node.ts";
 import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, readEvents } from "./tail.ts";
@@ -58,6 +58,8 @@ export interface MemberOptions {
   isWitness?: boolean;
   /** The session's newest block when a witness last looked. */
   tip?: () => number;
+  /** Installs the engine if it's missing, once the folder and the ports are free. */
+  install?: (signal: AbortSignal) => Promise<void>;
   report: (event: object) => void;
   /** It cannot go on, through no fault of the operator. Starting again carries on. */
   onExit: (why: string) => void;
@@ -362,6 +364,10 @@ export async function startMember(options: MemberOptions) {
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
       seen.forget();
+    }
+    if (options.install) {
+      await clearPort(own, options.port + 1);
+      await options.install(signal);
     }
     const start = async () => {
       mkdirSync(own, { recursive: true });
