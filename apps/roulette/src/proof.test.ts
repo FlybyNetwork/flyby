@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkRandom, randomProver } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { besideKept, digestOf, isProven, landsOn, roundsOf } from "./proof.ts";
+import { besideKept, check, digestOf, landsOn, roundsOf, sayHeld } from "./proof.ts";
 
 const table = new Uint8Array(32).fill(3) as ContractAddress;
 const ROUND = 99_911_250;
@@ -15,34 +15,40 @@ async function drawn({ round = ROUND, count = 1n, seed = 0 } = {}) {
   const name = new TextEncoder().encode("flyby_random/val");
   const value = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...name, ...proof.point])));
   const { app, ...rest } = request;
-  const asked = { topics: { app }, fields: { ...rest, key: await key } } as Parameters<typeof isProven>[3];
-  const answered = { topics: { app }, fields: { tag: rest.tag, count, proof, value } } as Parameters<typeof isProven>[4];
+  const asked = { topics: { app }, fields: { ...rest, key: await key } } as Parameters<typeof check>[3];
+  const answered = { topics: { app }, fields: { tag: rest.tag, count, proof, value } } as Parameters<typeof check>[4];
   return { asked, answered, key: await key, number: landsOn(value) };
 }
 
 test("a round holds only with its own number, table, round and key", async () => {
   const { asked, answered, key, number } = await drawn();
-  assert.equal(await isProven(ROUND, number, table, asked, answered, key), true);
-  assert.equal(await isProven(ROUND, (number + 1) % 37, table, asked, answered, key), false);
-  assert.equal(await isProven(ROUND + 1, number, table, asked, answered, key), false);
-  assert.equal(await isProven(ROUND, number, new Uint8Array(32).fill(4) as ContractAddress, asked, answered, key), false);
-  assert.equal(await isProven(ROUND, number, table, asked, answered, new Uint8Array(32).fill(9)), false);
+  assert.equal(await check(ROUND, number, table, asked, answered, key), "only");
+  assert.equal(await check(ROUND, (number + 1) % 37, table, asked, answered, key), "wrong");
+  assert.equal(await check(ROUND + 1, number, table, asked, answered, key), "wrong");
+  assert.equal(await check(ROUND, number, new Uint8Array(32).fill(4) as ContractAddress, asked, answered, key), "wrong");
+  assert.equal(await check(ROUND, number, table, asked, answered, new Uint8Array(32).fill(9)), "wrong");
   const other = { ...asked, fields: { ...asked.fields, seed: new Uint8Array(32).fill(8) as typeof asked.fields.seed } };
-  assert.equal(await isProven(ROUND, number, table, other, answered, key), false);
+  assert.equal(await check(ROUND, number, table, other, answered, key), "wrong");
 });
 
 test("a number that somebody could have picked among several does not hold, however good its proof", async () => {
   for (const request of [{ seed: 7 }, ...[2n, 3n, 4n, 5n, 6n, 7n, 8n].map((count) => ({ count }))]) {
     const { asked, answered, key, number } = await drawn(request);
     assert.equal(await checkRandom(asked, answered, key), true);
-    assert.equal(await isProven(ROUND, number, table, asked, answered, key), false);
+    const is = await check(ROUND, number, table, asked, answered, key);
+    assert.equal(is, "open");
+    assert.match(sayHeld({ is, isLate: false, number })[0], /another number was possible/);
   }
+});
+
+test("a round from before the page read the key says so", () => {
+  for (const isLate of [true, false]) assert.equal(/read the operator's key only after/.test(sayHeld({ is: "only", isLate, number: 7 })[1]), isLate);
 });
 
 test("a request or a proof that was changed is not the one that Stellar holds", async () => {
   const { asked, answered, key, number } = await drawn();
   const compare = async (a = asked, b = answered, round = ROUND) =>
-    besideKept({ round, digest: await digestOf(a, b), isRight: await isProven(ROUND, number, table, a, b, key) }, kept);
+    besideKept({ round, digest: await digestOf(a, b), is: await check(ROUND, number, table, a, b, key) }, kept);
   const kept = { round: ROUND, digest: await digestOf(asked, answered) };
   assert.equal(await compare(), "same");
   const { proof } = answered.fields;
@@ -58,7 +64,7 @@ test("a request or a proof that was changed is not the one that Stellar holds", 
     assert.equal(await compare(changed), "other");
   }
   // A proof that is good, but not the one that was sent.
-  assert.equal(besideKept({ round: ROUND, digest: kept.digest, isRight: true }, { round: ROUND, digest: "00" }), "other");
+  assert.equal(besideKept({ round: ROUND, digest: kept.digest, is: "only" }, { round: ROUND, digest: "00" }), "other");
   // Stellar keeps the newest round only.
   assert.equal(await compare(asked, answered, ROUND - 1), undefined);
 });

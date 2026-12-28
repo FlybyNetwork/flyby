@@ -4,7 +4,7 @@ import type { Flyby } from "@flyby/sdk";
 import { $ } from "../../buttons.ts";
 import { brief } from "../../who.ts";
 import { type Kept, readKept } from "./kept.ts";
-import { besideKept, openProofs, type Proven } from "./proof.ts";
+import { besideKept, openProofs, type Proven, sayHeld } from "./proof.ts";
 import { called, closes, toneOf } from "./table.ts";
 
 export interface Latest {
@@ -122,14 +122,11 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
         verdict.textContent = "This round is too old to read. The session no longer has its request and proof, so there is nothing to check here.";
         return;
       }
-      const { asked, answered, value, isRight, all } = proven;
+      const { asked, answered, value, is, all } = proven;
       const end = closes(proven.round);
       about.textContent = `Round ${count(proven.round)}. Bets closed at ${clock(end)}.`;
-      verdict.className = isRight ? "right" : "wrong";
-      verdict.textContent = isRight
-        ? `Checked in this browser: with the operator's key, this round could only land on ${it}, whatever was bet.`
-        : `Checked in this browser, and the proof is wrong: it doesn't show that this round had to land on ${it}.`;
-      limits.textContent = isRight ? "The operator could work the number out before bets closed, but not change it." : "";
+      verdict.className = is === "only" ? "right" : is === "wrong" ? "wrong" : "";
+      [verdict.textContent, limits.textContent] = sayHeld(proven);
       fact("Asked", `${clock(end + asked.after, "ms")}, ${count(asked.after)} ms after bets closed, in block ${count(asked.block)}`);
       fact("Answered", `${clock(end + answered.after, "ms")}, ${count(answered.after - asked.after)} ms later, in block ${count(answered.block)}`);
       fact("Follows from", "The operator's key, the table's address and the round. No bet has a part in it.");

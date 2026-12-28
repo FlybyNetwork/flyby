@@ -72,6 +72,8 @@ let isAway = false;
 let onResume: (() => void) | undefined;
 /** A roll is in the air when the page is opened. */
 let inAir = false;
+/** What the proof of a roll comes to. */
+let verdict = "same";
 /** Stellar gives no answer once a place was kept. */
 let isDown = false;
 const calls: string[] = [];
@@ -114,7 +116,7 @@ mock.module("./game.ts", { namedExports: {
     proof = async () => {
       if (isUnsent) throw new Told("Too many others have rolled since.");
       if (!proven) return;
-      return { face: proven, isLast, value: "00", first: proven - 1, seed: this.asked!.seed, key: "05", asked: 1n, answered: 2n, is: "same" };
+      return { face: proven, isLast, value: "00", first: proven - 1, seed: this.asked!.seed, key: "05", asked: 1n, answered: 2n, is: verdict };
     };
     roll = async (asking: () => void) => {
       calls.push("roll");
@@ -487,6 +489,15 @@ test("the proof is of the roll that the session has, also if the page missed how
   await open();
   assert.match(text("verdict"), /^This 4 checks out\./);
   assert.equal(isUp(4), true);
+});
+
+test("the proof says what was found of it", async () => {
+  for (const [is, words, state] of [["count", /can't rule out another number/, "part"], ["unread", /can't rule out another number/, "part"], ["wrong", /^This 4 does not check out/, "wrong"], ["same", /^This 4 checks out/, "right"]] as const) {
+    verdict = is;
+    await open();
+    assert.match(text("verdict"), words);
+    assert.equal((part("#proof").dataset as { state?: string }).state, state);
+  }
 });
 
 test("the proof puts nothing back into a game that was ended", async () => {

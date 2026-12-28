@@ -24,8 +24,9 @@ export interface Proven {
   asked: { after: number; block: bigint };
   answered: { after: number; block: bigint };
   value: string;
-  /** As `isProven` says. */
-  isRight: boolean;
+  is: Held;
+  /** The operator's key was read only after the request. */
+  isLate: boolean;
   /** As `digestOf` makes it. */
   digest: string;
   /** All that a check needs, for one who wants to run it elsewhere. */
@@ -48,12 +49,23 @@ export function roundsOf(numbers: readonly number[], last: number, balls: readon
   return numbers.map((_, i) => (wrong < 0 || i < wrong ? kept[i]!.round : undefined));
 }
 
+/** What a proof shows of a round's number: that it is the `only` one there could be, or that another was possible (`open`). */
+export type Held = "only" | "open" | "wrong";
+
 /** Whether this round of this table could never have another number, whatever was bet, and it is this one. */
-export async function isProven(round: number, number: number, table: ContractAddress, asked: Asked, answered: Answered, key: Uint8Array) {
-  if (toBase58(asked.topics.app) !== toBase58(table) || asked.fields.tag !== BigInt(round)) return false;
+export async function check(round: number, number: number, table: ContractAddress, asked: Asked, answered: Answered, key: Uint8Array): Promise<Held> {
+  if (toBase58(asked.topics.app) !== toBase58(table) || asked.fields.tag !== BigInt(round)) return "wrong";
+  if (landsOn(answered.fields.value) !== number || !(await checkRandom(asked, answered, key))) return "wrong";
   // In a second request, or in a seed, whoever has the key could have picked among several numbers.
-  if (asked.fields.count !== 1n || asked.fields.seed.some((byte) => byte)) return false;
-  return landsOn(answered.fields.value) === number && checkRandom(asked, answered, key);
+  return asked.fields.count !== 1n || asked.fields.seed.some((byte) => byte) ? "open" : "only";
+}
+
+/** What to say of that, and what it leaves open. */
+export function sayHeld({ is, isLate, number }: Pick<Proven, "is" | "isLate" | "number">): [verdict: string, limits: string] {
+  const late = isLate ? " Your browser read the operator's key only after this round." : "";
+  if (is === "only") return [`Checked in this browser: with the operator's key, this round could only land on ${number}, whatever was bet.`, `The operator could work the number out before bets closed, but not change it.${late}`];
+  if (is === "open") return [`Checked in this browser: the proof fits ${number}, but another number was possible. The table asks once for a round and without a seed, and this request was another.`, late.trim()];
+  return [`Checked in this browser, and the proof is wrong: it doesn't show that this round had to land on ${number}.`, ""];
 }
 
 const sha256 = async (...parts: (string | Uint8Array)[]) =>
@@ -68,16 +80,16 @@ export async function digestOf({ topics: { app }, fields: { tag, count, seed, ke
 
 /** What Stellar holds beside this request and proof: the same hash, the same one though the proof does not hold, or another.
  * Nothing if it holds that of another round, as it keeps only the newest. */
-export function besideKept({ round, digest, isRight }: Pick<Proven, "round" | "digest" | "isRight">, kept: Pick<Kept, "round" | "digest">) {
+export function besideKept({ round, digest, is }: Pick<Proven, "round" | "digest" | "is">, kept: Pick<Kept, "round" | "digest">) {
   if (kept.round !== round) return;
-  return kept.digest !== digest ? "other" : isRight ? "same" : "unproven";
+  return kept.digest !== digest ? "other" : is === "wrong" ? "unproven" : "same";
 }
 
 /** Reads the operator's key at once: one that is read after a request proves less. */
 export function openProofs(flyby: Flyby, app: string) {
   const { client, status } = flyby;
   const [table, random] = [engineAddress(app), engineAddress(status.random)];
-  const readKey = () => FlybyRandom.v0_1.key.view({ client, address: random, args: undefined }).then(({ value }) => value);
+  const readKey = () => FlybyRandom.v0_1.key.view({ client, address: random, args: undefined });
   let key = readKey();
   key.catch(() => {});
   const order = "descending" as const;
@@ -105,7 +117,7 @@ export function openProofs(flyby: Flyby, app: string) {
     const isIts = ({ fields }: { fields: { tag: bigint } }) => fields.tag === BigInt(round);
     const [asked, answered] = [asks.events.find(isIts), answers.events.find(isIts)];
     if (!asked || !answered) return;
-    const operator = await key.catch(() => (key = readKey()));
+    const { value: operator, stateBlockHeight: read } = await key.catch(() => (key = readKey()));
     const after = async (blockHeight: bigint) => {
       const { blockTimepoint } = await client.getBlockByHeight({ blockHeight: blockHeight as never }) as { blockTimepoint: bigint };
       return Number(blockTimepoint / 1_000_000n) - closes(round);
@@ -121,7 +133,7 @@ export function openProofs(flyby: Flyby, app: string) {
     return {
       round, number, digest, value: all.value,
       asked: { after: askedAfter, block: asked.blockHeight }, answered: { after: answeredAfter, block: answered.blockHeight },
-      isRight: await isProven(round, number, table, asked, answered, operator),
+      is: await check(round, number, table, asked, answered, operator), isLate: asked.blockHeight <= read,
       all: JSON.stringify(all, null, 2),
     };
   }

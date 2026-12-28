@@ -269,7 +269,7 @@ function topUp(e: unknown) {
 const PROOF = "dice-last-roll";
 function remember() {
   const roll = game.asked;
-  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(game.delegation), key: [...roll.key], count: roll.count === undefined ? undefined : String(roll.count) }));
+  if (roll) sessionStorage.setItem(PROOF, JSON.stringify({ ...roll, delegation: String(game.delegation), key: roll.key && [...roll.key], count: roll.count === undefined ? undefined : String(roll.count) }));
   else sessionStorage.removeItem(PROOF);
 }
 /** The open game. It can end in another tab while this page waits for something. */
@@ -304,7 +304,7 @@ async function goOn() {
     await again();
     const { delegation, seed, key, count } = JSON.parse(sessionStorage.getItem(PROOF) ?? "{}");
     if (now && !game.asked && delegation === String(game.delegation)) {
-      game.asked = { seed, key: Uint8Array.from(key), count: count === undefined ? undefined : BigInt(count) };
+      game.asked = { seed, key: key && Uint8Array.from(key), count: count === undefined ? undefined : BigInt(count) };
       void recall();
     }
     if (now && $("notice").textContent === HELLO) say(heard(STILL));

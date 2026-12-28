@@ -63,16 +63,23 @@ pub trait FlybyRandomApp {
 </section>
 <section id="check-a-value">
 <h2>Check a value</h2>
-<p>Give <code>checkRandom</code> the request and answer events, and the key you read when the page opened. With the same seed, another tag or count gives another value, so know both before you send the seed. The count is 1 for a tag's first request and goes up by one with each:</p>
-<pre data-name="Your page"><code>import { checkRandom, engineAddress } from "@flyby/sdk";
-import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
+<p>Give <code>checkRandom</code> the request and answer events, and the key you read when the page opened. With the same seed, another tag or count gives another value, so your page has to know both before it sends the seed. Have the session try the call with a throwaway seed, when the page is ready and again after each answer:</p>
+<pre data-name="Your page"><code>import { checkRandom, engineAddress, randomSeed } from "@flyby/sdk";
+import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 
 const { client, status } = flyby;
+const { RandomRequestEvent } = flyby_engine.v0_1;
 const { value: key } = await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random) });
 
+// ahead of the call: the session keeps nothing of this, and the seed is for nothing else
+const tried = await roll.view({ client, address: app, caller: player.account.address, args: { delegation, seed: randomSeed() } });
+const next = tried.events.map((e) =&gt; RandomRequestEvent.decode(e)?.fields).find(Boolean);
+
 // later, with the two events
-const isIts = asked.fields.tag === tag &amp;&amp; asked.fields.count === count;
-if (!isIts || !(await checkRandom(asked, answered, key))) warn("This is not the value it should be");</code></pre>
+const { tag, count } = asked.fields;
+if (!(await checkRandom(asked, answered, key))) say("This value is wrong");
+else if (tag !== next?.tag || count !== next.count) say("Another value was possible");</code></pre>
+<p>The count goes up by one with each request for a tag. If the same user also plays in another tab, it moves on without your page, so another count alone doesn't mean that anyone cheated.</p>
 <p>Read the key before anyone asks, or an operator could make one that gives the value it wants. Our random contract keeps one key for good, and <a href="/docs/council/#what-a-member-checks">council members</a> make sure it's our contract. The <a href="/explorer/#random">explorer</a> checks every value as it arrives, but it only sees requests, and can't tell which count was due.</p>
 </section>
 </article>
