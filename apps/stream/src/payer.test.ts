@@ -136,6 +136,31 @@ test("money counts as with the worker only once Stellar has paid the call that s
   await assert.rejects(me.landed(2n, Keypair.random().publicKey(), coming, hub), /does not show/);
 });
 
+test("of two streams to one worker neither counts what the other paid", async (t) => {
+  const { me } = payer();
+  const worker = Keypair.random().publicKey();
+  // The first paid 30, and then the second 50. The totals are the worker's, over both.
+  const totals: Record<string, bigint> = { "1": 30n, "2": 80n };
+  t.mock.method(flyby_engine.v0_1.ExitEvent, "allFromReceipt", (({ of }: { of: string }) => [{ topics: { player: address(3) }, fields: { to: toEngine(worker), total: totals[of] } }]) as never);
+  const { flyby } = me as unknown as { flyby: { client: object } };
+  Object.assign(flyby, { paidOut: async () => {} });
+  let asked = "";
+  Object.assign(flyby.client, {
+    getChainTip: async () => ({ blockHeight: 9n }),
+    getEvents: async () => ({ latestIndexedBlockHeight: 9n, nextCursor: null, events: [{ transactionHash: asked }] }),
+    waitForTransactionReceipt: async (of: string) => ({ of }),
+  });
+  const coming = async (id: bigint, result: bigint) => {
+    let left: bigint | undefined;
+    asked = `${id}`;
+    await me.landed(id, worker, (amount) => { left = amount; }, { paid: async () => ({ result }) } as unknown as Parameters<typeof me.landed>[3]);
+    return left;
+  };
+  assert.deepEqual([await coming(1n, 80n), await coming(2n, 80n)], [0n, 0n], "all is there");
+  assert.deepEqual([await coming(1n, 30n), await coming(2n, 30n)], [0n, 50n], "only the first is there");
+  assert.equal(await coming(1n, 10n), 20n);
+});
+
 test("of a stream kept here and one that an old tab still kept as before, the later one is shown", () => {
   localStorage.setItem(`${place}-${toBase58(address(2))}`, JSON.stringify({ id: "9", session: "4" }));
   const { me } = payer();

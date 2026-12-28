@@ -76,6 +76,7 @@ mock.module("./payer.ts", { namedExports: {
       return stellar;
     };
     find = async () => {
+      stellarAsked.push("find");
       if (isSilent) throw new Error("Stellar is silent");
       if (there) place = there;
     };
@@ -101,6 +102,10 @@ mock.module("./payer.ts", { namedExports: {
   },
 } });
 let look = async () => {};
+/** How this account signs. */
+let how = "wallet";
+/** What the page asked of Stellar. */
+const stellarAsked: string[] = [];
 /** Told that somebody signed in. */
 const told: (() => void)[] = [];
 const flyby = {
@@ -112,15 +117,17 @@ const flyby = {
     return { again };
   },
 };
-mock.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app: "11111111111111111111111111111111" } }) } });
+mock.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app: "11111111111111111111111111111111", home: "CHOMEOFSTREAMS" } }) } });
 mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date.now, heard() {} }) } });
 mock.module("../../past.ts", { namedExports: { past: async () => [] } });
 mock.module("../../signin.ts", { namedExports: {
   NotSignedIn: class extends Error {}, pageOf: (address: string) => `see ${address}`,
-  startSignIn: () => ({ who: { address: "ME", how: "wallet" }, need: async () => ({ address: "ME", how: "wallet" }), wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
+  startSignIn: () => ({ who: { address: "ME", how }, need: async () => ({ address: "ME", how }), wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
-mock.module("../../send.ts", { namedExports: { ended: async () => undefined } });
-mock.module("../../trust.ts", { namedExports: { payable: async () => {} } });
+/** Holds up what an end on Stellar does on the session. */
+let ending = Promise.resolve();
+mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
+mock.module("../../trust.ts", { namedExports: { payable: async () => void stellarAsked.push("payable") } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
 test("what was sent cannot be sent again before the page has read what is left to send", async () => {
@@ -187,6 +194,24 @@ test("a pause stops the count and the coins at once, and says how long this pres
   part("end").press();
   await settled();
   assert.match(part("notice").textContent, /Until it does, the worker goes on earning\.$/);
+  // The worker earns until the session acts on the end, so a pause need not wait for it.
+  let act = () => {};
+  ending = new Promise((done) => { act = done; });
+  part("end").press();
+  await settled();
+  const waits = part("notice").textContent;
+  assert.match(waits, /^Stellar has your request\. Waiting/);
+  assert.deepEqual([part("pause").disabled, part("end").disabled, part("collect").disabled], [false, true, true]);
+  did.length = 0;
+  part("pause").press();
+  part("pause").press();
+  await settled();
+  assert.deepEqual([did, part("notice").textContent, part("pause").disabled], [["pause 2"], waits, false]);
+  part("pause").press();
+  await settled();
+  act();
+  await settled();
+  assert.deepEqual([did, part("end").disabled], [["pause 2", "go on 2"], false]);
   // The browser that opened it elsewhere put the money in, and only that one can.
   stream = { ...stream, from: elsewhere };
   await look();
@@ -210,7 +235,7 @@ test("a stream that this account opened in another browser is there after the si
   assert.equal(part("end").hidden, true);
   for (const tell of told) tell();
   await settled();
-  assert.deepEqual([part("end").hidden, part("open").hidden, part("link").href], [false, true, "https://stream.test/?stream=1-7"]);
+  assert.deepEqual([part("end").hidden, part("open").hidden, part("link").href], [false, true, "https://stream.test/?stream=1-7-CHOMEOFS"]);
 });
 
 /** Presses "Start paying" for three seconds of 1 XLM each. */
@@ -304,6 +329,36 @@ test("a new account is opened before its stream starts, as less than 1 XLM may b
   part("to").value = "";
 });
 
+test("a press that comes too late for the passkey spares the next one what Stellar said", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  // A slow line: each answer takes a second and a half.
+  const slow = (what: string) => async () => { stellarAsked.push(what); now += 1500; return { entries: [] }; };
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", slow("memo"));
+  t.mock.method(rpc.Server.prototype, "getAccountEntry", slow("account"));
+  t.mock.method(console, "warn", () => {});
+  [how, place, stellarAsked.length, did.length] = ["passkey", undefined, 0, 0];
+  await look();
+  now = 100_000;
+  await start(worker);
+  assert.match(part("notice").textContent, /^Ready\. Press Approve/);
+  assert.deepEqual([stellarAsked, did], [["find", "memo", "account", "payable"], ["prepare"]]);
+  stellarAsked.length = did.length = 0;
+  await start(worker);
+  assert.deepEqual([stellarAsked, did], [[], ["prepare", `open for ${worker}`]]);
+  // It is only kept for that press, and for that worker.
+  await start(worker);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
+  stellarAsked.length = 0;
+  await start(payer);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
+  stellarAsked.length = 0;
+  now += 61_000;
+  await start(payer);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"], "a minute later it may have changed");
+  [how, part("to").value] = ["wallet", ""];
+});
+
 test("one that ended without any money says so, and promises nothing back", async () => {
   const seen = () => {
     for (const draw of frames.splice(0)) draw();
@@ -322,7 +377,7 @@ test("one that ended without any money says so, and promises nothing back", asyn
 
 test("whoever is paid sees it with the link alone, takes the money out, and sees a pause at once", async (t) => {
   parts.clear();
-  Object.assign(location, { search: "?stream=1-7" });
+  Object.assign(location, { search: "?stream=1-7-CHOMEOFS" });
   stream = { ...stream, since: at(-10), ends: at(100), left: 110n * TOKEN, owed: 0n, paid: 0n, over: false, paused: null };
   await import("./main.ts?worker" as string);
   await settled();
@@ -347,12 +402,14 @@ test("whoever is paid sees it with the link alone, takes the money out, and sees
 });
 
 test("a link to a stream of an earlier session, or to none, says so", async () => {
-  for (const search of ["?stream=2-7", "?stream=1-99"]) {
+  const earlier = "This link is from an earlier session.";
+  // Its contract was replaced, and another one counts from one again.
+  for (const [search, says] of [["?stream=2-7-CHOMEOFS", earlier], ["?stream=1-7-CBEFORE1", earlier], ["?stream=1-7", earlier], ["?stream=1-99-CHOMEOFS", "There's no such stream on this session."]] as const) {
     parts.clear();
     Object.assign(location, { search });
     await import(`./main.ts${search}` as string);
     await settled();
-    assert.match(part("state").textContent, /no such stream on this session/);
+    assert.equal(part("state").textContent, says);
     assert.equal(part("open").hidden, true);
   }
 });

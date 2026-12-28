@@ -106,7 +106,8 @@ export class Payer extends Account {
         if (!exit) continue;
         const { operator, tokens } = this.flyby.status;
         const { result } = await hub.paid({ operator, token: tokens[0]!.stellar, player: exit.topics.player as unknown as Buffer, to });
-        coming(exit.fields.total - result);
+        // Both count what every stream sent them. If Stellar has paid more than this one's newest, all of its money is there.
+        coming(exit.fields.total > result ? exit.fields.total - result : 0n);
         return this.flyby.paidOut(token, receipt, to);
       }
       // A page can be empty and not the last.

@@ -51,8 +51,11 @@ const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 const { CollectEvent } = stream.v0_1;
 
-/** The stream that a link shows to whoever is paid: whose session it is on, and its number there. */
-const [, operator, watched] = /^(\d+)-(\d+)$/.exec(new URLSearchParams(location.search).get("stream") ?? "") ?? [];
+/** Sets apart the numbers of this contract's streams from those of one that it replaced. */
+const mark = contracts.home.slice(0, 8);
+/** The stream that a link shows to whoever is paid: whose session it is on, its number there, and the contract. */
+const [, operator, watched, made] = /^(\d+)-(\d+)(?:-(\w+))?$/.exec(new URLSearchParams(location.search).get("stream") ?? "") ?? [];
+const isEarlier = !!watched && (Number(operator) !== flyby.status.operator || made !== mark);
 if (watched) {
   $("title").textContent = "Someone pays you by the second";
   $("worker").textContent = "You earn";
@@ -126,7 +129,7 @@ const { on, say, draw } = buttons(() => [
   const isOpen = !!now && !now.over, isDry = left() > 0 && all() === 0n, isPaused = left() > 0 && !!now!.paused;
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
-  $("state").textContent = !now ? (watched && isRead ? "There's no such stream on this session. It may have run on an earlier one." : "")
+  $("state").textContent = !now ? (isEarlier ? "This link is from an earlier session." : watched && isRead ? "There's no such stream on this session." : "")
     : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : ""}. It still ends in ${left()} s` : left() > 0 ? `${xlm(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() > 0 ? took : "";
@@ -170,13 +173,13 @@ function count() {
 }
 
 /** Where whoever is paid sees it, and can take the money out. */
-const page = (id: bigint) => `${location.origin}${location.pathname}?stream=${flyby.status.operator}-${id}`;
+const page = (id: bigint) => `${location.origin}${location.pathname}?stream=${flyby.status.operator}-${id}-${mark}`;
 
 let isRead = false;
 async function read() {
   if (watched) {
     const id = BigInt(watched);
-    const found = Number(operator) === flyby.status.operator ? await me.look(id) : undefined;
+    const found = isEarlier ? undefined : await me.look(id);
     return { mine: 0n, approved: false, found: found && { ...found, id } };
   }
   if (!signIn.who) return { mine: 0n, approved: false, found: undefined };
@@ -299,6 +302,8 @@ function reached(step: number) {
   [...$("steps").children].forEach((one, i) => { one.className = i < step ? "done" : i === step ? "now" : ""; });
 }
 on("open", "", () => start().finally(() => { $("steps").hidden = !isAsking; }));
+/** For whom and when Stellar was asked, by a press that came too late for the passkey. */
+let looked: { of: string; at: number } | undefined;
 async function start() {
   const [rate, time] = [typed(value("rate")), Math.round(Number(value("time")))];
   if (!(time > 0)) throw new Told("Enter for how many seconds it runs.");
@@ -316,7 +321,10 @@ async function start() {
   }
   const who = await signIn.need();
   reached(0);
-  await found().catch((e) => {
+  // On a slow line the passkey would never be asked for in time if the second press asked all of this again.
+  const isLooked = looked?.of === `${who.address} ${named}` && performance.now() - looked.at < 60_000;
+  if (isLooked) await again();
+  else await found().catch((e) => {
     console.warn("Could not read Stellar:", e);
     throw new Told("Stellar didn't answer, so nothing was started. Try again in a moment.");
   });
@@ -330,16 +338,20 @@ async function start() {
     await again();
   }
   if (rate * BigInt(time) > balance) throw new Told(`This takes ${xlm(rate * BigInt(time))} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);
-  if (named && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
+  if (named && !isLooked && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
   // A payment of less than 1 XLM can't open an account, and a pause or an early end can leave less than that.
-  if (named && (await isNew(named))) {
+  if (named && !isLooked && (await isNew(named))) {
     say("Opening their account on Stellar");
     await patient(() => friendbot(network, named), say);
   }
   // Side by side, as the device asks for a passkey only soon after the press.
-  await together(say, (say) => payable(network, who, xlmOnStellar, say), (say) => patient(() => me.prepare(), say));
+  await together(say, async (say) => isLooked || payable(network, who, xlmOnStellar, say), (say) => patient(() => me.prepare(), say));
   reached(1);
-  if (isTooLate(who)) return READY;
+  looked = undefined;
+  if (isTooLate(who)) {
+    looked = { of: `${who.address} ${named}`, at: performance.now() };
+    return READY;
+  }
   say(`Signing the terms on Stellar: ${confirm(who)}`);
   const id = await me.open(who, named || who.address, rate, time);
   reached(2);
@@ -378,7 +390,8 @@ on("pause", "", async () => {
   took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press. On Stellar alone it's a signature and the next ledger, about 5 s.`;
   await again();
   return "";
-});
+  // An end takes Stellar a while, and the worker goes on earning until then.
+}, "end");
 $("copy").addEventListener("click", () => {
   navigator.clipboard.writeText(page(now!.id)).then(() => {
     $("copy").textContent = "Copied";

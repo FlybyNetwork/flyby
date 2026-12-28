@@ -50,24 +50,29 @@ export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name
 /** What a template's page does with its buttons: one at a time, and each only while
  * `works` says it makes sense. `drawn` is called after each change of that, and told whether one is at work. For `refused` see `whyNot`. */
 export function buttons(works: () => string[], drawn: (busy: boolean) => void, refused?: Record<string, string>) {
-  let busy = false;
+  /** Those at work. */
+  const busy = new Set<string>();
+  /** What may be pressed while another one is at work. */
+  const beside = new Map<string, string>();
+  const isFree = (id: string) => !busy.size || (busy.size === 1 && busy.has(beside.get(id)!));
   const say = (text: string) => { $("notice").textContent = text; };
 
   function draw() {
-    const now = busy ? [] : works();
+    const now = works().filter(isFree);
     for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute, #account)")) able(b, now.includes(b.id));
-    drawn(busy);
+    drawn(busy.size > 0);
   }
 
-  /** `work` returns what to say once it is done, or nothing if its events say it. */
-  function on(id: string, doing: string, work: () => Promise<string>) {
+  /** `work` returns what to say once it is done, or nothing if its events say it. `during` is the one other button that it need not wait for. */
+  function on(id: string, doing: string, work: () => Promise<string>, during?: string) {
+    if (during) beside.set(id, during);
     const button = $<HTMLButtonElement>(id);
     button.addEventListener("click", async (event) => {
       event.preventDefault();
-      if (busy || button.ariaDisabled === "true") return;
+      if (!isFree(id) || button.ariaDisabled === "true") return;
       const held = button === document.activeElement;
-      busy = true;
-      say(doing);
+      if (!busy.size) say(doing);
+      busy.add(id);
       draw();
       try {
         const done = await work();
@@ -75,7 +80,7 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
       } catch (e) {
         say(whyNot(e, refused));
       } finally {
-        busy = false;
+        busy.delete(id);
         draw();
         // The page may have put the button away, and the keyboard's place with it.
         if (held && !button.checkVisibility({ visibilityProperty: true })) {
