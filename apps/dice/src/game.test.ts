@@ -1,13 +1,29 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
-import { Address, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, contract, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 
 /** What went to Stellar. */
 const sent: { call: { user: string; account: string; signature: Uint8Array }; payer: string; from: object }[] = [];
+/** The calls of the browser's key, as they are made and as Stellar takes them. */
+const calls: { name: string; answer: (isTaken: boolean) => void }[] = [];
+const slow = (name: string) => {
+  const { promise, resolve: answer } = Promise.withResolvers<boolean>();
+  calls.push({ name, answer });
+  return { sign: async () => {}, send: async () => {
+    if (!(await promise)) throw new contract.SentTransaction.Errors.SendFailed("Refused");
+    return { result: { unwrap: () => 8n } };
+  } };
+};
+/** How long Stellar has for each offer, and how many seconds its clock is ahead of this one. */
+const limits: number[] = [];
+let ahead = 0;
 const funded: string[] = [];
+/** What the contract answers of whom. */
+let bests: Record<string, { account?: string; best: number }> = {};
 /** The accounts that Stellar knows. */
 const known = new Set<string>();
 let events: { value: xdr.ScVal; txHash: string }[] = [];
@@ -17,7 +33,7 @@ mock.module("@flyby/sdk", { namedExports: {
   friendbot: async (_: unknown, address: string) => void funded.push(address),
   openRpc: () => ({
     getAccount: async (address: string) => { if (!known.has(address)) throw new Error("Not found"); },
-    getLatestLedger: async () => ({ sequence: 100 }),
+    getLatestLedger: async () => ({ sequence: 100, closeTime: Math.floor(Date.now() / 1000) + ahead }),
     getEvents: async (ask: typeof asked) => (asked = ask, { events }),
   }),
 } });
@@ -25,6 +41,11 @@ mock.module("@flyby/sdk/bindings/stellar/dice/index.js", { namedExports: { Clien
   options;
   constructor(options: { publicKey: string }) { this.options = options; }
   keep = async (call: object) => ({ call, payer: this.options.publicKey });
+  offer = async (_: object, { timeoutInSeconds }: { timeoutInSeconds: number }) => (limits.push(timeoutInSeconds), slow("offer"));
+  delegate = async () => slow("delegate");
+  request_undelegation = async () => slow("bring home");
+  best_of = async ({ who }: { who: string }) => ({ result: { unwrap: () => ({ user: who, best: 0, ...bests[who] }) } });
+  table = async () => ({ result: [] });
 } } });
 mock.module("../../agree.ts", { namedExports: { sendAs: async (tx: object, from: object) => (sent.push({ ...tx, from } as never), { unwrap() {} }) } });
 const { Game, wordOf } = await import("./game.ts");
@@ -69,25 +90,28 @@ test("the proof is of the last roll, and holds only with the face it had on the 
   };
   const status = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, random: contracts.app };
   const game = new Game({ client, status, wallet: () => ({}) } as never, contracts, keys);
-  const roll = { delegation: 1n, seed: "09".repeat(32), key };
+  game.delegation = 1n;
+  const roll = { seed: "09".repeat(32), key };
   game.asked = roll;
-  const { face, isRight, asked, answered } = await game.proof();
-  assert.deepEqual([face, isRight, asked, answered], [last.face, true, 20n, 23n]);
+  const proven = async () => (await game.proof())!;
+  const { face, isLast, isRight, asked, answered } = await proven();
+  assert.deepEqual([face, isLast, isRight, asked, answered], [last.face, true, true, 20n, 23n]);
   faces = [last.face % 6 + 1, before.face];
-  assert.equal((await game.proof()).isRight, false);
+  assert.equal((await proven()).isRight, false);
   faces = [last.face, before.face];
   game.asked = { ...roll, key: new Uint8Array(32).fill(4) };
-  assert.equal((await game.proof()).isRight, false);
+  assert.equal((await proven()).isRight, false);
   // Rolled again while the proof is on its way.
   game.asked = roll;
-  const proof = game.proof();
+  const proof = proven();
   game.asked = { ...roll, seed: "03".repeat(32) };
   assert.deepEqual(await proof.then(({ isRight, asked }) => [isRight, asked]), [true, 20n]);
+  assert.equal((await proven()).isLast, false);
   game.asked = { ...roll, seed: "aa".repeat(32) };
   await assert.rejects(game.proof(), /Too many others have rolled since/);
-  // The game was over before it landed.
+  // It is in the air, or the game was over before it landed.
   [game.asked, faces] = [roll, []];
-  await assert.rejects(game.proof(), /has not landed/);
+  assert.equal(await game.proof(), undefined);
 });
 
 const hub = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
@@ -111,6 +135,15 @@ test("an account that keeps a round signs the call itself, and a wallet's pays f
   assert.deepEqual(sent.map(({ call }) => call.account), [wallet, wallet, passkey]);
 });
 
+test("the best round is this player's or that of the account that is signed in, whichever is better", async () => {
+  const [game, account] = [player(), Keypair.random().publicKey()];
+  bests = { [game.user]: { best: 40 }, [account]: { best: 60 } };
+  assert.deepEqual(await game.onStellar(), { mine: { account: undefined, best: 40n }, best: 40n, table: [] });
+  assert.deepEqual(await game.onStellar(account), { mine: { account: undefined, best: 40n }, best: 60n, table: [] });
+  bests = { [game.user]: { account, best: 60 } };
+  assert.deepEqual((await game.onStellar()).mine, { account, best: 60n });
+});
+
 test("the commit is the last of this player's, among those of this game and operator", async () => {
   const game = player();
   const by = (user: string, txHash: string) => ({ txHash, value: nativeToScVal({ key: Buffer.from(new Address(user).toScVal().toXDR()) }) });
@@ -123,4 +156,76 @@ test("the commit is the last of this player's, among those of this game and oper
   assert(words.includes(3) && words.includes(contracts.home), String(words));
   events = [by(other, "theirs")];
   assert.equal(await game.commit(), undefined);
+});
+
+test("the calls of the browser's key go to Stellar one after the other, and a press before what nobody pressed for", async () => {
+  let record: { delegation: bigint; rollback_from?: number } | undefined;
+  const flyby = { status: { network, hub, operator: 3 }, wallet: () => ({ account: { address: "P" } }), record: async () => record, hasRoom: async () => {}, arrived: async () => true };
+  const game = new Game(flyby as never, contracts, keys);
+  const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
+  const names = () => calls.map(({ name }) => name);
+  const first = game.offer("A");
+  await settled();
+  const second = game.offer("B").catch((e) => e);
+  const start = game.start();
+  await settled();
+  assert.deepEqual(names(), ["offer"], "Stellar has not answered yet");
+  calls[0]!.answer(true);
+  await first;
+  await settled();
+  assert.deepEqual(names(), ["offer", "delegate"]);
+  calls[1]!.answer(true);
+  await start;
+  await settled();
+  assert.deepEqual(names(), ["offer", "delegate", "offer"]);
+  // One that is refused holds nobody up.
+  record = { delegation: 8n };
+  const home = game.bringHome();
+  calls[2]!.answer(false);
+  assert((await second) instanceof contract.SentTransaction.Errors.SendFailed);
+  await settled();
+  assert.equal(names().at(-1), "bring home");
+  record = undefined;
+  calls[3]!.answer(true);
+  assert.equal(await home, true);
+  // Another tab has the same key.
+  const other = new Game(flyby as never, contracts, keys);
+  ahead = 20;
+  const theirs = other.offer("C");
+  await settled();
+  const again = game.start();
+  await settled();
+  assert.deepEqual(names().slice(4), ["offer"]);
+  calls[4]!.answer(true);
+  await theirs;
+  await settled();
+  assert.deepEqual(names().slice(4), ["offer", "delegate"]);
+  calls[5]!.answer(true);
+  await again;
+  ahead = 3600;
+  const last = game.offer("D");
+  await settled();
+  calls[6]!.answer(true);
+  await last;
+  assert.deepEqual(limits.slice(0, 2), [30, 30]);
+  assert(limits[2]! >= 49 && limits[2]! <= 50, "a slow clock would end it before it is sent");
+  assert.equal(limits[3], 60, "and no press waits for longer");
+});
+
+test("a roll goes with the game it was in, however that ends or the next one opens", async () => {
+  let record: { delegation: bigint } | undefined = { delegation: 7n };
+  const flyby = { status: { network, hub, operator: 3 }, wallet: () => ({ account: { address: "P" } }), record: async () => record, arrived: async () => true };
+  const game = new Game(flyby as never, contracts, keys);
+  await game.resume();
+  const roll = game.asked = { seed: "0a", key };
+  await game.resume();
+  assert.equal(game.asked, roll, "it is still that game");
+  // Another tab ended it and opened the next.
+  record = { delegation: 8n };
+  await game.resume();
+  assert.deepEqual([game.delegation, game.asked], [8n, undefined]);
+  game.asked = roll;
+  record = undefined;
+  await game.bringHome();
+  assert.equal(game.asked, undefined);
 });

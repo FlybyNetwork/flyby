@@ -369,6 +369,32 @@ test("nothing that another tab does changes a page that is busy, until it loads 
   assert.deepEqual([next.signIn.who?.address, next.keys], [address, "theirs"]);
 });
 
+test("a guest whose account is another's game here hears after the page started over what waits for them, and once", async () => {
+  localStorage.setItem(`app-keys-${address}`, "theirs");
+  const stays = () => "A pot of 30";
+  const guest = await open(undefined, undefined, { stays });
+  assert.equal(guest.signIn.left, undefined);
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  await look();
+  assert.equal(page.reloads, 1);
+  leave();
+  const [first, second] = [await open(undefined, undefined, { stays }), await open(undefined, undefined, { stays })];
+  assert.deepEqual([first.keys, first.signIn.left, second.signIn.left], ["theirs", "A pot of 30", undefined]);
+  assert.equal(stored()["app-test-keys"], guest.keys, "and is there for whoever signs in next");
+});
+
+test("a guest whose keys went to another account while the tab slept is not told that they wait here", async () => {
+  await open(undefined, undefined, { stays: () => "A pot of 30" });
+  const keys = stored()["app-test-keys"]!;
+  localStorage.removeItem("app-test-keys");
+  Object.assign(localStorage, { [`app-keys-${another}`]: keys, "app-claims": "9", [`app-keys-${address}`]: "theirs" });
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  await look();
+  assert.equal(page.reloads, 1);
+  leave();
+  assert.equal((await open()).signIn.left, undefined);
+});
+
 test("an app that cannot answer yet keeps nobody from signing in or out", async () => {
   const no = () => { throw new ReferenceError("Cannot access 'balance' before initialization"); };
   makes = async () => wallet(address);
@@ -393,8 +419,9 @@ test("an app that cannot answer yet keeps nobody from signing in or out", async 
 test("a tab that slept while somebody came and went does not go on with keys that are an account's now", async () => {
   const asleep = await open();
   assert.notEqual(asleep.keys, null);
-  localStorage.setItem(`app-keys-${address}`, asleep.keys);
-  localStorage.removeItem("app-test-keys");
+  // Another tab's page, apart from what this one hears.
+  const other = "./account.ts?another";
+  ((await import(other)) as typeof import("./account.ts")).claim("app", address);
   await look("focus");
   assert.equal(page.reloads, 1);
 });

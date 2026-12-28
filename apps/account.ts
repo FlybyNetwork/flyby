@@ -23,8 +23,8 @@ const SLOW_MS = 10_000;
 
 let last: Promise<unknown> = Promise.resolve();
 /** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. */
-const inTurn = (name: string, work: () => Promise<void>): Promise<void> => {
-  if (navigator.locks) return navigator.locks.request(name, work);
+export const inTurn = <T>(name: string, work: () => Promise<T>): Promise<T> => {
+  if (navigator.locks) return navigator.locks.request(name, work) as Promise<T>;
   const mine = last.then(work);
   last = mine.catch(() => {});
   return mine;
@@ -405,6 +405,10 @@ const placeOf = (app: string, account: string) => `${app}-keys-${account}`;
 
 /** The keys that this page plays with, by the place they were asked for. */
 const inUse = new Map<string, string>();
+/** Counts how often an account has got the keys that nobody had. */
+const countOf = (app: string) => localStorage.getItem(`${app}-claims`);
+/** How often that was when this page read its keys. */
+const before = new Map<string, string | null>();
 /** The app and the account that they belong to, once someone signed in. */
 let claimed: { app: string; account: string } | undefined;
 const owner = () => claimed?.account;
@@ -424,10 +428,24 @@ export function playerKeys(free: string, fresh: () => string) {
   let text = localStorage.getItem(place);
   if (text === null) localStorage.setItem(place, (text = fresh()));
   inUse.set(free, text);
+  for (const end of FREE) if (free.endsWith(end)) before.set(free, countOf(free.slice(0, -end.length)));
   return text;
 }
 
 const isTaken = (app: string, text: string) => Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
+
+/** Puts keys that no other place has aside, as what they hold on Stellar would be out of reach for good. */
+function putAside(app: string, text: string, whose = owner() ?? "guest") {
+  const place = `${app}-older-${whose}`;
+  localStorage.setItem(`${place}-${Object.keys(localStorage).filter((key) => key.startsWith(place)).length}`, text);
+}
+/** Has the keys that this page plays with outlast it, also where all was cleared and another tab has made others since. */
+export function saveKeys(app: string) {
+  for (const end of FREE) {
+    const text = inUse.get(app + end);
+    if (text !== undefined && !Object.values(localStorage).includes(text)) putAside(app, text);
+  }
+}
 
 /** Whether other tabs have given the keys that this page plays with to an account, or put others in their place. */
 export function isOutdated(app: string) {
@@ -435,8 +453,10 @@ export function isOutdated(app: string) {
     const text = inUse.get(app + end);
     if (text === undefined) return false;
     const now = localStorage.getItem(claimed ? placeOf(app, claimed.account) : app + end);
-    // Where all was cleared, this page has the only copy.
-    return now === null ? isTaken(app, text) : now !== text;
+    if (now !== null) return now !== text;
+    // An account has them or had them, unless all was cleared: then this page has the only copy.
+    const count = countOf(app);
+    return !claimed && count !== null && count !== before.get(app + end);
   });
 }
 
@@ -444,14 +464,22 @@ export function isOutdated(app: string) {
  * it plays with, false if the account's are others, and the page has to start over with those. With `goesAlong` the keys that
  * the page plays with replace the account's. */
 export function claim(app: string, account: string, goesAlong = false) {
-  const theirs = placeOf(app, account);
-  for (const free of FREE.map((end) => app + end)) {
+  const [theirs, places] = [placeOf(app, account), FREE.map((end) => app + end)];
+  // Where all was cleared, only this page still has them.
+  if (!claimed && !isOutdated(app)) for (const free of places) if (inUse.has(free)) localStorage.setItem(free, inUse.get(free)!);
+  for (const free of places) {
     const text = localStorage.getItem(free);
     if (text === null) continue;
     const taken = isTaken(app, text);
-    if (!taken && (localStorage.getItem(theirs) === null || (goesAlong && inUse.get(free) === text))) localStorage.setItem(theirs, text);
+    const older = localStorage.getItem(theirs);
+    if (!taken && (older === null || (goesAlong && inUse.get(free) === text))) {
+      if (older !== null) putAside(app, older, account);
+      localStorage.setItem(theirs, text);
+    }
     // Written before it is removed, so a crash between the two leaves a copy, which nobody else may have.
-    if (taken || localStorage.getItem(theirs) === text) localStorage.removeItem(free);
+    if (!taken && localStorage.getItem(theirs) !== text) continue;
+    localStorage.setItem(`${app}-claims`, String(Number(countOf(app)) + 1));
+    localStorage.removeItem(free);
   }
   const playing = FREE.map((end) => inUse.get(app + end)).find((text) => text !== undefined);
   if (playing !== undefined && playing !== localStorage.getItem(theirs)) return false;

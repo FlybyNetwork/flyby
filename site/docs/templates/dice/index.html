@@ -36,11 +36,12 @@ pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result&lt;(), Error&
     }</code></pre>
     <p>Check both. The hub's authorization shows that a session made the call, and <code>app</code> that it held this contract's own record.</p>
     <p>An action <a href="/docs/commits/">can be dropped</a>, so the best round is also in the score, and the table takes it from there when the score comes home.</p>
-    <p>The contract keeps the best thirty rows and shows ten. When two rows become one account's, the next player moves up.</p>
+    <p>The contract keeps the best thirty rows and shows ten. When two rows become one account's, the next player moves up. A row can still be pushed out by somebody who plays with many keys and then makes one row of them. So anyone may call <code>offer</code> for a player: it puts back the best round that the contract has of them. The page does so for whoever opens it in the browser they played in. <code>best_of</code> tells a player's or an account's best round, whatever its place.</p>
   </section>
   <section id="keep">
     <h2>Accounts</h2>
     <p>Anyone plays at once, with a key that the page makes. Later <code>keep</code> puts their place in the table under a wallet's or a passkey's account. The account signs that one call, and the browser's key signs for the account's address without asking. The place stays there for good, so the page never gives that key to the next player.</p>
+    <p>A round that no account has yet belongs to the browser. If several people share one, whoever logs in next may keep it.</p>
     <pre data-src="apps/dice/stellar/src/lib.rs"><code>let mut signed = env.current_contract_address().to_xdr(&amp;env);
 signed.append(&amp;account.clone().to_xdr(&amp;env));
 env.crypto().ed25519_verify(&amp;key, &amp;signed, &amp;signature);</code></pre>

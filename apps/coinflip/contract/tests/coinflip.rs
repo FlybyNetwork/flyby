@@ -232,6 +232,11 @@ impl World {
         (landed, heads)
     }
 
+    fn link(&self, before: [u8; 32], flip: Flip, value: [u8; 32]) -> [u8; 32] {
+        self.run("operator", move || link(&before, &flip, &value))
+            .assert_return_as()
+    }
+
     fn land(&self, name: &'static str) -> bool {
         let (landed, heads) = self.answer(name, None);
         landed.assert_success();
@@ -626,10 +631,51 @@ fn a_coin_goes_on_from_the_count_that_stellar_has() {
     fails(w.receive(ID + 1, HOME, vec![1; 5]), CoinflipError::NotHere);
     let mut state = [9u64.to_be_bytes(), 4u64.to_be_bytes()].concat();
     state.extend((6 * ONE).to_be_bytes());
+    fails(
+        w.receive(ID + 1, HOME, state.clone()),
+        CoinflipError::NotHere,
+    );
+    state.extend([3; 32]);
     w.receive(ID + 1, HOME, state).assert_success();
     w.wait(1);
     let count = w.count();
     assert_eq!((count.flips, count.heads, count.staked), (9, 4, 6 * ONE));
+    assert_eq!(count.hash, [3; 32]);
+}
+
+/// `link` in src/flipper.ts has to come to the same.
+#[test]
+fn the_hash_of_a_flip_is_the_one_that_the_page_makes() {
+    let w = World::new();
+    let person = |n| Player {
+        address: ContractAddress::from([n; 32]),
+        seed: [n + 1; 32],
+    };
+    let flip = Flip {
+        player: person(1),
+        rival: Some(person(3)),
+        stake: 25 * ONE,
+        heads: true,
+        at: TimePoint::new(5),
+        tag: 6,
+    };
+    let hash = |flip| {
+        let bytes = w.link([7; 32], flip, [8; 32]);
+        bytes.map(|byte| format!("{byte:02x}")).concat()
+    };
+    assert_eq!(
+        hash(flip),
+        "3e630eda686b808432a17c4cee950cde84e0e1b2cfacaa5b6a3265b19b15c16a"
+    );
+    let banked = Flip {
+        rival: None,
+        heads: false,
+        ..flip
+    };
+    assert_eq!(
+        hash(banked),
+        "26a4c09b8d22f1e0d631926bfdb4e1cb21770b48f4a10de03091b7442c0535be"
+    );
 }
 
 /// Steps that look random and are the same each time.
@@ -653,6 +699,8 @@ struct Tossed {
     at: u64,
 }
 
+/// What is held is what is owed, at every step and also for coins that never land. And whoever has the events comes to the
+/// hash of all that did.
 #[test]
 fn the_money_always_adds_up() {
     let seeds = std::env::var("MONEY_SEEDS").map_or(3, |n| n.parse().unwrap());
@@ -664,6 +712,7 @@ fn the_money_always_adds_up() {
         let mut bank = BANK;
         let mut seats = BTreeMap::<(i128, bool), usize>::new();
         let mut air = BTreeMap::<usize, Tossed>::new();
+        let (mut hash, mut number) = ([0; 32], 0);
         for _ in 0..40 {
             let me = draw.below(3) as usize;
             let heads = draw.below(2) == 0;
@@ -721,6 +770,15 @@ fn the_money_always_adds_up() {
                     // Also one that comes after the stakes went back.
                     let (landed, up) = w.answer(names[me], tossed.rival.map(|rival| names[rival]));
                     landed.assert_success();
+                    let counted = landed.filter_events::<CountEvent>(&who("coinflip"));
+                    assert_eq!(counted.len(), usize::from(!lost));
+                    for one in counted.iter().map(|one| one.payload()) {
+                        number += 1;
+                        assert_eq!((one.number, one.before), (number, hash));
+                        assert_eq!(is_heads(&one.value), up);
+                        hash = w.link(hash, one.flip, one.value);
+                    }
+                    assert_eq!((w.count().flips, w.count().hash), (number, hash));
                     let share = match lost {
                         true => tossed.stake,
                         false if up == tossed.heads => 2 * tossed.stake,

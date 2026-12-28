@@ -54,6 +54,8 @@ enum Key {
     Score(Address),
     /// The account that a user's place belongs to.
     Account(Address),
+    /// The best place of all that an account's players had, also below the table.
+    Best(Address),
     Table,
 }
 
@@ -110,16 +112,41 @@ impl Dice {
     /// The score on Stellar: the last one banked while on a session.
     pub fn score(env: Env, user: Address) -> Result<Score, Error> {
         let key = user.clone().to_xdr(&env);
-        match hub(&env).record(&env.current_contract_address(), &key) {
-            Some(record) => decode(&record.state).or_else(|_| Ok(stored(&env, &user))),
-            None => Ok(stored(&env, &user)),
-        }
+        // Read in any case. A call may touch only what it did when simulated, and the score can
+        // come home before it lands.
+        let lent = stored(&env, &user);
+        let record = hub(&env).record(&env.current_contract_address(), &key);
+        let away = record.and_then(|record| decode(&record.state).ok());
+        Ok(away.unwrap_or(lent))
     }
 
     /// The best rounds, best first, one for each player.
     pub fn table(env: Env) -> Vec<Place> {
         let rows = rows(&env);
         rows.slice(..PLACES.min(rows.len()))
+    }
+
+    /// The best round of a player, or of all the players of an account, whatever its place. Of a
+    /// player with an account it is the account's, and the answer names that.
+    pub fn best_of(env: Env, who: Address) -> Result<Place, Error> {
+        let account = account_of(&env, &who);
+        let theirs = best_of(&env, account.as_ref().unwrap_or(&who)).map_or(0, |place| place.best);
+        let own = Self::score(env, who.clone())?.best;
+        Ok(Place {
+            user: who,
+            account,
+            best: theirs.max(own),
+        })
+    }
+
+    /// Puts a player or an account back into the table with the best round that this contract has of
+    /// them. Somebody can push others out with many keys and then make one place of their own. So
+    /// anyone may ask for this, for anyone.
+    pub fn offer(env: Env, who: Address) -> Result<(), Error> {
+        let user = best_of(&env, &who).map_or(who, |place| place.user);
+        let best = Self::score(env.clone(), user.clone())?.best;
+        place(&env, user, best);
+        Ok(())
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -160,14 +187,14 @@ impl Dice {
         let mut signed = env.current_contract_address().to_xdr(&env);
         signed.append(&account.clone().to_xdr(&env));
         env.crypto().ed25519_verify(&key, &signed, &signature);
-        let slot = Key::Account(user.clone());
-        let storage = env.storage().persistent();
-        if storage.get(&slot).is_some_and(|kept: Address| kept != account) {
+        if account_of(&env, &user).is_some_and(|kept| kept != account) {
             return Err(Error::Kept);
         }
-        storage.set(&slot, &account);
-        // Zero loses to the place they have.
-        place(&env, user, 0);
+        let slot = Key::Account(user.clone());
+        env.storage().persistent().set(&slot, &account);
+        // An action can be dropped, and with it a place.
+        let best = Self::score(env.clone(), user.clone())?.best;
+        place(&env, user, best);
         Ok(())
     }
 }
@@ -177,15 +204,29 @@ fn rows(env: &Env) -> Vec<Place> {
     rows.unwrap_or_else(|| Vec::new(env))
 }
 
+fn account_of(env: &Env, user: &Address) -> Option<Address> {
+    let slot = Key::Account(user.clone());
+    env.storage().persistent().get(&slot)
+}
+
+fn best_of(env: &Env, account: &Address) -> Option<Place> {
+    let slot = Key::Best(account.clone());
+    env.storage().persistent().get(&slot)
+}
+
 /// Gives a player their place on the table. An account has one, that of its best round.
 fn place(env: &Env, user: Address, best: u32) {
-    let slot = Key::Account(user.clone());
-    let account: Option<Address> = env.storage().persistent().get(&slot);
+    let account = account_of(env, &user);
     let mut new = Place {
         user: user.clone(),
         account: account.clone(),
         best,
     };
+    let before = account.as_ref().and_then(|account| best_of(env, account));
+    let known = before.as_ref().map_or(0, |place| place.best);
+    if let Some(before) = before.filter(|_| known >= best) {
+        new = before;
+    }
     // Where they stand already, or others with as much would get ahead of them.
     let mut stands = None;
     let mut table = Vec::new(env);
@@ -203,6 +244,10 @@ fn place(env: &Env, user: Address, best: u32) {
     }
     if new.best == 0 {
         return;
+    }
+    // Also if it is no better, as a better one can arrive before a call lands that was simulated.
+    if let Some(account) = account {
+        env.storage().persistent().set(&Key::Best(account), &new);
     }
     let below = table.iter().position(|place| place.best < new.best);
     let at = stands.or(below.map(|at| at as u32));

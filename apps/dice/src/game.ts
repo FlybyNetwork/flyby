@@ -1,9 +1,10 @@
 // One player's game: their score lives on Stellar, and is lent to the session while they play.
 
-import { checkRandom, clientOptions, engineAddress, type Flyby, friendbot, gas, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
+import { checkRandom, clientOptions, engineAddress, type Flyby, friendbot, gas, lateBy, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
+import { inTurn } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import type { Guesses } from "../../buttons.ts";
 import { Told } from "../../money.ts";
@@ -16,6 +17,8 @@ const { play, roll, bank } = Dice.v0_1;
 const { RollEvent } = dice.v0_1;
 const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 
+/** After this long Stellar takes an offer no more, and a press waits no longer for it. Twice as long where the clock is slow. */
+const OFFER_S = 30;
 /** Ledgers to look for a commit in: about two minutes. */
 const BACK = 24;
 const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
@@ -24,9 +27,9 @@ export const wordOf = (player: Keypair, home: string, account: string) => player
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 export class Game {
-  delegation?: bigint;
-  /** The seed of the last roll, the game it was in, and the operator's key as it was before. */
-  asked?: { delegation: bigint; seed: string; key: Uint8Array };
+  #delegation?: bigint;
+  /** The seed of the last roll in this game, and the operator's key as it was before. */
+  asked?: { seed: string; key: Uint8Array };
   readonly user: string;
   readonly contracts;
   #flyby;
@@ -37,6 +40,8 @@ export class Game {
   /** Whether this player can pay for calls. */
   isFunded = false;
   #key?: Uint8Array;
+  /** The last call to Stellar with the browser's key. */
+  #sent: Promise<unknown> = Promise.resolve();
 
   constructor(
     flyby: Flyby,
@@ -52,6 +57,20 @@ export class Game {
     this.#player = flyby.wallet(keys.engine);
     this.#app = engineAddress(contracts.app);
     this.#home = new Home({ ...clientOptions(flyby.status.network, owner), contractId: contracts.home });
+  }
+
+  /** The game that is open. A roll goes with the game it was in. */
+  get delegation() { return this.#delegation; }
+  set delegation(id) {
+    if (id !== this.#delegation) this.asked = undefined;
+    this.#delegation = id;
+  }
+
+  /** Has one call to Stellar wait for the other, also in other tabs. Made at once, both would have the same number, and Stellar takes one. */
+  #inTurn<T>(call: () => Promise<T>) {
+    const done = this.#sent.then(() => inTurn(`stellar-${this.user}`, call));
+    this.#sent = done.catch(() => {});
+    return done;
   }
 
   /** Lends the score to the session. */
@@ -103,7 +122,7 @@ export class Game {
     const seed = randomSeed();
     const { client, status } = this.#flyby;
     this.#key ??= (await FlybyRandom.v0_1.key.view({ client, address: engineAddress(status.random), args: undefined })).value;
-    this.asked = { delegation, seed: hex(seed), key: this.#key };
+    this.asked = { seed: hex(seed), key: this.#key };
     asking();
     await run(this.#player, roll.invocation(this.#app, gas(), { delegation, seed })).catch((e) => {
       this.asked = undefined;
@@ -136,12 +155,13 @@ export class Game {
     });
   }
 
-  /** The face that the last roll had on the session, the number behind it, and whether that is the only one there could be and
-   * says this face. */
+  /** The face that this page's last roll had on the session, the number behind it, whether that is the only one there could be and
+   * says this face, and whether nobody rolled in this game since. Nothing if it hasn't landed. */
   async proof() {
     if (!this.asked) throw new Told("This page didn't roll it, so it can't check it.");
     // Another roll can begin during the wait.
-    const { delegation, seed, key } = this.asked;
+    const { seed, key } = this.asked;
+    const { delegation } = this.#which;
     const { client, status } = this.#flyby;
     const last = { start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 50 } as const;
     const about = { addresses: [engineAddress(status.random)], topics: { app: this.#app }, ...last };
@@ -154,14 +174,14 @@ export class Game {
     const answered = answers.events.find(({ fields }) => fields.tag === asked?.fields.tag && fields.count === asked.fields.count);
     // It lands in the transaction that answers it.
     const landed = rolls.events.find(({ blockHeight }) => blockHeight === answered?.blockHeight);
-    if (asked && !landed) throw new Told("This roll has not landed.");
-    if (!asked || !answered || !landed) throw new Told("Too many others have rolled since, so it can't be checked any more.");
+    if (asked && !landed) return;
+    if (!asked || !answered || !landed) throw new Told("Too many others have rolled since, or it never reached the session, so it can't be checked.");
     const { value } = answered.fields;
     // As `face` in contract/src/lib.rs.
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
     const face = Number(landed.fields.face);
     return {
-      face, value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight,
+      face, isLast: landed === rolls.events[0], value: hex(value), first, seed, key: hex(key), asked: asked.blockHeight, answered: answered.blockHeight,
       isRight: 1 + first % 6 === face && await checkRandom(asked, answered, key),
     };
   }
@@ -169,7 +189,7 @@ export class Game {
   /** Ends the loan. What was not banked is lost. Says whether the session has let go of the score. */
   async bringHome() {
     if (await this.#record()) {
-      await send(await this.#home.request_undelegation({ user: this.user }));
+      await this.#inTurn(async () => send(await this.#home.request_undelegation({ user: this.user })));
       const home = await until(1000, () => this.#record().then((r) => !r, () => false)).then(() => true, () => false);
       if (!home) return false;
     }
@@ -179,7 +199,7 @@ export class Game {
 
   /** Takes home the last score that reached Stellar, from a session that did not give it back in time. */
   async takeBack() {
-    (await send(await this.#home.rollback({ user: this.user }))).unwrap();
+    (await this.#inTurn(async () => send(await this.#home.rollback({ user: this.user })))).unwrap();
     this.delegation = undefined;
   }
 
@@ -212,18 +232,28 @@ export class Game {
     return events.findLast(({ value }) => hex(scValToNative(value).key) === mine)?.txHash;
   }
 
-  /** What Stellar holds: this player's score, and the ten best rounds of all. */
-  async onStellar() {
+  /** What Stellar holds: this player's best round and the account that has it, if one does, the better one of theirs and that of the
+   * account which is signed in, whatever its place, and the ten best of all. */
+  async onStellar(signedIn?: string) {
     // Read without the account, which may not exist yet.
     const home = new Home({ ...readOptions(this.#flyby.status.network), contractId: this.contracts.home });
-    const [score, table] = await Promise.all([home.score({ user: this.user }), home.table()]);
-    return { score: score.result.unwrap(), table: table.result };
+    const bestOf = async (who: string) => (await home.best_of({ who })).result.unwrap();
+    const [mine, theirs, table] = await Promise.all([bestOf(this.user), signedIn ? bestOf(signedIn) : undefined, home.table()]);
+    return { mine: { account: mine.account, best: BigInt(mine.best) }, best: BigInt(Math.max(mine.best, theirs?.best ?? 0)), table: table.result };
+  }
+
+  /** Asks the contract to put a player or an account back into the table, with the best round that it has of them. Nobody pressed
+   * for it, so it waits until no press waits. */
+  async offer(who: string) {
+    const late = await lateBy(openRpc(this.#flyby.status.network));
+    for (let last; last !== this.#sent;) await (last = this.#sent);
+    (await this.#inTurn(async () => send(await this.#home.offer({ who }, { timeoutInSeconds: OFFER_S + Math.min(OFFER_S, late) })))).unwrap();
   }
 
   async #delegate() {
     await this.#flyby.hasRoom();
-    const tx = await this.#home.delegate({ user: this.user, player: this.#player.account.address });
-    return (await send(tx)).unwrap();
+    const player = this.#player.account.address;
+    return (await this.#inTurn(async () => send(await this.#home.delegate({ user: this.user, player })))).unwrap();
   }
 
   #record() {

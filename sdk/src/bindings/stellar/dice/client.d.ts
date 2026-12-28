@@ -13,6 +13,14 @@ export interface Client {
         signature: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
+     * Puts a player or an account back into the table with the best round that this contract has of
+     * them. Somebody can push others out with many keys and then make one place of their own. So
+     * anyone may ask for this, for anyone.
+     */
+    offer(args: {
+        who: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
      * The score on Stellar: the last one banked while on a session.
      */
     score(args: {
@@ -22,6 +30,13 @@ export interface Client {
      * The best rounds, best first, one for each player.
      */
     table(options?: MethodOptions): Promise<AssembledTransaction<Array<Place>>>;
+    /**
+     * The best round of a player, or of all the players of an account, whatever its place. Of a
+     * player with an account it is the account's, and the answer names that.
+     */
+    best_of(args: {
+        who: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<Place, Error>>>;
     /**
      * Hands the user's score to a session, where `player` may roll.
      */
@@ -82,8 +97,10 @@ export declare class Client extends ContractClient {
     })): Promise<AssembledTransaction<T>>;
     readonly fromJson: {
         keep: (json: string) => AssembledTransaction<Result<null, Error>>;
+        offer: (json: string) => AssembledTransaction<Result<null, Error>>;
         score: (json: string) => AssembledTransaction<Result<Score, Error>>;
         table: (json: string) => AssembledTransaction<Place[]>;
+        best_of: (json: string) => AssembledTransaction<Result<Place, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
@@ -94,8 +111,10 @@ export declare class Client extends ContractClient {
     /** @deprecated Use fromJson instead. */
     readonly fromJSON: {
         keep: (json: string) => AssembledTransaction<Result<null, Error>>;
+        offer: (json: string) => AssembledTransaction<Result<null, Error>>;
         score: (json: string) => AssembledTransaction<Result<Score, Error>>;
         table: (json: string) => AssembledTransaction<Place[]>;
+        best_of: (json: string) => AssembledTransaction<Result<Place, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;

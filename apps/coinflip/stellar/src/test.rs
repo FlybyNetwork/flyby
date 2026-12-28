@@ -31,6 +31,7 @@ impl World {
         let mut state = Bytes::from_array(&self.chain, &flips.to_be_bytes());
         state.extend_from_array(&heads.to_be_bytes());
         state.extend_from_array(&50i128.to_be_bytes());
+        state.extend_from_array(&[flips as u8; 32]);
         state
     }
 
@@ -50,6 +51,7 @@ fn the_count_follows_the_session_and_comes_home() {
     assert!(w.commit(id, 1, &w.state(5, 2), false));
     let count = w.game.count().unwrap();
     assert_eq!((count.flips, count.heads, count.staked), (5, 2, 50));
+    assert_eq!(count.hash.to_array(), [5; 32]);
     w.game.close();
     assert!(w.commit(id, 2, &w.state(6, 3), true));
     assert_eq!(w.game.count().unwrap().flips, 6);

@@ -4,15 +4,15 @@ import { type Flyby, NoAnswer, NoTokens, NotTaken, randomProver, TOKEN, TooFewTo
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { landing } from "./coin.ts";
-import { Coinflip } from "./coinflip.ts";
-import { type Flip, Flipper, hex, isHeads, isSure, LandEvent, seedOf } from "./flipper.ts";
+import { Coinflip, coinflip } from "./coinflip.ts";
+import { type Flip, Flipper, hex, isHeads, isSure, LandEvent, link, seedOf } from "./flipper.ts";
 import { notes } from "./sounds.ts";
 
 import { localStorage } from "../../pretend.ts";
 const bytes = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const [APP, RANDOM] = [bytes(7), bytes(8)];
 
-type Kind = "ask" | "answer" | "land" | "other";
+type Kind = "ask" | "answer" | "land" | "count" | "other";
 interface Told { kind: Kind; event: object }
 /** As the engine reads its past, newest first: it looks through a thousand events for one answer, and gives 200 at most. So an
  * answer can be empty and not the last. */
@@ -39,19 +39,21 @@ const foreign = (many: number): Told[] => Array.from({ length: many }, () => ({ 
 /** This player's flip as the session's events tell it, after which `since` came. */
 async function flipped(t: TestContext, { isMet = false, others = {} as object, since = [] as Told[], between = [] as Told[] } = {}) {
   const { key, prove } = randomProver(bytes(5));
-  const log: Told[] = [...since];
+  const log: Told[] = [...since], home: { state?: Uint8Array } = {};
   const { asked, getEvents } = engine(log);
   const flyby = {
     status: { tokens: [{ engine: toBase58(bytes(6)) }], random: toBase58(RANDOM), port: "P" },
     wallet: () => ({ account: { address: bytes(9) } }),
     client: { getEvents },
+    record: async () => home.state && { state: home.state },
   } as unknown as Flyby;
   const { flyby_engine } = await import("@flyby/sdk/bindings/flyby_random.ts");
   telling(t, flyby_engine.v0_1.RandomRequestEvent, "ask");
   telling(t, flyby_engine.v0_1.RandomEvent, "answer");
   telling(t, LandEvent, "land");
+  telling(t, coinflip.v0_1.CountEvent, "count");
   t.mock.method(FlybyRandom.v0_1.key, "view", async () => ({ value: await key }));
-  const me = new Flipper(flyby, { app: toBase58(APP) });
+  const me = new Flipper(flyby, { app: toBase58(APP), home: "C1" });
   const flip: Flip = {
     player: { address: me.address, seed: bytes(1) }, rival: isMet ? { address: bytes(10), seed: bytes(2) } : null, heads: true, stake: TOKEN, at: 0n, tag: 77n,
   };
@@ -64,7 +66,7 @@ async function flipped(t: TestContext, { isMet = false, others = {} as object, s
     { kind: "answer", event: { topics: { app }, fields: { tag: rest.tag, count: 3n, proof, value } } }, ...between,
     { kind: "ask", event: { topics: { app }, fields: { ...rest, key: await key } } },
   );
-  return { me, flip, value, asked, heads: isHeads(value), sent: { seed: hex(bytes(1)), key: hex(await key) } };
+  return { me, flip, value, asked, log, home, heads: isHeads(value), sent: { seed: hex(bytes(1)), key: hex(await key) } };
 }
 
 test("a flip holds only with its own side and the seed that was sent", async (t) => {
@@ -81,6 +83,82 @@ test("a flip holds only with its own side and the seed that was sent", async (t)
 test("a number that was asked for with another seed is not taken for this flip", async (t) => {
   const { me, flip, heads, sent } = await flipped(t, { others: { seed: bytes(4) } });
   await assert.rejects(me.proof({ flip, heads }, sent), /Too many others/);
+});
+
+test("the hash of a flip is the one that the contract makes", () => {
+  const flip: Flip = { player: { address: bytes(1), seed: bytes(2) }, rival: { address: bytes(3), seed: bytes(4) }, stake: 250_000_000n, heads: true, at: 5n, tag: 6n };
+  assert.equal(hex(link(bytes(7), flip, bytes(8))), "3e630eda686b808432a17c4cee950cde84e0e1b2cfacaa5b6a3265b19b15c16a");
+  assert.equal(hex(link(bytes(7), { ...flip, rival: null, heads: false }, bytes(8))), "26a4c09b8d22f1e0d631926bfdb4e1cb21770b48f4a10de03091b7442c0535be");
+});
+
+test("a flip is found in the hash that Stellar has, and one that was told otherwise is not", async (t) => {
+  const { me, flip, heads, log, home, value } = await flipped(t);
+  const all = Array.from({ length: 5 }, (_, i) => ({ flip: i === 1 ? flip : { ...flip, player: { address: bytes(20 + i), seed: bytes(i) }, at: BigInt(i + 1) }, number: BigInt(i + 1), value: i === 1 ? value : bytes(i) }));
+  const hashes = [bytes(0) as Uint8Array];
+  for (const one of all) hashes.push(link(hashes.at(-1)!, one.flip, one.value));
+  const told = (change = {}) => [...all].reverse().map((one): Told => ({ kind: "count", event: { fields: { ...one, before: hashes[Number(one.number) - 1], ...(one.number === 3n && change) } } }));
+  const kept = (flips: number, hash = hashes[flips]!) => new Uint8Array([...new Uint8Array(new BigUint64Array([0n]).buffer).with(7, flips), ...new Uint8Array(24), ...hash]);
+  const check = () => me.onStellar({ flip, heads }, hex(value));
+  log.unshift(...told());
+  await assert.rejects(check(), /has gone back to Stellar/);
+  home.state = new Uint8Array();
+  assert.equal(await check(), undefined, "no flip is there yet");
+  home.state = kept(1);
+  assert.equal(await check(), undefined, "it was told of the one before");
+  // Those that landed since Stellar was told are left out.
+  for (const flips of [2, 4, 5]) {
+    home.state = kept(flips);
+    assert.deepEqual(await check(), { number: 2n, flips: BigInt(flips), isRight: true });
+  }
+  assert.equal((await me.onStellar({ flip, heads }, hex(bytes(1))))?.isRight, false, "another number than the proof's");
+  // The same flips, but told with other numbers.
+  log.splice(0, 5, ...told().map((one, i) => ({ ...one, event: { fields: { ...(one as { event: { fields: object } }).event.fields, number: [5n, 5n, 4n, 3n, 1n][i] } } }) as Told));
+  assert.deepEqual(await check(), { number: 3n, flips: 5n, isRight: false });
+  log.splice(0, 5, ...told());
+  home.state = kept(5, bytes(9));
+  assert.equal((await check())?.isRight, false);
+  home.state = kept(5);
+  log.splice(0, 5);
+  await assert.rejects(check(), /isn't among the last flips that were counted/);
+});
+
+test("a flip that Stellar was told of in another way does not check out, whatever was changed", async (t) => {
+  const { me, flip, heads, log, home, value } = await flipped(t);
+  const stranger = { address: bytes(10), seed: bytes(2) };
+  const tell = (told: Flip, it: Uint8Array = value) => {
+    log.splice(0, log.length, { kind: "count", event: { fields: { flip: told, number: 1n, value: it, before: bytes(0) } } });
+    home.state = new Uint8Array([...new Uint8Array(7), 1, ...new Uint8Array(24), ...link(bytes(0), told, it)]);
+    return me.onStellar({ flip, heads }, hex(value));
+  };
+  assert.equal((await tell(flip))?.isRight, true);
+  const changes: Partial<Flip>[] = [{ tag: 78n }, { player: { ...flip.player, seed: bytes(3) } }, { rival: stranger }, { stake: 9n * TOKEN }, { heads: false }];
+  for (const change of changes) assert.equal((await tell({ ...flip, ...change }))?.isRight, false, Object.keys(change)[0]);
+  assert.equal((await tell(flip, bytes(9)))?.isRight, false, "value");
+});
+
+test("a flip is found in Stellar's hash also over several pages of events", async (t) => {
+  const { me, flip, heads, log, home, value, asked } = await flipped(t);
+  for (const many of [201, 450]) {
+    let hash = bytes(0) as Uint8Array;
+    const all: Told[] = [];
+    for (let i = 1; i <= many; i++) {
+      const one = i === 1 ? flip : { ...flip, player: { address: bytes(20), seed: bytes(i % 250) }, at: BigInt(i) }, its = i === 1 ? value : bytes(i % 250);
+      all.unshift({ kind: "count", event: { fields: { flip: one, number: BigInt(i), value: its, before: hash } } });
+      hash = link(hash, one, its);
+    }
+    log.splice(0, log.length, ...all);
+    const count = new Uint8Array(32);
+    new DataView(count.buffer).setBigUint64(0, BigInt(many));
+    home.state = new Uint8Array([...count, ...hash]);
+    asked.times = 0;
+    assert.deepEqual(await me.onStellar({ flip, heads }, hex(value)), { number: 1n, flips: BigInt(many), isRight: true });
+    assert.equal(asked.times, Math.ceil(many / 200));
+    const [newest] = log.splice(0, 1);
+    assert.deepEqual(await me.onStellar({ flip, heads }, hex(value)), { number: 1n, flips: BigInt(many) }, "the newest is not here yet");
+    log.unshift(newest!);
+    log.splice(199, 1);
+    assert.equal((await me.onStellar({ flip, heads }, hex(value)))?.isRight, false, "one that is left out shows");
+  }
 });
 
 /** What other players' flips leave behind. */

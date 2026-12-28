@@ -3,7 +3,11 @@ extern crate std;
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use flyby_stellar::Record;
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _},
+    Symbol,
+};
 
 struct World {
     chain: Env,
@@ -239,6 +243,151 @@ fn no_more_rows_are_kept_than_there_should_be() {
     assert_eq!(kept.len(), ROWS);
     assert_eq!(kept.last().unwrap().best, 3);
     assert_eq!(w.table().len(), 10);
+}
+
+#[test]
+fn an_account_has_its_best_round_whatever_its_place() {
+    let w = world();
+    let (account, nobody) = (w.user(), w.user());
+    let play = |user: &Address, best: u32| {
+        let id = w.delegate(user);
+        w.commit(user, id, 1, (best as u64, best), true);
+    };
+    let of = |who: &Address| {
+        let place = w.dice.best_of(who);
+        assert_eq!(place.user, *who);
+        (place.account, place.best)
+    };
+    assert_eq!(of(&nobody), (None, 0));
+    for _ in 0..ROWS {
+        play(&w.user(), 70);
+    }
+    let [(first_key, first), (second_key, second)] = [browser(&w, 1), browser(&w, 2)];
+    play(&first, 60);
+    assert_eq!((of(&first), of(&account)), ((None, 60), (None, 0)));
+    w.dice
+        .keep(&first, &account, &signature(&w, &first_key, &account));
+    assert_eq!(of(&account), (None, 60));
+
+    // It plays on with another key, which did worse.
+    play(&second, 40);
+    assert_eq!(of(&second), (None, 40));
+    w.dice
+        .keep(&second, &account, &signature(&w, &second_key, &account));
+    let theirs = |best| (Some(account.clone()), best);
+    assert_eq!((of(&second), of(&account).1), (theirs(60), 60));
+    play(&second, 45);
+    assert_eq!((of(&second), of(&account).1), (theirs(60), 60));
+    assert!(!w.table().iter().any(|(_, best)| *best < 70));
+
+    // As soon as it is on Stellar, before the session gives the score back.
+    let id = w.delegate(&second);
+    w.commit(&second, id, 1, (90, 90), false);
+    assert_eq!((of(&first), of(&account).1), (theirs(90), 90));
+    assert_eq!(w.table()[0], (second, 90));
+}
+
+#[test]
+fn whoever_was_pushed_out_by_one_with_many_keys_can_come_back() {
+    let w = world();
+    let play = |user: &Address, best: u32| {
+        let id = w.delegate(user);
+        w.commit(user, id, 1, (best as u64, best), true);
+    };
+    let honest: std::vec::Vec<_> = (40..52).map(|best| (w.user(), best)).collect();
+    for (user, best) in &honest {
+        play(user, *best);
+    }
+    // One of them has an account, and no longer plays with the key that did it.
+    let (key, first) = browser(&w, 100);
+    let theirs = w.user();
+    play(&first, 55);
+    w.dice.keep(&first, &theirs, &signature(&w, &key, &theirs));
+    let (key, second) = browser(&w, 101);
+    play(&second, 1);
+    w.dice.keep(&second, &theirs, &signature(&w, &key, &theirs));
+
+    let account = w.user();
+    let keys: std::vec::Vec<_> = (1..=ROWS as u8).map(|seed| browser(&w, seed)).collect();
+    for (_, user) in &keys {
+        play(user, 60);
+    }
+    for (key, user) in &keys {
+        w.dice.keep(user, &account, &signature(&w, key, &account));
+    }
+    assert_eq!(w.table().len(), 1);
+
+    w.chain.set_auths(&[]);
+    for (user, _) in &honest {
+        w.dice.offer(user);
+    }
+    w.dice.offer(&theirs);
+    let mut best = std::vec![w.table()[0].clone(), (first, 55)];
+    best.extend(honest.iter().rev().take(8).cloned());
+    assert_eq!(w.table(), best);
+    assert_eq!(best[0].1, 60);
+    assert_eq!(w.dice.table().get(1).unwrap().account, Some(theirs));
+    // Nobody gets more than they have, nor a second row, nor one for nothing.
+    w.dice.offer(&honest[11].0);
+    w.dice.offer(&second);
+    w.dice.offer(&w.user());
+    assert_eq!(w.table(), best);
+}
+
+#[test]
+fn an_account_gets_a_row_for_a_round_whose_action_was_dropped() {
+    let w = world();
+    let account = w.user();
+    let (key, user) = browser(&w, 1);
+    let id = w.delegate(&user);
+    let state = encode(&w.chain, &Score { total: 50, best: 20 });
+    let on = user.clone().to_xdr(&w.chain);
+    assert!(w.hub.commit(&w.dice.address, &on, id, 1, &state, false, None));
+    assert!(w.table().is_empty());
+    w.dice.keep(&user, &account, &signature(&w, &key, &account));
+    assert_eq!(w.table(), [(user, 20)]);
+    assert_eq!(w.dice.best_of(&account).best, 20);
+}
+
+/// Stellar lets a call touch only what it touched when it was simulated.
+#[test]
+fn a_round_can_be_kept_whatever_arrives_after_the_simulation() {
+    // Nothing, a better round, and the score itself.
+    for arrives in 0..3 {
+        let w = world();
+        // A contract that calls needs no nonce, which would differ between the two calls.
+        let account = w.chain.register(Dice, (w.user(), w.user()));
+        let [(old_key, old), (key, user)] = [browser(&w, 1), browser(&w, 2)];
+        for (user, best) in [(&old, 50), (&user, 40)] {
+            let id = w.delegate(user);
+            w.commit(user, id, 1, (best as u64, best), false);
+        }
+        w.dice
+            .keep(&old, &account, &signature(&w, &old_key, &account));
+        let signed = signature(&w, &key, &account);
+        let slot = (
+            Symbol::new(&w.chain, "Record"),
+            w.dice.address.clone(),
+            user.clone().to_xdr(&w.chain),
+        );
+        // One call for all of it, as each starts with no footprint.
+        w.chain.as_contract(&account, || {
+            w.dice.keep(&user, &account, &signed);
+            w.chain.as_contract(&w.hub.hub.address, || {
+                let records = w.chain.storage().persistent();
+                let mut record: Record = records.get(&slot).unwrap();
+                if arrives == 1 {
+                    let (total, best) = (60, 60);
+                    record.state = encode(&w.chain, &Score { total, best });
+                    records.set(&slot, &record);
+                } else if arrives == 2 {
+                    records.remove(&slot);
+                }
+            });
+            w.chain.host().switch_to_enforcing_storage().unwrap();
+            w.dice.keep(&user, &account, &signed);
+        });
+    }
 }
 
 #[test]
