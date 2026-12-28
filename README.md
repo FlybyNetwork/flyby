@@ -212,6 +212,10 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   disk is lost, deposits stay in the hub. Hubs from before this change keep their keys for good.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
+- **Or check it yourself.** `npm run witness -- --session https://session.flyby.network --to 100000` runs the session's first 100,000 blocks again
+  on your own machine, and compares every commit and cash-out that reached Stellar by then. It doesn't stop a wrong one, it
+  [shows it afterwards](https://flyby.network/docs/council/#witness). With the engine that `npm start` installs, check a session's first hours,
+  as here. The page says how to follow a busy one.
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator), in Roulette and
   Coin flip too.
 - **Its engine and code** [can't be proven](https://flyby.network/docs/operator/#our-engine).
