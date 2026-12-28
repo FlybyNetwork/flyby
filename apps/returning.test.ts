@@ -6,22 +6,8 @@ import * as sdk from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Trader } from "./exchange/src/trader.ts";
-import { address, localStorage, session, Store } from "./pretend.ts";
+import { address, anything, localStorage, session, Store } from "./pretend.ts";
 
-/** Has whatever a page asks of its elements, and does nothing. */
-function anything(has: Record<PropertyKey, unknown> = {}): never {
-  return new Proxy(() => {}, {
-    get: (_, key) => {
-      if (key === "then") return undefined;
-      if (key === Symbol.toPrimitive) return () => "";
-      if (key === Symbol.iterator) return () => [1, 2, 3, 4].map(() => anything()).values();
-      return (has[key] ??= anything());
-    },
-    set: (_, key, to) => ((has[key] = to), true),
-    apply: () => anything(),
-    construct: () => anything(),
-  }) as never;
-}
 let window = new EventTarget();
 Object.assign(globalThis, {
   document: anything({ hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() } }), sessionStorage: new Store(), HTMLElement: class {}, HTMLInputElement: class {},
