@@ -54,7 +54,7 @@ h1 { flex: 1; font-size: 1rem; }
 /* As high for a finger as the header. */
 #mute, #cash { position: relative; }
 #mute::after, #cash::after { content: ""; position: absolute; inset: -0.4rem -0.25rem; }
-#mute { display: grid; place-items: center; width: 2.25rem; padding: 0; color: var(--soft); }
+#mute { display: grid; place-items: center; width: 2.25rem; padding: 0; color: var(--soft); background: none; border: 0; }
 #mute svg { width: 1.1rem; }
 
 main {
