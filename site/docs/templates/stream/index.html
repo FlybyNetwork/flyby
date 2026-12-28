@@ -4,24 +4,24 @@
   <h1>Pay by the second</h1>
   <p class="lede">Set what someone earns a second, and until when. They can be paid out on Stellar at any moment, and what isn't earned comes back to you.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/stream</code></pre>
-  <p>The page shows both ends: you log in and pay, and unless you name another account, you earn it too. Copy it for wages, rent, a parking meter, or access that stops when the money does.</p>
+  <p>You could use it for wages, rent or a parking meter. On the page you log in and pay, and unless you name another account, you earn it too.</p>
   <section id="terms">
     <h2>Terms</h2>
-    <p>Each stream is one record. The payer locks it on Stellar with the rate, the end and both addresses. Account and contract addresses differ in length, so the first one is sent with its length.</p>
+    <p>Each stream is one record. The payer locks it on Stellar with the rate, the end and both addresses. The first address is sent with its length:</p>
     <pre data-src="apps/stream/stellar/src/lib.rs"><code>let from = payer.clone().to_xdr(&amp;env);
 // Accounts and contracts differ in length.
 data.push_back(from.len() as u8);</code></pre>
   </section>
   <section id="sum">
     <h2>Pay due</h2>
-    <p>The contract does the sum when money is added, paid out or sent back, so nobody has to call it every second.</p>
+    <p>The contract does the sum only when money is added, paid out or sent back.</p>
     <pre data-src="apps/stream/contract/src/lib.rs"><code>let until = now.min(self.ends).max(self.since);
 let time = *until - *self.since;
 let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
     <ul>
-      <li>What is rounded down counts again in the next sum, or someone could round a small wage away by calling in every block.</li>
+      <li>What's rounded down counts again in the next sum. Otherwise someone could round a small wage away by calling in every block.</li>
       <li>If the money runs out, nothing is earned until more is added, and the gap isn't paid later.</li>
-      <li>The page does the same sum to show the number moving, by the session's clock, which it gets from the <a href="/docs/prices/">prices</a>.</li>
+      <li>To show the number moving, the page does the same sum by the session's clock, which it gets from the <a href="/docs/prices/">prices</a>.</li>
     </ul>
   </section>
   <section id="collect">
@@ -32,7 +32,7 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
   <section id="end">
     <h2>Closing</h2>
     <ul>
-      <li>A <a href="/docs/timers/">timer</a> ends it on time. If the timer is late, anyone may call <code>close</code>, and nothing is earned for the delay.</li>
+      <li>A <a href="/docs/timers/">timer</a> ends it on time. If that's late, anyone may call <code>close</code>, and nothing is earned for the delay.</li>
       <li>The payer can end it early on Stellar. The worker gets what was earned until the session acts on that, and the payer gets the rest.</li>
       <li>The record is released with the total.</li>
     </ul>
@@ -40,7 +40,7 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
-      <li>If you name nobody, the page pays whoever logged in. For real pay, make the field required.</li>
+      <li>For real pay, make the field for the worker's account required.</li>
       <li>The worker's Stellar account has to exist, and to accept the token if it isn't XLM.</li>
       <li>The payer can stop at any moment. To prevent that, ask for the worker's signature in <code>end</code> too.</li>
       <li>An early end takes a few seconds, and pay goes on until then. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>

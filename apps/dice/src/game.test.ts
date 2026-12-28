@@ -45,5 +45,5 @@ test("the proof is of the last roll, and holds only with its face and the operat
   game.asked = { seed: "03".repeat(32), key };
   assert.deepEqual(await proof.then(({ isRight, asked }) => [isRight, asked]), [true, 20n]);
   game.asked = { seed: "aa".repeat(32), key };
-  await assert.rejects(game.proof(last.face), /too many others/);
+  await assert.rejects(game.proof(last.face), /Too many others have rolled since/);
 });

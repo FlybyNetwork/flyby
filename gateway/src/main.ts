@@ -255,7 +255,7 @@ const stopServer = await startServer({
     // Second, so that whoever has dollars has what a call with them needs. Most apps can do without.
     const [, gave] = await Promise.all([
       session.giveDollars(engine).catch(onError),
-      !!xlm && session.giveXlm(engine, BigInt(xlm) * TOKEN).then(() => true, (e) => (onError(e), false)),
+      !!xlm && session.giveXlm(engine, BigInt(xlm) * TOKEN),
     ]);
     return gave;
   },

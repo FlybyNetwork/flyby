@@ -2,7 +2,7 @@
 <meta name="description" content="Live BTC/USD and XLM/USD on the session, and the same prices on Stellar through SEP-40." />
 <article>
 <h1>Prices</h1>
-<p class="lede">Your session contract can read BTC/USD and XLM/USD in the same call. There's a slower copy for contracts on Stellar. <a href="/prices/">Live prices</a>.</p>
+<p class="lede">Your session contract can read BTC/USD and XLM/USD in the same call. Contracts on Stellar get a slower copy. <a href="/prices/">Live prices</a></p>
 <pre data-src="engine/sdk/src/lib.rs"><code>/// Prices carry eight decimal places.
 pub struct Quote {
     pub price: u64,
@@ -35,16 +35,16 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <div><dt>XLM/USD</dt><dd>The average of Binance, OKX, Bybit, Kraken and Bitstamp, posted 1 to 10 times a second. It stops half a second after fewer than two are heard.</dd></div>
 </dl>
 <ul>
-<li>Both also stop while they're over 1% from Stellar Index or over 10% from Reflector. If Stellar Index is silent, only the 10% check is left. If both are silent, the feed stops.</li>
+<li>Both also stop while they're over 1% from Stellar Index or 10% from Reflector. If Stellar Index is silent, only the 10% check is left. If both are, the feed stops.</li>
 <li><a href="https://stellarindex.io">Stellar Index</a> is our own average of many exchanges, maybe including these.</li>
 <li><a href="https://reflector.network">Reflector</a> is an oracle on Stellar, up to a few minutes behind. Its check is skipped if it has no price from the last 15 minutes.</li>
-<li>One USDT counts as one dollar. If it loses its peg, prices are off by as much until a check stops them.</li>
-<li>For XLM, each exchange counts with the price between its best two offers, nearer to the side with less on it. An exchange is left out if it's over 0.3% from the middle one (or either of the middle two), silent for a second or unchanged for a minute.</li>
+<li>One USDT counts as one dollar. If it loses its peg, prices are off until a check stops them.</li>
+<li>For XLM, each exchange counts with the price between its best two offers, nearer to the side with less on it. One is left out if it's silent for a second, unchanged for a minute, or over 0.3% from the middle one (or either of the middle two).</li>
 </ul>
 </section>
 <section id="more">
 <h2>Add a feed</h2>
-<p>An operator names it and the Binance pair it follows. If the session is running, stop the gateway and start it with the option.</p>
+<p>An operator starts the gateway with the feed's name and the Binance pair it follows:</p>
 <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet \
   --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
 <p>A page finds it by name:</p>
@@ -67,8 +67,8 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <p id="oracle" hidden></p>
 <ul>
 <li>Check the time, as here. The last price stays when the session stops, and when our oracle moves to a new address.</li>
-<li>These prices are the operator's word, so don't let real value hang on them alone.</li>
-<li>They're committed when either has moved 0.1%, or 45 seconds after the last time.</li>
+<li>These prices are the operator's word. Don't let real value hang on them alone.</li>
+<li>They're committed when either has moved 0.1%, or after 45 seconds.</li>
 <li>Only the last price is kept. <code>price</code> answers for its minute alone, and <code>prices</code> has no history.</li>
 <li>It follows the dollar prices the session had when it was deployed. For other rules, run your own copy of <code>apps/oracle</code>.</li>
 </ul>

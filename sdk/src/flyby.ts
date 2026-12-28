@@ -236,7 +236,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** Asks for free engine tokens, which pay for storage, and optionally a
      * funded test account on Stellar. Asking for fewer `tokens` than the usual 20 counts
      * for less of what a network address may ask for in an hour. `xlm` asks for that much test XLM on the session at
-     * once. Returns whether it came: the faucet can be out of it, and a deposit from Stellar always works. */
+     * once, 1 to 1000. Returns whether it came: the faucet can be out of it, or your address may have had its share for
+     * the hour, and a deposit from Stellar always works. */
     async faucet(engine: ContractAddress, stellar?: string, tokens?: number, xlm?: number) {
       const answer = await fetch(`${url}/faucet`, {
         method: "POST",

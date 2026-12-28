@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { Account, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { openRpc } from "@flyby/sdk";
+import { friendbot, NETWORKS, openRpc } from "@flyby/sdk";
 
 /** A Stellar server that refuses the first `times` questions with `code`. */
 async function refusing(t: { after: (f: () => void) => void }, code: number, times: number) {
@@ -39,4 +39,15 @@ test("a dry run that stays put off fails after five tries", async (t) => {
   const busy = await refusing(t, -32004, Infinity);
   await assert.rejects(busy.ask(), { code: -32004 });
   assert.equal(busy.asked(), 5);
+});
+
+test("a friendbot that says nothing is not waited for without end", { timeout: 10_000 }, async (t) => {
+  const http = createServer(() => {});
+  await new Promise<void>((ready) => http.listen(0, "127.0.0.1", ready));
+  t.after(() => void (http.closeAllConnections(), http.close()));
+  const real = AbortSignal.timeout;
+  mock.method(AbortSignal, "timeout", () => real.call(AbortSignal, 50));
+  t.after(() => mock.restoreAll());
+  const net = { ...NETWORKS.local, friendbot: `http://127.0.0.1:${(http.address() as AddressInfo).port}` };
+  await assert.rejects(friendbot(net, Keypair.random().publicKey()), { name: "TimeoutError" });
 });

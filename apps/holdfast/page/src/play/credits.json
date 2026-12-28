@@ -35,11 +35,11 @@
       "terms": "Served only packed inside the game; not to be taken out of it, resold or passed on as sound files."
     },
     {
-      "title": "Barlow",
-      "author": "The Barlow Project Authors",
-      "link": "https://github.com/jpt/barlow",
+      "title": "Geist",
+      "author": "The Geist Project Authors",
+      "link": "https://github.com/vercel/geist-font",
       "licence": "SIL Open Font License 1.1",
-      "licenceLink": "#licence-barlow",
+      "licenceLink": "#licence-geist",
       "use": "The text of the game's screens."
     },
     {

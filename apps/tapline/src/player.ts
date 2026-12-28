@@ -1,6 +1,7 @@
 import { engineAddress, type Flyby, gas, NotTaken, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { Account } from "../../account.ts";
+import { type Arrival, SHORT } from "../../arrival.ts";
 import { past } from "../../past.ts";
 import { STORAGE } from "../../storage.ts";
 import { COLUMNS, DOLLAR, dollarOf, inUnits, STAKES } from "./market.ts";
@@ -55,6 +56,21 @@ export class Player extends Account {
    * run out of dollars and got new ones. Those who ask meanwhile share the answer. */
   ready() {
     return (this.readying ??= this.prepare().finally(() => (this.readying = undefined)));
+  }
+
+  /** For the sign-in: the test dollars that everybody starts with, or gets anew once too few are left for a tap. */
+  override arrival(beside: HTMLElement): Arrival {
+    return {
+      beside,
+      amount: 1000,
+      text: (amount) => `$${amount.toLocaleString("en")}`,
+      isHere: async () => (await this.funds()).held >= LEAST,
+      bring: async (at) => {
+        at(0, SHORT);
+        await this.ready();
+        at(1, SHORT);
+      },
+    };
   }
 
   private async prepare() {

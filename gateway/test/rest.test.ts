@@ -18,7 +18,7 @@ import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { watchRest } from "../../apps/rest.ts";
 import { startKeeper } from "../../apps/tapline/keeper/keeper.ts";
-import { PAIRS } from "../../apps/tapline/src/market.ts";
+import { LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { Journal } from "../src/journal.ts";
@@ -85,7 +85,7 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   });
   ends.push(stopServices);
 
-  const { row, more, lead } = PAIRS.btc;
+  const { row, more } = PAIRS.btc, lead = BigInt(LEAD);
   const pool = 40_000n * TOKEN;
   const dollar = await put("flyby_token", (at) => ERC20.v0_1.initialize.invocation(at, gas(), { administrator: me }));
   await run(wallet, ERC20.v0_1.mint.invocation(dollar, gas(), { receiver: me, amount: pool + TOKEN }));

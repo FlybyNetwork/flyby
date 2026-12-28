@@ -6,10 +6,13 @@ import { Account } from "../../account.ts";
 import { STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
 import { isDry, NoGift } from "./gift.ts";
-import { Roulette } from "./roulette.ts";
-import { closes, DOLLAR, due, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
+import { Roulette, roulette } from "./roulette.ts";
+import { broughtBy, closes, DOLLAR, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
 
-const { table, ball, pots, betsOf, bet, spin, collect, ...calls } = Roulette.v0_1;
+const { table, ball, pots, betsOf, bet, takeBack, spin, collect, ...calls } = Roulette.v0_1;
+const { BetEvent, BackEvent } = roulette.v0_1;
+/** The most events that the session gives in one answer. */
+const PAGE = 200;
 /** What the table may take before it has to be allowed again, and when that is. */
 const LEAVE = 100_000n * DOLLAR;
 /** All that one player can bet in a round. */
@@ -36,6 +39,7 @@ export interface Owed {
   spots: number[];
   staked: bigint;
   amount: bigint;
+  net: bigint;
   /** The ball never landed, and every bet comes back. */
   isVoid: boolean;
 }
@@ -91,13 +95,36 @@ export class Player extends Account {
     return value ? { stage: value.stage, number: value.stage === LANDED ? Number(value.number) : undefined } : undefined;
   }
 
-  /** What is on each spot of a round: from everyone, from this player, and from the computers among the others. */
+  /** What is on each spot of a round: from everyone, from this player, and from the computers among the others. And how
+   * many people that is, if someone else is there and the computers are known. */
   async bets(round: number, computers: ContractAddress[]) {
     const [all, mine, ...theirs] = await Promise.all([
       pots.view({ ...this.at, args: { round: BigInt(round) } }).then(({ value }) => value),
       this.betsOf(round), ...computers.map((one) => this.betsOf(round, one)),
     ]);
-    return { all, mine, computers: all.map((_, spot) => total(theirs.map((bets) => bets[spot]!))) };
+    const isAlone = total(all) <= total([...mine, ...theirs.flat()]);
+    const people = isAlone || !computers.length ? undefined : await this.people(round, computers).catch((e) => void console.warn("Could not count the players:", e));
+    return { all, mine, computers: all.map((_, spot) => total(theirs.map((bets) => bets[spot]!))), people };
+  }
+
+  /** How many have a bet on a round, by what the table told of each bet and of what was taken back. */
+  private async people(round: number, computers: ContractAddress[]) {
+    const has = new Map<string, bigint>();
+    const add = async (event: typeof BetEvent | typeof BackEvent, sign: bigint) => {
+      const about = { event: event as typeof BetEvent, addresses: [this.app], topics: { round: BigInt(round) }, limit: PAGE };
+      let page = await this.flyby.client.getContractEvents({ ...about, start: { order: "descending", anchor: { kind: "atEnd" } } });
+      for (;;) {
+        for (const { fields: { player, amount } } of page.events) {
+          const who = toBase58(player);
+          has.set(who, (has.get(who) ?? 0n) + sign * amount);
+        }
+        if (!page.nextCursor) return;
+        page = await this.flyby.client.getContractEvents({ ...about, cursor: page.nextCursor });
+      }
+    };
+    await Promise.all([add(BetEvent, 1n), add(BackEvent, -1n)]);
+    for (const one of computers) has.delete(toBase58(one));
+    return [...has.values()].filter((amount) => amount > 0n).length;
   }
 
   private async betsOf(round: number, player = this.address, address = this.app) {
@@ -207,6 +234,13 @@ export class Player extends Account {
     }
   }
 
+  /** Done once the table gave a chip back. */
+  async takeBack(round: number, spot: number, amount: bigint) {
+    await this.topUp();
+    await this.noting(this.call(takeBack.invocation(this.app, gas(), { round: BigInt(round), spot: BigInt(spot), amount }), takeBack));
+    if (this.known) this.known.held += amount;
+  }
+
   /** One call after another, as two in one block would clash over the balance. What is tapped meanwhile shares the next. */
   private async send() {
     if (this.isSending) return;
@@ -250,14 +284,14 @@ export class Player extends Account {
       const [on, bets] = await Promise.all([this.ball(round, app), this.betsOf(round, this.address, app)]);
       const isVoid = on?.stage === VOID;
       if (on && !isVoid && on.stage !== LANDED) this.help(app, round, on.stage, now - closes(round));
+      const isOver = isVoid || on?.stage === LANDED;
+      const { staked, back, net } = broughtBy(bets, on?.number);
       return {
-        app, round, isVoid,
-        isOver: isVoid || on?.stage === LANDED,
+        app, round, isVoid, isOver, staked, net,
         // No bet of anyone came in, and none can any more. Our own clock may be ahead of the session's.
         isNone: !on && now - closes(round) > LOST_MS,
         spots: bets.flatMap((bet, spot) => (bet ? [spot] : [])),
-        staked: total(bets),
-        amount: isVoid ? total(bets) : on?.number === undefined ? 0n : due(bets, on.number),
+        amount: isOver ? back : 0n,
       };
     }));
     this.forget(app, seen.filter(({ isOver, isNone, staked }) => isNone || (isOver && !staked)).map(({ round }) => round));

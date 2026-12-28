@@ -28,8 +28,8 @@
     <main>
       <section class="first">
         <div>
-          <h1>The order book is one contract</h1>
-          <p class="lede">Every offer, trade and cancellation is a call you can look up. No server matches orders on the side, and all the money is test money.</p>
+          <h1>How Exchange works</h1>
+          <p class="lede">One contract holds the order book and matches the orders. You can look up every call to it. All the money is test money.</p>
         </div>
         <figure>
           <ul aria-label="An example of a book">
@@ -48,38 +48,38 @@
       <section>
         <h2>Matching</h2>
         <div>
-          <p>The best price goes first, then the oldest offer. An order that meets another trades at once, at the price of the one that was waiting. What is left of it waits in the book.</p>
-          <p>Two calls that change the book never run side by side, so an offer can't be sold twice. A Flyby session aims for a hundred blocks a second while people use it.</p>
+          <p>The best price goes first, then the oldest offer. An order that meets another trades at once, at the price of the one that was waiting. What's left waits in the book.</p>
+          <p>Calls that change the book run one at a time, so an offer can't be sold twice. A Flyby session aims for a hundred blocks a second while people use it.</p>
         </div>
       </section>
 
       <section>
         <h2>Your money</h2>
         <div>
-          <p>The exchange keeps no balances and charges no fee. To place an offer you hand over exactly what it promises. You're paid in the same step in which it trades, and it comes straight back when you cancel.</p>
+          <p>The exchange keeps no balances and charges no fee. An offer hands over exactly what it promises. You're paid in the step in which it trades, and get it straight back when you cancel.</p>
           <p class="equation"><span>Tokens the contract holds</span><b>≥</b><span>What every open offer would pay out</span></p>
-          <p>Anything over that was given to the contract to pay for its storage, or is test dollars that came with it.</p>
+          <p>Anything over that pays for the contract's storage, or is test dollars that came with it.</p>
         </div>
       </section>
 
       <section>
         <h2>Logging in</h2>
         <div>
-          <p>Log in with a Stellar wallet or a passkey, and approve one deposit of test XLM from that account. After that a key in your browser signs each order, so nothing asks you again.</p>
-          <p>The page sends a cash-out only to the account you logged in with. The key stays in this browser, so come back with the same browser and account.</p>
+          <p>Log in with a Stellar wallet or a passkey, and you get 1,000 test XLM. A key in your browser then signs each order, so nothing asks you again.</p>
+          <p>You can cash out at any time, and only to the account you logged in with. The key stays in this browser, so come back with the same browser and account.</p>
         </div>
       </section>
 
       <section>
         <h2>Our market maker</h2>
         <div>
-          <p>An empty book is no use to anyone, so a program of ours keeps offers on both sides. It's a customer like you: its own key, the same calls, no head start in the contract.</p>
+          <p>A program of ours keeps offers on both sides. It has its own key and makes the same calls as you, and the contract treats it like anyone else.</p>
           <ul class="facts">
             <li>Its prices follow XLM's average price on five exchanges. It stops while Stellar Index, a price service of ours, is more than 1% away from that.</li>
-            <li>It offers eight prices on each side: small amounts close to the middle, larger ones further out. It moves them further out when the price moves fast.</li>
-            <li>Its offers end after ten seconds unless it makes them again, so they don't stay for long if it stops.</li>
-            <li>It stops for the day once its trades have lost 5% of its funds, counted at the price it sees. When that price jumps by 2%, it takes its offers away for a minute.</li>
-            <li>The app says how much of the book and of the trading is its own.</li>
+            <li>It offers eight prices on each side, with larger amounts further from the middle. When the price moves fast, it moves them all further out.</li>
+            <li>Its offers end after ten seconds unless it makes them again.</li>
+            <li>It stops for the day once its trades have lost 5% of its funds, at the price it sees. When that price jumps by 2%, it takes its offers away for a minute.</li>
+            <li>The trading page shows how much of the book and the trades is its own.</li>
           </ul>
         </div>
       </section>
@@ -87,32 +87,31 @@
       <section>
         <h2>Limits</h2>
         <dl>
-          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the one that promises the least goes, and its owner gets the money back. 0.1% away from the best price a promise counts for half, 0.2% away for a third, and so on.</dd></div>
+          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the one that promises the least goes, and its owner gets the money back. A promise 0.1% away from the best price counts for half, 0.2% away for a third, and so on.</dd></div>
           <div><dt>16</dt><dd>Open offers one account may have.</dd></div>
-          <div><dt>0.2%</dt><dd>The furthest past the worst price in the quote that a market order goes if the best offers move first.</dd></div>
+          <div><dt>0.2%</dt><dd>How far a market order may go past the worst price in its quote if the best offers move first.</dd></div>
         </dl>
       </section>
 
       <section>
         <h2>What you have to trust</h2>
         <ul class="facts">
-          <li>One operator runs the session. It puts the orders in sequence, so it could hold yours back or act before you.</li>
-          <li>It also holds your money while that is on the session, and signs every cash-out. Stellar does not check its work.</li>
+          <li>One operator runs the session. It decides which order goes first, so it could hold yours back or act before you.</li>
+          <li>It also holds your money while that is on the session, and signs every cash-out. Stellar doesn't check its work.</li>
           <li>If it goes silent or the session is cleared, your balance and your offers are stuck.</li>
-          <li>The contracts have not been audited.</li>
+          <li>This is an unaudited prototype on a test network.</li>
           <li>TESTUSD is a token we made up. This page cashes out only XLM, so sell your dollars first.</li>
         </ul>
       </section>
 
       <section>
         <h2>Build a market</h2>
-        <p>The exchange's contract and page use nothing that is reserved for us. Read how <a href="http://localhost:5172/docs/tokens/">tokens</a> and <a href="http://localhost:5172/docs/prices/">prices</a> work on a session, or start from a <a href="http://localhost:5172/docs/templates/">template</a>.</p>
+        <p>The contract and the page use nothing that's reserved for us. Read how <a href="http://localhost:5172/docs/tokens/">tokens</a> and <a href="http://localhost:5172/docs/prices/">prices</a> work on a session, or start from a <a href="http://localhost:5172/docs/templates/">template</a>.</p>
       </section>
     </main>
     <footer>
       <a href="http://localhost:5172">Built on Flyby</a>
       <a href="http://localhost:5172/apps/">More apps</a>
-      <span>Runs on a test network</span>
     </footer>
   </body>
 </html>

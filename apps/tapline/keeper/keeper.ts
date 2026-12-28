@@ -12,7 +12,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, type Pair, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
@@ -352,7 +352,7 @@ async function setUp(
         feed,
         row: pair.row,
         more: pair.more,
-        lead: pair.lead,
+        lead: BigInt(LEAD),
         leastStake,
       }),
     );

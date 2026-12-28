@@ -83,9 +83,12 @@ header.top { position: sticky; top: 1rem; z-index: 5; display: flex; flex-wrap: 
 .pitch h1 { max-width: 47.5rem; margin-inline: auto; font-size: clamp(2.7rem, 6vw, 5.2rem); line-height: 1; letter-spacing: -0.048em; }
 .pitch .over { margin: 0 auto 1.3rem; font-size: 0.95rem; font-weight: 500; color: var(--soft); }
 .pitch .lede { margin-inline: auto; }
-.pitch .doors { justify-content: center; max-width: none; }
+/* Above the picture, which reaches up behind it on a low screen and would take the clicks. */
+.pitch .doors { position: relative; z-index: 1; justify-content: center; max-width: none; }
 .lede { font-size: clamp(1.05rem, 1.3vw, 1.2rem); line-height: 1.5; margin-top: 1.1rem; max-width: 35rem; color: var(--soft); }
 .doors { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.7rem; }
+.doors .quiet { align-self: center; margin-inline: 0.6rem; font-size: 0.95rem; color: var(--soft); }
+.doors .quiet:hover { color: var(--ink); }
 
 /* The way of a record between the two layers */
 .passage { position: relative; height: 36rem; margin: 1.4rem calc(-1 * var(--edge)) 0; text-align: left; }
@@ -154,7 +157,7 @@ main > section[id] { scroll-margin-top: 5.5rem; }
 main > section:not(#flight, .pitch), .opening { padding: 0 var(--edge); margin-top: clamp(5rem, 11vw, 10rem); }
 .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0.7rem clamp(1.5rem, 5vw, 5rem); align-items: baseline; margin-bottom: 1.6rem; }
 .onward { margin-top: 1.4rem; font-weight: 500; }
-main > #agents:not(.pitch, #flight) { position: relative; margin-top: -3rem; }
+main:has(> #included) > #agents { position: relative; margin-top: -3rem; }
 .after { margin-top: 1.4rem; max-width: 46rem; color: var(--soft); }
 #apps > .after { grid-column: 1 / -1; }
 
@@ -179,6 +182,7 @@ main:has(> #included) > #agents::before { top: 0; background: none; mask: linear
 
 /* A choice of one */
 .moments { display: inline-flex; flex-wrap: wrap; padding: 0.2rem; border: 1px solid var(--line); border-radius: 8px; }
+.moments:empty { visibility: hidden; }
 .moments button { min-height: 2.1rem; border: 0; background: none; color: var(--soft); font-size: 0.9rem; }
 .moments [aria-pressed="true"] { color: var(--ink); background: var(--raised); }
 
@@ -218,25 +222,28 @@ tbody tr:last-child > * { border-bottom: 0; }
 p#hub, div#hub, dd#hub { overflow-wrap: anywhere; color: var(--soft); max-width: none; font-size: 0.92rem; }
 
 /* Apps */
-#apps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
-#apps h2 { grid-column: 1 / -1; }
-#apps .flagship { grid-column: span 2; }
-#apps h2 { margin-bottom: 1.2rem; }
+#apps { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+#apps h2 { grid-column: 1 / -1; margin-bottom: 1.2rem; }
+/* Under the two large ones, eight stand four in a row, and nine stand three in a row. */
+#apps .app { grid-column: span 3; }
+#apps:has(> .app:nth-of-type(11)) .app:not(.flagship) { grid-column: span 4; }
+#apps .app.flagship { grid-column: span 6; }
 .app { display: grid; align-content: start; gap: 0.25rem; text-decoration: none; }
 #apps .app { padding-bottom: 1.3rem; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; transition: border-color 0.15s; }
 #apps .app:hover { border-color: var(--edge-line); }
-#apps .app :is(strong, span) { padding: 0 1.1rem; }
+#apps .app > :is(strong, span) { padding: 0 1.1rem; }
 #apps .app:not(.flagship) strong { font-size: 1rem; }
 #apps .app:not(.flagship) span { font-size: 0.88rem; line-height: 1.45; color: var(--soft); }
-.app img { width: 100%; height: auto; display: block; }
-#apps :is(video, img) { display: block; width: 100%; height: auto; margin-bottom: 0.8rem; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 1px solid var(--line); }
+#apps .clip { margin-bottom: 0.8rem; border-bottom: 1px solid var(--line); }
+.clip { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: var(--bg); }
+.clip :is(img, video) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .app strong { font-size: 1.15rem; font-weight: 600; }
 .app span { color: var(--text); font-size: 0.95rem; max-width: 62ch; }
 
 /* Projects */
 main.projects > section { margin-top: clamp(2.8rem, 5vw, 4.5rem); scroll-margin-top: 6rem; }
 .project { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.4rem clamp(1.5rem, 4vw, 3.5rem); align-items: center; }
-.project .app img { border: 1px solid var(--line); border-radius: 8px; }
+.project .clip { border: 1px solid var(--line); border-radius: 8px; }
 .project h2 a { text-decoration: none; }
 .project .line { margin: 0.5rem 0; font-size: 1.08rem; font-weight: 500; line-height: 1.4; color: var(--ink); }
 .project .see { margin-top: 0.9rem; color: var(--soft); font-size: 0.93rem; }
@@ -352,6 +359,8 @@ main > section > h2 + p { margin-top: 0.8rem; }
 
 /* What to build, and status */
 .case { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.6rem clamp(2rem, 6vw, 6rem); align-items: center; }
+.case h2, .prices .pair h2 { margin-bottom: 0.6rem; }
+.project ul { margin-block: 0.4rem 0.9rem; }
 .case .see { margin-top: 0.9rem; color: var(--soft); }
 .legs { padding: 0.7rem 1.3rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .legs > div { position: relative; padding: 0.6rem 0 0.6rem 1.6rem; }
@@ -422,16 +431,19 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   .kit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 52rem) {
-  #apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   header.top { column-gap: 1.1rem; }
   .top nav { gap: 0 0.9rem; }
   #clock { padding-inline: 0.6rem; font-size: 0.78rem; }
   .intro, .pair, .steps, .choose, .case { grid-template-columns: minmax(0, 1fr); }
+  .prices .pair { gap: 2.4rem; }
   .readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project { grid-template-columns: minmax(0, 1fr); }
   .terms > div { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 40rem) {
+  #apps .app, #apps:has(> .app:nth-of-type(11)) .app:not(.flagship) { grid-column: span 6; border-radius: 14px; }
+  /* Two in a row, so of nine the first is as wide as the page. */
+  #apps .app.flagship, #apps:has(> .app:nth-of-type(11)) .app.flagship, #apps:has(> .app:nth-of-type(11)) .flagship + .app:not(.flagship) { grid-column: 1 / -1; }
   /* Scrolled down, only the row of links stays. */
   header.top { top: -2.75rem; margin: 0.6rem 0.6rem 0; padding: 0.6rem 0.8rem 0.3rem 1rem; border-radius: 20px; }
   .manual section, #flight, main.projects > section { scroll-margin-top: 4rem; }

@@ -43,6 +43,18 @@ test("a new player gets dollars and lets the game take them once, however many t
   assert(done.tokens[0]! < 20);
 });
 
+test("the sign-in brings the dollars once, together with a tap, and none to one who can still tap", async () => {
+  const { flyby, balances, done } = fresh();
+  const player = new Player(flyby, address(1));
+  const arrival = player.arrival({} as HTMLElement);
+  assert.equal(await arrival.isHere(), false);
+  const places: number[] = [];
+  await Promise.all([arrival.bring((place) => places.push(place)), player.ready()]);
+  assert.deepEqual([places, done.gifts, done.leaves, balances[DOLLARS]], [[0, 1], 1, 1, 1000n * DOLLAR]);
+  balances[DOLLARS] = inUnits(STAKES[0]!);
+  assert.equal(await arrival.isHere(), true);
+});
+
 test("a player who ran out gets more and is told so, and one who lost only the leave is not", async () => {
   const { flyby, balances, done } = fresh();
   const player = new Player(flyby, address(1));

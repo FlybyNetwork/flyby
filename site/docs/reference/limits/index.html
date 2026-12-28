@@ -2,7 +2,7 @@
 <meta name="description" content="Sizes, rates and waiting times on Flyby." />
 <article>
   <h1>Limits</h1>
-  <p class="lede">Sizes, rates and waiting times. If you ask a gateway for too much, it answers <a href="/docs/troubleshooting/#429">429</a>.</p>
+  <p class="lede">A gateway that's asked for too much answers <a href="/docs/troubleshooting/#429">429</a>.</p>
           <div class="wide" tabindex="0" role="region" aria-label="Limits">
           <table class="plain">
             <thead><tr><th>What</th><th>Limit</th></tr></thead>
@@ -11,20 +11,20 @@
               <tr><td>State of a record</td><td>4 KB (4,096 bytes)</td></tr>
               <tr><td>Key of a record</td><td>128 bytes</td></tr>
               <tr><td>Data sent with a lock or an action</td><td>768 bytes</td></tr>
-              <tr><td>A session contract's answer to a call</td><td>1,024 bytes, a few of them for the length. Return anything larger in parts</td></tr>
+              <tr><td>A session contract's answer to a call</td><td>1,024 bytes, a few of them for the length. Return more in parts</td></tr>
               <tr><td>Timer</td><td>Every 50 ms or slower</td></tr>
               <tr><td>Timers and random requests waiting, one app</td><td>1,000. More are dropped <a href="/docs/timers/">for good</a>. 32 are called at once</td></tr>
               <tr><td>Commits and cash-outs</td><td>One Stellar transaction a ledger for each operator. Commits are joined. Cash-outs go one at a time: the longest waiting and the largest of each token take turns. Refused ones get one turn in ten while others wait</td></tr>
               <tr><td>Transactions waiting for Stellar, one app</td><td>Over 200, records changed together may arrive apart. Over 1,000 with actions, new actions are dropped. The same goes for 1 MB waiting, or an equal share of 16 MB if more than 16 apps have over 16 KB waiting</td></tr>
-              <tr><td>Your contract's answer when a record arrives</td><td>Nine seconds. Then that record and those behind it are released back to Stellar</td></tr>
+              <tr><td>Your contract's answer when a record arrives</td><td>Nine seconds. Then that record and your app's others behind it are released back to Stellar</td></tr>
               <tr><td><a href="/security/#way-out">Way out</a></td><td>720 ledgers after you ask, about an hour</td></tr>
               <tr><td>Price history</td><td>A week</td></tr>
               <tr><td>Calls to a gateway</td><td>For each caller 300 a second, 600 in a burst and 100 waiting at once. A call sent with the SDK counts as three, so 100 a second or 200 in a burst</td></tr>
               <tr><td>Bytes of calls that change something</td><td>For each caller 300 KB a second, 10 MB in a burst. A twentieth of that when disk or memory runs low</td></tr>
               <tr><td>Answers left unread</td><td>48 MB for each caller, for 30 seconds</td></tr>
               <tr><td>Event streams</td><td>50 for each caller, 1,000 in all. A contract that logs some 5,000 events in one read isn't followed for a minute</td></tr>
-              <tr><td>All that a session's contracts store</td><td>55% of the engine's memory, which is 2 GB unless the operator gives it more. From 35% the session is slow. Past 55% it takes only cash-outs and the <a href="/docs/operator/#ways-out">ways out of apps</a> its operator lists (on the public session, our own apps'). Each caller gets one every two seconds, 16 in a burst, and everyone together 20 times that. The faucet rests, and arriving records are released back to Stellar</td></tr>
-              <tr><td>Faucet</td><td>20 session tokens, enough to store 20 MB. Each caller gets 30 requests an hour, or 100 if they ask for 6 tokens or fewer. A session that answers only on its own machine gives 300 in all</td></tr>
+              <tr><td>All that a session's contracts store</td><td>55% of the engine's memory, which is 2 GB unless the operator gives it more. <a href="/docs/operator/#memory">From 35% the session is slow</a>. Past 55% it takes only cash-outs and the <a href="/docs/operator/#ways-out">ways out of apps</a> its operator lists (on the public session, our own apps'). Each caller gets one every two seconds, 16 in a burst, and everyone together 20 times that</td></tr>
+              <tr><td>Faucet</td><td>20 session tokens, enough to store 20 MB. Each caller gets 30 requests an hour, or 100 if they ask for 6 tokens or fewer, and 10,000 test XLM an hour. A session that answers only on its own machine gives ten times that in all</td></tr>
             </tbody>
           </table>
           </div>

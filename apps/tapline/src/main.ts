@@ -14,7 +14,7 @@ import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { startCash } from "./cash.ts";
 import { type Board, Chart, firstOnSale, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, marketIn, PAIRS, remember, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, marketIn, PAIRS, remember, STAKES } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { startPanel } from "./panel.ts";
@@ -33,11 +33,14 @@ const units = (amount: bigint) => Number(amount) / Number(DOLLAR);
 /** Told once the session answers. */
 let toldNetwork = (_: StellarNetwork) => {};
 const network = new Promise<StellarNetwork>((done) => (toldNetwork = done));
+let toldPlayer = (_: Player) => {};
+const joined = new Promise<Player>((done) => (toldPlayer = done));
 /** Before the player's keys are read. None in a browser that keeps nothing for us, which is told so below. */
 let signIn: SignIn | undefined;
 try {
   signIn = startSignIn({
-    app: "tapline", name: "Tapline", line: "You get 1,000 test dollars to play with.",
+    app: "tapline", name: "Tapline",
+    arrival: async () => (await joined).arrival($("balance")),
     network: () => network, button: $("account"),
     stays: () => {
       const open = bets.running.length;
@@ -56,7 +59,7 @@ const otherPair = pair === PAIRS.btc ? PAIRS.xlm : PAIRS.btc;
 const prices: { at: number; price: number }[] = [];
 const bets = new Bets(pair.row);
 /** Seconds before a column starts at which its sales end, and the height of its rows, both as the market has them. */
-let lead = Number(pair.lead);
+let lead = LEAD;
 let height = pair.row;
 /** How long the page's own calls take, there and back, in milliseconds. */
 let trip = 0;
@@ -130,7 +133,7 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("keeps").textContent = "In one day's tests the pool kept 17 to 20 of every 100 staked.";
+  $("keeps").textContent = "In one day's tests the pool kept 14 to 16 of every 100 staked.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;
@@ -306,10 +309,10 @@ const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
 let shown = 0n;
 let counting = 0;
 
-/** Before a first tap there is nothing to tell yet. A win counts up, everything else is there at once. */
+/** A win counts up, everything else is there at once. */
 function showMoney() {
   const sum = $("balance").querySelector("b")!;
-  $("balance").hidden = !isIn() || isFresh;
+  $("balance").hidden = !isIn();
   const total = (money ?? 0n) + bets.coming;
   $("coming").classList.toggle("on", bets.coming > 0n);
   if (bets.coming) $("coming").textContent = `+$${exactly(units(bets.coming))}`;
@@ -522,6 +525,7 @@ async function open() {
     wins!.add(otherPair.name, (await elsewhere.history()).settlements);
   };
   player = new Player(flyby, app);
+  toldPlayer(player);
   whenClosing(flyby);
   const me = player.address.join();
   $("start").hidden = isBack = player.hasTapped;
@@ -532,29 +536,11 @@ async function open() {
   });
   void showBalance();
   setInterval(() => void (document.hidden || readOld().catch(console.warn)), 15_000);
-  // A page that nobody is at asks for no dollars. One who signed in and moves the pointer or presses a key has them before the first tap.
-  const early = () => {
-    if (document.hidden || !isIn()) return;
-    removeEventListener("pointermove", early);
-    removeEventListener("keydown", early);
-    document.removeEventListener("visibilitychange", early);
-    player!.ready().then(showBalance, (e) => {
-      console.warn(e);
-      void bring();
-    });
-  };
-  addEventListener("pointermove", early);
-  addEventListener("keydown", early);
-  // A finger gives no sign before it taps, so there someone who stays is enough.
-  if (matchMedia("(pointer: coarse)").matches) {
-    setTimeout(early, 1000);
-    document.addEventListener("visibilitychange", early);
-  }
   closed("");
   signIn!.onChange(() => {
-    early();
     showMoney();
     showOpen();
+    void showBalance();
   });
   cameBack(signIn!, notice);
 

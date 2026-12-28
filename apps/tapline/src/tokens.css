@@ -29,6 +29,7 @@
   --sign-line: var(--edge);
   --sign-accent: var(--ink);
   --sign-on-accent: var(--paper);
+  --sign-live: var(--win);
   --sign-radius: 10px;
   --sign-font: "Geist Variable", system-ui, sans-serif;
   --sign-title-font: "Geist Variable", system-ui, sans-serif;

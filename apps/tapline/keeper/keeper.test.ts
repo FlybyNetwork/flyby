@@ -9,13 +9,13 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
-import { PAIRS } from "../src/market.ts";
+import { LEAD, PAIRS } from "../src/market.ts";
 import { Tapline, tapline } from "../src/tapline.ts";
 import { startKeeper } from "./keeper.ts";
 import { onStellar } from "./stellar.ts";
 
 /** What the market says it was made with. */
-let rules = { row: PAIRS.btc.row, lead: 1n };
+let rules = { row: PAIRS.btc.row, lead: BigInt(LEAD) };
 Object.assign(Tapline.v0_1.config, { view: async () => ({ value: rules }) });
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -575,7 +575,7 @@ test("a market is made on its own pair's feed, with that pair's row and margin",
   } as unknown as Flyby;
   const file = join(dir, "market.json");
   await assert.rejects(startKeeper(flyby, { file, pair: PAIRS.xlm, pool: 0n, leastStake: 1n, report: () => {} }), stop);
-  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, more: PAIRS.xlm.more, lead: PAIRS.xlm.lead, leastStake: 1n };
+  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, more: PAIRS.xlm.more, lead: BigInt(LEAD), leastStake: 1n };
   assert.deepEqual(made, Tapline.v0_1.initialize.invocation(address(5), gas(), asked).calldata);
 });
 

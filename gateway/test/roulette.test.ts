@@ -14,7 +14,7 @@ import { clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run,
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/roulette/index.js";
-import { isProven } from "../../apps/roulette/src/proof.ts";
+import { digestOf, hex, isKept, isProven } from "../../apps/roulette/src/proof.ts";
 import { Roulette } from "../../apps/roulette/src/roulette.ts";
 import { closes, DOLLAR, due, roundAt, total } from "../../apps/roulette/src/table.ts";
 import { engineCode } from "../src/artifacts.ts";
@@ -50,7 +50,7 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   await friendbot(net, owner.publicKey());
   const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_roulette") });
   const home = (await made.signAndSend()).result;
-  const { initialize, table, bank, ball, bet, betsOf, collect, fund: fill } = Roulette.v0_1;
+  const { initialize, table, bank, ball, bet, takeBack, betsOf, collect, fund: fill } = Roulette.v0_1;
   const app = await deploy(session.wallet, engineCode("roulette"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, random: session.random, token: dollar } }));
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
@@ -71,6 +71,9 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   const put = [[{ spot: 37n, amount: 2n * DOLLAR }], [{ spot: 38n, amount: 3n * DOLLAR }, { spot: 17n, amount: DOLLAR }]];
   const had = await Promise.all([held(0), held(1)]);
   for (const [i, bets] of put.entries()) await run(players[i]!, bet.invocation(app, gas(), { round: BigInt(round), bets }), bet);
+  // One more chip, which comes back.
+  await run(players[1]!, bet.invocation(app, gas(), { round: BigInt(round), bets: [{ spot: 17n, amount: 2n * DOLLAR }] }), bet);
+  await run(players[1]!, takeBack.invocation(app, gas(), { round: BigInt(round), spot: 17n, amount: 2n * DOLLAR }), takeBack);
   const landed = await until("the ball", async () => { const { value } = await ball.view({ ...at, args: { round: BigInt(round) } }); return value?.stage === 2n && value; }, 40);
   assert.ok(Date.now() >= closes(round));
   const number = Number(landed.number);
@@ -96,4 +99,8 @@ test("a round lands where it had to before any chip, pays, and is on Stellar", a
   assert.equal(await isProven(round, number, app, asked, answered, key), true);
 
   await until("the number on Stellar", async () => { const last = (await home.last()).result.unwrap(); return last && Number(last.round) === round && last.numbers[0] === number; });
+  // The hash made here of the session's events is the one that the table sent.
+  const kept = (await home.last()).result.unwrap()!;
+  const there = { round: Number(kept.round), digest: hex(new Uint8Array(kept.digest)) };
+  assert.equal(isKept({ round, digest: await digestOf(asked, answered), isRight: true }, there), true);
 });

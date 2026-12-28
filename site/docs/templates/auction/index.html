@@ -2,7 +2,7 @@
 <meta name="description" content="How the auction template works: sealed bids that open by themselves, a timer that ends the auction, and a seller who is paid on Stellar." />
 <article>
   <h1>Sealed-bid auction</h1>
-  <p class="lede">Everyone bids without seeing the others. When the clock runs out all bids open, and the highest one buys.</p>
+  <p class="lede">Everyone bids without seeing the others. When the clock runs out all bids open, and the highest buys.</p>
   <pre data-name="In the repository, with npm start running"><code>npm run dev -w @flyby/auction</code></pre>
   <pre data-name="In a second terminal"><code>npm run house -w @flyby/auction</code></pre>
   <p>Open the page in two browsers to bid against yourself.</p>
@@ -16,12 +16,12 @@
     </ol>
     <p>Bids can be opened for 15 seconds. If some are still sealed then, a <a href="/docs/timers/">timer</a> ends the auction without them, and <code>refund</code> gives those back whole.</p>
     <h3>Session downtime</h3>
-    <p>The timer looks every second. If it couldn't for over 3 seconds, it moves the end by as long, so there is still time to open every bid. The end of bidding moves too, unless it has passed. That happens three times at most, as an auction has to end even without its timer.</p>
+    <p>The timer looks every second. After a gap of over 3 seconds it moves the end by as long, so there is still time to open every bid. The end of bidding moves too, unless it has passed. This happens three times at most, as an auction has to end even without its timer.</p>
     <p><strong>One gap is left:</strong> anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again. So if a session is short of room, runs no timers and then goes away too, a bid can stay sealed. Its bidder gets everything back.</p>
   </section>
   <section id="seal">
     <h2>Seals</h2>
-    <p>A session is public, so anyone could go just above an open bid. A seal hides the amount in a hash with the auction, the bidder and a secret salt.</p>
+    <p>A session is public, so anyone could go just above an open bid. A seal hides the amount, in a hash with the auction, the bidder and a secret salt.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>pub fn seal(auction: u64, bidder: &amp;ContractAddress, amount: i128, salt: &amp;[u8; 32]) -> [u8; 32] {
     let mut bid = [0; 88];
     bid[..8].copy_from_slice(&amp;auction.to_be_bytes());
@@ -74,7 +74,7 @@ sale.closes = TimePoint::new(*sale.closes + gap);</code></pre>
       <li>Whoever has the key can read every bid before the end. That is the operator, or you in your copy.</li>
       <li>While the program is down, someone can still seal many bids and choose. It costs them nothing.</li>
       <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets everything back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
-      <li>Delivering what was sold is up to you. The contract records the buyer's address on Stellar.</li>
+      <li>You deliver what was sold. The contract records the buyer's address on Stellar.</li>
       <li>If the operator goes silent, the sale and the money in it wait until it returns. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
       <li>The top price is at least 1 XLM, as the contract pays to store each bid.</li>
     </ul>

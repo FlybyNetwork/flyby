@@ -6,7 +6,7 @@ import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
-import { typed, xlm } from "../../money.ts";
+import { Told, typed, xlm } from "../../money.ts";
 import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
@@ -57,6 +57,7 @@ let balance = 0n;
 let ready = false;
 /** What whoever is signed in has was read once. */
 let isLooked = false;
+let isRead = false;
 let price: bigint | undefined;
 /** Recent prices and their time on the session in milliseconds, to draw. */
 let trace: [at: number, price: number][] = [];
@@ -139,6 +140,13 @@ const toCollect = () => owed.reduce((sum, one) => sum + one.amount, 0n);
 /** What the notice said of the last round, which has a colour as long as it is there. */
 let ended = { text: "", how: "" };
 
+/** What the contract refuses, in words. */
+const REFUSED = {
+  Closed: "Bets on that round have closed, so nothing was taken. Press again to bet on the next one.",
+  BadAmount: "The round can't take that amount, so nothing was taken. Try a smaller one.",
+  NotOver: "That round isn't over yet. Try again in a few seconds.",
+};
+
 const { on, say, draw } = buttons(() => [
   ...(balance + toCollect() >= TOKEN ? ["out"] : []),
   ...(market && left() > CLOSED_MS ? ["stakeup", "stakedown"] : []),
@@ -153,7 +161,7 @@ const { on, say, draw } = buttons(() => [
   const ends = start && price !== undefined ? (price === start ? down : worth(pots, mine, price > start)) : down;
   document.querySelector("main")!.dataset.side = down ? both(mine) : "";
   document.querySelector("main")!.dataset.how = ends > down ? "won" : ends < down ? "lost" : "";
-  $("running").textContent = !market ? "" : !start ? "Waiting for the start price"
+  $("running").textContent = !market ? (isRead ? "No rounds right now. This page keeps looking" : "") : !start ? "Waiting for the start price"
     : down ? `You bet ${both(mine)}. As it stands you ${ends ? `get ${xlm(ends)} back` : "lose it"}` : `This round started at ${dollars(start)}`;
 
   const closes = Math.ceil((left() - CLOSED_MS) / 1000);
@@ -170,11 +178,15 @@ const { on, say, draw } = buttons(() => [
     $(`stake${side}`).style.setProperty("--met", String(Number(taking.pots[1 - i]) / most));
   }
   const due = toCollect();
+  const isOut = !!signIn.who && isLooked && balance + due < TOKEN && !down;
+  $("tip").textContent = isOut && !(taking.mine[0] + taking.mine[1]) ? `You have no test XLM. Your next bet gets you ${START}.`
+    : market && !(taking.pots[0] + taking.pots[1]) ? "No bets on the next round yet. Our computer covers up to 200 XLM."
+    : "Press Up or Down to bet on the next round.";
   $("claim").hidden = !due || !isStuck;
   $("claim").textContent = `Collect ${xlm(due)} XLM`;
   $("out").hidden = balance + due < TOKEN;
   $("notice").className = $("notice").textContent === ended.text ? ended.how : "";
-});
+}, REFUSED);
 
 /** How a round ended for this player, who `gained` that much or lost it. */
 function tell(round: bigint, gained: bigint) {
@@ -205,6 +217,7 @@ async function read() {
 function show({ mark, whose, now, held, approved, due, found, runs, before, ended }: Awaited<ReturnType<typeof read>>) {
   if (guess.isOld(mark)) return;
   [market, balance, owed, ready] = [now, held, [...due], approved && held >= TOKEN];
+  isRead = true;
   isLooked ||= !!signIn.who && whose === signIn.who;
   if (found) stakes = found;
   if (runs) riding = runs;
@@ -259,7 +272,7 @@ on("out", "Cashing out", async () => {
   say(`Cashing out to ${brief(who.address)}`);
   const told = toldOf;
   const left = await me.collect();
-  const stays = left ? `${xlm(left)} XLM could not be collected and is still here. Cash out again to take it along.` : "";
+  const stays = left ? `${xlm(left)} XLM couldn't be collected and is still here. Cash out again to send it too.` : "";
   // Shown before the balance goes, and also if it cannot go.
   await again();
   if (left && balance < TOKEN) return `Nothing was sent. ${stays}`;
@@ -289,7 +302,7 @@ for (const up of [true, false]) {
     if (!(await sit({ up, round: String(round), amount: $<HTMLInputElement>("amount").value }))) return "";
     if (!stands(round)) return carry(round, up);
     carried = undefined;
-    if (amount > balance) throw new Error(`You have ${xlm(balance)} XLM`);
+    if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Bet less, or cash out: your next bet then starts with ${START} again.`);
     // Shown at once if it can go through, and put back if the session refuses.
     const was = { balance, stakes }, told = toldOf;
     const hope = { pots: add(stakes.pots, up, amount), mine: add(stakes.mine, up, amount) };
@@ -302,7 +315,7 @@ for (const up of [true, false]) {
     guess.until(() => me.stake(round, up, amount), () => { if (stakes === hope) ({ balance, stakes } = was); }, again).then(
       // How a round ended says more.
       () => { if (toldOf === told) say(`${xlm(amount)} XLM is on ${up ? "up" : "down"} for ${named(round)}.`); },
-      (e) => { say(whyNot(e)); draw(); },
+      (e) => { say(whyNot(e, REFUSED)); draw(); },
     );
     return "";
   });
@@ -310,7 +323,7 @@ for (const up of [true, false]) {
 on("claim", "Collecting", async () => {
   isStuck = false;
   await collect();
-  if (isStuck) throw new Error("It is still yours. Try again in a moment");
+  if (isStuck) throw new Told("That didn't go through. It's still yours, so try again in a moment.");
   return "";
 });
 

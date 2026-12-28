@@ -13,19 +13,26 @@ import {
 } from "../../../src/arenas.ts";
 
 const CSS = `
-.hf-regions label{display:flex;align-items:center;gap:9px;min-height:36px;margin-top:6px;padding:0 10px;border:1px solid rgba(238,241,244,.16);border-radius:3px;background:rgba(8,10,12,.45);color:#eef1f4;cursor:pointer;font-variant-numeric:tabular-nums}
-.hf-regions label:hover,.hf-regions label.hf-hover{border-color:rgba(238,241,244,.4)}
-.hf-regions label:has(input:checked){border-color:#f4c95d;background:rgba(244,201,93,.1)}
-.hf-regions label:has(input:focus-visible){outline:2px solid #eef1f4;outline-offset:2px}
-.hf-regions label:has(input:disabled){cursor:default;color:#8a939d;border-color:rgba(238,241,244,.1)}
-.hf-regions input{flex:none;margin:0;accent-color:#f4c95d}
-.hf-regions b{flex:1;font-weight:600;white-space:nowrap}
-.hf-regions span{font-weight:500;color:#aab3bd}
-.hf-regions label span:last-child:not(:only-of-type){min-width:48px;text-align:right}
-.hf-regions .hf-offer{display:block;width:100%;height:auto;margin-top:8px;padding:9px 12px;background:none;border:0;border-left:3px solid #f4c95d;border-radius:0;font:500 13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:0;text-transform:none;text-align:left;white-space:normal;color:#eef1f4;cursor:pointer}
-.hf-regions .hf-offer:hover,.hf-regions .hf-offer.hf-hover{background:rgba(244,201,93,.12)}
-.hf-regions .hf-offer span{display:inline;margin:0;font:inherit;color:inherit}
-.hf-regions .hf-offer u{color:#f4c95d}
+.hf-regions{font:400 14px/1.3 var(--sans);color:var(--ink)}
+.hf-regions label{display:flex;align-items:center;gap:12px;min-height:44px;border-top:1px solid var(--line);cursor:pointer}
+.hf-regions label:last-of-type{border-bottom:1px solid var(--line)}
+.hf-regions label:hover b,.hf-regions label.hf-hover b{color:var(--ink)}
+.hf-regions label:has(input:focus-visible){outline:2px solid var(--live);outline-offset:2px}
+.hf-regions label:has(input:disabled){cursor:default;color:var(--soft)}
+.hf-regions input{appearance:none;flex:none;box-sizing:border-box;width:9px;height:9px;margin:0;border:1px solid var(--soft);border-radius:0;outline:none;cursor:inherit}
+.hf-regions input:checked{border-color:var(--live);background:var(--live)}
+.hf-regions input:disabled{border-color:var(--edge);background:none}
+.hf-regions b{flex:1;font-weight:400;color:var(--text);white-space:nowrap}
+.hf-regions label:has(input:checked) b{font-weight:500;color:var(--ink)}
+.hf-regions label:has(input:disabled) b{color:var(--soft)}
+.hf-regions span{color:var(--text)}
+.hf-regions label span{font:400 13px/1.3 var(--mono)}
+.hf-regions label span:last-child:not(:only-of-type){min-width:64px;text-align:right;color:var(--soft)}
+.hf-regions .hf-offer{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;width:100%;min-height:44px;margin:12px 0 0;padding:0 14px;border:1px solid var(--live);border-radius:3px;background:none;color:var(--ink);font:400 14px/1.35 var(--sans);text-align:left;cursor:pointer}
+.hf-regions .hf-offer:hover,.hf-regions .hf-offer.hf-hover{background:rgb(220 171 85 / .1)}
+.hf-regions .hf-offer:focus-visible{outline:2px solid var(--live);outline-offset:2px}
+.hf-regions .hf-offer span{color:inherit}
+.hf-regions .hf-offer u{flex:none;color:var(--live);text-decoration:none}
 .hf-regions .hf-offer[hidden]{display:none}
 `;
 
@@ -58,6 +65,8 @@ export interface RegionList {
   region(): Arena | undefined;
   /** Whether the region chosen answers: null until that is known. */
   answers(): boolean | null;
+  /** How many people play in the region chosen. */
+  people(): number;
   stop(): void;
 }
 
@@ -163,6 +172,7 @@ export function regionList(
       const look = looks.get(held);
       return look === undefined ? null : look !== null;
     },
+    people: () => (held && looks.get(held)?.people.length) || 0,
     stop: () => {
       stopped = true;
       clearTimeout(timer);

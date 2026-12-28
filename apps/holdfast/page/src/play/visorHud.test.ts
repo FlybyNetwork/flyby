@@ -237,26 +237,26 @@ describe("the visor HUD", () => {
     expect(stage("hf-v-hp").classes.has("low")).toBe(false);
   });
 
-  it("shows the fire mode in the ammo block: AUTO, SINGLE", () => {
+  it("shows the fire mode in the ammo block: Auto, Single", () => {
     show({ ...life });
     Object.assign(hud.view, { mode: "auto" });
     hud.draw();
-    expect(ref("mode").textContent).toBe("AUTO");
+    expect(ref("mode").textContent).toBe("Auto");
     Object.assign(hud.view, { mode: "single" });
     hud.draw();
-    expect(ref("mode").textContent).toBe("SINGLE");
+    expect(ref("mode").textContent).toBe("Single");
   });
   it("names the last magazine, and marks low, empty and dry", () => {
     show({ ...life, ammo: 12, spare: 0 });
-    expect(ref("tag").textContent).toBe("LAST MAG");
+    expect(ref("tag").textContent).toBe("Last magazine");
     expect(ref("spare").classes.has("dry")).toBe(true);
     expect(ref("mag").classes.has("red")).toBe(false);
     show({ ammo: 3 });
-    expect(ref("tag").textContent).toBe("LOW AMMO");
+    expect(ref("tag").textContent).toBe("Low ammo");
     expect(ref("mag").classes.has("red")).toBe(true);
     show({ ammo: 0, spare: 30 });
     expect([ref("tag").textContent, ref("mag").classes.has("red"), ref("spare").classes.has("dry")]).toEqual([
-      "RELOAD",
+      "Reload",
       true,
       false,
     ]);
@@ -335,9 +335,9 @@ describe("the visor HUD", () => {
 
   it("hides the kill feed's lines past every count a window can list", () => {
     const css = (document.head as unknown as El).children.map((c) => c.textContent).join("");
-    // One's own kill and death are framed in the own-line red over a darker fill; no name is set in italic.
+    // One's own kill and death have the own-line red at the edge, over a darker fill; no name is set in italic.
     expect(css).toContain(
-      `.hf-v .feed>div.killer,.hf-v .feed>div.victim{background:rgba(0,0,0,.85);box-shadow:inset 0 0 0 1.75px var(--cb-ownLine,`,
+      `.hf-v .feed>div.killer,.hf-v .feed>div.victim{background:rgb(8 9 10 / .85);box-shadow:inset -2px 0 0 var(--cb-ownLine,`,
     );
     expect(css.includes("italic")).toBe(false);
     for (let n = FEED_FITS[0]; n <= FEED_FITS[1]; n++)
@@ -768,7 +768,7 @@ describe("the HUD map's squares", () => {
   });
 });
 
-// A kill feed line as the browser lays it out: each name its width measured at 15 px in Barlow SemiBold, drawn at
+// A kill feed line as the browser lays it out: each name its width measured at 15 px in the feed's font, drawn at
 // max(11 px, --fit × 15 px), and all shrunk in proportion to their widths past the room for them (CSS flex-shrink), each
 // held to its own max-width. clientWidth and scrollWidth are whole pixels, as a browser gives them.
 class FeedRow {

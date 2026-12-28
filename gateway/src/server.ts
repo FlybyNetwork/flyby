@@ -136,8 +136,8 @@ export interface ServerOptions {
   /** What may still be called then. */
   waysOut: () => WaysOut;
   names: Names;
-  /** Funds an engine account, and a Stellar one if given. */
-  /** `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
+  /** Funds an engine account, and a Stellar one if given, and tells whether the XLM came.
+   * `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
   faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number, xlm?: number) => Promise<boolean | void>;
   /** Take the caller's address from the proxy in front of this server. */
   behindProxy: boolean;
@@ -168,6 +168,7 @@ export async function startServer(options: ServerOptions) {
   const { client, pace, limits = { callsPerSecond: 300, faucetPerHour: 30 }, here } = options;
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
+  const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const exiting = allowance(EXITS, EXITS_BURST);
@@ -397,7 +398,9 @@ export async function startServer(options: ServerOptions) {
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
         // The limit is there for what can be stored, and for Stellar's own faucet.
         if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
-        return json(who, response, { xlm: !!(await options.faucet(to, stellar, isOurs(who), tokens, xlm)) });
+        // Whoever is past it still gets the rest, and can bring XLM from Stellar.
+        const more = xlm !== undefined && coins(who, xlm) ? xlm : undefined;
+        return json(who, response, { xlm: !!(await options.faucet(to, stellar, isOurs(who), tokens, more)) });
       }
       case "GET /names": {
         const accounts = (url.searchParams.get("of") ?? "").split(",");
@@ -653,6 +656,8 @@ function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
 
 /** Test XLM that one request may have on the session at once. */
 const MOST_XLM = 1000;
+/** And one address in an hour: 100 for each of 100 players. */
+export const XLM_EACH = 10_000;
 /** Session tokens that a stranger gets from the faucet, unless they ask for fewer. */
 export const GIFT = 20;
 /** Fewer count as this many, as the test dollars that come with them stay the same. */
