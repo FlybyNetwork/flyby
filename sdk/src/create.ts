@@ -2,38 +2,44 @@
 // Makes a project with a working counter in a new folder: npx https://flyby.network/flyby-sdk.tgz <name>
 // The project is in the packed SDK, where sdk/pack.ts puts it.
 
-import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** What the app is called until it has a name. */
 export const NAME = "yourapp";
+export const SDK = "https://flyby.network/flyby-sdk.tgz";
 
 const IGNORED = ["node_modules/", "dist/", "target/", "test_snapshots/", ".tools/", ".env", ".env.*", "# Keys", "data/", "apps/*/public/app.json"];
 
-/** `sdk` is the address to install the SDK from, if it is not ours. */
-function create(name = "", sdk?: string) {
-  const template = join(import.meta.dirname, "../template");
+/** `sdk` is where to install the SDK from. */
+function create(name = "", sdk = SDK) {
   if (!/^[a-z][a-z0-9]*$/.test(name)) fail("Give it a name in small letters and digits, such as garden");
   // Its Stellar package is flyby-<name>, and its bindings go to src/<name>.ts.
-  if (["stellar", "hub"].includes(name) || existsSync(join(template, "apps", NAME, "src", `${name}.ts`))) fail(`"${name}" is taken. Choose another name`);
+  if (["stellar", "hub"].includes(name) || existsSync(join(import.meta.dirname, "../template/apps", NAME, "src", `${name}.ts`))) fail(`"${name}" is taken. Choose another name`);
   if (existsSync(name)) fail(`There is a ${name} here already`);
 
-  cpSync(template, name, { recursive: true });
+  const install = (...what: string[]) =>
+    execFileSync("npm", ["install", "--no-audit", "--no-fund", "--loglevel", "error", ...what], { cwd: name, stdio: ["ignore", "ignore", "inherit"] });
+  console.log("Getting its packages, which takes a minute");
+  mkdirSync(name);
+  writeFileSync(join(name, "package.json"), "{}");
+  install(sdk);
+  // From the SDK as it is now: npx goes on with the one it got the first time.
+  cpSync(join(name, "node_modules/@flyby/sdk/template"), name, { recursive: true });
   renameSync(join(name, "apps", NAME), join(name, "apps", name));
-  for (const file of readdirSync(name, { recursive: true, withFileTypes: true })) {
-    if (!file.isFile()) continue;
-    const path = join(file.parentPath, file.name);
-    writeFileSync(path, readFileSync(path, "utf8").replaceAll(NAME, name));
+  for (const file of readdirSync(name, { recursive: true, encoding: "utf8" })) {
+    const path = join(name, file);
+    if (file.startsWith("node_modules") || !statSync(path).isFile()) continue;
+    const text = readFileSync(path, "utf8");
+    if (text.includes(NAME) || text.includes(SDK)) writeFileSync(path, text.replaceAll(NAME, name).replaceAll(SDK, sdk));
   }
   // npm leaves links and .gitignore out of what it packs.
   for (const side of ["engine", "stellar"]) symlinkSync("../apps", join(name, side, "apps"));
   writeFileSync(join(name, ".gitignore"), `${IGNORED.join("\n")}\n`);
-  if (sdk) {
-    const path = join(name, "apps", name, "package.json");
-    writeFileSync(path, readFileSync(path, "utf8").replace(/(?<="@flyby\/sdk": ")[^"]+/, sdk));
-  }
-  execFileSync("npm", ["install", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: name, stdio: "inherit" });
+  // With git, `npm run dev` can tell whether the contracts were changed after they were built.
+  if (spawnSync("git", ["rev-parse", "--git-dir"], { cwd: name }).status) spawnSync("git", ["init", "-q"], { cwd: name });
+  install();
 
   console.log(`
 Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v1-none\`, and

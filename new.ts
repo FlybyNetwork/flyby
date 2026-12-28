@@ -9,10 +9,10 @@ import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { renamed } from "./apps/renamed.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
+import { SDK } from "./sdk/src/create.ts";
 
 const root = import.meta.dirname;
 const REPOSITORY = "https://github.com/FlybyNetwork/flyby";
-const SDK = "https://flyby.network/flyby-sdk.tgz";
 const SESSION = "https://session.flyby.network";
 const TEMPLATES = ["dice", "auction", "predict", "budget", "stream"];
 const { values: { from, out }, positionals: [name = ""] } = parseArgs({ allowPositionals: true, options: { from: { type: "string" }, out: { type: "string" } } });
