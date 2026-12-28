@@ -2,7 +2,9 @@ import "./shell.ts";
 import { type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
+import { Told } from "../../apps/money.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
+import { whyNot } from "../../apps/why.ts";
 import { hero } from "./hero.ts";
 import { forget, keep, kept, keptOf, leftBehind, whereIs } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
@@ -78,11 +80,7 @@ async function step(waiting: string, work: () => Promise<void>, failed: (e: unkn
   } catch (e) {
     console.error(e);
     failed(e);
-    const why = e instanceof Error ? e.message : String(e);
-    $("notice").textContent =
-      e instanceof WalletError
-        ? "Your wallet didn't sign, so nothing was sent. Try again."
-        : e instanceof NotTaken ? `${why}.` : `That didn't work: ${why.slice(0, 160)}. Try again.`;
+    $("notice").textContent = whyNot(e);
   } finally {
     clearInterval(clock);
     $("waited").textContent = "";
@@ -115,7 +113,7 @@ async function play(work: () => Promise<unknown>, done: (ms: number) => void) {
     done(performance.now() - start);
   } catch (e) {
     console.error(e);
-    $("notice").textContent = e instanceof NotTaken ? `${e.message}.` : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
+    $("notice").textContent = e instanceof NotTaken ? whyNot(e) : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
   }
 }
 
@@ -187,7 +185,7 @@ function pickUp(flying: Trip, contracts: Contracts) {
     LOOKING,
     async () => {
       const where = await goOn(flying, contracts);
-      if (where === "not yet") throw new Error("Your counter didn't start");
+      if (where === "not yet") throw new Told("Your counter didn't start. Try again.");
       if (where !== "never") return;
       forget(flying);
       [trip, onStellar] = [undefined, 0n];
@@ -221,7 +219,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       // From here on it may be locked, whatever the answer is.
       if (!keep(contracts, trip)) {
         trip = undefined;
-        throw new Error("Another tab has just started a counter");
+        throw new Told("Another tab has just started a counter. Reload this page to see it.");
       }
       hero.leave(String(onStellar));
       await trip.handOver();
