@@ -7,13 +7,13 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import { join, relative, resolve } from "node:path";
 import { FILE, IGNORED, NAME, SDK, whyNotCalled } from "./project.ts";
 
-/** Where this SDK is installed. */
-const PROJECT = join(import.meta.dirname, "../../../..");
 const CLIENTS = "node_modules/@flyby/sdk/dist/bindings/stellar";
 
 // Older ones can't run a project's TypeScript, nor all that follows here.
 if (!process.features.typescript) fail(`This needs Node 22.18 or newer, and here is ${process.version}. Nothing was changed`);
 const template = join(import.meta.dirname, "../template");
+/** Where this SDK is installed. */
+const PROJECT = join(import.meta.dirname, "../../../..");
 const [what = "", ...rest] = process.argv.slice(2);
 if (what === "link") link();
 else if (what === "new") add(...rest);
@@ -26,8 +26,8 @@ function create(name: string, sdk = SDK, ...more: string[]) {
   if (more.length || !/^https?:\/\//.test(sdk) || !sdk.endsWith(`/${FILE}`)) fail(`It takes only a name: npx --allow-remote=root ${SDK} garden`);
   const why = whyNotCalled(name, template)
     || (existsSync(name) && `There is a ${name} here already`)
-    // Cargo reads the first three as patterns, and the last one parts the folders in PATH.
-    || (/[*?[:]/.test(process.cwd()) && "Cargo can't build in a folder with *, ?, [ or : in its path, and this one has that. Go to another folder");
+    // Cargo reads the first three as patterns, and : parts the folders in PATH.
+    || (/[*?[:"\\]/.test(process.cwd()) && "Cargo can't build in a folder with *, ?, [, :, \\ or a quote in its path, and this one has that. Go to another folder");
   if (why) fail(why);
   const stop = (why: string) => {
     rmSync(name, { recursive: true, force: true });
@@ -132,7 +132,7 @@ function link() {
   // An app's scripts run in the app's folder.
   process.chdir(PROJECT);
   // An image for a server may have only the lists of packages at first.
-  if (!existsSync("apps")) return;
+  if (!existsSync("apps")) return process.env.npm_command === "exec" ? fail(whyNotCalled("link", template)!) : undefined;
   for (const name of readdirSync("apps")) {
     if (!existsSync(join("apps", name, "stellar"))) continue;
     const path = join(CLIENTS, name);

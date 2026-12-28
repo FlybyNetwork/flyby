@@ -224,6 +224,25 @@ test("a stop while the files are copied ends it, and leaves nothing", { timeout:
   assert.deepEqual(readdirSync(folder), []);
 });
 
+test("an old Node is told so, and npx makes no project called link", () => {
+  const folder = join(at, "old");
+  mkdirSync(folder);
+  const create = join(sdk, "dist/create.js");
+  // As in Node 18, which has neither.
+  const old = join(folder, "create.mjs");
+  writeFileSync(old, readFileSync(create, "utf8").replaceAll("import.meta.dirname", "undefined").replaceAll("process.features.typescript", "undefined").replace('"./project.js"', JSON.stringify(join(sdk, "dist/project.js"))));
+  const make = (file: string, name: string, env = {}) => {
+    const { status, stderr } = spawnSync(process.execPath, [file, name], { cwd: folder, env: { ...process.env, ...env }, encoding: "utf8" });
+    return [status, stderr];
+  };
+  assert.deepEqual(make(old, "garden"), [1, `This needs Node 22.18 or newer, and here is ${process.version}. Nothing was changed\n`]);
+  const cache = join(folder, "cache");
+  cpSync(sdk, join(cache, "node_modules/@flyby/sdk"), { recursive: true });
+  const [status, said] = make(join(cache, "node_modules/@flyby/sdk/dist/create.js"), "link", { npm_command: "exec" });
+  assert.equal(status, 1);
+  assert.match(String(said), /"link" is the name of something/);
+});
+
 test("an app that has the name of a client of the SDK's is told so", () => {
   const project = join(at, "clash");
   cpSync(sdk, join(project, "node_modules/@flyby/sdk"), { recursive: true });
@@ -239,7 +258,7 @@ test("nothing is made in a folder where its contracts couldn't build, nor from a
     assert.equal(status, 1);
     return stderr;
   };
-  for (const name of ["a [b]", "a *b", "a ?b", "a:b"]) {
+  for (const name of ["a [b]", "a *b", "a ?b", "a:b", 'a "b', "a \\b"]) {
     mkdirSync(join(at, name));
     assert.match(make(join(at, name), "garden"), /^Cargo can't build in a folder with/, name);
     assert.deepEqual(readdirSync(join(at, name)), []);
