@@ -2,18 +2,21 @@
 // that the game needs no host; this only adds computer players while a person is there. They stake test XLM of their own.
 
 import { randomBytes } from "node:crypto";
-import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run, TOKEN } from "@flyby/sdk";
+import { readFileSync } from "node:fs";
+import { clientOptions, engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { Client as Rounds } from "@flyby/sdk/bindings/stellar/engulf/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
-import { closeRoom, openRoom, type Room } from "../../room.ts";
+import { closeRoom, openRoom, type Room, WASM } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Engulf } from "../src/engulf.ts";
-import { calls, Cell, Game, keptOf, methods } from "../src/game.ts";
+import { calls, Cell, Game, keptOf, methods, type Sitter } from "../src/game.ts";
 import { Life } from "../src/life.ts";
 import { SPARED_MS, TEMPERS, think } from "../src/minds.ts";
 import { SHUT_MS, side, STAKE, type Wish } from "../src/rules.ts";
 
 const CODE = new URL("../../../contracts/engine/engulf.rv32a", import.meta.url);
+const ROUNDS = new URL("../../../contracts/stellar/flyby_engulf.wasm", import.meta.url);
 /** With people in the arena, there are this many cells in it, of people and computers. */
 const COMPANY = 7;
 /** They stay this long after the last person, who may come back or watch. */
@@ -31,11 +34,15 @@ const LOW = PURSE / 5n;
 const ALLOWED = 1_000_000n * TOKEN;
 /** Between two looks at what the session says of itself, and at whether the arena has stopped. */
 const LOOK_MS = 10_000;
+/** Stellar archives a contract that nobody renews for 30 days, and a call that reads the rounds renews theirs. */
+const RENEW_MS = 7 * 86_400_000;
 const temper = (n: number) => Object.values(TEMPERS)[n % Object.keys(TEMPERS).length]!;
 
 /** In the token's smallest unit, as text for the file. */
 type Spent = { at: number; amount: string }[];
 interface Saved extends Room {
+  /** The contract on Stellar that keeps the last rounds. A game made before there was one has none. */
+  rounds?: string;
   deposit?: string;
   /** What went to the computers, and to the ground, in the last hour. A host that starts again goes on counting. */
   pocketed?: Spent;
@@ -55,19 +62,29 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed(), bots: Array.from({ length: COMPANY - 1 }, seed) }));
   const store = () => save(file, saved);
-  const { port, tasks, tokens, network } = flyby.status;
+  const { port, tasks, tokens, network, hub } = flyby.status;
   const [xlm] = tokens, coin = engineAddress(xlm!.engine);
-  const purse = flyby.wallet(Buffer.from(saved.engine, "hex"));
+  const purse = flyby.wallet(Buffer.from(saved.engine, "hex")), owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
   const { home, app, code } = await openRoom(flyby, saved, store, report, {
     code: CODE,
-    both: true,
-    start: (home) => (at) =>
-      Engulf.v0_1.initialize.invocation(at, gas(), {
-        config: { port: engineAddress(port), home, tasks: engineAddress(tasks), token: coin, house: purse.account.address },
-      }),
+    more: [WASM, ROUNDS],
+    start: async (home) => {
+      if (!saved.rounds) {
+        const wasmHash = await uploadCode(network, owner, readFileSync(ROUNDS));
+        const made = await Rounds.deploy({ hub, room: saved.home! }, { ...clientOptions(network, owner), wasmHash });
+        saved.rounds = (await made.signAndSend()).result.options.contractId;
+        store();
+        report({ kind: "deployed", rounds: saved.rounds });
+      }
+      const rounds = toEngine(saved.rounds);
+      return (at) =>
+        Engulf.v0_1.initialize.invocation(at, gas(), {
+          config: { port: engineAddress(port), home, rounds, tasks: engineAddress(tasks), token: coin, house: purse.account.address },
+        });
+    },
   });
 
-  const at = engineAddress(app), owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
+  const at = engineAddress(app), { rounds } = saved;
   const bots = saved.bots.map((key, n) => ({
     cell: new Cell(flyby, app, Buffer.from(key, "hex")), temper: temper(n), life: new Life(), next: 0, isBusy: false,
   }));
@@ -119,11 +136,23 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     });
     return true;
   }
+  let renewAt = 0;
+  async function renew() {
+    if (!rounds || Date.now() < renewAt) return;
+    // It costs money, so one that failed is not tried again at once.
+    renewAt = Date.now() + 3_600_000;
+    const read = await new Rounds({ ...clientOptions(network, owner), contractId: rounds }).rounds();
+    await read.signAndSend({ force: true });
+    renewAt = Date.now() + RENEW_MS;
+  }
   let isStocking = false;
   async function keepStocked() {
     if (isStocking || isShut) return;
     isStocking = true;
-    await stock().catch((e) => report({ kind: "retrying", job: "stock", why: e instanceof Error ? e.message : String(e) }));
+    // Each by itself, or a purse that cannot be filled would let the rounds be archived.
+    for (const [job, work] of Object.entries({ stock, renew })) {
+      await work().catch((e) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) }));
+    }
     isStocking = false;
   }
 
@@ -165,6 +194,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const game = new Game();
   /** When each person's life began. */
   const came = new Map<string, number>();
+  /** Lives are counted by seat. */
+  const lifeOf = ({ name, life }: Sitter, seat: number) => `${seat} ${name} ${life}`;
   let personAt = Number.NEGATIVE_INFINITY;
   const turn = () => {
     // Whoever falls silent is paid, and in a session with no room left nothing would come of it.
@@ -174,9 +205,9 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     if (people) personAt = Date.now();
     if (people && !game.round.isOver && left > 60_000) void fill(game.round.number);
     const now = Date.now();
-    for (const s of game.sitters) if (s && !names.includes(s.name) && s.isIn && !came.has(`${s.name} ${s.life}`)) came.set(`${s.name} ${s.life}`, now);
+    for (const [i, s] of game.sitters.entries()) if (s && !names.includes(s.name) && s.isIn && !came.has(lifeOf(s, i))) came.set(lifeOf(s, i), now);
     for (const [life, since] of came) if (now - since > 600_000) came.delete(life);
-    const spared = new Set(game.sitters.flatMap((s, i) => (s && now - (came.get(`${s.name} ${s.life}`) ?? 0) < SPARED_MS ? [i] : [])));
+    const spared = new Set(game.sitters.flatMap((s, i) => (s && now - (came.get(lifeOf(s, i)) ?? 0) < SPARED_MS ? [i] : [])));
     const safe = new Set([...(game.frames.at(-1)?.players ?? [])].flatMap(([seat, p]) => (p.safe ? [seat] : [])));
     const wanted = Date.now() - personAt < STAYS_MS ? COMPANY - people : 0;
     const frame = game.frames.at(-1);
@@ -233,5 +264,5 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     clearInterval(looking);
     clearInterval(stocking);
   };
-  return { app, home, code, bots: names, stop };
+  return { app, home, rounds, code, bots: names, stop };
 }

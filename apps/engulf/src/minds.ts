@@ -1,6 +1,6 @@
 // How the computer players think, by nothing but what every page is shown.
 
-import { ARENA, beats, type Dot, FAR, LEAST, LUNGE, type Piece, radius, SEATS, seatOf, type Spot, STAKE, VIRUS, type Virus, type Wish } from "./rules.ts";
+import { ARENA, beats, type Dot, FAR, inside, LEAST, LUNGE, type Piece, radius, SEATS, seatOf, speed, type Spot, STAKE, VIRUS, type Virus, type Wish } from "./rules.ts";
 
 /** What someone at a page sees. `side` is how far the arena reaches. */
 export interface Sight {
@@ -14,7 +14,7 @@ export interface Sight {
   safe?: ReadonlySet<number>;
 }
 /** Our computer players leave whoever has just come alone for so long. */
-export const SPARED_MS = 30_000;
+export const SPARED_MS = 90_000;
 
 export interface Temper {
   /** How near, beyond its edge, someone bigger may come before they run. */
@@ -45,6 +45,22 @@ export const CARELESS: Temper = { fear: 0, greed: 500, strikes: false, looks: 40
 
 const far = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** The way nearest to `angle` on which none of `mine` comes over one of `spared` within `ms`, wherever those go. */
+function around(mine: Sight["pieces"], spared: Sight["pieces"], angle: number, ms: number, side: number) {
+  const goes = (worth: number) => (speed(radius(worth)) * ms) / 1000;
+  const room = (way: number) => Math.min(...mine.flatMap((p) => {
+    const r = radius(p.worth), step = goes(p.worth);
+    const at = inside({ x: Math.round(p.at.x + Math.cos(way) * step), y: Math.round(p.at.y + Math.sin(way) * step) }, side - r);
+    return spared.map((o) => far(at, o.at) - r - goes(o.worth));
+  }));
+  let best = angle, most = room(angle);
+  for (let i = 1; i <= 16 && most < 0; i++) {
+    const way = angle + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 8, has = room(way);
+    if (has > most) [best, most] = [way, has];
+  }
+  return best;
+}
+
 /** What someone in `seat` does next, after `last`. */
 export function think(seat: number, sight: Sight, last: Wish, temper: Temper, random = Math.random): Wish {
   const mine = sight.pieces.filter((p) => seatOf(p) === seat).sort((a, b) => b.worth - a.worth);
@@ -69,12 +85,8 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
       pull(o.at, p.at, (6 * p.worth * (reach - gap)) / reach / first.worth);
     }
   }
-  for (const p of mine) {
-    for (const o of others) {
-      const gap = far(o.at, p.at) - radius(p.worth);
-      if (sight.spared?.has(seatOf(o)) && beats(p.worth, o.worth) && gap < 160 * 16) pull(o.at, p.at, 5);
-    }
-  }
+  // Not only those it can eat now: one bite may double it.
+  const spared = others.filter((o) => sight.spared?.has(seatOf(o)) && 2 * all > o.worth);
   const r = radius(first.worth), isHurt = r * 10 >= VIRUS * 11;
   if (isHurt) {
     for (const v of sight.viruses) {
@@ -93,7 +105,8 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
     if (prey) {
       pull(first.at, prey.at, 4);
       const d = far(prey.at, first.at), isSafe = !others.some((o) => o !== prey && beats(o.worth, first.worth / 2) && far(o.at, prey.at) < 700 * 16);
-      const lunges = temper.strikes && isSafe && mine.length < 3 && beats(first.worth / 2, prey.worth) && first.worth >= 2 * LEAST;
+      const isClear = spared.every((o) => mine.every((p) => far(o.at, p.at) > 3 * LUNGE + 2 * radius(p.worth)));
+      const lunges = temper.strikes && isSafe && isClear && mine.length < 3 && beats(first.worth / 2, prey.worth) && first.worth >= 2 * LEAST;
       if (lunges && d > r && d < LUNGE + r) splits++;
     } else {
       // A few that lie together are worth more than one that is near.
@@ -108,7 +121,7 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
       if (best) pull(first.at, best[0], 2);
     }
     const lead = others.reduce((sums, o) => ((sums[seatOf(o)]! += o.worth), sums), Array<number>(SEATS).fill(0));
-    const big = others.filter((o) => lead[seatOf(o)]! > 3 * all && radius(o.worth) > VIRUS * 1.1);
+    const big = others.filter((o) => !sight.spared?.has(seatOf(o)) && lead[seatOf(o)]! > 3 * all && radius(o.worth) > VIRUS * 1.1);
     const aimed = temper.strikes && !sight.safe?.has(seat) && all > STAKE && sight.viruses.find((v) => big.some((o) => {
       const [a, b] = [far(v.at, first.at), far(o.at, first.at)];
       const isInLine = Math.abs(far(o.at, v.at) + a - b) < 40 * 16;
@@ -123,6 +136,11 @@ export function think(seat: number, sight: Sight, last: Wish, temper: Temper, ra
   const out = Math.hypot(middle.x, middle.y);
   if (out + r > sight.side * 0.92) pull(middle, { x: 0, y: 0 }, isAfraid ? 3 : 1.5);
   if (!x && !y) [x, y] = [-middle.x || 1, -middle.y];
-  const angle = Math.atan2(y, x) + (random() - 0.5) * 2 * temper.sways, reach = Math.min(FAR, ARENA / 2);
+  const wanted = Math.atan2(y, x) + (random() - 0.5) * 2 * temper.sways;
+  // The next look is up to 1.3 times as far off, and its call takes a moment.
+  const angle = spared.length ? around(mine, spared, wanted, 1.3 * temper.looks + 150, sight.side) : wanted;
+  // Those would go the other way too.
+  if (angle !== wanted) [splits, shots] = [last.splits, last.shots];
+  const reach = Math.min(FAR, ARENA / 2);
   return { aim: { x: Math.round(Math.cos(angle) * reach), y: Math.round(Math.sin(angle) * reach) }, splits, shots, leaves: all > (temper.content ?? Infinity) * STAKE };
 }

@@ -11,7 +11,10 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
 import { startHost as startEngulf } from "../../apps/engulf/host/host.ts";
+import { Engulf } from "../../apps/engulf/src/engulf.ts";
 import { Cell } from "../../apps/engulf/src/game.ts";
+import { readRounds } from "../../apps/engulf/src/rounds.ts";
+import { STAKE, STILL } from "../../apps/engulf/src/rules.ts";
 import { closeRoom, type Room } from "../../apps/room.ts";
 import { startHost as startHoldfast } from "../../apps/holdfast/host/host.ts";
 
@@ -49,20 +52,45 @@ for (const [name, start] of [["Engulf", startEngulf], ["Holdfast", startHoldfast
       return { app, home, bots, told };
     };
     const first = await once();
-    // Engulf's computers have money of their own.
-    const [more, kept] = name === "Engulf" ? [["stocked"], ["pocketed"]] : [[], []];
-    assert.deepEqual(first.told, ["deployed", "deployed", "opened", ...more]);
+    // Engulf's computers have money of their own, and its rounds a contract on Stellar.
+    const [own, more, kept] = name === "Engulf" ? [["deployed"], ["stocked"], ["pocketed", "rounds"]] : [[], [], []];
+    assert.deepEqual(first.told, ["deployed", ...own, "deployed", "opened", ...more]);
     // A host that runs somewhere has a file with these names in it.
     const saved = JSON.parse(readFileSync(file, "utf8"));
     assert.deepEqual(Object.keys(saved).sort(), ["app", ...kept, "bots", "engine", "funded", "hash", "home", "stellar"].sort());
     assert.deepEqual(await once(), { ...first, told: [] });
     // Holdfast goes to a new arena if this differs, so what only Engulf's page needs must not be in it.
     const sum = createHash("sha256");
-    for (const its of name === "Holdfast" ? ["engine/holdfast.rv32a"] : ["engine/engulf.rv32a", "stellar/flyby_standings.wasm"])
+    for (const its of name === "Holdfast" ? ["engine/holdfast.rv32a"] : ["engine/engulf.rv32a", "stellar/flyby_standings.wasm", "stellar/flyby_engulf.wasm"])
       sum.update(readFileSync(new URL(`../../contracts/${its}`, import.meta.url)));
     assert.equal(saved.hash, sum.digest("hex"));
   });
 }
+
+test("Stellar has each round of Engulf once it is over, and its numbers add up", async () => {
+  const { app, rounds } = JSON.parse(readFileSync(join(dir, "Engulf.json"), "utf8"));
+  const read = () => readRounds(flyby.status.network, rounds);
+  assert.deepEqual(await read(), []);
+  const cell = new Cell(flyby, app, new Uint8Array(32).fill(5));
+  assert.ok(await flyby.faucet(cell.address, undefined, undefined, 20), "the session has XLM to give");
+  await flyby.approve(cell.wallet, engineAddress(flyby.status.tokens[0]!.engine), engineAddress(app), 1_000_000_000n);
+  const until = async (what: string, is: () => Promise<boolean | undefined>) => {
+    for (const end = Date.now() + 60_000; !(await is()); await sleep(200)) assert.ok(Date.now() < end, what);
+  };
+  const at = { client: flyby.client, address: engineAddress(app), args: undefined };
+  for (const life of [1, 2]) {
+    await cell.enter(0);
+    // Whoever wants out before the first step has been in no round.
+    await until("nobody came in", async () => (await Engulf.v0_1.sitters.view(at)).value[0]?.is_in);
+    await cell.steer({ seat: 0, life }, 1, { ...STILL, leaves: true });
+    // Nobody else is there, so the round is over with that.
+    await until(`round ${life} is not on Stellar`, async () => (await read())[0]?.number === life);
+    const all = await read(), { entries, staked, given, paid, left, best, totals } = all[0]!;
+    assert.deepEqual(all.map((round) => round.number), life === 1 ? [1] : [2, 1]);
+    assert.deepEqual([entries, staked, given, paid], [1, BigInt(STAKE), 0n, best]);
+    assert.ok(paid > 0n && left === totals.staked - totals.paid && totals.staked === BigInt(life * STAKE));
+  }
+});
 
 test("a host that starts while the room is on its way home opens it again, if the session goes on", async () => {
   const file = join(dir, "Engulf.json"), told: unknown[] = [];

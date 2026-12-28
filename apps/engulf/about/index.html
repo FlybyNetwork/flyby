@@ -29,23 +29,28 @@
 
       <section class="rules">
         <h2>The rules</h2>
-        <figure><svg viewBox="0 0 9 6" role="img" aria-label="A cell of 4 eats dots and a cell of 3"><pattern id="hatch" width=".3" height=".3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 .15h.3" stroke="#4c5058" stroke-width=".04" /></pattern><circle class="dot" cx="1" cy="1" r=".09" /><circle class="dot" cx="2.1" cy="5.2" r=".09" /><circle class="dot" cx="6.1" cy="1.1" r=".09" /><circle class="dot" cx="7.9" cy="3.2" r=".09" /><circle class="dot" cx="8.3" cy="5.1" r=".09" /><circle class="dot" cx="5.2" cy="5.3" r=".09" /><circle class="dot" cx="0.8" cy="3.4" r=".09" /><path class="way" d="M3.2 3h2.2" /><circle class="mine" cx="2.4" cy="3" r="0.62" /><text x="2.4" y="3">4</text><circle class="other" cx="6.2" cy="3" r="0.54" /><text class="o" x="6.2" y="3">3</text></svg><figcaption><b>Eat</b>Dots, and any cell that yours is at least a quarter bigger than and covers. What it was worth is yours.</figcaption></figure>
+        <figure><svg viewBox="0 0 9 6" role="img" aria-label="A cell of 4 eats dots and a cell of 3"><pattern id="hatch" width=".3" height=".3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 .15h.3" stroke="#4c5058" stroke-width=".04" /></pattern><circle class="dot" cx="1" cy="1" r=".09" /><circle class="dot" cx="2.1" cy="5.2" r=".09" /><circle class="dot" cx="6.1" cy="1.1" r=".09" /><circle class="dot" cx="7.9" cy="3.2" r=".09" /><circle class="dot" cx="8.3" cy="5.1" r=".09" /><circle class="dot" cx="5.2" cy="5.3" r=".09" /><circle class="dot" cx="0.8" cy="3.4" r=".09" /><path class="way" d="M3.2 3h2.2" /><circle class="mine" cx="2.4" cy="3" r="0.62" /><text x="2.4" y="3">4</text><circle class="other" cx="6.2" cy="3" r="0.54" /><text class="o" x="6.2" y="3">3</text></svg><figcaption><b>Eat</b>Dots, and any cell you cover, if yours is at least a quarter bigger. What it was worth is yours.</figcaption></figure>
         <figure><svg viewBox="0 0 9 6" role="img" aria-label="A cell of 8 becomes two of 4, and one of them flies off"><circle class="mine" cx="2.2" cy="3" r="0.62" /><text x="2.2" y="3">4</text><path class="way" d="M3 3h3.1" /><circle class="mine" cx="6.8" cy="3" r="0.62" /><text x="6.8" y="3">4</text></svg><figcaption><b>Split</b>Space halves your cells and throws one half ahead, to catch someone. They join again after a while, later the bigger they are.</figcaption></figure>
         <figure><svg viewBox="0 0 9 6" role="img" aria-label="A small cell hides under a hexagon, and a big one next to it would burst"><path class="virus" d="M4.17 3.67L3.00 4.35L1.83 3.68L1.83 2.33L3.00 1.65L4.17 2.33z" /><path class="virus" d="M3.95 3.55L3.00 4.10L2.05 3.55L2.05 2.45L3.00 1.90L3.95 2.45z" opacity=".4" /><circle class="mine" cx="3" cy="3" r="0.44" /><text x="3" y="3">2</text><circle class="other" cx="6.6" cy="3" r="1.07" /><text class="o" x="6.6" y="3">12</text></svg><figcaption><b>Hide or burst</b>Small cells hide under a hexagon. A bigger one bursts on it, into pieces that others can eat. Five shots into it with W send a new one flying the way you shoot.</figcaption></figure>
-        <p>Nobody can eat you for your first 20 seconds, and you can't eat other cells. That ends early if you split, shoot or cash out. Cashing out takes three seconds, and you can be eaten during them. If you close the page or lose your connection, you're cashed out after 15 seconds, and can be eaten until then. The arena draws in for the last 30 seconds of a round. At its end everyone still there is paid what their cell is worth.</p>
+        <ul>
+          <li>For your first 20 seconds nobody can eat you, and you can't eat other cells. That ends early if you split, shoot or get out.</li>
+          <li>Getting out takes three seconds, and you can be eaten during them.</li>
+          <li>If you close the page or lose your connection, you're taken out after 15 seconds. You can be eaten until then.</li>
+          <li>The arena shrinks for the last 30 seconds of a round. At the end, everyone still in it is paid what their cell is worth.</li>
+        </ul>
       </section>
 
       <section>
         <h2>Where the money goes</h2>
         <dl>
           <div><dt>To enter</dt><dd>5 test XLM. 4 are your cell, and 1 is scattered as dots for anyone.</dd></div>
-          <div><dt>While you play</dt><dd>A cell slowly loses a little, up to 1% a second, and one above 10 XLM a good deal more. What it loses comes up as dots.</dd></div>
-          <div><dt>From us</dt><dd>At the start of a round we fill what lies about up to 30 test XLM, at most 600 an hour. There's no fee.</dd></div>
-          <div><dt>Bots</dt><dd>While someone is here, bots fill the arena up to seven players: six with one person, three with four, none with seven. They're labelled, they enter with test XLM like you, and they use the same calls. They leave you alone for your first 30 seconds.</dd></div>
+          <div><dt>While you play</dt><dd>A cell slowly loses a little, up to 1% a second. Above 10 XLM it loses a good deal more. What it loses comes back as dots.</dd></div>
+          <div><dt>From us</dt><dd>At the start of a round we top up what's lying in the arena to 30 test XLM, at most 600 an hour. There's no fee.</dd></div>
+          <div><dt>Bots</dt><dd>While someone is here, our bots usually fill the arena up to seven players: six with one person, three with four, none with seven. They're labelled, they enter with test XLM like you, and they use the same calls. They don't hunt you for your first 90 seconds, and they steer round you. Run into a bigger one and it can still eat you.</dd></div>
           <div><dt>If you wait</dt><dd>Come in the last 20 seconds of a round and your 5 XLM wait for the next one. Until then you can take them back, and if the session closes first, you get them back too.</dd></div>
-          <div><dt>If the session closes</dt><dd>Everyone in the arena is paid at once and shares what lies about, by what their cells are worth. The top 20 counts the cells alone. With nobody in the arena, it goes back to us. After that nobody can enter.</dd></div>
-          <div><dt>If the arena stops</dt><dd>In a session with no room left nothing moves any more. After ten seconds of that, Cash out pays you what your cell is worth at once.</dd></div>
-          <div><dt>The sum</dt><dd>What the contract holds is always the sum of all cells, dots, hexagons and shots, of what is about to come up as dots, and of what is owed to players and waits for a round. A test checks this after every step of whole rounds. XLM that somebody sends straight to the contract comes on top, belongs to nobody and stays there.</dd></div>
+          <div><dt>If the session closes</dt><dd>Everyone in the arena is paid at once: what their cell is worth, plus a share of the dots and everything else lying there. Bigger cells get a bigger share. The list of top players counts only the cell. If the arena is empty, what lies there goes back to us. After that nobody can enter.</dd></div>
+          <div><dt>If the arena stops</dt><dd>If the session runs out of room, nothing moves any more. After ten seconds, Get out pays you what your cell is worth at once.</dd></div>
+          <div><dt>In the contract</dt><dd>It holds exactly what's in the arena or about to appear there, what it owes to players, and the stakes that wait for a round. A test checks this after every step of whole rounds. XLM that somebody sends straight to the contract is extra: it belongs to nobody and stays there.</dd></div>
         </dl>
       </section>
 
@@ -54,13 +59,33 @@
         <dl>
           <div><dt>Your page</dt><dd>Says where you steer, and when you split, shoot or leave. It moves your cell at once and corrects itself from what the contract says. Nothing else it says counts, so a changed page can't be faster or bigger.</dd></div>
           <div><dt>The contract</dt><dd>Moves everyone 20 times a second, decides who is eaten, and pays.</dd></div>
-          <div><dt>Stellar</dt><dd>Holds the deposits, and keeps the 20 players who cashed out the most in one life. Bots can get into it too.</dd></div>
+          <div><dt>Stellar</dt><dd>Holds the deposits, and keeps the 20 players who got out with the most in one life. Our bots take places among those 20 too. The list on the page leaves them out, so it can be shorter.</dd></div>
         </dl>
+      </section>
+
+      <section id="rounds" hidden>
+        <h2>The last rounds on Stellar</h2>
+        <p>When a round ends, the arena's contract sends its numbers to <a id="keeper" target="_blank" rel="noreferrer">a contract on Stellar</a>. That one keeps the last ten rounds, and refuses one if the money in it doesn't add up. This page reads them there. The operator signs the numbers, so Stellar knows that they add up, not that they are true.</p>
+        <div class="wide" role="region" aria-label="The last rounds" tabindex="0">
+          <table id="table" hidden>
+            <thead><tr><th>Round</th><th>Ended</th><th>Entries</th><th>Staked</th><th>Put in</th><th>Paid out</th><th>Left over</th><th>Biggest</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p id="sum" role="status">Reading from Stellar</p>
+        <p>Amounts are in test XLM, rounded down. Entries count bots too, and everyone again who comes back after being eaten. Put in is what was added besides the stakes: anyone can, and mostly it's us. Paid out also has what went back to us from an empty arena since the round before. What's left over lies in the arena for the next round.</p>
       </section>
 
       <section>
         <h2>What you have to trust</h2>
-        <p>The arena runs on a session with one operator, who puts the calls in order and could hold yours back or put its own first. It could also work out where the next dots come up. Money leaves the session only with its signature. The contracts have not been audited, so this is for test money only.</p>
+        <ul>
+          <li>One operator runs the session and puts the calls in order. It could hold yours back or put its own first.</li>
+          <li>It could also write wrong results and a wrong list of top players to Stellar. Of a round Stellar checks that the money adds up, and of the rest only the operator's signature.</li>
+          <li>Money leaves the session only with its signature. The operator could also pay the deposits to someone else, and if it disappears, they stay in the hub. <a href="http://localhost:5172/security/">What an operator can do</a></li>
+          <li>The operator, or anyone with a changed page, could also work out where the next dots appear.</li>
+          <li>Players can team up, and one person can hold several places.</li>
+          <li>This is an unaudited prototype on a test network. Use test money only.</li>
+        </ul>
         <p>Every step is public, so a changed page can show the whole arena, and who hides under a hexagon.</p>
         <p>Your cell belongs to the key your browser made for your account. Log in with the same account in the same browser and you go on as the same player. In another browser, or after you clear this site's data, you're a new one, so cash out to Stellar before that.</p>
       </section>
@@ -70,5 +95,6 @@
       <a href="http://localhost:5172/apps/">More apps</a>
       <span>Runs on a test network</span>
     </footer>
+    <script type="module" src="/src/about.ts"></script>
   </body>
 </html>
