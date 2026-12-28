@@ -177,7 +177,7 @@ The main limits are here, and all that we know of on the [security page](https:/
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,
   or steer a value that players share with a last bet of its own. In Roulette no bet can move the number, but the operator knows it before
   bets close and could refuse a winning one. In Coin flip it could let whoever joins a waiting player win, or not
-  answer when its own computer would lose. The player then gets their stake back.
+  answer when its own bot would lose. The player then gets their stake back.
 - **Passkey accounts** live on Stellar, and any device with the passkey finds them again. What was still on the session
   under a browser's own key stays in that browser. The library behind them hasn't been audited.
 

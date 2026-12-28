@@ -255,21 +255,25 @@ export class Flipper extends Account {
   }
 
   /** Whether the hash that Stellar has of all flips takes in this one, with the number it landed by: works it out again, from
-   * this one to the last that Stellar was told of. Nothing if Stellar was not told of it yet. */
-  async onStellar({ flip }: Landed, value: string) {
+   * this one to the last that Stellar was told of. Nothing if Stellar was not told of it yet, and without `isRight` if the
+   * session's events do not reach as far as Stellar. */
+  async onStellar({ flip }: Landed, value: string): Promise<{ number: bigint; flips: bigint; isRight?: boolean } | undefined> {
     // First, so that what it was told of is among the events.
     const state = (await this.flyby.record(this.#home, COIN))?.state;
-    if (!state) throw new Told("The coin has gone back to Stellar, so there's nothing to compare with right now.");
+    if (!state) throw new Told("The game has gone back to Stellar, so there's nothing to compare with right now.");
     if (state.length !== 64) return;
     const flips = new DataView(state.buffer, state.byteOffset).getBigUint64(0);
     const all = await past(this.flyby.client, [CountEvent.filter({ addresses: [this.app] })], (e) => CountEvent.decode(e)?.fields, (seen) => seen.some((one) => idOf(one.flip) === idOf(flip)));
     const mine = all.findIndex((one) => idOf(one.flip) === idOf(flip));
-    if (mine < 0) throw new Told("It isn't among the session's last flips, so it can't be checked against Stellar.");
+    if (mine < 0) throw new Told("It isn't among the last flips that were counted, so it can't be checked against Stellar.");
     const { number, before } = all[mine]!;
     if (flips < number) return;
+    if (all[0]!.number < flips) return { number, flips };
     let hash: Uint8Array = before;
-    for (const one of all.slice(0, mine + 1).reverse()) if (one.number <= flips) hash = link(hash, one.flip, one.value);
-    return { number, flips, isRight: hex(all[mine]!.value) === value && same(hash, state.subarray(32)) };
+    // This one as the page knows it, whatever the session says of it now.
+    hash = link(hash, flip, unhex(value));
+    for (const one of all.slice(0, mine).reverse()) if (one.number <= flips) hash = link(hash, one.flip, one.value);
+    return { number, flips, isRight: same(hash, state.subarray(32)) };
   }
 }
 

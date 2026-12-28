@@ -114,10 +114,47 @@ test("a flip is found in the hash that Stellar has, and one that was told otherw
   home.state = kept(5, bytes(9));
   assert.equal((await check())?.isRight, false);
   home.state = kept(5);
-  log.splice(0, 5, ...told({ value: bytes(9) }));
-  assert.equal((await check())?.isRight, false);
   log.splice(0, 5);
-  await assert.rejects(check(), /isn't among the session's last flips/);
+  await assert.rejects(check(), /isn't among the last flips that were counted/);
+});
+
+test("a flip that Stellar was told of in another way does not check out, whatever was changed", async (t) => {
+  const { me, flip, heads, log, home, value } = await flipped(t);
+  const stranger = { address: bytes(10), seed: bytes(2) };
+  const tell = (told: Flip, it: Uint8Array = value) => {
+    log.splice(0, log.length, { kind: "count", event: { fields: { flip: told, number: 1n, value: it, before: bytes(0) } } });
+    home.state = new Uint8Array([...new Uint8Array(7), 1, ...new Uint8Array(24), ...link(bytes(0), told, it)]);
+    return me.onStellar({ flip, heads }, hex(value));
+  };
+  assert.equal((await tell(flip))?.isRight, true);
+  const changes: Partial<Flip>[] = [{ tag: 78n }, { player: { ...flip.player, seed: bytes(3) } }, { rival: stranger }, { stake: 9n * TOKEN }, { heads: false }];
+  for (const change of changes) assert.equal((await tell({ ...flip, ...change }))?.isRight, false, Object.keys(change)[0]);
+  assert.equal((await tell(flip, bytes(9)))?.isRight, false, "value");
+});
+
+test("a flip is found in Stellar's hash also over several pages of events", async (t) => {
+  const { me, flip, heads, log, home, value, asked } = await flipped(t);
+  for (const many of [201, 450]) {
+    let hash = bytes(0) as Uint8Array;
+    const all: Told[] = [];
+    for (let i = 1; i <= many; i++) {
+      const one = i === 1 ? flip : { ...flip, player: { address: bytes(20), seed: bytes(i % 250) }, at: BigInt(i) }, its = i === 1 ? value : bytes(i % 250);
+      all.unshift({ kind: "count", event: { fields: { flip: one, number: BigInt(i), value: its, before: hash } } });
+      hash = link(hash, one, its);
+    }
+    log.splice(0, log.length, ...all);
+    const count = new Uint8Array(32);
+    new DataView(count.buffer).setBigUint64(0, BigInt(many));
+    home.state = new Uint8Array([...count, ...hash]);
+    asked.times = 0;
+    assert.deepEqual(await me.onStellar({ flip, heads }, hex(value)), { number: 1n, flips: BigInt(many), isRight: true });
+    assert.equal(asked.times, Math.ceil(many / 200));
+    const [newest] = log.splice(0, 1);
+    assert.deepEqual(await me.onStellar({ flip, heads }, hex(value)), { number: 1n, flips: BigInt(many) }, "the newest is not here yet");
+    log.unshift(newest!);
+    log.splice(199, 1);
+    assert.equal((await me.onStellar({ flip, heads }, hex(value)))?.isRight, false, "one that is left out shows");
+  }
 });
 
 /** What other players' flips leave behind. */

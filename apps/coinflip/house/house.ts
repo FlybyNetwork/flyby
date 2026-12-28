@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
-import { toBase58 } from "@thruputchain/client";
+import { isThruputError, toBase58 } from "@thruputchain/client";
 import { past } from "../../past.ts";
 import { fund as supply } from "../../storage.ts";
 import { Coinflip, coinflip } from "../src/coinflip.ts";
@@ -124,9 +124,15 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if (failed) throw failed;
   }
 
+  /** Whether the coin is from before this program, whose count it cannot read. */
+  let isOld = false;
   /** Sends Stellar the flips since it was last sent the count, when no other lands to do it. */
   async function tell() {
-    const now = (await count.view({ ...at, args: undefined })).value;
+    if (isOld) return;
+    const now = await count.view({ ...at, args: undefined }).then((got) => got.value, (e) => {
+      isOld = isThruputError(e, "contractDecodeFailed");
+      throw e;
+    });
     if (!now || now.flips === now.sent || Date.now() - Number(now.saved) < SAVE_MS + SPARE_MS) return;
     if ((await look.view({ ...at, args: { player: me, stakes: [] } })).value.is_open) await run(wallet, send.invocation(at.address, gas()), send);
   }

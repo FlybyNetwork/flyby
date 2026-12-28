@@ -107,7 +107,7 @@ const { on, say, draw } = buttons(
     $("what").textContent = sum ? `On ${name(sum.heads)}` : last?.won ? (row > 1 ? `Won, ${row} in a row` : "Won") : last ? "Lost" : "On this flip";
     $("sum").textContent = sum ? xlm(sum.stake) : last ? `${last.won ? "+" : "−"}${xlm(last.stake)}` : xlm(stake);
     $("flip").textContent = `Flip ${xlm(stake)} XLM`;
-    $("ride").textContent = riding() ? `Leave it on: ${xlm(riding())}` : "Leave it on";
+    $("ride").textContent = riding() ? `Flip all ${xlm(riding())} again` : "Flip it all again";
     $("ride").hidden = !!seat;
     $("leave").hidden = !seat;
     $("check").classList.toggle("known", !!done && !air);
@@ -132,10 +132,10 @@ const { on, say, draw } = buttons(
     $("count").textContent = count?.flips ? `${count.heads.toLocaleString("en")} of ${count.flips.toLocaleString("en")} flips were heads` : "";
   },
   {
-    NotHere: "The coin is on its way to Stellar. Try again in a few seconds.",
+    NotHere: "The game is moving to Stellar right now. Try again in a few seconds.",
     InTheAir: "Your last coin hasn't landed yet.",
     SeatTaken: "Somebody else waits on that side now. Take the other one, and you flip against them.",
-    BankTooSmall: "That's more than our computer takes right now. Try a smaller amount, or wait for a person.",
+    BankTooSmall: "That's more than our bot takes right now. Try a smaller amount, or wait for a person.",
   },
 );
 
@@ -162,22 +162,22 @@ function speed(): string[] {
 function against(): [link: "take" | "wait" | "join" | "", ...line: string[]] {
   if (!now) return [""];
   if (seat?.app) return ["", `Your ${xlm(seat.stake)} XLM still wait in an older version of this game. Stop waiting to get them back.`];
-  if (!now.is_open) return ["", seat ? `The coin is on its way to Stellar, so nobody can come. Stop waiting to get your ${xlm(seat.stake)} XLM back.` : "The coin is on its way to Stellar."];
+  if (!now.is_open) return ["", seat ? `The game is moving to Stellar right now, so nobody can join. Stop waiting to get your ${xlm(seat.stake)} XLM back.` : "The game is moving to Stellar right now."];
   if (seat && !air) return ["", `Waiting for a person on ${name(!seat.heads)} with ${xlm(seat.stake)} XLM`];
   if (air) {
     const other = air.flip && me.other(air.flip);
-    return other ? ["", "Against ", other] : ["", air.flip ? "Against our computer" : ""];
+    return other ? ["", "Against ", other] : ["", air.flip ? "Against our bot" : ""];
   }
   elsewhere = others().find((one) => one.stake !== stake && has(one.stake));
   const join = elsewhere && ["join", "", toBase58(elsewhere.player), ` waits on ${name(elsewhere.heads)} with ${xlm(elsewhere.stake)} XLM.`] as const;
-  if (!has(stake)) return join ? [...join] : ["", `You have ${xlm(balance)} XLM. Pick a smaller amount.`];
+  if (!has(stake)) return join ? [...join] : ["", `You have ${xlm(balance)} XLM. Pick a smaller stake.`];
   const rival = waiting(!heads);
   if (rival) return ["", "Against ", toBase58(rival.player), `, who waits on ${name(!heads)}`];
   const same = waiting(heads);
   if (same) return ["take", "", toBase58(same.player), ` waits on ${name(heads)} too.`];
   if (join) return [...join];
   if (signIn.who && hadFirst && balance < TOKEN) return ["wait", `You have no test XLM. Your next flip gets you ${START}.`];
-  return ["wait", stake <= now.most ? "Against our computer." : now.most >= TOKEN ? `Our computer takes up to ${xlm(now.most)} XLM right now.` : "Our computer is out of XLM right now."];
+  return ["wait", stake <= now.most ? "Against our bot." : now.most >= TOKEN ? `Our bot takes up to ${xlm(now.most)} XLM right now.` : "Our bot is out of XLM right now."];
 }
 
 /** For who cannot see it on the screen. */
@@ -199,7 +199,7 @@ const amount = choices($("stakes"), STAKES, stake, xlm, (one) => {
 /** What was pressed, for a page that starts over for whoever signs in. */
 const pressed = (id: string) => JSON.stringify({ id, heads, stake: String(stake) });
 /** What they pressed is not to be had any more. */
-const off = () => say("That changed while you signed in, so nothing was sent. Choose again.");
+const off = () => say("That changed while you logged in, so nothing was sent. Choose again.");
 signInFirst(signIn, document, "#flip, #wait", pressed, off);
 
 /** Sees to it that whoever pressed has the stake. */
@@ -256,16 +256,22 @@ async function toss(heads: boolean, on: bigint, isRide = false) {
   return "";
 }
 
+/** The newest flip of this player's that has come down. */
+let landing: Flip | undefined;
+/** Whether it had come down before that one. A slow answer can still tell of it. */
+const isOver = (flip: Flip) => !!landing && flip.at < landing.at;
 /** Shows how this player's coin landed, once. */
-let landing: string | undefined;
 async function land({ flip, heads: up }: Landed) {
-  const id = idOf(flip);
-  if (landing === id) return;
-  landing = id;
+  if (landing && idOf(landing) === idOf(flip)) return;
+  const isIts = (one?: Sent) => one?.seed === me.seedIn(flip);
+  if (isOver(flip)) {
+    if (isIts(me.sent)) me.sent = undefined;
+    return;
+  }
+  landing = flip;
   const mine = me.side(flip);
   const landedAt = performance.now(), since = air?.since ?? landedAt;
   const ms = air?.isTimed ? landedAt - since : undefined;
-  const isIts = (one?: Sent) => one?.seed === me.seedIn(flip);
   const sent = [me.sent, own].find(isIts);
   if (up === null) {
     done = undefined;
@@ -435,13 +441,13 @@ function miss(lost: Sent | Flip) {
     air = undefined;
     turn++;
   }
-  say(sent?.left ? `Your ${xlm(sent.stake)} XLM are back.` : "We can't find how your last flip ended, if it went up at all. Your balance is right either way.");
+  say(sent?.left ? `Your ${xlm(sent.stake)} XLM are back.` : "We can't find how your last flip ended, or whether it happened. Your balance is right either way.");
   void again();
 }
 
 /** The session has this player's coin in the air. */
 function up(flip: Flip, isNew = false) {
-  if (idOf(flip) === landing) return;
+  if (landing && (idOf(flip) === idOf(landing) || isOver(flip))) return;
   // Another tab's. What this page is sending gets refused, and then that one shows.
   if (air && !air.flip && !isOwn(flip)) return;
   if (!air) {
@@ -464,24 +470,24 @@ setInterval(() => {
   if (behind && Date.now() - began(behind.flip) > LOST_MS + 1000) me.giveBack(behind.flip, behind.app).catch(console.warn);
 }, 2000);
 
-/** The flip whose proof is open. */
-let shown: typeof done;
+/** This opening of the proof. What was asked for in an earlier one says nothing any more. */
+let shown: object | undefined;
 $("proof").addEventListener("beforetoggle", async (e) => {
-  shown = (e as ToggleEvent).newState === "open" ? done : undefined;
-  if (!shown) return;
+  const one = done, mine = shown = (e as ToggleEvent).newState === "open" ? {} : undefined;
+  if (!mine || !one) return;
+  const isShown = () => shown === mine;
   const tell = (text: string, state: string) => {
     $("verdict").textContent = text;
     $("proof").dataset.state = state;
   };
   tell("Checking", "");
-  $("operator").textContent = shown.flip.rival
-    ? "The number is right, but the operator learns it first. It could have told whoever joined second how the coin would land."
-    : "The operator learns the number first, and also runs the computer you flip against. It could refuse to answer when you win, and you'd only get your stake back.";
+  $("operator").textContent = one.flip.rival ? ""
+    : "The operator learns the number first, and also runs the bot you flip against. It could refuse to answer when you win, and you'd only get your stake back.";
   $("stellar").textContent = "Looking";
-  const one = shown;
   try {
     if (!one.sent) throw new Told("This page didn't send this flip, so it can't check it.");
     const { value, seed, key, asked, answered, isRight } = await me.proof(one, one.sent);
+    if (!isShown()) return;
     if (one !== done) return tell("You have flipped again. Open the proof of the new flip.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("rule").innerHTML = `It begins with <b>${value[0]}</b>. From 0 to 7 is heads, and from 8 to f is tails.`;
@@ -489,30 +495,40 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     $("seed").textContent = seed;
     $("key").textContent = key;
     $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}${one.ms === undefined ? "" : `. The answer was here ${(one.ms / 1000).toFixed(2)} s after the coin went up`}`;
+    if (isRight && one.flip.rival) $("operator").textContent = "The number is right, but the operator learns it first. It could have told whoever joined second how the coin would land.";
     if (isRight) tell("This flip checks out. The seed and the operator's key could give no other number. Your browser worked it out just now.", "right");
     else tell("This flip does not check out. The seed and the operator's key do not give this number.", "wrong");
-    void compare(one, value);
+    void compare(one, value, isShown);
   } catch (why) {
     console.warn(why);
-    tell(why instanceof Told ? why.message : "The session doesn't answer, so it can't be checked right now.", "");
+    if (isShown()) tell(why instanceof Told ? why.message : "The session doesn't answer, so it can't be checked right now.", "");
   }
 });
 
 /** Tells whether Stellar has this flip, as soon as it does and while the proof is open. */
-async function compare(one: Landed, value: string) {
-  while (shown === one) {
+async function compare(one: Landed, value: string, isShown: () => boolean) {
+  while (isShown()) {
+    let isDone = true;
     const text = await me.onStellar(one, value).then((all) => {
-      if (!all) return "";
+      if (!all) {
+        isDone = false;
+        return "It isn't there yet. Stellar gets a hash of all flips about once a minute, and this page looks again until it does.";
+      }
+      if (all.isRight === undefined) {
+        isDone = false;
+        return "Not all flips are here yet, so this can't be compared. This page looks again until they are.";
+      }
       const { number, flips, isRight } = all, many = (n: bigint) => n.toLocaleString("en");
       return isRight ? `This was flip ${many(number)}. Stellar keeps one hash of all ${many(flips)} so far, and your browser has just come to the same one with this flip in it.`
         : `This was flip ${many(number)}, and the hash that Stellar has of all ${many(flips)} so far does not fit it.`;
     }).catch((e) => {
       console.warn(e);
-      return e instanceof Told ? e.message : "Stellar doesn't answer, so this can't be compared right now.";
+      isDone = e instanceof Told;
+      return e instanceof Told ? e.message : "Stellar doesn't answer right now, and this page looks again until it does.";
     });
-    if (shown !== one) return;
-    $("stellar").textContent = text || "It isn't there yet. Stellar gets a hash of all flips about once a minute, and this page looks again until it does.";
-    if (text) return;
+    if (!isShown()) return;
+    $("stellar").textContent = text;
+    if (isDone) return;
     await new Promise((done) => setTimeout(done, 3000));
   }
 }

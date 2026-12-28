@@ -41,8 +41,8 @@
       <section class="odds">
         <h2>Every flip</h2>
         <p><b>1 in 2</b> to win</p>
-        <p><b>× 2</b> if you do</p>
-        <p><b>0 %</b> for the house</p>
+        <p><b>2 ×</b> your stake if you win</p>
+        <p><b>0%</b> goes to the house</p>
       </section>
 
       <div class="do">
@@ -50,7 +50,7 @@
         <div id="stakes" class="row" role="radiogroup" aria-label="Your stake in XLM"></div>
         <div id="buttons">
           <button id="flip" class="main" disabled>Flip</button>
-          <button id="ride" disabled>Leave it on</button>
+          <button id="ride" disabled>Flip it all again</button>
           <button id="leave" disabled hidden>Stop waiting</button>
         </div>
         <p id="against"><span></span> <button id="take" type="button" disabled hidden></button><button id="wait" type="button" disabled hidden>Wait for a person</button><button id="join" type="button" disabled hidden>Flip against them</button></p>
@@ -86,22 +86,22 @@
       <button type="button" class="close" popovertarget="about" aria-label="Close"></button>
       <h2 id="about-name">How it works</h2>
       <p>Your stake goes on the side you pick, and somebody else's on the other. Whoever is right gets both.</p>
-      <p>If a person waits with the same stake on the other side, you flip against them. If not, our own computer takes the other side at once, with up to a tenth of what it has.</p>
+      <p>If someone is waiting on the other side with the same stake, you flip against them. If not, our bot takes the other side at once, with up to a tenth of what it has.</p>
       <h3>Why it isn't played on Stellar</h3>
       <p>The random number may only come after your stake, so a flip takes two steps. On Stellar those are two ledgers, about 10 seconds. Here they are a few blocks, and what you won can go on the next flip at once.</p>
       <h3>What is kept where</h3>
       <dl>
         <div><dt>On the session</dt><dd>Your XLM, every flip and whoever waits. It aims for a block every 10 milliseconds while people use it.</dd></div>
-        <div><dt>On Stellar</dt><dd>How many coins landed, how many were heads, what was put on them, and one hash of all flips, about once a minute. The proof of a flip compares it with that hash. What you cash out goes there too.</dd></div>
-        <div><dt>In your browser</dt><dd>The key to your XLM on the session. Clear its data and that money is lost.</dd></div>
+        <div><dt>On Stellar</dt><dd>How many coins landed, how many were heads, what was put on them, and one hash of those flips, about once a minute. The proof of a flip compares it with that hash. Coins that land after the game went back to Stellar are paid, but not counted. What you cash out goes there too.</dd></div>
+        <div><dt>In your browser</dt><dd>The key to your money is in this browser. If you clear its data before you cash out, the money is lost.</dd></div>
       </dl>
       <h3>What you have to trust</h3>
-      <p>One operator runs the session, holds the XLM there and signs your cash-out. Stellar does not check its work.</p>
+      <p>One operator runs the session, holds the XLM there and signs your cash-out. Stellar doesn't check its work.</p>
       <p>Its key and a seed from your browser leave one possible number for each flip, and the contract wants a proof of it. So nobody can pick how the coin lands.</p>
-      <p>Against a person that is not enough: the operator could tell whoever comes second how the coin will land before they join, so that they always win.</p>
-      <p>The operator also runs the computer you flip against, and it learns each number first. If it doesn't answer when you'd win, you only get your stake back, after a minute.</p>
+      <p>When you flip against a person, the operator could still help the other side. It could tell the second player how the coin will land before they join, so they always win.</p>
+      <p>The operator also runs the bot you flip against, and it learns each number first. If it doesn't answer when you'd win, you only get your stake back, after a minute.</p>
       <p>The bank doesn't lose then, because players could bring that about: whoever sends more flips at once than the session answers would win the ones that are left over. If the operator goes silent for good, no money leaves the session.</p>
-      <p>This is a prototype on a test network and has not been audited.</p>
+      <p>This is an unaudited prototype on a test network. Use test money only.</p>
     </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>

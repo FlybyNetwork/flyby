@@ -1,7 +1,7 @@
 # Coin flip
 
 Double or nothing in test XLM, against somebody who waits with the same stake on the other side, or else against our
-computer.
+bot.
 
 ## Why it needs a session
 
@@ -13,7 +13,8 @@ one Stellar ledger.
 
 - `contract/` runs on the session. It holds the bank, the stakes of those who wait and the coins in the air. What it holds
   is always what it owes: the test `the_money_always_adds_up` checks that after every step.
-- `stellar/` keeps the count: flips, heads, what was staked, and one hash of all flips.
+- `stellar/` keeps the count: flips, heads, what was staked, and one hash of those flips. A coin that
+  lands after the game went back to Stellar is still paid, but it is in neither the count nor the hash.
 
 ## One flip
 
@@ -28,7 +29,7 @@ one Stellar ledger.
 
 ## What you have to trust
 
-- The operator learns each number first, and also runs the computer you flip against. If it doesn't answer, both stakes go
+- The operator learns each number first, and also runs the bot you flip against. If it doesn't answer, both stakes go
   back after a minute. The bank does not lose then: the gateway drops requests once 1,000 of an app are waiting, so a player
   could send more flips than get an answer, and would win those.
 - Against a person, the operator could tell whoever joins how the coin will land. A seed that is hidden until somebody has
@@ -38,7 +39,7 @@ one Stellar ledger.
 
 ```sh
 npm start -- --apps site,coinflip      # http://127.0.0.1:5183
-npm test -w @flyby/coinflip            # the page and the computer
+npm test -w @flyby/coinflip            # the page and the bot
 cd engine && cargo test -p coinflip    # the session contract
 cd stellar && cargo test -p flyby-coinflip
 node --test gateway/test/coinflip.test.ts   # all of it, on a local Stellar

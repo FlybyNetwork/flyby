@@ -23,9 +23,11 @@ interface World {
   isOpen?: boolean;
   /** Empty pages before the coins. */
   pages?: number;
-  count?: { flips: bigint; sent: bigint; saved: bigint };
+  /** What it answers, or the bytes of that. */
+  count?: { flips: bigint; sent: bigint; saved: bigint } | Uint8Array;
 }
 
+const { view } = Coinflip.v0_1.count;
 /** A house on a pretended session, with what an earlier run left in its file. */
 async function house(t: TestContext, left: object, world: World) {
   const dir = mkdtempSync(join(tmpdir(), "house-"));
@@ -41,7 +43,12 @@ async function house(t: TestContext, left: object, world: World) {
     is_open: world.isOpen ?? true, most: 0n, seats: world.seats ?? [],
     flip: world.tossed?.find((flip) => flip.player.address[0] === player[0] && world.up?.includes(player[0]!)) ?? null,
   } }));
-  t.mock.method(count, "view", async () => ({ value: world.count ?? null }));
+  t.mock.method(count, "view", async (asked: Parameters<typeof view>[0]) => {
+    calls.push("count");
+    if (!(world.count instanceof Uint8Array)) return { value: world.count ?? null };
+    const answer = { output: { result: "return", returnData: world.count }, stateBlockHeight: 1n, gasUsed: 0n, events: [] };
+    return view({ ...asked, client: { simulateInvocation: async () => answer } } as never);
+  });
   t.mock.method(meet, "invocation", (_at: unknown, _gas: unknown, { stake }: { stake: bigint }) => calls.push(`meet ${stake / TOKEN}`));
   t.mock.method(giveBack, "invocation", (_at: unknown, _gas: unknown, { player }: { player: Uint8Array }) => calls.push(`give back ${player[0]}`));
   t.mock.method(save, "invocation", () => calls.push("save"));
@@ -66,10 +73,12 @@ async function house(t: TestContext, left: object, world: World) {
     faucet: async () => calls.push("faucet"),
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
-  const stop = await startHouse(flyby, APP, file, () => {});
+  const reports: { job?: string }[] = [];
+  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event));
   t.after(stop);
   await stop.opened;
-  return { calls, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  const asks = () => calls.filter((call) => call === "count").length;
+  return { get calls() { return calls.filter((call) => call !== "count"); }, asks, reports, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
 test("it fills a bank that is low, and leaves another alone", async (t) => {
@@ -122,4 +131,15 @@ test("Stellar gets the last flips once nobody plays", async (t) => {
   assert.deepEqual((await house(t, {}, { ...calm, count: { ...count, sent: 5n } })).calls, []);
   assert.deepEqual((await house(t, {}, { ...calm, count: { ...count, saved: BigInt(Date.now()) } })).calls, []);
   assert.deepEqual((await house(t, {}, { ...calm, count, isOpen: false })).calls, []);
+});
+
+test("a coin from before this program, whose count it can't read, is reported once and not asked again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // The flips, the heads, the XLM, and when and with how many Stellar was told, without the hash.
+  const { asks, reports } = await house(t, {}, { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]) });
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(5000);
+    for (let turns = 0; turns < 30; turns++) await new Promise(setImmediate);
+  }
+  assert.deepEqual([asks(), reports.filter(({ job }) => job === "count").length], [1, 1]);
 });
