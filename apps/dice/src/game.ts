@@ -19,6 +19,10 @@ const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 /** Ledgers to look for a commit in: about two minutes. */
 const BACK = 24;
 const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
+/** The address on Stellar of a player with this key. */
+export const userOf = (seed: Uint8Array) => Keypair.fromRawEd25519Seed(seed).publicKey();
+/** A player's word that their place goes under this account, as `keep` in stellar/src/lib.rs reads it. */
+export const wordOf = (player: Keypair, home: string, account: string) => player.sign(new Uint8Array([...xdrOf(home), ...xdrOf(account)]));
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 export class Game {
@@ -108,7 +112,7 @@ export class Game {
   bank = () => run(this.#player, bank.invocation(this.#app, gas(), this.#which));
 
   /** Calls back with each side this player's die lands on. */
-  watch(guess: Guesses, landed: (face: number, pot: number) => void, show: (now: Awaited<ReturnType<Game["now"]>>) => void) {
+  watch(guess: Guesses, landed: (face: number, pot: number, lost: number) => void, show: (now: Awaited<ReturnType<Game["now"]>>) => void) {
     return this.#flyby.watch({
       contracts: [this.#app],
       read: async () => {
@@ -124,7 +128,7 @@ export class Game {
           const roll = RollEvent.decode(e);
           if (!roll || roll.topics.delegation !== this.delegation) continue;
           mine = true;
-          landed(Number(roll.fields.face), Number(roll.fields.pot));
+          landed(Number(roll.fields.face), Number(roll.fields.pot), Number(roll.fields.lost));
         }
         return mine;
       },
@@ -182,15 +186,15 @@ export class Game {
     return { away: !!record, delegation: record?.delegation, asked: !!from, late };
   }
 
-  /** Puts this player's place in the table under the account of whoever signed in, who signs once. */
-  async keep(who: SignedIn) {
+  /** Puts this player's place in the table, or that of the one with `seed`, under the account of whoever signed in, who signs once. */
+  async keep(who: SignedIn, seed?: Uint8Array) {
+    const player = seed ? Keypair.fromRawEd25519Seed(seed) : this.#owner;
     const { network } = this.#flyby.status;
     const from = await who.signer();
     // A wallet's account pays for the call, and may be new.
     if (!("payer" in from)) await openRpc(network).getAccount(from.address).catch(() => friendbot(network, from.address));
     const home = new Home({ ...clientOptions(network, "payer" in from ? from.payer : from), contractId: this.contracts.home });
-    const signature = this.#owner.sign(new Uint8Array([...xdrOf(this.contracts.home), ...xdrOf(who.address)]));
-    (await sendAs(await home.keep({ user: this.user, account: who.address, signature }), from)).unwrap();
+    (await sendAs(await home.keep({ user: player.publicKey(), account: who.address, signature: wordOf(player, this.contracts.home, who.address) }), from)).unwrap();
   }
 
   /** The transaction that last brought this player's score to Stellar, if that was just now. */

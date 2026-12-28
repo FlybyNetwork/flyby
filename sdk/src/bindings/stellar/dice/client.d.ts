@@ -4,7 +4,8 @@ import { Address } from '@stellar/stellar-sdk';
 export interface Client {
     /**
      * Puts the user's place, now and later, under an account. The account signs the call. The
-     * user, a key in a browser, has signed this contract's address and the account's.
+     * user, a key in a browser, has signed this contract's address and the account's. It is for
+     * good, or an account that had it once could use that signature again.
      */
     keep(args: {
         user: string | Address;

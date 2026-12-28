@@ -14,6 +14,12 @@ export declare const Error: {
     3: {
         message: string;
     };
+    /**
+     * Another account has the user's place.
+     */
+    4: {
+        message: string;
+    };
 };
 /**
  * Struct: Place

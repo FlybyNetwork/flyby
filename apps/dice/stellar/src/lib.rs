@@ -14,6 +14,8 @@ mod test;
 
 /// Places on the table.
 const PLACES: u32 = 10;
+/// Rows that are kept, so that somebody moves up when two of them become one.
+const ROWS: u32 = 30;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -22,6 +24,8 @@ pub enum Error {
     NotAllowed = 2,
     /// The owner has not chosen a session yet.
     NoSession = 3,
+    /// Another account has the user's place.
+    Kept = 4,
 }
 
 /// Everything a player banked, and the most they banked in one round.
@@ -114,8 +118,8 @@ impl Dice {
 
     /// The best rounds, best first, one for each player.
     pub fn table(env: Env) -> Vec<Place> {
-        let table = env.storage().instance().get(&Key::Table);
-        table.unwrap_or_else(|| Vec::new(&env))
+        let rows = rows(&env);
+        rows.slice(..PLACES.min(rows.len()))
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -141,7 +145,8 @@ impl Dice {
     }
 
     /// Puts the user's place, now and later, under an account. The account signs the call. The
-    /// user, a key in a browser, has signed this contract's address and the account's.
+    /// user, a key in a browser, has signed this contract's address and the account's. It is for
+    /// good, or an account that had it once could use that signature again.
     pub fn keep(
         env: Env,
         user: Address,
@@ -156,16 +161,24 @@ impl Dice {
         signed.append(&account.clone().to_xdr(&env));
         env.crypto().ed25519_verify(&key, &signed, &signature);
         let slot = Key::Account(user.clone());
-        env.storage().persistent().set(&slot, &account);
+        let storage = env.storage().persistent();
+        if storage.get(&slot).is_some_and(|kept: Address| kept != account) {
+            return Err(Error::Kept);
+        }
+        storage.set(&slot, &account);
         // Zero loses to the place they have.
         place(&env, user, 0);
         Ok(())
     }
 }
 
+fn rows(env: &Env) -> Vec<Place> {
+    let rows = env.storage().instance().get(&Key::Table);
+    rows.unwrap_or_else(|| Vec::new(env))
+}
+
 /// Gives a player their place on the table. An account has one, that of its best round.
 fn place(env: &Env, user: Address, best: u32) {
-    let before = Dice::table(env.clone());
     let slot = Key::Account(user.clone());
     let account: Option<Address> = env.storage().persistent().get(&slot);
     let mut new = Place {
@@ -173,26 +186,28 @@ fn place(env: &Env, user: Address, best: u32) {
         account: account.clone(),
         best,
     };
+    // Where they stand already, or others with as much would get ahead of them.
+    let mut stands = None;
     let mut table = Vec::new(env);
-    for old in before.iter() {
+    for old in rows(env).iter() {
         let is_theirs = old.user == user || (account.is_some() && old.account == account);
         if !is_theirs {
             table.push_back(old);
-        } else if old.best >= new.best {
+        } else if stands.is_none() && old.best >= new.best {
+            stands = Some(table.len());
             new = Place {
                 account: account.clone(),
                 ..old
             };
         }
     }
-    // Or one who ends a game would fall behind others with as much.
-    let stays = before.contains(&new) && before.len() == table.len() + 1;
-    if stays || new.best == 0 {
+    if new.best == 0 {
         return;
     }
     let below = table.iter().position(|place| place.best < new.best);
-    table.insert(below.map_or(table.len(), |at| at as u32), new);
-    if table.len() > PLACES {
+    let at = stands.or(below.map(|at| at as u32));
+    table.insert(at.unwrap_or(table.len()), new);
+    if table.len() > ROWS {
         table.pop_back();
     }
     env.storage().instance().set(&Key::Table, &table);

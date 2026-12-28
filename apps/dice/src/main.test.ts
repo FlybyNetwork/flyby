@@ -56,21 +56,28 @@ mock.method(performance, "now", () => clock);
 const later = <T = void>() => Promise.withResolvers<T>();
 let [opens, home] = [later(), later<boolean>()];
 let state: { score: bigint; best: bigint; turns: bigint; round: bigint; pot: bigint; rolling: boolean } | undefined;
-let landed: (face: number, pot: number) => void;
+let landed: (face: number, pot: number, lost: number) => void;
 let next = 4;
 /** Stellar has lent the score to the session. */
 let isAway = false;
+/** Stellar gives no answer once a place was kept. */
+let isDown = false;
 const calls: string[] = [];
-const games: { asked?: { seed: string }; isFunded: boolean; fund: () => Promise<void> }[] = [];
+const games: { asked?: { seed: string }; isFunded: boolean; fund: () => Promise<void>; onStellar: () => Promise<{ score: typeof kept; table: typeof table }> }[] = [];
 const kept = { total: 100n, best: 10n };
 const table: { user: string; account?: string; best: number }[] = [{ user: "A", best: 30 }, { user: "B", best: 7 }];
 const left = { turns: 0n, round: 0n, rolling: false };
 /** The last roll never lands. */
 let isLost = false;
+const userOf = ([seed]: Uint8Array) => (seed === 1 ? "ME" : "OWN");
 mock.module("./game.ts", { namedExports: {
+  userOf,
   Game: class {
-    constructor() { games.push(this); }
-    user = "ME";
+    user;
+    constructor(_: unknown, __: unknown, own: { stellar: Uint8Array }) {
+      games.push(this);
+      this.user = userOf(own.stellar);
+    }
     isFunded = false;
     delegation = 7n;
     asked?: { seed: string; key: Uint8Array };
@@ -90,9 +97,10 @@ mock.module("./game.ts", { namedExports: {
       clock += 240;
       if (state!.turns === 10n) state = { ...state!, ...left };
       if (isLost) return void (state = { ...state!, rolling: true });
+      const lost = next === 1 ? state!.pot : 0n;
       const pot = next === 1 ? 0n : state!.pot + BigInt(next);
-      landed(next, Number(pot));
       state = { ...state!, pot, turns: state!.turns + (next === 1 ? 1n : 0n) };
+      landed(next, Number(pot), Number(lost));
     };
     bank = async () => {
       calls.push("bank");
@@ -100,9 +108,11 @@ mock.module("./game.ts", { namedExports: {
       state = { ...state!, score: score + pot, pot: 0n, turns: turns + 1n, round: round + pot, best: round + pot > best ? round + pot : best };
     };
     commit = async () => "f00d";
-    keep = async (who: { address: string }) => {
-      calls.push("keep");
-      table.find(({ user }) => user === "ME")!.account = who.address;
+    keep = async (who: { address: string }, seed?: Uint8Array) => {
+      const user = seed ? userOf(seed) : this.user;
+      calls.push(`keep ${user}`);
+      table.find((place) => place.user === user)!.account = who.address;
+      isDown = true;
     };
     bringHome = async () => {
       calls.push("home");
@@ -111,7 +121,10 @@ mock.module("./game.ts", { namedExports: {
       return isHome;
     };
     loan = async () => ({ away: isAway, asked: false, late: false });
-    onStellar = async () => ({ score: { ...kept }, table: [...table] });
+    onStellar = async () => {
+      if (isDown) throw new Error("No answer");
+      return { score: { ...kept }, table: table.map((place) => ({ ...place })) };
+    };
     watch(guess: { mark: number; isOld(mark: number): boolean }, land: typeof landed, show: (now: typeof state) => void) {
       landed = land;
       return { again: async () => {
@@ -126,17 +139,33 @@ mock.module("./game.ts", { namedExports: {
 class NotSignedIn extends Error {}
 /** Whether they close the dialog. */
 let closes = false;
-let options: { line: string };
+/** Whether the account has keys of its own here, so that the page starts over. */
+let startsOver = false;
+let wants: string | undefined;
+let options: { line: string; stays: () => string | undefined };
+const ACCOUNT = { address: "GDOWAAAAAAAAAAAAJGED", how: "passkey" };
 const signIn = {
   who: undefined as { address: string; how: string } | undefined,
-  need: async () => {
+  need: async (wanted?: string) => {
     if (closes) throw new NotSignedIn();
-    return (signIn.who ??= { address: "GDOWAAAAAAAAAAAAJGED", how: "passkey" });
+    if (startsOver && !signIn.who) {
+      wants = wanted;
+      return new Promise<never>(() => {});
+    }
+    return (signIn.who ??= ACCOUNT);
+  },
+  wanted: () => {
+    const wanted = wants;
+    wants = undefined;
+    return wanted;
   },
   onChange() {},
 };
 mock.module("../../signin.ts", { namedExports: { NotSignedIn, pageOf: (address: string) => `at/${address}`, startSignIn: (given: typeof options) => (options = given, signIn) } });
-mock.module("../../account.ts", { namedExports: { keys: (place: string) => (localStorage.setItem(place, "{}"), {}) } });
+mock.module("../../account.ts", { namedExports: { keys: (place: string) => {
+  localStorage.setItem(place, JSON.stringify({ stellar: [1] }));
+  return { stellar: new Uint8Array([startsOver ? 2 : 1]) };
+} } });
 mock.module("../../names.ts", { namedExports: { playAs() {}, nameTag: () => new Part() } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { home: "HOME" }, flyby: { wallet() {}, status: { network: { passphrase: "Test" } } } }) } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
@@ -146,6 +175,8 @@ const press = async (id: string) => {
   part(`#${id}`).click();
   await settled();
 };
+/** Where the keys are that nobody has signed in for. */
+const key = () => Object.keys(localStorage).find((place) => place.endsWith("-test-keys"))!;
 const text = (id: string) => part(`#${id}`).textContent;
 await import("./main.ts");
 await settled();
@@ -224,15 +255,18 @@ test("one who is in the table is asked once, and signs in and signs only if they
   assert.deepEqual([part("#offer").hidden, part("#keep").hidden], [true, false]);
   closes = false;
   await press("keep");
-  assert.deepEqual([calls, part("#keep").hidden], [["keep"], true]);
+  // Stellar did not answer afterwards, and still it is kept.
+  assert.deepEqual(calls, ["keep ME"]);
   assert.match(text("notice"), /^Your row on Stellar is under GDOW.*JGED now\.$/);
+  isDown = false;
+  await look();
+  assert.equal(part("#keep").hidden, true);
 });
 
 test("a guest hears before they sign in that an account's own score takes the place of theirs", () => {
-  assert.doesNotMatch(options.line, /stays here/);
-  const free = Object.keys(localStorage).find((place) => place.endsWith("-test-keys"))!;
-  localStorage.setItem(`${free.replace("test-", "")}-GOTHER`, "{}");
-  assert.match(options.line, /go on with its own score, and the 122 you have now stays here until you log out/);
+  assert.doesNotMatch(options.line, /122/);
+  localStorage.setItem(`${key().replace("test-", "")}-GOTHER`, "{}");
+  assert.match(options.line, /you play on with that one, and your 122 is back when you log out/);
 });
 
 test("a roll that gets no answer says how to keep the score", async () => {
@@ -297,7 +331,7 @@ test("a roll that lands after the game was ended changes nothing", async () => {
   await press("roll");
   isLost = false;
   await press("home");
-  landed(5, 8);
+  landed(5, 8, 0);
   assert.deepEqual([text("notice"), text("pot")], ["Bringing your score home to Stellar.", "0"]);
   home.resolve(true);
   await settled();
@@ -322,6 +356,47 @@ test("a pot whose game was ended in another tab is not banked, and the page says
   game.fund = fund;
 });
 
+test("the turn and what a one took are the session's, also after another tab has played", async () => {
+  [home, opens, next] = [later<boolean>(), later(), 5];
+  opens.resolve();
+  await press("roll");
+  assert.equal(text("pot"), "5");
+  // Elsewhere the pot was banked, and that was the ninth turn.
+  state = { ...state!, score: state!.score + 5n, best: 40n, turns: 9n, round: 35n, pot: 0n };
+  next = 1;
+  await press("roll");
+  assert.equal(text("notice"), "A one. The pot was empty. Round over with 35. Your best is 40.");
+  assert.equal(sides[0]!.textContent, "1");
+  next = 6;
+  await press("roll");
+  state = { ...state!, score: state!.score + 6n, turns: 1n, round: 6n, pot: 3n };
+  await press("bank");
+  assert.equal(text("notice"), "Banked. 8 turns left.");
+  next = 3;
+});
+
+test("a slow answer from Stellar does not replace a newer one", async () => {
+  await press("home");
+  home.resolve(true);
+  await settled();
+  const game = games.at(-1)!;
+  const { onStellar } = game;
+  const slow = later();
+  const old = await onStellar();
+  game.onStellar = () => slow.promise.then(() => old);
+  polls().then();
+  game.onStellar = onStellar;
+  kept.total += 500n;
+  await look();
+  const score = text("score");
+  assert.equal(score, String(kept.total));
+  slow.resolve();
+  await settled();
+  assert.equal(text("score"), score);
+  kept.total = 122n;
+  await look();
+});
+
 test("whoever only looks sends nothing, also when a game is open", async () => {
   [home, opens] = [later<boolean>(), later()];
   home.resolve(true);
@@ -344,4 +419,46 @@ test("whoever only looks sends nothing, also when a game is open", async () => {
     await press("roll");
     assert.deepEqual(calls, ["fund", id, "roll"]);
   }
+});
+
+test("a guest's round goes under an account that has keys of its own here", async () => {
+  const load = async (name: string) => {
+    const page = `./main.ts?${name}`;
+    await import(page);
+    await settled();
+  };
+  const place = table.find(({ user }) => user === "ME")!;
+  [place.account, signIn.who, state, isAway] = [undefined, undefined, undefined, false];
+  await load("guest");
+  assert.equal(options.stays(), "Your score of 122");
+  assert.equal(part("#offer").hidden, true, "this player said not now");
+  calls.length = 0;
+  startsOver = true;
+  await press("keep");
+  assert.deepEqual(calls, []);
+  signIn.who = ACCOUNT;
+  // The page starts over with the account's keys, and the guest's have to sign.
+  await load("account");
+  assert.deepEqual([calls, place.account], [["keep ME"], ACCOUNT.address]);
+  isDown = false;
+  // Nobody else gets the guest's keys, and nobody is told that they do.
+  assert.equal(localStorage.getItem(`${key().replace("test-", "")}-${ACCOUNT.address}-guest`), localStorage.getItem(key()));
+  assert.match(options.line, /The total of 122 you have now stays behind/);
+});
+
+test("it is offered too if they signed in elsewhere, and 'not now' is one player's", async () => {
+  const place = table.find(({ user }) => user === "ME")!;
+  place.account = undefined;
+  for (const kept of Object.keys(localStorage)) if (kept.includes("-offered-")) localStorage.removeItem(kept);
+  calls.length = 0;
+  const page = "./main.ts?elsewhere";
+  await import(page);
+  await settled();
+  assert.deepEqual([calls, part("#offer").hidden], [[], false]);
+  await press("later");
+  assert.equal(part("#offer").hidden, true);
+  table.push({ user: "OWN", best: 21 });
+  place.account = "GELSE";
+  await look();
+  assert.equal(part("#offer").hidden, false);
 });

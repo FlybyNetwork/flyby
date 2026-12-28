@@ -1,13 +1,23 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { randomProver } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
-import { Game } from "./game.ts";
+import { Keypair } from "@stellar/stellar-sdk";
+import { Game, userOf, wordOf } from "./game.ts";
 
 const contracts = { home: "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI", app: "11111111111111111111111111111111" };
 const keys = { stellar: new Uint8Array(32).fill(7), engine: new Uint8Array(32).fill(8) };
 const { key: secret, prove } = randomProver(new Uint8Array(32).fill(5));
 const key = await secret;
+
+test("the page signs what the contract on Stellar reads", () => {
+  // The contract's own test takes the same file.
+  const [user, home, account, signature] = readFileSync(new URL("../stellar/src/keep.txt", import.meta.url), "utf8").split("\n");
+  const seed = new Uint8Array(32).fill(1);
+  assert.equal(userOf(seed), user);
+  assert.equal(Buffer.from(wordOf(Keypair.fromRawEd25519Seed(seed), home!, account!)).toString("hex"), signature);
+});
 
 /** A roll as the session's events tell it. */
 async function rolled(seed: number, count: bigint, block: bigint) {

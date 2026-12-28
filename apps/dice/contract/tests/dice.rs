@@ -97,16 +97,21 @@ impl Table {
         proof
     }
 
-    fn land(&self, proof: Proof) {
-        self.run("operator", move || {
+    fn land(&self, proof: Proof) -> TransactResult {
+        let landed = self.run("operator", move || {
             FlybyRandomClient::new(&who("random")).fulfil(&who("dice"), 1, &proof)
-        })
-        .assert_success();
+        });
+        landed.assert_success();
         self.env.advance_block();
+        landed
     }
 
-    fn throw(&self, side: u32) {
-        self.land(self.aim(side));
+    /// Returns what the page is told that a one took.
+    fn throw(&self, side: u32) -> u32 {
+        let landed = self.land(self.aim(side));
+        landed.filter_events::<RollEvent>(&who("dice"))[0]
+            .payload()
+            .lost
     }
 
     fn bank(&self) -> TransactResult {
@@ -232,8 +237,8 @@ fn a_round_can_end_with_a_bank() {
 #[test]
 fn a_one_loses_the_pot_but_not_the_score() {
     let t = Table::new();
-    t.throw(6);
-    t.throw(1);
+    assert_eq!(t.throw(6), 0);
+    assert_eq!(t.throw(1), 6);
     assert_eq!(t.pot(), 0);
     assert_eq!(t.game().unwrap().score, 100);
     fails(t.bank(), DiceError::NothingToBank);

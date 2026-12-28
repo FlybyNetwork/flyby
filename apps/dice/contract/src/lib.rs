@@ -58,6 +58,8 @@ pub struct RollEvent {
     pub delegation: u64,
     pub face: u32,
     pub pot: u32,
+    /// What a one took.
+    pub lost: u32,
 }
 
 #[thruput_sdk::storage]
@@ -211,8 +213,9 @@ impl FlybyRandomApp for Dice {
             return;
         };
         let face = face(&value);
+        let mut lost = 0;
         if face == 1 {
-            game.pot = 0;
+            [lost, game.pot] = [game.pot, 0];
             game.turns += 1;
         } else {
             game.pot = game.pot.saturating_add(face);
@@ -223,6 +226,7 @@ impl FlybyRandomApp for Dice {
             delegation,
             face,
             pot: game.pot,
+            lost,
         });
     }
 }

@@ -45,7 +45,7 @@ export namespace dice {
     export interface RollEvent extends __gh_client_contract.DecodedContractEvent<
       "RollEvent",
       { "delegation": bigint },
-      { "face": bigint; "pot": bigint }
+      { "face": bigint; "pot": bigint; "lost": bigint }
     > {}
 
     export interface RollEventFilter {
@@ -303,6 +303,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       fields: [
         { name: __gh_s("face"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
         { name: __gh_s("pot"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+        { name: __gh_s("lost"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
       ],
     },
   ],
@@ -568,6 +569,7 @@ export const dice = {
       fields: [
         { name: "face", type: spec.events[0]!.fields[0]!.ty },
         { name: "pot", type: spec.events[0]!.fields[1]!.ty },
+        { name: "lost", type: spec.events[0]!.fields[2]!.ty },
       ],
       codecs: __gh_codecs,
     }),

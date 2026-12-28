@@ -199,6 +199,106 @@ fn a_place_moves_only_if_both_its_player_and_the_account_agree() {
 }
 
 #[test]
+fn whoever_was_pushed_out_moves_up_when_two_places_become_one() {
+    let w = world();
+    let account = w.user();
+    let play = |user: &Address, best: u32| {
+        let id = w.delegate(user);
+        w.commit(user, id, 1, (best as u64, best), true);
+    };
+    let (first_key, first) = browser(&w, 1);
+    let (second_key, second) = browser(&w, 2);
+    play(&first, 90);
+    play(&second, 91);
+    w.dice
+        .keep(&first, &account, &signature(&w, &first_key, &account));
+    for best in 50..58 {
+        play(&w.user(), best);
+    }
+    let pushed_out = (w.user(), 45);
+    play(&pushed_out.0, pushed_out.1);
+    assert!(!w.table().contains(&pushed_out));
+    w.dice
+        .keep(&second, &account, &signature(&w, &second_key, &account));
+    play(&w.user(), 5);
+    let table = w.table();
+    assert_eq!(table.len(), 10);
+    assert_eq!(table[0], (second, 91));
+    assert_eq!(table[9], pushed_out);
+}
+
+#[test]
+fn no_more_rows_are_kept_than_there_should_be() {
+    let w = world();
+    for best in 1..=ROWS + 2 {
+        let user = w.user();
+        let id = w.delegate(&user);
+        w.commit(&user, id, 1, (1, best), true);
+    }
+    let kept = w.chain.as_contract(&w.dice.address, || rows(&w.chain));
+    assert_eq!(kept.len(), ROWS);
+    assert_eq!(kept.last().unwrap().best, 3);
+    assert_eq!(w.table().len(), 10);
+}
+
+#[test]
+fn a_place_under_an_account_cannot_be_moved_or_taken_back() {
+    let w = world();
+    let (first, second) = (w.user(), w.user());
+    let (key, user) = browser(&w, 1);
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (30, 30), true);
+    let good = signature(&w, &key, &first);
+    w.dice.keep(&user, &first, &good);
+    let other = signature(&w, &key, &second);
+    let moved = w.dice.try_keep(&user, &second, &other);
+    assert_eq!(moved, Err(Ok(Error::Kept)));
+    // The same once more, as after an answer that got lost.
+    w.dice.keep(&user, &first, &good);
+    let table = w.dice.table();
+    assert_eq!(table.len(), 1);
+    assert_eq!(table.get(0).unwrap().account, Some(first));
+}
+
+#[test]
+fn a_place_under_an_account_stays_ahead_of_others_with_as_much() {
+    let w = world();
+    let players: std::vec::Vec<_> = (1..=10).map(|seed| browser(&w, seed)).collect();
+    for (_, user) in &players {
+        let id = w.delegate(user);
+        w.commit(user, id, 1, (20, 20), true);
+    }
+    let before = w.table();
+    // The table is full, so whoever falls back from the middle or the end would be out with the next.
+    for (key, user) in [&players[0], &players[4], &players[9]] {
+        let account = w.user();
+        w.dice.keep(user, &account, &signature(&w, key, &account));
+        assert_eq!(w.table(), before);
+    }
+}
+
+/// What the page signs, as src/game.test.ts has it too.
+#[test]
+fn the_page_and_the_contract_mean_the_same_bytes() {
+    let w = world();
+    let mut lines = include_str!("keep.txt").lines();
+    let mut next = || lines.next().unwrap();
+    let hex = |text: &str| -> std::vec::Vec<u8> {
+        let byte = |i| u8::from_str_radix(&text[i..i + 2], 16).unwrap();
+        (0..text.len()).step_by(2).map(byte).collect()
+    };
+    let user = Address::from_str(&w.chain, next());
+    let home = Address::from_str(&w.chain, next());
+    let account = Address::from_str(&w.chain, next());
+    let signature: [u8; 64] = hex(next()).try_into().unwrap();
+    let owner = w.user();
+    w.chain
+        .register_at(&home, Dice, (w.hub.hub.address.clone(), owner));
+    let dice = DiceClient::new(&w.chain, &home);
+    dice.keep(&user, &account, &BytesN::from_array(&w.chain, &signature));
+}
+
+#[test]
 fn a_place_that_was_missed_comes_with_the_score() {
     let w = world();
     let (user, other) = (w.user(), w.user());
