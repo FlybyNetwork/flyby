@@ -62,15 +62,15 @@
         <div class="split">
           <h2>What happens to a tap</h2>
           <p>
-            A tap is a contract call on Flyby, a fast session beside Stellar. Stellar closes a ledger about every five seconds. The
-            session makes a block <a href="http://localhost:5172/status/">every 10&nbsp;ms</a> while people play.
+            A tap is a contract call on Flyby, a fast session beside Stellar. The session makes a block
+            <a href="http://localhost:5172/status/">every 10&nbsp;ms</a> while people play, and your cash-out settles on Stellar.
           </p>
         </div>
         <canvas id="timeline" role="img" aria-label="A timeline of one example tap: confirmed on the session within milliseconds, paid when the line touches its square, then cashed out in a Stellar ledger"></canvas>
         <div class="zoom">
           <label for="zoom">Zoom out</label>
           <input id="zoom" type="range" min="0" max="1000" value="0" />
-          <p><b id="span">80 ms</b> across, room for <b id="blocks">8</b> session blocks at the target speed and <b id="ledgers">0</b> Stellar ledgers</p>
+          <p><b id="span">80 ms</b> across, room for <b id="blocks">8</b> session blocks at the target speed</p>
         </div>
         <ol id="steps">
           <li><button type="button">Tap</button><p>Your browser signs it with a key it made for you. The contract takes the stake and sets your full payout aside.</p></li>

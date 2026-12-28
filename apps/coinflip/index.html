@@ -88,9 +88,9 @@
       <h2 id="about-name">How it works</h2>
       <p>Your stake goes on the side you pick, and somebody else's on the other. Whoever is right gets both.</p>
       <p>If someone is waiting on the other side with the same stake, you flip against them. If not, our bot takes the other side at once, with up to a tenth of what it has.</p>
-      <h3>Why it isn't played on Stellar</h3>
-      <p>The random number may only come after your stake, so a fair flip takes two steps. On Stellar those are two ledgers, about 10 seconds. Here they're a few blocks, so a run of several flips fits in one ledger.</p>
-      <p>A contract on Stellar can also draw a number in one step. But whoever calls it through a contract of their own can undo a loss, and there's no proof you could check.</p>
+      <h3>Why a flip takes two steps</h3>
+      <p>The random number may only come after your stake, so a fair flip takes two steps. In a session they're a few blocks apart, so you can flip several times in a few seconds.</p>
+      <p>If the number came in the same step as the stake, whoever plays through a contract of their own could undo a loss, and there'd be no proof you could check.</p>
       <h3>What is kept where</h3>
       <dl>
         <div><dt>On the session</dt><dd>Your XLM, every flip and whoever waits. It makes a block <a href="http://localhost:5172/status/">every 10 milliseconds</a> while people use it.</dd></div>

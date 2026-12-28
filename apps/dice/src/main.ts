@@ -563,7 +563,7 @@ const { again } = game.watch(guess, (side, pot, lost, block) => {
   }
   rolling = false;
   if (sent && roll) {
-    more(`Answered in ${((performance.now() - sent) / 1000).toFixed(2)} s. One Stellar ledger takes about 5 s.`);
+    more(`Answered in ${((performance.now() - sent) / 1000).toFixed(2)} s.`);
     [roll.face, roll.isTold] = [side, true];
     remember();
   }

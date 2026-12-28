@@ -12,7 +12,7 @@ import { startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { add, amountIn, cover, type Ended, type House, LEAST, NONE, ours, outcome, type Pair, promise, size, standing, together, worth } from "./bet.ts";
-import { ago, ledgerSeconds, readKept, roundsOf, rowsOf } from "./kept.ts";
+import { ago, readKept, roundsOf, rowsOf } from "./kept.ts";
 import { Player, START } from "./player.ts";
 import * as seat from "./seat.ts";
 import { ANSWER_MS, CLOSED_MS, HOUSE_MS, type Pressed, ROUND_MS, seated } from "./seat.ts";
@@ -71,9 +71,8 @@ const isNear = () => clock.now() - heard < HOUSE_MS;
 /** Whether that was answered since they last came back to this page, and how often they did. */
 let isAsked = false;
 let returns = 0;
-/** In milliseconds: how long this player's last bet took from the press until the session had it, and a Stellar ledger on average. */
+/** In milliseconds: how long this player's last bet took from the press until the session had it. */
 let took: number | undefined;
-let ledger: number | undefined;
 /** Their last bet that landed, and what the page said of it. */
 let placed: { round: bigint; text: string } | undefined;
 /** The deposit and the approval are both done: a reload can come between them. */
@@ -480,15 +479,11 @@ document.addEventListener("visibilitychange", () => {
   again().catch((e) => console.warn("Could not read the market:", e));
 });
 
-/** How long a bet took beside a Stellar ledger, both as measured. */
-function pace(who: string, took?: number) {
-  const ledgers = ledger === undefined ? "" : `A Stellar ledger takes ${(ledger / 1000).toFixed(1)} seconds.`;
-  return `${took === undefined ? "" : `${who} in after ${Math.round(took)} ms. `}${ledgers}`.trim();
-}
+/** How long a bet took, as measured. */
+const pace = (who: string, took?: number) => (took === undefined ? "" : `${who} in after ${Math.round(took)} ms.`);
 function showPace() {
   $("pace").textContent = pace("Your last bet was", took);
 }
-ledgerSeconds(flyby.status.network).then((seconds) => { ledger = seconds && seconds * 1000; showPace(); }, (e) => console.warn("Could not time Stellar's ledgers:", e));
 
 /** Reads what Stellar has of the market. It asks Stellar and not the session, which may rest. */
 let commit: Awaited<ReturnType<typeof readKept>>["commit"];

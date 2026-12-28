@@ -2,9 +2,9 @@
 
 ![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
-Flyby is for teams on Stellar whose app can't wait for a ledger, which closes about every five seconds: a live market, a program
-that pays many times a second, or a game. Your contract locks a record for a *session*, a fast chain with a block every 10 ms
-([measured](evidence/pace.txt)), and gets it back when it's released.
+Flyby gives a Stellar contract a new block every 10 ms ([measured](evidence/pace.txt)), for a live market, a program that pays many
+times a second, or a game. Your contract locks a record for a *session*, a fast chain, and gets it back when it's released. Stellar
+holds the money and settles it.
 
 - Try it: [send a counter](https://flyby.network/fly/) to our public session and back, or open an app.
   [Exchange](https://exchange.flyby.network) is an order book for XLM, [Tapline](https://tapline.trade) pays if Bitcoin's price touches the
@@ -81,22 +81,22 @@ It starts as a counter, which [Your first app](https://flyby.network/docs/first-
 
 ## Who it's for
 
-Teams with a contract on Stellar, or a plan for one, whose users can't wait for a ledger between two actions. On Stellar alone, each action
-is a signed transaction with a fee:
+Teams with a contract on Stellar, or a plan for one, whose app changes many times a second. In a session people act without a fee or a
+wallet prompt:
 
-| App | What it is | On Stellar alone |
+| App | What it is | What the session adds |
 |---|---|---|
-| [Exchange](https://exchange.flyby.network) | An order book for XLM | Works. Stellar has its own, better for real assets. An offer took [4.1 seconds there and 66 ms here](evidence/offers.txt) |
-| [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | Many taps would land too late: a square covers five seconds, and closes one second before they start |
-| [Stream](https://stream.flyby.network) | Pay by the second | Steady pay works. A pause needs a signature, and pay runs on until the next ledger |
-| [Budget](https://budget.flyby.network) | A program spends within your limits | Better for a few payments a minute: a smart account can have a limit, and the money stays yours. Many a second need a session |
-| Sealed bids | An auction with hidden bids | Nearly works, but bidders sign again to open their bids. Here they sign for none, and a program opens them |
-| Up or down | Where is Bitcoin in 12 seconds? | Works for rounds from about half a minute on, and the contract can hold the stakes |
-| [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Can't run. Each player sends up to forty calls a second, and a contract checks them all |
-| Outgrow | Sixteen cells eat each other | Can't run. The contract moves everyone twenty times a second |
-| Roulette | One table for everyone | A chip or an Undo waits about five seconds, in a round that takes bets for 11 |
-| Coin flip | Double or nothing | About ten seconds a flip: the random value may only come after the stake |
-| Dice | Bank your pot before you roll a one | Nearly works, with a signature and five to ten seconds for each roll |
+| [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [66 ms](evidence/offers.txt) to place, without a fee. For real assets, Stellar's own order book is better |
+| [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A tap lands in a fraction of a second, so a square stays open until one second before its time starts |
+| [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block. Steady pay works on Stellar alone |
+| [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked against the limits. For a few a minute a smart account on Stellar is better: it can have a limit, and the money stays yours |
+| Sealed bids | An auction with hidden bids | Bidders sign nothing, and a program opens the bids |
+| Up or down | Where is Bitcoin in 12 seconds? | Rounds of 12 seconds. From about half a minute on Stellar alone is enough, and the contract can hold the stakes |
+| [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Up to forty calls a second from each player, and a contract checks them all |
+| Outgrow | Sixteen cells eat each other | The contract moves everyone twenty times a second |
+| Roulette | One table for everyone | A chip or an Undo counts at once, in a round that takes bets for 11 seconds |
+| Coin flip | Double or nothing | The random value comes a few blocks after the stake |
+| Dice | Bank your pot before you roll a one | A roll takes a few blocks and no signature |
 
 [Which template fits, and when not to use it](https://flyby.network/docs/templates/#fit). [What it costs](https://flyby.network/docs/project/#costs): on testnet
 0.018 to 0.043 XLM to lock a record, and 0.0006 to 0.0075 for a commit, which the operator pays.

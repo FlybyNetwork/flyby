@@ -3,14 +3,13 @@
 Will Bitcoin be higher or lower in 12 seconds? Bets in test XLM, and the side that is right wins from the other as much as it put up
 itself.
 
-## Why it needs a session
+## What the session adds
 
-- A bet is in within a moment, and our bot's answer on the other side mostly within a second. On Stellar each would wait about 5 seconds
-  for a ledger, 10 in all, and bets are only open for 8.
-- The contract reads the price of any second from the session's feed, and a timer ends each round. On Stellar, somebody would have to send
-  a price every 12 seconds.
+- A bet is in within a moment, and our bot's answer on the other side mostly within a second, so
+  bets can stay open for 8 seconds of every 12.
+- The contract reads the price of any second from the session's feed, and a timer ends each round.
 
-Stellar alone would do for longer rounds, from about half a minute on. A contract there could hold the stakes itself,
+Stellar alone is enough for longer rounds, from about half a minute on. A contract there could hold the stakes itself,
 and nobody would have to trust an operator with them. Whoever sends the price would still have to be trusted.
 
 ## Why 12 seconds

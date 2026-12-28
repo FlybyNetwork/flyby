@@ -2,7 +2,7 @@
 <meta name="description" content="Flyby runs part of a Stellar contract on a fast session and settles it back. What it does and where to start." />
 <article>
 <h1>Overview</h1>
-<p class="lede">A Stellar ledger takes about five seconds. A Flyby session makes a block <a href="/status/">every 10 ms</a> while people use it. Your contract locks a record there and gets it back when it's released.</p>
+<p class="lede">A Flyby session gives a Stellar contract a new block <a href="/status/">every 10 ms</a> while people use it. Your contract locks a record there and gets it back when it's released.</p>
 <ol class="ways">
 <li><b>Lock</b> Your contract on Stellar locks a record of up to 4&nbsp;KB, such as an order book, a budget or a game. In code this is <code>delegate</code>.</li>
 <li><b>Run</b> A second contract, in Rust with <a href="https://github.com/thruputchain">Thruput</a>'s SDK, changes it on the session. People sign without pop-ups.</li>
