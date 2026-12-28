@@ -7,7 +7,7 @@ description: Build a Stellar contract whose state runs in a Flyby session, with 
 
 Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 
-Read all of this file, not a summary: `curl -fsSL https://flyby.network/skill.md`
+Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
 aims for a block every 10 ms. The record changes there, is committed to Stellar when the app asks, and is released
@@ -48,13 +48,13 @@ npm run dev -w @flyby/garden     # while `npm start` runs: deploys it, serves ht
 (cd stellar && cargo test -p flyby-garden)     # and of the Stellar one: apps/garden/stellar/src/test.rs
 ```
 
-Or start closer to your idea, tests included, with `npm run new -- garden --from <name>`:
+Or start from a template, tests included, with `npm run new -- garden --from <name>`:
 
 - `dice`: random values, with scores kept on Stellar
-- `auction`: sealed bids that nobody sees until the end
+- `auction`: sealed bids
 - `predict`: rounds on the price of bitcoin, for stakes
 - `budget`: a program that spends money within a limit and an end time
-- `stream`: pay by the second, sent to a Stellar account at any moment
+- `stream`: pay by the second, to a Stellar account
 
 [What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,
 `engine/counter/src/lib.rs` (for the session) and `examples/counter.ts` (the client).
@@ -175,7 +175,7 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 - An action runs once or not at all, and never before its record's commit. It's dropped if Stellar can't run it, your
   contract refuses it, or a later one ran first. Don't keep the only copy of a fact in one.
 - `rollback` covers records, not tokens. Deposits need the operator's signature to leave.
-- Users have to trust the operator, as there are no fraud proofs. Tell them so.
+- Users have to trust the operator, as there are no fraud proofs. Say so on your page.
 
 ## More
 

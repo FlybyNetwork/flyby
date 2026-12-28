@@ -22,7 +22,6 @@
 <section id="26-december-2026">
 <h2>26 December 2026</h2>
 <ul>
-<li>A guide to <a href="/docs/online/">putting an app online</a>.</li>
 <li>Busy sessions on Linux no longer freeze for about 80 ms every ten seconds.</li>
 </ul>
 </section>
@@ -41,13 +40,13 @@
 <h3>New</h3>
 <ul>
 <li><a data-app="holdfast">Holdfast</a>, a shooter for eight players.</li>
-<li><a href="/docs/client/#regions"><code>pickRegion</code></a> finds the session that answers a player fastest.</li>
+<li><a href="/docs/client/#regions"><code>pickRegion</code></a> finds a player's fastest session.</li>
 <li><code>flyby.hasRoom()</code> throws <code>NotTaken</code> if a session is nearly full. Call it before you lock a record.</li>
 <li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>tokens</code>. Ask for 6 instead of 20 to let more players behind one address in.</li>
-<li>A session slows down, then takes only cash-outs, before <a href="/docs/operator/#memory">the engine's memory</a> fills up. <code>/status</code> shows it as <code>memory</code> and <code>full</code>.</li>
+<li>Before <a href="/docs/operator/#memory">the engine's memory</a> fills up, a session slows down, then takes only cash-outs. <code>/status</code> has <code>memory</code> and <code>full</code> for this.</li>
 <li><code>FLYBY_ENGINE</code> runs <a href="/docs/operator/#engine">an engine you built</a>.</li>
 <li><code>deposit</code> never signs for more than the deposit, and isn't sent twice when Stellar can't be read.</li>
-<li><a data-app="tapline">Tapline</a> is played in test dollars, with better odds.</li>
+<li>Tapline is played in test dollars, with better odds.</li>
 </ul>
 </section>
 <section id="24-december-2026">
@@ -57,7 +56,7 @@
 <li><a href="/docs/random/">Random values</a> come with a proof, from a verifiable random function. Your contract needs a new session for this.</li>
 <li><a href="/docs/random/"><code>request</code></a> takes a seed, which <code>randomSeed</code> makes, so not even the operator knows the value before the player asks.</li>
 <li><a href="/docs/random/#check-a-value"><code>checkRandom</code></a> takes the operator's key too, as you read it before the request.</li>
-<li><a href="/docs/client/#find-session"><code>findSession</code></a> asks the hub, so it no longer takes a list of gateways.</li>
+<li><a href="/docs/client/#find-session"><code>findSession</code></a> asks the hub, and no longer takes a list of gateways.</li>
 <li><a href="/docs/reference/typescript/"><code>flyby.record</code></a> throws if another session has the record. <code>findSession</code> opens that one.</li>
 <li><a href="/docs/reference/http/#events"><code>GET /events</code></a> says <code>: ready 4190</code>, not <code>: ready</code>. Every event after that block reaches you.</li>
 <li><a href="/docs/reference/http/#blocks"><code>GET /blocks</code></a> gives a very long block in parts.</li>
@@ -85,7 +84,7 @@
 <li><a href="/docs/random/#check-a-value"><code>checkRandom</code></a> checks a random value in the player's browser.</li>
 <li><a href="/docs/client/#keep-up"><code>flyby.watch</code></a> keeps a page up to date with a contract, in React too.</li>
 <li>Stellar contracts can read the session's prices <a href="/docs/prices/">from an oracle</a>.</li>
-<li>The docs have a search, and the gateway has <a href="/openapi.json">an OpenAPI description</a>.</li>
+<li>A search in the docs, and <a href="/openapi.json">an OpenAPI description</a> of the gateway.</li>
 <li>Exchange, an order book. It and Tapline take a Stellar wallet or a passkey.</li>
 </ul>
 </section>
