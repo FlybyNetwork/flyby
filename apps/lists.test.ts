@@ -120,7 +120,7 @@ test("the name on every page of every app opens the list of them all, in the sit
     }
   }
   // Its front door draws its header itself, with the name from the page.
-  assert.match(text("apps/holdfast/page/src/play/frontDoor.ts"), /el\("header", \{\}, .*getElementById\("name"\)/);
+  assert.match(text("apps/holdfast/page/src/play/frontDoor.ts"), /getElementById\("name"\)[^]*el\("header", \{\}, el\("b", \{\}, gameName\(\)\)/);
 });
 
 test("where an app's name was a link, the list begins with it, but not on the page that it leads to", () => {

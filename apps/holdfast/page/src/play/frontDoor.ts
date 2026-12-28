@@ -224,6 +224,9 @@ async function doorMenu(back: HTMLElement, store: Promise<SettingsStore>): Promi
   return doorSettings;
 }
 
+/** The game's name, which the build makes a button for the list of all apps. */
+export const gameName = () => (document.getElementById("name") as HTMLTemplateElement | null)?.content.cloneNode(true) ?? "Holdfast";
+
 /** Draws the front door; `go` opens the game at a query string, `settings` the settings page, `credits` the Credits
  *  panel, opened at once for ?credits, the address older pages' Credits button opens. Both open on `kept`, the page's
  *  settings, which play uses too. */
@@ -430,7 +433,7 @@ export function frontDoor(
   const root = el(
     "div",
     { class: "hf-door" },
-    el("header", {}, el("b", {}, (document.getElementById("name") as HTMLTemplateElement | null)?.content.cloneNode(true) ?? "Holdfast"), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
+    el("header", {}, el("b", {}, gameName()), el("nav", {}, ...(handheld ? [sound] : [open, sound])), account),
     el("main", { class: "hf-cols" }, stage, el("div", { class: "hf-side" }, list, best), form, warning),
     el(
       "footer",
@@ -513,6 +516,7 @@ export function frontDoor(
     },
     close: () => {
       leave();
+      document.getElementById("apps-list")?.hidePopover?.();
       root.remove();
       doorSettings?.el.remove();
       deaf();

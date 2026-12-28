@@ -44,7 +44,7 @@ let beat = () => {}, draw = () => {};
 /** The page is opened by somebody who wants no motion. */
 const calm = { matches: true };
 const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
-const page = { hidden: false, getElementById: part, querySelector: (): object | null => null, createElement: () => new Part() };
+const page = { hidden: false, getElementById: part, querySelector: (): object | null => null, querySelectorAll: (): object[] => [], createElement: () => new Part() };
 Object.assign(globalThis, {
   document: page,
   localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, to: string) => void stored.set(key, to) },
@@ -581,9 +581,10 @@ test("whoever comes to an empty arena is not told to wait for the next round", a
   game.round = before;
 });
 
-test("a name card that is open does not stay on the arena, but the account's menu does", async (t) => {
+test("a name card or the list of apps that is open does not stay on the arena, but the account's menu does", async (t) => {
   let hidden = 0;
-  t.mock.method(page, "querySelector", (of: string) => (assert.equal(of, ".sign-card"), { hidePopover: () => void hidden++ }));
+  const card = { hidePopover: () => void hidden++ };
+  t.mock.method(page, "querySelectorAll", (of: string) => (assert.equal(of, ".sign-card, #apps-list"), [card, card]));
   await reconnect([]);
   await press();
   assert.equal(hidden, 0);
@@ -591,11 +592,11 @@ test("a name card that is open does not stay on the arena, but the account's men
   on.seats!();
   await settled();
   assert.ok(part("panel").hidden);
-  assert.equal(hidden, 1);
+  assert.equal(hidden, 2);
   out("left");
   await settled();
   // A browser that has no popovers.
-  t.mock.method(page, "querySelector", () => ({}));
+  t.mock.method(page, "querySelectorAll", () => [{}]);
   await press();
   game.sitters[0]!.isIn = true;
   on.seats!();

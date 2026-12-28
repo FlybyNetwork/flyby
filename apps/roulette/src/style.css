@@ -297,6 +297,10 @@ footer { padding: 1.25rem var(--edge); font-size: 0.8125rem; color: var(--soft);
   #bet { flex-wrap: wrap; }
   .money:not([hidden]) { flex: 1; }
   h1:has(+ .money:not([hidden])) [data-apps] span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* Three lines stand for the list then. */
+  h1:has(+ .money:not([hidden])) [data-apps] svg { display: none; }
+  h1:has(+ .money:not([hidden])) [data-apps]::before { content: ""; width: 17px; height: 14px; background: repeating-linear-gradient(currentColor 0 1.5px, transparent 1.5px 6.25px); }
+  h1:has(+ .money:not([hidden])) [data-apps][data-apps][data-apps]::after { inset-inline: -15px -12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
