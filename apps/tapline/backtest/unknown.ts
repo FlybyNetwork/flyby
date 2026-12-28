@@ -1,4 +1,4 @@
-// After `backtest.py --write`: prices the squares of contract/tests/unknown.txt anew by the page's odds. The contract's tests then hold it to the same.
+// After `backtest.py --write`: prices the squares of contract/tests/unknown.txt anew by the page's odds, in rows of the height that the odds are fitted on. The contract's tests then hold it to the same.
 import { readFileSync, writeFileSync } from "node:fs";
 import { multiplier } from "../src/odds.ts";
 
@@ -8,7 +8,7 @@ const priced = readFileSync(file, "utf8").trim().split("\n").flatMap((line) => {
   const [price, fast, slow, low, high] = n.map(Number) as [number, number, number, number, number];
   const [starts, wait, row] = n.slice(11, 14).map(Number) as [number, number, number];
   const then = n.slice(5, 11).map((p) => (p === "-" ? undefined : Number(p)));
-  const pays = multiplier({ price, fast, slow, low, high, then }, starts / 5, wait, row);
+  const pays = multiplier({ price, fast, slow, low, high, then }, starts / 5, wait, row, { row: 500_000_000n, more: 0n });
   return pays ? [[...n.slice(0, 14), pays].join(" ")] : [];
 });
 writeFileSync(file, `${priced.join("\n")}\n`);

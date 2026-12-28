@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Tapline: tap where the line goes next</title>
-    <meta name="description" content="Bitcoin's price draws a line across a grid. Tap a square, and if the line touches it, you win. Test money only, on a test network." />
+    <meta name="description" content="Bitcoin's price draws a line across a grid. Tap a square, and if the line touches it, you win." />
     <meta name="theme-color" content="#08090a" />
     <link rel="icon" href="/favicon.svg" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tapline" />
     <meta property="og:title" content="Tapline: tap where the line goes next" />
-    <meta property="og:description" content="Bitcoin's price draws a line across a grid. Tap a square, and if the line touches it, you win. Test money only, on a test network." />
+    <meta property="og:description" content="Bitcoin's price draws a line across a grid. Tap a square, and if the line touches it, you win." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -33,7 +33,7 @@
       <section class="hero">
         <h1>Tap where the line goes&nbsp;next</h1>
         <p>
-          Bitcoin's price draws the line. Each square is five seconds wide and five dollars tall,
+          Bitcoin's price draws the line. Each square is five seconds wide and ten dollars tall,
           and shows what it pays. If the line touches your square, you win. There's a board for XLM too.
         </p>
         <a class="button big" href="/">Open the board</a>
@@ -52,7 +52,7 @@
           ></canvas>
           <div>
             <p><b id="quote">–</b> <span id="source">Looking for the live price</span></p>
-            <p id="said" role="status">No account, no contract. Practice points are worth nothing.</p>
+            <p id="said" role="status"></p>
           </div>
         </div>
       </section>
@@ -85,7 +85,7 @@
         <div class="drawing">
           <figure>
             <p class="wide">5 seconds</p>
-            <p class="tall">$5</p>
+            <p class="tall">$10</p>
             <div class="square"><b>3.40×</b><span>Stake 1, get 3.40 back</span></div>
           </figure>
           <dl>
@@ -93,7 +93,7 @@
             <div><dt>5 seconds</dt><dd>How long before a column starts that taps on it close. So the next column is never on sale.</dd></div>
             <div><dt>40 seconds</dt><dd>As far ahead as you can tap. That leaves seven columns on sale.</dd></div>
             <div><dt>1/20</dt><dd>The most of its free pool the game can lose on one column. That share is set aside first.</dd></div>
-            <div><dt>4 of 100</dt><dd>About what the pool kept of each stake in our test on Bitcoin's real prices, from 2 to 7 by quarter. On XLM's board 12 to 18, in tests on one day. Expect to get back less than you stake.</dd></div>
+            <div><dt>4 of 100</dt><dd>About what the pool kept of each stake in our test on Bitcoin's real prices, from 2 to 7 by quarter. On XLM's board 17 to 20, in tests on one day. Expect to get back less than you stake.</dd></div>
           </dl>
         </div>
       </section>
@@ -145,14 +145,14 @@
 
       <section class="go">
         <h2>Play</h2>
-        <p>Your first tap comes with 1,000 test dollars, without a wallet. To cash out, use your fingerprint, face or device PIN, or a wallet you have. It is worth nothing, and the odds favour the house.</p>
+        <p>Log in with a Stellar wallet, or a passkey made in one tap, and get 1,000 test dollars. A cash-out goes to that account. The odds favour the house.</p>
         <a class="button big" href="/">Open the board</a>
       </section>
       <svg width="0" height="0" aria-hidden="true"><defs><g id="grid"><path class="rule" d="M0 .5H320M0 40.5H320M0 80.5H320M0 120.5H320M0 160.5H320M0 199.5H320M.5 0V200M80.5 0V200M160.5 0V200M240.5 0V200M319.5 0V200" /></g></defs></svg>
     </main>
 
     <footer class="foot">
-      <p>Tapline is the example app for <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar contracts. An unaudited prototype, with test money on a test network.</p>
+      <p>Tapline is the example app for <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar contracts. An unaudited prototype.</p>
       <nav aria-label="Tapline">
         <a href="/">Open the board</a>
         <a href="/about/#practice">Practice round</a>
