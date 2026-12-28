@@ -1,4 +1,4 @@
-# The speed table of the README: both engines by turns, each in a fresh session on a local Stellar network. Run on the server itself.
+# The speed table in this folder's README: both engines by turns, each in a fresh session on a local Stellar network. Run on the server itself.
 docker unpause stellar >/dev/null 2>&1; until curl -sf http://127.0.0.1:8400/friendbot -o /dev/null -m 5 || curl -s -m 5 http://127.0.0.1:8400/ >/dev/null; do sleep 2; done
 sleep 25; date -u; lscpu | grep "Model name"
 for round in 1 2 3; do for engine in pub3 release; do
