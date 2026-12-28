@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const text = (path: string): string =>
@@ -48,6 +48,14 @@ test("every list of the ports has all of them", () => {
   assert.deepEqual(named(/- Ports .*/.exec(text("README.md"))![0]), all, "README.md");
   // 5180 is for an app of one's own.
   assert.deepEqual(named(text("site/docs/local/index.html").match(/<tr><td>5.*/g)!.join()).filter((port) => port !== "5180"), all, "docs/local");
+});
+
+test("every test of the gateway runs in both lists", () => {
+  // Needs our own build of the engine, and runs where there is one.
+  const all = readdirSync(new URL("../gateway/test", import.meta.url)).filter((name) => name.endsWith(".test.ts") && name !== "engines.test.ts");
+  const named = (path: string, lines: RegExp) => sorted([...text(path).match(lines)!.join().matchAll(/\btest\/([\w-]+\.test\.ts)/g)].map(([, name]) => name!));
+  assert.deepEqual(named("gateway/package.json", /"test": .*/g), sorted(all), "gateway/package.json");
+  assert.deepEqual(named(".github/workflows/check.yml", /- run: node --test .*/g), sorted(all), "check.yml");
 });
 
 test("they are counted right", () => {

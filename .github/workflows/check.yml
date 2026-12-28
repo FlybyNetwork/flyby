@@ -16,7 +16,7 @@ jobs:
       - run: sh live/door.check.sh
       - run: node --test --experimental-test-module-mocks "apps/*.test.ts" "live/*.test.ts"
       - run: npm test -w site -w apps/tapline -w apps/engulf -w apps/exchange -w apps/stream -w apps/dice -w apps/auction -w apps/predict -w apps/budget -w apps/roulette -w apps/coinflip -w apps/holdfast
-      - run: node --test --test-force-exit test/bridge.test.ts test/once.test.ts test/busy.test.ts test/services.test.ts test/saver.test.ts test/index-price.test.ts test/prices.test.ts test/alarm.test.ts test/exchanges.test.ts test/member.test.ts test/stock.test.ts test/tail.test.ts test/news.test.ts test/pace.test.ts test/post.test.ts test/within.test.ts test/journal-writer.test.ts test/keys.test.ts test/numbers.test.ts test/space.test.ts test/signature.test.ts test/client.test.ts test/prover.test.ts test/regions.test.ts
+      - run: node --test --test-force-exit test/bridge.test.ts test/once.test.ts test/busy.test.ts test/services.test.ts test/saver.test.ts test/index-price.test.ts test/prices.test.ts test/alarm.test.ts test/exchanges.test.ts test/member.test.ts test/stock.test.ts test/tail.test.ts test/news.test.ts test/names.test.ts test/pace.test.ts test/post.test.ts test/within.test.ts test/journal-writer.test.ts test/keys.test.ts test/numbers.test.ts test/options.test.ts test/space.test.ts test/signature.test.ts test/client.test.ts test/prover.test.ts test/regions.test.ts
         working-directory: gateway
   contracts:
     runs-on: ubuntu-latest

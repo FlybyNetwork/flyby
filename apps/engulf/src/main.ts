@@ -335,7 +335,7 @@ const REFUSED = {
   AlreadyIn: "You are in already, maybe from another window.",
   WrongRoom: "The arena is closed right now, so nothing was sent.",
 };
-async function enter(money: typeof signIn.money) {
+async function enter() {
   if (isEntering || !me) return;
   try {
     await signIn.need("play");
@@ -354,7 +354,7 @@ async function enter(money: typeof signIn.money) {
     if (owed) await me.collect();
     if (balance < BigInt(STAKE) || !(await me.approved())) {
       put("play", "Getting your test XLM");
-      await money((text) => why(text));
+      await signIn.moneyAgain((text) => why(text));
       why();
       await purse();
     }
@@ -382,7 +382,7 @@ async function enter(money: typeof signIn.money) {
   }
 }
 start.onclick = () => {
-  if (!isStuck) return void enter(signIn.moneyAgain);
+  if (!isStuck) return void enter();
   life.wish = { ...life.wish, leaves: true };
   void unstick();
 };
@@ -553,5 +553,6 @@ signIn.onChange(() => void purse());
 // What was pressed before the page started over for whoever signed in.
 if (signIn.wanted()) {
   for (let i = 0; i < 100 && !game.isRead; i++) await new Promise((done) => setTimeout(done, 100));
-  void enter(signIn.money);
+  show();
+  start.click();
 }

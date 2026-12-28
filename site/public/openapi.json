@@ -413,6 +413,16 @@
               }
             }
           },
+          "424": {
+            "description": "The session took no call from the faucet, so nothing was given. Ask again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many. Wait and try again",
             "content": {
