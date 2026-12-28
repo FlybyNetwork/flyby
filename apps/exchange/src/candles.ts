@@ -135,6 +135,20 @@ export function finder(page: (block: number) => Promise<Point[]>, points: Point[
   };
 }
 
+/** `range`, which keeps what it was told of times that are over by `now`. The second still running may get other prices. */
+export function keptRanges(range: (second: number, seconds: number) => Promise<Range | undefined>, now: () => number): typeof range {
+  const ranges = new Map<string, Range | undefined>();
+  return async (second, seconds) => {
+    const at = `${second} ${seconds}`;
+    if (ranges.has(at)) return ranges.get(at);
+    // A second more, as the page only guesses the session's clock.
+    const isOver = (second + seconds + 1) * 1000 < now();
+    const found = await range(second, seconds);
+    if (isOver) ranges.set(at, found);
+    return found;
+  };
+}
+
 /** The candle of `now` and the `many` before it, less those for which there was no price. Those that could not be read are left out
  * too, and `failed` says why: `find` and `range` keep what they know, so asking again brings the rest. */
 export async function earlier(

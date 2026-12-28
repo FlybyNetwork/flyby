@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, type Candle, candlesOf, earlier, finder, followed, joined, type Point } from "./candles.ts";
+import { add, type Candle, candlesOf, earlier, finder, followed, joined, keptRanges, type Point } from "./candles.ts";
 
 const point = (at: number, price: number): Point => ({ at, price, block: Math.round(at / 10) });
 
@@ -99,6 +99,16 @@ test("what was read is kept when some of it is refused, and asking again brings 
   let calls = 0;
   const none = await earlier({ find, range: async () => { calls++; throw new Error("gone"); } }, 900_000, 24, 11_000_000);
   assert.deepEqual([none.candles, String(none.failed), calls < 9], [[], "Error: gone", true]);
+});
+
+test("the lowest and highest of a time are kept only once it is over", async () => {
+  let [now, high, asked] = [239_050, 100, 0];
+  const range = keptRanges(async () => ({ low: 1, high: (asked++, high) }), () => now);
+  assert.equal((await range(0, 240))!.high, 100);
+  [now, high] = [241_100, 200];
+  assert.equal((await range(0, 240))!.high, 200);
+  assert.equal((await range(0, 240))!.high, 200);
+  assert.equal(asked, 2);
 });
 
 test("a candle goes on after its first prices are no longer kept", () => {
