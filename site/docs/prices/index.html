@@ -104,9 +104,10 @@ npm run dev -w apps/oracle -- --gateway http://127.0.0.1:8787</code></pre>
 <li>It has BTC and XLM, with 14 decimals.<span id="guard-home"></span></li>
 <li>The price is the median of the independent oracles that agree, so those within 2% of each other's middle. With two it's halfway between them.</li>
 <li>Ours has no part in the price. It can only be the third oracle that agrees, when one of the others is missing or off.</li>
-<li>It takes three with a fresh price within 2% of the answer. Otherwise there's no price.</li>
-<li>A price is fresh for 3 minutes if it's ours, 15 if it's Reflector's, and 25 hours for the other two. Those write once a day, or when the price moves 0.5%.</li>
-<li>Without a price <code>median</code> gives an error: <code>TooFew</code> have a fresh one, they're too far <code>Apart</code>, the asset is <code>Unknown</code>, or the call to an independent oracle <code>Failed</code>. Pass that on, and let people take out money without a price.</li>
+<li>It takes three whose price isn't too old and is within 2% of the answer. Otherwise there's no price.</li>
+<li>A price is too old after 3 minutes if it's ours, 15 if it's Reflector's, and 25 hours for RedStone and Chainlink. Those two write once a day, or when the price moves 0.5%.</li>
+<li>None of our apps settles by the guard yet. The example in <code>stellar/worth</code> asks it.</li>
+<li>Without a price <code>median</code> gives an error: <code>TooFew</code> have one that's new enough, they're too far <code>Apart</code>, the asset is <code>Unknown</code>, or the call to an independent oracle <code>Failed</code>. Pass that on, and let people take out money without a price.</li>
 <li><code>look</code> gives each oracle's price, its time and whether it agrees, or why it was left out. <a href="/prices/#guard">See it live</a> When there's no price, it can show ours as <code>Counted</code> without having compared it. So let your contract go by <code>median</code> alone.</li>
 <li>Nobody can change its oracles or its code. If one of them moves, we deploy a new guard at a new address.</li>
 <li>If the call to an independent oracle fails, there's no price, however many agree. A caller can cause that, by nesting its calls too deep, and mustn't get to choose whose prices count. If an oracle breaks for good, the guard stops until we deploy a new one.</li>

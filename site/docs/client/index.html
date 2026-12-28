@@ -86,7 +86,7 @@ const flyby = await openFlyby(region.gateway, { expect: contracts });</code></pr
 <li>A region you name in the second argument is taken without asking.</li>
 <li>Players in different regions don't meet, so put the region in shared links.</li>
 <li>Build the list into the page, each with a <code>name</code> and a <code>gateway</code>. In this example each also has a <code>site</code>, whose <code>app.json</code> lists its contracts. It has to let other origins read that file.</li>
-<li>A whole example: <code>apps/holdfast/src/session.ts</code></li>
+<li>A live example: <a data-app="holdfast">Holdfast</a> runs in Europe and in the US. Each session there has a hub of its own too, and the table of winners isn't shared. Its code is in <code>apps/holdfast/src/session.ts</code>, and <code>live/region.yaml</code> starts another region.</li>
 </ul>
 </section>
 <section id="call-and-read">
