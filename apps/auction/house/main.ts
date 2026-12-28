@@ -1,4 +1,4 @@
-// Runs what opens the bids, the seller, and the computers that bid. Usage: npm run house -- [--gateway http://127.0.0.1:8787] [--dir data/dev]
+// Runs what opens the bids, the seller, and the bots that bid. Usage: npm run house -- [--gateway http://127.0.0.1:8787] [--dir data/dev]
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -44,7 +44,7 @@ const stop = await startHouse(flyby, { app: app!, home: home! }, join(values.dir
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 writeFileSync(new URL("house.json", page), JSON.stringify({ app, seller: stop.seller, bots: stop.bots }));
-log({ kind: "ready", app, seller: stop.seller, bots: stop.bots });
+log({ kind: "ready", app, seller: stop.seller, bots: stop.bots, buyers: stop.buyers });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {

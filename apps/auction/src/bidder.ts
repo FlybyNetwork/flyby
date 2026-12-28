@@ -98,16 +98,15 @@ export class Bidder extends Account {
   }
 
   /** Everyone's bids, in the order they came. An amount is there only once it was opened.
-   * One that `isBack` never was. `computers` are ours. */
-  async bids(auction: bigint, computers: string[] = []) {
+   * One that `isBack` never was. `bots` are ours. */
+  async bids(auction: bigint, bots: string[] = []) {
     const { all, sealed, amounts, back } = this.#over.get(auction) ?? await this.#bids(auction);
     // Of a sale from long ago, the contract still knows who bid, while the rest may be too far back to look up.
     return all.map((bidder) => {
       const who = String(bidder);
       const isMine = who === String(this.address);
       const address = toBase58(bidder);
-      // It breaks there in a narrow column.
-      return { address, name: isMine ? "You" : computers.includes(address) ? "Com\u00adputer" : "", isMine, seal: sealed.get(who), amount: amounts.get(who), isBack: back.has(who) };
+      return { address, name: isMine ? "You" : bots.includes(address) ? "Our bot" : "", isMine, seal: sealed.get(who), amount: amounts.get(who), isBack: back.has(who) };
     });
   }
 

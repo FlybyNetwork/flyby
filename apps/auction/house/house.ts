@@ -1,5 +1,6 @@
-// Keeps something for sale while someone is on the session, and bids on it as two computers, so that nobody comes to an
-// empty house. What is sold to a visitor or to a computer is paid to the seller, whose money the computers bid with.
+// Keeps something for sale while someone is on the session, and bids on it as two bots, so that nobody comes to an
+// empty house. What is sold to a visitor or to a bot is paid to the seller, whose money the bots bid with. On Stellar each bot
+// buys under an address of its own, so that such a sale can be told from one to a visitor.
 
 import { createHmac, randomBytes } from "node:crypto";
 import { clientOptions, engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, toEngine, TOKEN } from "@flyby/sdk";
@@ -19,7 +20,7 @@ export const NAMES = [
 export const LENGTH_MS = 60_000;
 /** The top price of its lots: low, so that a visitor's first 100 XLM go far. */
 export const MOST = 10n * TOKEN;
-/** What a computer brings from Stellar when it has too little to bid. */
+/** What a bot brings from Stellar when it has too little to bid. */
 const PURSE = 200n * TOKEN;
 const FOREVER = 1n << 60n;
 /** Between two looks at the purses, as also one that fails may take from the faucet. */
@@ -48,7 +49,7 @@ interface Saved {
   lots: { app: string; auction: string; at: number }[];
 }
 
-/** What a computer does about a lot. It follows from its key, so after a restart it knows whether it bid. */
+/** What a bot does about a lot. It follows from its key, so after a restart it knows whether it bid. */
 export function plan(key: string, app: string, auction: string) {
   const random = createHmac("sha512", key).update(`${app} ${auction}`).digest();
   const pick = (at: number, from: number, to: number) => from + (random.readUInt32BE(at) % (to - from + 1));
@@ -68,6 +69,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
   const { client, status } = flyby;
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
   const wallets = saved.bidders.map(({ engine }) => flyby.wallet(Buffer.from(engine, "hex")));
+  const buyers = saved.bidders.map(({ engine }) => Keypair.fromRawEd25519Seed(Buffer.from(engine, "hex")).publicKey());
   const { stellar, engine } = status.tokens[0]!;
   const coin = engineAddress(engine);
   const shop = new Home({ ...clientOptions(status.network, owner), contractId: home });
@@ -130,7 +132,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     return Date.now() + 2 * LEAD_MS;
   }
 
-  /** Does what is due for a computer on a lot, and gives when to look again, or nothing once all is done. The opener does the rest. */
+  /** Does what is due for a bot on a lot, and gives when to look again, or nothing once all is done. The opener does the rest. */
   async function step({ app: of, auction: number, at }: Saved["lots"][number], i: number) {
     const [wallet, address, auction] = [wallets[i]!, engineAddress(of), BigInt(number)];
     const me = wallet.account.address;
@@ -153,7 +155,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     const { value: opener } = await reader.view({ client, address, args: undefined });
     if (!opener || saved.app !== of || (await flyby.balance(coin, me)) < sale.top) return ends;
     const [seal, copy] = [await sealOf(auction, me, { amount, salt }), copyFor(opener.key, { amount, salt })];
-    await run(wallet, bid.invocation(address, gas(), { auction, seal, copy, buyer: toEngine(owner.publicKey()) }), bid);
+    await run(wallet, bid.invocation(address, gas(), { auction, seal, copy, buyer: toEngine(buyers[i]!) }), bid);
     return ends + LOOK_MS;
   }
 
@@ -208,5 +210,5 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
 
   const act = () => Promise.all([play(), trade()]);
   const tick = setInterval(act, 1000);
-  return Object.assign(() => clearInterval(tick), { act, seller: owner.publicKey(), bots: wallets.map(({ account }) => toBase58(account.address)) });
+  return Object.assign(() => clearInterval(tick), { act, seller: owner.publicKey(), bots: wallets.map(({ account }) => toBase58(account.address)), buyers });
 }

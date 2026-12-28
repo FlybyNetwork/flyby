@@ -13,6 +13,7 @@ class Part {
   className = "";
   value = "";
   hidden = false;
+  href = "";
   disabled = false;
   ariaDisabled = "false";
   dataset = {};
@@ -47,7 +48,7 @@ const made: Part[] = [];
 const ticks: (() => void)[] = [];
 let again = async () => {};
 /** What the page does on its own: when it is shown again, on news from the session, and at a time it set. */
-const on: Record<string, () => void> = {};
+const on: Record<string, (e: object) => void> = {};
 let news = (_: object[]) => false;
 let alarm: { run: () => void; ms: number } | undefined;
 Object.assign(globalThis, {
@@ -86,6 +87,8 @@ const tended: bigint[] = [];
 let dueAt = at(-1000);
 let stuck: bigint | undefined;
 let refusal: string | undefined;
+/** Holds up a bid. */
+let sending: Promise<void> | undefined;
 /** What was read, as the answers came or the questions went out. */
 const order: string[] = [];
 /** The lots whose end the player has seen. */
@@ -117,6 +120,7 @@ mock.module("./bidder.ts", { namedExports: {
     sell = async () => { throw new Error("sent"); };
     bid = async (...args: unknown[]) => {
       if (refusal) throw new Error(refusal);
+      await sending;
       bids.push(args);
     };
   },
@@ -128,12 +132,13 @@ const bring = (how: string) => async () => {
   asked.push(how);
   await (bringing ??= arrival().then(() => { funded = true; }).finally(() => { bringing = undefined; }));
 };
-const signIn = { who: {} as object | undefined, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") };
-mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn: class extends Error {} } });
+class NotSignedIn extends Error {}
+const signIn = { who: {} as object | undefined, need: async () => { asked.push("to sign in"); throw new NotSignedIn(); }, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") };
+mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn, pageOf: (address: string) => `see ${address}` } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
-  contracts: { app },
+  contracts: { app, home: "CHOME" },
   flyby: {
-    status: { operator: 1, feeds: [{ engine: app }] },
+    status: { operator: 1, network: { passphrase: "Test" }, feeds: [{ engine: app }] },
     watch: ({ read, show, take }: { read: () => Promise<unknown>; show: (now: unknown) => void; take: typeof news }) => {
       news = take;
       return { again: (again = async () => show(await read())) };
@@ -192,7 +197,7 @@ test("what was read about one lot is not shown for another, though they have the
   slow = undefined;
   go();
   await reading;
-  assert.equal(part("#phase").textContent, "It was put up on an earlier session, and cannot be bid on here.");
+  assert.equal(part("#phase").textContent, "This sale was on an earlier session, so you can't bid on it here.");
   assert.equal(part("#bids").children.length, 0);
   Object.assign(lots[1]!, { operator: 1, auction: 12n });
   delete others["11"];
@@ -285,7 +290,7 @@ test("the bids are turned over one after the other, the lowest first, and only t
   assert.deepEqual(seen, ["0:00.0", "7 XLM", "12 XLM", "31 XLM"]);
   assert.deepEqual(part("#bids").children.map(({ className }) => className), ["shown best", "mine shown", "shown"]);
   assert.equal(part("#phase").textContent, "Sold to the highest bid.");
-  assert.equal(part("#mine").textContent, "You bid 12 XLM. The 50 set aside are back.");
+  assert.equal(part("#mine").textContent, "You bid 12 XLM. The 50 XLM you set aside is back.");
 });
 
 test("an amount that is none, on a lot that closes meanwhile, leaves every button working", async () => {
@@ -352,26 +357,77 @@ test("a player is told to stay unless our program is there, and what became of a
   sales["11"] = open();
   mine["11"] = { seal: 1 };
   await choose("Lot 1");
-  assert.match(part("#mine").textContent, /It opens by itself, also if you leave/);
+  assert.match(part("#mine").textContent, /It opens by itself, even if you leave/);
   reader = undefined;
   await again();
   assert.match(part("#mine").textContent, /^You sealed a bid in another browser, and only that one can open it now/);
   secret = { amount: 7n * TOKEN };
   await again();
-  assert.equal(part("#mine").textContent, "You sealed 7 XLM. Keep this page open and in front, as it opens your bid.");
+  assert.equal(part("#mine").textContent, "You sealed 7 XLM. Keep this page open and in front: it has to open your bid.");
   secret = undefined;
   delete mine["11"];
   sales["11"] = { ...open(true), ends: at(-1000) };
   others["11"] = [{ name: "You", isMine: true, isBack: true }];
   await again();
-  assert.equal(part("#mine").textContent, "Your bid was not opened. The 50 XLM set aside are back.");
+  assert.equal(part("#mine").textContent, "Your bid wasn't opened. The 50 XLM you set aside is back.");
   // Too long ago to look up what became of it.
   others["11"] = [{ name: "You", isMine: true }];
   await again();
-  assert.equal(part("#mine").textContent, "The 50 XLM set aside are back.");
+  assert.equal(part("#mine").textContent, "The 50 XLM you set aside is back.");
   assert.doesNotMatch(part("#phase").textContent, /Nobody bid/);
   reader = {};
   delete others["11"];
+});
+
+test("a bid is only said to be sealed once the session has it", async () => {
+  [sales["11"], secret, bids.length] = [open(), undefined, 0];
+  await choose("Lot 1");
+  part("#amount").value = "7";
+  let go = () => {};
+  sending = new Promise((done) => { go = done; });
+  const pressed = press(part("#bid"));
+  await settled();
+  assert.deepEqual([part("#mine").textContent, part("#notice").textContent], ["Sealing your bid. Stay a moment.", ""]);
+  [mine["11"], secret] = [{ at: at(0) }, { amount: 7n * TOKEN }];
+  go();
+  await pressed;
+  assert.equal(part("#mine").textContent, "You sealed 7 XLM. It opens by itself, even if you leave.");
+  [sending, secret] = [undefined, undefined];
+  delete mine["11"];
+});
+
+test("what was typed wrong is said before anybody has to sign in", async () => {
+  sales["11"] = open();
+  await choose("Lot 1");
+  signIn.who = undefined;
+  asked.length = 0;
+  const click = async (id: string) => {
+    on.click!({ target: { closest: () => Object.assign(part(`#${id}`), { id, ariaDisabled: "false" }) }, stopPropagation() {}, preventDefault() {} });
+    await settled();
+    return part("#notice").textContent;
+  };
+  part("#amount").value = "99";
+  assert.equal(await click("bid"), "Bids here go up to 50 XLM.");
+  part("#what").value = "";
+  assert.equal(await click("sell"), "Say what it is first.");
+  assert.deepEqual(asked, []);
+  part("#amount").value = "9";
+  await click("bid");
+  assert.deepEqual(asked.splice(0), ["to sign in"]);
+  signIn.who = {};
+});
+
+test("a finished lot links to its contract on Stellar, once Stellar has the result", async () => {
+  sales["11"] = open(true);
+  await choose("Lot 1");
+  assert.deepEqual([part("#record").hidden, part("#record").href, part("#contract").href], [true, "see CHOME", "see CHOME"]);
+  lots[0]!.over = true;
+  await again();
+  assert.equal(part("#record").hidden, false);
+  lots[0]!.over = false;
+  sales["11"] = open();
+  await again();
+  assert.equal(part("#record").hidden, true);
 });
 
 test("a lot that is full says so, and the bid can go to the next", async () => {
@@ -413,7 +469,7 @@ test("each lot gets a bid of its own to start with, unless the player typed one"
 });
 
 test("a page in the back opens its bids on news from the session, and at a time it set for the end", async () => {
-  for (const wake of [() => news([]), () => on.visibilitychange!(), () => alarm!.run()]) {
+  for (const wake of [() => news([]), () => on.visibilitychange!({}), () => alarm!.run()]) {
     tended.length = 0;
     wake();
     await settled();
@@ -471,4 +527,21 @@ test("of two bids alike only the one that won is marked", async () => {
   await choose("Lot 2");
   await choose("Lot 1");
   assert.deepEqual(part("#bids").children.map(({ className }) => className), ["shown best", "shown"]);
+});
+
+test("a link to a lot that is not there says so, after a second look", async () => {
+  Object.assign(location, { hash: "#999" });
+  lots[0]!.over = true;
+  Object.assign(sales, { 11: { ...open(true), ends: at(-3_600_000) }, 12: open() });
+  seen.add(1n).add(2n);
+  for (const [isLeft, answer, title] of [[true, "There's no lot 999. This one is open now.", "Lot 2"], [false, "There's no lot 999.", "Lot 1"]] as const) {
+    if (!isLeft) lots.pop();
+    part("#title").textContent = "";
+    await import(`./main.ts?lost${isLeft}`);
+    await settled();
+    assert.deepEqual([part("#notice").textContent, part("#title").textContent, alarm!.ms], ["", "", 4000]);
+    alarm!.run();
+    await settled();
+    assert.deepEqual([part("#notice").textContent, part("#title").textContent], [answer, title]);
+  }
 });

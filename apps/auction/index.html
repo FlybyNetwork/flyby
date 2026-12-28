@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sealed bids: no other bidder sees your bid until bidding is over</title>
+    <title>Sealed bids: other bidders can't see your bid until bidding is over</title>
     <meta name="description" content="Other bidders can't see your bid, only our program that opens them all when the clock runs out. The highest buys. Test money only." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Sealed bids" />
-    <meta property="og:title" content="Sealed bids: no other bidder sees your bid until bidding is over" />
+    <meta property="og:title" content="Sealed bids: other bidders can't see your bid until bidding is over" />
     <meta property="og:description" content="Other bidders can't see your bid, only our program that opens them all when the clock runs out. The highest buys. Test money only." />
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
@@ -43,19 +43,20 @@
       </section>
 
       <section class="act" aria-label="Your part">
-        <div id="yours">
+        <form id="yours">
           <div id="terms" hidden>
             <label>Your bid, up to <b id="top"></b> XLM <input id="amount" type="text" inputmode="decimal" autocomplete="off" /></label>
-            <p>Everyone sets <b id="aside"></b> XLM aside, so nothing shows how much they bid. What you don't pay comes back.</p>
+            <p>Everyone sets <b id="aside"></b> XLM aside, so that amount doesn't show how much they bid. What you don't pay comes back.</p>
           </div>
           <p id="mine"></p>
+          <p><a id="record" target="_blank" rel="noopener" hidden>Recorded on Stellar</a></p>
           <div class="row">
             <button id="bid" class="main" disabled hidden>Seal the bid</button>
-            <button id="cancel" disabled hidden>Call it off</button>
+            <button id="cancel" type="button" disabled hidden>Call it off</button>
           </div>
-        </div>
+        </form>
         <button id="next" type="button" class="main" disabled hidden></button>
-        <div id="offer" hidden>
+        <form id="offer" hidden>
           <h2>Sell something</h2>
           <label>What it is <input id="what" maxlength="40" value="A postcard" /></label>
           <label>Top price, in XLM <input id="price" type="text" inputmode="decimal" autocomplete="off" value="10" /></label>
@@ -66,9 +67,10 @@
               <option value="600000">10 minutes</option>
             </select>
           </label>
+          <p>Every bidder sets the top price aside, and nobody can bid more. Make it well above what you expect. If only one person bids, they buy at their bid, however low.</p>
           <button id="sell" class="main" disabled>Put it up for sale</button>
           <button type="button" class="back">Back</button>
-        </div>
+        </form>
         <p id="notice" role="status">Looking for the session</p>
       </section>
     </main>
@@ -92,24 +94,26 @@
       <button type="button" class="close" popovertarget="about" aria-label="Close"></button>
       <h2 id="about-name">How it works</h2>
       <ol>
-        <li><strong>Seal.</strong> You send a hash of your bid and a secret number, and set the lot's top price aside, as everyone does. Neither says how much you bid.</li>
-        <li><strong>Open.</strong> With it goes a copy that only our own program can read. So other bidders can't see your bid, but our program can. When bidding ends it opens all of them at once, and the contract checks each against its hash. Your page opens yours if the program is down. If it breaks down after you left, your bid can stay sealed, and you get everything back.</li>
-        <li><strong>Pay.</strong> The highest bid buys, and of equal ones the first. The seller is paid on Stellar. All else comes back at once, also for a bid that nobody opened.</li>
+        <li><strong>Seal.</strong> You send a hash, a fingerprint made from your bid and a secret number. You also set the lot's top price aside, as everyone does. Neither shows how much you bid.</li>
+        <li><strong>Open.</strong> You also send a copy that only our own program can read. It opens every bid when bidding ends, and the contract checks each against its hash. If the program is down, your page opens your bid. If it breaks down after you left, your bid can stay sealed, and you get everything back.</li>
+        <li><strong>Pay.</strong> The highest bid buys. If two are equal, the first one does. The seller is paid on Stellar. Everything else comes back at once, even for a bid that was never opened.</li>
       </ol>
-      <p>So that there is always something for sale, a program of ours puts things up, and two computers, marked as such, bid on those and on nothing else.</p>
-      <p>If the session is away for over 3 seconds, the sale goes on for as long as it lost, three times at most.</p>
+      <p>Our own program puts things up, so there's always something for sale. Two bots of ours bid on those and on nothing else. They're labelled. They bid with the seller's money, so what they win stays with us.</p>
+      <p>If the session is down for more than 3 seconds, the sale is extended by the time it lost, three times at most.</p>
+      <h3>Why a session</h3>
+      <p>A bid here is one call without a signature. It opens by itself when bidding ends, and in the same call everyone who is outbid gets their money back. On Stellar alone you'd sign a transaction to bid and another to open it, or trust a program to open it there.</p>
       <h3>What is kept where</h3>
       <dl>
-        <div><dt>On Stellar</dt><dd>What is for sale, who bought it, and the seller's money.</dd></div>
+        <div><dt>On Stellar</dt><dd>What is for sale, who bought it, and the seller's money. <a id="contract" target="_blank" rel="noopener">See the contract</a></dd></div>
         <div><dt>On the session</dt><dd>The seals, what is set aside, and the clock. It aims for a block every 10 milliseconds while people use it.</dd></div>
-        <div><dt>In your browser</dt><dd>What you sealed, and the keys to your money on the session. Clear its data and that money is lost.</dd></div>
+        <div><dt>In your browser</dt><dd>What you sealed, and the key to your money on the session. If you clear its data, the money is lost.</dd></div>
       </dl>
       <h3>What you have to trust</h3>
       <ul>
-        <li><strong>The operator.</strong> It holds the money, and has the key to every bid, so it can read yours early. It could also leave a bid out or call off a sale. If it goes silent, no money leaves without it.</li>
-        <li><strong>The seller.</strong> They can call it off until it is sold, and everyone gets everything back. The contract does not deliver what was sold.</li>
-        <li><strong>Other bidders.</strong> One person can seal several bids. A bid that our program cannot read goes back as the others open, or they could wait for yours before they open theirs. While the program is down, they can. A lot takes 150 bids, so they could also fill it.</li>
-        <li><strong>The code.</strong> It is a prototype and nobody has audited it. Use test money only.</li>
+        <li><strong>The operator.</strong> It holds the money, and has the key to every bid, so it can read yours early. It could also leave a bid out or call off a sale. The program with that key also sells our own things and runs the two bots. What a bot bids follows from its own key and the lot's number, not from your bid. If the operator goes silent, no money leaves without it.</li>
+        <li><strong>The seller.</strong> They can call it off until it's sold, and everyone gets everything back. What's for sale here is only a name: the contract doesn't hold it or deliver it.</li>
+        <li><strong>Other bidders.</strong> One person can seal several bids. If our program can't read a bid, that bid goes back as the others open. Otherwise its owner could wait to see yours before opening it. While the program is down, they can do that. A lot takes 150 bids, so one person could also fill it.</li>
+        <li><strong>The code.</strong> This is an unaudited prototype on a test network. Use test money only.</li>
       </ul>
       <h3>Build your own</h3>
       <p>This page is a template. One command in the Flyby repository copies the page and both contracts:</p>

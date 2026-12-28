@@ -163,7 +163,7 @@ test("the bids of others come without an amount until they are opened, and it sh
   ]);
   assert.equal(asked, 3);
   const named = await new Bidder(flyby, { home, app }).bids(4n, [who(6)]);
-  assert.equal(named.find(({ seal }) => Number(seal) === 6)!.name.replace("\u00ad", ""), "Computer");
+  assert.equal(named.find(({ seal }) => Number(seal) === 6)!.name, "Our bot");
   assert.deepEqual(await new Bidder(flyby, { home, app }).bids(9n), []);
   assert.equal(asked, 6);
 });
@@ -200,7 +200,7 @@ test("the bids of a finished lot are read once, and again only while what became
   assert.equal(await times(3), 1);
   await bidder.look(4n);
   assert.equal(await times(1), 0);
-  assert.deepEqual((await bidder.bids(4n, [toBase58(address(6))])).map(({ name, amount, isBack }) => [name.replace("\u00ad", ""), amount, isBack]), [["", 31n, false], ["Computer", undefined, true]]);
+  assert.deepEqual((await bidder.bids(4n, [toBase58(address(6))])).map(({ name, amount, isBack }) => [name, amount, isBack]), [["", 31n, false], ["Our bot", undefined, true]]);
   over = false;
   await bidder.look(4n);
   assert.equal(await times(2), 2, "a crash undid its end");
