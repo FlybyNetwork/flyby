@@ -34,9 +34,6 @@ const LOTS = 4;
 const LOST_MS = 600_000;
 /** A sale this long past its end has lost its timer. */
 const LATE_MS = 5000;
-/** A session makes about two blocks a second while it rests, and ours and other programs' calls add a few. With someone
- * there it makes ten at least. */
-const RESTING = 8;
 
 interface Saved {
   stellar: string;
@@ -59,7 +56,7 @@ export function plan(key: string, app: string, auction: string) {
   };
 }
 
-export async function startHouse(flyby: Flyby, { app, home }: { app: string; home: string }, file: string, report: (event: object) => void) {
+export async function startHouse(flyby: Flyby, { app, home }: { app: string; home: string }, file: string, report: (event: object) => void, isAlone = () => false) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), bidders: [{ engine: seed() }, { engine: seed() }], lots: [] }));
   const store = () => save(file, saved);
@@ -179,15 +176,6 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     isPlaying = false;
   }
 
-  let before: { height: bigint; at: number } | undefined;
-  /** Whether the session makes the blocks it makes for someone. */
-  async function isAwake() {
-    const now = { height: (await client.getChainTip()).blockHeight, at: Date.now() };
-    const rate = before ? (Number(now.height - before.height) * 1000) / Math.max(1, now.at - before.at) : 0;
-    before = now;
-    return rate >= RESTING;
-  }
-
   let [stockAt, sellAt, isTrading] = [0, 0, false];
   /** All that the seller's account on Stellar sends, one thing after another, or two would take the same number. The bids go
    * on beside it. */
@@ -195,7 +183,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     if (isTrading || Date.now() < sellAt) return;
     isTrading = true;
     sellAt = Date.now() + LOOK_MS;
-    const awake = await isAwake().catch((e) => failed("look", e));
+    const awake = !isAlone();
     if (awake && Date.now() >= stockAt) {
       stockAt = Date.now() + STOCK_MS;
       await approve().then(fill).catch((e) => failed("stock", e));

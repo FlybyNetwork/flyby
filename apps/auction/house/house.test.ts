@@ -35,8 +35,8 @@ type Sale = { ends: bigint; closes: bigint; top: bigint; over: boolean };
 const sale = (ends: number, over = false): Sale => ({ ends: BigInt(ends) * 1_000_000n, closes: BigInt(ends + 15_000) * 1_000_000n, top: MOST, over });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * TOKEN, blocks = 100, other = {} }: {
-  left?: object; sales?: Record<string, Sale>; balance?: bigint; blocks?: number; other?: object;
+async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * TOKEN, isAlone = false, other = {} }: {
+  left?: object; sales?: Record<string, Sale>; balance?: bigint; isAlone?: boolean; other?: object;
 }) {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: START });
   const file = join(mkdtempSync(join(tmpdir(), "house-")), "house.json");
@@ -50,7 +50,6 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
   });
   t.mock.method(bidOf, "view", async ({ args }: { args: { auction: bigint; bidder: Uint8Array } }) => ({ value: bids[`${args.auction} ${args.bidder[0]}`] }));
   t.mock.method(reader, "view", async () => ({ value: { key: reads.publicKey, at: 0n } }));
-  let height = 0;
   const call = (who: number) => async ({ invocation: { name, args } }: { invocation: { name: string; args: { auction: bigint; seal: unknown; copy: Uint8Array } } }) => {
     const one = `${args.auction} ${who}`;
     calls.push(`${name} ${one}`);
@@ -61,7 +60,7 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
   t.mock.method(bid, "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name: "bid", args }));
   t.mock.method(settle, "invocation", (_at: unknown, _gas: unknown, args: unknown) => ({ name: "settle", args }));
   const flyby = {
-    client: { getChainTip: async () => ({ blockHeight: BigInt(height = Math.max(height + 1, Math.floor((Date.now() - START) * blocks / 1000))) }) },
+    client: {},
     status: { operator: 1, tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } },
     wallet: (key: Uint8Array) => ({ account: { address: address(key[0]!) }, executeAndWait: call(key[0]!) }),
     hasRoom: async () => {},
@@ -72,7 +71,7 @@ async function house(t: TestContext, { left = {}, sales = {}, balance = 1000n * 
     ...other,
   } as unknown as Flyby;
   const said: { kind: string; job?: string; why?: string }[] = [];
-  const stop = await startHouse(flyby, { app: APP, home: "C" }, file, (event) => said.push(event as typeof said[0]));
+  const stop = await startHouse(flyby, { app: APP, home: "C" }, file, (event) => said.push(event as typeof said[0]), () => isAlone);
   t.after(stop);
   /** Goes on to a time after the start, second by second. */
   const to = async (ms: number) => {
@@ -108,7 +107,7 @@ test("something goes up when nothing takes bids, and nothing while a lot of some
 test("it rests while nobody is there, and lots that never arrive do not pile up", async (t) => {
   shop = [];
   await t.test("resting", async (t) => {
-    const { to } = await house(t, { blocks: 5 });
+    const { to } = await house(t, { isAlone: true });
     await to(60_000);
     assert.equal(shop.length, 0);
   });
@@ -121,7 +120,7 @@ test("both computers bid on its lots, once, with a copy for the opener, also ove
   shop = [];
   const sales = { 9: sale(START + LENGTH_MS) };
   const lots = [{ app: APP, auction: "9", at: START }];
-  const { to, calls, bids, saved } = await house(t, { left: { lots }, sales, blocks: 0 });
+  const { to, calls, bids, saved } = await house(t, { left: { lots }, sales, isAlone: true });
   await to(LENGTH_MS + 20_000);
   assert.deepEqual(calls.toSorted(), ["bid 9 34", "bid 9 51"]);
   const { amount, salt } = plan(KEYS[0]!, APP, "9");
@@ -146,7 +145,7 @@ test("lots of a contract that was replaced keep nothing from being sold, and are
 
 test("a lot that nobody bid on ends also without its timer", async (t) => {
   shop = [];
-  const { to, calls, saved } = await house(t, { left: { app: undefined, lots: [{ app: APP, auction: "9", at: START }] }, sales: { 9: sale(START + 5_000) }, blocks: 0 });
+  const { to, calls, saved } = await house(t, { left: { app: undefined, lots: [{ app: APP, auction: "9", at: START }] }, sales: { 9: sale(START + 5_000) }, isAlone: true });
   await to(24_000);
   assert.deepEqual(calls, []);
   await to(40_000);

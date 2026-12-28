@@ -26,7 +26,7 @@ const wallet = flyby.wallet(Buffer.from(engine, "hex"));
 const stopOpener = await startOpener(flyby, app!, wallet, join(values.dir, `opener-${flyby.status.port}.json`), log);
 // It opens all within a second, for which the session has to be awake.
 const rest = watchRest(values.gateway, stopOpener.isDue);
-const stop = await startHouse(flyby, { app: app!, home: home! }, join(values.dir, `house-${flyby.status.port}.json`), log);
+const stop = await startHouse(flyby, { app: app!, home: home! }, join(values.dir, `house-${flyby.status.port}.json`), log, rest.rests);
 // The page reads this to label them. Not in app.json, which every setup writes anew.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
