@@ -29,6 +29,17 @@
         <p class="scale"><span>A minute ago</span><span id="span"></span><span>Now</span></p>
       </section>
 
+      <section id="guard">
+        <h2>Price guard</h2>
+        <p>Our operator could post a wrong price. The guard is a contract on Stellar that also asks three independent oracles: Reflector, RedStone and Chainlink. It gives the median of those that agree. Ours has no part in that price. It takes three fresh prices within 2% of it, and ours can be the third.</p>
+        <p class="after" id="guard-note">Asking the guard</p>
+        <div class="wide" id="guard-table" hidden>
+          <table class="few"><thead><tr><th>Oracle</th><th>Price</th><th>From</th><th>State</th></tr></thead><tbody></tbody><tfoot><tr><th>Price</th><td></td><td></td><td></td></tr></tfoot></table>
+        </div>
+        <p id="used" hidden>A small contract asks it what 1,000 XLM are worth. <a>Its transaction</a></p>
+        <p class="onward"><a href="/docs/prices/#guard">Use it in your contract</a></p>
+      </section>
+
       <section class="pair">
         <div>
           <h2>On the session</h2>
@@ -38,7 +49,6 @@
         <div>
           <h2>On Stellar</h2>
           <p>Our oracle writes a price when it has moved 0.1%, or after 45 seconds. It answers through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, as Reflector does.</p>
-          <p id="used" hidden>A small contract checks it against Reflector's before using it. <a>One of its transactions</a></p>
           <p class="onward"><a href="/docs/prices/#from-a-contract-on-stellar">Read it from Stellar</a></p>
         </div>
       </section>
@@ -47,7 +57,7 @@
         <h2>Sources and gaps</h2>
         <p>Bitcoin's price comes from Binance, and XLM's is an average of five exchanges. A feed stops when they go quiet, or when it's over 1% from <a href="https://stellarindex.io">Stellar Index</a>, our own average, or 10% from <a href="https://reflector.network">Reflector</a>. <a href="/docs/prices/#sources">The full rules</a></p>
         <p class="after">A stopped feed keeps its last price, so check the time in your contract.</p>
-        <p class="onward">These prices are the operator's word, and no council checks them. Don't let real value depend on them alone. <a href="/security/">What could go wrong</a></p>
+        <p class="onward">These prices are the operator's word, and no council checks them. Don't let real value depend on them alone: on Stellar, ask the guard. <a href="/security/">What could go wrong</a></p>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>

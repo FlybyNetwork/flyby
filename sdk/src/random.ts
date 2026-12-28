@@ -17,7 +17,9 @@ export const randomSeed = () => bytes32(crypto.getRandomValues(new Uint8Array(32
 
 /** Whether a random value is the only one that its request could have with the operator's
  * key. Takes the two events of the random contract, the request and the answer to it, and
- * the key as `FlybyRandom.key` gave it before the request: one chosen later proves nothing. */
+ * the key as `FlybyRandom.key` gave it before the request: one chosen later proves nothing.
+ * Another tag or count gives another value, so compare those of the request with what you expected
+ * before the seed was sent. */
 export async function checkRandom(asked: Asked, answered: Answered, operator: Uint8Array) {
   const { app } = asked.topics;
   const { tag, count, seed, key } = asked.fields;

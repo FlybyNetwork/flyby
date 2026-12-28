@@ -8,10 +8,11 @@ const elements: Record<string, Element> = {};
 Object.assign(document, { getElementById: (id: string) => (elements[id] ??= Object.assign(new Element(), { hidden: id === "look", contains: () => false, scrollIntoView() {} })) });
 let kept: Partial<Kept>;
 let older: unknown;
+let is = "only";
 const proofs = await import("./proof.ts");
 mock.module("./proof.ts", { namedExports: { ...proofs, openProofs: () => ({
   roundAt: async (i: number, latest: { round: number }) => latest.round - i,
-  prove: async (round: number, number: number) => ({ round, number, digest: "ab", value: "", all: "", isRight: true, asked: { after: 1, block: 1 }, answered: { after: 2, block: 2 } }),
+  prove: async (round: number, number: number) => ({ round, number, digest: "ab", value: "", all: "", is, asked: { after: 1, block: 1 }, answered: { after: 2, block: 2 } }),
 }) } });
 mock.module("./kept.ts", { namedExports: { readKept: async () => kept, readOlder: async () => older } });
 const { startLook } = await import("./look.ts");
@@ -37,5 +38,10 @@ test("the newest number has its commit looked up if the next round is on Stellar
   older = { round: 9, digest: "ab", commit: { tx: "a".repeat(64), ledger: 990, at: new Date() } };
   button.press();
   await turns();
-  assert.match(row().textContent, /The same SHA-256 .*It is in commit  of ledger 990\./);
+  assert.match(row().textContent, /^The same SHA-256 .*: It is in commit  of ledger 990\.$/);
+  is = "unseen";
+  await look.number(0, LATEST);
+  row().children[0]!.press();
+  await turns();
+  assert.match(row().textContent, /: Another number can't be ruled out\. It is in commit  of ledger 990\.$/);
 });

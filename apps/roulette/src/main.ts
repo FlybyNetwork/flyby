@@ -485,6 +485,7 @@ let spun = -1;
 setInterval(() => {
   const now = clock.now();
   const { round, isOpen, into } = roundAt(now);
+  if (isOpen && clock.isTold) look?.saw(round);
   for (const [of, seen] of rounds) {
     if (of < round - 1) rounds.delete(of);
     else if (seen.run && !seen.isTold && now >= rests(of)) {
