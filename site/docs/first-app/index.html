@@ -7,7 +7,13 @@
 
 <section id="make">
 <h2>Create the app</h2>
-<p>Start a session and leave it running.</p>
+<p>There are two ways, and the rest of this page is the same for both. Without our repository, on our public session:</p>
+<pre data-name="An empty folder"><code>npx https://flyby.network/flyby-sdk.tgz garden
+cd garden
+npm run setup
+npm run contracts -- garden
+npm run dev -w @flyby/garden</code></pre>
+<p>The repository's folder is then <code>garden</code>. Or in a copy of the repository, on a session of your own: start it and leave it running.</p>
 <pre data-name="In the repository"><code>npm start</code></pre>
 <p>Make an app called garden.</p>
 <pre data-name="In a second terminal"><code>npm run new -- garden
@@ -100,7 +106,7 @@ on("double", "", async () => {
 <li>Add <a href="/docs/timers/">a timer</a>, <a href="/docs/random/">random values</a>, <a href="/docs/prices/">prices</a> or <a href="/docs/tokens/">tokens</a>.</li>
 <li>Read <a href="/security/">what your users have to trust</a>.</li>
 <li><a href="/docs/online/">Put it online</a>.</li>
-<li>For larger examples, see <code>apps/tapline</code>, <code>apps/engulf</code> and <code>apps/exchange</code>.</li>
+<li>For larger examples, see the repository's <code>apps/tapline</code>, <code>apps/engulf</code> and <code>apps/exchange</code>.</li>
 </ul>
 </section>
 </article>

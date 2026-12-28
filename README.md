@@ -54,6 +54,9 @@ npm run contracts -- garden        # builds the contracts, and again after you c
 npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page on port 5180
 ```
 
+Without this repository, `npx https://flyby.network/flyby-sdk.tgz garden` makes the same as a project of its own, which uses
+our public session. [How to add the SDK and the crates to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
+
 It starts as a working counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. There are
 [five other templates](https://flyby.network/docs/templates/).
 

@@ -11,11 +11,47 @@
 
 <section id="what-you-need">
 <h2>Requirements</h2>
-<p>Flyby isn't on npm or crates.io, so work in a copy of its repository.</p>
+<p>Work in a project of your own, or in a copy of <a href="https://github.com/FlybyNetwork/flyby">our repository</a>, which also has the session and every app. Flyby isn't on npm or crates.io, so the commands below use our own addresses.</p>
 <ul>
+<li>For your own project: Node 22.18 or newer. Its contracts need the tools in the last point.</li>
 <li>For a session: Node 22.18 or newer and Rust, or only Docker. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
 <li>For your own contracts: also the <a href="https://developers.stellar.org/docs/tools/cli"><code>stellar</code> tool</a>, version 30 or newer (<code>brew install stellar-cli</code>), and <code>rustup target add wasm32v1-none</code>.</li>
 </ul>
+</section>
+
+<section id="your-own-project">
+<h2>In your own project</h2>
+<p>This makes a new project: a counter with both contracts, their tests and a page. It runs on our public session and Stellar testnet.</p>
+<pre data-name="An empty folder"><code>npx https://flyby.network/flyby-sdk.tgz garden
+cd garden
+npm run setup        # once: the session's compiler, which takes some minutes
+npm run contracts    # again after you change a contract
+npm run dev</code></pre>
+<p>To add only the TypeScript SDK to a project you have:</p>
+<pre data-name="Your project"><code>npm install https://flyby.network/flyby-sdk.tgz
+npm pkg set type=module</code></pre>
+<p>This reads our public session. Run it with <code>node first.ts</code>.</p>
+<pre data-name="first.ts"><code>import { engineAddress, openFlyby } from "@flyby/sdk";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+
+const { client, status } = await openFlyby("https://session.flyby.network");
+console.log(status.hub, status.tokens.map((token) => token.symbol));
+
+// Ask a contract on the session.
+const port = engineAddress(status.port);
+const { value } = await FlybyPort.v0_1.operator.view({ client, address: port });
+console.log(value);</code></pre>
+<p>The Rust crates come from the repository, about 35&nbsp;MB. Each works with one version of the SDK it builds on:</p>
+<pre data-name="Your contract on Stellar"><code>cargo add soroban-sdk@=30.0.0
+cargo add --git https://github.com/FlybyNetwork/flyby flyby-stellar</code></pre>
+<pre data-name="Your contract on the session"><code>cargo add thruput-sdk@=0.67.0
+cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
+<ul>
+<li>A session contract needs more in its <code>Cargo.toml</code> and a nightly Rust. Copy <code>engine</code> and <code>apps/garden/contract</code> from the project above.</li>
+<li>The SDK's file changes with this site and has no version numbers yet. After a change <code>npm ci</code> may refuse it: run <code>npm install</code> with the address again. To stay on one, keep the file in your project and install it from there.</li>
+<li><code>Cargo.lock</code> keeps the crates at one commit until you run <code>cargo update</code>.</li>
+</ul>
+<p>The rest of this page is for a copy of the repository.</p>
 </section>
 
 <section id="start-a-session">

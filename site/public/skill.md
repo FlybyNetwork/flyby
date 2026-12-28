@@ -49,6 +49,10 @@ npm run dev -w @flyby/garden     # while `npm start` runs: deploys it, serves ht
 (cd stellar && cargo test -p flyby-garden)     # and of the Stellar one: apps/garden/stellar/src/test.rs
 ```
 
+Without the repository, on our public session instead of `npm start`: `npx https://flyby.network/flyby-sdk.tgz garden` makes a
+project with the same folders and commands. Then `cd garden`, `npm run setup` once, `npm run contracts` and `npm run dev`.
+It starts as the counter only.
+
 Or start from a template, tests included, with `npm run new -- garden --from <name>`:
 
 - `dice`: random values, with scores kept on Stellar
