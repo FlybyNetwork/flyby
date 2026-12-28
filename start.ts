@@ -260,7 +260,7 @@ const parts = {
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
   engulf: () => start("engulf", "apps/engulf", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/engulf/public/game.json", old), page("engulf", "apps/engulf", ports.engulf, old))),
-  exchange: () => start("exchange", "apps/exchange", ["maker/main.ts", ...at], '"kind":"ready"', live)
+  exchange: () => start("exchange", "apps/exchange", [...node, "maker/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => (letOut("apps/exchange/public/market.json", old), page("exchange", "apps/exchange", ports.exchange, old))),
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("holdfast", "apps/holdfast", ports.holdfast, old)),

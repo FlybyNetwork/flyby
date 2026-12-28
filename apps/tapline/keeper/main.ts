@@ -9,6 +9,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
 import { DOLLAR, inUnits, type Pair, PAIRS, STAKES } from "../src/market.ts";
 import { publish } from "../../bring.ts";
+import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
 import { startKeeper } from "./keeper.ts";
@@ -78,7 +79,8 @@ async function open(name: string, pair: Pair) {
     report: (event) => {
       isOld ||= event.kind === "old contract";
       // Its contract on Stellar may be made after the market is open.
-      if (event.kind === "kept") tell();
+      // The contract is there from its first try on, also if the market never gets to it.
+      if (event.kind === "kept" || event.job === "tell Stellar") tell();
       log({ ...event, market: name });
     },
   });
@@ -115,9 +117,4 @@ const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e)
 fill();
 setInterval(fill, 600_000);
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, async () => {
-    await Promise.all([...keepers, ...ending].map((keeper) => keeper.stop()));
-    process.exit(0);
-  });
-}
+endAfter(() => Promise.all([...keepers, ...ending].map((keeper) => keeper.stop())), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");

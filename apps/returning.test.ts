@@ -122,8 +122,10 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   Object.assign(made.flyby, { paidOut: async () => {}, record: async () => {} });
 
   const orders: NewOrder[] = [];
+  let answersIn = 0;
   t.mock.method(Trader.prototype, "place", async (order: NewOrder) => {
     orders.push(order);
+    await wait(answersIn);
     return { order: 1n, traded: 0n, quote: 0n, open: BigInt(order.lots), block: 1n };
   });
   const { deposit, withdraw } = made.flyby;
@@ -226,6 +228,97 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   submit();
   await wait(100);
   assert.deepEqual(orders.map(({ buy, lots }) => [buy, lots]), [[false, 1250]]);
+  // The page says so when a press comes while an order has no answer, or too soon after it, and only under that order.
+  await wait(400);
+  const EARLY = "Next press not sent: wait 0.4 s and for the answer";
+  const detail = () => element("detail").textContent as string;
+  submit();
+  submit();
+  assert.equal(detail(), EARLY);
+  await wait(100);
+  assert.deepEqual([orders.length, detail()], [2, EARLY]);
+  await wait(400);
+  submit();
+  await wait(100);
+  assert.equal(orders.length, 3);
+  assert.match(detail(), /^From your press to the answer/);
+  orders.length = 1;
+
+  // The same for two offers taken back.
+  const buttons: { ariaLabel: string; onclick(): void }[] = [], cancelled: bigint[] = [];
+  const { createElement } = document;
+  document.createElement = ((tag: string) => {
+    const one = createElement(tag);
+    if (tag === "button") buttons.push(one as never);
+    return one;
+  }) as never;
+  const offers = t.mock.method(Trader.prototype, "orders", async () => ({ asks: [3n, 4n].map((id) => ({ id, price: 11_000n, lots: 100n })), bids: [] }) as never);
+  let cancelTakes = 0;
+  t.mock.method(Trader.prototype, "cancel", async (id: bigint) => {
+    cancelled.push(id);
+    await wait(cancelTakes);
+  });
+  for (const tick of ticks) tick();
+  await wait(100);
+  /** Of the two on the page, which makes new ones as offers change. */
+  const cancel = (at: 0 | 1) => buttons.filter((one) => /^Cancel selling/.test(one.ariaLabel)).slice(-2)[at]!.onclick();
+  cancel(0);
+  cancel(1);
+  await wait(100);
+  assert.deepEqual([cancelled.length, detail()], [1, "Next press not sent: wait 0.4 s"]);
+  await wait(400);
+  cancel(1);
+  await wait(100);
+  assert.deepEqual([cancelled.length, detail()], [2, ""]);
+  // A cancel that is answered before an order takes nothing from what is said of that.
+  await wait(400);
+  answersIn = 100;
+  submit();
+  submit();
+  cancel(0);
+  await wait(200);
+  assert.deepEqual([orders.length, cancelled.length, detail()], [2, 3, EARLY]);
+  // Nor does one say anything under an order that is on its way.
+  await wait(400);
+  [cancelTakes, answersIn] = [50, 200];
+  cancel(0);
+  cancel(1);
+  submit();
+  await wait(100);
+  assert.deepEqual([orders.length, cancelled.length, detail()], [3, 4, ""]);
+  // Each shows its own time, also when the next is pressed before its answer.
+  await wait(500);
+  cancelTakes = 600;
+  cancel(0);
+  await wait(450);
+  cancel(1);
+  await wait(200);
+  assert.equal(cancelled.length, 6);
+  assert.ok(parseInt(element("head").textContent as string) >= 590, element("head").textContent as string);
+  await wait(500);
+  // An order that takes an own offer back asks for the offers after its answer. The next is pressed meanwhile, and still has none when the
+  // first is through: another press sends nothing.
+  let offersTake = 0;
+  offers.mock.mockImplementation(async () => {
+    await wait(offersTake);
+    return { asks: [], bids: [{ id: 5n, price: 11_000n, lots: 100n }] } as never;
+  });
+  for (const tick of ticks) tick();
+  await wait(100);
+  [orders.length, answersIn, offersTake] = [0, 0, 700];
+  submit();
+  await wait(450);
+  [answersIn, offersTake] = [900, 0];
+  submit();
+  await wait(500);
+  submit();
+  assert.deepEqual([orders.length, detail()], [2, EARLY]);
+  await wait(900);
+  [orders.length, answersIn] = [1, 0];
+  offers.mock.restore();
+  document.createElement = createElement;
+  for (const tick of ticks) tick();
+  await wait(100);
 
   // One that was approved and never sent, and that Stellar takes no more.
   made.flyby.deposit = async (...given) => {
