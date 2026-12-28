@@ -136,7 +136,7 @@ test("a budget that is signed but has no money yet is shown, with when it closes
 test("a budget without money that another browser opened can only be ended here", async () => {
   await visit({ ...waiting(), from: address(5) }, { id: 0n, session: 7n });
   assert.match(text("state"), /^You opened this budget in another browser, and only that one can add its first money\./);
-  assert.deepEqual([part("add").hidden, works("end"), text("pace")], [true, true, ""]);
+  assert.deepEqual([part("add").hidden, part("there").hidden, works("end"), text("pace")], [true, true, true, ""]);
 });
 
 test("while Stellar doesn't say if a budget runs, none can be opened, and it is asked again", async () => {

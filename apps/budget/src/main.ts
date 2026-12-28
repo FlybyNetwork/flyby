@@ -120,7 +120,7 @@ const { on, say, draw } = buttons(() => [
     now.returned ? `The other ${xlm(now.returned)} XLM ${returned.get(session!) ? "has arrived in" : "goes back to"} your Stellar account.` : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
-  $("there").hidden = !open || isHere();
+  $("there").hidden = !open || isHere() || isTheirs();
   $("run").textContent = running ? "Stop the program" : "Start the program";
   $("run").hidden = !isOurs();
   $("pace").textContent = pace();
@@ -142,6 +142,7 @@ const { on, say, draw } = buttons(() => [
   $("open").textContent = isAsking ? `Approve ${xlm(limit)} XLM at once, for ${$<HTMLSelectElement>("time").selectedOptions[0]!.text}` : "Open the budget";
   $("end").hidden = !secs;
   $("add").hidden = !secs || isTheirs();
+  $("amount").parentElement!.hidden = isTheirs();
   $("close").hidden = !late();
 }, REFUSED);
 
