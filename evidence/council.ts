@@ -119,12 +119,15 @@ const behind = async () => {
   const { block } = (await (await fetch(`${at(port)}status`)).json()) as { block: number };
   return block - Math.min(...(await Promise.all(members.map((m) => m.look()))).map((m) => m.block));
 };
+const there = performance.now();
 await until("the members to catch up", async () => (await behind()) < 100, 900);
+const caughtUp = ((performance.now() - there) / 1000).toFixed(0);
 const { signers, threshold } = (await hub.operator({ operator })).result.unwrap();
 const keys = await Promise.all(members.map(async (m) => (await m.look()).key));
 check(keys.every((key, i) => Keypair.fromPublicKey(key).rawPublicKey().every((b, n) => signers[i + 1]![n] === b)), "the hub knows the members' keys");
 say(`The hub wants ${threshold} signatures from operator ${operator}: its own, and those of any ${threshold - 1} of these ${signers.length - 1} members`);
 for (const [i, m] of members.entries()) say(`  ${m.name}  ${keys[i]}, asks ${new URL(m.rpc).host}`);
+say(`Before the first commit they had to run what was made while the session opened, which took them ${caughtUp} s`);
 
 const [owner, friend] = [Keypair.random(), Keypair.random()];
 const player = flyby.wallet(randomBytes(32));
@@ -222,7 +225,8 @@ for (const m of [third, fourth]) m.process = m.begin();
 await until("the commit that waited", async () => (await onStellar()) === before + 1n, 300, 200);
 const waited = await newest("committed");
 say(`Both are back, and ${((performance.now() - back) / 1000).toFixed(0)} s later the commit that waited lands, ${await signedBy(waited)}\n${link(waited)}`);
-await until("both to catch up", async () => (await behind()) < 20, 300);
+// With faster blocks they may stay this far behind, as the session hurries again from there.
+await until("both to catch up", async () => (await behind()) < (blockMs < 100 ? 100 : 20), 300);
 
 // From here on this script is the operator, turned bad: it has the operator's keys, and none of the members'.
 const own = JSON.parse(readFileSync(join(dir, "gateway", "keys.json"), "utf8"));
@@ -286,7 +290,7 @@ const stopped = await until("member 4 to stop", async () => {
   const seen = await fourth.look();
   return seen.state === "stopped" ? seen : undefined;
 });
-say(`Member 4 is shown block ${changed} with another result. It stops for good, and its page says "${stopped.why}"`);
+say(`Member 4 is shown block ${changed} with another result. It stops signing, and its page says "${stopped.why}"`);
 
 say("\nHome");
 await (await counter.request_undelegation({ user: owner.publicKey() })).signAndSend();

@@ -64,12 +64,17 @@ from the session's folder to cheat with them, and needs about 7 GB of memory. We
 can use a little more than the file says.
 
 - **Time.** A member's answer took 0.53 s at the median, as each has to run the commit's block first. A commit was on Stellar 5.2 s after the
-  call, most of it Stellar's own ledger.
-- **Pace.** That was with a block every 100 ms. With a block every 10 ms (`node evidence/council.ts 9881 10`) the members didn't keep up on this PC, even
-  with the faster engine that our public session runs: they made 21 blocks a second, the session slowed down for them, and an answer took
-  1.8 s. [council-10ms.txt](council-10ms.txt) is that run, which we ended once it had these numbers.
+  call, most of it Stellar's own ledger. That is once the members have caught up. If they start late, the first commit can take several
+  minutes on one machine: here about three and a half passed between the time in the first line and 14:17:46, when Stellar saw the owner's account.
+  The script prints it now.
+- **Pace.** That was with a block every 100 ms. With one every 10 ms the members didn't keep up on this PC, even with
+  [our engine](../README.md#our-engine), which the public session runs: they made 21 blocks a second, the session slowed down for them, and an
+  answer took 1.8 s. The command was `FLYBY_ENGINE=$PWD/.engine node evidence/council.ts 9881 10`. We ended that run by hand once it had these numbers,
+  so [council-10ms.txt](council-10ms.txt) stops there, and we haven't seen the rest of the script finish at that speed.
 - **Memory.** About 1.2 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
+- **The changed block.** The file says that member 4 "stops for good". It stops signing and says why. Started again, it checks every
+  block from the first. The script now says it that way, and the output is as it came.
 
 ## What to know when you read them
 

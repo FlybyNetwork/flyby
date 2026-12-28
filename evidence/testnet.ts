@@ -72,7 +72,7 @@ export async function newCounter(flyby: Awaited<ReturnType<typeof openFlyby>>, o
 /** The newest transaction since a ledger in which the hub said this about an app or a player. */
 export const txOf = (name: string, hub: string, startLedger: number, app: string, player: Uint8Array) =>
   until(name, async () => {
-    const { events } = await server.getEvents({ startLedger, filters: [{ type: "contract", contractIds: [hub] }], limit: 200 });
+    const { events } = await server.getEvents({ startLedger, filters: [{ type: "contract", contractIds: [hub] }], limit: 10_000 });
     return events.findLast(({ topic, value }) => {
       const [is, , of] = topic.map((t) => scValToNative(t));
       return is === name && (of === app || Buffer.from(player).equals(scValToNative(value).player ?? Buffer.alloc(0)));
