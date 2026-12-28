@@ -8,8 +8,6 @@ import * as THREE from "three/webgpu";
 import { ClimbArm, PushPalm } from "./climbArm.ts";
 import { quickChains } from "./chain.ts";
 import { SPEED, TICK } from "../sim/numbers.ts";
-import { RIFLE_GRIP } from "./rifleGrip.ts";
-import { RIFLE_FIT } from "./rifleFit.ts";
 import { BodyKick } from "./bodyKick.ts";
 import type { Stance } from "../sim/types.ts";
 
@@ -51,7 +49,7 @@ export interface LocomotionInput extends SwimDisplay {
 const DIRS = ["F", "FR", "R", "BR", "B", "BL", "L", "FL"];
 const P = "MM_Common_";
 const FADE = 0.12;
-// Ground speed each clip's planted foot implies, per direction in DIRS order.
+// Ground speed each clip's planted foot implies, per direction in DIRS order, measured on the bought soldier as drawn.
 // Sideways and backward steps are shorter than forward ones, so playback is scaled per clip or the feet slide.
 const CLIP_SPEED = {
   walk: [2.45, 2.46, 2.11, 2.18, 2.15, 2.16, 2.16, 2.46],
@@ -111,6 +109,10 @@ const RIFLE_POSE: Record<Stance, [hip: string, ads: string]> = {
   stand: ["MM_Rifle_Pose_Hip", "MM_Rifle_Pose_ADS"],
   crouch: ["MM_Rifle_Pose_Crouch_Hip", "MM_Rifle_Pose_Crouch_ADS"],
 };
+// The hands on a gun whose pack brings no hold: how far each joint of a finger closes from rest, radians, and the support
+// hand's turn in the gun hand's space, its palm up under the fore end.
+const CLOSES = [0.35, 0.45, 0.3],
+  UNDER = [-0.02, -0.68, -0.71, -0.17];
 const UP = new THREE.Vector3(0, 1, 0);
 // How far the middle of the palm lies under the glove's surface, metres.
 const PALM_DEPTH = 0.012;
@@ -395,15 +397,9 @@ export class Locomotion {
   }[] = [];
   private contacts: { bone: THREE.Object3D; clear: number }[] = [];
   private gripWeight = 0;
-  // The bought rifle poses' grip on a handguard: the support wrist's turn in the gun hand's space, both hands' fingers.
-  private rifleTurn = new THREE.Quaternion().fromArray(RIFLE_GRIP.turn);
-  private rifleFingers: { bone: THREE.Object3D; q: THREE.Quaternion; gun: boolean }[] = [];
+  private supportTurn = new THREE.Quaternion().fromArray(UNDER).normalize();
+  private fingers: { bone: THREE.Object3D; q: THREE.Quaternion; gun: boolean }[] = [];
   private knuckles: THREE.Object3D[] = [];
-  private fitFor: THREE.Object3D | null | undefined;
-  private fitShift = new THREE.Vector3();
-  private rifleQ: THREE.Quaternion[] = [];
-  // Each rifle finger's fitted turn as held, eased so a change is not a jump, and how far its fit is in.
-  private rifleHeld: { q: THREE.Quaternion; w: number; on: boolean }[] = [];
   /** On a long gun, the point on its fore end the support hand takes. */
   fore: THREE.Object3D | null = null;
   private actionDt = 0;
@@ -466,11 +462,15 @@ export class Locomotion {
     this.dressedSupport = new DressedSupport(root);
     this.dressedCarry = !!root.getObjectByName("ArberrySlim");
     this.hips = root.getObjectByName("pelvis") ?? null;
-    for (const [name, q] of Object.entries(RIFLE_GRIP.fingers)) {
-      const bone = root.getObjectByName(name);
-      if (bone) this.rifleFingers.push({ bone, q: new THREE.Quaternion().fromArray(q), gun: name.endsWith("_r") });
-    }
-    this.rifleHeld = this.rifleFingers.map((f) => ({ q: f.q.clone(), w: 0, on: false }));
+    const across = new THREE.Vector3(0, 0, 1);
+    for (const side of ["l", "r"])
+      for (const finger of ["thumb", "index", "middle", "ring", "pinky"])
+        CLOSES.forEach((angle, k) => {
+          const bone = root.getObjectByName(`${finger}_0${k + 1}_${side}`);
+          if (!bone) return;
+          const q = new THREE.Quaternion().setFromAxisAngle(across, finger === "thumb" ? angle / 3 : angle);
+          this.fingers.push({ bone, q: q.premultiply(bone.quaternion), gun: side === "r" });
+        });
     this.knuckles = ["index_01_l", "pinky_01_l"]
       .map((n) => root.getObjectByName(n))
       .filter((b): b is THREE.Object3D => !!b);
@@ -626,13 +626,7 @@ export class Locomotion {
     this.partWas.set(1, 0, 0);
     this.jumped = false;
     this.hipsLast.known = false;
-    this.packed = this.rifleGrip = this.triggerFit = 0;
-    this.fitFor = undefined;
-    for (const [i, f] of this.rifleHeld.entries()) {
-      f.w = 0;
-      f.on = false;
-      f.q.copy(this.rifleFingers[i].q);
-    }
+    this.packed = this.closed = 0;
     for (const b of this.arms) b.held.copy(b.rest);
     this.hipsOffset.q.identity();
     this.hipsOffset.p.set(0, 0, 0);
@@ -1491,23 +1485,13 @@ export class Locomotion {
     // Both hands stay on the gun through a sprint; only a climb takes the support hand off.
     if (into < dt) this.gripWeight += ((m.traverse ? 1 : 0) - this.gripWeight) * Math.min(1, (dt - into) * 5);
     this.gripWeight += ((m.traverse ? 0 : 1) - this.gripWeight) * Math.min(1, into * 5);
-    if (this.fitFor !== this.fore) this.fitGun();
     // Eased by itself the support hand stays partly tied to the
     // weapon even at full extension, which pulls it off the obstacle.
     if (this.free || wasFree) this.gripWeight = 1 - this.free;
     if (this.strokeReturn > 0) this.gripWeight = Math.min(this.gripWeight, this.armWeight);
-    // A finger fitted to this gun keeps its fit in a pack's hold too, where the others keep the pack's. Every hold runs
-    // it: under a hold that takes no fit the last gun's eases out, and is not left frozen to flash on the next.
-    this.triggerFit = 0;
-    this.rifleGrip += (1 - this.packed - this.rifleGrip) * holdEase;
-    for (let i = 0, fs = this.rifleFingers; i < fs.length; i++) {
-      const f = fs[i],
-        h = this.rifleHeld[i];
-      h.w += ((h.on ? 1 : 0) - h.w) * holdEase;
-      h.q.slerp(this.rifleQ[i], holdEase);
-      f.bone.quaternion.slerp(h.q, (f.gun ? this.armWeight : this.gripWeight) * Math.max(h.w, this.rifleGrip));
-      if (f.bone.name === "index_01_r") this.triggerFit = this.armWeight * h.w;
-    }
+    this.closed += (1 - this.packed - this.closed) * holdEase;
+    for (const f of this.fingers)
+      f.bone.quaternion.slerp(f.q, (f.gun ? this.armWeight : this.gripWeight) * this.closed);
     // Aim: bend toward the up or down pose by how far the player looks that way. A pack's own hold bends too: aimArms turns
     // at most 46 degrees, short of a full look up or down, and the support hand is placed on the gun after (support).
     for (let i = 0, bend = lift > 0 ? this.aimUp : this.aimDown; i < bend.length; i++) {
@@ -2169,32 +2153,8 @@ export class Locomotion {
   get gunUp(): number {
     return this.armWeight;
   }
-  /** How far the trigger finger's pose is one fitted to the held gun and takes no further turn. */
-  get ownTrigger(): number {
-    return this.triggerFit;
-  }
-  private triggerFit = 0;
-  /** How far the rifle grip's own fingers are on: eased, so drawing a rifle with no pack hold is not a cut. */
-  private rifleGrip = 0;
-  /** The rifle grip as fitted to the gun model the fore-end point is on, or the bought poses' own where it has no fit. */
-  private fitGun(): void {
-    const first = this.fitFor === undefined;
-    this.fitFor = this.fore;
-    const fit = this.fore?.parent ? RIFLE_FIT[this.fore.parent.name] : undefined;
-    this.fitShift.fromArray(fit?.shift ?? [0, 0, 0]);
-    this.rifleQ = this.rifleFingers.map((f) => {
-      const q = fit?.fingers[f.bone.name];
-      return q ? new THREE.Quaternion().fromArray(q) : f.q;
-    });
-    this.rifleFingers.forEach((f, i) => {
-      const h = this.rifleHeld[i];
-      h.on = !!fit?.fingers[f.bone.name];
-      if (first) {
-        h.q.copy(this.rifleQ[i]);
-        h.w = h.on ? 1 : 0;
-      }
-    });
-  }
+  /** How far the fingers are closed by CLOSES: eased, so drawing a gun with no pack hold is not a cut. */
+  private closed = 0;
 
   /** Brings the support hand back onto the weapon, after the arms have been aimed: called last in the frame. */
   support(): THREE.Object3D | undefined {
@@ -2295,7 +2255,7 @@ export class Locomotion {
     const to = handTo ?? this.fore;
     // A long gun: the pose already turns the hand to cup the fore end; the wrist is brought under the point itself.
     if (!to) return;
-    // On a rifle's handguard the wrist takes the bought poses' turn, and the palm is placed as the hand will be turned.
+    // On a rifle's handguard the wrist takes the hold's turn, and the palm is placed as the hand will be turned.
     const cup = !handTo;
     // A pack's own hold is placed here too: its clips are made on the pack's arms, longer than the soldier's.
     const weight = this.gripWeight;
@@ -2304,10 +2264,10 @@ export class Locomotion {
       .lerp(arm[3] ? arm[3].bone.getWorldPosition(_gT) : at, 0.45)
       .sub(at);
     if (cup) {
-      // A fore point that carries the hand's turn (the gun's own, as its pack holds it) gives it in place of the bought poses'.
+      // A fore point that carries the hand's turn (the gun's own, as its pack holds it) gives it in place of UNDER.
       const turn = to.userData.hand
           ? to.getWorldQuaternion(_gQ2)
-          : gunHand.getWorldQuaternion(_gQ2).multiply(this.rifleTurn),
+          : gunHand.getWorldQuaternion(_gQ2).multiply(this.supportTurn),
         undo = hand.getWorldQuaternion(_gQ1).invert();
       palm.applyQuaternion(undo).applyQuaternion(turn);
       // The palm's middle is bone, under a palm's thickness of glove: it is held that far off the point, out the back of the hand.
@@ -2334,13 +2294,6 @@ export class Locomotion {
       on = _gOn.copy(far);
     for (let t = 0; t <= 0.7 && on.distanceTo(shoulder) > length; t += 0.05) on.lerpVectors(far, near, t);
     on.sub(palm);
-    if (cup)
-      on.add(
-        _gT
-          .copy(this.fitShift)
-          .applyQuaternion(gunHand.getWorldQuaternion(_gQ3))
-          .multiplyScalar(this.root.getWorldScale(_gNear).x),
-      );
     at.lerp(on, weight);
     this.reach(arm, at, out);
     if (cup)

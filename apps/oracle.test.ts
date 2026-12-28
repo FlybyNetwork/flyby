@@ -380,6 +380,21 @@ test("when the guard refuses, the setup says which oracle is to blame", async ()
   assert.deepEqual(page, { hub: HUB, home: HOME, guard: contract(10) });
 });
 
+test("a run waits three minutes for the first price and says so once, and a quick one leaves that to the next", async () => {
+  heldBy(1);
+  const { home } = await onTestnet({ home: unguarded });
+  const files = { ...home, worth: { ...home.worth, tx: undefined } };
+  for (const [flags, after, waits, worth] of [[["--quick"], 0, 0, undefined], [[], 170_000, 171_000, "worth-tx"], [[], Infinity, 180_000, undefined]] as const) {
+    const start = now;
+    isRefused = true;
+    later = () => void (isRefused = now - start < after);
+    const { page, said } = await onTestnet({ home: files, flags: [...flags] });
+    assert.deepEqual([now - start, page.worth], [waits, worth]);
+    assert.equal(said.split("waiting up to 3 minutes").length - 1, waits ? 1 : 0);
+    assert.equal(/no price for XLM now/.test(said), waits === 180_000);
+  }
+});
+
 test("the guard does not wait for the prices to be here", async () => {
   heldBy(2);
   sessions["http://session-2"] = 2;

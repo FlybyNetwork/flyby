@@ -176,8 +176,6 @@ const SWIM_VIEW_LIFT = 0.07;
 
 // The pack's pistol poses hold the trigger finger straight and 31° off the barrel; this lays it along the frame.
 const INDEX_FIX = new THREE.Quaternion(...INDEX_ROTATION);
-const NO_TURN = new THREE.Quaternion(),
-  indexFix = new THREE.Quaternion();
 const playFiles = earlyFetches<ArrayBuffer>();
 const fileBytes = (url: string) => () =>
   fetch(url).then(async (r) => {
@@ -1554,8 +1552,7 @@ export async function playMode(
     body.update(dt, movement);
 
     // Not on the bought pistol's pack hold: turned, its trigger finger curled under the guard.
-    if (!body.fullBody)
-      triggerFinger?.quaternion.multiply(indexFix.slerpQuaternions(INDEX_FIX, NO_TURN, body.ownTrigger));
+    if (!body.fullBody) triggerFinger?.quaternion.multiply(INDEX_FIX);
     actor.updateMatrixWorld(true);
     // Whatever the body is doing, the barrel points down the line the crosshair looks along; other players' bodies get the same.
     body.aimArms(gun.scene, bodyYaw, pitch);
