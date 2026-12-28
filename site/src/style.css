@@ -155,7 +155,8 @@ header.top { position: sticky; top: 1rem; z-index: 5; display: flex; flex-wrap: 
 
 /* Sections of a page */
 main > section[id] { scroll-margin-top: 5.5rem; }
-main > section:not(#flight, .pitch), .opening { padding: 0 var(--edge); margin-top: clamp(5rem, 11vw, 10rem); }
+/* `where`, or the id would outweigh what each page below says of its own sections. */
+main > section:where(:not(#flight, .pitch)), .opening { padding: 0 var(--edge); margin-top: clamp(5rem, 11vw, 10rem); }
 .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0.7rem clamp(1.5rem, 5vw, 5rem); align-items: baseline; margin-bottom: 1.6rem; }
 .onward { margin-top: 1.4rem; font-weight: 500; }
 main:has(> #included) > #agents { position: relative; margin-top: -3rem; }
@@ -244,9 +245,7 @@ p#hub, div#hub, dd#hub { overflow-wrap: anywhere; color: var(--soft); max-width:
 .app span { color: var(--text); font-size: 0.95rem; max-width: 62ch; }
 
 /* Projects */
-/* The id outweighs the one in the rule for the sections of every page. */
-main.projects > section:not(#flight) { margin-top: clamp(2.8rem, 5vw, 4.5rem); }
-main.projects > section { scroll-margin-top: 6rem; }
+main.projects > section { margin-top: clamp(2.8rem, 5vw, 4.5rem); scroll-margin-top: 6rem; }
 .project { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.4rem clamp(1.5rem, 4vw, 3.5rem); align-items: center; }
 .project .clip { border: 1px solid var(--line); border-radius: 8px; }
 .project h2 a { text-decoration: none; }
