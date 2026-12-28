@@ -60,7 +60,12 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
   function draw() {
     const now = works().filter(isFree);
     for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute, #account)")) able(b, now.includes(b.id));
-    drawn(busy.size > 0);
+    // A page that fails to draw itself does not take its buttons along.
+    try {
+      drawn(busy.size > 0);
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   /** `work` returns what to say once it is done, or nothing if its events say it. `during` has the other buttons that it need not wait for. */

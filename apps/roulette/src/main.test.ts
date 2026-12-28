@@ -4,6 +4,7 @@ import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { anything } from "../../pretend.ts";
 import { closes, inUnits } from "./table.ts";
+import "../../errors.ts";
 
 const settled = async () => { for (let i = 0; i < 30; i++) await turn(); };
 Object.assign(globalThis, {
