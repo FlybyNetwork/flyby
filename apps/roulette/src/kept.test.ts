@@ -68,8 +68,12 @@ test("an older round is found in the commit that brought it, with as few reads a
   const events = [100, 101, 103, 105].map((round, i) => ({ ledger: 990 + i, txHash: "abcd"[i], ledgerClosedAt: at(round) }));
   const getTransaction = mock.fn(async (tx: string) => sent[tx]);
   /** When the oldest ledger that is looked through closed. */
-  let since = closes(90);
-  const getEvents = async ({ filters }: { filters: object[] }) => ({ events: filters.length ? events : [{ ledgerClosedAt: new Date(since).toISOString() }] });
+  let since: number | undefined = closes(90);
+  const from = new Set<number>();
+  const getEvents = async ({ filters, startLedger }: { filters: object[]; startLedger: number }) => {
+    from.add(startLedger);
+    return { events: filters.length ? events : since === undefined ? [] : [{ ledgerClosedAt: new Date(since).toISOString() }] };
+  };
   const server = { getEvents, getLatestLedger: async () => ({ sequence: 1000 }), getTransaction } as never;
   const find = async (round: number) => {
     getTransaction.mock.resetCalls();
@@ -84,7 +88,16 @@ test("an older round is found in the commit that brought it, with as few reads a
   assert.deepEqual(await find(99), ["none", 1]);
   since = closes(99);
   assert.deepEqual(await find(99), ["old", 1]);
+  // Its own commit can seem to be up to ten seconds older than the round.
+  since = closes(99) - 10_000;
+  assert.deepEqual(await find(99), ["old", 1]);
+  since = closes(99) - 10_001;
+  assert.deepEqual(await find(99), ["none", 1]);
+  since = undefined;
+  assert.deepEqual(await find(99), ["old", 1]);
+  assert.deepEqual([...from], [820], "the commits and the time are of the same ledgers");
   // Nobody played since, and there were no more commits.
+  since = closes(90);
   assert.deepEqual(await find(106), [undefined, 0]);
   since = closes(107);
   assert.deepEqual(await find(106), ["old", 0]);

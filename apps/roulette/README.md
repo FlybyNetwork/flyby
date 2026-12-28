@@ -19,9 +19,9 @@ confirmed at once, and everyone sees the others' chips as they land.
   `the_table_always_holds_what_it_owes` checks that after every step.
 - `stellar/` lends the table to the session and gives back what Stellar has of it with `last()`: the latest 20 numbers, how
   many balls landed, what was bet on the last one and paid for it, a hash of its request and proof, the bank, and what players
-  had won or got back and not collected. The amounts are the operator's word: nothing on Stellar checks them. They are from
-  when the session last wrote to Stellar, as of the start of that block. So a win that was collected in the same block still
-  counts as owed there until the next ball.
+  had won or got back and not collected. Bets on balls still in play are in neither sum. The amounts are the operator's word:
+  nothing on Stellar checks them. They are from when the session last wrote to Stellar, as of the start of that block. So a
+  win that was collected in the same block still counts as owed there until the next ball.
 
 ## Check a number
 
