@@ -15,13 +15,13 @@ export interface Slot {
   count: bigint;
 }
 
-/** A request must not wait for long to be read ahead. */
-const AHEAD_MS = 1000;
+/** After this long without an answer the next try may ask. */
+const AHEAD_MS = 5000;
 /** For a call that is only tried: the real one must not be known yet. */
 export const NO_SEED = new Uint8Array(32) as Asked["fields"]["seed"];
 
 /** What the request of a call would be known by. `tried` has the session run the call without keeping it, with `NO_SEED`. Nothing
- * if there is no answer in time. */
+ * if there is no answer. To read before the player presses: a press waits for nothing. */
 export async function nextRequest(tried: (signal: AbortSignal) => Promise<{ events: readonly Event[] }>): Promise<Slot | undefined> {
   try {
     const { events } = await tried(AbortSignal.timeout(AHEAD_MS));
@@ -32,16 +32,17 @@ export async function nextRequest(tried: (signal: AbortSignal) => Promise<{ even
   }
 }
 
-/** Only `same` leaves no other value. In the next three it fits the key and the seed, but somebody else had a part in the seed, the
- * request is not the one that this browser knew of, or it knew of none. */
-export type Draw = "same" | "shared" | "other" | "unread" | "wrong";
+/** Only `same` leaves no other value. In the next four it fits the key and the seed, but somebody else had a part in the seed, the
+ * request has another tag or another count than this browser knew of, or it knew of none. */
+export type Draw = "same" | "shared" | "tag" | "count" | "unread" | "wrong";
 
 /** Checks a value of this `app` with the `key` and the `slot` as they were read before the seed was sent. */
 export async function checkDraw(asked: Asked, answered: Answered, { app, key, slot, isShared }: { app: Uint8Array; key: Uint8Array; slot?: Slot; isShared?: boolean }): Promise<Draw> {
   if (asked.topics.app.some((byte, i) => byte !== app[i]) || !(await checkRandom(asked, answered, key))) return "wrong";
   if (isShared) return "shared";
   if (!slot) return "unread";
-  return slot.tag === asked.fields.tag && slot.count === asked.fields.count ? "same" : "other";
+  if (slot.tag !== asked.fields.tag) return "tag";
+  return slot.count === asked.fields.count ? "same" : "count";
 }
 
 /** What to say of it, and how the panel looks. `it` is what was drawn, and `times` what the player did for it. */
@@ -50,7 +51,8 @@ export function sayDraw(draw: Draw, it: string, times: "flips" | "rolls") {
   const text = {
     same: `${it} checks out. The seed, the operator's key and your count of ${times} could give no other number. Your browser worked it out just now.`,
     shared: "The number fits the operator's key, both players' seeds and the count that the session gave. But the operator could have been the other player and picked that seed, so your browser can't rule out another number.",
-    other: `${fits}. But your count of ${times} was another one than your browser got beforehand, as when you also play in another tab. So your browser can't rule out another number.`,
+    tag: `${fits}. But the session asked for it under another tag than your browser expected. So your browser can't rule out another number.`,
+    count: `${fits}. But your count of ${times} was another one than your browser got beforehand, as when you also play in another tab. So your browser can't rule out another number.`,
     unread: `${fits}. It also depends on your count of ${times}, and your browser didn't get that beforehand. So it can't rule out another number.`,
     wrong: `${it} does not check out. It isn't what your browser sent, or the seed and the operator's key do not give this number.`,
   }[draw];

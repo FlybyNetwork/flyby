@@ -30,10 +30,11 @@ transaction fail when they lose, and the player gets no proof to check.
 4. "Proof of your last flip" checks the random value, works the hash out again from that flip to the last one Stellar has,
    and compares the two.
 
-The value follows from the operator's key, the seed, and the tag and count that `flyby_random` knows the request by. Before the
-page sends its seed, it has the session try the same flip without one, and keeps the key, the tag and the count of that. The
-proof compares all three, and the side and stake. If another tag or count came up, as when the player also flips in another
-tab, or if the session didn't answer within a second, the proof says that the page can't rule out another value.
+The value follows from the operator's key, the seed, and the tag and count that `flyby_random` knows the request by. When the
+page is ready, and again after each flip, it has the session try one without a seed, and keeps the key, the tag and the count
+of that for the next. A press waits for nothing. The proof compares all three, and the side and stake. If another tag or count
+came up, as when the player also flips in another tab, or if the session hadn't answered by the press, the proof says that the
+page can't rule out another value.
 
 ## What you have to trust
 
