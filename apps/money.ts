@@ -6,9 +6,10 @@ export class Told extends Error {}
 export const xlm = (amount: bigint) =>
   (Number(amount / (TOKEN / 100n)) / 100).toLocaleString("en", { maximumFractionDigits: 2 });
 
-/** What a person typed, in the smallest unit. */
+/** What a person typed, in the smallest unit. A comma is a point, but for one that may as well be part of a thousand. */
 export function typed(text: string) {
-  const [, whole = "", part = ""] = /^\s*(\d*)\.?(\d*)\s*$/.exec(text) ?? [];
+  if (/,\d{3}\s*$|,.*[.,]|\..*,/.test(text)) throw new Told("Write it without a comma, like 1000 or 1.5.");
+  const [, whole = "", part = ""] = /^\s*(\d*)[.,]?(\d*)\s*$/.exec(text) ?? [];
   if (part.length > 7) throw new Told("Use at most seven decimal places.");
   const amount = BigInt(whole || "0") * TOKEN + BigInt(part.padEnd(7, "0"));
   if (amount <= 0n || amount > 1_000_000_000n * TOKEN) throw new Told("Enter an amount above zero.");

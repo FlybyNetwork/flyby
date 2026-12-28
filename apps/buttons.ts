@@ -49,7 +49,12 @@ export function buttons(works: () => string[], drawn: () => void, refused?: Reco
   function draw() {
     const now = busy ? [] : works();
     for (const b of document.querySelectorAll<HTMLButtonElement>("button[id]:not(#mute, #account)")) able(b, now.includes(b.id));
-    drawn();
+    // A page that fails to draw itself does not take its buttons along.
+    try {
+      drawn();
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   /** `work` returns what to say once it is done, or nothing if its events say it. */
