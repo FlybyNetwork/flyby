@@ -3,9 +3,9 @@
 import type { Flyby } from "@flyby/sdk";
 import { $ } from "../../buttons.ts";
 import { brief } from "../../who.ts";
-import { type Kept, readKept } from "./kept.ts";
+import { type Kept, readKept, readOlder } from "./kept.ts";
 import { besideKept, openProofs, type Proven, sayHeld } from "./proof.ts";
-import { called, closes, toneOf } from "./table.ts";
+import { called, closes, dollars, toneOf } from "./table.ts";
 
 export interface Latest {
   round: number;
@@ -71,7 +71,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
   }
 
   /** Says whether Stellar holds the hash that this browser makes of a round's request and proof. */
-  function compare(proven: Proven, kept: Kept) {
+  function compare(proven: Proven, kept: Pick<Kept, "round" | "digest">) {
     const is = besideKept(proven, kept);
     if (is === "other" || is === "unproven") {
       verdict.className = "wrong";
@@ -82,8 +82,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
     }
     return is === "same" ? ["The same SHA-256 of request and proof as made in this browser: ", code(proven.digest), sayHeld(proven.is, proven.number).beside]
       : is === "unproven" ? ["The same SHA-256 as made in this browser, but the proof doesn't hold: ", code(proven.digest)]
-      : is === "other" ? ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)]
-      : ["Stellar holds the hash of the newest round only, and a newer round has ended since."];
+      : ["Another SHA-256: ", code(kept.digest ?? "none"), ", and this browser makes ", code(proven.digest)];
   }
 
   /** A round gets to Stellar some seconds after its ball rests. */
@@ -93,7 +92,9 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       for (let tries = 0; tries < 6 && isOurs(); tries++) {
         const kept = await readKept(flyby, home);
         if (!isOurs()) return;
-        if ((kept.round ?? 0) >= proven.round) return text.replaceChildren(...compare(proven, kept));
+        if (kept.round === proven.round) return text.replaceChildren(...compare(proven, kept));
+        // The ball after it is there already.
+        if ((kept.round ?? 0) > proven.round) return onStellarBefore(proven, isOurs, text);
         text.textContent = "Not there yet. Looking again in a moment";
         await new Promise((done) => setTimeout(done, 3000));
       }
@@ -102,6 +103,37 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       console.warn("Could not read Stellar:", e);
       if (isOurs()) text.textContent = "Stellar didn't answer. Open it again in a moment.";
     }
+  }
+
+  /** The same for an older round, whose hash is still in the commit that brought it. Only once somebody asks, as it takes several reads. */
+  function onStellarBefore(proven: Proven, isOurs: () => boolean, text = fact("On Stellar")) {
+    const look = Object.assign(document.createElement("button"), { type: "button", textContent: "Look up its commit" });
+    text.replaceChildren(look);
+    look.onclick = async () => {
+      if (look.ariaDisabled === "true") return;
+      look.ariaDisabled = "true";
+      look.textContent = "Reading";
+      try {
+        const found = await readOlder(flyby, home, proven.round);
+        if (!isOurs()) return;
+        const isHeld = document.activeElement === look;
+        if (typeof found === "object") {
+          const tx = link(brief(found.commit.tx), explorer && `${explorer}/tx/${found.commit.tx}`);
+          text.replaceChildren(...compare(proven, found), "It is in commit ", tx, ` of ledger ${count(found.commit.ledger)}.`);
+        } else {
+          text.textContent = found === "none" ? "A newer round got there with the same commit, so Stellar has no hash of this one."
+            : found === "old" ? "Too long ago. This page finds what got to Stellar in the last 10 to 15 minutes." : "Not there yet. Open it again in a moment.";
+        }
+        if (isHeld) {
+          text.tabIndex = -1;
+          text.focus({ preventScroll: true });
+        }
+      } catch (e) {
+        console.warn("Could not read Stellar:", e);
+        look.ariaDisabled = "false";
+        look.textContent = "Stellar didn't answer. Look again";
+      }
+    };
   }
 
   async function number(i: number, latest: Latest) {
@@ -137,6 +169,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       fact("Proof", copy);
       // The newest one that is out. Stellar holds it until the ball that runs now gets there.
       if (i === (isOut(latest.round) ? 0 : 1)) await onStellar(proven, isOurs);
+      else onStellarBefore(proven, isOurs);
     } catch (e) {
       console.warn("Could not read the round:", e);
       if (isOurs()) verdict.textContent = "The session isn't answering. Open it again in a moment.";
@@ -149,7 +182,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
     try {
       const kept = await readKept(flyby, home);
       if (!isOurs()) return;
-      const { ledger, numbers, round, commit } = kept;
+      const { ledger, numbers, round, commit, spins, staked, paid, bank, owed } = kept;
       // A ball that is still running keeps its secret.
       const shown = round !== undefined && !isOut(round) ? numbers.slice(1) : numbers;
       about.textContent = `Read from Stellar itself, as of ledger ${count(ledger)}`;
@@ -160,6 +193,11 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       fact("Contract", link(brief(home), explorer && `${explorer}/contract/${home}`), ". While the session runs, the hub holds its record, and its function last() reads it there.");
       limits.textContent = "A number gets there some seconds after its ball rests.";
       if (round === undefined || !isOut(round)) return;
+      fact("Balls so far", count(spins));
+      fact("The last one", `${dollars(staked)} was bet on it, and it paid ${dollars(paid)}`);
+      if (bank !== undefined) fact("The bank", `${dollars(bank)} when the session last wrote here`);
+      if (owed !== undefined) fact("Owed to players", `${dollars(owed)} that they had won and not collected by then. Bets on other balls aren't in it.`);
+      fact("Who says so", "The operator. Stellar keeps these amounts and checks only its signature.");
       const text = fact(`Round ${count(round)}`, "Checking");
       const proven = await proofs.prove(round, numbers[0]!).catch((e) => void console.warn("Could not read the round:", e));
       if (isOurs()) text.replaceChildren(...(proven ? compare(proven, kept) : ["The session has no request and proof of it to compare."]));

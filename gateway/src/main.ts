@@ -18,7 +18,7 @@ import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
 import { reflector } from "./reflector.ts";
-import { endsEarly, roomIn, shortOf } from "./space.ts";
+import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 
@@ -94,12 +94,13 @@ const council = urls.length ? { urls, threshold: Number(values.threshold ?? leas
 const dir = values.dir ?? join("data", network);
 let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
 let listed: Record<string, string[]> = {};
-let room: Awaited<ReturnType<typeof roomIn>>;
+let room: Room;
+const lastsFor = lasting();
 const checkRoom = async () => {
   const was = short;
-  const now = await roomIn(dir);
+  const { free, ...now } = await roomIn(dir);
   // One failed look does not make room.
-  room = { ...now, memory: now.memory ?? room?.memory };
+  room = { ...now, hoursLeft: lastsFor(free), memory: now.memory ?? room?.memory };
   short = shortOf(room);
   // Written while the session runs, as apps are set up.
   listed = await readFile(join(dir, "ways-out.json"), "utf8").then((text) => {

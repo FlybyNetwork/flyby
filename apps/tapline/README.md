@@ -2,6 +2,9 @@
 
 Tap a square on a live price chart. If the line touches it, you win. Test money only.
 
+The contract works out the odds itself and sets the full payout aside when a tap lands. A hash of the prices that decide it goes to
+Stellar.
+
 ## Where things are
 
 | Folder | What it is |
@@ -22,6 +25,10 @@ running ones are on the [fair play page](https://tapline.trade/fair-play/#live).
   totals of all settled taps with a hash of the prices.
 - The contract on Stellar refuses totals that owe more than the market holds, hold more than the hub has for all sessions, or fall. It takes
   reports with a gap in their prices, and doesn't say so.
+- After a refusal the keeper opens no columns on that board until Stellar accepts some totals. Open taps are settled and paid. If Stellar
+  is only silent, the board goes on. Totals that Stellar takes over as the record comes home don't end the pause. The next accepted report does.
+  A report that reaches Stellar together with that record is refused as older and starts a pause, though Stellar has the newest totals.
+  A page looks back about eleven hours for a refusal, so it doesn't tell of an older one if the keeper couldn't send new totals since.
 
 ## Run it
 
@@ -33,7 +40,21 @@ npm test -w @flyby/tapline            # the page and the keeper
 npm run contracts -- tapline          # after a change to either contract
 ```
 
-`node keeper/check.ts <column> <row>` checks one bet: its prices, their hash, and the transaction on Stellar that has it.
+These check one bet: its prices, their hash, and the transaction on Stellar that has it. The column and the row are in the address of the
+page that a result in the board's History opens.
+
+```sh
+node apps/tapline/keeper/check.ts <column> <row>     # on your own session, while it runs
+node apps/tapline/keeper/check.ts <column> <row> btc https://session.flyby.network <app>  # app: from https://tapline.trade/market.json
+```
+
+This tries the board in Chrome on a built page, with a running session: practice points through Back and Forward, and a refusal beside a
+late price. It needs `playwright-core`, which `PLAYWRIGHT=<a package.json beside it>` finds if it is installed elsewhere.
+
+```sh
+(cd apps/tapline && VITE_GATEWAY=http://localhost:5468/live npx vite build --outDir /tmp/board)
+DIST=/tmp/board node apps/tapline/boards.check.mjs
+```
 
 ## Limits
 

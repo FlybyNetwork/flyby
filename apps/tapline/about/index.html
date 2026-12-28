@@ -34,6 +34,8 @@
         <h1>How Tapline works</h1>
         <p>
           Bitcoin's price draws the line. Tap a square, and if the line touches it, you win what it shows. There's a board for XLM too.
+          The contract works out the odds itself and sets your full payout aside when your tap lands. A hash of the prices that decide
+          it goes to Stellar.
         </p>
         <a class="button big" href="/">Open the board</a>
         <p class="small">Test money only. In our test on past prices the pool kept <a href="/odds/">about 4 of every 100 staked</a>.</p>
@@ -148,6 +150,7 @@
         <h2>Play</h2>
         <p>Log in with a Stellar wallet or a new passkey and get 1,000 test dollars. The odds favour the house.</p>
         <a class="button big" href="/">Open the board</a>
+        <p class="small">Do you build something that needs a price several times a second and payouts set aside? Start from <a href="http://localhost:5172/docs/templates/predict/">the up or down template</a>. Tapline's own contract, in <code>apps/tapline/contract</code>, is a larger example.</p>
       </section>
       <svg width="0" height="0" aria-hidden="true"><defs><g id="grid"><path class="rule" d="M0 .5H320M0 40.5H320M0 80.5H320M0 120.5H320M0 160.5H320M0 199.5H320M.5 0V200M80.5 0V200M160.5 0V200M240.5 0V200M319.5 0V200" /></g></defs></svg>
     </main>
