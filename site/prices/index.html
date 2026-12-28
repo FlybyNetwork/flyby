@@ -31,7 +31,7 @@
 
       <section id="guard">
         <h2>Price guard</h2>
-        <p>Our operator could post a wrong price. The guard is a contract on Stellar that asks Reflector, RedStone and Chainlink too, and gives the median of those three. If one of them has no fresh price, ours takes its place. At least three of the four have to be within 2% of it, or there's no price.</p>
+        <p>Our operator could post a wrong price. The guard is a contract on Stellar that also asks three independent oracles: Reflector, RedStone and Chainlink. It gives the median of those that agree. Ours has no part in that price. The guard only answers if three oracles, ours included, are fresh and within 2% of it.</p>
         <p class="after" id="guard-note">Asking the guard</p>
         <div class="wide" id="guard-table" hidden>
           <table class="few"><thead><tr><th>Oracle</th><th>Price</th><th>From</th><th>State</th></tr></thead><tbody></tbody><tfoot><tr><th>Price</th><td></td><td></td><td></td></tr></tfoot></table>

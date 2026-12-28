@@ -111,7 +111,7 @@ mock.method(globalThis, "fetch", async (url: string) => {
 
 const rust = (half: string) => readFileSync(new URL(`oracle/${half}/src/lib.rs`, import.meta.url), "utf8");
 /** What the guard asks where there is no other oracle. */
-const LOCAL = Array(3).fill({ kind: { tag: "Flyby" }, address: HOME });
+const LOCAL = ["Flyby", "Reflector", "Reflector"].map((tag) => ({ kind: { tag }, address: HOME }));
 /** Of an asset in the record, as both contracts say. */
 const BYTES = 200;
 const upToDate = { home: HOME, bytes: BYTES, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], guard: { home: contract(10), hash: hashWith("stellar/flyby_guard.wasm", LOCAL) }, worth: { home: contract(9), hash: hashWith("stellar/flyby_worth.wasm", contract(10)), tx: "worth-tx" } };
@@ -362,7 +362,7 @@ test("on testnet the guard asks three other oracles, and the page hears of it", 
 
 test("where there is no other oracle, the page has no guard to show", async () => {
   const { page, said } = await setUp({ home: unguarded });
-  assert.deepEqual(sources.map((s) => s.address), [HOME, HOME, HOME]);
+  assert.deepEqual(sources.map((s) => [s.kind.tag, s.address]), [["Flyby", HOME], ["Reflector", HOME], ["Reflector", HOME]]);
   assert.deepEqual(page, { home: HOME, worth: "worth-tx" });
   assert.match(said, /one source here, ours/);
 });

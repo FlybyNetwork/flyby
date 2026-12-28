@@ -87,6 +87,8 @@ To build contracts you also need:
 
   It says that the folder isn't in your `PATH`. You can ignore that, as the build adds it.
 
+  The files in `contracts/stellar` were built with version 30.0.1 and Rust 1.99.1. Others give other bytes.
+
   Building it with `cargo install stellar-cli --locked --root .tools` takes about ten minutes, and on Linux needs
   `sudo apt install pkg-config libdbus-1-dev libudev-dev` first.
 
@@ -133,7 +135,7 @@ What isn't built is under [Unfinished](#unfinished).
 
 New in 2026:
 
-- **Protocol 30.** All 16 contracts in `contracts/stellar` are built for it, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L13).
+- **Protocol 30.** All 17 contracts in `contracts/stellar` are built for it, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L13).
   `stellar contract info env-meta --wasm contracts/stellar/flyby_hub.wasm` prints the protocol. The clients use
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L15).
 - **Passkey accounts.** Signing up makes a contract account with Smart Account Kit, which runs [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8)
@@ -145,9 +147,9 @@ From before:
 
 - **Calls across contracts.** A commit saves the record and [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that call fails, the
   commit stands ([test](stellar/hub/src/test.rs#L312)).
-- **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L177)
-  gives the median of Reflector, RedStone and Chainlink, with ours in the place of one that has no fresh price. It refuses
-  unless three of the four are within 2% of it. [An example](stellar/worth/src/lib.rs#L59) asks it. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
+- **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L182)
+  gives the median of the independent oracles that agree: Reflector, RedStone and Chainlink. It takes three within 2% of it,
+  and ours can be the third. [An example](stellar/worth/src/lib.rs#L59) asks it. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
 - **Wallets.** [Stellar Wallets Kit](apps/wallet.ts#L9) connects the others. Accounts that are contracts can deposit and cash out like any other.
 - **Storage rent.** The hub [extends a record's life](stellar/hub/src/lib.rs#L652) at every save.
 

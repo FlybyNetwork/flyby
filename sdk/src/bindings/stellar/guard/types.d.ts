@@ -79,7 +79,7 @@ export type State = {
     values: readonly [bigint];
 } | 
 /**
- * Too far from the median.
+ * Too far from the price, or from the median of the other oracles when there is none.
  */
 {
     tag: "Apart";

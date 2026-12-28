@@ -253,8 +253,9 @@ const isGuarded = network.passphrase === NETWORKS.testnet.passphrase;
 
 const ours = { kind: { tag: "Flyby" as const, values: undefined }, address: home };
 const others = (Object.entries(OTHERS) as [keyof typeof OTHERS, string][]).map(([tag, address]) => ({ kind: { tag, values: undefined }, address }));
-// Elsewhere ours takes every place, for the example to have an answer. That guards nothing.
-const sources = isGuarded ? [ours, ...others] : [ours, ours, ours];
+// Elsewhere ours takes the places of others too, for the example to have an answer. That guards nothing.
+const standIn = { ...ours, kind: { tag: "Reflector" as const, values: undefined } };
+const sources = isGuarded ? [ours, ...others] : [ours, standIn, standIn];
 const hashWith = (contract: Uint8Array, made: unknown) => hashOf(Buffer.concat([contract, Buffer.from(JSON.stringify(made))]));
 /** The guard and the example of this version, if they are on Stellar. The file may have those of an earlier one. */
 function onStellar() {

@@ -44,7 +44,11 @@ test("too few have a fresh price: says which is too old since when, and which is
 test("one that is too far off: says how far", () => {
   const { note, rows } = read(look(100, [105, apart], [100, counted], [100, counted], [100, counted]));
   assert.equal(note, "3 of 4 oracles are within 2% of the price.");
-  assert.equal(rows[0]!.note, "Left out. 5.0% above the price");
+  assert.equal(rows[0]!.note, "Left out. 5.00% above the price");
+});
+
+test("one just over the limit does not read as one within it", () => {
+  assert.equal(read(look(50_000, [51_001, apart], [50_000, counted], [50_000, counted], [50_000, counted])).rows[0]!.note, "Left out. 2.01% above the price");
 });
 
 test("no three agree", () => {

@@ -1,3 +1,4 @@
+extern crate std;
 use super::*;
 use soroban_sdk::{testutils::Ledger as _, vec, Val};
 
@@ -12,8 +13,10 @@ impl Told {
     }
 
     pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
-        let last = env.storage().instance().get(&symbol_short!("last"));
-        last.filter(|_| asset == Asset::Other(symbol_short!("BTC")))
+        let Asset::Other(name) = asset else {
+            return None;
+        };
+        env.storage().instance().get(&name)
     }
 
     pub fn decimals(env: Env) -> u32 {
@@ -22,17 +25,22 @@ impl Told {
     }
 
     pub fn read_price_data_for_feed(env: Env, feed_id: String) -> RedStonePrice {
-        assert_eq!(feed_id, String::from_str(&env, "BTC"));
-        let told = env.storage().instance().get(&symbol_short!("last"));
+        let is = |name| feed_id == String::from_str(&env, name);
+        let name = ["BTC", "XLM"].into_iter().find(|name| is(name)).unwrap();
+        let told = env.storage().instance().get(&Symbol::new(&env, name));
         told.unwrap()
     }
 
     pub fn latest_round(env: Env, data_id: BytesN<32>, decimals: u32) -> Round {
-        let mut id = [0; 32];
-        id[..7].copy_from_slice(&[0x01, 0xa0, 0xb4, 0xd9, 0x20, 0, 0x03]);
-        id[7] = 0x32;
-        assert_eq!((data_id.to_array(), decimals), (id, 14));
-        let told = env.storage().instance().get(&symbol_short!("last"));
+        assert_eq!(decimals, 14);
+        // On testnet these describe themselves as BTC/USD and XLM/USD.
+        let hex = data_id.to_array().map(|byte| std::format!("{byte:02x}"));
+        let name = match hex.concat().as_str() {
+            "01a0b4d920000332000000000000000000000000000000000000000000000000" => "BTC",
+            "017be2f55a000332000000000000000000000000000000000000000000000000" => "XLM",
+            other => panic!("{other}"),
+        };
+        let told = env.storage().instance().get(&Symbol::new(&env, name));
         told.unwrap()
     }
 }
@@ -43,6 +51,8 @@ const D: i128 = 100_000_000_000_000;
 
 struct World {
     env: Env,
+    /// Bitcoin, unless a test says otherwise.
+    asset: Symbol,
     sources: [TellClient<'static>; 4],
     guard: GuardClient<'static>,
 }
@@ -83,6 +93,7 @@ fn world() -> World {
     let guard = GuardClient::new(&env, &env.register(Guard, (list,)));
     let w = World {
         env,
+        asset: symbol_short!("BTC"),
         sources,
         guard,
     };
@@ -94,7 +105,7 @@ fn world() -> World {
 
 impl World {
     fn tell(&self, source: usize, answer: impl IntoVal<Env, Val>) {
-        self.sources[source].tell(&symbol_short!("last"), &answer.into_val(&self.env));
+        self.sources[source].tell(&self.asset, &answer.into_val(&self.env));
     }
 
     fn decimals(&self, source: usize, decimals: u32) {
@@ -147,20 +158,19 @@ impl World {
     }
 
     fn median(&self) -> Result<i128, Error> {
-        match self.guard.try_median(&symbol_short!("BTC")) {
+        match self.guard.try_median(&self.asset) {
             Ok(price) => Ok(price.unwrap()),
             Err(e) => Err(e.unwrap()),
         }
     }
 
     fn states(&self) -> std::vec::Vec<State> {
-        let look = self.guard.look(&symbol_short!("BTC"));
+        let look = self.guard.look(&self.asset);
         assert_eq!(look.median, self.median().ok());
         look.answers.iter().map(|a| a.state).collect()
     }
 }
 
-extern crate std;
 use soroban_sdk::IntoVal;
 use State::*;
 
@@ -186,15 +196,31 @@ fn each_oracle_is_understood_with_its_own_decimals_and_clock() {
 }
 
 #[test]
-fn ours_takes_the_place_of_one_that_is_stale() {
+fn each_oracle_is_asked_for_the_lumen_by_its_own_name() {
+    let mut w = world();
+    w.asset = symbol_short!("XLM");
+    assert_eq!(w.states(), [Missing, Missing, Missing, Missing]);
+    let cents = [11, 12, 12, 12].map(|n| n * D / 100);
+    for (i, price) in cents.into_iter().enumerate() {
+        w.say(i, price, NOW);
+    }
+    assert_eq!(w.states(), [Apart, Counted, Counted, Counted]);
+    assert_eq!(w.median(), Ok(12 * D / 100));
+    // The other asset has kept its price.
+    w.asset = symbol_short!("BTC");
+    assert_eq!(w.median(), Ok(50_000 * D));
+}
+
+#[test]
+fn between_the_two_when_the_third_is_stale() {
     let w = world();
     w.say(0, 50_100 * D, NOW);
     w.say(1, 49_900 * D, NOW);
     w.say(2, 50_000 * D, 0);
-    w.say(3, 50_001 * D, NOW);
-    assert_eq!(w.median(), Ok(50_001 * D));
-    w.say(0, 50_000 * D, NOW);
-    assert_eq!(w.median(), Ok(50_000 * D));
+    w.say(3, 50_002 * D, NOW);
+    assert_eq!(w.median(), Ok(49_951 * D));
+    w.say(0, 49_800 * D, NOW);
+    assert_eq!(w.median(), Ok(49_951 * D));
 }
 
 #[test]
@@ -290,7 +316,7 @@ fn our_price_does_not_make_the_others_agree() {
         assert_eq!(asked([ours, a, b, c]), Err(Error::Apart));
     }
     assert_eq!(asked([200, 98, 98, 102]), Err(Error::Apart));
-    // It is a third that agrees with two, as another oracle could be.
+    // It can be the third that agrees with two.
     assert_eq!(asked([98, 98, 98, 102]), Ok(98 * D));
     assert_eq!(
         asked([106_100, 100_000, 100_000, 103_900]),
@@ -300,10 +326,39 @@ fn our_price_does_not_make_the_others_agree() {
 }
 
 #[test]
-fn our_price_does_not_make_the_guard_refuse() {
+fn our_price_does_not_make_the_guard_refuse_while_the_others_agree() {
     for ours in [0, 1, 9_850, 10_000, 10_115, 20_000] {
         assert_eq!(asked([ours, 9_850, 10_000, 10_115]), Ok(10_000 * D));
     }
+}
+
+#[test]
+fn our_price_is_no_part_of_the_price_when_one_is_missing() {
+    for ours in [9_900, 10_000, 10_050, 10_100, 10_190, 10_290] {
+        assert_eq!(asked([ours, 0, 10_000, 10_190]), Ok(10_095 * D));
+    }
+    // Over 2% from it.
+    for ours in [9_893, 10_297] {
+        assert_eq!(asked([ours, 0, 10_000, 10_190]), Err(Error::Apart));
+    }
+    assert_eq!(asked([0, 0, 10_000, 10_190]), Err(Error::TooFew));
+}
+
+#[test]
+fn one_that_is_left_out_is_no_part_of_the_price() {
+    assert_eq!(asked([10_000, 10_000, 10_190, 0]), Ok(10_095 * D));
+    for wild in [1, 9_000, 20_000] {
+        assert_eq!(asked([10_000, 10_000, 10_190, wild]), Ok(10_095 * D));
+        assert_eq!(asked([10_000, wild, 10_190, 10_000]), Ok(10_095 * D));
+    }
+    assert_eq!(asked([10_100, 10_000, 10_190, 10_600]), Ok(10_095 * D));
+    // Ours is measured from the price, and not from the median that the wild one is still in.
+    assert_eq!(asked([9_950, 10_000, 10_190, 20_000]), Ok(10_095 * D));
+    let w = world();
+    for (i, price) in [9_950, 10_000, 10_190, 20_000].into_iter().enumerate() {
+        w.say(i, price * D, NOW);
+    }
+    assert_eq!(w.states(), [Counted, Counted, Counted, Apart]);
 }
 
 /// Exactly 2% from the middle one and a dollar past it, and the prices of the tests above.
@@ -311,116 +366,133 @@ const SOME: [i128; 11] = [
     0, 1, 97_999, 98_000, 100_000, 101_000, 102_000, 102_001, 103_900, 106_100, 900_000,
 ];
 
-/// What comes out for these prices, ours at `at` among the others, and checked for what always holds.
-fn judged(env: &Env, address: &Address, others: &[i128], ours: i128, at: usize) -> Option<i128> {
-    let mut answers = Vec::new(env);
-    let mut add = |kind: Kind, price: i128| {
-        answers.push_back(Answer {
-            source: Source {
-                kind,
-                address: address.clone(),
-            },
-            last: PriceData {
-                price: price * D,
-                timestamp: NOW,
-            },
-            state: if price > 0 { Counted } else { Missing },
-        })
+/// What comes out for these prices, zero for one that is missing, checked for what always holds.
+/// Ours is at `at` among the others.
+fn judged(env: &Env, address: &Address, others: [i128; 3], ours: i128, at: usize) -> Option<i128> {
+    let answer = |kind: Kind, price: i128| Answer {
+        source: Source {
+            kind,
+            address: address.clone(),
+        },
+        last: PriceData {
+            price: price * D,
+            timestamp: NOW,
+        },
+        state: if price > 0 { Counted } else { Missing },
     };
-    for (i, price) in others.iter().enumerate() {
-        if i == at {
-            add(Kind::Flyby, ours);
-        }
-        add(Kind::Reflector, *price);
+    let mut answers = Vec::new(env);
+    for price in others {
+        answers.push_back(answer(Kind::Reflector, price));
     }
-    if at == others.len() {
-        add(Kind::Flyby, ours);
-    }
+    answers.insert(at as u32, answer(Kind::Flyby, ours));
     let look = judge(env, answers);
     let price = look.median?;
-    let is_near = |p: i128| 50 * (p - price).abs() <= price;
-    let (mut counted, mut is_ours_counted) = (0, false);
-    for Answer {
-        source,
-        last,
-        state,
-    } in look.answers.iter()
-    {
-        assert_eq!(state == Counted, last.price > 0 && is_near(last.price));
-        if state == Counted && source.kind == Kind::Flyby {
+    let mut counted = std::vec::Vec::new();
+    let mut is_ours_counted = false;
+    for answer in look.answers.iter() {
+        let off = (answer.last.price - price).abs();
+        let is_near = answer.last.price > 0 && 50 * off <= price;
+        assert_eq!(answer.state == Counted, is_near, "{others:?} {ours}");
+        if is_near && is_other(&answer) {
+            counted.push(answer.last.price);
+        } else if is_near {
             is_ours_counted = true;
-        } else if state == Counted {
-            counted += 1;
         }
     }
-    let told = || std::format!("{others:?} and ours {ours} give {price}");
-    assert!(counted + is_ours_counted as u32 >= 3, "{}", told());
-    // Ours completes three only by being near, and never is more than one of them.
-    assert!(
-        counted >= 3 || (counted == 2 && is_near(ours * D)),
-        "{}",
-        told()
-    );
-    let fresh = || others.iter().map(|p| p * D).filter(|p| *p > 0);
-    assert!(fresh().min() <= Some(price) && Some(price) <= fresh().max());
+    assert!(counted.len() >= 2 && counted.len() + is_ours_counted as usize >= 3);
+    // Of the others that agree, and of nothing else.
+    counted.sort();
+    let n = counted.len();
+    assert_eq!(price, (counted[(n - 1) / 2] + counted[n / 2]) / 2);
     Some(price)
 }
 
-#[test]
-fn what_holds_for_every_set_of_prices() {
-    let env = Env::default();
-    env.cost_estimate().budget().reset_unlimited();
-    let address = env.register(Told, ());
-    let (mut gave, mut refused, mut agreed) = (0, 0, 0);
-    let sets = SOME.iter().flat_map(|a| {
-        let two = SOME.iter().flat_map(|b| SOME.iter().map(move |c| (b, c)));
-        two.map(move |(b, c)| [*a, *b, *c])
-    });
-    for others in sets {
-        let mut sorted = others;
-        sorted.sort();
-        let [low, middle, high] = sorted;
-        let all_fresh = low > 0;
-        let agree = all_fresh && 50 * (middle - low) <= middle && 50 * (high - middle) <= middle;
-        for (i, ours) in SOME.into_iter().enumerate() {
-            let price = judged(&env, &address, &others, ours, i % 4);
-            if agree {
-                // Whatever ours is.
-                assert_eq!(price, Some(middle * D), "{others:?} {ours}");
-                agreed += 1;
-            } else if all_fresh {
-                assert!(price.is_none() || price == Some(middle * D));
-            }
-            // The order of the sources changes nothing.
-            if sorted != others {
-                let again = judged(&env, &address, &sorted, ours, 0);
-                assert_eq!(again, price, "{others:?} {ours}");
-            }
-            match price {
-                Some(_) => gave += 1,
-                None => refused += 1,
-            }
-        }
-    }
-    assert!(gave > 1_000 && refused > 1_000 && agreed > 1_000);
+/// Every combination of three of these, in rising order.
+fn sets() -> impl Iterator<Item = [i128; 3]> {
+    (0..SOME.len()).flat_map(|a| {
+        (a..SOME.len()).flat_map(move |b| (b..SOME.len()).map(move |c| [SOME[a], SOME[b], SOME[c]]))
+    })
 }
 
 #[test]
-fn it_holds_with_more_sources_too() {
+fn our_price_can_stop_the_guard_but_never_set_or_move_its_price() {
     let env = Env::default();
     env.cost_estimate().budget().reset_unlimited();
     let address = env.register(Told, ());
-    let mut seed = 7u64;
-    let mut next = || {
-        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-        97_000 + (seed >> 33) as i128 % 6_000
-    };
-    let mut gave = 0;
-    for i in 0..2_000 {
-        let others = [(); 6].map(|_| next());
-        gave += judged(&env, &address, &others[..3 + i % 4], next(), 0).is_some() as u32;
+    let (mut always, mut sometimes, mut never) = (0, 0, 0);
+    for others in sets() {
+        let mut given = None;
+        let (mut gave, mut refused) = (false, false);
+        // From nothing to double.
+        for ours in (0..=200).map(|i| i * 1_000).chain(SOME) {
+            let Some(price) = judged(&env, &address, others, ours, 0) else {
+                refused = true;
+                continue;
+            };
+            gave = true;
+            assert_eq!(*given.get_or_insert(price), price, "{others:?} {ours}");
+        }
+        let [low, middle, high] = others;
+        let agree = low > 0 && 50 * (middle - low) <= middle && 50 * (high - middle) <= middle;
+        // While the others agree it cannot stop it either.
+        assert!(!agree || (gave && !refused), "{others:?}");
+        match (gave, refused) {
+            (true, false) => always += 1,
+            (true, true) => sometimes += 1,
+            _ => never += 1,
+        }
     }
-    assert!(gave > 500 && gave < 2_000, "{gave}");
+    assert!(always > 10 && sometimes > 10 && never > 10);
+}
+
+#[test]
+fn neither_the_order_nor_one_that_is_left_out_changes_the_price() {
+    let env = Env::default();
+    env.cost_estimate().budget().reset_unlimited();
+    let address = env.register(Told, ());
+    for others in sets() {
+        let [a, b, c] = others;
+        for ours in SOME {
+            let price = judged(&env, &address, others, ours, 0);
+            for (at, order) in [[a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]]
+                .into_iter()
+                .enumerate()
+            {
+                let again = judged(&env, &address, order, ours, at % 4);
+                assert_eq!(again, price, "{order:?} {ours}");
+            }
+            let Some(price) = price else { continue };
+            for i in 0..3 {
+                let mut without = others;
+                if 50 * (others[i] * D - price).abs() > price {
+                    without[i] = 0;
+                }
+                let again = judged(&env, &address, without, ours, 0);
+                assert_eq!(again, Some(price), "{others:?} {ours}");
+            }
+        }
+    }
+}
+
+#[test]
+fn takes_ours_and_three_others_at_most() {
+    let w = world();
+    let source = |kind| Source {
+        kind,
+        address: w.guard.address.clone(),
+    };
+    let makes = |kinds: &[Kind]| {
+        let mut list = Vec::new(&w.env);
+        for kind in kinds {
+            list.push_back(source(kind.clone()));
+        }
+        let made = || w.env.register(Guard, (list,));
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(made)).is_ok()
+    };
+    use Kind::*;
+    assert!(makes(&[Flyby, Reflector, RedStone, Chainlink]));
+    assert!(!makes(&[Flyby, Flyby, RedStone, Chainlink]));
+    assert!(!makes(&[Reflector, Reflector, RedStone, Chainlink]));
 }
 
 #[test]

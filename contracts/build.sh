@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds every contract, or one app's, keeps the results here, and regenerates the bindings.
 # Usage: npm run contracts [-- <app>]
-# Needs Rust, and the `stellar` and `thruput` command-line tools.
+# Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1.
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"

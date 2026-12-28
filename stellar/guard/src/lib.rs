@@ -1,4 +1,4 @@
-//! One dollar price out of several oracles, so that none of them can move it alone. Nobody can
+//! One dollar price out of three oracles that are not ours. Ours can agree or not. Nobody can
 //! change the oracles or this code once it is deployed.
 #![no_std]
 
@@ -12,10 +12,10 @@ mod test;
 
 /// Of every price here, as Reflector's.
 const DECIMALS: u32 = 14;
-/// Prices that have to agree, each within `APART` of the one that is returned. At most one source is
-/// ours, so two others are always among them, and the price is never outside theirs.
-const FEWEST: u32 = 3;
-/// The furthest a price may be from the median, as a part of it: 2%. RedStone and Chainlink let
+/// Prices that have to agree, each within `APART` of the one that is returned. One source is ours at
+/// most, so two others are always among them.
+const FEWEST: usize = 3;
+/// The furthest a price may be from the one returned, as a part of it: 2%. RedStone and Chainlink let
 /// theirs be off by 0.5%, and Reflector's can be minutes behind a market that moves.
 const APART: i128 = 50;
 /// In seconds, by which a source's clock may be ahead of the ledger's.
@@ -80,7 +80,7 @@ pub enum State {
     Ahead,
     /// Since this second.
     Stale(u64),
-    /// Too far from the median.
+    /// Too far from the price, or from the median of the other oracles when there is none.
     Apart,
 }
 
@@ -164,7 +164,12 @@ pub struct Guard;
 
 #[contractimpl]
 impl Guard {
+    /// Ours and up to three others. With more of those, one could be left out after it had a part in
+    /// the price.
     pub fn __constructor(env: Env, sources: Vec<Source>) {
+        let is_ours = |s: &Source| s.kind == Kind::Flyby;
+        let ours = sources.iter().filter(is_ours).count();
+        assert!(ours <= 1 && sources.len() as usize - ours <= 3);
         env.storage().instance().set(&Key::Sources, &sources);
     }
 
@@ -172,15 +177,15 @@ impl Guard {
         DECIMALS
     }
 
-    /// What one of the asset is worth in dollars: the median of the other oracles, or with ours
-    /// among them when one has no price. A source that uses up the call's budget makes it fail.
+    /// What one of the asset is worth in dollars: the median of the other oracles that agree. Ours
+    /// can stop it, and never set or move it. A source that uses up the call's budget makes it fail.
     pub fn median(env: Env, asset: Symbol) -> Result<i128, Error> {
         let Look { answers, median } = Self::look(env, asset);
         let is_fresh = |a: &Answer| matches!(a.state, State::Counted | State::Apart);
         let fresh = answers.iter().filter(is_fresh).count();
         median.ok_or(if answers.is_empty() {
             Error::Unknown
-        } else if fresh < FEWEST as usize {
+        } else if fresh < FEWEST {
             Error::TooFew
         } else {
             Error::Apart
@@ -228,46 +233,52 @@ impl Guard {
     }
 }
 
-/// Measures every price from the median of the other oracles, so that ours does not move it, or from
-/// the median of all when too few others have one. That is the price, if enough are near it.
+/// The price is the median of the other oracles that agree. Ours has no part in it, and is only one
+/// more that can agree.
 fn judge(env: &Env, mut answers: Vec<Answer>) -> Look {
-    let middle = median(env, &answers, |a| a.source.kind != Kind::Flyby)
-        .or_else(|| median(env, &answers, |_| true));
-    let Some(middle) = middle else {
-        return Look {
-            answers,
-            median: None,
-        };
-    };
-    let mut near = 0;
+    if let Some(middle) = median(env, &answers) {
+        leave_out(&mut answers, middle, is_other);
+    }
+    // Again without those, so that they have no part in it either.
+    let price = median(env, &answers);
+    if let Some(price) = price {
+        leave_out(&mut answers, price, |_| true);
+    }
+    let agreed = answers.iter().filter(|a| a.state == State::Counted).count();
+    Look {
+        answers,
+        median: price.filter(|_| agreed >= FEWEST),
+    }
+}
+
+fn is_other(answer: &Answer) -> bool {
+    answer.source.kind != Kind::Flyby
+}
+
+/// Leaves out those of the counted prices that are too far from this one.
+fn leave_out(answers: &mut Vec<Answer>, middle: i128, of: fn(&Answer) -> bool) {
     for (i, answer) in (0..).zip(answers.clone()) {
-        if answer.state != State::Counted {
-            continue;
-        }
-        if answer.last.price.abs_diff(middle) <= (middle / APART).unsigned_abs() {
-            near += 1;
-        } else {
+        let off = answer.last.price.abs_diff(middle);
+        let is_apart = off > (middle / APART).unsigned_abs();
+        if answer.state == State::Counted && of(&answer) && is_apart {
             let state = State::Apart;
             answers.set(i, Answer { state, ..answer });
         }
     }
-    let median = (near >= FEWEST).then_some(middle);
-    Look { answers, median }
 }
 
-/// Of the counted prices from these sources, if they are enough.
-fn median(env: &Env, answers: &Vec<Answer>, of: fn(&Answer) -> bool) -> Option<i128> {
+/// Of the counted prices of the other oracles, if there are any.
+fn median(env: &Env, answers: &Vec<Answer>) -> Option<i128> {
     let mut prices: Vec<i128> = Vec::new(env);
     let counted = answers.iter().filter(|a| a.state == State::Counted);
-    for Answer { last, .. } in counted.filter(of) {
+    for Answer { last, .. } in counted.filter(is_other) {
         let (Ok(at) | Err(at)) = prices.binary_search(last.price);
         prices.insert(at, last.price);
     }
-    if prices.len() < FEWEST {
-        return None;
-    }
-    let half = prices.len() / 2;
-    let (low, high) = (prices.get(prices.len() - 1 - half)?, prices.get(half)?);
+    let (low, high) = (
+        prices.get(prices.len().checked_sub(1)? / 2)?,
+        prices.get(prices.len() / 2)?,
+    );
     // All are above zero, so this cannot overflow, as their sum could.
     Some(low + (high - low) / 2)
 }

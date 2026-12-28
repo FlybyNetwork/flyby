@@ -43,6 +43,14 @@ const line = document.getElementById("oracle");
 /** What this session's oracle on Stellar says now. */
 async function showOracle() {
   const { home, guard } = (await (await fetch("/oracle.json")).json()) as { home: string; guard?: string };
+  const name = (contract: string, isLinked = true) => {
+    const made = document.createElement(isLinked ? "a" : "code");
+    made.textContent = `${contract.slice(0, 4)}…${contract.slice(-4)}`;
+    if (made instanceof HTMLAnchorElement) made.href = `https://testnet.steexp.com/contract/${contract}`;
+    return made;
+  };
+  // Only testnet has a guard, and it doesn't need the session.
+  if (guard) document.getElementById("guard-home")!.append(" It's at ", name(guard), ".");
   const [{ openFlyby, readOptions }, { Client }] = await Promise.all([
     import("@flyby/sdk"),
     import("@flyby/sdk/bindings/stellar/oracle/index.js"),
@@ -56,14 +64,7 @@ async function showOracle() {
   if (!result) return;
   const dollars = Math.round(Number(result.price) / 1e8).toLocaleString("en");
   const age = Math.max(0, Math.round(Date.now() / 1000 - Number(result.second)));
-  const name = (contract: string) => {
-    const made = document.createElement(isTestnet(status) ? "a" : "code");
-    made.textContent = `${contract.slice(0, 4)}…${contract.slice(-4)}`;
-    if (made instanceof HTMLAnchorElement) made.href = `https://testnet.steexp.com/contract/${contract}`;
-    return made;
-  };
-  if (guard) document.getElementById("guard-home")!.append(" It's at ", name(guard), ".");
-  line!.replaceChildren("On Stellar, ", name(home), ` has bitcoin at $${dollars}, from ${age} seconds ago.`);
+  line!.replaceChildren("On Stellar, ", name(home, isTestnet(status)), ` has bitcoin at $${dollars}, from ${age} seconds ago.`);
   line!.hidden = false;
 }
 

@@ -8,8 +8,8 @@ export interface Client {
         asset: string;
     }, options?: MethodOptions): Promise<AssembledTransaction<Look>>;
     /**
-     * What one of the asset is worth in dollars: the median of the other oracles, or with ours
-     * among them when one has no price. A source that uses up the call's budget makes it fail.
+     * What one of the asset is worth in dollars: the median of the other oracles that agree. Ours
+     * can stop it, and never set or move it. A source that uses up the call's budget makes it fail.
      */
     median(args: {
         asset: string;

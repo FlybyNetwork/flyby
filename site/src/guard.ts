@@ -30,7 +30,7 @@ export function read(look: Look): { price?: number; note: string; rows: Row[] } 
   const agreed = look.median === null ? undefined : Number(look.median) / UNIT;
   const rows = look.answers.map(({ source, last, state }) => {
     const price = state.tag === "Missing" ? undefined : Number(last.price) / UNIT;
-    const off = agreed && price ? `${((100 * Math.abs(price - agreed)) / agreed).toFixed(1)}% ${price > agreed ? "above" : "below"} the price` : "Too far from the median";
+    const off = agreed && price ? `${(Math.ceil((1e4 * Math.abs(price - agreed)) / agreed) / 100).toFixed(2)}% ${price > agreed ? "above" : "below"} the price` : "Too far from the median";
     const note = state.tag === "Counted" ? (agreed === undefined ? "Fresh" : "Agrees")
       : state.tag === "Stale" ? `Left out. Too old since ${clock(Number(state.values[0]) * 1000)}`
       : state.tag === "Missing" ? "Left out. It gave no price"
