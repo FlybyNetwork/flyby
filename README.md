@@ -18,13 +18,13 @@ You need Node 22.18 or newer and Rust. With only Docker, use `docker compose up`
 npm start        # then open http://localhost:5172 and send the counter up
 ```
 
-This starts a session on Stellar testnet, the site and ten apps. A faucet pays for everything, and most apps ask you
+This starts a session on Stellar testnet, the site and eleven apps. A faucet pays for everything, and most apps ask you
 to sign in with a Stellar wallet or a passkey. The first run takes a few minutes longer, to install the engine.
 
 - It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
 - On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
 - `npm start -- --network local` uses a private Stellar network in Docker.
-- Ports 5171 to 5179, 5181, 5182, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
+- Ports 5171 to 5179, 5181 to 5183, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
 - Everything `npm audit` reports comes from the wallet kit that some apps use.
 
 While it runs, `npm run example` takes a record and a token there and back, and prints each transaction.
@@ -67,6 +67,7 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 | Pay by the second | [ca9cfb5d…](https://testnet.steexp.com/tx/ca9cfb5d8286a8f2a2f93669caaa4b57489100c026fd8d737615d3138accd561) | A stream is released, one ledger after it was asked for |
 | Up or down | [782fe9fb…](https://testnet.steexp.com/tx/782fe9fb409f06978192fac715051fc98442ba0b1bf4aacb8f16968fca184a8f) | The last round is committed, and the record stays on the session |
 | Roulette | [88274da9…](https://testnet.steexp.com/tx/88274da9458926692699b008ad8f3a112bcb45986ba2faa4d529bf44f2d16b7e) | The latest numbers are committed after a ball. This one is on a later session's hub, [`CALE2O77…4LDP`](https://testnet.steexp.com/contract/CALE2O77VIVTGSJGPTQMF6DK4JNYRZY5A4OBRFRYSIAYCE2D5ZB24LDP), of the same code |
+| Coin flip | [5dd81ad7…](https://testnet.steexp.com/tx/5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f) | The count of landed coins and of heads is committed after a flip. This one is on the same hub as Roulette's |
 | Overgrow | [191a7f43…](https://testnet.steexp.com/tx/191a7f439dfeeb9ad00371026668cb7f60573aa2f30d1fb0949c82675e19bd5d) | The table of winners is committed after a round |
 | Holdfast | [a95a39c6…](https://testnet.steexp.com/tx/a95a39c65031d1076c26eeb126457447e201170609674a5d5afe0e7e01af771d) | The same for the shooter |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
@@ -145,7 +146,7 @@ These are the main limits. The [security page](https://flyby.network/security/) 
   can't leave, and nor can the auction's records.
 - **[Random values](https://flyby.network/docs/random/)** have a proof, but the operator learns them first. It could refuse to answer,
   or steer a value that players share with a last bet of its own. In Roulette no bet can move the number, but the operator knows it before
-  bets close and could refuse a bet that would win.
+  bets close and could refuse a bet that would win. In Coin flip it could let whoever joins a waiting player win.
 - **Passkey accounts** live on Stellar, and any device with the passkey finds them again. What was still on the session
   under a browser's own key stays in that browser. The library behind them hasn't been audited.
 

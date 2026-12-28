@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Apps on Flyby</title>
-    <meta name="description" content="Ten apps that run on Flyby: a shooter and other games, a roulette table, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
+    <meta name="description" content="Eleven apps that run on Flyby: a shooter and other games, a roulette table, a coin flip, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Apps on Flyby" />
-    <meta property="og:description" content="Ten apps that run on Flyby: a shooter and other games, a roulette table, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
+    <meta property="og:description" content="Eleven apps that run on Flyby: a shooter and other games, a roulette table, a coin flip, an exchange, an auction, a prediction market, a budget for a program and pay by the second. Play them, or copy one." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -91,6 +91,25 @@
           <p class="see">On Stellar: the last twenty numbers, and the last spin's stakes and payouts</p>
           <p class="see"><a class="button" data-app="roulette">Open Roulette</a></p>
           <p class="see">Source: <code>apps/roulette</code></p>
+        </div>
+      </section>
+
+      <section id="coinflip" class="project">
+        <a class="app" data-app="coinflip">
+          <img src="/src/shots/coinflip.jpg" width="1800" height="1140" loading="lazy" alt="Coin flip: a coin drawn in fine lines has landed on heads, and won." />
+        </a>
+        <div>
+          <h2><a data-app="coinflip">Coin flip</a></h2>
+          <p class="line">Pick a side and up to 25 XLM. Win, and you can leave it on for the next flip.</p>
+          <p>You flip against whoever waits with the same stake on the other side. If nobody does, our computer takes it at once, with up to a tenth of what it has. The house keeps nothing.</p>
+          <p>A seed from each player goes into the coin, and your browser can check the proof. The operator still sees it first:</p>
+          <ul>
+            <li>It could refuse to flip. After a minute everyone has their stake back.</li>
+            <li>It could tell whoever joins a waiting player how the coin will land, so that they always win.</li>
+          </ul>
+          <p class="see">On Stellar: how many coins landed and how many were heads, about once a minute</p>
+          <p class="see"><a class="button" data-app="coinflip">Open Coin flip</a></p>
+          <p class="see">Source: <code>apps/coinflip</code></p>
         </div>
       </section>
 
