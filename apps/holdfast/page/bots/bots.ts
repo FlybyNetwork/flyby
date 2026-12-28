@@ -1,12 +1,11 @@
 // The computer players of a Holdfast session: Holdfast's own minds, playing through the calls and the news people have.
 
 import { CROUCHED, Mind, type Now, type Point, TICK } from "./mind.ts";
+import { COMPANY } from "../../src/arenas.ts";
 import { cost, Dock, EYE, EYE_CROUCHED, LEASH, Path, PATH, whole } from "./rules.ts";
 
 /** How good they are, 0 to 1: Holdfast draws its own from the whole range, 0.5 is their middle. */
 const DIFFICULTY = 0.25;
-/** Bots fill the dock up to this many players: one seat stays free for whoever comes. */
-const COMPANY = 7;
 const BEAT_MS = 15;
 /** The least time between two steps of one bot. */
 const STEP_MS = 50;

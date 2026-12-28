@@ -6,7 +6,7 @@ import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
 import { fund, STORAGE } from "./storage.ts";
-import { brief } from "./who.ts";
+import { brief, playsFor } from "./who.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
 export type How = "test" | "wallet" | "passkey";
@@ -14,6 +14,8 @@ export type How = "test" | "wallet" | "passkey";
 /** Beside its own reserve, an account pays the fee of its deposit. */
 const FEES = TOKEN;
 const RESERVE = TOKEN / 2n;
+/** What an account that holds this many other things needs to deposit `sum`. */
+export const toDeposit = (sum: bigint, holds = 0) => sum + FEES + RESERVE * BigInt(2 + holds);
 /** After this long, no payment that a wallet was asked for can still land. */
 const TOO_OLD_MS = 15 * 60_000;
 /** What the faucet gave, or may have given, is waited for this long, however often the page is opened again. */
@@ -22,13 +24,16 @@ export const COMES_MS = 120_000;
 const SLOW_MS = 10_000;
 
 let last: Promise<unknown> = Promise.resolve();
-/** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. */
-const inTurn = (name: string, work: () => Promise<void>): Promise<void> => {
-  if (navigator.locks) return navigator.locks.request(name, work);
+/** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. Gives what the work
+ * gives. With `ifFree` it does nothing if another tab is at it, and gives nothing. */
+export function inTurn<T>(name: string, work: () => Promise<T>, ifFree?: false): Promise<T>;
+export function inTurn<T>(name: string, work: () => Promise<T>, ifFree: boolean): Promise<T | undefined>;
+export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false): Promise<T | undefined> {
+  if (navigator.locks) return navigator.locks.request(name, { ifAvailable: ifFree }, async (lock) => (lock ? await work() : undefined));
   const mine = last.then(work);
   last = mine.catch(() => {});
   return mine;
-};
+}
 /** What the faucet gives at once, at most. */
 const MOST_XLM = 1000n * TOKEN;
 
@@ -325,10 +330,10 @@ export class Account {
       const token = this.flyby.status.tokens[0]!.stellar;
       if (wallet && !contract && !kept.get()) {
         const { balance, numSubEntries } = await stellar.getAccountEntry(account);
-        if (balance < start + FEES + RESERVE * BigInt(2 + numSubEntries)) throw new TooLittle();
+        if (balance < toDeposit(start, numSubEntries)) throw new TooLittle();
       }
       // The page's own account is used up after some hundred lost deposits.
-      if (!wallet && exists && !kept.get()) await refill(network, account, start + FEES + RESERVE * 2n);
+      if (!wallet && exists && !kept.get()) await refill(network, account, toDeposit(start));
       let end = Number.POSITIVE_INFINITY;
       let arrived = false;
       // The wallet may answer late, and other money may arrive first and end what is kept.
@@ -408,6 +413,10 @@ const placeOf = (app: string, account: string) => `${app}-keys-${account}`;
 
 /** The keys that this page plays with, by the place they were asked for. */
 const inUse = new Map<string, string>();
+/** Counts how often an account has got the keys that nobody had. */
+const countOf = (app: string) => localStorage.getItem(`${app}-claims`);
+/** How often that was when this page read its keys. */
+const before = new Map<string, string | null>();
 /** The app and the account that they belong to, once someone signed in. */
 let claimed: { app: string; account: string } | undefined;
 const owner = () => claimed?.account;
@@ -417,26 +426,72 @@ const owner = () => claimed?.account;
 export function playerKeys(free: string, fresh: () => string) {
   const isOurs = claimed && FREE.some((end) => free === claimed!.app + end);
   const place = isOurs ? placeOf(claimed!.app, claimed!.account) : free;
+  // Another tab may have moved them since, and this page goes on with those it began with.
+  const played = inUse.get(free);
+  if (played !== undefined) {
+    // Where all was cleared, this page has the only copy.
+    if (localStorage.getItem(place) === null && !Object.values(localStorage).includes(played)) localStorage.setItem(place, played);
+    return played;
+  }
   let text = localStorage.getItem(place);
   if (text === null) localStorage.setItem(place, (text = fresh()));
   inUse.set(free, text);
+  for (const end of FREE) if (free.endsWith(end)) before.set(free, countOf(free.slice(0, -end.length)));
   return text;
 }
 
+const isTaken = (app: string, text: string) => Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
+
+/** Puts keys that no other place has aside, as what they hold on Stellar would be out of reach for good. */
+function putAside(app: string, text: string, whose = owner() ?? "guest") {
+  const place = `${app}-older-${whose}`;
+  localStorage.setItem(`${place}-${Object.keys(localStorage).filter((key) => key.startsWith(place)).length}`, text);
+}
+/** Has the keys that this page plays with outlast it, also where all was cleared and another tab has made others since. */
+export function saveKeys(app: string) {
+  for (const end of FREE) {
+    const text = inUse.get(app + end);
+    if (text !== undefined && !Object.values(localStorage).includes(text)) putAside(app, text);
+  }
+}
+
+/** Whether other tabs have given the keys that this page plays with to an account, or put others in their place. */
+export function isOutdated(app: string) {
+  return FREE.some((end) => {
+    const text = inUse.get(app + end);
+    if (text === undefined) return false;
+    const now = localStorage.getItem(claimed ? placeOf(app, claimed.account) : app + end);
+    if (now !== null) return now !== text;
+    // An account has them or had them, unless all was cleared: then this page has the only copy.
+    const count = countOf(app);
+    return !claimed && count !== null && count !== before.get(app + end);
+  });
+}
+
 /** Gives the keys that nobody has to an account that has none in this browser yet. True if the page can go on with the keys
- * it plays with, false if the account's are others, and the page has to start over with those. */
-export function claim(app: string, account: string) {
-  const theirs = placeOf(app, account);
-  for (const free of FREE.map((end) => app + end)) {
+ * it plays with, false if the account's are others, and the page has to start over with those. With `goesAlong` the keys that
+ * the page plays with replace the account's. */
+export function claim(app: string, account: string, goesAlong = false) {
+  const [theirs, places] = [placeOf(app, account), FREE.map((end) => app + end)];
+  // Where all was cleared, only this page still has them.
+  if (!claimed && !isOutdated(app)) for (const free of places) if (inUse.has(free)) localStorage.setItem(free, inUse.get(free)!);
+  for (const free of places) {
     const text = localStorage.getItem(free);
     if (text === null) continue;
-    const isTaken = Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
-    if (!isTaken && localStorage.getItem(theirs) === null) localStorage.setItem(theirs, text);
+    const taken = isTaken(app, text);
+    const older = localStorage.getItem(theirs);
+    if (!taken && (older === null || (goesAlong && inUse.get(free) === text))) {
+      if (older !== null) putAside(app, older, account);
+      localStorage.setItem(theirs, text);
+    }
     // Written before it is removed, so a crash between the two leaves a copy, which nobody else may have.
-    if (isTaken || localStorage.getItem(theirs) === text) localStorage.removeItem(free);
+    if (!taken && localStorage.getItem(theirs) !== text) continue;
+    localStorage.setItem(`${app}-claims`, String(Number(countOf(app)) + 1));
+    localStorage.removeItem(free);
   }
   const playing = FREE.map((end) => inUse.get(app + end)).find((text) => text !== undefined);
   if (playing !== undefined && playing !== localStorage.getItem(theirs)) return false;
   claimed = { app, account };
+  playsFor(account);
   return true;
 }

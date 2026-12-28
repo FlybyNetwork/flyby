@@ -1,11 +1,13 @@
+import { pageOf } from "../../../../signin.ts";
 import { ARENAS, titleOf, willed } from "../../../src/arenas.ts";
 import { enter, ready } from "../../../src/session.ts";
 import { KeptOut } from "../play/rejoin.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { net } from "./chip.ts";
+import { wonRound } from "./firstWin.ts";
 import { ContractLink, type Told } from "./link.ts";
 import { machines } from "./names.ts";
-import { signing } from "./signIn.ts";
+import { playing, signing } from "./signIn.ts";
 import { dock } from "./solid.ts";
 
 const { blocks } = dock();
@@ -14,6 +16,7 @@ const session = () => (ARENAS.length > 1 ? ARENAS : (import.meta.env.VITE_GATEWA
 /** Opens the session while the page gets ready, so that `contractLink` only has to take a seat. */
 export const early = () => {
   signing();
+  playing();
   ready(session());
 };
 
@@ -29,13 +32,20 @@ const KEPT_OUT: Record<string, string> = {
 
 export async function contractLink(sim: SimExports): Promise<ContractLink> {
   let told: Told | undefined;
+  /** For a win in a round that ended while the line was down, of which no news comes. One that a full table leaves out stays unknown,
+   *  as the contract tells of no others. */
+  const look = () => void player.isKept().then((has) => has && wonRound(player.name), () => {});
   signing();
-  const { match, player, seat, bots, region, unhear } = await enter(session(), {
+  playing();
+  const { match, player, seat, bots, home, region, unhear } = await enter(session(), {
     shot: (s) => told?.shot(s),
     spawned: (n) => told?.spawned(n),
     round: (winner) => told?.round(winner),
     seats: () => told?.seats(),
-    connected: () => told?.connected(),
+    connected: () => {
+      told?.connected();
+      look();
+    },
   }).catch((e: unknown) => {
     const message = e instanceof Error ? e.message : "",
       why = KEPT_OUT[message];
@@ -45,11 +55,14 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
     const title = titleOf(region);
     throw new KeptOut(why ? `${title} doesn't let you in. ${why}` : `Can't get into ${title} right now`, region.name);
   });
+  look();
   net.region = region;
   net.me = player.name;
   bots.forEach((b) => machines.add(b));
   const field = {
     region,
+    winners: home && pageOf(home),
+    isKept: (name: string) => player.isKept(name),
     now: () => match.now(),
     quiet: () => match.quiet(),
     get round() {

@@ -25,6 +25,7 @@ export interface Range {
 const PATIENCE = 3000;
 /** The most seconds that the contract can look through in one call. */
 const WINDOW = 240;
+const MOST_FAILED = 4;
 
 const startOf = (at: number, every: number) => Math.floor(at / every) * every;
 
@@ -51,9 +52,24 @@ export function candlesOf(points: Point[], every: number) {
   return candles;
 }
 
-/** `later` in place of what `candles` have from its first one on. */
-export const joined = (candles: Candle[], later: Candle[]) =>
-  later.length ? [...candles.filter((c) => c.from < later[0]!.from), ...later] : candles;
+/** Both, with those of `later` where there are two of the same time. */
+export function joined(candles: Candle[], later: Candle[]) {
+  const those = new Set(later.map((c) => c.from));
+  return [...candles.filter((c) => !those.has(c.from)), ...later].sort((a, b) => a.from - b.from);
+}
+
+/** `candles` as they are after `points`. The one in which those begin goes on from what is known of it: its first prices may be gone. */
+export function followed(candles: Candle[], points: Point[], every: number) {
+  const later = candlesOf(points, every);
+  const from = points.length ? startOf(points[0]!.at, every) : NaN;
+  const known = candles.find((c) => c.from === from);
+  if (known) {
+    if (later[0]?.from === from) later.shift();
+    const prices = points.filter((p) => p.at < from + every).map((p) => p.price);
+    later.unshift({ ...known, low: Math.min(known.low, ...prices), high: Math.max(known.high, ...prices), close: prices.at(-1)! });
+  }
+  return joined(candles, later);
+}
 
 /** Runs `job` for all of them, four at a time: a browser may keep only six connections, and an order must not wait for one. */
 export async function inParallel<T>(all: T[], job: (one: T) => Promise<void>, most = 4) {
@@ -63,9 +79,9 @@ export async function inParallel<T>(all: T[], job: (one: T) => Promise<void>, mo
   }));
 }
 
-/** Finds the prices on both sides of a time. `page` gives some of the newest up to a block, the newest first. What it has seen is
- * kept, so the next time is found from near by. `points` has to be without gaps, the oldest first. Of a time before the first
- * price it finds nothing. */
+/** Finds the prices on both sides of a time. `page` gives some of the newest up to a block, or of all for `Infinity`, the newest
+ * first. What it has seen is kept, so the next time is found from near by. `points` has to be without gaps, the oldest first. Of
+ * a time before the first price it finds nothing. */
 export function finder(page: (block: number) => Promise<Point[]>, points: Point[]) {
   const seen = new Map(points.map((p) => [p.block, p]));
   /** The price right before the one of a block, where that is known. */
@@ -74,6 +90,10 @@ export function finder(page: (block: number) => Promise<Point[]>, points: Point[
   let empty = 0;
   /** Half the blocks that a page goes back over, so that a time is looked for in the middle of one. */
   let half = 40;
+  const keep = (found: Point[]) => found.forEach((p, i) => {
+    seen.set(p.block, p);
+    if (i) previous.set(found[i - 1]!.block, p);
+  });
   return async (at: number): Promise<{ before?: Point; after?: Point }> => {
     let known = "";
     for (let tries = 0; tries < 24; tries++) {
@@ -83,7 +103,13 @@ export function finder(page: (block: number) => Promise<Point[]>, points: Point[
         if (p.at >= at && (!after || p.at < after.at)) after = p;
         if (!newest || p.at > newest.at) newest = p;
       }
-      if (!after) return { before };
+      if (!after) {
+        // The newest that was seen may be old by now.
+        const last = await page(Infinity);
+        keep(last);
+        if (last.length && last[0]!.at >= at) continue;
+        return { before: last[0] ?? before };
+      }
       const right = previous.get(after.block);
       if (right) return { before: right, after };
       const [a, b] = before ? [before, after] : [after, newest!];
@@ -104,41 +130,66 @@ export function finder(page: (block: number) => Promise<Point[]>, points: Point[
       }
       if (block === after.block - 1) previous.set(after.block, found[0]!);
       half = Math.round((found[0]!.block - found.at(-1)!.block) / 2);
-      found.forEach((p, i) => {
-        seen.set(p.block, p);
-        if (i) previous.set(found[i - 1]!.block, p);
-      });
+      keep(found);
     }
     return {};
   };
 }
 
-/** The `many` candles before the one of `now`, less those for which there was no price. */
+/** `range`, which keeps what it was told of times that are over by `now`. The second still running may get other prices. */
+export function keptRanges(range: (second: number, seconds: number) => Promise<Range | undefined>, now: () => number): typeof range {
+  const ranges = new Map<string, Range | undefined>();
+  return async (second, seconds) => {
+    const at = `${second} ${seconds}`;
+    if (ranges.has(at)) return ranges.get(at);
+    // A second more, as the page only guesses the session's clock.
+    const isOver = (second + seconds + 1) * 1000 < now();
+    const found = await range(second, seconds);
+    if (isOver) ranges.set(at, found);
+    return found;
+  };
+}
+
+/** The candle of `now` and the `many` before it, less those for which there was no price. Those that could not be read are left out
+ * too, and `failed` says why: `find` and `range` keep what they know, so asking again brings the rest. */
 export async function earlier(
   { find, range }: { find: ReturnType<typeof finder>; range: (second: number, seconds: number) => Promise<Range | undefined> },
   every: number, many: number, now: number,
-) {
+): Promise<{ candles: Candle[]; failed?: unknown }> {
   const last = startOf(now, every);
-  const edges = Array.from({ length: many + 1 }, (_, i) => last - (many - i) * every);
+  const starts = Array.from({ length: many + 1 }, (_, i) => last - (many - i) * every);
+  const edges = [...starts, now];
+  const why: unknown[] = [];
+  /** Asks no more once a few got no answer. */
+  const tried = <T>(job: (one: T) => Promise<void>) => async (one: T) => {
+    if (why.length < MOST_FAILED) await job(one).catch((e) => void why.push(e));
+  };
   const around = new Map<number, Awaited<ReturnType<typeof find>>>();
   // Those far apart first, so that each later one is found between two that are known.
   for (let step = 16; step >= 1; step /= 2) {
-    await inParallel(edges.filter((at, i) => i % step === 0 && !around.has(at)), async (at) => void around.set(at, await find(at)));
+    await inParallel(edges.filter((at, i) => i % step === 0 && !around.has(at)), tried(async (at) => void around.set(at, await find(at))));
   }
-  const ranges = new Map<number, Range>();
-  const seconds = every / 1000;
-  const windows = edges.slice(0, -1).flatMap((from) => Array.from({ length: Math.ceil(seconds / WINDOW) }, (_, i) => [from, i * WINDOW] as const));
-  await inParallel(windows, async ([from, skipped]) => {
-    const found = await range(from / 1000 + skipped, Math.min(WINDOW, seconds - skipped));
-    const so = ranges.get(from) ?? { low: Infinity, high: -Infinity };
-    if (found) ranges.set(from, { low: Math.min(so.low, found.low), high: Math.max(so.high, found.high) });
-  });
-  return edges.slice(0, -1).flatMap((from): Candle[] => {
-    const [start, end, found] = [around.get(from)!, around.get(from + every)!, ranges.get(from)];
-    if (!found || !end.before || end.before.at < from) return [];
+  const ranges = new Map<number, (Range | undefined)[]>();
+  const secondsOf = (from: number) => Math.ceil((Math.min(from + every, now) - from) / 1000);
+  const partsOf = (from: number) => Math.ceil(secondsOf(from) / WINDOW);
+  /** The last price of a candle, if it has any. */
+  const endOf = (from: number) => {
+    const last = around.get(Math.min(from + every, now))?.before;
+    return last && last.at >= from ? last : undefined;
+  };
+  const windows = starts.filter(endOf).flatMap((from) => Array.from({ length: partsOf(from) }, (_, i) => [from, i * WINDOW] as const));
+  await inParallel(windows, tried(async ([from, skipped]) => {
+    const found = await range(from / 1000 + skipped, Math.min(WINDOW, secondsOf(from) - skipped));
+    ranges.set(from, [...ranges.get(from) ?? [], found]);
+  }));
+  const candles = starts.flatMap((from): Candle[] => {
+    const [start, end, parts = []] = [around.get(from), endOf(from), ranges.get(from)];
+    const found = parts.filter((r) => !!r);
+    if (!start || !end || parts.length < partsOf(from) || !found.length) return [];
     const first = !start.before ? undefined : from - start.before.at <= PATIENCE ? start.before : start.after;
     if (!first) return [];
-    const [open, close] = [first.price, end.before.price];
-    return [{ from, open, close, low: Math.min(found.low, open, close), high: Math.max(found.high, open, close) }];
+    const [open, close] = [first.price, end.price];
+    return [{ from, open, close, low: Math.min(open, close, ...found.map((r) => r.low)), high: Math.max(open, close, ...found.map((r) => r.high)) }];
   });
+  return { candles, failed: why[0] };
 }

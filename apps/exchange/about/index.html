@@ -14,9 +14,9 @@
     <meta property="og:image" content="/social.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="An order book of hexagonal cells, with offers to sell above the price and offers to buy below it" />
+    <meta property="og:image:alt" content="A chart of XLM's price beside an order book, with offers to sell above the price and offers to buy below it" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2308090a'/><g stroke='%23f7f8f8' stroke-width='1.6'><path fill='none' d='M10.5 6l4.8 2.8v5.4L10.500 17l-4.800-2.800V8.800z'/><path fill='none' d='M21.500 6l4.800 2.800v5.400L21.500 17l-4.800-2.800V8.800z'/><path fill='%236ea8ff' stroke='none' d='M16 15.500l5 2.900v5.800L16 27l-5-2.800v-5.800z'/></g></svg>" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2308090a'/><g stroke-width='1.6'><path stroke='%23e0686f' d='M11 6v20'/><path stroke='%2345b082' d='M21 6v20'/></g><rect x='8' y='10' width='6' height='11' fill='%23e0686f'/><rect x='18' y='9' width='6' height='11' fill='%2345b082'/></svg>" />
     <style>html { background: #08090a; }</style>
     <link rel="stylesheet" href="/src/about.css" />
   </head>
@@ -29,7 +29,8 @@
       <section class="first">
         <div>
           <h1>How Exchange works</h1>
-          <p class="lede">One contract holds the order book and matches the orders. You can look up every call to it. All the money is test money.</p>
+          <p class="lede">One contract holds the order book and matches the orders. All the money is test money.</p>
+          <p id="where" hidden>It's <code id="app"></code> on the session, where you can <a href="http://localhost:5172/docs/reference/http/#blocks">look up every call</a>.<span id="there" hidden> On Stellar its record is in <a id="home"></a>.</span></p>
         </div>
         <figure>
           <ul aria-label="An example of a book">
@@ -49,16 +50,44 @@
         <h2>Matching</h2>
         <div>
           <p>The best price goes first, then the oldest offer. An order that meets another trades at once, at the price of the one that was waiting. What's left waits in the book.</p>
-          <p>Calls that change the book run one at a time, so an offer can't be sold twice. A Flyby session aims for a hundred blocks a second while people use it.</p>
+          <p>Calls that change the book run one at a time, so an offer can't be sold twice. A Flyby session makes <a href="http://localhost:5172/status/">about a hundred blocks a second</a> while people use it.</p>
+        </div>
+      </section>
+
+      <section id="stellar">
+        <h2>Stellar's own order book</h2>
+        <div>
+          <p>Stellar has one built in. This one is on a session because of three things:</p>
+          <ul class="facts">
+            <li>A trade is answered in milliseconds, and the page shows how many. In our test from a home, a call took 76 ms at the median. We measured that on Tapline, another app of ours. On Stellar an order waits for the next ledger, and one closes about every five seconds.</li>
+            <li>You pay no fee to place or cancel an offer, and no wallet asks you each time. On Stellar each of these is a transaction that you sign and pay for.</li>
+            <li>A cancelled offer is gone as soon as the session has your call. On Stellar it can still be taken until the ledger closes.</li>
+          </ul>
+          <p>What you lose is Stellar's own checking. There, validators check every trade, and your money is in your own account until it trades. Here you trust one operator, and Stellar has only your deposits and what the market last saved. For real money, use Stellar's.</p>
+        </div>
+      </section>
+
+      <section id="record" hidden>
+        <h2>The record on Stellar</h2>
+        <div>
+          <p>The market saves its record on Stellar about once a minute while people trade. If somebody is there but nobody trades, that's every ten minutes. With nobody there it waits. A save after trades takes a block of its own, so your order may go in one block later.</p>
+          <p>Another contract on Stellar can call <code>market()</code>, but not while Flyby's hub is calling that contract, as in <code>flyby_action</code> or <code>flyby_undelegate</code>. It gets:</p>
+          <ul class="facts">
+            <li>The last price and when that was, the best offers and the number of trades so far.</li>
+            <li>The highest and lowest price, the volume, and the time they're counted from. Always read that time. A save without trades doesn't change it, and a save never reaches Stellar if the next one overtakes it.</li>
+            <li>The XLM and TESTUSD that the market holds, and what its open offers would take back.</li>
+          </ul>
+          <p>Stellar has the operator's word for all this, and no proof. Don't settle anything by the prices or the volume either: one person with two accounts can set them with small trades and offers.</p>
+          <p>Each new session starts a new record at a new address, and the old one goes on answering with what it had. So check how old the save is, and look the address up here again.</p>
         </div>
       </section>
 
       <section>
         <h2>Your money</h2>
         <div>
-          <p>The exchange keeps no balances and charges no fee. An offer hands over exactly what it promises. You're paid in the step in which it trades, and get it straight back when you cancel.</p>
+          <p>The exchange keeps no balance for you and charges no fee. When you place an offer, it takes exactly what you offer. You're paid the moment it trades. If you cancel, you get it straight back.</p>
           <p class="equation"><span>Tokens the contract holds</span><b>≥</b><span>What every open offer would pay out</span></p>
-          <p>Anything over that pays for the contract's storage, or is test dollars that came with it.</p>
+          <p>Anything above that pays for the contract's storage, or is test dollars the contract started with.</p>
         </div>
       </section>
 
@@ -66,7 +95,7 @@
         <h2>Logging in</h2>
         <div>
           <p>Log in with a Stellar wallet or a passkey, and you get 1,000 test XLM. A key in your browser then signs each order, so nothing asks you again.</p>
-          <p>You can cash out at any time, and only to the account you logged in with. The key stays in this browser, so come back with the same browser and account.</p>
+          <p>You can cash out at any time, and only to the account you logged in with. Deposit brings another 1,000 test XLM from there. The key stays in this browser, so come back with the same browser and account. If you clear the browser's data, what you have here is lost.</p>
         </div>
       </section>
 
@@ -87,20 +116,22 @@
       <section>
         <h2>Limits</h2>
         <dl>
-          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the one that promises the least goes, and its owner gets the money back. A promise 0.1% away from the best price counts for half, 0.2% away for a third, and so on.</dd></div>
+          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the smallest goes, and its owner gets the money back. An offer counts as smaller the further it is from the best price: half its size at 0.1% away, a third at 0.2%, and so on.</dd></div>
           <div><dt>16</dt><dd>Open offers one account may have.</dd></div>
-          <div><dt>0.2%</dt><dd>How far a market order may go past the worst price in its quote if the best offers move first.</dd></div>
+          <div><dt>0.2%</dt><dd>How far a market order may go past the last offer it would take, if the best offers move first. The worst price on the page has it in already.</dd></div>
+          <div><dt>1</dt><dd>Call in a block that can change the book. All orders and cancellations wait for a block of their own.</dd></div>
         </dl>
       </section>
 
-      <section>
+      <section id="trust">
         <h2>What you have to trust</h2>
         <ul class="facts">
           <li>One operator runs the session. It decides which order goes first, so it could hold yours back or act before you.</li>
-          <li>It also holds your money while that is on the session, and signs every cash-out. Stellar doesn't check its work.</li>
+          <li>It also holds your money while that is on the session, and signs every cash-out. Stellar doesn't check its work, but never pays out more of a token than was deposited.</li>
           <li>If it goes silent or the session is cleared, your balance and your offers are stuck.</li>
-          <li>This is an unaudited prototype on a test network.</li>
-          <li>TESTUSD is a token we made up. This page cashes out only XLM, so sell your dollars first.</li>
+          <li>The operator, the market maker and this page are all ours. Nearly every offer in the book is from our own program.</li>
+          <li>This is an unaudited prototype on a test network. Use test money only.</li>
+          <li>TESTUSD is a token we made up. You can cash it out to Stellar, where it's worth nothing, but you can't deposit it here again.</li>
         </ul>
       </section>
 
@@ -113,5 +144,6 @@
       <a href="http://localhost:5172">Built on Flyby</a>
       <a href="http://localhost:5172/apps/">More apps</a>
     </footer>
+    <script type="module" src="/src/about.ts"></script>
   </body>
 </html>

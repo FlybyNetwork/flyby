@@ -46,9 +46,9 @@ async function open(network: () => Promise<typeof TESTNET> = async () => TESTNET
   const { startSignIn, NotSignedIn } = (await import(`./signin.ts${at}`)) as typeof import("./signin.ts");
   module.restore();
   const button = new Element();
-  const signIn = startSignIn({ app: "app", name: "App", line: "", network, button: button as never, ...more });
+  const signIn = startSignIn(Object.defineProperties({ app: "app", name: "App", line: "", network, button: button as never }, Object.getOwnPropertyDescriptors(more)));
   const keys = account.playerKeys("app-test-keys", () => fresh);
-  return { signIn, button, NotSignedIn, keys };
+  return { signIn, button, NotSignedIn, keys, again: () => account.playerKeys("app-test-keys", () => "keys of nobody") };
 }
 /** Another tab wrote something. */
 const look = async (event = "storage") => {
@@ -267,6 +267,40 @@ test("an account with keys of its own has the page start over, and what was want
   assert.equal(signIn.wanted(), undefined);
 });
 
+test("a player goes along with whoever signs in with the dialog, if the app wants that, and the page goes on", async () => {
+  localStorage.setItem(`app-keys-${address}`, "older");
+  makes = async () => wallet(address);
+  const { signIn, keys } = await open(undefined, undefined, { goesAlong: () => true });
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  assert.equal((await need).address, address);
+  assert.deepEqual([page.reloads, stored()[`app-keys-${address}`], stored()["app-test-keys"]], [0, keys, undefined]);
+});
+
+test("the keys of a player who went along are off to nobody else before the app can sign with them, however that ends", async () => {
+  localStorage.setItem(`app-keys-${address}`, "older");
+  makes = async () => wallet(address);
+  const goesAlong = () => true;
+  const first = await open(undefined, undefined, { goesAlong });
+  const need = first.signIn.need();
+  await press("Create New Passkey Wallet");
+  await need;
+  // The app signs with them from here on, and may never hear that it worked.
+  assert(!Object.entries(stored()).some(([place, text]) => text === first.keys && place !== `app-keys-${address}`));
+  first.signIn.out();
+  leave();
+  makes = async () => wallet(another);
+  const second = await open(undefined, undefined, { goesAlong });
+  const wants = second.signIn.need();
+  await press("Create New Passkey Wallet");
+  await wants;
+  second.signIn.out();
+  leave();
+  const guest = await open();
+  assert.equal(new Set([first.keys, second.keys, guest.keys]).size, 3);
+  assert.deepEqual([stored()[`app-keys-${address}`], stored()[`app-keys-${another}`], stored()["app-test-keys"]], [first.keys, second.keys, guest.keys]);
+});
+
 test("a browser that keeps nothing signs in for this page only, and never starts over in vain", async () => {
   const { signIn } = await open();
   const set = localStorage.setItem;
@@ -322,6 +356,86 @@ test("signing out, or in as someone else, in another tab starts this one over", 
   assert.equal(page.reloads, 2);
 });
 
+test("nothing that another tab does changes a page that is busy, until it loads again", async () => {
+  localStorage.setItem(`app-keys-${address}`, "theirs");
+  const { signIn, keys, again } = await open(undefined, undefined, { isBusy: () => true });
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  for (const event of ["storage", "focus", "pageshow"]) await look(event);
+  assert.deepEqual([page.reloads, signIn.who, localStorage.getItem("app-test-keys")], [0, undefined, keys]);
+  localStorage.setItem(`app-keys-${another}`, keys);
+  localStorage.removeItem("app-test-keys");
+  assert.deepEqual([again(), localStorage.getItem("app-test-keys")], [keys, null]);
+  const next = await open();
+  assert.deepEqual([next.signIn.who?.address, next.keys], [address, "theirs"]);
+});
+
+test("a busy page has its keys outlast it, where all was cleared and another tab has made others since", async () => {
+  const { keys } = await open(undefined, undefined, { isBusy: () => true });
+  for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  await look("focus");
+  assert.deepEqual(stored(), {}, "none are put aside while nobody has others");
+  localStorage.setItem("app-test-keys", "of another tab");
+  for (let i = 0; i < 2; i++) await look();
+  assert.deepEqual([page.reloads, stored()], [0, { "app-test-keys": "of another tab", "app-older-guest-0": keys }]);
+});
+
+test("a guest whose account is another's game here hears after the page started over what waits for them, and once", async () => {
+  localStorage.setItem(`app-keys-${address}`, "theirs");
+  const stays = () => "A pot of 30";
+  const guest = await open(undefined, undefined, { stays });
+  assert.equal(guest.signIn.left, undefined);
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  await look();
+  assert.equal(page.reloads, 1);
+  leave();
+  const [first, second] = [await open(undefined, undefined, { stays }), await open(undefined, undefined, { stays })];
+  assert.deepEqual([first.keys, first.signIn.left, second.signIn.left], ["theirs", "A pot of 30", undefined]);
+  assert.equal(stored()["app-test-keys"], guest.keys, "and is there for whoever signs in next");
+});
+
+test("a guest whose keys went to another account while the tab slept is not told that they wait here", async () => {
+  await open(undefined, undefined, { stays: () => "A pot of 30" });
+  const keys = stored()["app-test-keys"]!;
+  localStorage.removeItem("app-test-keys");
+  Object.assign(localStorage, { [`app-keys-${another}`]: keys, "app-claims": "9", [`app-keys-${address}`]: "theirs" });
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  await look();
+  assert.equal(page.reloads, 1);
+  leave();
+  assert.equal((await open()).signIn.left, undefined);
+});
+
+test("an app that cannot answer yet keeps nobody from signing in or out", async () => {
+  const no = () => { throw new ReferenceError("Cannot access 'balance' before initialization"); };
+  makes = async () => wallet(address);
+  const { signIn } = await open(undefined, undefined, { get line() { return no(); }, arrival: no, stays: no, goesAlong: no });
+  const need = signIn.need();
+  await press("Create New Passkey Wallet");
+  assert.equal((await need).address, address);
+  assert.equal(dialog(), undefined);
+  body.all.find(({ tag, textContent }) => tag === "button" && textContent === "Log out")!.press();
+  assert.deepEqual([page.reloads, stored()["flyby-signed-in"]], [1, undefined]);
+  leave();
+  // Nor does a session that is not there keep the dialog from opening, also a second time.
+  const { signIn: other, NotSignedIn } = await open(no);
+  for (let i = 0; i < 2; i++) {
+    const asks = other.need();
+    await turns();
+    await press("Close");
+    await assert.rejects(asks, NotSignedIn);
+  }
+});
+
+test("a tab that slept while somebody came and went does not go on with keys that are an account's now", async () => {
+  const asleep = await open();
+  assert.notEqual(asleep.keys, null);
+  // Another tab's page, apart from what this one hears.
+  const other = "./account.ts?another";
+  ((await import(other)) as typeof import("./account.ts")).claim("app", address);
+  await look("focus");
+  assert.equal(page.reloads, 1);
+});
+
 test("signing out leaves the keys with the account, and the next page has new ones", async () => {
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
   const { signIn, keys } = await open();
@@ -372,7 +486,7 @@ function money() {
       at(1, WAY);
     },
   });
-  return { it, open: () => open(undefined, undefined, { arrival }) };
+  return { it, open: (more: Partial<SignInOptions> = {}) => open(undefined, undefined, { arrival, ...more }) };
 }
 /** Time goes on, a second at a time as whoever counts it down. */
 async function pass(seconds: number) {
@@ -430,6 +544,21 @@ test("the name is asked for after the money, and what they wanted goes on howeve
     signIn.out();
     leave();
   }
+});
+
+test("an app that shows no names asks for none, and goes on once the money is there", async () => {
+  slowly();
+  offers = () => assert.fail("no name is asked for");
+  const { it, open } = money();
+  const { signIn } = await open({ names: false });
+  let isIn = false;
+  void signIn.need().then(() => (isIn = true));
+  await press("Create New Passkey Wallet");
+  await pass(5);
+  assert.equal(isIn, false);
+  it.come();
+  await pass(3);
+  assert.deepEqual([isIn, dialog()], [true, undefined]);
 });
 
 test("an account that has money already sees the dialog close", async () => {

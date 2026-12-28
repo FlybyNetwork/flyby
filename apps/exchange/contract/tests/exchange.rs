@@ -1,9 +1,14 @@
 use exchange::*;
+use flyby_engine::*;
 use flyby_token::ERC20Client;
+use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 const FUND: i128 = 1_000_000_000_000;
 const LOT: i128 = 100;
+const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
+/// The number that the market's record goes by: nothing arrived before it.
+const ID: u64 = 1;
 const PLAYERS: [&str; 4] = ["alice", "bob", "carol", "dave"];
 
 fn who(name: &str) -> ContractAddress {
@@ -20,6 +25,17 @@ fn quote() -> ERC20Client {
 
 fn app() -> ExchangeClient {
     ExchangeClient::new(&who("exchange"))
+}
+
+fn port() -> FlybyPortClient {
+    FlybyPortClient::new(&who("port"))
+}
+
+fn link() -> Link {
+    Link {
+        port: Address::new(who("port")),
+        home: HOME,
+    }
 }
 
 fn buy(price: u64, lots: u64) -> NewOrder {
@@ -61,15 +77,28 @@ impl Market {
 
     fn with(names: &[&'static str]) -> Self {
         let env = TestEnvironment::no_cost();
+        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         let token = flyby_token::register_mock_contract(&env);
         token.deploy_contract_to(&who("base"));
         token.deploy_contract_to(&who("quote"));
-        exchange::register_mock_contract(&env).deploy_contract_to(&who("exchange"));
+        if std::env::var("BUILT").is_ok() {
+            // What is shipped, for `costs`.
+            let built = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../contracts/engine/exchange.rv32a"
+            );
+            let contract = load_rv32_contract(built);
+            env.setup_create_contract(&contract);
+            env.setup_create_deployment(&who("exchange"), &contract);
+        } else {
+            exchange::register_mock_contract(&env).deploy_contract_to(&who("exchange"));
+        }
         let m = Market {
             env,
             names: names.to_vec(),
         };
         m.run("owner", || {
+            port().initialize(&who("operator"));
             base().initialize(&who("owner"));
             quote().initialize(&who("owner"));
             app().initialize(
@@ -77,6 +106,7 @@ impl Market {
                 &Address::new(who("quote")),
                 LOT as u64,
                 5,
+                &link(),
             );
         })
         .assert_success();
@@ -121,6 +151,36 @@ impl Market {
         let result = self.run(name, move || app().cancel(order));
         self.env.advance_block();
         result
+    }
+
+    fn receive(&self, arrival: u64, app: StellarAddress, state: Vec<u8>) -> TransactResult {
+        let result = self.run("operator", move || {
+            let key = b"market".as_slice().try_into().unwrap();
+            let state = state.as_slice().try_into().unwrap();
+            let data = [].as_slice().try_into().unwrap();
+            port().receive(arrival, &who("exchange"), &app, key, state, data)
+        });
+        self.env.advance_block();
+        result
+    }
+
+    fn release(&self, by: &str, id: u64) -> TransactResult {
+        let release = move || FlybyAppClient::new(&who("exchange")).flyby_release(id);
+        let result = self.run(by, release);
+        self.env.advance_block();
+        result
+    }
+
+    /// Asks for a save this many seconds from now.
+    fn save_in(&self, seconds: u32) -> TransactResult {
+        self.at(self.now() + seconds);
+        let result = self.run("anyone", || app().save());
+        self.env.advance_block();
+        result
+    }
+
+    fn kept(&self) -> Kept {
+        self.run("anyone", || app().kept()).assert_return_as()
     }
 
     /// Starts a block at a second still to come.
@@ -376,7 +436,8 @@ fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
         .collect();
     m.send("alice", large, false).assert_success();
     for name in ["bob", "carol"] {
-        m.send(name, vec![sell(999, 5); MINE], true).assert_success();
+        m.send(name, vec![sell(999, 5); MINE], true)
+            .assert_success();
     }
     let book = m.check();
     assert_eq!((book.asks.len(), book.bids.len()), (DEPTH, 5));
@@ -461,16 +522,27 @@ fn an_order_whose_time_is_over_does_not_trade_and_its_owner_gets_it_back() {
 #[test]
 fn large_offers_far_from_the_market_do_not_push_out_those_near_it() {
     let m = Market::with(&["alice", "bob", "carol", "dave", "erin"]);
-    m.send("alice", vec![buy(1000, 5), buy(995, 5), sell(1010, 5), sell(1015, 5)], false)
-        .assert_success();
+    m.send(
+        "alice",
+        vec![buy(1000, 5), buy(995, 5), sell(1010, 5), sell(1015, 5)],
+        false,
+    )
+    .assert_success();
     for name in ["bob", "carol", "dave", "erin"] {
         // Each holds more of its token than those of alice do.
-        let far: Vec<_> = (0..MINE / 2).flat_map(|_| [buy(10, 600), sell(20_000, 50)]).collect();
+        let far: Vec<_> = (0..MINE / 2)
+            .flat_map(|_| [buy(10, 600), sell(20_000, 50)])
+            .collect();
         m.send(name, far, false).assert_success();
     }
     let book = m.check();
     assert_eq!((book.bids.len(), book.asks.len()), (DEPTH, DEPTH));
-    let near = |side: &[Order]| side.iter().take(2).map(|o| (o.price, o.lots)).collect::<Vec<_>>();
+    let near = |side: &[Order]| {
+        side.iter()
+            .take(2)
+            .map(|o| (o.price, o.lots))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(near(&book.bids), [(1000, 5), (995, 5)]);
     assert_eq!(near(&book.asks), [(1010, 5), (1015, 5)]);
 }
@@ -482,7 +554,8 @@ fn orders_a_little_behind_the_best_price_do_not_push_out_those_at_it() {
     let near: Vec<_> = (0..5).map(|i| sell(10_000 + 10 * i, 10)).collect();
     m.send("alice", near, false).assert_success();
     for name in ["bob", "carol"] {
-        m.send(name, vec![sell(10_190, 25); MINE], false).assert_success();
+        m.send(name, vec![sell(10_190, 25); MINE], false)
+            .assert_success();
     }
     let asks = m.check().asks;
     assert_eq!(asks.len(), DEPTH);
@@ -533,7 +606,7 @@ fn it_is_set_up_once_and_only_soundly() {
     let set_up = |quote: &'static str, lot| {
         m.run("mallory", move || {
             let (base, quote) = (Address::new(who("base")), Address::new(who(quote)));
-            app().initialize(&base, &quote, lot, 1);
+            app().initialize(&base, &quote, lot, 1, &link());
         })
     };
     set_up("quote", 1).fails(ExchangeError::AlreadyInitialized);
@@ -541,13 +614,14 @@ fn it_is_set_up_once_and_only_soundly() {
     assert_eq!((config.lot, config.least), (LOT as u64, 5));
 
     exchange::register_mock_contract(&m.env).deploy_contract_to(&who("another"));
-    for (quote, lot) in [("base", 1), ("quote", 0)] {
+    for (quote, lot) in [("base", 1), ("quote", 0), ("quote", 3)] {
         let result = m.run("mallory", move || {
             ExchangeClient::new(&who("another")).initialize(
                 &Address::new(who("base")),
                 &Address::new(who(quote)),
                 lot,
                 1,
+                &link(),
             );
         });
         result.fails(ExchangeError::BadConfig);
@@ -619,6 +693,137 @@ fn play(mut seed: u64) {
     assert_eq!(m.held("exchange"), (0, 0));
 }
 
+/// What Stellar was sent: the times and counts, and then the amounts.
+fn sent(result: &TransactResult) -> ([u64; 4], [i128; 10]) {
+    let events = result.filter_events::<CommitEvent>(&who("port"));
+    assert_eq!(events.len(), 1);
+    let state = events[0].payload().state.as_slice();
+    assert_eq!(state.len(), 192);
+    let part = |i: usize| state[32 + i * 16..][..16].try_into().unwrap();
+    (
+        std::array::from_fn(|i| u64::from_be_bytes(state[i * 8..][..8].try_into().unwrap())),
+        std::array::from_fn(|i| i128::from_be_bytes(part(i))),
+    )
+}
+
+/// The price of one whole token, for one of a lot.
+fn whole(price: i128) -> i128 {
+    price * 10_000_000 / LOT
+}
+
+#[test]
+fn stellar_gets_the_market_once_a_minute() {
+    let m = Market::new();
+    let began = m.kept().tally.from;
+    assert!((1..=m.now() as u64).contains(&began));
+    m.save_in(100).fails(ExchangeError::WrongRecord);
+    m.place("alice", sell(12, 50));
+    m.place("bob", buy(12, 10));
+    m.receive(ID, HOME, vec![]).assert_success();
+    assert!(m.kept().record.unwrap().saved > began);
+    m.save_in(50).fails(ExchangeError::TooSoon);
+    m.place("alice", sell(9, 5));
+    m.place("bob", buy(9, 5));
+    m.place("bob", buy(8, 30));
+    // Over by the time it is saved, and still owed to its owner.
+    let gone = NewOrder {
+        until: m.now() + 5,
+        ..buy(10, 7)
+    };
+    assert_eq!(m.place("carol", gone).open, 7);
+    m.run("dave", || base().transfer(&who("exchange"), 1))
+        .assert_success();
+    m.env.advance_block();
+    let (times, amounts) = sent(&m.save_in(60));
+    let Kept { tally, record } = m.kept();
+    // The trade from before the record came counts too, and `from` is not later than it.
+    assert_eq!(times, [record.unwrap().saved, began, 2, tally.at]);
+    let (held, owed) = (40 * LOT + 1, 8 * 30 + 10 * 7);
+    assert_eq!(amounts[..3], [whole(9), whole(12), whole(9)]);
+    assert_eq!(amounts[3..6], [15 * LOT, whole(8), whole(12)]);
+    assert_eq!(amounts[6..], [held, 40 * LOT, owed, owed]);
+    // The next one counts from there, and the last price stays.
+    m.save_in(1).fails(ExchangeError::TooSoon);
+    let (after, amounts) = sent(&m.save_in(60));
+    assert_eq!(after[1..], [times[0], 2, times[3]]);
+    assert_eq!(amounts[..4], [whole(9), 0, 0, 0]);
+    assert_eq!(m.held("exchange"), (held, owed));
+}
+
+#[test]
+fn a_save_changes_no_offer_and_can_share_a_block_with_a_trade() {
+    let m = Market::new();
+    m.receive(ID, HOME, vec![]).assert_success();
+    m.place("alice", sell(12, 50));
+    m.place("bob", buy(12, 10));
+    let book = m.check();
+    let (_, amounts) = sent(&m.save_in(60));
+    assert_eq!(m.check(), book);
+    assert_eq!(amounts[6..8], [40 * LOT; 2]);
+    // With nothing traded since, it leaves the book alone, and both go through.
+    m.at(m.now() + 60);
+    m.run("bob", || app().place(&vec![buy(12, 10)], false))
+        .assert_success();
+    let (_, amounts) = sent(&m.run("anyone", || app().save()));
+    m.env.advance_block();
+    assert_eq!(amounts[6..8], [40 * LOT; 2]);
+    assert_eq!(m.kept().tally.trades, 2);
+    assert_eq!(lots(&m.check().asks), [(12, 30)]);
+}
+
+#[test]
+fn the_record_goes_home_and_the_next_one_goes_on_from_it() {
+    let m = Market::new();
+    m.receive(ID, HOME, vec![]).assert_success();
+    m.place("alice", sell(12, 50));
+    m.place("bob", buy(12, 10));
+    m.release("alice", ID).fails(ExchangeError::NotAllowed);
+    m.release("operator", ID + 1)
+        .fails(ExchangeError::WrongRecord);
+    let (times, amounts) = sent(&m.release("operator", ID));
+    assert_eq!((times[2], amounts[0], amounts[3]), (1, whole(12), 10 * LOT));
+    m.release("operator", ID).fails(ExchangeError::WrongRecord);
+    m.save_in(100).fails(ExchangeError::WrongRecord);
+    // The market goes on meanwhile, and offers can leave.
+    m.place("bob", buy(12, 5));
+    m.send("alice", vec![], true).assert_success();
+    assert_eq!(m.held("exchange"), (0, 0));
+
+    let mut state = Vec::new();
+    for time in times {
+        state.extend(time.to_be_bytes());
+    }
+    for amount in amounts {
+        state.extend(amount.to_be_bytes());
+    }
+    let elsewhere = StellarAddress::Contract([9; 32]);
+    m.receive(ID + 1, elsewhere, state.clone())
+        .fails(ExchangeError::WrongRecord);
+    m.receive(ID + 1, HOME, vec![1; 5])
+        .fails(ExchangeError::WrongRecord);
+    m.receive(ID + 1, HOME, state.clone()).assert_success();
+    assert_eq!(m.kept().tally.trades, 2);
+    m.receive(ID + 2, HOME, state.clone())
+        .fails(ExchangeError::WrongRecord);
+    // A market of a new session knows the last price before anybody trades there.
+    let new = Market::new();
+    new.receive(ID, HOME, state).assert_success();
+    let tally = new.kept().tally;
+    assert_eq!((tally.trades, tally.last, tally.at), (1, 12, times[3]));
+}
+
+#[test]
+fn only_the_port_brings_the_record() {
+    let m = Market::new();
+    m.run("operator", || {
+        let empty = [].as_slice();
+        let key = b"market".as_slice().try_into().unwrap();
+        let (state, data) = (empty.try_into().unwrap(), empty.try_into().unwrap());
+        FlybyAppClient::new(&who("exchange")).flyby_receive(ID, &HOME, key, state, data)
+    })
+    .fails(ExchangeError::NotAllowed);
+}
+
 #[test]
 fn an_order_that_a_later_one_of_its_call_took_off_is_not_reported_as_open() {
     let open = |result: TransactResult| -> Vec<u64> {
@@ -642,6 +847,75 @@ fn an_order_that_a_later_one_of_its_call_took_off_is_not_reported_as_open() {
         [0, 5]
     );
     m.check();
+}
+
+/// `BUILT=1 cargo test -p exchange costs -- --ignored --nocapture` measures what was built last.
+#[test]
+#[ignore = "a measurement"]
+fn costs() {
+    let m = Market::new();
+    let measure = |what: &str, name: &str, orders: Vec<NewOrder>, replace: bool| {
+        let ran = m.run(name, move || {
+            let before = gas_remaining();
+            app().place(&orders, replace);
+            before - gas_remaining()
+        });
+        m.env.advance_block();
+        println!("{what}: {} gas", ran.assert_return_as::<u64>());
+    };
+    let ladder = |by: u64| -> Vec<NewOrder> {
+        let buys = (0..8).map(|i| buy(10_000 - by - i, 500));
+        buys.chain((0..8).map(|i| sell(10_010 + by + i, 500)))
+            .collect()
+    };
+    let now = |order: NewOrder| {
+        vec![NewOrder {
+            rest: false,
+            ..order
+        }]
+    };
+    measure(
+        "an offer in an empty book",
+        "bob",
+        vec![buy(9_000, 5)],
+        false,
+    );
+    measure("sixteen offers", "alice", ladder(0), true);
+    measure("the same moved", "alice", ladder(1), true);
+    measure("an offer beside them", "bob", vec![buy(9_001, 5)], false);
+    measure("a trade with one", "carol", now(buy(11_000, 100)), false);
+    measure("the next", "carol", now(sell(9_500, 100)), false);
+    measure("a trade with four", "carol", now(buy(11_000, 2_000)), false);
+    let bids = m.book().bids;
+    let id = bids.iter().find(|o| o.owner == who("bob")).unwrap().id;
+    let ran = m.run("bob", move || {
+        let before = gas_remaining();
+        app().cancel(id);
+        before - gas_remaining()
+    });
+    m.env.advance_block();
+    println!("a cancel: {} gas", ran.assert_return_as::<u64>());
+    for (name, by) in [("alice", 1), ("bob", 20), ("carol", 40), ("dave", 60)] {
+        m.send(name, ladder(by), true).assert_success();
+    }
+    let book = m.check();
+    assert_eq!((book.bids.len(), book.asks.len()), (DEPTH, DEPTH));
+    m.receive(ID, HOME, vec![]).assert_success();
+    m.at(m.now() + 60);
+    let ran = m.run("anyone", || {
+        let before = gas_remaining();
+        app().save();
+        before - gas_remaining()
+    });
+    m.env.advance_block();
+    println!("a save: {} gas", ran.assert_return_as::<u64>());
+    measure("a full book moved", "alice", ladder(2), true);
+    measure(
+        "a trade in a full book",
+        "bob",
+        now(buy(11_000, 100)),
+        false,
+    );
 }
 
 #[test]
