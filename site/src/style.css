@@ -330,6 +330,7 @@ article li::marker { color: var(--soft); }
 .opening { margin-top: clamp(2rem, 5vw, 3.6rem); margin-bottom: 1.6rem; }
 .opening h1 { max-width: 24ch; font-size: clamp(1.9rem, 3.2vw, 2.7rem); }
 .opening .lede { max-width: 44rem; }
+#keys { max-width: 44rem; margin-top: 1rem; }
 main.explorer > section:not(.opening) { margin-top: clamp(2.6rem, 4vw, 3.6rem); }
 #ledgers p, #testnet p { margin-top: 0.6rem; }
 #bars { display: flex; align-items: flex-end; gap: 2px; height: 8rem; margin-top: 1.2rem; border-bottom: 1px solid var(--edge-line); }

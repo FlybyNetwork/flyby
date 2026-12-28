@@ -39,6 +39,9 @@ For the players behind one address, Holdfast's bots have to run too: `node host/
 
 ## The way out
 
+For this recording and the council's, the hub was `contracts/stellar/flyby_hub.wasm` as of commit 4f2a6e8c, from before an operator
+could replace its keys. Another try deploys the file as it is now.
+
 `way-out.ts` starts an operator of its own on testnet, with new keys and a new hub, and kills it. It takes about 65 minutes, as the hub
 gives an operator 720 ledgers to answer. It uses ports 9871 and 9872, or the one you name and the next.
 
@@ -104,7 +107,7 @@ can use a little more than the file says.
 - **Tapline on XLM.** Every square on sale was tapped each three seconds, with the board's rows of $0.00005 and sales that end
   one second ahead. All ten hours gave back 85.0%, give or take 1.7, and the first eight 83.8%. It's one night of prices. The file
   also has the runs with the smaller squares of before, which gave back 87.9%, and 88.6% over all ten hours.
-- **The hub.** Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: no test
+- **The hub**, before it had `change_signers` and `accept_signers`. Of 104 changes, tests caught 94, and 8 did not build. The two they missed are at the exact limit: no test
   sets a session address of exactly 200 bytes, or commits a state of exactly 4,096. Tests do refuse longer ones.
 - **The build.** Only Dice and Predict were built for this, not every contract. CI compares hashes of each contract's source and
   of the built files with `contracts/sources.txt`, which only a build writes. So it notices a source changed without a
