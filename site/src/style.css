@@ -479,6 +479,8 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   .exit li::before { top: 0.45rem; }
   #checks > div { grid-template-columns: 1.4rem 1fr; }
   #checks dd { grid-column: 2; }
+  /* While a table has only a note, its headings would push that off the screen. */
+  table:has(td[colspan]) thead { display: none; }
   /* A table too wide for a phone, one cell under the other. */
   .reach { min-width: 0; }
   .reach thead { display: none; }
