@@ -4,6 +4,10 @@ use tapline::odds::{Market, multiplier};
 use tapline::*;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/pairs.rs"]
+mod pairs;
+use pairs::every_two_in_one_block;
+
 /// Seconds.
 const WEEK: u64 = 7 * 86_400;
 const SECOND: u64 = 1_000_000_000;
@@ -1609,4 +1613,62 @@ fn odds_hold_at_the_edges() {
             }
         }
     }
+}
+
+#[test]
+fn whatever_two_calls_share_a_block_the_pool_holds_what_it_owes() {
+    every_two_in_one_block::<Game>(
+        &[
+            ("a tap", |g| g.tap("bob", 5, ROW_NOW, 100, 0)),
+            ("a tap that won is paid", |g| {
+                g.settle("alice", 2, ROW_NOW + 2)
+            }),
+            ("a tap that lost is closed", |g| {
+                g.settle("bob", 2, ROW_NOW - 3)
+            }),
+            ("a column closes", |g| g.close(2)),
+            ("the owner withdraws", |g| {
+                g.run("owner", || app().withdraw(FUND / 2))
+            }),
+        ],
+        || {
+            let g = Game::kept();
+            g.open(2);
+            g.open(5);
+            g.tap("alice", 2, ROW_NOW + 2, 100, 0).assert_success();
+            g.tap("bob", 2, ROW_NOW - 3, 100, 0).assert_success();
+            // Never settled: what she may win is there to be lost, should alice be paid twice.
+            g.tap("carol", 2, ROW_NOW + 2, 100, 0).assert_success();
+            g.next_block();
+            for second in 1..=15 {
+                g.price(
+                    second * 1000 + 100,
+                    PRICE + if second >= 10 { 2 * ROW } else { 0 },
+                );
+            }
+            g
+        },
+        |g| g.next_block(),
+        |g| {
+            let (totals, rooms) = (
+                g.totals(),
+                [2, 5]
+                    .iter()
+                    .filter_map(|column| g.room(*column))
+                    .sum::<i128>(),
+            );
+            assert_eq!(totals.held, g.free() + rooms + totals.owed);
+            let (won, lost) = (ROW_NOW + 2, ROW_NOW - 3);
+            let taps = [
+                ("alice", 2, won),
+                ("carol", 2, won),
+                ("bob", 2, lost),
+                ("bob", 5, ROW_NOW),
+            ];
+            let open = taps
+                .iter()
+                .filter_map(|(name, column, row)| g.tap_of(name, *column, *row));
+            assert_eq!(totals.owed, open.map(|tap| tap.payout).sum::<i128>());
+        },
+    );
 }

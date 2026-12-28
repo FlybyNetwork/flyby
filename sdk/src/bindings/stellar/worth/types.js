@@ -1,14 +1,25 @@
 /**
- * Error Enum: Error
- */
+* The first four are the guard's.
+*/
 export const Error = {
     /**
-     * One of the oracles does not have the asset, or no price above zero for it.
+     * Fewer than three oracles have a price that is not stale.
      */
-    1: { message: "NoPrice" },
-    2: { message: "TooOld" },
+    1: { message: "TooFew" },
     /**
-     * The two are over 10% apart.
+     * Three have one, but not three that agree.
      */
-    3: { message: "Disagree" }
+    2: { message: "Apart" },
+    /**
+     * The guard does not have the asset.
+     */
+    3: { message: "Unknown" },
+    /**
+     * The guard could not ask one of its oracles.
+     */
+    4: { message: "Failed" },
+    /**
+     * The amount times the price does not fit.
+     */
+    5: { message: "TooLarge" }
 };
