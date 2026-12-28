@@ -88,6 +88,8 @@ export interface SessionOptions {
   hub?: string;
   port: number;
   blockMs: number;
+  /** The same until something else sets its speed. */
+  openingMs?: number;
   /** Where the members of the council answer, and how many must sign with the operator
    * among them. Fixed once the session is set up. */
   council?: { urls: string[]; threshold: number };
@@ -147,7 +149,7 @@ export async function startSession(options: SessionOptions) {
   let node: Awaited<ReturnType<typeof startNode>>;
   try {
     keys = loadKeys(dir);
-    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
+    node = await startNode({ ...options, blockMs: options.openingMs ?? options.blockMs, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
     throw e;

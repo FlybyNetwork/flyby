@@ -18,6 +18,10 @@ const LINGER_MS = 300_000;
 const FAR_BEHIND = 300;
 /** It is not waited for longer than this between blocks, which is still quick to play at. */
 const WAIT_MS = 100;
+/** While a session with a council opens, a block comes this seldom: its members can only start once it is open, and have to run all of them. */
+export const OPENING_MS = 250;
+/** Its members are given this long to come before it goes on at full speed without them. */
+const COMING_MS = 30_000;
 /** An engine that makes a block when a call comes leaves this much between two. */
 export const GAP_MS = 2;
 /** Without calls it makes one this often: slowly for a council that is behind, as it has to run each, and while calls make them. */
@@ -60,12 +64,15 @@ export function startPace(
   let busy = false;
   let counted = { calls: sent(), at: performance.now() };
   let blockMs = fastMs;
+  // One that makes blocks on demand has made few while it opened.
+  const isAhead = !!behind && !onDemand;
   /** The most that the council can keep up with, as far as we know. */
-  let quickMs = fastMs;
+  let quickMs = isAhead ? Math.max(fastMs, WAIT_MS) : fastMs;
+  let comingUntil = isAhead ? performance.now() + COMING_MS : 0;
   /** Unknown is not enough: with too few members there, what they have to run grows with each block. */
   let keepsUp = !behind;
-  /** What the engine was last told. It starts at full speed. */
-  let told = JSON.stringify({ ...driver(fastMs), ...(onDemand && { heartbeatMilliseconds: HEARTBEAT_MS }) });
+  /** What the engine was last told. It starts at full speed, or slowly for a council. */
+  let told = isAhead ? "" : JSON.stringify({ ...driver(fastMs), ...(onDemand && { heartbeatMilliseconds: HEARTBEAT_MS }) });
   /** A change without an answer may have been made. */
   let unsure = false;
   let change = Promise.resolve();
@@ -136,6 +143,8 @@ export function startPace(
 
   async function wait() {
     const blocks = await behind?.().catch(onError);
+    if (blocks !== undefined) comingUntil = 0;
+    else if (performance.now() < comingUntil) return;
     if (blocks === undefined) quickMs = fastMs;
     else if (blocks > FAR_BEHIND) quickMs = Math.max(fastMs, Math.min(WAIT_MS, Math.ceil(quickMs * 1.5)));
     else if (blocks < FAR_BEHIND / 3) quickMs = Math.max(fastMs, Math.floor(quickMs / 1.5));

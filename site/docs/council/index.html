@@ -69,9 +69,9 @@
       <li>With four or more, one can be off for a few days and catch up.</li>
       <li>While too few are up, play goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
-      <li>A commit or a cash-out waits until enough of them have run its block. A new session opens faster than members follow, so
-        its first commits can wait a minute. On a busy PC with two members and the engine that <code>npm start</code> installs, members ran 17 blocks a second,
-        and a commit took 45&nbsp;s instead of 9.</li>
+      <li>A commit or a cash-out waits until enough of them have run its block. A new session opens slowly
+        for its members, but its first commits still take longer. On a busy PC with two members and the engine that <code>npm start</code> installs,
+        the first two took about 22 and 15&nbsp;s.</li>
     </ul>
     <p>A member needs as much memory, disk and speed as the session. Start them together.</p>
   </section>
