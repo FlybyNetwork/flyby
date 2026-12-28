@@ -1,11 +1,12 @@
 // Does what somebody without this repository does: makes a project with npx in an empty folder, follows
 // /docs/first-app/ in it, then builds, tests and typechecks it.
+// After that it updates the project to a newer SDK with newer crates, and uses both.
 // The packed SDK comes from a server here instead of the site, and the Rust crates from the last commit instead of GitHub.
 // Usage: npm run check:create [-- --keep]
 
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -15,11 +16,12 @@ import { FILE, pack } from "./pack.ts";
 
 const root = join(import.meta.dirname, "..");
 const at = mkdtempSync(join(tmpdir(), "flyby-create-"));
-const sdk = pack();
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+let sdk = pack(git(root, "rev-parse", "HEAD"));
 const server = createServer((_, res) => res.end(sdk)).listen(0, "127.0.0.1");
 await once(server, "listening");
 const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${FILE}`;
-execFileSync("git", ["clone", "-q", "--bare", root, join(at, "flyby")]);
+git(root, "clone", "-q", "--bare", root, join(at, "flyby"));
 
 const env = {
   ...process.env,
@@ -33,6 +35,17 @@ async function run(folder: string, command: string, ...args: string[]) {
   const [code] = await once(spawn(command, args, { cwd: join(at, folder), env, stdio: ["ignore", "inherit", "inherit"] }), "exit");
   if (code !== 0) throw new Error(`${command} ${args.join(" ")} failed. It is still in ${at}`);
 }
+/** Packs a next commit in which the SDK and both crates have something new. */
+async function newer(): Promise<Buffer<ArrayBuffer>> {
+  const next = join(at, "next");
+  git(at, "clone", "-q", join(at, "flyby"), next);
+  symlinkSync(join(root, "node_modules"), join(next, "node_modules"));
+  appendFileSync(join(next, "sdk/src/index.ts"), "export const NEWER = 1;\n");
+  for (const crate of ["engine/sdk", "stellar/sdk"]) appendFileSync(join(next, crate, "src/lib.rs"), "\n/// New.\npub const NEWER: u32 = 1;\n");
+  git(next, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-qam", "newer");
+  git(next, "push", "-q");
+  return (await import(join(next, "sdk/pack.ts"))).pack(git(next, "rev-parse", "HEAD"));
+}
 try {
   await run(".", "npx", "--yes", url, "garden", url);
   followTutorial(join(at, "garden"));
@@ -41,6 +54,14 @@ try {
   await run("garden/engine", "cargo", "test", "-q");
   await run("garden/stellar", "cargo", "test", "-q");
   await run("garden", "npm", "run", "build", "-w", "@flyby/garden");
+
+  sdk = await newer();
+  await run("garden", "npm", "run", "update");
+  appendFileSync(join(at, "garden/apps/garden/contract/src/lib.rs"), "\nconst _: u32 = flyby_engine::NEWER;\n");
+  appendFileSync(join(at, "garden/apps/garden/stellar/src/lib.rs"), "\nconst _: u32 = flyby_stellar::NEWER;\n");
+  writeFileSync(join(at, "garden/apps/garden/src/newer.ts"), 'import { NEWER } from "@flyby/sdk";\nconsole.log(NEWER);\n');
+  await run("garden", "npm", "run", "contracts");
+  await run("garden", "npm", "run", "check");
 } finally {
   server.close();
 }

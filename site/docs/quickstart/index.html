@@ -28,8 +28,9 @@ npm run setup        # once: the session's compiler, which takes some minutes
 npm run contracts    # again after you change a contract
 npm run dev</code></pre>
 <p>To add only the TypeScript SDK to a project you have:</p>
-<pre data-name="Your project"><code>npm install https://flyby.network/flyby-sdk.tgz
-npm pkg set type=module</code></pre>
+<pre data-name="Your project"><code>npm pkg set type=module overrides.axios=1.23.0
+npm install https://flyby.network/flyby-sdk.tgz</code></pre>
+<p>The override replaces the older <code>axios</code> that Stellar's SDK asks for, which <code>npm audit</code> warns about.</p>
 <p>This reads our public session. Run it with <code>node first.ts</code>.</p>
 <pre data-name="first.ts"><code>import { engineAddress, openFlyby } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -48,8 +49,16 @@ cargo add --git https://github.com/FlybyNetwork/flyby flyby-stellar</code></pre>
 cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
 <ul>
 <li>A session contract needs more in its <code>Cargo.toml</code> and a nightly Rust. Copy <code>engine</code> and <code>apps/garden/contract</code> from the project above.</li>
-<li>The SDK's file changes with this site and has no version numbers yet. After a change <code>npm ci</code> may refuse it: run <code>npm install</code> with the address again. To stay on one, keep the file in your project and install it from there.</li>
-<li><code>Cargo.lock</code> keeps the crates at one commit until you run <code>cargo update</code>.</li>
+<li>The crates change with the session. In your own <code>Cargo.toml</code>, add <code>rev = "…"</code> with a commit, so that yours don't change by themselves. A project made with <code>npx</code> has that.</li>
+</ul>
+<h3 id="update">Update a project</h3>
+<p>The SDK, the crates and the engine belong together, and nothing in your project changes until you ask for it. This one command, in the folder of a project made with <code>npx</code>, moves all of them to today's:</p>
+<pre data-name="Your project"><code>npm run update</code></pre>
+<ul>
+<li>Then run <code>npm run setup</code> and <code>npm run contracts</code>. <code>npm run dev</code> deploys the contracts anew, and what users left in the old ones stays there.</li>
+<li>Contracts run only on the engine they were built for. When we move the public session to a new engine, it starts empty, and your app doesn't work there until you've done this. A change in Thruput's or Stellar's own SDK can also mean changes in your code. The <a href="/docs/changelog/">changelog</a> says so.</li>
+<li>The files right in <code>apps</code> are yours, and an update leaves them alone. The new ones are in <code>node_modules/@flyby/sdk/template/apps</code>.</li>
+<li>The address always has the newest file, so <code>npm ci</code> on another computer fails once it has changed. To stay on one, save the file in your project and run <code>npm install ./flyby-sdk.tgz &amp;&amp; npx flyby update</code>.</li>
 </ul>
 <p>The rest of this page is for a copy of the repository.</p>
 </section>

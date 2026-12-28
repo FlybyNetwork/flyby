@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 import { bringUp, few, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
+import { FILE } from "./sdk/pack.ts";
 
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
@@ -196,6 +197,8 @@ async function build(name: string, cwd: string) {
   await finish(name, cwd, [vite, "build", "--logLevel", "warn", "--outDir", made, "--emptyOutDir"]);
   // A page opened before still asks for the old parts it loads later.
   if (existsSync(served)) cpSync(join(served, "assets"), join(made, "assets"), { recursive: true, force: false });
+  // The SDK's file, which sdk/release.ts makes and not this build.
+  if (existsSync(join(served, FILE))) cpSync(join(served, FILE), join(made, FILE));
   const old = `${served}.old`;
   rmSync(old, { recursive: true, force: true });
   if (existsSync(served)) renameSync(served, old);

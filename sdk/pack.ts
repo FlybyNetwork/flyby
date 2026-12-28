@@ -1,16 +1,17 @@
 // The SDK as one file that npm installs from an address: compiled, with types, and with a project for `npx` to copy.
-// The site's build serves it as /flyby-sdk.tgz. Usage: node sdk/pack.ts <folder>
+// sdk/release.ts makes the one for the site.
 
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NAME } from "./src/create.ts";
+import { NAME, REPOSITORY } from "./src/project.ts";
 
 const root = join(import.meta.dirname, "..");
 export const FILE = "flyby-sdk.tgz";
 
-export function pack() {
+/** `rev` is the commit on GitHub that a project takes the crates from. */
+export function pack(rev: string) {
   const at = mkdtempSync(join(tmpdir(), "flyby-sdk-"));
   try {
     const bindings = "sdk/src/bindings";
@@ -37,7 +38,7 @@ export function pack() {
       },
     }, null, 2));
     cpSync(join(root, "LICENSE"), join(at, "LICENSE"));
-    execFileSync(process.execPath, [join(root, "new.ts"), NAME, "--out", join(at, "template")], { stdio: ["ignore", "inherit", "inherit"] });
+    execFileSync(process.execPath, [join(root, "new.ts"), NAME, "--out", join(at, "template"), "--rev", rev], { stdio: ["ignore", "inherit", "inherit"] });
     const made = execFileSync("npm", ["pack", "--ignore-scripts", "--loglevel", "error", "--pack-destination", at], { cwd: at, encoding: "utf8" }).trim();
     return readFileSync(join(at, made));
   } finally {
@@ -45,4 +46,21 @@ export function pack() {
   }
 }
 
-if (import.meta.main) writeFileSync(join(process.argv[2] ?? ".", FILE), pack());
+/** The newest commit that anybody can get from GitHub, if it has the same crates as this checkout. */
+export function publicCommit(repository = REPOSITORY, checkout = root) {
+  const at = mkdtempSync(join(tmpdir(), "flyby-public-"));
+  // Without this computer's settings and logins.
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
+  // A tree's id goes by what is in it, so it is the same in our copy of the repository as on GitHub.
+  const crates = (cwd: string, commit: string) => ["engine", "stellar"].map((side) => git(cwd, "rev-parse", `${commit}:${side}`)).join();
+  try {
+    if (git(checkout, "status", "--porcelain", "engine", "stellar")) throw new Error("engine or stellar has changes that are not committed");
+    git(at, "init", "-q", "--bare");
+    git(at, "fetch", "-q", "--depth", "1", repository, "refs/heads/main");
+    if (crates(at, "FETCH_HEAD") !== crates(checkout, "HEAD")) throw new Error(`The newest commit of ${repository} has other crates than this checkout`);
+    return git(at, "rev-parse", "FETCH_HEAD");
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
+}

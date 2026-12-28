@@ -138,7 +138,7 @@ New in 2026:
 
 - **Protocol 30.** All 16 contracts in `contracts/stellar` are built for it, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L13).
   `stellar contract info env-meta --wasm contracts/stellar/flyby_hub.wasm` prints the protocol. The clients use
-  [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L15).
+  [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L13).
 - **Passkey accounts.** Signing up makes a contract account with Smart Account Kit, which runs [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8)
   ([its hash](https://github.com/stellar/smart-account-kit/blob/main/docs/deployments-stellar-accounts-0.8-2026-10-25.md)).
   [One such account](https://testnet.steexp.com/contract/CCJCR64JGUM2SBB4YLLIA5CCDHU47TGJ7MNPYHX32PKJKRPSSOAYLW6R) got Tapline's cash-out below.

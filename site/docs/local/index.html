@@ -24,6 +24,8 @@
 <p>If port 8787 is taken, add <code>--port 9000</code> and run your app with these instead of <code>npm run dev</code>:</p>
 <pre data-name="In apps/garden"><code>node deploy.ts --gateway http://127.0.0.1:9000 --replace
 VITE_GATEWAY=http://127.0.0.1:9000 npx vite --host 127.0.0.1 --port 5180</code></pre>
+<p>A <a href="/docs/quickstart/#your-own-project">project of your own</a> uses our public session, unless you name this one:</p>
+<pre data-name="Your project"><code>VITE_GATEWAY=http://127.0.0.1:8787 npm run dev</code></pre>
 </section>
 <section id="look-inside">
 <h2>Inspect a session</h2>

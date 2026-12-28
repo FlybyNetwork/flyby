@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { isBuiltin } from "node:module";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { pack } from "../../sdk/pack.ts";
+import { pack, publicCommit } from "../../sdk/pack.ts";
+import { whyNotCalled } from "../../sdk/src/project.ts";
 import { snippets } from "./snippets.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -14,7 +15,15 @@ const at = mkdtempSync(join(root, ".tools/sdk-test-"));
 after(() => rmSync(at, { recursive: true, force: true }));
 const sdk = join(at, "node_modules/@flyby/sdk");
 mkdirSync(sdk, { recursive: true });
-execFileSync("tar", ["-xz", "--strip-components", "1", "-C", sdk], { input: pack() });
+const REV = "0123456789".repeat(4);
+const secret = join(root, "apps/starter/.env.sdk-test");
+writeFileSync(secret, "KEY=1");
+try {
+  execFileSync("tar", ["-xz", "--strip-components", "1", "-C", sdk], { input: pack(REV) });
+} finally {
+  rmSync(secret);
+}
+const template = join(sdk, "template");
 const about = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
 
 const quickstart = readFileSync(join(root, "site/docs/quickstart/index.html"), "utf8");
@@ -55,14 +64,52 @@ test("the quickstart names the versions that the crates need", () => {
     const [, version] = readFileSync(join(root, side, "Cargo.toml"), "utf8").match(new RegExp(`^${crate} = "=(.+)"$`, "m"))!;
     assert(quickstart.includes(`${crate}@=${version}`), `${crate} ${version}`);
   }
+  assert(quickstart.includes(`overrides.axios=${JSON.parse(readFileSync(join(root, "package.json"), "utf8")).overrides.axios}\n`));
+});
+
+test("the project in it takes every crate of ours from one commit, and nothing private is in it", () => {
+  for (const side of ["engine", "stellar"]) {
+    const crates = readFileSync(join(template, side, "Cargo.toml"), "utf8").match(/^flyby-.+$/gm)!;
+    assert(crates.length > 1 && crates.every((line) => line.endsWith(`, rev = "${REV}" }`)), crates.join("\n"));
+    assert.doesNotMatch(readFileSync(join(template, side, "Cargo.lock"), "utf8"), /^name = "flyby-/m);
+    assert.match(readFileSync(join(template, side, "Cargo.lock"), "utf8"), /^source = /m);
+  }
+  const files = readdirSync(sdk, { recursive: true, encoding: "utf8" });
+  assert.deepEqual(files.filter((file) => /(^|\/)(\.env|data\/|.*\.(pem|key)$)/.test(file)), []);
+});
+
+test("a project can't be called like something in it", () => {
+  for (const name of ["sdk", "hub", "stellar", "engine", "dice", "counter", "vite", "typescript", "syn", "main", "trip", "fn", "test", "update", "node_modules", "Garden", ""]) assert(whyNotCalled(name, template), name);
+  for (const name of ["garden", "chess", "auctions", "yourapp"]) assert.equal(whyNotCalled(name, template), undefined, name);
+});
+
+test("a commit counts only if anybody can get it and it has the same crates, whatever its number", () => {
+  const [ours, theirs] = [join(at, "ours"), join(at, "theirs")];
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  for (const [repository, readme] of [[ours, "ours"], [theirs, "theirs"]] as const) {
+    for (const side of ["engine", "stellar"]) {
+      mkdirSync(join(repository, side), { recursive: true });
+      writeFileSync(join(repository, side, "Cargo.toml"), side);
+    }
+    writeFileSync(join(repository, "README"), readme);
+    git(repository, "init", "-q", "-b", "main");
+    git(repository, "add", ".");
+    git(repository, "commit", "-qm", readme);
+  }
+  assert.equal(publicCommit(theirs, ours), git(theirs, "rev-parse", "HEAD"));
+  writeFileSync(join(ours, "engine/Cargo.toml"), "newer");
+  assert.throws(() => publicCommit(theirs, ours), /not committed/);
+  git(ours, "commit", "-qam", "newer");
+  assert.throws(() => publicCommit(theirs, ours), /other crates/);
+  assert.throws(() => publicCommit(join(at, "nowhere"), ours));
 });
 
 test("the project in it has every file that its code imports", () => {
-  const template = join(sdk, "template");
   const files = readdirSync(template, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
   assert(files.length > 10);
   const missing = files.flatMap((file) =>
     [...readFileSync(join(template, file), "utf8").matchAll(/ from "(\.\.?\/[^"]+)"/g)].map(([, path]) => join(dirname(file), path!)).filter((path) => !existsSync(join(template, path))));
-  // These come from building its contracts.
-  assert.deepEqual([...new Set(missing)].sort(), ["apps/yourapp/src/bindings/index.js", "apps/yourapp/src/yourapp.ts"]);
+  // This comes from building its contracts.
+  assert.deepEqual([...new Set(missing)].sort(), ["apps/yourapp/src/yourapp.ts"]);
 });

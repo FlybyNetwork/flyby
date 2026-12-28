@@ -111,7 +111,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <h2><code>POST /names</code></h2>
 <ul>
 <li>A player sets their own with <code>key</code>, <code>name</code>, <code>at</code> and <code>signature</code>. <code>at</code> is the time in milliseconds, at most five minutes off and later than the last. The engine key signs <code>nameMessage(name, at)</code> from <code>@flyby/sdk</code>. Key and signature are base58.</li>
-<li>A name has 2 to 16 characters of one alphabet, and bad words are refused. A player can change it five times an hour.</li>
+<li>A name has 2 to 16 characters of one alphabet, and bad words are refused. A page may check that first, but the gateway decides in the end. A player can change it five times an hour.</li>
 </ul>
 </section>
 <section id="background">
