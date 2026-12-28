@@ -246,6 +246,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     status,
     client,
 
+    /** Tell it of a block that you heard of elsewhere, as from the session's status. Within two seconds of one, a call needs no trip to ask for the newest. */
+    saw,
+
     /** A session key: it signs on the engine only and never holds anything on Stellar. */
     wallet(seed: Uint8Array): Wallet {
       const signer = Ed25519Signer.fromSeed(seed);
