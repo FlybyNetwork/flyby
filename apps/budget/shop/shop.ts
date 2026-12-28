@@ -75,7 +75,7 @@ export class Shop {
   #feed: Feed;
   #files: Files;
   #sold = new Map<bigint, Sold>();
-  #waiting = new Map<bigint, Payment[]>();
+  #waiting = new Map<bigint, (Payment & { nth: number })[]>();
   /** The newest block that had a payment. */
   #seen = -1n;
 
@@ -89,17 +89,23 @@ export class Shop {
     return this.#waiting.size > 0;
   }
 
-  /** Those that it answered before are not taken again, also where a budget's file is gone. */
+  /** Takes payments, a block's all at once and in their order. Those that it answered before are not taken again, also where a budget's file
+   * is gone. */
   take(paid: Payment[]) {
+    const counts = new Map<string, number>();
     for (const one of paid) {
-      if (one.block > this.#seen) this.#seen = one.block;
+      const place = `${one.budget} ${one.block}`, nth = (counts.get(place) ?? 0) + 1;
+      counts.set(place, nth);
       const queue = this.#waiting.get(one.budget) ?? [];
-      const last = queue.at(-1)?.block ?? BigInt(this.#of(one.budget).block);
-      if (one.block <= last) continue;
+      const last = queue.at(-1) ?? this.#of(one.budget), block = BigInt(last.block);
+      if (one.block < block || (one.block === block && nth <= (last.nth ?? Infinity))) continue;
       // The same list, as `answer` may be at it.
-      queue.push(one);
+      queue.push({ ...one, nth });
       this.#waiting.set(one.budget, queue);
     }
+    // Only now, as a file that can't be read ends this early.
+    const newest = paid.at(-1)?.block ?? -1n;
+    if (newest > this.#seen) this.#seen = newest;
   }
 
   /** Answers what it can. What has no second left to sell waits for the next, and so does what could not be written down. */
@@ -107,7 +113,7 @@ export class Shop {
     for (const [budget, queue] of this.#waiting) {
       let [sold, done] = [this.#of(budget), 0];
       for (; done < queue.length; done++) {
-        const { order, amount, block } = queue[done]!;
+        const { order, amount, block, nth } = queue[done]!;
         if (amount >= PRICE) {
           const found = await next(this.#feed, sold);
           if (!found) break;
@@ -118,7 +124,7 @@ export class Shop {
             bought: [...sold.bought, { order: String(order), second, low, high }].slice(-KEPT),
           };
         }
-        sold = { ...sold, paid: String(BigInt(sold.paid) + amount), block: String(block) };
+        sold = { ...sold, paid: String(BigInt(sold.paid) + amount), block: String(block), nth };
       }
       if (!done) continue;
       this.#files.write(budget, sold);
@@ -164,6 +170,8 @@ export function open(
   { report, alive }: { report(event: object): void; alive(at: number): void },
 ) {
   let [isBusy, isWanted, last, signed]: [boolean, boolean, string, number] = [false, false, "", 0];
+  /** What `look` found and the shop could not take, as it gives most of it only once. */
+  let found: Payment[] = [];
   async function act() {
     isWanted = true;
     if (isBusy) return;
@@ -171,23 +179,34 @@ export function open(
     while (isWanted) {
       isWanted = false;
       try {
-        shop.take(await look());
+        shop.take(found);
+        found = await look();
+        shop.take(found);
+        found = [];
         await shop.answer();
         last = "";
         if (Date.now() - signed >= SIGN_MS) alive((signed = Date.now()));
       } catch (e) {
-        const why = String(e);
-        if (why !== last) report({ kind: "trouble", why });
-        last = why;
+        trouble(e);
       }
     }
     isBusy = false;
   }
+  function trouble(e: unknown) {
+    const why = String(e);
+    if (why !== last) report({ kind: "trouble", why });
+    last = why;
+  }
   const tidy = () => {
-    shop.rest();
-    files.serve(10 * MINUTE_MS);
-    // Not before it has seen what was paid.
-    if (signed) shop.drop(OLD_MS);
+    try {
+      shop.rest();
+      files.serve(10 * MINUTE_MS);
+      // Not before it has seen what was paid.
+      if (signed) shop.drop(OLD_MS);
+    } catch (e) {
+      // Such as a page that is being swapped. The next time does it all.
+      trouble(e);
+    }
   };
   files.serve(OLD_MS);
   // Before the page is built, which takes the file along.

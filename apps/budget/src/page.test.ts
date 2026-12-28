@@ -554,8 +554,12 @@ test("the page's program pays only while the shop is open and has answered all b
   passed += 4000;
   await again();
   assert.equal(text("pace"), "The program waits until the shop has answered its last 10 payments.");
+  passed += 60_000;
+  await again();
+  assert.match(text("pace"), /10 payments\. If that takes too long, end the budget to get the rest back\.$/);
   sold[`/shop/${app}/7.json`] = got(1);
-  while (!(await mayPay())) await wait(5);
+  // After a while it asks only now and then.
+  while (!(await mayPay())) await again().then(() => wait(5));
   sign = () => ({ app, address: toBase58(shop), at: Date.now() - 60_000 });
   // It asks for the shop itself, as a hidden tab's timers are late.
   [ahead, passed] = [ahead + 60_000, passed + 6000];
@@ -715,6 +719,33 @@ test("after a budget that wasn't signed, or for somebody else, it looks again", 
   await part("open").click();
   assert.equal(asked, 6);
   Object.assign(who, { address: mine, how: "wallet" });
+});
+
+test("a budget that they opened elsewhere meanwhile ends the one that waits for the second press", async (t) => {
+  t.after(() => { who.how = "wallet"; });
+  sessionStorage.removeItem(OPENING);
+  who.how = "passkey";
+  await visit(undefined);
+  does.find = async () => { passed += 2100; };
+  await part("open").click();
+  assert.ok(sessionStorage.getItem(OPENING));
+  passed += 31_000;
+  does.find = async () => { [now, place] = [running(), { id: 3n, session: 9n }]; };
+  await part("open").click();
+  assert.deepEqual([text("notice"), sessionStorage.getItem(OPENING)], ["You already have an open budget.", null]);
+  now = over();
+  await again();
+  assert.match(text("state"), /^The last budget shown here is over\. It spent 1 XLM\./);
+});
+
+test("money added beside a program in another tab doesn't tell them to start one", async () => {
+  sessionStorage.removeItem(GOES_ON);
+  held.add(`budget-${app}-7`);
+  await visit(running(), mine);
+  assert.equal(text("pace"), "The program runs in another tab of yours.");
+  await part("add").click();
+  assert.deepEqual([spending, text("notice")], [0, "The program has more to spend now."]);
+  held.clear();
 });
 
 test("amounts that can buy nothing, or that the contract refuses, are told before anything is signed", async () => {

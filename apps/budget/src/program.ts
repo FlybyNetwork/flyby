@@ -1,4 +1,4 @@
-import { blocksIn, type Flyby, gas, needsTokens, refusal, run } from "@flyby/sdk";
+import { blocksIn, type Flyby, gas, needsTokens, NoAnswer, refusal, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { fund } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
@@ -59,7 +59,10 @@ export interface Told {
   /** Once it can pay and has read what came before, which takes a while in a busy session. A short budget could end meanwhile. */
   ready(): void;
   found(id: bigint, budget: Budget): void;
-  paid(id: bigint, order: bigint): void;
+  /** Before a payment is sent, as its answer can be lost. */
+  paying(id: bigint, order: bigint): void;
+  /** What became of it: it was paid, it was not, or nobody knows. */
+  sent(id: bigint, order: bigint, isPaid: boolean | undefined): void;
   done(id: bigint, why: string): void;
   trouble(e: unknown): void;
 }
@@ -153,8 +156,7 @@ export class Program {
       for (const one of all.values()) {
         if (until(one.next, now()) || !may(one.id)) continue;
         try {
-          const order = await this.#once(one, amount, now);
-          if (order) told.paid(one.id, order);
+          await this.#once(one, amount, now, told);
         } catch (e) {
           const why = DONE.find((one) => one === (e as Error).message);
           if (why) {
@@ -171,22 +173,24 @@ export class Program {
     }
   }
 
-  /** Pays once, notes when to try again, and gives the order's number if it was paid. */
-  async #once(one: Running, amount: bigint, now: () => number) {
+  /** Pays once, and notes when to try again. */
+  async #once(one: Running, amount: bigint, now: () => number, told?: Pick<Told, "paying" | "sent">) {
     const order = BigInt(Date.now()), from = now();
+    told?.paying(one.id, order);
     let isPaid = true;
     try {
       await this.pay(one.id, amount, order);
+      told?.sent(one.id, order, true);
       // No more than all of it can be on its way back, unless the clock was set back.
       one.fullAt = Math.min(Math.max(one.fullAt, from), from + MINUTE_MS) + one.time;
     } catch (e) {
+      told?.sent(one.id, order, e instanceof NoAnswer ? undefined : false);
       if ((e as Error).message !== "TooFast") throw e;
       isPaid = false;
       one.fullAt = from + MINUTE_MS;
     }
     const at = now();
     one.next = at + (isPaid ? Math.min(Math.max(one.fullAt + one.time - MINUTE_MS - at, PAUSE_MS), LONGEST_MS) : LONGEST_MS);
-    return isPaid ? order : undefined;
   }
 }
 

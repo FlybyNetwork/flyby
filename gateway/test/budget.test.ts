@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -13,11 +14,12 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { Keypair } from "@stellar/stellar-sdk";
-import { engineAddress, type Flyby, friendbot, NETWORKS, openFlyby, openHub, readOptions, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, friendbot, gas, NETWORKS, openFlyby, openHub, readOptions, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
 import { localStorage } from "../../apps/pretend.ts";
 import type { SignedIn } from "../../apps/signin.ts";
-import { budget } from "../../apps/budget/src/budget.ts";
+import { fund } from "../../apps/storage.ts";
+import { Budgets, budget } from "../../apps/budget/src/budget.ts";
 import { Owner } from "../../apps/budget/src/owner.ts";
 import { PRICE, type Sold } from "../../apps/budget/src/shop.ts";
 
@@ -84,7 +86,8 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   await until("the shop", async () => existsSync(join(page, "shop.json")) && file("shop.json").at > 0);
   const shop = engineAddress(file("shop.json").address);
   const terms = { perMinute: LIMIT, time: TIME, to: shop, agent: engineAddress(its!) };
-  const [{ session: id }, other] = await Promise.all([me.open(owner, terms), me.open(another, terms)]);
+  const program = flyby.wallet(randomBytes(32));
+  const [{ session: id }, other] = await Promise.all([me.open(owner, terms), me.open(another, { ...terms, agent: program.account.address })]);
   const home = new Home({ ...readOptions(net), contractId: contracts.home });
   for (const { address } of [owner, another]) assert.equal((await home.budgets({ owner: address })).result, 1n);
 
@@ -115,6 +118,17 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   const app = engineAddress(contracts.app);
   assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);
   await until("the record", async () => (await home.budget({ owner: owner.address, id: 0n })).result.unwrap().spent === over.spent);
+
+  // The other's program sends two payments in one transaction, twice, and the shop answers each.
+  await me.fund(other.session, AMOUNT);
+  await fund(flyby, program.account.address);
+  const { pay } = Budgets.v0_1;
+  for (const order of [1n, 3n]) {
+    const calls = [order, order + 1n].map((order) => pay.call({ address: app, gasLimit: gas(), args: { id: other.session, amount: PRICE, order } }));
+    await program.executeCallsAndWait({ calls, gasLimit: gas() });
+  }
+  const has = await until("their answers", async () => { const has: Sold = file(`shop/${contracts.app}/${other.session}.json`); return has.count === 4 && has; });
+  assert.deepEqual([has.bought.map(({ order }) => order), has.paid], [["1", "2", "3", "4"], String(4n * PRICE)]);
 
   // The other owner ends theirs before its time.
   await me.end(another, other);

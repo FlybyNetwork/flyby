@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { load } from "../saved.ts";
-import { Program } from "./src/program.ts";
+import { look, Program } from "./src/program.ts";
 import { Buyer } from "./src/buyer.ts";
 import { exact, PRICE, signAt, soldTo } from "./src/shop.ts";
 
@@ -34,19 +34,20 @@ const trouble = (e: unknown) => {
   last = why;
 };
 const { origin } = new URL(page);
-const buyer = new Buyer((id) => soldTo(origin, contract, id), () => signAt(origin, contract), console.log);
+const buyer = new Buyer((id) => soldTo(origin, contract, id), () => signAt(origin, contract), async (id) => (await look(flyby, app, id))?.spent, console.log);
 void (async () => {
   for (;; await new Promise((done) => setTimeout(done, 500))) await buyer.look().catch(trouble);
 })();
 await program.work(PRICE, {
   ready: () => console.log(`Your program's address: ${toBase58(program.address)}\nPaste it on the page and open a budget. It starts once the money is in, and spends every budget that names it, whoever opened it.`),
-  found: (id, { left, per_minute, to }) => {
+  found: (id, { left, per_minute, to, spent }) => {
     console.log(`Budget ${id}: ${exact(left)} XLM, ${exact(per_minute)} at once, all for ${toBase58(to)}`);
-    buyer.found(id, toBase58(to));
+    buyer.found(id, toBase58(to), spent);
   },
-  paid: (id, order) => {
-    last = "";
-    buyer.paid(id, order);
+  paying: (id, order) => buyer.paying(id, order),
+  sent: (id, order, isPaid) => {
+    if (isPaid) last = "";
+    buyer.sent(id, order, isPaid);
   },
   done: (id, why) => {
     console.log(`Budget ${id}: ${REFUSED[why]}`);

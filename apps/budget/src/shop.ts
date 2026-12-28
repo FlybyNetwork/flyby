@@ -15,7 +15,7 @@ export interface Payment {
   /** The payer's own number, so another budget may use the same one. */
   order: bigint;
   amount: bigint;
-  /** Where it is in the session's history. A budget makes one payment a block. */
+  /** Where it is in the session's history. One transaction can pay more than once. */
   block: bigint;
 }
 
@@ -43,9 +43,10 @@ export interface Sold {
   low: number;
   high: number;
   count: number;
-  /** All that was paid, by now and up to which block, as text. */
+  /** All that was paid, by now and up to which block, as text. Of that block's payments `nth` were counted, or all without it. */
   paid: string;
   block: string;
+  nth?: number;
   /** The newest, oldest first. */
   bought: Bought[];
 }

@@ -67,6 +67,8 @@ let openFails = new Error("not signed");
 let [endFails, pauseFails]: [Error | undefined, boolean] = [undefined, false];
 /** A pause lands and its answer is lost, or the call to go on gets none. */
 let [isLost, onFails] = [false, false];
+/** The session is silent until this is done. */
+let hangs: Promise<void> | undefined;
 /** What this player has on the session, and what the faucet makes of it. */
 let mine = 5n * TOKEN;
 let topUp = async () => {};
@@ -115,6 +117,7 @@ mock.module("./payer.ts", { namedExports: {
       if (endFails) throw endFails;
     };
     pause = async (id: bigint, paused: boolean) => {
+      if (hangs) await hangs;
       if (pauseFails) throw new Error("No answer");
       if (!paused && onFails) throw new NoAnswer("The session did not answer");
       did.push(`${paused ? "pause" : "go on"} ${id}`);
@@ -314,6 +317,32 @@ test("pay that an end has stopped goes on only if nothing was signed, and an end
   assert.deepEqual(await ends(), ["end"]);
   assert.deepEqual(await ends(new Error("not signed")), ["end"], "there is nothing to undo");
   [pauseFails, endFails, stream] = [false, undefined, before];
+  await look();
+});
+
+test("an end that isn't signed frees the page while the session is silent, and one can be asked for once the time is up", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const before = stream;
+  let answer!: () => void;
+  [stream, endFails, did.length, hangs] = [{ ...running(), over: false, paused: null }, new Error("You did not approve it"), 0, new Promise((done) => { answer = done; })];
+  await look();
+  part("end").press();
+  await settled();
+  assert.deepEqual([did, part("notice").textContent, part("end").disabled], [["end"], "You didn't approve it, so nothing was sent.", false]);
+  // They sign the next one, so the pay doesn't go on once the session is back.
+  endFails = undefined;
+  part("end").press();
+  answer();
+  hangs = undefined;
+  await settled();
+  assert.deepEqual(did, ["end", "end", "pause 2", "pause 2"]);
+  [stream, did.length] = [{ ...running(), over: false, paused: null, ends: at(-60) }, 0];
+  await look();
+  assert.deepEqual([part("end").hidden, part("end").disabled, part("close").hidden], [false, false, false]);
+  part("end").press();
+  await settled();
+  assert.deepEqual([did, part("notice").textContent], [["end"], "Stellar has your request, but the session hasn't acted on it."]);
+  stream = before;
   await look();
 });
 

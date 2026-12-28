@@ -28,7 +28,7 @@ const folder = () => {
   const root = mkdtempSync(join(tmpdir(), "shop-"));
   return { kept: join(root, "data"), page: join(root, "public"), served: join(root, "dist") };
 };
-const pay = (block: number, budget = 1, amount = PRICE): Payment => ({ budget: BigInt(budget), order: BigInt(block * 10), amount, block: BigInt(block) });
+const pay = (block: number, budget = 1, amount = PRICE, order = block * 10): Payment => ({ budget: BigInt(budget), order: BigInt(order), amount, block: BigInt(block) });
 const seconds = (sold: Sold | undefined) => sold?.bought.map(({ second }) => second);
 
 test("each payment gets a second that the budget has not got yet: first the newest, then those before", async () => {
@@ -36,7 +36,7 @@ test("each payment gets a second that the budget has not got yet: first the newe
   shop.take([pay(1), pay(2), pay(3)]);
   await shop.answer();
   assert.deepEqual(files.read(1n), {
-    first: 998, last: 1000, low: 998, high: 1000.5, count: 3, paid: String(3n * PRICE), block: "3",
+    first: 998, last: 1000, low: 998, high: 1000.5, count: 3, paid: String(3n * PRICE), block: "3", nth: 1,
     bought: [{ order: "10", second: 1000, low: 1000, high: 1000.5 }, { order: "20", second: 999, low: 999, high: 999.5 }, { order: "30", second: 998, low: 998, high: 998.5 }],
   });
   // What has passed meanwhile comes before what is older.
@@ -63,6 +63,47 @@ test("a shop that starts again goes on where it was, and answers nothing twice",
   await shop.answer();
   assert.deepEqual(seconds(files.read(1n)), [1000, 999, 998]);
   assert.equal(shop.isBehind, false);
+});
+
+test("each payment of one transaction gets its second, also if the shop had time for only some of them before it started again", async () => {
+  const prices = feed((second) => second >= 1000), at = folder(), files = new Files(at.kept, at.page, at.served, app);
+  const both = [pay(1), pay(2, 1, PRICE, 21), pay(2, 2), pay(2, 1, PRICE, 22), pay(2, 1, PRICE, 22)];
+  const before = new Shop(prices.from, files);
+  prices.newest = 1001;
+  before.take(both);
+  before.take(both.slice(1));
+  await before.answer();
+  assert.deepEqual([files.read(1n)?.count, before.isBehind], [2, true]);
+  prices.newest = 1010;
+  for (const shop of [new Shop(prices.from, files), new Shop(prices.from, files), before]) {
+    shop.take(both);
+    shop.take(both.slice(1));
+    await shop.answer();
+    const sold = files.read(1n)!;
+    assert.deepEqual([sold.bought.map(({ order }) => order), new Set(seconds(sold)).size, sold.paid, files.read(2n)?.count], [["10", "21", "22", "22"], 4, String(4n * PRICE), 1]);
+    if (shop !== before) continue;
+    shop.take([...both.slice(1), pay(3)]);
+    await shop.answer();
+    assert.equal(files.read(1n)?.count, 5);
+  }
+});
+
+test("payments that could not be taken, as a file could not be read, are taken the next time", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
+  let found = [pay(1), pay(2), pay(3, 2)];
+  const full = t.mock.method(files, "read", () => { throw new Error("too many open files"); });
+  const said: object[] = [];
+  const stop = open({ follow: () => () => {} }, toBase58(address(1)), shop, files, async () => found.splice(0), { report: (event) => said.push(event), alive: () => {} });
+  t.after(stop);
+  const settled = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+  await settled();
+  shop.drop(60_000);
+  assert.deepEqual([said.length, files.answered], [1, -1n]);
+  full.mock.restore();
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual([files.read(1n)?.count, files.read(2n)?.count], [2, 1]);
 });
 
 test("a payment that no second is left for waits for the next one", async () => {

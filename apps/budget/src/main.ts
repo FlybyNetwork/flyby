@@ -216,7 +216,7 @@ function pace() {
   const count = `${counted(length)} in the last ${LEDGER_S} seconds, about one Stellar ledger.`;
   if (isElsewhere()) return why;
   if (isOn() && !isShopOpen()) return "The program pays nothing until the shop is back.";
-  if (isOn() && unanswered() >= MOST_OPEN && quiet() > 3000) return `The program waits until the shop has answered its last ${counted(unanswered())}.`;
+  if (isOn() && unanswered() >= MOST_OPEN && quiet() > 3000) return `The program waits until the shop has answered its last ${counted(unanswered())}.${quiet() > GIVES_UP_MS ? " If that takes too long, end the budget to get the rest back." : ""}`;
   if (isOurs()) return isOn() ? `${length ? `${count} ` : ""}It runs while this page is open.` : isTaken ? `${length ? `${count} ` : ""}${OTHER_TAB}` : why;
   if (isWaiting(now)) return "";
   if (length) return count;
@@ -291,6 +291,12 @@ function show({ mine, approved, found, session: its }: Awaited<ReturnType<typeof
   if (its !== was) [sold] = [undefined, $("orders").replaceChildren()];
   if (its !== was || found?.spent !== now?.spent) news = performance.now();
   [balance, ready, now, session] = [mine, approved && mine >= TOKEN, found, its];
+  // Theirs is open, here or on another device, so none is being opened any more.
+  if (isOpen()) keepOpening(false);
+  if (isOpen() && isAsking) {
+    isAsking = false;
+    say("");
+  }
   if (isOn() && isElsewhere()) stop();
   void collect();
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
@@ -480,7 +486,7 @@ on("add", "Adding to the budget", async () => {
   stopped = undefined;
   // What it changed is read while the next button works again.
   void again();
-  return isOn() || !isOurs() ? "The program has more to spend now." : "The money is in. Start the program to go on.";
+  return isOn() || !isOurs() || isTaken ? "The program has more to spend now." : "The money is in. Start the program to go on.";
 });
 on("run", "", async () => {
   isOfBudget = true;
@@ -618,13 +624,12 @@ const wanted = signIn.wanted() ?? sessionStorage.getItem(OPENING) ?? undefined;
 if (wanted !== undefined) {
   // They may be watching their first money come, or close that.
   const isIn = await signIn.need().then(() => true, hasPasskey);
-  if (isIn) await lookFor();
+  // By a clock that is wrong the shop could seem closed.
+  if (isIn) await Promise.all([lookFor(), clock.told()]);
   // An older page may have kept fewer.
   (JSON.parse(wanted) as string[]).forEach((kept, i) => { $<HTMLInputElement>(FIELDS[i]!).value = kept; });
-  if (isOpen()) {
-    keepOpening(false);
-    say(RUNS);
-  } else if (isIn) $("open").click();
+  if (isOpen()) say(RUNS);
+  else if (isIn) $("open").click();
 }
 
 // A reload does not stop the program, as the budget's time runs on.

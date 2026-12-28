@@ -139,7 +139,8 @@ const { on, say, draw } = buttons(() => [
   ...(isMine() && ready && left() > 0 && all() === 0n ? ["fund"] : []),
   ...(left() > 0 && total() - now!.paid >= TOKEN / 10n ? ["collect"] : []),
   ...(isMine() && left() > 0 && all() > 0n ? ["pause"] : []),
-  ...(!watched && left() > 0 ? ["end"] : []),
+  // Also once its time is up, as a session that is silent then pays nobody out.
+  ...(!watched && now && !now.over ? ["end"] : []),
   "copy", "example",
   ...(late() ? ["close"] : []),
 ], () => {
@@ -185,7 +186,7 @@ const { on, say, draw } = buttons(() => [
   $("fund").hidden = !isDry || !isMine();
   $("pause").hidden = !isMine() || left() <= 0 || isDry;
   $("pause").textContent = isPaused ? "Go on" : "Pause";
-  $("end").hidden = !!watched || left() <= 0;
+  $("end").hidden = !!watched || !now || now.over;
   $("collect").hidden = left() <= 0 || isDry;
   $("close").hidden = !late();
 }, REFUSED);
@@ -476,6 +477,7 @@ on("collect", "Sending it to Stellar", async () => {
   return "";
 });
 on("pause", "", async () => {
+  held = undefined;
   const isStopping = !now!.paused, from = performance.now();
   await me.pause(now!.id, isStopping);
   took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press. On Stellar alone it would wait for the next ledger, about 5 s.`;
@@ -489,28 +491,57 @@ $("copy").addEventListener("click", () => {
     setTimeout(() => { $("copy").textContent = "Copy link"; }, 1500);
   }, () => say("Your browser doesn't let the page copy. Open their page and copy its address."));
 });
+/** The stream whose pay an end has stopped, as far as anybody knows, and not the payer. */
+let held: bigint | undefined;
+/** The last press of "end". */
+let ending: symbol | undefined;
+/** What the session is asked for an end, one after the other. The first is sent at once. */
+let asking: Promise<void> | undefined;
+function ask(work: () => Promise<void>) {
+  const mine = (asking = asking ? asking.then(work) : work());
+  void mine.then(() => { if (asking === mine) asking = undefined; });
+}
+/** Stops the pay for an end that is about to be signed. Gives what has it go on if that is not signed. */
+function hold(id: bigint) {
+  const mine = (ending = Symbol());
+  ask(async () => {
+    try {
+      await me.pause(id, true);
+      void again();
+    } catch (e) {
+      console.warn("Could not pause it:", e);
+      if (!(e instanceof NoAnswer)) return;
+    }
+    held = id;
+  });
+  return (e: unknown) => ask(async () => {
+    if (ending !== mine || held !== id) return;
+    try {
+      await me.pause(id, false);
+      held = undefined;
+      void again();
+    } catch (why) {
+      console.warn("Could not go on:", why);
+      if (ending === mine && now?.id === id && !now.over) say(`${whyNot(e, REFUSED)} The pay may be paused now. If it is, press Go on.`);
+    }
+  });
+}
 on("end", "Asking Stellar to end it", async () => {
   const { id, paused } = now!;
   const who = await signIn.need();
   // Beside the request, as the device asks for a passkey only soon after the press.
-  const stopping = isMine() && !paused
-    ? me.pause(id, true).then(again).then(() => true, (e) => (console.warn("Could not pause it:", e), e instanceof NoAnswer)) : Promise.resolve(false);
-  say(`${isMine() ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
+  const goOn = isMine() && left() > 0 && (!paused || held === id) ? hold(id) : undefined;
+  say(`${goOn ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
   try {
     await me.end(who);
   } catch (e) {
-    // Without an answer it may end all the same, and then nothing more is to be earned.
-    if (e instanceof NoAnswer || !(await stopping)) throw e;
-    await me.pause(id, false).catch((why) => {
-      console.warn("Could not go on:", why);
-      throw new Told(`${whyNot(e, REFUSED)} The pay may be paused now. If it is, press Go on.`);
-    });
-    await again().catch((why) => console.warn("Could not read the stream:", why));
+    // Without an answer it may end all the same, and then nothing more is to be earned. Else the page doesn't wait for the session.
+    if (!(e instanceof NoAnswer)) goOn?.(e);
     throw e;
   }
   say("Stellar has your request. Waiting for the session to act on it");
   const over = await ended(() => me.look(id));
-  if (!over) return `Stellar has your request, but the session hasn't acted on it.${now?.paused ? "" : " Until it does, the worker goes on earning."}`;
+  if (!over) return `Stellar has your request, but the session hasn't acted on it.${now?.paused || left() <= 0 ? "" : " Until it does, the worker goes on earning."}`;
   await again();
   say("");
   return "";
