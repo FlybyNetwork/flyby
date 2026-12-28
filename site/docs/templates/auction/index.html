@@ -62,7 +62,7 @@
 } else {
     self.give_back(auction, bidder, &amp;sale);
 }</code></pre>
-    <p>If there is such a bid, the program waits a second and a half before it opens any, and 40 milliseconds more for each further one, four seconds at most. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time. Any other page waits a second and a half longer than those four, in case the program is down. Both count from the sale's <code>closes</code>. If the session was away for more than three seconds, at the end or later, the contract moves that to 15 seconds after it's back. Until its timer has done so, the program waits a second and a half from its first answer on, and the pages three.</p>
+    <p>If there is such a bid, the program waits a second and a half before it opens any, and 40 milliseconds more for each further one, four seconds at most. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time. Any other page waits a second and a half longer than those four, in case the program is down. Both count from the sale's <code>closes</code>. If the session was away for more than three seconds, at the end or later, the contract moves that to 15 seconds after it's back. Until its timer has done so, the program waits a second and a half from its first answer on, and the pages three. If a page's call to open its bid takes over three seconds to fail, the page can wait up to three seconds longer before it tries again. After an outage in which the contract's timer doesn't run either, a page can in rare cases open its bid too early.</p>
   </section>
   <section id="best">
     <h2>The highest bid</h2>
