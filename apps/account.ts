@@ -181,7 +181,8 @@ export class Account {
     return `${this.options.name}-given-${this.flyby.status.hub}-${this.flyby.status.operator}-${toBase58(this.address)}`;
   }
 
-  private get least() {
+  /** With less than this, a press for test money brings more. */
+  protected get least() {
     return this.options.least ?? TOKEN;
   }
 

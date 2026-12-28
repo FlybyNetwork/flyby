@@ -137,7 +137,7 @@ useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</
 <li>Events come within milliseconds of their block. Pass each to your binding's <code>decodeEvent</code>.</li>
 <li>The stream reconnects by itself but resends nothing, so read the state in <code>connected</code>. That runs the first time too.</li>
 <li>If too many streams are open on the visitor's network, this page gets none until one is free. <code>onCrowded</code> tells you, so your page can say why it stands still.</li>
-<li>A read through <code>flyby.client</code> is never older than your last event or call, unless the session is over two seconds behind.</li>
+<li>A read through <code>flyby.client</code> is never older than your last event or call, unless the session is over two seconds behind. A client you make with <code>connect</code> from <code>@flyby/sdk</code> doesn't wait: for some milliseconds after a call it can still read the old state.</li>
 <li>A tab that's hidden, or untouched for 15 minutes, no longer keeps the session at full speed. Coming back wakes it.</li>
 </ul>
 </section>

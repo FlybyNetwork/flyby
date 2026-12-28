@@ -123,7 +123,8 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   for (const [who, { paid }] of [[one, ended!], [two, ranOut!]] as const) {
     await until("what was not earned", async () => (await sent(who)) === all - paid);
     await until("the record", async () => {
-      const { over, earned } = (await home.stream({ payer: who.publicKey(), id: 0n })).result.unwrap();
+      const { over, earned, broke } = (await home.stream({ payer: who.publicKey(), id: 0n })).result.unwrap();
+      assert.equal(broke, false);
       return over && earned === paid;
     });
   }
