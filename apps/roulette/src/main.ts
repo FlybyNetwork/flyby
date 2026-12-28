@@ -474,7 +474,7 @@ function why(e: unknown, isReady: boolean, sum: string) {
   if (e instanceof NotTaken) return plainly(e);
   if (refusal(e)) return whyNot((e as Error).message, sum);
   if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was bet. Wait a few seconds, then tap again.";
-  return isReady ? `No answer for your last ${sum}. What is down shows on the table.` : "The table did not answer, so nothing was bet. Tap again.";
+  return isReady ? `No answer for your last ${sum}. What is down shows on the table.` : "The table didn't answer, so nothing was bet. Tap again.";
 }
 
 let current = -1;

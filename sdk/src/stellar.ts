@@ -323,25 +323,27 @@ export function isCall(net: StellarNetwork, kept: string, { spec, options }: con
 
 /** Creates and funds a test account, unless it already exists. */
 export async function friendbot(net: StellarNetwork, address: string) {
-  const ask = () => fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(30_000) }).catch((e) => {
+  const ask = () => fetch(`${net.friendbot}?addr=${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(10_000) }).catch((e) => {
     // It may have made the account all the same.
     if (e.name !== "TimeoutError") throw e;
   });
+  const server = openRpc(net);
+  const isThere = () => (StrKey.isValidContract(address)
+    ? server.getLedgerEntries(new Contract(address).getFootprint()).then(({ entries }) => entries.length > 0)
+    : server.getAccount(address).then(() => true)).catch(() => false);
   let answer = await ask();
-  // It fails for a moment when many ask at once.
-  for (let wait = 1000; answer && answer.status >= 500 && wait <= 4000; wait *= 2) {
-    await new Promise((done) => setTimeout(done, wait));
+  // It pays from a few accounts in turn. When many ask at once, one gets an account that is still busy: that fails, or hangs while others
+  // are answered in seconds.
+  for (let tries = 1, wait = 1000; tries < 4 && (!answer || answer.status >= 500); tries++) {
+    if (answer) {
+      await new Promise((done) => setTimeout(done, wait));
+      wait *= 2;
+    } else if (await isThere()) return;
     answer = await ask();
   }
-  if (answer?.ok) return;
-  const server = openRpc(net);
-  const found = StrKey.isValidContract(address)
-    ? server.getLedgerEntries(new Contract(address).getFootprint()).then(({ entries }) => entries.length > 0)
-    : server.getAccount(address).then(() => true);
-  const exists = await found.catch(() => false);
-  if (exists) return;
+  if (answer?.ok || (await isThere())) return;
   if (answer?.status === 429) throw new FaucetEmpty("Friendbot refused: 429");
-  throw new Error(answer ? `Friendbot refused: ${answer.status}` : "Friendbot did not answer in 30 seconds");
+  throw new Error(answer ? `Friendbot refused: ${answer.status}` : "Friendbot did not answer, though asked four times");
 }
 
 /** Tops up a test account that is low from a new one, which signs by itself: a
