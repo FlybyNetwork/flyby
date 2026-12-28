@@ -14,7 +14,7 @@ export const pictured = (html: string, at = "") => html.replace(/content="(\/soc
 /** In the order of the site's own list: each app's foot leads to the one after it, and the last one's to the first. */
 export const APPS: [name: string, title: string, port: number, about: string][] = [
   ["tapline", "Tapline", 5173, "Tap where Bitcoin's price will go"],
-  ["holdfast", "Holdfast", 5181, "A shooter for eight, with a mouse"],
+  ["holdfast", "Holdfast", 5181, "A shooter that needs a mouse"],
   ["budget", "Budget", 5179, "Give a bot money, with limits"],
   ["stream", "Stream", 5171, "Pay someone by the second"],
   ["exchange", "Exchange", 5175, "An order book for XLM"],

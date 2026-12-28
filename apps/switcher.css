@@ -13,7 +13,7 @@
   display: none; position: fixed; inset: 56px auto auto 16px; box-sizing: border-box; width: min(368px, 100vw - 32px); height: auto; max-height: calc(100dvh - 72px); margin: 0; padding: 6px;
   overflow: auto; overscroll-behavior: contain; translate: none;
   color: var(--sign-ink, #f7f8f8); background: var(--sign-ground, #0f1011); border: 1px solid var(--sign-line, #34363c); border-radius: min(var(--sign-radius, 10px), 14px); box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
-  font: 400 13px/20px var(--sign-font, inherit); letter-spacing: 0; text-align: left;
+  font-family: var(--sign-font, inherit); font-size: 13px; font-weight: 400; line-height: 20px; letter-spacing: 0; text-align: left;
 }
 #apps-list:popover-open { display: block; }
 @supports (position-area: bottom span-right) {
@@ -28,6 +28,6 @@
 #apps-list > a:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 #apps-list > a:focus-visible { outline: 2px solid var(--sign-accent, #f7f8f8); outline-offset: -2px; }
 #apps-list > [aria-current] { background: color-mix(in srgb, currentColor 12%, transparent); }
-#apps-list b { font: 500 14px/20px var(--sign-font, inherit); color: inherit; }
+#apps-list b { font: inherit; font-size: 14px; font-weight: 500; color: inherit; }
 #apps-list span { color: var(--sign-quiet, #8a8f98); }
 @media (pointer: coarse) { #apps-list > * { min-height: 44px; } }
