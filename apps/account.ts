@@ -18,6 +18,15 @@ const RESERVE = TOKEN / 2n;
 const TOO_OLD_MS = 15 * 60_000;
 /** After this long, what the faucet was asked for does not come any more. */
 const ASKED_MS = 5000;
+
+let last: Promise<unknown> = Promise.resolve();
+/** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. */
+const inTurn = (name: string, work: () => Promise<void>): Promise<void> => {
+  if (navigator.locks) return navigator.locks.request(name, work);
+  const mine = last.then(work);
+  last = mine.catch(() => {});
+  return mine;
+};
 /** What the faucet gives at once, at most. */
 const MOST_XLM = 1000n * TOKEN;
 
@@ -141,15 +150,25 @@ export class Account {
     return allowed.every((amount) => amount >= this.options.start);
   }
 
+  /** Marks an account that had test money. */
+  private get given() {
+    return `${this.options.name}-given-${this.flyby.status.hub}-${this.flyby.status.operator}-${toBase58(this.address)}`;
+  }
+
   /** For the sign-in: the test money that a new player starts with. Once they had it, more comes only if they ask. */
   arrival(beside: HTMLElement): Arrival {
-    const given = `${this.options.name}-given-${this.flyby.status.hub}-${this.flyby.status.operator}-${toBase58(this.address)}`;
     const long: Places = [["Friendbot", "Stellar's test faucet"], ["Stellar", brief(this.stellar.publicKey())], ["Flyby", "Your balance"]];
     return {
       beside,
       amount: Number(this.options.start / TOKEN),
       text: (amount) => `${xlm(BigInt(amount) * TOKEN)} XLM`,
-      isHere: async () => !!localStorage.getItem(given) || (await this.balance()) >= TOKEN,
+      isHere: async () => {
+        if (localStorage.getItem(this.given)) return true;
+        if ((await this.balance()) < TOKEN) return false;
+        // However it came: once it is cashed out, no more comes unasked.
+        localStorage.setItem(this.given, "yes");
+        return true;
+      },
       bring: async (at) => {
         let way = SHORT;
         at(0, way);
@@ -157,7 +176,7 @@ export class Account {
           if (step === 1) at(1, way);
           if (step === 3) at(way.length - 1, way);
         }, () => {}, undefined, () => at(0, (way = long)));
-        localStorage.setItem(given, "yes");
+        localStorage.setItem(this.given, "yes");
       },
     };
   }
@@ -167,7 +186,7 @@ export class Account {
    * not done again. Without a wallet it comes from the faucet at once, or if that has none, from Stellar: then `far` is told. */
   start(at: (step: number) => void, sent: (hash: string) => void, wallet?: StellarSigner | ContractSigner, far = () => {}): Promise<void> {
     // Of two tabs the second finds the money there. A wallet may take minutes to answer, and nobody waits for that.
-    return wallet ? this.putIn(at, sent, far, wallet) : navigator.locks.request(`${this.deposits}-${toBase58(this.address)}`, () => this.putIn(at, sent, far));
+    return wallet ? this.putIn(at, sent, far, wallet) : inTurn(`${this.deposits}-${toBase58(this.address)}`, () => this.putIn(at, sent, far));
   }
 
   /** Test XLM from the faucet's stock on the session. False if it gives none. */
@@ -188,8 +207,10 @@ export class Account {
     try {
       if (await this.flyby.faucet(this.address, undefined, STORAGE, Number(this.options.start / TOKEN))) {
         // Not from elsewhere as well, though this one is late.
-        if (!(await comes(Date.now() + ASKED_MS))) throw new Error("The XLM has not arrived");
-        return true;
+        if (await comes(Date.now() + ASKED_MS)) return true;
+        // The next try waits for it first.
+        localStorage.setItem(place, String(Date.now()));
+        throw new Error("The XLM has not arrived");
       }
     } catch (e) {
       // Any other failure may have been only of the answer.
@@ -220,7 +241,8 @@ export class Account {
       const isHere = (await this.balance()) >= TOKEN;
       if (isHere) await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
       const isGiven = isHere || (await this.stocked().catch(async (e) => {
-        if (!(await isThere())) throw e;
+        // It may still come, and a deposit would then be a second gift.
+        if (!(e instanceof NotTaken) || !(await isThere())) throw e;
         console.warn("No XLM from the faucet:", e);
         return false;
       }));

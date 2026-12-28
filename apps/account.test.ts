@@ -333,3 +333,49 @@ test("an account that had its starting money gets no more by itself, once it is 
   assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
   assert.equal(gave.length, 1);
 });
+
+test("an account whose money came another way gets none unasked either, once that is cashed out", async () => {
+  const { balances, gave, open } = await newcomer();
+  const engine = toBase58(address(8));
+  balances[engine] = 60n * TOKEN;
+  assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
+  await open().cashOut(first);
+  balances[engine] = 0n;
+  assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
+  assert.deepEqual(gave, []);
+});
+
+test("a gift that the faucet gave and that takes long to show is waited for, and no deposit is made beside it", async (t) => {
+  const { flyby, balances, gave, asked, open } = await newcomer();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mock.method(rpc.Server.prototype, "getAccount", async () => ({}));
+  const pass = async (ms: number) => {
+    for (let i = 0; i < ms; i += 50) {
+      await new Promise(setImmediate);
+      t.mock.timers.tick(50);
+    }
+  };
+  flyby.faucet = async (_engine, _stellar, _tokens, amount) => {
+    if (!amount) return false;
+    gave.push(amount);
+    setTimeout(() => { balances[toBase58(address(8))]! += BigInt(amount) * TOKEN; }, 7000);
+    return true;
+  };
+  const late = assert.rejects(open().start(none, none), /has not arrived/);
+  await pass(6000);
+  await late;
+  const next = open().start(none, none);
+  await pass(3000);
+  await next;
+  assert.deepEqual([gave, asked.deposits, balances[toBase58(address(8))]], [[100], [], 100n * TOKEN]);
+});
+
+test("a page without https, where a browser has no locks, still gets its money, and once", async (t) => {
+  const { asked, gave, open } = await newcomer();
+  const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, "locks")!;
+  Object.defineProperty(Navigator.prototype, "locks", { value: undefined, configurable: true });
+  t.after(() => Object.defineProperty(Navigator.prototype, "locks", locks));
+  const player = open();
+  await Promise.all([player.start(none, none), player.start(none, none)]);
+  assert.deepEqual([gave.length, asked.deposits.length], [1, 0]);
+});
