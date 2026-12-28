@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { document, Element, turns } from "../../pretend.page.ts";
+import { Told } from "../../money.ts";
 import "../../pretend.ts";
 import { DOLLAR } from "./table.ts";
 
@@ -58,6 +59,88 @@ test("a read that Stellar answers late does not bring back what has come to the 
   assert.equal($("cash").hidden, true);
   await answer(0n);
   assert.equal($("cash").hidden, true);
+});
+
+test("a deposit that is still on its way goes on by itself, and ten seconds after a failure once more", async (t) => {
+  const { $, me, said, show } = await open();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const went: (object | undefined)[] = [];
+  let ends = async () => { throw new Error("no answer"); };
+  // Without its pause it would never stop.
+  me.bringBack = (async (_who: object, { prepare }: { prepare?: object }) => (went.push(prepare) > 9 ? new Promise(() => {}) : ends())) as never;
+  me.comingBack = SUM;
+  show(0n);
+  await turns();
+  assert.deepEqual([went, said, $("cash").hidden], [[undefined], ["Your $990.00 is still on its way from Stellar."], true]);
+  now += 9_000;
+  show(0n);
+  await turns();
+  assert.equal(went.length, 1);
+  now += 2_000;
+  ends = (async () => {
+    me.comingBack = 0n;
+    return true;
+  }) as never;
+  show(0n);
+  await turns();
+  assert.deepEqual([went.length, said.at(-1)], [2, "$990.00 is back at the table."]);
+  now += 60_000;
+  show(990n * DOLLAR);
+  await turns();
+  assert.equal(went.length, 2);
+});
+
+test("one that can't be sent any more says so, and the dollars are offered again", async () => {
+  const { $, me, said, show, reads, answer } = await open();
+  me.bringBack = (async () => {
+    me.comingBack = 0n;
+    throw new Told("The deposit you approved wasn't sent in time, so nothing was taken.");
+  }) as never;
+  me.comingBack = SUM;
+  show(0n);
+  await turns();
+  assert.equal(said.at(-1), "The deposit you approved wasn't sent in time, so nothing was taken.");
+  await answer(SUM);
+  assert.deepEqual([reads.length, $("cash").hidden, $("cash").textContent], [0, false, "Bring back"]);
+});
+
+test("nobody is asked to approve it once they have closed the panel", async () => {
+  for (const isClosed of [true, false]) {
+    const { $, me, said, press } = await open();
+    let ready = () => {};
+    let approved = 0;
+    me.bringBack = (async (_who: object, { all, asks }: { all: (sum: bigint) => void; asks: () => void }) => {
+      all(SUM);
+      await new Promise<void>((done) => { ready = done; });
+      asks();
+      approved++;
+      return true;
+    }) as never;
+    await press("cash");
+    await press("bring");
+    if (isClosed) await press("stay");
+    ready();
+    await turns();
+    assert.deepEqual([approved, said.at(-1), $("bring").ariaDisabled], isClosed
+      ? [0, "Nothing was sent, as you closed this before it was ready.", "false"] : [1, "$990.00 is back at the table.", "false"]);
+  }
+});
+
+test("a slow read is waited for, and not started anew each time", async (t) => {
+  const { $, reads, show, answer, press } = await open();
+  await press("cash");
+  await press("stay");
+  await answer(0n);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  for (let i = 0; i < 4; i++) {
+    now += 25_000;
+    show(0n);
+  }
+  assert.equal(reads.length, 1);
+  await answer(SUM);
+  assert.equal($("cash").hidden, false);
 });
 
 test("a tab that waited for another one says what became of it", async () => {

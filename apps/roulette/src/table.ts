@@ -12,6 +12,8 @@ const KEPT = 20;
 /** A test dollar, in its smallest unit, and the smallest bet. */
 export const DOLLAR = 10_000_000n;
 export const LEAST = DOLLAR / 10n;
+/** Less than this would read as nothing. */
+export const CENT = DOLLAR / 100n;
 /** The most that a player can have on a spot in one round. */
 export const most = (spot: number) => (spot <= 36 ? 50n : 100n) * DOLLAR;
 /** What a chip can be, in dollars. */

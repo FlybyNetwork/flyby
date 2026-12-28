@@ -196,8 +196,8 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       if (round === undefined || !isOut(round)) return;
       fact("Balls so far", count(spins));
       fact("The last one", `${dollars(staked)} was bet on it, and it paid ${dollars(paid)}`);
-      fact("The bank", `${dollars(bank)} after that ball`);
-      fact("Owed to players", `${dollars(owed)} that they had won and not collected yet. Bets on other balls aren't in it.`);
+      fact("The bank", `${dollars(bank)} when the session last wrote here`);
+      fact("Owed to players", `${dollars(owed)} that they had won and not collected by then. Bets on other balls aren't in it.`);
       fact("Who says so", "The operator. Stellar keeps these amounts and checks only its signature.");
       const text = fact(`Round ${count(round)}`, "Checking");
       const proven = await proofs.prove(round, numbers[0]!).catch((e) => void console.warn("Could not read the round:", e));

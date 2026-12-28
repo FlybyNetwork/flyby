@@ -29,7 +29,7 @@ function playing(there: bigint) {
   assert.equal(claim("roulette", me), true);
   const stellar = { there, sent: [] as string[], signed: 0, isSilent: false, fees: [] as bigint[] };
   mock.method(contract.AssembledTransaction, "build", async () => ({ result: `TESTUSD:${asset.getIssuer()}` }));
-  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [{ val: { value: { balance: stellar.there } } }] }));
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [{ val: { value: { balance: stellar.there, ext: { type: "v0" } } } }] }));
   flyby.deposit = async (from, token, _to, sum, kept?: Kept) => {
     assert.equal(token, asset.contractId("Test"));
     if (!kept!.get()) {

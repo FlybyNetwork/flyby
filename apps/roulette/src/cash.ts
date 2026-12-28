@@ -9,11 +9,9 @@ import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
 import { isShort } from "./gift.ts";
 import type { Player } from "./player.ts";
-import { DOLLAR, dollars } from "./table.ts";
+import { CENT, dollars } from "./table.ts";
 
 const step = (text: string) => { $("step").textContent = text; };
-/** Less than a cent would read as nothing. */
-const CENT = DOLLAR / 100n;
 /** A deposit that got no answer is asked about again after this long. */
 const AGAIN_MS = 10_000;
 /** Somebody with nothing here or there may have dollars on their way there, or a read of them failed. So their account is looked at
@@ -35,7 +33,7 @@ export function startCash(
   let there = 0n;
   /** The newest read or deposit counts, whichever answer comes last. */
   let latest = 0;
-  let looked = 0;
+  let [looked, isLooking] = [0, false];
   let looksUntil = Date.now() + LOOKS_MS;
   let isBringing = false;
   let next = 0;
@@ -62,16 +60,17 @@ export function startCash(
     }
     // One that was approved before the page closed, or got no answer, goes on by itself.
     if (me.comingBack && !isBringing && Date.now() > next) void bring(false);
-    else if ($("cash").hidden && !me.comingBack && Date.now() < looksUntil && Date.now() - looked > LOOK_MS) void lookThere();
+    else if ($("cash").hidden && !me.comingBack && !isLooking && Date.now() < looksUntil && Date.now() - looked > LOOK_MS) void lookThere();
   }
 
   /** Returns whether it could be read. */
   async function lookThere() {
     const mine = ++latest;
     if (!signIn.who) return false;
-    looked = Date.now();
+    [looked, isLooking] = [Date.now(), true];
     const now = await me.there().catch((e) => void console.warn("Could not read the account on Stellar:", e));
     if (mine !== latest) return false;
+    isLooking = false;
     there = now ?? there;
     show();
     return now !== undefined;
@@ -93,12 +92,16 @@ export function startCash(
       const isMine = await me.bringBack(who, {
         prepare: isNew ? async () => {} : undefined,
         all: (all) => { sum = dollars(all); },
-        asks: () => tell(`Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}`),
+        asks: () => {
+          if (out.hidden) throw new Told("Nothing was sent, as you closed this before it was ready.");
+          tell(`Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}`);
+        },
         waits: () => tell("Your other tab is at it. If it asks you to approve, do that there"),
         sent: () => tell(`${sum} is on its way to the table`),
       });
       if (isMine) {
         latest++;
+        isLooking = false;
         there = 0n;
         say(`${sum} is back at the table.`);
       } else if (isNew && await lookThere()) {
@@ -148,6 +151,7 @@ export function startCash(
       let sum = "";
       const amount = await me.cashOutDollars(() => {
         say(`${sum} has arrived at ${to} on Stellar.`, link);
+        looksUntil = Date.now() + LOOKS_MS;
         void lookThere();
       });
       sum = dollars(amount);
