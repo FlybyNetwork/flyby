@@ -44,11 +44,11 @@ for (const [name, start] of [["Engulf", startEngulf], ["Holdfast", startHoldfast
     };
     const first = await once();
     // Engulf's computers have money of their own.
-    const [more, kept] = name === "Engulf" ? [["stocked"], ["approved"]] : [[], []];
+    const [more, kept] = name === "Engulf" ? [["stocked"], ["approved", "pocketed"]] : [[], []];
     assert.deepEqual(first.told, ["deployed", "deployed", "opened", ...more]);
     // A host that runs somewhere has a file with these names in it.
     const saved = JSON.parse(readFileSync(file, "utf8"));
-    assert.deepEqual(Object.keys(saved).sort(), ["app", ...kept, "bots", "engine", "funded", "hash", "home", "stellar"]);
+    assert.deepEqual(Object.keys(saved).sort(), ["app", ...kept, "bots", "engine", "funded", "hash", "home", "stellar"].sort());
     assert.deepEqual(await once(), { ...first, told: [] });
     // Holdfast goes to a new arena if this differs, so what only Engulf's page needs must not be in it.
     const sum = createHash("sha256");
