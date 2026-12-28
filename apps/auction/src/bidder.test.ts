@@ -84,7 +84,7 @@ test("a page opens its own bid once the session says that bidding is over, at on
   const bidder = new Bidder(flyby, { home, app });
   const sent: [name: string, args: { seal?: Uint8Array; copy?: Uint8Array; amount?: bigint; salt?: Uint8Array }][] = [];
   for (const [name, method] of Object.entries({ bid, open, settle })) t.mock.method(method, "invocation", (_app: unknown, _gas: unknown, args: unknown) => [name, args]);
-  let there: { key: Uint8Array; at: bigint } | undefined = { key: reads.publicKey, at: 0n };
+  let there: { key: Uint8Array; at: bigint } | undefined = { key: reads.publicKey, at: 1n };
   t.mock.method(reader, "view", async () => ({ value: there }));
   const waits: (number | undefined)[] = [];
   let isSilent = false;
@@ -110,17 +110,17 @@ test("a page opens its own bid once the session says that bidding is over, at on
   assert.equal(await bidder.tend(4n), 10_000n * ms);
   assert.equal(await bidder.tend(4n), 10_000n * ms);
   now = 10_000n * ms;
-  assert.equal(await bidder.tend(4n), 13_000n * ms);
-  now = 12_999n * ms;
+  assert.equal(await bidder.tend(4n), 15_500n * ms);
+  now = 15_499n * ms;
   await bidder.tend(4n);
   assert.equal(sent.length, 0);
-  now = 13_000n * ms;
+  now = 15_500n * ms;
   assert.ok(await bidder.tend(4n));
   const [name, { amount, salt }] = sent.pop()!;
   assert.deepEqual([name, amount, salt!.length], ["open", 5n, 32]);
-  // It lost its key, was not there yet when the bid was sealed, or is gone.
+  // It lost its key, was not there yet when the bid was sealed, or said that it stops.
   now = 10_000n * ms;
-  for (there of [{ key: new Uint8Array(32), at: now }, undefined, { key: reads.publicKey, at: now - 15_000n * ms }]) {
+  for (there of [{ key: new Uint8Array(32), at: now }, undefined, { key: reads.publicKey, at: 0n }]) {
     await bidder.tend(4n);
     assert.equal(sent.pop()?.[0], "open");
   }
@@ -135,6 +135,11 @@ test("a page opens its own bid once the session says that bidding is over, at on
   }
   isSilent = false;
   sent.length = waits.length = 0;
+  // A question without an answer is asked again soon.
+  const asked = performance.now();
+  t.mock.method(bidder, "look", () => new Promise(() => {}), { times: 1 });
+  await assert.rejects(bidder.tend(4n), /No answer in time/);
+  assert.ok(performance.now() - asked < 2500);
   // Its timer stopped.
   now = 31_000n * ms;
   await bidder.tend(4n);

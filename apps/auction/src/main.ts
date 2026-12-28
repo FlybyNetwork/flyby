@@ -564,7 +564,7 @@ function tend() {
     if (looks.has(id) && (looks.get(id) ?? time() + 1n) > time()) continue;
     // Nothing until it is done.
     looks.set(id, undefined);
-    void me.tend(auction).catch((e) => (console.warn(e), time() + 2_000_000_000n)).then((next) => {
+    void me.tend(auction).catch((e) => (console.warn(e), time() + 1_000_000_000n)).then((next) => {
       looks.set(id, next);
       if (next !== undefined) setTimeout(tend, Math.max(TICK_MS, Number(next - time()) / 1e6));
     });

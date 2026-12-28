@@ -8,6 +8,8 @@ import { bytes32, type Flyby, gas, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import nacl from "tweetnacl";
 import { Auction, auction as names } from "../src/auction.ts";
+import { session as pretended } from "../../pretend.ts";
+import { Bidder } from "../src/bidder.ts";
 import { copyFor, sealOf } from "../src/seal.ts";
 import { startOpener } from "./opener.ts";
 
@@ -35,7 +37,7 @@ function session(t: TestContext) {
   /** When it said that it is there, or that it stops. */
   const signs: [here: boolean, ms: number][] = [];
   const now = { reader: undefined as Uint8Array | undefined, isBroken: false, noPage: undefined as number | undefined, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, behind: 0n, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
-  const { sale, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
+  const { sale, bidders, bidOf, reader, readWith, open, openAll, settle } = Auction.v0_1;
   t.mock.method(names.v0_1.BidEvent, "filter", (of: object) => of);
   t.mock.method(names.v0_1.BidEvent, "decode", (event: unknown) => event);
   let asked = 0;
@@ -52,6 +54,8 @@ function session(t: TestContext) {
   const starts: bigint[] = [];
   /** Whose bids were asked for. */
   const reads: number[] = [];
+  let signed = 0n;
+  view(reader, () => now.reader && { key: now.reader, at: signed });
   view(sale, ({ auction }) => {
     looked.push(auction);
     now.onSale?.();
@@ -75,6 +79,7 @@ function session(t: TestContext) {
       // The last one is quicker.
       if (here) for (let i = 0; i < 5; i++) await turn();
       signs.push([here!, Date.now() - START]);
+      signed = here ? BigInt(Date.now()) * 1_000_000n : 0n;
       return { receipt: { success: true, events: [] } };
     }
     const bids = all ?? (name === "open" ? [one] : []);
@@ -133,7 +138,7 @@ function session(t: TestContext) {
     events.push({ blockHeight: height(), event: { address: APP, topics: { auction }, fields: { bidder: address(bidder), seal, copy: given } } });
     if (!now.isSilent) now.take!();
   }
-  return { start, bid, calls, signs, starts, reads, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, setBack: (ms: number) => { back += ms; t.mock.timers.setTime(Date.now() - ms); }, sales, file, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { client: flyby.client, executeAndWait, start, bid, calls, signs, starts, reads, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, setBack: (ms: number) => { back += ms; t.mock.timers.setTime(Date.now() - ms); }, sales, file, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 /** Finds the lots first, and then looks at them. */
 const twice = async (act: () => Promise<void>) => { await act(); await act(); };
@@ -194,10 +199,10 @@ test("a page of bidders that cannot be read holds up the others only until time 
   now.noPage = 1;
   to(10_050);
   await act();
-  to(17_000);
+  to(13_800);
   await act();
   assert.equal(calls.length, 0);
-  to(17_600);
+  to(14_100);
   await act();
   assert.deepEqual(calls.map((call) => call.split(" ").length), [2 + 40]);
   assert.equal(sale.over, false);
@@ -208,10 +213,12 @@ test("a page of bidders that cannot be read holds up the others only until time 
 });
 
 test("a page has its moment to open a bid also if the session was away at the end", async (t) => {
-  const { start, bid, calls, to } = session(t);
+  const { start, bid, calls, to, sale } = session(t);
   const { act } = await start();
   await bid(22, 9, new Uint8Array(96));
   await twice(act);
+  // The contract makes up for lost time.
+  sale.closes += 4_000_000_000n;
   to(14_000);
   await act();
   to(15_400);
@@ -229,13 +236,43 @@ test("many pages have longer to open their bids, as a lot opens one a block for 
   await twice(act);
   to(10_050);
   await act();
-  to(15_400);
+  to(13_900);
   await act();
   assert.equal(calls.length, 0);
-  to(15_600);
+  to(14_100);
   await act();
   assert.equal(calls.length, 2);
 });
+
+for (const [when, back, made] of [
+  ["with the session there all the time", 10_000, 0],
+  ["with the session away over the end", 40_000, 30_000],
+  ["before the contract made up for the time away", 16_000, 0],
+] as const) {
+  test(`a page tells no bid while someone can still choose which of theirs to open, ${when}`, async (t) => {
+    const { start, bid, calls, to, now, sale, client, executeAndWait } = session(t);
+    const { act } = await start();
+    const { flyby } = pretended();
+    const wallet = () => ({ account: { address: address(250) }, executeAndWait });
+    const page = new Bidder({ ...flyby, client: { ...flyby.client, ...client }, wallet } as unknown as Flyby, { home: "CHOME", app: toBase58(APP) });
+    t.mock.method(page, "secret", async () => ({ amount: 5n * TOKEN, salt, key: now.reader }));
+    for (let i = 0; i < 100; i++) await bid(21 + i, 9, new Uint8Array(96));
+    await bid(250, 5);
+    await twice(act);
+    to(9_900);
+    await act();
+    sale.closes += BigInt(made) * 1_000_000n;
+    let next: bigint | undefined = 0n;
+    for (let ms: number = back; ms < back + 8_000 && !sale.over; ms += 100) {
+      to(ms);
+      if (next !== undefined && BigInt(START + ms) * 1_000_000n >= next) next = await page.tend(4n);
+      await act();
+    }
+    const first = calls.findIndex((call) => call.includes("250:5"));
+    assert.equal(calls.slice(0, first + 1).join(" ").match(/:0/g)?.length, 100, calls.map((call) => call.slice(0, 40)).join(", "));
+    assert.ok(sale.over);
+  });
+}
 
 test("a bid that goes back does not wait for its page once time is short", async (t) => {
   const { start, bid, calls, to } = session(t);
@@ -585,7 +622,7 @@ test("one read without an answer starts nothing over, and holds up the others on
   await act();
   assert.deepEqual([calls, reads.toSorted()], [[], [21, 22, 23]]);
   reads.length = 0;
-  to(17_600);
+  to(14_100);
   await act();
   assert.deepEqual([calls.splice(0), reads.splice(0)], [["openAll 4 21:5 23:2"], [22]]);
   now.lost = undefined;

@@ -7,7 +7,7 @@ import nacl from "tweetnacl";
 import { few } from "../../bring.ts";
 import { load, save } from "../../saved.ts";
 import { Auction, auction as events } from "../src/auction.ts";
-import { BIDDERS, PAGES } from "../src/bidder.ts";
+import { BIDDERS, heldUntil, inTime, PAGES } from "../src/bidder.ts";
 import { readCopy, sealOf } from "../src/seal.ts";
 
 const { sale: saleOf, bidders, bidOf, readWith, open, openAll, settle } = Auction.v0_1;
@@ -28,10 +28,6 @@ const EACH_MS = 40;
 const LATE_MS = 5000;
 /** A call without an answer must not use up the time that there is for opening. */
 const CALL_MS = 3000;
-/** An answer to a question takes no longer, or it is asked again. */
-const READ_MS = 1500;
-/** With this much time left it goes on without the bids that it got no answer about, and asks for them again after that. */
-const HURRY_MS = 7500;
 /** Between two signs that it is there, while somebody is. A page takes it for gone after `AWAY_MS` in src/bidder.ts. */
 const SIGN_MS = 10_000;
 /** It asks for new bids this often while one can come, as nothing tells whether the stream of events is still there. */
@@ -80,11 +76,6 @@ interface Lot {
 
 /** Asks no more than this at once, of all lots together: the gateway has a limit for each place, which all our programs share. */
 const ASKED = 30;
-/** The answer, or an error if it takes too long. */
-const inTime = <T>(answer: Promise<T>) => new Promise<T>((done, failed) => {
-  const late = setTimeout(() => failed(new Error("No answer in time")), READ_MS);
-  answer.then(done, failed).finally(() => clearTimeout(late));
-});
 
 /** `wallet` is who deployed the contract, which lets nobody else open all at once. While `isAlone` nobody has to be
  * told that it is there. */
@@ -201,11 +192,13 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const missing = await read(auction, sale.top, lot);
     // Reading many can take long.
     const then = await time();
-    if (missing && Number(sale.closes - then) / 1e6 > HURRY_MS) return TICK_MS;
+    // After that pages open their own, so it goes on without the bids that it got no answer about, and asks for them again later.
+    const left = Number(heldUntil(sale) - then) / 1e6;
+    if (missing && left > 0) return TICK_MS;
     // Those that go back come first, so that nobody can hold one back until others are open.
     const bids = [...lot.bids.values()].sort((a, b) => Number(!!a.amount) - Number(!!b.amount));
     const unread = bids.filter(({ amount }) => !amount).length;
-    const early = Math.min(Number(lot.ended - then) / 1e6 + PAGES_MS + EACH_MS * (unread - 1), Number(sale.closes - then) / 1e6 - HURRY_MS);
+    const early = Math.min(Number(lot.ended - then) / 1e6 + PAGES_MS + EACH_MS * (unread - 1), left);
     if (bids.length && !bids[0]!.amount && early > 0) return early;
     for (let i = 0; i < bids.length; i += AT_ONCE) {
       if ((await time()) >= sale.closes) return TICK_MS;

@@ -17,17 +17,25 @@ export const NAME = "auction";
 export const START = 100;
 /** The lowest top price, as in contract/src/lib.rs. */
 export const LEAST = TOKEN;
-/** Its own bid is opened by a page only this long after the end if our program is there, which does it at once for everybody. One
- * that our program cannot read is opened right at the end, before that program gives it back. */
-const OURS_MS = 3000;
+/** How long bids are opened, as in contract/src/lib.rs. It goes on by as long as the session was away. */
+const OPENING_MS = 15_000;
+/** With bids among them that it cannot read, our program opens none for this long at most, so that their pages can open those. */
+const HOLD_MS = 4000;
+/** Until then on the session, which our program and every page read there alike. */
+export const heldUntil = ({ closes }: { closes: bigint }) => closes - BigInt(OPENING_MS - HOLD_MS) * 1_000_000n;
+/** Pages open what our program can read only so long after that. Earlier, somebody could still choose which of their own to open
+ * once they know what others bid. */
+const AFTER_MS = 1500;
+/** A page looks at its lots again this often. */
+const LOOK_MS = 3000;
 /** Our program says every 10 seconds that it is there, and also when it stops. */
 const AWAY_MS = 25_000;
-/** After its last sign it missed the next one by then, so nobody waits for it at the end. */
-const SILENT_MS = 15_000;
 /** One call without an answer must not use up the time that there is for the others. */
 const CALL_MS = 3000;
 /** A lot takes one bid a block, and opens one a block for its pages, so the last of 150 that come at once can take over 6 seconds. */
 const BID_MS = 8000;
+/** An answer to a question takes no longer, or it is asked again. */
+const READ_MS = 1500;
 /** By then its timer would have ended a sale. */
 const LATE_MS = 5000;
 /** Where what was sealed is kept, by contract, session, lot and player. */
@@ -47,10 +55,11 @@ export interface Kept extends Secret {
   key?: Uint8Array;
 }
 type Reader = { key: Uint8Array; at: bigint } | undefined;
-/** Whether a bid opens without its page: our program is there at that time on the session, and can read it. Of one sealed
- * elsewhere this page cannot tell, so it takes that for right. */
-export const opensAlone = (reader: Reader, kept: Kept | undefined, now: bigint) =>
-  !!reader && now < reader.at + BigInt(AWAY_MS) * 1_000_000n && (!kept?.key || String(kept.key) === String(reader.key));
+/** Whether our program can read a bid, unless it said that it stops. Of one sealed elsewhere this page cannot tell, so it takes that
+ * for right. */
+const isRead = (reader: Reader, kept: Kept | undefined): reader is NonNullable<Reader> => !!reader?.at && (!kept?.key || String(kept.key) === String(reader.key));
+/** Whether a bid opens without its page: our program is there at that time on the session, and can read it. */
+export const opensAlone = (reader: Reader, kept: Kept | undefined, now: bigint) => isRead(reader, kept) && now < reader.at + BigInt(AWAY_MS) * 1_000_000n;
 
 /** Everyone who bid on a lot, in the order they came. Nobody ever leaves, so it goes on from who is `known`, but reads the last
  * full page again: an engine that crashed can have undone its last block, and with it the last bid there. */
@@ -71,6 +80,12 @@ interface Bids {
   back: Set<string>;
 }
 
+/** The timer goes with the answer, or tests with many bids would wait for all of them. */
+export const inTime = <T>(answer: Promise<T>) => new Promise<T>((done, failed) => {
+  const late = setTimeout(() => failed(new Error("No answer in time")), READ_MS);
+  answer.then(done, failed).finally(() => clearTimeout(late));
+});
+
 export class Bidder extends Account {
   #home: string;
   /** Who bid on a lot, as far as it was read. */
@@ -79,6 +94,8 @@ export class Bidder extends Account {
   #over = new Map<bigint, Bids | undefined>();
   /** What the time was on the session, once a sale was seen to be over. */
   #ended = new Map<bigint, bigint>();
+  /** When this page first saw that bidding on a lot is over. */
+  #closed = new Map<bigint, bigint>();
 
   constructor(flyby: Flyby, contracts: { home: string; app: string }) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
@@ -196,23 +213,29 @@ export class Bidder extends Account {
 
   /** Does by itself what else nobody might do for a lot of this player: opens their bid, ends a sale whose timer stopped. Gives the time on the session at which to look again, or nothing if there is no more to do. */
   async tend(auction: bigint) {
-    const now = await this.#time();
-    const { sale, bid, reader } = await this.look(auction);
+    const now = await inTime(this.#time());
+    const { sale, bid, reader } = await inTime(this.look(auction));
     const after = (ms: number) => BigInt(ms) * 1_000_000n;
     if (!sale) return now + after(LATE_MS);
     if (sale.over) {
       // A session that crashes can lose its last block, and with it the end, so it looks once more after that.
       const seen = this.#ended.get(auction);
       if (seen !== undefined && now > seen) return;
-      if (seen === undefined) this.#ended.set(auction, await this.#time());
-      return now + after(OURS_MS);
+      if (seen === undefined) this.#ended.set(auction, await inTime(this.#time()));
+      return now + after(LOOK_MS);
     }
     this.#ended.delete(auction);
     const kept = bid && (await this.secret(auction, bid.seal));
     // Everyone can read a call that is refused, so none is sent before the session's own clock says that bidding is over.
-    if (now < sale.ends) return sale.ends;
-    const isThere = opensAlone(reader, kept, now) && sale.ends < reader!.at + after(SILENT_MS);
-    const due = sale.ends + after(isThere ? OURS_MS : 0);
+    if (now < sale.ends) {
+      this.#closed.delete(auction);
+      return sale.ends;
+    }
+    // What our program cannot read has to be open before it gives that back. Whether it still runs nobody can tell for sure: its last
+    // sign is old as well if the session was away.
+    if (!this.#closed.has(auction)) this.#closed.set(auction, now);
+    const [held, closed] = [heldUntil(sale), this.#closed.get(auction)!];
+    const due = isRead(reader, kept) ? (held > closed ? held : closed) + after(AFTER_MS) : now;
     if (now < due) return due;
     if (now > sale.closes + after(LATE_MS)) await this.call(settle.invocation(this.app, gas(), { auction }), settle, CALL_MS);
     if (kept && now < sale.closes) {
@@ -226,7 +249,7 @@ export class Bidder extends Account {
         return now + after(Math.round(Math.random() * 500));
       }
     }
-    return now + after(OURS_MS);
+    return now + after(LOOK_MS);
   }
 
   /** When the session made its newest block but one, which every read has seen. */
