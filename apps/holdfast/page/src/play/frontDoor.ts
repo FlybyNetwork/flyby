@@ -1,7 +1,7 @@
 // The game's front door, its main menu: Play on a dark screen, then Settings. It is drawn before the game's code arrives;
 // the game loads behind it, Play greyed under the loading bar until it is ready.
 import { standIns } from "virtual:packs";
-import { ARENAS, choose, keep, titleOf, willed } from "../../../src/arenas.ts";
+import { type Arena, ARENAS, choose, keep, titleOf, willed } from "../../../src/arenas.ts";
 import type { SignIn } from "../../../../signin.ts";
 import type { SettingsStore } from "../core/settings.ts";
 import type { ArenaView } from "./arenaView.ts";

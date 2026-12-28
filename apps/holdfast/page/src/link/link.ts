@@ -488,7 +488,7 @@ export class ContractLink implements Link {
       spawned: (n) => this.#spawned(n),
       round: (winner) => {
         this.#won = this.#score(winner);
-        say(winner ? `${called(winner)} wins the round. The win goes to Stellar.` : "Nobody wins this round.");
+        if (winner) say(`${called(winner)} wins the round. The win goes to Stellar.`);
         this.#state();
       },
       seats: () => this.#seats(),

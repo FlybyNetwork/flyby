@@ -548,9 +548,10 @@ export async function playMode(
     if (!ready) return;
     pressOnce(code);
   };
-  // The key that joins again once the link is lost.
+  // The keys that join again once the link is lost, and that show the connection's numbers.
   const pressOnce = (code: string) => {
     if (bindIs(binds, "rejoin", code)) online.rejoin();
+    if (bindIs(binds, "numbers", code)) settings.update({ hud: { netLine: !settings.value.hud.netLine } });
   };
   const buttonUp = (code: string) => {
     keys.delete(code);
@@ -762,12 +763,13 @@ export async function playMode(
   const downNote = document.createElement("div");
   // Clear of the middle of the window, where the pointer comes up: a stray click there presses nothing.
   const DOWN_STYLE =
-    'position:fixed;left:50%;bottom:calc(50% + 28px);transform:translateX(-50%);z-index:5;box-sizing:border-box;width:max-content;max-width:min(92vw,560px);padding:22px 28px 24px;background:rgba(11,13,15,.94);border:1px solid rgba(255,255,255,.14);border-top:3px solid #ff8a7a;border-radius:3px;font:600 17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1f4;text-align:center;white-space:pre-line;display:none';
+    'position:fixed;left:50%;bottom:calc(50% + 28px);transform:translateX(-50%);z-index:5;box-sizing:border-box;width:max-content;max-width:min(92vw,560px);padding:20px 26px 22px;background:rgb(8 9 10/.88);border:1px solid #34363c;border-radius:3px;font:500 16px/1.5 var(--sans);color:#f7f8f8;text-align:center;white-space:pre-line;display:none';
   // A click on the words goes through to the game, which takes the mouse.
   const BACK_STYLE = `${DOWN_STYLE};pointer-events:none`;
   // In the break, along the top over the match's result, which leaves it that room.
   const DOWN_OVER_STYLE = `${DOWN_STYLE};top:8px;bottom:auto;z-index:28;padding:6px 14px;font-size:14px;line-height:1.3;max-width:96vw;align-items:center;gap:14px`;
-  let noteShown: string | null = null;
+  let noteShown: string | null = null,
+    numbersAt = 0;
   // Online, until a session's first world state the loading cover stays up with what is under way written on it, and
   // the way back to the start page once it is down.
   const coverNote = document.createElement("p"),
@@ -1329,7 +1331,11 @@ export async function playMode(
       const h = settings.value.hud;
       online.deathCam = h.deathCam;
       if (online.fight.feedLines !== h.feedLines) online.fight.feedLines = h.feedLines;
-      visor.view.net = h.netLine ? online.line() : "";
+      if (!h.netLine) visor.view.net = "";
+      else if (performance.now() - numbersAt > 250) {
+        numbersAt = performance.now();
+        visor.view.net = online.line();
+      }
       const cues = onlineCues.step(online.client.state, online.fight);
       for (const c of withSting(cues, online.client.scoreboard, online.client.seat, onlineCues.sawStart))
         if (c === "win" || c === "lose") {

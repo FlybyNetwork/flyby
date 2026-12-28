@@ -19,9 +19,13 @@ const door =
     : null;
 // A page opened straight into a match has nobody to ask: whoever is not signed in is asked at the door.
 if (!door)
-  void signing().then(({ who }) => {
-    if (!who) location.replace(doorSearch(location.search));
-  });
+  void signing().then(
+    ({ who }) => {
+      if (!who) location.replace(doorSearch(location.search));
+    },
+    // The game's code asks for the same, and says that it cannot be had.
+    () => {},
+  );
 if (door) {
   // Gone at once: a loading screen fading over the door would dim it for its first half second.
   const boot = document.getElementById("boot");

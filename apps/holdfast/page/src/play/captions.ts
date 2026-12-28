@@ -99,9 +99,9 @@ export class Captions {
   }
 }
 
-const CSS = `.hf-cap{position:fixed;left:50%;top:calc(50% + 150px);transform:translateX(-50%);z-index:4;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:4px;font:600 15px/1.2 BS,system-ui,sans-serif;color:#f2f4f6}
-.hf-cap div{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 8px;background:rgba(8,10,12,.72);border-radius:3px;white-space:nowrap}
-.hf-cap b{width:18px;text-align:center;font:800 17px/1 system-ui,sans-serif}`;
+const CSS = `.hf-cap{position:fixed;left:50%;top:calc(50% + 150px);transform:translateX(-50%);z-index:4;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:4px;font:600 15px/1.2 var(--sans);color:#f7f8f8}
+.hf-cap div{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 8px;background:rgb(8 9 10/.72);white-space:nowrap}
+.hf-cap b{width:18px;text-align:center;font:600 17px/1 var(--sans)}`;
 
 /** Draws `captions` under the crosshair, clear of it; draw() each frame. */
 export function captionLayer(captions: Captions, root: HTMLElement = document.body): { draw(now: number): void } {

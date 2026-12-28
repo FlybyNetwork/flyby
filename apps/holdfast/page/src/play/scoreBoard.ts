@@ -38,25 +38,15 @@ const SHORT = 700;
 const SHORT_Q = `(max-height:${SHORT - 0.02}px)`;
 /** A window under this width (px) is narrow: the death line's wait goes under the killer's name, and rows drop columns. */
 export const NARROW = 750;
-/** The board fades in and out, with the blur behind it, over this many ms. */
+/** The board fades in and out, with the shade behind it, over this many ms. */
 export const BOARD_FADE_MS = 120;
 /** The least the board is scaled down to show every row before it folds any: its names stay about 10 px on a 600 px window. */
 export const BOARD_MIN_K = 0.75;
-// The blur behind the board is a layer of its own that fades by its radius: Chrome draws no backdrop filter on an
-// element while its opacity fades. A blur of a few px barely shows where text at a tenth does, so the text waits for the
-// blur's first quarter going in, and is gone that long before it going out.
-const FADE: Keyframe[][] = [
-  [{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }],
-  [
-    { backdropFilter: "blur(0px) saturate(1)" },
-    { backdropFilter: "blur(6px) saturate(.8)", offset: 0.25 },
-    { backdropFilter: "blur(10px) saturate(.7)" },
-  ],
-];
+const FADE: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
 
 const CSS = `
-.hf-scr.hf-sb{--u:calc((6px + .85vmin) * var(--k,1));-webkit-backdrop-filter:none;backdrop-filter:none}
-.hf-sb-back{position:fixed;inset:0;z-index:29;display:none;pointer-events:none;-webkit-backdrop-filter:blur(10px) saturate(.7);backdrop-filter:blur(10px) saturate(.7)}.hf-sb-back.up{display:block}
+.hf-scr.hf-sb{--u:calc((6px + .85vmin) * var(--k,1));background:none}
+.hf-sb-back{position:fixed;inset:0;z-index:29;display:none;pointer-events:none;background:rgb(8 9 10/.84)}.hf-sb-back.up{display:block}
 .hf-sb{--w:min(96vw,max(89vh,calc(64 * var(--u))));--row:calc(1.75 * var(--u));--rgap:calc(.06 * var(--u));z-index:29;pointer-events:none}
 .hf-sb.up{display:flex}
 /* Centred past the room the death line hangs into while in play: short of room, the board moves up first */
@@ -67,74 +57,75 @@ const CSS = `
    then the mode's name, the count and "Killed by" (draw), never the killer's name or the wait */
 @media ${SHORT_Q}{.hf-sb.play::after{min-height:0}.hf-sb .scr-top>.death{padding:calc(.3 * var(--u)) calc(.8 * var(--u));margin-bottom:calc(.35 * var(--u))}.hf-sb .scr-top .death .who{flex-direction:row;align-items:baseline;gap:calc(.6 * var(--u))}.hf-sb .scr-top .death .who>bdi,.hf-sb .scr-top .death .who>strong,.hf-sb .scr-top .death>b{font-size:calc(1.35 * var(--u))}.hf-sb .scr-top>.death{flex:0 1 auto;min-width:0;margin-left:auto}.hf-sb .scr-top .death .who>*{white-space:nowrap;flex:none}.hf-sb .scr-top .death .who>em{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.hf-sb .scr-top>h2,.hf-sb .scr-top>.end{flex:none;white-space:nowrap}.hf-sb .scr-top>.end:first-child{margin-left:0;padding-left:calc(.4 * var(--u))}}
 .hf-sb .result{display:flex;flex-direction:column;align-items:center;gap:calc(.5 * var(--u));color:var(--c)}
-.hf-sb .result>b{font:700 calc(4.2 * var(--u))/1 BS,sans-serif;letter-spacing:.14em;text-transform:uppercase;text-shadow:0 .08em .5em rgba(0,0,0,.6)}
-.hf-sb .result>span{font:600 calc(1.1 * var(--u))/1 BS,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#c3cad1}
-.hf-sb .result bdi{color:#f2f4f6}
+.hf-sb .result>b{font:600 calc(4.2 * var(--u))/1 var(--sans);}
+.hf-sb .result>span{font:600 calc(1.1 * var(--u))/1 var(--sans);color:#b4b8c0}
+.hf-sb .result bdi{color:#f7f8f8}
 .hf-sb .win{--c:${cssHue("win")}}.hf-sb .level{--c:var(--acc)}
 .hf-sb .cols{position:relative}.hf-sb .cols>.death{position:absolute;left:0;right:0;top:calc(100% + var(--gap))}
-.hf-sb .death{display:flex;align-items:center;gap:calc(1.5 * var(--u));padding:calc(.75 * var(--u)) calc(1.4 * var(--u));background:rgba(46,14,14,.8);border:1px solid rgba(255,100,87,.22);border-left:calc(.3 * var(--u)) solid #eb483c}
+.hf-sb .death{display:flex;align-items:center;gap:calc(1.5 * var(--u));padding:calc(.75 * var(--u)) calc(1.4 * var(--u));background:var(--panel);border:1px solid #34363c;border-left:2px solid ${cssHue("kill")}}
 .hf-sb .death .who{display:flex;flex-direction:column;gap:calc(.35 * var(--u));min-width:0}
-.hf-sb .death small{font:600 var(--t-label)/1 BS,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#ff9d94}
-.hf-sb .death .who>bdi,.hf-sb .death .who>strong{font:700 calc(2.3 * var(--u))/1.1 BS,sans-serif;color:#fff}
-.hf-sb .death em{font-style:normal;color:#c3cad1;letter-spacing:.06em}
-.hf-sb .death>b{margin-left:auto;font:700 calc(2.3 * var(--u))/1 BS,sans-serif;color:#fff;white-space:nowrap}
+.hf-sb .death small{font:600 var(--t-label)/1 var(--sans);color:#ff8f84}
+.hf-sb .death .who>bdi,.hf-sb .death .who>strong{font:600 calc(2.3 * var(--u))/1.1 var(--sans);color:#fff}
+.hf-sb .death em{font-style:normal;color:#b4b8c0;}
+.hf-sb .death>b{margin-left:auto;font:600 calc(2.3 * var(--u))/1 var(--sans);color:#fff;white-space:nowrap}
 /* under the board the killer's name is never cut: on a narrow window the wait goes to a line under it */
 .hf-sb .cols>.death{flex-wrap:wrap}.hf-sb .cols>.death .who{flex:none}
 .hf-sb .score{display:grid;grid-template-columns:1fr auto 1fr;gap:var(--gap)}
 .hf-sb .side{min-width:auto;background:none;border-color:transparent;position:relative;display:flex;align-items:center;gap:calc(.9 * var(--u));padding:calc(.5 * var(--u)) calc(1.1 * var(--u)) calc(.7 * var(--u));color:var(--c)}
 .hf-sb .side.l{flex-direction:row-reverse}
-.hf-sb .side>b{font:600 calc(2.7 * var(--u))/1 BS,sans-serif;color:#f2f4f6}
-.hf-sb .side>span{display:flex;flex-direction:column;gap:calc(.3 * var(--u));min-width:0;font:600 max(calc(1.05 * var(--u)),calc(1.15 * var(--t-label)))/1 BS,sans-serif;letter-spacing:.16em;text-transform:uppercase}
+.hf-sb .side>b{font:600 calc(2.7 * var(--u))/1 var(--sans);color:#f7f8f8}
+.hf-sb .side>span{display:flex;flex-direction:column;gap:calc(.3 * var(--u));min-width:0;font:600 max(calc(1.05 * var(--u)),calc(1.15 * var(--t-label)))/1 var(--sans);}
 .hf-sb .side.l>span{align-items:flex-end}
-.hf-sb .side small{white-space:nowrap;font-size:var(--t-label);letter-spacing:.12em;color:var(--ink2)}
+.hf-sb .side small{white-space:nowrap;font-size:var(--t-label);color:var(--ink2)}
 /* an empty line under a side's name keeps its height, so both names sit level either side of the clock */
 .hf-sb .side small:empty::before{content:'\\a0'}
-.hf-sb .side bdi{overflow:hidden;text-overflow:ellipsis;max-width:100%;letter-spacing:.04em;text-transform:none}
-.hf-sb .side .bar{position:absolute;left:0;right:0;bottom:0;height:calc(.28 * var(--u));background:rgba(255,255,255,.08)}
+.hf-sb .side bdi{overflow:hidden;text-overflow:ellipsis;max-width:100%;text-transform:none}
+.hf-sb .side .bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:#212327}
 .hf-sb .side .bar i{display:block;height:100%;background:var(--c)}
 .hf-sb .side.l .bar i{margin-left:auto}
 /* no room for both players' cards and the clock: the player's own goes (draw), their row says the same */
 .hf-sb .score.tight{grid-template-columns:minmax(0,1fr) auto}.hf-sb .tight .side.l{display:none}.hf-sb .tight .mid{min-width:0;padding-left:calc(.3 * var(--u));padding-right:calc(.3 * var(--u))}
-.hf-sb .tn{--c:#c3cad1}
+.hf-sb .tn{--c:#b4b8c0}
 .hf-sb .mid{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(.3 * var(--u));min-width:calc(11 * var(--u));padding:calc(.45 * var(--u)) calc(1.4 * var(--u));text-align:center}
-.hf-sb .mid b{font:600 calc(2.1 * var(--u))/1 BS,sans-serif}
-.hf-sb .mid small{font-size:var(--t-label);letter-spacing:.14em;text-transform:uppercase;color:var(--ink2)}
+.hf-sb .mid b{font:600 calc(2.1 * var(--u))/1 var(--sans)}
+.hf-sb .mid small{font-size:var(--t-label);color:var(--ink2)}
 .hf-sb .cols{grid-template-columns:minmax(0,1fr)}
-.hf-sb section.scr-panel{border-top:calc(.22 * var(--u)) solid var(--c);padding-top:calc(.3 * var(--u))}
+.hf-sb section.scr-panel{border-top:calc(.22 * var(--u)) solid transparent;background-clip:padding-box;padding-top:calc(.3 * var(--u))}
 .hf-sb h3.scr-head{color:var(--c);font-size:max(11px,calc(.95 * var(--u)))}
-.hf-sb h3 .tot{margin-left:auto;font-size:var(--t-label);letter-spacing:.12em;color:var(--ink2)}
-.hf-sb h3 .tot b{margin-right:.35em;font-size:1.55em;letter-spacing:.04em;color:#f2f4f6}
+.hf-sb h3 .tot{margin-left:auto;font-size:var(--t-label);color:var(--ink2)}
+.hf-sb h3 .tot b{margin-right:.35em;font-size:1.55em;color:#f7f8f8}
 .hf-sb .row{display:grid;grid-template-columns:calc(2.2 * var(--u)) minmax(calc(17.4 * var(--u)),6fr) repeat(5,minmax(0,1fr));column-gap:calc(.6 * var(--u));align-items:center;height:var(--row);padding:0 calc(.7 * var(--u)) 0 calc(.3 * var(--u));border-left:2px solid transparent}
 /* a narrow window: the name keeps its room; K/D and the score go */
 @media (max-width:${NARROW - 0.02}px){.hf-sb .cols .row{grid-template-columns:calc(2.2 * var(--u)) minmax(calc(17.4 * var(--u)),6fr) repeat(2,minmax(0,1fr)) calc(3 * var(--u))}.hf-sb .cols .row>:nth-child(5),.hf-sb .cols .row>:nth-child(6){display:none}}
 /* narrower still, the ping goes too: the counts need its room */
 @media (max-width:340px){.hf-sb .cols .row{grid-template-columns:calc(2.2 * var(--u)) minmax(calc(17.4 * var(--u)),6fr) repeat(2,minmax(0,1fr))}.hf-sb .cols .row>.p,.hf-sb .cols .row.head>:last-child{display:none}.hf-sb .scr-top>.death{gap:calc(.5 * var(--u));padding-left:calc(.4 * var(--u));padding-right:calc(.4 * var(--u))}}
-.hf-sb .row.head{height:calc(1.5 * var(--u));background:none;font:600 calc(1.15 * var(--u))/1 BS,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#b4bec8}
+.hf-sb .row.head{height:calc(1.5 * var(--u));background:none;font:600 calc(1.15 * var(--u))/1 var(--sans);color:#8a8f98}
 .hf-sb .row>:not(.nm){text-align:right}
 /* letter spacing trails the last letter: pulled back so a heading's ink ends where its numbers' do */
 .hf-sb .row.head>:not(.nm){margin-right:-.06em}
 .hf-sb .rk{color:var(--ink2)}
-.hf-sb .row.you{background:linear-gradient(90deg,rgba(220,171,85,.3),rgba(220,171,85,.1));border-left-color:var(--acc)}
-.hf-sb .row.you .rk,.hf-sb .row.you bdi{color:#ffd98c}
+.hf-sb .row.you{background:rgb(220 171 85/.14);border-left-color:var(--acc)}
+.hf-sb .row.you .rk,.hf-sb .row.you bdi{color:var(--live)}
 .hf-sb .row.gone{opacity:.45}
 .hf-sb .row.down{opacity:.72}
-.hf-sb .tag.dead{color:#ff9d94;box-shadow:inset 0 0 0 1px color-mix(in srgb,${cssHue("kill")} 55%,transparent)}
+.hf-sb .tag.dead{color:#ff8f84;box-shadow:inset 0 0 0 1px color-mix(in srgb,${cssHue("kill")} 55%,transparent)}
 .hf-sb .nm{display:flex;align-items:center;gap:calc(.45 * var(--u));min-width:0}
 .hf-sb bdi{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre;font-weight:600}
 /* the whole name, then the tags that fit after it: one that does not wraps to a second line, which the cell hides */
 .hf-sb .row:not(.head) .nm{height:var(--row);flex-wrap:wrap;align-content:flex-start;overflow:hidden}.hf-sb .nm>bdi{flex:none;max-width:100%;line-height:var(--row)}
 .hf-sb .made{opacity:.75}
-.hf-sb .tag{flex:none;padding:calc(.2 * var(--u)) calc(.4 * var(--u));border-radius:2px;font:600 calc(.8 * var(--u))/1 BS,sans-serif;letter-spacing:.12em;color:#c9d0d6;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
+.hf-sb .tag{flex:none;padding:calc(.2 * var(--u)) calc(.4 * var(--u));border-radius:2px;font:600 calc(.8 * var(--u))/1 var(--sans);color:#c9d0d6;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
 /* the one who killed the player, while dead */
 .hf-sb .row.killer{--k:${cssHue("kill")};border-left-color:var(--k);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--k) 60%,transparent);background:linear-gradient(90deg,color-mix(in srgb,var(--k) 28%,transparent),color-mix(in srgb,var(--k) 8%,transparent))!important}
 .hf-sb .tag.kl{color:color-mix(in srgb,${cssHue("kill")} 55%,#fff);box-shadow:inset 0 0 0 1px color-mix(in srgb,${cssHue("kill")} 70%,transparent)}
+.hf-sb :is(.mid b,.side>b,.tot b,.death>b),.hf-sb .row:not(.head,.more)>:not(.nm){font-family:var(--mono)}
 .hf-sb .row:not(.head):not(.more){font-size:calc(1.15 * var(--u))}
 .hf-sb .k{font-weight:600;font-size:calc(1.25 * var(--u))}
-.hf-sb .d,.hf-sb .kd{color:#c3cad1}
+.hf-sb .d,.hf-sb .kd{color:#b4b8c0}
 .hf-sb .row>:not(.nm){font-variant-numeric:tabular-nums}
-.hf-sb .p{color:#9fd8a4}.hf-sb .row.you .p{text-shadow:0 0 .3em rgba(0,0,0,.85),0 1px 1px rgba(0,0,0,.9)}.hf-sb .p.fair{color:#e7c66a}.hf-sb .p.poor{color:#ff8f84}.hf-sb .p.none{color:#7f8994}
-.hf-sb .row.more{display:flex;padding:0 calc(1 * var(--u));color:#a3adb7;font-weight:500;background:rgba(255,255,255,.02)}
-.hf-sb .empty{display:flex;align-items:center;justify-content:center;height:var(--row);margin-top:var(--rgap);color:#a3adb7;border:1px dashed rgba(255,255,255,.1);box-sizing:border-box}`;
+.hf-sb .p{color:#9fd8a4}.hf-sb .row.you .p{}.hf-sb .p.fair{color:#e7c66a}.hf-sb .p.poor{color:#ff8f84}.hf-sb .p.none{color:#7f8994}
+.hf-sb .row.more{display:flex;padding:0 calc(1 * var(--u));color:#8a8f98;font-weight:500;background:rgba(255,255,255,.02)}
+.hf-sb .empty{display:flex;align-items:center;justify-content:center;height:var(--row);margin-top:var(--rgap);color:#8a8f98;border:1px dashed rgba(255,255,255,.1);box-sizing:border-box}`;
 
 /** While dead: how (`Killed by`, `Waiting`), the killer's name when one did it, the gun and the wait. */
 export interface Death {
@@ -411,8 +402,8 @@ export function scoreBoard() {
           document.body.classList.add("hf-board-up");
         }
         for (const a of fade ?? []) a.cancel();
-        fade = [root, back].map((e, i) =>
-          e.animate(FADE[i], { duration: BOARD_FADE_MS, fill: "forwards", direction: fadeUp ? "normal" : "reverse" }),
+        fade = [root, back].map((e) =>
+          e.animate(FADE, { duration: BOARD_FADE_MS, fill: "forwards", direction: fadeUp ? "normal" : "reverse" }),
         );
         for (const a of fade) a.pause();
       }

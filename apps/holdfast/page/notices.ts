@@ -15,7 +15,7 @@ const NOTICES: [title: string, licence: string, text: string][] = [
   ["three-mesh-bvh", "MIT", of("three-mesh-bvh/LICENSE")],
   // A few lines of it go into every page that it builds.
   ["Vite", "MIT", /MIT License[\s\S]*?(?=\n# )/.exec(of("vite/LICENSE.md"))![0]],
-  ["Barlow", "SIL Open Font License 1.1", kept("barlow-ofl")],
+  ["Geist", "SIL Open Font License 1.1", of("@fontsource-variable/geist/LICENSE")],
   // The rules' sines and powers, in rules/src and src/sim/fmath.ts.
   ["libm", "MIT", kept("libm")],
   ["musl libc", "MIT", mit("2005-2020 Rich Felker, et al.")],
