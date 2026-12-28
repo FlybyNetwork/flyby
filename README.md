@@ -111,6 +111,7 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 | [1ee8e4b3…](https://testnet.steexp.com/tx/1ee8e4b3b4dd5a228e2d90bc12c293532b1e33b6d31b3618f0fe8f27a41558ef) | Refused: a cash-out, sent a second time |
 | [9a8ba65c…](https://testnet.steexp.com/tx/9a8ba65cf5e9e409883ba965d36a7552d6a607011157ccf63882bcbff963731a) | Refused: a cash-out of more than was deposited with the operator |
 | [e1e42a42…](https://testnet.steexp.com/tx/e1e42a42c19193130b59ee241589368c262863a32cc5a94526b9d9b2100bf326) | Refused: the owner's own 30 XLM, without the operator's signature |
+| [86b62a56…](https://testnet.steexp.com/tx/86b62a565bf282fe9993d730a65396c55a2bcd56640e656f99d6a42788d9bb77) | Refused: the owner takes the counter before the hour is up |
 
 - Those 30 XLM are still in the hub. Deposits have no way out without the operator.
 - The hub can't tell a wrong state from a right one if the operator signed it. Nor does it know who owns what on the session,
