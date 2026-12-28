@@ -6,6 +6,9 @@ export class Told extends Error {}
 export const xlm = (amount: bigint) =>
   (Number(amount / (TOKEN / 100n)) / 100).toLocaleString("en", { maximumFractionDigits: 2 });
 
+/** All of an amount of XLM, for a rate or a remainder that can be less than 0.01. */
+export const exact = (amount: bigint) => (Number(amount) / Number(TOKEN)).toLocaleString("en", { maximumFractionDigits: 7 });
+
 /** What a person typed, in the smallest unit. */
 export function typed(text: string) {
   const [, whole = "", part = ""] = /^\s*(\d*)\.?(\d*)\s*$/.exec(text) ?? [];

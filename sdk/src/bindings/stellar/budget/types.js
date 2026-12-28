@@ -9,5 +9,9 @@ export const Error = {
     2: { message: "NoSession" },
     3: { message: "NoBudget" },
     4: { message: "BadLimit" },
-    5: { message: "BadTime" }
+    5: { message: "BadTime" },
+    /**
+     * The session's contract holds the money, so it cannot be paid with it.
+     */
+    6: { message: "BadPayee" }
 };

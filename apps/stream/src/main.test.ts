@@ -1,19 +1,25 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { TOKEN } from "@flyby/sdk";
+import { NoAnswer, NotTaken, TOKEN, toEngine } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Keypair, rpc, type xdr } from "@stellar/stellar-sdk";
+import "../../errors.ts";
+import { stream as events } from "./stream.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
   textContent = "";
+  href = "";
   innerHTML = "";
   value = "";
   hidden = false;
   disabled = false;
   ariaDisabled = "false";
   children: Part[] = [];
-  style = { setProperty() {} };
-  classList = { toggle() {} };
+  style = { vars: {} as Record<string, string>, setProperty(name: string, value: string) { this.vars[name] = value; } };
+  classes = new Set<string>();
+  classList = { toggle: (name: string, on: boolean) => void this.classes[on ? "add" : "delete"](name) };
   pressed: ((e: object) => unknown)[] = [];
   addEventListener(kind: string, heard: (e: object) => unknown) {
     if (kind === "click") this.pressed.push(heard);
@@ -26,54 +32,126 @@ class Part {
 const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const frames: (() => void)[] = [];
-const BUTTONS = ["open", "fund", "end", "close", "collect", "out"];
+const frame = () => { for (const draw of frames.splice(0)) draw(); };
+const BUTTONS = ["open", "fund", "pause", "end", "close", "collect", "out", "copy"];
 Object.assign(globalThis, {
   document: {
     activeElement: null, getElementById: part, createElement: () => new Part(),
     querySelectorAll: (of: string) => (of.startsWith("button[id]") ? BUTTONS.map((id) => Object.assign(part(id), { id })) : []),
   },
+  location: { search: "", origin: "https://stream.test", pathname: "/" },
   requestAnimationFrame: (draw: () => void) => void frames.push(draw), setInterval() {}, matchMedia: () => ({ matches: false }),
 });
 
 const at = (seconds: number) => BigInt(Math.round((Date.now() / 1000 + seconds) * 1000)) * 1_000_000n;
+const [payer, worker] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
+/** The key of the browser that put the money in, and that of this one. */
+const [from, elsewhere] = [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)];
 /** As it stands on the session: ten seconds of 1 XLM each were earned. */
-let stream = { per_second: TOKEN, since: at(-10), ends: at(100), time: 0n, left: 110n * TOKEN, owed: 0n, paid: 0n, over: false };
+let stream = { payer: toEngine(payer), to: toEngine(worker), from, paused: null as bigint | null, per_second: TOKEN, since: at(-10), ends: at(100), time: 0n, left: 110n * TOKEN, owed: 0n, paid: 0n, over: false };
+/** Those that are not as that one. */
+const streams = new Map<bigint, typeof stream>();
+const running = () => ({ ...stream, ends: at(100), left: 100n * TOKEN, over: false });
 let collects = 0;
-let [place, put] = [{ id: 1n, session: 2n }, 0n];
+const did: string[] = [];
+let [place, put] = [{ id: 1n, session: 2n } as { id: bigint; session: bigint } | undefined, 0n];
+/** The stream that this account opened in another browser. */
+let there: typeof place;
+/** That one is signed, and the session has yet to hear of it. */
+let isComing = false;
+/** The session is nearly full, and gives no tokens. */
+let isFull = false;
+/** Stellar does not answer. */
+let isSilent = false;
+let openFails = new Error("not signed");
+/** It ended just before the call. */
+let isOver = false;
+/** Holds up Stellar's payment. */
+let stellar = Promise.resolve();
+/** How much of all that was sent Stellar has not paid when it is first asked. */
+let unpaid = 0n;
 /** Holds up what is read after a payout. */
 let read = Promise.resolve();
 mock.module("./payer.ts", { namedExports: {
-  START: 100, LONGEST: 100, earned: ({ owed, paid, since, per_second }: typeof stream) => paid + owed + (per_second * (at(0) - since)) / 1_000_000_000n,
+  START: 100, LONGEST: 100, earned: ({ owed, paid, since, per_second, paused }: typeof stream) => paid + owed + (paused ? 0n : (per_second * (at(0) - since)) / 1_000_000_000n),
   Payer: class {
     get place() { return place; }
     get put() { return put; }
     set put(amount: bigint) { put = amount; }
+    address = from;
+    landed = async (_id: bigint, to: string, coming: (amount: bigint) => void) => {
+      assert.equal(to, worker);
+      if (isSilent) throw new Error("Stellar is silent");
+      coming(unpaid);
+      return stellar;
+    };
+    find = async () => {
+      stellarAsked.push("find");
+      if (isSilent) throw new Error("Stellar is silent");
+      if (isComing) return true;
+      if (there) place = there;
+      return false;
+    };
+    open = async (_who: object, to: string) => {
+      did.push(`open for ${to}`);
+      throw openFails;
+    };
+    prepare = async () => {
+      did.push("prepare");
+      if (isFull) throw new NotTaken("This session has nearly run out of room, so until its operator makes room it gives nothing away");
+    };
+    close = async () => {};
+    end = async () => {};
+    pause = async (id: bigint, paused: boolean) => {
+      did.push(`${paused ? "pause" : "go on"} ${id}`);
+      stream = { ...stream, paused: paused ? at(0) : null };
+    };
     balance = async () => 5n * TOKEN;
     approved = async () => true;
-    look = async () => (await read, stream);
-    collect = async () => {
+    look = async (id: bigint) => (await read, id === 99n ? undefined : (streams.get(id) ?? stream));
+    collect = async (id: bigint) => {
+      if (isOver) throw new Error("NotHere");
+      did.push(`collect ${id}`);
       collects++;
       stream = { ...stream, since: at(0), left: 100n * TOKEN, paid: 10n * TOKEN };
     };
   },
 } });
 let look = async () => {};
+let take = (_events: object[]) => {};
+/** How this account signs. */
+let how = "wallet";
+/** Its address. */
+let me = "ME";
+/** What the page asked of Stellar. */
+const stellarAsked: string[] = [];
+/** Told that somebody signed in. */
+const told: (() => void)[] = [];
 const flyby = {
-  status: { network: { passphrase: "Test" }, tokens: [{ stellar: "XLM" }], feeds: [{ engine: "11111111111111111111111111111111" }] },
-  watch: ({ read, show }: { read(): Promise<unknown>; show(now: unknown): void }) => {
+  status: { operator: 1, network: { passphrase: "Test", rpcUrl: "https://rpc.test", friendbot: "https://friendbot.test" }, tokens: [{ stellar: "XLM" }], feeds: [{ engine: "11111111111111111111111111111111" }] },
+  watch: ({ read, show, take: takes }: { read(): Promise<unknown>; show(now: unknown): void; take: typeof take }) => {
+    take = takes;
     const again = async () => show(await read());
     void again();
     look = again;
     return { again };
   },
 };
-mock.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app: "11111111111111111111111111111111" } }) } });
+mock.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app: "11111111111111111111111111111111", home: "CHOMEOFSTREAMS" } }) } });
 mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date.now, heard() {} }) } });
 mock.module("../../past.ts", { namedExports: { past: async () => [] } });
 mock.module("../../signin.ts", { namedExports: {
-  NotSignedIn: class extends Error {}, pageOf: String,
-  startSignIn: () => ({ who: { address: "ME", how: "wallet" }, wanted: () => undefined, onChange() {} }),
+  NotSignedIn: class extends Error {}, pageOf: (address: string) => `see ${address}`,
+  startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how }, need: async () => ({ address: "ME", how }), wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
+/** For each page whether it brings money to start with. */
+const brings: boolean[] = [];
+/** Holds up a cash-out. */
+let paying = Promise.resolve();
+/** Holds up what an end on Stellar does on the session. */
+let ending = Promise.resolve();
+mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
+mock.module("../../trust.ts", { namedExports: { payable: async () => (stellarAsked.push("payable"), paying) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
 test("what was sent cannot be sent again before the page has read what is left to send", async () => {
@@ -89,7 +167,373 @@ test("what was sent cannot be sent again before the page has read what is left t
   arrive();
   await settled();
   assert.deepEqual([collects, part("collect").disabled], [1, true], "there is hardly anything to send yet");
-  assert.match(part("notice").textContent, /On its way/);
+  assert.equal(part("notice").textContent, "");
+});
+
+test("money is said to be in the worker's account only once Stellar has paid it", async (t) => {
+  await settled();
+  assert.deepEqual([part("paid").textContent, part("coming").hidden], ["10", true]);
+  let pay = () => {};
+  stellar = new Promise((done) => { pay = done; });
+  stream = { ...stream, paid: 30n * TOKEN, left: 80n * TOKEN };
+  unpaid = 20n * TOKEN;
+  await look();
+  await settled();
+  assert.deepEqual([part("paid").textContent, part("coming").hidden, part("coming").textContent], ["10", false, "20 XLM on its way to Stellar"]);
+  pay();
+  await settled();
+  assert.deepEqual([part("paid").textContent, part("coming").hidden], ["30", true]);
+  unpaid = 10n * TOKEN;
+  // Nothing else happens after the end, so the page looks again by itself.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  stellar = Promise.reject(new Error("The session does not show what it sent"));
+  stream = { ...stream, paid: 40n * TOKEN, left: 70n * TOKEN };
+  await look();
+  await settled();
+  assert.equal(part("coming").textContent, "10 XLM on its way to Stellar");
+  stellar = Promise.resolve();
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual([part("paid").textContent, part("coming").hidden], ["40", true]);
+  unpaid = 0n;
+  assert.equal(part("theirs").href, `see ${worker}`);
+});
+
+test("a pause stops the count and the coins at once, and says how long this press took", async () => {
+  assert.deepEqual([part("pause").textContent, part("pause").hidden], ["Pause", false]);
+  assert.equal(part("flow").classes.has("runs"), true);
+  part("pause").press();
+  await settled();
+  assert.deepEqual([did.at(-1), part("pause").textContent, part("how").textContent], ["pause 2", "Go on", "earned, paused"]);
+  assert.equal(part("flow").classes.has("runs"), false);
+  assert.match(part("state").textContent, /^Paused\. It still ends in \d+ s$/);
+  assert.match(part("took").textContent, /^The session had it 0\.\d\d s after your press\./);
+  part("end").press();
+  await settled();
+  assert.equal(part("notice").textContent, "Stellar has your request, but the session hasn't acted on it.", "a paused one earns nothing meanwhile");
+  part("pause").press();
+  await settled();
+  assert.deepEqual([did.at(-1), part("pause").textContent, part("how").textContent], ["go on 2", "Pause", "earned"]);
+  part("end").press();
+  await settled();
+  assert.match(part("notice").textContent, /Until it does, the worker goes on earning\.$/);
+  // The worker earns until the session acts on the end, so a pause need not wait for it.
+  let act = () => {};
+  ending = new Promise((done) => { act = done; });
+  part("end").press();
+  await settled();
+  const waits = part("notice").textContent;
+  assert.match(waits, /^Stellar has your request\. Waiting/);
+  assert.deepEqual([part("pause").disabled, part("end").disabled, part("collect").disabled], [false, true, true]);
+  did.length = 0;
+  part("pause").press();
+  part("pause").press();
+  await settled();
+  assert.deepEqual([did, part("notice").textContent, part("pause").disabled], [["pause 2"], waits, false]);
+  part("pause").press();
+  await settled();
+  act();
+  await settled();
+  assert.deepEqual([did, part("end").disabled], [["pause 2", "go on 2"], false]);
+  // Nor for a cash-out, which asks Stellar a lot.
+  let go = () => {};
+  paying = new Promise((_, failed) => { go = () => failed(new Error("no answer")); });
+  part("out").press();
+  await settled();
+  assert.equal(part("out").disabled, true);
+  part("pause").press();
+  await settled();
+  assert.equal(did.at(-1), "pause 2");
+  part("pause").press();
+  await settled();
+  go();
+  await settled();
+  paying = Promise.resolve();
+  // The browser that opened it elsewhere put the money in, and only that one can.
+  stream = { ...stream, from: elsewhere };
+  await look();
+  assert.deepEqual([part("pause").hidden, part("end").hidden], [true, false]);
+  // Nor can another one start its time.
+  const funded = stream;
+  stream = { ...stream, left: 0n, owed: 0n, paid: 0n };
+  await look();
+  assert.deepEqual([part("fund").hidden, part("fund").disabled], [true, true]);
+  assert.match(part("state").textContent, /once the money is added in the browser that opened it$/);
+  stream = { ...stream, from };
+  await look();
+  assert.deepEqual([part("fund").hidden, part("fund").disabled], [false, false]);
+  stream = funded;
+  stream = { ...stream, from };
+});
+
+test("a stream that this account opened in another browser is there after the sign-in, and can be ended", async () => {
+  [place, there] = [undefined, { id: 5n, session: 7n }];
+  await look();
+  assert.equal(part("end").hidden, true);
+  for (const tell of told) tell();
+  await settled();
+  assert.deepEqual([part("end").hidden, part("open").hidden, part("link").href], [false, true, "https://stream.test/?stream=1-7-CHOMEOFS"]);
+});
+
+/** Presses "Start paying" for three seconds of 1 XLM each. */
+async function start(to = "") {
+  Object.assign(part("rate"), { value: "1" });
+  Object.assign(part("time"), { value: "3" });
+  Object.assign(part("to"), { value: to });
+  part("open").press();
+  await settled();
+}
+
+test("a payout that is in the worker's account stays there when the next stream does not start", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  part("steps").hidden = true;
+  [place, there] = [{ id: 1n, session: 2n }, undefined];
+  stream = { ...stream, over: true, left: 0n, owed: 0n, paid: 40n * TOKEN };
+  await look();
+  await settled();
+  const seen = () => [part("paid").textContent, part("coming").hidden];
+  assert.deepEqual(seen(), ["40", true]);
+  did.length = 0;
+  await start();
+  assert.deepEqual(did, ["prepare", "open for ME"]);
+  assert.deepEqual(seen(), ["40", true]);
+  assert.deepEqual([part("payer").textContent, part("hand").hidden], ["Not earned", false]);
+});
+
+test("until Stellar says how much has arrived, the page says that it is asking", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  part("steps").hidden = true;
+  [place, isSilent] = [{ id: 3n, session: 4n }, true];
+  await look();
+  await settled();
+  assert.deepEqual([part("there").hidden, part("coming").hidden, part("coming").textContent], [true, false, "Asking Stellar how much of 40 XLM has arrived"]);
+  frame();
+  assert.equal(part("tape").style.vars["--paid"], "0");
+  isSilent = false;
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual([part("there").hidden, part("coming").hidden, part("paid").textContent], [false, true, "40"]);
+});
+
+test("after a reload what is in the worker's account is not said to be on its way with the newest payout", async () => {
+  part("steps").hidden = true;
+  let pay = () => {};
+  [place, put, unpaid, stellar] = [{ id: 4n, session: 5n }, 80n * TOKEN, 20n * TOKEN, new Promise((done) => { pay = done; })];
+  await look();
+  await settled();
+  assert.deepEqual([part("paid").textContent, part("coming").textContent], ["20", "20 XLM on its way to Stellar"]);
+  frame();
+  assert.deepEqual([part("tape").style.vars["--earned"], part("tape").style.vars["--paid"]], ["0.5", "0.25"], "the bar says the same");
+  pay();
+  await settled();
+  assert.deepEqual([part("paid").textContent, part("coming").hidden], ["40", true]);
+  [put, unpaid] = [0n, 0n];
+});
+
+test("no second stream starts while one from another browser runs, or while nobody can tell", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  did.length = 0;
+  isSilent = true;
+  await start();
+  assert.match(part("notice").textContent, /^Stellar didn't answer, so nothing was started/);
+  // It opened after this page looked.
+  [isSilent, there] = [false, { id: 6n, session: 8n }];
+  const over = stream;
+  const running = { ...stream, over: false, left: 100n * TOKEN };
+  streams.set(8n, running);
+  await start();
+  assert.deepEqual([did, part("notice").textContent, part("end").hidden], [[], "You already have a stream running.", false]);
+  // Nobody has to press for a page to find it: it asks again until Stellar answers.
+  streams.set(8n, { ...running, over: true });
+  await look();
+  [isSilent, place] = [true, undefined];
+  for (const tell of told) tell();
+  await settled();
+  isSilent = false;
+  streams.set(8n, running);
+  assert.equal(part("end").hidden, true);
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.equal(part("end").hidden, false);
+  streams.clear();
+  [stream, there] = [over, undefined];
+});
+
+test("a new account is opened before its stream starts, as less than 1 XLM may be earned and that cannot open it", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  let isThere = false, isAway = true;
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
+    if (type === "account" && isAway) throw new Error("No answer");
+    return { entries: type === "account" && isThere ? [{}] : [] };
+  });
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    did.push(url);
+    isThere = true;
+    return { ok: true, status: 200 };
+  });
+  [place, did.length] = [undefined, 0];
+  await look();
+  await start(worker);
+  assert.deepEqual(did, [], "it may be there");
+  isAway = false;
+  await start(worker);
+  assert.deepEqual(did, [`https://friendbot.test?addr=${worker}`, "prepare", `open for ${worker}`]);
+  did.length = 0;
+  await start(worker);
+  assert.deepEqual(did, ["prepare", `open for ${worker}`], "it is there by now");
+  part("to").value = "";
+});
+
+test("while a signed stream is on its way to the session no second one is started", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  part("steps").hidden = true;
+  [place, there, isComing, did.length] = [undefined, { id: 5n, session: 6n }, true, 0];
+  await look();
+  await start(worker);
+  assert.match(part("notice").textContent, /still on its way to the session/);
+  assert.deepEqual(did, []);
+  // It shows by itself once it is there.
+  isComing = false;
+  streams.set(6n, running());
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual(place, there);
+  streams.clear();
+  [place, there] = [undefined, undefined];
+});
+
+test("a stream that may be signed is looked for after a press without an answer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "warn", () => {});
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const pass = async () => {
+    now += 5000;
+    t.mock.timers.tick(5000);
+    await settled();
+  };
+  await look();
+  openFails = new NoAnswer("Stellar may have taken the call");
+  await start();
+  assert.match(part("notice").textContent, /your stream may be signed/);
+  // A second one is not signed meanwhile.
+  did.length = 0;
+  await start();
+  assert.deepEqual([did, part("open").disabled], [[], true]);
+  // Stellar shows it only the third time.
+  for (let i = 0; i < 2; i++) await pass();
+  assert.equal(place, undefined);
+  there = { id: 5n, session: 6n };
+  streams.set(6n, running());
+  await pass();
+  assert.deepEqual([place, part("end").hidden, part("notice").textContent], [there, false, ""]);
+  // Of one that never comes it says so in the end, and asks no more.
+  [place, there] = [undefined, undefined];
+  streams.clear();
+  await look();
+  await start();
+  for (let i = 0; i < 23; i++) await pass();
+  assert.equal(part("open").disabled, true);
+  await pass();
+  assert.match(part("notice").textContent, /^Stellar shows no stream from you yet\. You can start again\./);
+  assert.equal(part("open").disabled, false);
+  stellarAsked.length = 0;
+  await pass();
+  assert.deepEqual(stellarAsked, []);
+  openFails = new Error("not signed");
+});
+
+test("nothing waits for the passkey any more once another browser signed a stream", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
+    now += 3000;
+    return { entries: type === "account" ? [{}] : [] };
+  });
+  const isStill = () => [/^Approve/.test(part("open").textContent), !part("steps").hidden, /Press Approve/.test(part("notice").textContent)];
+  how = "passkey";
+  await look();
+  // It runs already.
+  await start(worker);
+  assert.deepEqual(isStill(), [true, true, true]);
+  [place, stream] = [{ id: 5n, session: 6n }, { ...stream, over: false, ends: at(100) }];
+  await look();
+  assert.deepEqual(isStill(), [false, false, false]);
+  [place, stream] = [undefined, { ...stream, over: true }];
+  await look();
+  // The session has yet to hear of it. By now Stellar is asked everything again.
+  now += 61_000;
+  await start(worker);
+  assert.deepEqual(isStill(), [true, true, true]);
+  isComing = true;
+  await start(worker);
+  assert.match(part("notice").textContent, /still on its way to the session/);
+  await look();
+  assert.deepEqual(isStill(), [false, false, false]);
+  [isComing, there] = [false, { id: 5n, session: 6n }];
+  streams.set(6n, running());
+  t.mock.timers.tick(5000);
+  await settled();
+  streams.clear();
+  [how, place, there, part("to").value] = ["wallet", undefined, undefined, ""];
+});
+
+test("a stream that this account starts in another browser shows once its money is in, and nobody else's does", async (t) => {
+  t.mock.method(flyby_engine.v0_1.PriceEvent, "decode", () => undefined);
+  t.mock.method(events.v0_1.FundEvent, "decode", ({ stream }: { stream: bigint }) => ({ topics: { stream } }));
+  await look();
+  there = { id: 5n, session: 6n };
+  streams.set(6n, running());
+  stellarAsked.length = 0;
+  take([{ stream: 6n }]);
+  await settled();
+  assert.deepEqual([place, stellarAsked], [undefined, []]);
+  me = payer;
+  take([{ stream: 6n }]);
+  await settled();
+  assert.deepEqual(place, there);
+  take([{ stream: 6n }]);
+  await settled();
+  assert.deepEqual(stellarAsked, ["find"], "one runs here by now");
+  streams.clear();
+  [place, there, me] = [undefined, undefined, "ME"];
+});
+
+test("a press that comes too late for the passkey spares the next one what Stellar said", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  // A slow line: each answer takes a second and a half.
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
+    stellarAsked.push(type === "account" ? "account" : "memo");
+    now += 1500;
+    return { entries: type === "account" ? [{}] : [] };
+  });
+  t.mock.method(console, "warn", () => {});
+  [how, place, stellarAsked.length, did.length] = ["passkey", undefined, 0, 0];
+  await look();
+  now = 1_000_000;
+  await start(worker);
+  assert.match(part("notice").textContent, /^Ready\. Press Approve/);
+  assert.deepEqual([stellarAsked, did], [["find", "memo", "account", "payable"], ["prepare"]]);
+  stellarAsked.length = did.length = 0;
+  await start(worker);
+  assert.deepEqual([stellarAsked, did], [["find"], ["prepare", `open for ${worker}`]], "one may have been opened elsewhere meanwhile");
+  // It is only kept for that press, and for that worker.
+  stellarAsked.length = 0;
+  await start(worker);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
+  stellarAsked.length = 0;
+  await start(payer);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
+  stellarAsked.length = 0;
+  now += 61_000;
+  await start(payer);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"], "a minute later it may have changed");
+  [how, part("to").value] = ["wallet", ""];
 });
 
 test("one that ended without any money says so, and promises nothing back", async () => {
@@ -101,9 +545,86 @@ test("one that ended without any money says so, and promises nothing back", asyn
   [place, put] = [{ id: 2n, session: 3n }, 110n * TOKEN];
   part("steps").hidden = true;
   await look();
-  assert.deepEqual(seen(), ["", "Returned", "110.0000", "on Stellar"]);
-  [place, put] = [{ id: 3n, session: 4n }, 0n];
+  assert.deepEqual(seen(), ["", "Not earned", "110.0000", "goes back to you"]);
+  // Nobody here saw what went into this one.
+  [place, put, stream] = [{ id: 4n, session: 5n }, 0n, { ...stream, paid: 20n * TOKEN }];
   await look();
+  assert.deepEqual([seen()[1], part("unearned").hidden], ["You paid", true]);
+  [place, put, stream] = [{ id: 3n, session: 4n }, 0n, { ...stream, paid: 0n }];
+  await look();
+  assert.equal(part("unearned").hidden, false);
   assert.deepEqual(seen(), ["It never started, as no money was put in.", "Paid in", "0.0000", ""]);
   assert.equal(part("back").hidden, true);
+});
+
+test("whoever is paid sees it with the link alone, takes the money out, and sees a pause at once", async (t) => {
+  parts.clear();
+  Object.assign(location, { search: "?stream=1-7-CHOMEOFS" });
+  stream = { ...stream, since: at(-10), ends: at(100), left: 110n * TOKEN, owed: 0n, paid: 0n, over: false, paused: null };
+  await import("./main.ts?worker" as string);
+  await settled();
+  const hidden = () => ["account", "balance", "open", "fund", "pause", "end", "hand", "collect"].filter((id) => !part(id).hidden);
+  assert.deepEqual(hidden(), ["collect"]);
+  assert.deepEqual(brings, [true, false], "whoever is paid needs none");
+  assert.deepEqual([part("payer").textContent, part("worker").textContent], [`${payer.slice(0, 4)}…${payer.slice(-4)} pays`, "You earn"]);
+  stream = { ...stream, paused: at(0), owed: 10n * TOKEN, left: 100n * TOKEN };
+  await look();
+  assert.match(part("state").textContent, /^Paused by the payer\. /);
+  did.length = 0;
+  part("collect").press();
+  await settled();
+  assert.deepEqual(did, ["prepare", "collect 7"]);
+  t.mock.method(console, "warn", () => {});
+  isFull = true;
+  stream = { ...stream, since: at(-10), paused: null };
+  await look();
+  part("collect").press();
+  await settled();
+  assert.equal(part("notice").textContent, "The session is nearly full. Your pay comes by itself when the stream ends, or the payer can press Pay it out now.");
+  stream = { ...stream, ends: at(-10) };
+  await look();
+  part("close").press();
+  await settled();
+  assert.equal(part("notice").textContent, "The session is nearly full. The payer can press Pay both sides out.");
+  [isFull, stream] = [false, { ...stream, ends: at(100) }];
+  isOver = true;
+  stream = { ...stream, since: at(-10), paused: null };
+  await look();
+  part("collect").press();
+  await settled();
+  assert.equal(part("notice").textContent, "This stream is over.", "they cannot start one");
+  isOver = false;
+});
+
+test("a rate and a payout that are less than 0.01 XLM are shown in full", async () => {
+  parts.clear();
+  Object.assign(location, { search: "?stream=1-8-CHOMEOFS" });
+  [stream, unpaid] = [{ ...stream, since: at(0), ends: at(100), owed: 0n, paid: 5000n, over: false, paused: null }, 5000n];
+  stellar = new Promise(() => {});
+  await import("./main.ts?rate" as string);
+  for (const [rate, text] of [[185_000n, "0.0185"], [50_000n, "0.005"]] as const) {
+    stream = { ...stream, per_second: rate, left: rate * 100n };
+    await look();
+    await settled();
+    assert.equal(part("state").textContent.split(" a second")[0], `${text} XLM`);
+    assert.equal(part("coming").textContent, "0.0005 XLM on its way to Stellar");
+  }
+  [stream, unpaid, stellar] = [{ ...stream, per_second: TOKEN, paid: 0n }, 0n, Promise.resolve()];
+});
+
+test("a link to a stream of an earlier session, or to none, or a damaged one says so", async () => {
+  const earlier = "This link is from an earlier session.", damaged = "This link is damaged. Ask for it again.";
+  // Its contract was replaced, and another one counts from one again.
+  for (const [search, says] of [["?stream=2-7-CHOMEOFS", earlier], ["?stream=1-7-CBEFORE1", earlier], ["?stream=1-7", earlier], ["?stream=1-7-CHOMEOFS.", damaged], ["?stream=1-7-", damaged], ["?stream=", damaged], ["?stream=1-99-CHOMEOFS", "There's no such stream on this session."]] as const) {
+    parts.clear();
+    Object.assign(location, { search });
+    await import(`./main.ts${search}` as string);
+    await settled();
+    assert.equal(part("state").textContent, says);
+    Object.assign(part("rate"), { value: "1" });
+    Object.assign(part("time"), { value: "3" });
+    frame();
+    assert.equal(part("rest").textContent, "0.0000", "what the hidden form would cost is nobody's");
+    assert.equal(part("open").hidden, true);
+  }
 });

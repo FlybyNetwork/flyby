@@ -70,6 +70,19 @@ export interface FollowOptions {
   heard?: () => void;
 }
 
+/** What a view gives as of a block or later: a busy engine confirms a block, and streams
+ * its events, some milliseconds before reads show it. */
+export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; stateBlockHeight: bigint }>) {
+  for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
+    const late = Date.now() > end;
+    const read = await view().catch((e) => {
+      if (late) throw e;
+    });
+    if (read && read.stateBlockHeight >= since) return read.value;
+    if (late) throw new Error(`The session does not show block ${since} yet`);
+  }
+}
+
 /** What to keep on the page, and what may change it. */
 export interface WatchOptions<T> {
   contracts: ContractAddress[];
@@ -179,19 +192,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   };
   const hub = openHub(status.network, status.hub);
 
-  /** A balance as of a block or later: a busy engine confirms a block, and streams
-   * its events, some milliseconds before reads show it. */
-  async function balance(token: ContractAddress, addr: ContractAddress, since = 0n) {
-    const call = { client, address: token, args: { addr } };
-    for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
-      const late = Date.now() > end;
-      const read = await ERC20.v0_1.getBalanceOf.view(call).catch((e) => {
-        if (late) throw e;
-      });
-      if (read && read.stateBlockHeight >= since) return read.value;
-      if (late) throw new Error(`The session does not show block ${since} yet`);
-    }
-  }
+  const balance = (token: ContractAddress, addr: ContractAddress, since = 0n) =>
+    asOf(since, () => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }));
 
   /** The streams of this page that are refused, as its network has too many open. */
   const crowded = new Set<object>();
@@ -308,10 +310,15 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     },
 
     /** Waits until Stellar has paid a cash-out, for ten minutes at most, not counting those the computer sleeps. Takes the token and the
-     * receipt that `withdraw` gave. */
-    async paidOut(token: ContractAddress, receipt: Awaited<ReturnType<typeof run>>["receipt"]) {
+     * receipt that `withdraw` gave. If an app's call paid several accounts, `to` says which one is waited for. */
+    async paidOut(token: ContractAddress, receipt: Pick<Awaited<ReturnType<typeof run>>["receipt"], "events">, to?: string) {
       const { stellar } = status.tokens.find((t) => t.engine === toBase58(token))!;
-      const { topics, fields } = flyby_engine.v0_1.ExitEvent.singleFromReceipt(receipt, { address: token });
+      const { ExitEvent } = flyby_engine.v0_1;
+      const exit = to === undefined ? ExitEvent.singleFromReceipt(receipt, { address: token })
+        // Each says what was sent there in all, so the last one has the most.
+        : ExitEvent.allFromReceipt(receipt, { address: token }).findLast((exit) => fromEngine(exit.fields.to) === to);
+      if (!exit) throw new Error(`This call paid ${to} nothing`);
+      const { topics, fields } = exit;
       const paid = { operator: status.operator, token: stellar, player: topics.player, to: fromEngine(fields.to) };
       let why: unknown;
       for (let left = 600_000; left > 0;) {

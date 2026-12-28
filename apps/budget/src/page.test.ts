@@ -1,0 +1,627 @@
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import { register } from "node:module";
+import { setTimeout as wait } from "node:timers/promises";
+import { NoAnswer, NotTaken, toEngine, TOKEN } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { address, anything, session, Store } from "../../pretend.ts";
+import { budget } from "./budget.ts";
+import { Program } from "./program.ts";
+
+const BUTTONS = ["out", "open", "add", "run", "end", "close"];
+type Element = { id: string; textContent: string; value: string; hidden: boolean; ariaDisabled: string; click: () => Promise<void> };
+let elements = new Map<string, Element>();
+/** Remembers its text, and calls what was given for a click. */
+function element(id = ""): Element {
+  const clicked: ((e: object) => unknown)[] = [];
+  return anything({
+    id, textContent: "", value: "", hidden: false, ariaDisabled: "false", childElementCount: 0, children: [], dataset: {}, style: anything(), checkVisibility: () => true,
+    addEventListener: (kind: string, pressed: (e: object) => unknown) => { if (kind === "click") clicked.push(pressed); },
+    click: async () => { for (const pressed of clicked) await pressed({ preventDefault() {}, isTrusted: true }); },
+  });
+}
+const part = (id: string) => elements.get(id) ?? elements.set(id, element(id)).get(id)!;
+const text = (id: string) => part(id).textContent;
+const works = (id: string) => !part(id).hidden && part(id).ariaDisabled !== "true";
+/** The tabs of this browser that spend. */
+const held = new Set<string>();
+Object.assign(globalThis, {
+  document: anything({
+    hidden: false, activeElement: null, getElementById: part, createElement: () => element(),
+    querySelectorAll: (of: string) => (of.startsWith(".") ? [part(of)] : BUTTONS.map(part)),
+  }),
+  sessionStorage: new Store(), setInterval: () => 0, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0,
+});
+Object.defineProperty(globalThis, "navigator", { value: { locks: {
+  request: async (name: string, _: object, work: (lock: object | null) => unknown) => {
+    if (held.has(name)) return work(null);
+    held.add(name);
+    try { return await work({}); } finally { held.delete(name); }
+  },
+} } });
+const main = new URL("./main.ts", import.meta.url).href;
+register(`data:text/javascript,${encodeURIComponent(`export async function load(url, context, next) {
+  if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
+  const found = await next(url, context);
+  return url.startsWith(${JSON.stringify(main)}) ? { ...found, source: String(found.source).replace("import.meta.env", "({})") } : found;
+}`)}`);
+
+/** What passed without waiting for it. */
+let passed = 0;
+const { now: timer } = performance;
+performance.now = () => timer.call(performance) + passed;
+/** How far the clock is ahead until a price tells the time. */
+let ahead = 0;
+/** Apart from the others, which end with each test. */
+const modules = new (mock.constructor as new () => typeof mock)();
+modules.method(console, "warn", () => {});
+const { flyby } = session();
+const app = toBase58(address(1)), [shop, here] = [flyby.wallet(new Uint8Array(32)).account.address, address(9)];
+type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void; take: (events: object[]) => boolean };
+let watch!: Watch;
+Object.assign(flyby.status, { feeds: [{ symbol: "BTC/USD", engine: app }] });
+Object.assign(flyby, { watch: (given: Watch) => ((watch = given), { again: async () => given.show(await given.read()) }) });
+/** Tells the page that something about the sign-in changed. */
+let changed = () => {};
+/** What they pressed before the page started over for their sign-in. */
+let wanted: string | undefined;
+/** What they hold. */
+let has = 100n * TOKEN;
+const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
+Object.assign(flyby, { balance: async () => earned });
+modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
+modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
+modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: () => ({ who, need: async () => who, moneyAgain: async () => {}, wanted: () => wanted, onChange: (told: () => void) => { changed = told; } }) } });
+modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => Date.now() + ahead, heard() {}, told: async () => { ahead = 0; } }) } });
+const { FundEvent, PayEvent } = budget.v0_1;
+modules.method(PayEvent, "decode", ((e: { to?: Uint8Array }) => e.to && { topics: { to: e.to, budget: 7n }, fields: { order: 1n, amount: 1n } }) as never);
+modules.method(FundEvent, "decode", ((e: { funded?: bigint }) => e.funded && { topics: { budget: e.funded } }) as never);
+modules.method(flyby_engine.v0_1.PriceEvent, "decode", () => undefined);
+modules.method(FlybyFeed.v0_1.quote, "view", async () => ({ value: { price: 100_000n * 10n ** 8n } }));
+
+const at = (seconds: number) => BigInt(Date.now() + seconds * 1000) * 1_000_000n;
+const running = () => ({ owner: toEngine(who.address), from: here, to: shop, per_minute: TOKEN, ends: at(200), full_at: at(0), left: 5n * TOKEN, spent: 0n, over: false, returned: 0n, over_in: 0n });
+const waiting = () => ({ ...running(), left: 0n, ends: at(599) });
+const over = () => ({ ...running(), over: true, returned: 4n * TOKEN, left: 0n, spent: TOKEN, over_in: 9n });
+type Place = { id: bigint; session: bigint; key?: Uint8Array };
+/** What the session has, and what this browser kept. */
+let now: ReturnType<typeof running> | undefined;
+let place: Place | undefined;
+let does: Record<"open" | "fund" | "find" | "end", () => Promise<void>>;
+/** Budgets of other browsers and people, by their number, and what the page asked for. */
+let earned = 0n;
+let others: Record<string, typeof now> = {};
+let programs: bigint[] = [];
+let ended: bigint[] = [];
+const mine = { id: 0n, session: 7n, key: new Uint8Array(32) };
+const { isWaiting } = await import("./owner.ts");
+modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: class {
+  address = here;
+  get place() { return place; }
+  shopKey = new Uint8Array(32);
+  program = async (id: bigint) => (programs.push(id), new Program(flyby, address(1), address(3)));
+  balance = async () => has;
+  approved = async () => true;
+  prepare = async () => {};
+  look = async (id: bigint) => (String(id) in others ? others[String(id)] : now);
+  open = async () => (await does.open(), place ?? mine);
+  fund = () => does.fund();
+  find = async () => {
+    await does.find();
+    return !!place && !(await this.look(place.session))?.over;
+  };
+  end = async (_: object, { session }: Place) => {
+    ended.push(session);
+    await does.end();
+  };
+  returned = async () => isSeen;
+} } });
+/** Whether the page can see what Stellar pays back. */
+let isSeen = true;
+let spending = 0;
+/** What the contract says once the budget is done. */
+let refuses = "";
+modules.method(Program.prototype, "spend", async (_id: bigint, _amount: bigint, { isOn }: { isOn: () => boolean }) => {
+  spending++;
+  while (isOn() && !refuses) await wait(2);
+  spending--;
+  if (refuses) throw new Error(refuses);
+});
+
+let visits = 0;
+const again = async () => watch.show(await watch.read());
+const GOES_ON = `budget-running-${app}`;
+/** Opens the page with this budget on the session, kept in this browser or not. In a new tab, or in the one that already spent this. */
+async function visit(budget: typeof now, kept?: Place, more: Partial<typeof does> = {}, goesOn?: string | null) {
+  if (goesOn) sessionStorage.setItem(GOES_ON, goesOn);
+  else sessionStorage.removeItem(GOES_ON);
+  [now, place, refuses, elements, others, programs, ended] = [budget, kept, "", new Map(), {}, [], []];
+  const nothing = async () => {};
+  does = { open: nothing, fund: nothing, find: nothing, end: nothing, ...more };
+  Object.assign(part("amount"), { value: "5" });
+  Object.assign(part("limit"), { value: "1" });
+  Object.assign(part("time"), { value: "300" });
+  part(".live").hidden = true;
+  part("open").ariaDisabled = "true";
+  await import(`./main.ts?visit=${++visits}`);
+  // Until it has looked for a budget.
+  while (!more.find && part(".live").hidden && !works("open")) await wait(5);
+}
+
+test("a budget that is signed but has no money yet is shown, with when it closes and a way to add some", async () => {
+  await visit(undefined);
+  assert.deepEqual([part(".live").hidden, part(".plan").hidden, works("open")], [true, false, true]);
+  does.open = async () => { [now, place] = [waiting(), mine]; };
+  does.fund = async () => { throw new NotTaken("Nothing was sent: the session did not answer"); };
+  await part("open").click();
+  assert.deepEqual([part(".live").hidden, part(".plan").hidden, part("open").hidden], [false, true, true]);
+  assert.equal(text("until"), "Closes in");
+  assert.match(text("ends"), /^9:5\d$/);
+  assert.equal(text("state"), "Signed. Its time starts once you add the money. If none comes, it closes.");
+  assert.match(text("notice"), /nothing was sent/);
+  assert.ok(works("add"));
+  assert.equal(text("none"), "Nothing bought yet.");
+});
+
+test("a budget without money that another browser opened can only be ended here", async () => {
+  await visit({ ...waiting(), from: address(5) }, { id: 0n, session: 7n });
+  assert.match(text("state"), /^You opened this budget in another browser, and only that one can add its first money\./);
+  assert.deepEqual([part("add").hidden, part("there").hidden, works("end"), text("pace")], [true, true, true, ""]);
+});
+
+test("while Stellar doesn't say if a budget runs, none can be opened, and it is asked again", async () => {
+  let asked = 0;
+  await visit(undefined, undefined, { find: async () => {
+    if (!asked++) throw new Error("Stellar is busy");
+    [now, place] = [running(), { id: 1n, session: 8n }];
+  } });
+  while (!text("state")) await wait(5);
+  assert.deepEqual([asked, works("open")], [1, false]);
+  assert.equal(text("state"), "This page can't tell yet if a budget of yours is open. It keeps asking.");
+  while (text("state")) await wait(5);
+  assert.deepEqual([asked, part("open").hidden, works("end"), text("state")], [2, true, true, ""]);
+});
+
+test("what was said of a budget goes when it is over, whichever notice it was", async () => {
+  await visit(undefined);
+  part("agent").value = toBase58(address(6));
+  does.open = async () => { [now, place] = [running(), { id: 0n, session: 7n }]; };
+  await part("open").click();
+  assert.equal(text("notice"), "Your program can spend it now.");
+  now = over();
+  await again();
+  assert.equal(text("notice"), "");
+  await again();
+  assert.equal(text("state"), "The last budget shown here is over. It spent 1 XLM. The other 4 XLM has arrived in your Stellar account.");
+});
+
+test("an outside program that pays nothing has spent it all, is at the limit, or is waited for", async () => {
+  const outside = { id: 0n, session: 7n };
+  await visit(running(), outside);
+  assert.equal(text("pace"), "Waiting for your program to pay.");
+  now = { ...running(), full_at: at(60) };
+  await again();
+  assert.equal(text("pace"), "Your program is at the limit, which refills over a minute.");
+  now = { ...running(), left: 0n, spent: 5n * TOKEN };
+  await again();
+  assert.equal(text("pace"), "Your program has spent the budget.");
+  now = { ...running(), left: TOKEN / 200n };
+  await again();
+  assert.equal(text("pace"), "Less is left than the 0.01 XLM that a purchase costs. Add to the budget, or your program can't buy anything.");
+  // All of it can be spent now, and no less is shown than was signed.
+  now = { ...running(), left: 150_000n, per_minute: 150_000n };
+  await again();
+  assert.deepEqual([text("left"), text("can"), text("now")], ["0.015", "0.015", "of 0.015 XLM it can spend now"]);
+  now = { ...running(), per_minute: 199_000n, full_at: at(1) };
+  await again();
+  assert.equal(text("can"), "0.01");
+  // Its timer was late.
+  now = { ...running(), ends: at(-10) };
+  await again();
+  assert.deepEqual([text("pace"), part("close").hidden], ["The budget's time is up.", false]);
+});
+
+test("one tab spends at a time, and one that was stopped can start again", async () => {
+  await visit(running(), mine);
+  held.add(`budget-${app}-7`);
+  await part("run").click();
+  await wait(10);
+  assert.equal(spending, 0);
+  assert.equal(text("pace"), "The program runs in another tab of yours.");
+  held.clear();
+  await part("run").click();
+  await part("run").click();
+  await part("run").click();
+  await wait(10);
+  assert.equal(spending, 1);
+  assert.equal(text("run"), "Stop the program");
+});
+
+test("it counts the payments it hears of, and not those from while it slept", async () => {
+  // All of a while are read at once after it.
+  mock.method(flyby.client, "getEvents", async () => ({ events: Array(300).fill({ to: shop, event: { to: shop } }), nextCursor: null, latestIndexedBlockHeight: 1n }));
+  await again();
+  assert.equal(text("pace"), "It runs while this page is open.");
+  assert.ok(watch.take([{ to: shop }, { to: address(5) }, { to: shop }]));
+  await again();
+  assert.match(text("pace"), /^2 payments in the last 5 seconds/);
+});
+
+test("the program goes on until the owner has signed the end, and stops then", async () => {
+  does.end = async () => { throw new Error("User declined"); };
+  await part("end").click();
+  await wait(10);
+  assert.equal(spending, 1);
+  does.end = async () => { now = over(); };
+  await part("end").click();
+  await wait(10);
+  assert.equal(spending, 0);
+  assert.match(text("state"), /^The last budget shown here is over\./);
+});
+
+test("money that is added takes away that the budget is spent", async () => {
+  await visit(running(), mine);
+  await part("run").click();
+  refuses = "NotEnough";
+  await wait(20);
+  assert.match(text("pace"), /Less is left than a purchase costs/);
+  await part("add").click();
+  assert.deepEqual([text("pace"), text("notice")], ["", "The money is in. Start the program to go on."]);
+});
+
+const until = async (is: () => boolean) => { while (!is()) await wait(5); };
+
+test("what comes back is shown in full, also if it is less than a hundredth", async () => {
+  await visit({ ...over(), spent: 5n * TOKEN - 50_000n, returned: 50_000n }, { id: 0n, session: 7n });
+  assert.match(text("state"), /It spent 4\.995 XLM\. The other 0\.005 XLM /);
+});
+
+test("money from another tab or device takes away that too little is left", async () => {
+  await visit({ ...running(), left: TOKEN }, mine);
+  await part("run").click();
+  refuses = "NotEnough";
+  await until(() => /Less is left/.test(text("pace")));
+  now = { ...running(), left: 9n * TOKEN };
+  await again();
+  assert.equal(text("pace"), "");
+});
+
+test("why the program stopped is said only of the budget that it spent", async () => {
+  await visit(running(), mine);
+  await part("run").click();
+  refuses = "TooLate";
+  await until(() => !!text("pace").match(/time is up/));
+  now = over();
+  await again();
+  assert.match(text("pace"), /^The program stopped\. The budget's time is up\./);
+  await until(() => works("open"));
+  does.open = async () => { [now, place] = [waiting(), { ...mine, session: 8n }]; };
+  does.fund = async () => { throw new NotTaken("Nothing was sent: the session did not answer"); };
+  await part("open").click();
+  assert.deepEqual([part(".live").hidden, text("pace")], [false, ""]);
+});
+
+test("a budget whose answer was lost is found, and no second one is offered meanwhile", async () => {
+  await visit(undefined);
+  let opened = 0, asked = 0;
+  does.open = async () => {
+    opened++;
+    throw new NoAnswer("Stellar may have taken the call");
+  };
+  // The first is the look before it is signed.
+  does.find = async () => { if (++asked === 3) [now, place] = [waiting(), mine]; };
+  const pressed = part("open").click();
+  await until(() => asked === 2);
+  assert.ok(!works("open"));
+  assert.equal(text("notice"), "No answer yet. Looking if your budget is open");
+  await pressed;
+  assert.deepEqual([opened, text("notice"), part("open").hidden, works("add")], [1, "Your budget is open.", true, true]);
+});
+
+test("one that Stellar has and the session not yet is waited for", async () => {
+  let isHere = false;
+  await visit(undefined, undefined, { find: async () => { [now, place] = [isHere ? running() : undefined, mine]; isHere = true; } });
+  await until(() => !!text("state"));
+  assert.deepEqual([text("state"), works("open")], ["Your budget is on its way from Stellar to the session.", false]);
+  await until(() => !text("state"));
+  assert.deepEqual([part("open").hidden, works("end")], [true, true]);
+});
+
+test("a budget that they open in another browser shows here once it gets money, and that of somebody else is left alone", async () => {
+  await visit(undefined);
+  let looks = 0;
+  does.find = async () => { looks++; place = { id: 3n, session: 9n }; };
+  others = { 8: { ...running(), owner: toEngine("GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H") }, 9: running() };
+  watch.take([{ funded: 8n }]);
+  await wait(20);
+  assert.deepEqual([looks, works("open")], [0, true]);
+  watch.take([{ funded: 9n }, { funded: 9n }]);
+  await until(() => works("end"));
+  assert.deepEqual([looks, part("open").hidden], [1, true]);
+});
+
+test("money that comes while Stellar is asked for budgets shows at once", async () => {
+  has = 0n;
+  let answer = () => {};
+  await visit(undefined, undefined, { find: () => new Promise((done) => { answer = done; }) });
+  await wait(10);
+  assert.equal(text("has"), "0");
+  has = 100n * TOKEN;
+  changed();
+  await until(() => text("has") === "100");
+  assert.ok(works("out") && !works("open"));
+  answer();
+  // It looks once more, as that may have come after Stellar was asked.
+  await wait(10);
+  assert.ok(!works("open"));
+  answer();
+  await until(() => works("open"));
+});
+
+test("a budget that Stellar is late to tell of is looked for again once something happens to it", async () => {
+  await visit(undefined);
+  others = { 9: running() };
+  let looks = 0;
+  does.find = async () => { if (++looks === 2) place = { id: 3n, session: 9n }; };
+  watch.take([{ funded: 9n }]);
+  await until(() => looks === 1 && works("open"));
+  await wait(5);
+  watch.take([{ funded: 9n }]);
+  await until(() => works("end"));
+  assert.equal(looks, 2);
+});
+
+test("what was pressed before the sign-in is pressed again, also if the look takes a while and something happens meanwhile", async () => {
+  wanted = JSON.stringify(["3", "2", "60", ""]);
+  let opened = 0, looks = 0;
+  void visit(undefined, undefined, { find: async () => { looks++; await wait(100); }, open: async () => { opened++; } });
+  for (const at of [1, 2]) {
+    await until(() => looks === at);
+    changed();
+  }
+  await until(() => opened === 1 && spending === 1);
+  wanted = undefined;
+  refuses = "NotHere";
+  await until(() => spending === 0);
+});
+
+test("what an older page kept of the fields is filled in, and the others stay as they are", async () => {
+  wanted = JSON.stringify(["3", "2", "60"]);
+  let opened = 0;
+  part("agent");
+  await visit(undefined, undefined, { open: async () => { opened++; } });
+  wanted = undefined;
+  assert.deepEqual(["amount", "limit", "time", "agent"].map((id) => part(id).value), ["3", "2", "60", ""]);
+  await until(() => opened === 1 && spending === 1);
+  refuses = "NotHere";
+  await until(() => spending === 0);
+});
+
+test("a budget that a reload finds just after its money starts its program, and one without money waits", async () => {
+  await visit(undefined);
+  does.open = async () => { [now, place] = [waiting(), mine]; };
+  // The page is gone before it hears of the answer.
+  does.fund = () => new Promise(() => {});
+  void part("open").click();
+  await until(() => !!sessionStorage.getItem(GOES_ON));
+  const kept = sessionStorage.getItem(GOES_ON);
+  await visit(waiting(), mine, {}, kept);
+  await wait(20);
+  assert.deepEqual([spending, text("pace")], [0, ""]);
+  await visit(running(), mine, {}, kept);
+  await until(() => spending === 1);
+  await again();
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
+test("a budget that it hears of while it looks is not missed", async () => {
+  let [looks, answer] = [0, () => {}];
+  await visit(undefined, undefined, { find: async () => {
+    if (++looks === 1) return new Promise((done) => { answer = done; });
+    place = { id: 3n, session: 9n };
+  } });
+  await until(() => looks === 1);
+  others = { 9: running() };
+  watch.take([{ funded: 9n }]);
+  await wait(10);
+  answer();
+  await until(() => works("end"));
+  assert.deepEqual([looks, part("open").hidden], [2, true]);
+});
+
+test("right before a budget is signed it looks for one that was opened elsewhere", async () => {
+  await visit(undefined);
+  let opened = 0;
+  does.open = async () => { opened++; };
+  does.find = async () => { [now, place] = [waiting(), { id: 3n, session: 9n }]; };
+  await part("open").click();
+  assert.deepEqual([opened, text("notice"), part("open").hidden], [0, "You already have an open budget.", true]);
+});
+
+test("while a tab's program spends a budget the tab shows, stops and ends that one, also if another tab opens one meanwhile", async () => {
+  await visit(undefined);
+  does.open = async () => { [now, place] = [waiting(), mine]; };
+  does.fund = async () => {
+    others = { 7: running(), 8: waiting() };
+    place = { ...mine, session: 8n };
+  };
+  await part("open").click();
+  await until(() => spending === 1);
+  await again();
+  assert.deepEqual([programs, text("run"), text("pace")], [[7n], "Stop the program", "It runs while this page is open."]);
+  does.end = async () => { others[7] = over(); };
+  await part("end").click();
+  await until(() => spending === 0);
+  assert.deepEqual(ended, [7n]);
+  // Then the newest of this browser.
+  await until(() => text("until") === "Closes in");
+  assert.deepEqual([text("run"), text("pace"), works("end")], ["Start the program", "", true]);
+});
+
+test("after a reload the program goes on, also if the clock here is fast", async () => {
+  ahead = 300_000;
+  await visit(running(), mine, {}, "7");
+  await until(() => spending === 1);
+  await again();
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
+test("after a while in a busy session the purchases are too far back to find, and it says so", async () => {
+  await visit(over(), mine);
+  assert.match(text("none"), /^Nothing bought yet\./);
+  earned = 5n * TOKEN;
+  await again();
+  assert.deepEqual([text("none"), part("none").hidden], ["You have spent 5 XLM here. The single purchases are too far back to show.", false]);
+  earned = 0n;
+  // Bought in another browser.
+  now = { ...over(), to: address(5) };
+  await again();
+  assert.deepEqual([part("none").hidden, part("there").hidden], [true, false]);
+});
+
+test("however many payments came while it slept, only the last ones are written down", async () => {
+  await visit(running(), mine);
+  let kept = 0;
+  mock.method(Store.prototype as Pick<Storage, "setItem">, "setItem", function (this: Record<string, string>, key: string, value: string) {
+    if (key.startsWith("budget-answers-")) kept++;
+    this[key] = value;
+  });
+  let order = 1n;
+  mock.method(PayEvent, "decode", () => ({ topics: { to: shop, budget: 7n }, fields: { order: order++, amount: TOKEN / 100n } }));
+  mock.method(flyby.client, "getEvents", async () => ({ events: Array(6000).fill({ event: {} }), nextCursor: null, latestIndexedBlockHeight: 1n }));
+  // The first look goes back only to the newest few.
+  await again();
+  await again();
+  const [key] = Object.keys(localStorage).filter((name) => name.startsWith("budget-answers-"));
+  const orders = Object.keys(JSON.parse(localStorage.getItem(key!)!));
+  assert.deepEqual([kept, orders.length, orders.at(-1)], [2, 16, `7/${order - 1n}`]);
+});
+
+test("if the page can't see the rest arrive, it says where to look", async () => {
+  isSeen = false;
+  await visit(running(), { id: 0n, session: 7n });
+  now = over();
+  await again();
+  await wait(5);
+  await again();
+  assert.match(text("state"), /The other 4 XLM goes back to your Stellar account\. This page can't see if it's there yet, so look at your account\.$/);
+  isSeen = true;
+});
+
+test("on a slow link a passkey is asked for on the second press, also if a look failed", async () => {
+  who.how = "passkey";
+  for (const fails of [false, true]) {
+    await visit(undefined);
+    let [opened, asked] = [0, 0];
+    does.open = async () => {
+      opened++;
+      [now, place] = [running(), { id: 0n, session: 7n }];
+    };
+    does.find = async () => {
+      if (asked++ === 0 && fails) throw new Error("Stellar is busy");
+      if (!fails) passed += 2100;
+    };
+    part("agent").value = toBase58(address(6));
+    await part("open").click();
+    assert.deepEqual([opened, text("notice")], [0, "Ready. Press Approve, and your device asks for your passkey."]);
+    const before = asked;
+    // The button names what they are about to sign, to the last digit.
+    Object.assign(part("limit"), { value: "0.0190001" });
+    Object.assign(part("time"), { selectedOptions: [{ text: "5 minutes" }] });
+    await again();
+    assert.equal(text("open"), "Approve 0.0190001 XLM at once, for 5 minutes");
+    await part("open").click();
+    assert.deepEqual([opened, asked, text("notice")], [1, before, "Your program can spend it now."]);
+  }
+  who.how = "wallet";
+});
+
+test("after a budget that wasn't signed, or for somebody else, it looks again", async () => {
+  who.how = "passkey";
+  await visit(undefined);
+  let asked = 0;
+  does.open = async () => { throw new NotTaken("You did not confirm it, so nothing was signed"); };
+  does.find = async () => { if (!asked++) passed += 2100; };
+  await part("open").click();
+  await part("open").click();
+  assert.equal(asked, 1);
+  await part("open").click();
+  assert.equal(asked, 2);
+  does.find = async () => {
+    asked++;
+    passed += 2100;
+  };
+  await part("open").click();
+  const { address: mine } = who;
+  who.address = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
+  await part("open").click();
+  assert.equal(asked, 4);
+  // Something happened that it may have missed.
+  changed();
+  await until(() => asked === 5 && works("open"));
+  await part("open").click();
+  assert.equal(asked, 6);
+  Object.assign(who, { address: mine, how: "wallet" });
+});
+
+test("amounts that can buy nothing, or that the contract refuses, are told before anything is signed", async () => {
+  await visit(undefined);
+  let opened = 0;
+  does.open = async () => { opened++; };
+  for (const [amount, limit, said] of [
+    ["0.005", "1", "One purchase costs 0.01 XLM. Put in that or more."],
+    ["5", "200000000", "Set \"Most at once\" to 112,589,990.68 XLM or less."],
+  ] as const) {
+    Object.assign(part("amount"), { value: amount });
+    Object.assign(part("limit"), { value: limit });
+    await part("open").click();
+    assert.equal(text("notice"), said);
+  }
+  assert.equal(opened, 0);
+});
+
+test("a budget can be ended until the contract says it's over, whatever the clock here says", async () => {
+  await visit({ ...running(), ends: at(-360) }, mine);
+  assert.deepEqual([works("end"), works("close")], [true, true]);
+  now = over();
+  await again();
+  assert.deepEqual([works("end"), works("close")], [false, false]);
+});
+
+test("who waits half a minute before the second press has it look again for a budget opened elsewhere", async () => {
+  who.how = "passkey";
+  await visit(undefined);
+  let [asked, opened] = [0, 0];
+  does.open = async () => { opened++; };
+  does.find = async () => {
+    asked++;
+    passed += 2100;
+  };
+  await part("open").click();
+  passed += 31_000;
+  await part("open").click();
+  assert.deepEqual([asked, opened, text("notice")], [2, 0, "Ready. Press Approve, and your device asks for your passkey."]);
+  passed += 31_000;
+  does.find = async () => { [now, place] = [running(), { id: 3n, session: 9n }]; };
+  await part("open").click();
+  assert.deepEqual([opened, text("notice")], [0, "You already have an open budget."]);
+  who.how = "wallet";
+});
+
+test("if a budget whose answer was lost never shows, no money is sent and it says so", async (t) => {
+  await visit(undefined);
+  let [asked, funded] = [0, 0];
+  does.open = async () => { throw new NoAnswer("Stellar may have taken the call"); };
+  does.fund = async () => { funded++; };
+  does.find = async () => { asked++; };
+  // Twenty seconds take a fifth of one.
+  const { setTimeout: later } = globalThis;
+  t.mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => later(done, ms / 100));
+  await part("open").click();
+  assert.ok(asked > 2, String(asked));
+  assert.deepEqual([funded, spending, text("notice")], [0, 0, "No answer yet. It may still have gone through, so wait a few seconds and look before you try again."]);
+  assert.ok(works("open"));
+});

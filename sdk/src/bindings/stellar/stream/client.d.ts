@@ -7,11 +7,12 @@ export interface Client {
      * earned by then is paid out, and the rest comes back.
      */
     end(args: {
+        payer: string | Address;
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
-     * Lets `to` earn on the session for `time` seconds, and returns the stream's
-     * number. The money is added there.
+     * Lets `to` earn on the session for `time` seconds, and returns the number
+     * that the stream has among its payer's. The money is added there.
      */
     open(args: {
         payer: string | Address;
@@ -21,16 +22,20 @@ export interface Client {
         from: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     stream(args: {
+        payer: string | Address;
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Stream, Error>>>;
     /**
-     * How many streams there have been. The next one gets this number.
+     * How many streams a payer has opened. The next one gets this number.
      */
-    streams(options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
+    streams(args: {
+        payer: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
     /**
      * Ends a stream whose session did not answer `end`. This brings back no money.
      */
     rollback(args: {
+        payer: string | Address;
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**

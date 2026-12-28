@@ -109,12 +109,12 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
 
   async budget(address) {
     const ids = once((await all(address, "FundEvent", budget.v0_1.FundEvent)).map((e) => e.budget as bigint));
-    return { parts: ids.map((id) => ({ ask: Budgets.v0_1.budget.viewRequest({ address, args: { id } }), owes: (b) => dollars(b.over ? 0n : b.left) })) };
+    return { parts: ids.map((id) => ({ ask: Budgets.v0_1.budget.viewRequest({ address, args: { id } }), owes: (b) => lumens(b.over ? 0n : b.left) })) };
   },
 
   async stream(address) {
     const ids = once((await all(address, "FundEvent", stream.v0_1.FundEvent)).map((e) => e.stream as bigint));
-    return { parts: ids.map((id) => ({ ask: Streams.v0_1.stream.viewRequest({ address, args: { id } }), owes: (s) => dollars(s.over ? 0n : s.left + s.owed) })) };
+    return { parts: ids.map((id) => ({ ask: orShorter(Streams.v0_1.stream.viewRequest({ address, args: { id } })), owes: (s) => lumens(s.over ? 0n : s.left + s.owed) })) };
   },
 
   async roulette(address) {
@@ -182,6 +182,21 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
     };
   },
 };
+
+/** Also reads the answer of a contract from before its record got an optional field at the end. */
+function orShorter({ request, method }: ContractViewRequest): ContractViewRequest {
+  const decodeViewOutcome: typeof method.decodeViewOutcome = (answer) => {
+    try {
+      return method.decodeViewOutcome(answer);
+    } catch (e) {
+      const { output } = answer;
+      if (!("returnData" in output)) throw e;
+      return method.decodeViewOutcome({ ...answer, output: { ...output, returnData: Uint8Array.of(...output.returnData, 0) } });
+    }
+  };
+  return { request, method: { ...method, decodeViewOutcome } };
+}
+
 const SEAT = most(0) * BigInt(pays(0) - 1) + 3n * most(37) * BigInt(pays(37) - 1) + 2n * most(43) * BigInt(pays(43) - 1);
 
 /** The answers to any number of questions. Those that fit in one request are of the same block. */
@@ -238,10 +253,16 @@ if (!asked.length) {
 }
 
 const money = (amount: bigint) => (Number(amount) / 1e7).toLocaleString("en", { minimumFractionDigits: 7 });
-let short = 0;
+let [short, unread] = [0, 0];
 for (const [name, app] of asked) {
   assert(kinds[name], `There is no ${name} that holds money`);
-  const { rows, looked, live } = await check(name, engineAddress(app));
+  // One that is laid out in another way than this code expects must not keep the others from being checked.
+  const found = await check(name, engineAddress(app)).catch((e) => {
+    unread++;
+    console.log("UNREAD", name, app.slice(0, 8), e.code === "contractDecodeFailed" ? "is from other code than this. Run live/owed.ts from the commit it was deployed from" : e.message);
+  });
+  if (!found) continue;
+  const { rows, looked, live } = found;
   for (const { symbol, held, owes, gift, more, why } of rows) {
     if (!held && !owes) continue;
     if (more < 0n) short++;
@@ -250,6 +271,6 @@ for (const [name, app] of asked) {
   }
   console.log("  ", `${looked} looked at, ${live} open`);
 }
-if (short) throw new Error(`${short} hold less than they owe`);
+if (short || unread) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`].filter(Boolean).join(", "));
 console.log("Every contract holds what it owes");
 process.exit(0);

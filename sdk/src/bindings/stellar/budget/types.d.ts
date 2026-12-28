@@ -20,6 +20,12 @@ export declare const Error: {
     5: {
         message: string;
     };
+    /**
+     * The session's contract holds the money, so it cannot be paid with it.
+     */
+    6: {
+        message: string;
+    };
 };
 /**
  * Struct: Budget
@@ -55,4 +61,8 @@ export interface Budget {
      * The seconds it runs, once money is put in on the session.
      */
     time: bigint;
+    /**
+     * The only one on the session that it can pay.
+     */
+    to: Uint8Array;
 }

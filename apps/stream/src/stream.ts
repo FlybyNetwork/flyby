@@ -28,6 +28,7 @@ const __gh_entrypoints = {
       collect: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("73b7e1d6390c044c")),
       fund: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("fc035a3b07577ca1")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("f02331b5bea71a97")),
+      pause: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("811142c1e67a9eee")),
       stream: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("76ef3333963a0815")),
     },
   },
@@ -49,7 +50,7 @@ export namespace stream {
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
-    export interface Stream { "payer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "to": __gh_codegen.flyby_engine$v0_1$StellarAddress; "per_second": bigint; "ends": bigint; "time": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "owed": bigint; "paid": bigint; "since": bigint; "over": boolean; }
+    export interface Stream { "payer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "to": __gh_codegen.flyby_engine$v0_1$StellarAddress; "per_second": bigint; "ends": bigint; "time": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "owed": bigint; "paid": bigint; "since": bigint; "over": boolean; "paused": bigint | null; }
 
     export type StreamError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n;
 
@@ -80,6 +81,16 @@ export namespace stream {
     > {}
 
     export interface OverEventFilter {
+      "stream"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+    }
+
+    export interface PauseEvent extends __gh_client_contract.DecodedContractEvent<
+      "PauseEvent",
+      { "stream": bigint },
+      { "paused": boolean }
+    > {}
+
+    export interface PauseEventFilter {
       "stream"?: __gh_client_contract.ContractEventFilterValue<bigint>;
     }
   }
@@ -146,6 +157,12 @@ export namespace Streams {
       config: __gh_codegen.stream$v0_1$Config;
     }
     export type InitializeResult = void;
+
+    export interface PauseArgs {
+      id: bigint;
+      paused: boolean;
+    }
+    export type PauseResult = void;
 
     export interface StreamArgs {
       id: bigint;
@@ -250,6 +267,15 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
+          name: __gh_s("pause"),
+          args: [
+            { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("paused"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
           name: __gh_s("stream"),
           args: [
             { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
@@ -310,6 +336,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("paid"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("since"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("over"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("paused"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.U64 } } },
         ],
       },
     },
@@ -361,6 +388,16 @@ export const spec: __gh_client_contract.ContractSpec = {
       fields: [
         { name: __gh_s("earned"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
         { name: __gh_s("returned"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("stream"), major: __gh_s("0.1"), module_path: __gh_s("stream"), declared: __gh_s("PauseEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("1b2a1224f59064a08314a639ea69e51751c823c76996285facd4942fcd803b9c")),
+      topics: [
+        { name: __gh_s("stream"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+      fields: [
+        { name: __gh_s("paused"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
       ],
     },
   ],
@@ -589,6 +626,39 @@ export const Streams = {
       ],
       codecs: __gh_codecs,
     }),
+    pause: __gh_client_contract.defineContractMethod<
+      Streams.v0_1.PauseArgs,
+      Streams.v0_1.PauseResult,
+      Streams.v0_1.DeclaredException
+    >({
+      interfaceName: "Streams",
+      interfaceVersion: "0.1.0",
+      abiName: "pause",
+      publicName: "pause",
+      entrypoint: __gh_entrypoints.Streams.v0_1.pause,
+      effect: spec.interfaces[2]!.methods[4]!.effect,
+      args: [
+        {
+          abiName: "id",
+          publicName: "id",
+          type: spec.interfaces[2]!.methods[4]!.args[0]!.ty,
+        },
+        {
+          abiName: "paused",
+          publicName: "paused",
+          type: spec.interfaces[2]!.methods[4]!.args[1]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[2]!.methods[4]!.return_type,
+      throws: [
+        {
+          selector: 0x98786a28f3e8096dn,
+          name: "StreamError",
+          type: spec.interfaces[2]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     stream: __gh_client_contract.defineContractMethod<
       Streams.v0_1.StreamArgs,
       Streams.v0_1.StreamResult,
@@ -599,15 +669,15 @@ export const Streams = {
       abiName: "stream",
       publicName: "stream",
       entrypoint: __gh_entrypoints.Streams.v0_1.stream,
-      effect: spec.interfaces[2]!.methods[4]!.effect,
+      effect: spec.interfaces[2]!.methods[5]!.effect,
       args: [
         {
           abiName: "id",
           publicName: "id",
-          type: spec.interfaces[2]!.methods[4]!.args[0]!.ty,
+          type: spec.interfaces[2]!.methods[5]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[2]!.methods[4]!.return_type,
+      returnType: spec.interfaces[2]!.methods[5]!.return_type,
       throws: [
         {
           selector: 0x98786a28f3e8096dn,
@@ -683,6 +753,26 @@ export const stream = {
       ],
       codecs: __gh_codecs,
     }),
+    PauseEvent: __gh_client_contract.defineContractEvent<
+      "PauseEvent",
+      stream.v0_1.PauseEvent["topics"],
+      stream.v0_1.PauseEvent["fields"],
+      stream.v0_1.PauseEventFilter
+    >({
+      name: "PauseEvent",
+      signature: spec.events[3]!.signature,
+      topics: [
+        {
+          name: "stream",
+          type: spec.events[3]!.topics[0]!.ty,
+          representation: "u64",
+        },
+      ],
+      fields: [
+        { name: "paused", type: spec.events[3]!.fields[0]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
     StreamError: {
       "AlreadyInitialized": 1n,
       "NotAllowed": 2n,
@@ -697,10 +787,10 @@ export const stream = {
   },
 } as const;
 
-export type FlybyAppEvent = stream.v0_1.CollectEvent | stream.v0_1.FundEvent | stream.v0_1.OverEvent;
+export type FlybyAppEvent = stream.v0_1.CollectEvent | stream.v0_1.FundEvent | stream.v0_1.OverEvent | stream.v0_1.PauseEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyAppEvent | null {
-  return stream.v0_1.CollectEvent.decode(__gh_event) ?? stream.v0_1.FundEvent.decode(__gh_event) ?? stream.v0_1.OverEvent.decode(__gh_event);
+  return stream.v0_1.CollectEvent.decode(__gh_event) ?? stream.v0_1.FundEvent.decode(__gh_event) ?? stream.v0_1.OverEvent.decode(__gh_event) ?? stream.v0_1.PauseEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.
