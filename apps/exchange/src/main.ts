@@ -23,6 +23,7 @@ import { type Candle, earlier, finder, followed, inParallel, joined, keptRanges,
 import { Chart, clock, SHOWN } from "./chart.ts";
 import { Depth } from "./depth.ts";
 import { Exchange, exchange } from "./exchange.ts";
+import { follower } from "./follow.ts";
 import { agoOf, type Kept, readKept, rowsOf } from "./kept.ts";
 import { FEED, fromFeed, LEAST, LOT, LOTS_PER_XLM } from "./market.ts";
 import { startSounds } from "./sounds.ts";
@@ -126,7 +127,10 @@ function say(head: string, text: string, { detail = "", time = false } = {}) {
   $("head").className = time ? "time" : "";
   $("notice").textContent = text;
   $("detail").textContent = detail;
+  inView.show();
 }
+
+const inView = follower($("state"), "#send, #offers button, #deposit, #more, #holds button");
 
 /** Shows an order as sent. The frames count its time. */
 function sending(text: string) {
@@ -135,6 +139,8 @@ function sending(text: string) {
   $("head").className = "time sent";
   $("notice").textContent = text;
   $("detail").textContent = "";
+  $("state").hidden = false;
+  inView.show();
 }
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -466,6 +472,7 @@ async function supply(money: typeof signIn.money) {
 async function pressedBefore() {
   const text = signIn.wanted();
   if (text === undefined) return;
+  inView.begin();
   const order: NewOrder = JSON.parse(text);
   buy = order.buy;
   markSide(buy ? "Buy" : "Sell");
@@ -517,9 +524,6 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   }
   const from = (placedAt = performance.now());
   sending(`${order.rest ? "Offering to" : "Sent:"} ${said(order)}`);
-  // On a phone it can be below the book, or behind the button.
-  $("state").hidden = false;
-  $("state").scrollIntoView({ block: "nearest" });
   placing = true;
   showBook();
   guess.begin();
@@ -562,7 +566,9 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
 const early = { order: false, cancel: false };
 function sayEarly(what: keyof typeof early) {
   // An order on its way has the place to itself.
-  if (early[what] && (what === "order" || !placing)) $("detail").textContent = `Next press not sent: wait 0.4 s${what === "order" ? " and for the answer" : ""}`;
+  if (!early[what] || (what === "cancel" && placing)) return;
+  $("detail").textContent = `Next press not sent: wait 0.4 s${what === "order" ? " and for the answer" : ""}`;
+  inView.show();
 }
 
 function why(e: unknown): [head: string, text: string] {

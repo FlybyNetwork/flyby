@@ -2,6 +2,7 @@
 
 import type { Status } from "@flyby/sdk";
 import { heard, perSecond, type Reading } from "./pace.ts";
+import { still } from "./still.ts";
 import { Way } from "./way.ts";
 
 export const GATEWAY: string = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
@@ -75,14 +76,13 @@ for (const kind of ["pointermove", "pointerdown", "wheel", "scroll", "keydown", 
   document.addEventListener(kind, () => (touched = performance.now()), { capture: true, passive: true });
 }
 
-const still = matchMedia("(prefers-reduced-motion: reduce)");
-
 /** The height for reading, at every frame. It never steps back when the measured pace was a little too high. */
 export function onBlock(take: (block: string) => void, paused = () => still.matches) {
   let shown = 0;
   let told = 0;
   const frame = (now: number) => {
     requestAnimationFrame(frame);
+    if (still.isPaused && shown) return;
     // Who wants no motion sees a new number now and then.
     if (paused() && now - told < 2000) return;
     const block = Math.floor(blockNow(now) ?? 0);

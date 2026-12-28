@@ -89,8 +89,9 @@ for (const box of document.querySelectorAll<HTMLElement>("[data-prompt]")) {
       idea = next;
       let same = 0;
       while (old[same] === next[same]) same++;
-      for (let n = old.length; n >= same; n--) await wait(14).then(() => show(old.slice(0, n)));
-      for (let n = same; n <= next.length; n++) await wait(38).then(() => show(next.slice(0, n)));
+      for (let n = old.length; n >= same && !still.matches; n--) await wait(14).then(() => show(old.slice(0, n)));
+      for (let n = same; n <= next.length && !still.matches; n++) await wait(38).then(() => show(next.slice(0, n)));
+      show(next);
     }
   })();
 }

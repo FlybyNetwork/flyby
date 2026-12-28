@@ -13,10 +13,10 @@ test("an amount is read as it was typed", () => {
   assert.deepEqual(["250", "12.5", "12.50", "1", "1.", " 1 000 ", "007"].map(lots), [25_000, 1250, 1250, 100, 100, 100_000, 700]);
 });
 
-test("a comma stands between thousands or before decimals", () => {
-  assert.deepEqual(["1,000", "1,234,567.89", "12,5", "12,50", "1000,5"].map(lots), [100_000, 123_456_789, 1250, 1250, 100_050]);
-  assert.deepEqual(["100,000", "10,000.5"].map(lots), [10_000_000, 1_000_050]);
-  for (const text of ["1,2,3", "0,500,000", "1,00,000", ",", "1.5,2"]) assert.match(wrong(text), /isn't a number/, text);
+test("a comma is a decimal comma, and one that may be part of a thousand is refused", () => {
+  assert.deepEqual(["12,5", "12,50", "1000,5", "1,"].map(lots), [1250, 1250, 100_050, 100]);
+  for (const text of ["1,000", "1,234,567.89", "100,000", "10,000.5", "1234,567", "1,2,3", "0,500,000", "1.5,2"]) assert.match(wrong(text), /without a comma/, text);
+  assert.match(wrong(","), /isn't a number/);
 });
 
 test("nothing typed, and what is no number, say so", () => {
@@ -26,7 +26,7 @@ test("nothing typed, and what is no number, say so", () => {
 
 test("less than the contract takes, more, and finer steps are refused", () => {
   for (const text of ["0", "0.00", "0.99", "0,5"]) assert.match(wrong(text), /smallest order is 1 XLM/, text);
-  for (const text of ["1.001", "1.000", "0.005", "1.500", "1234,567", "0,500"]) assert.match(wrong(text), /Two decimals/, text);
+  for (const text of ["1.001", "1.000", "0.005", "1.500", "0,500"]) assert.match(wrong(text), /Two decimals/, text);
   assert.equal(lots("11258999068426.24"), MOST);
   for (const text of ["11258999068426.25", "9".repeat(400)]) assert.match(wrong(text), /largest order is 11,258,999,068,426\.24 XLM/);
 });
@@ -45,8 +45,9 @@ test("the limits are the contract's own", () => {
 });
 
 test("a price is read in steps of a hundred-thousandth of a dollar", () => {
-  assert.deepEqual(["0.11384", "0,11384", "0,114", "00,114", ".1", "$0.2", "1", "1,000.5"].map((t) => readPrice(t).value), [11_384, 11_384, 11_400, 11_400, 10_000, 20_000, 100_000, 100_050_000]);
+  assert.deepEqual(["0.11384", "0,11384", "0,114", "00,114", ".1", "$0.2", "1", "1,25", "$1,5"].map((t) => readPrice(t).value), [11_384, 11_384, 11_400, 11_400, 10_000, 20_000, 100_000, 125_000, 150_000]);
   const why = (text: string) => readPrice(text).wrong ?? "";
+  for (const text of ["1,250", "$1,250", "1,000.5"]) assert.match(why(text), /without a comma/, text);
   assert.match(why(""), /Type a price/);
   assert.match(why("0.113845"), /Five decimals/);
   assert.match(why("0"), /lowest price is \$0\.00001/);

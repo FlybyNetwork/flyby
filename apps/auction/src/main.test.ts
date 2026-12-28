@@ -667,6 +667,12 @@ test("a listener hears how long is left to bid, once at first and once near the 
   sales["11"] = { ...open(), ends: at(600_000) };
   await choose("Lot 2");
   await choose("Lot 1");
-  assert.match(said(), /^10 minutes left to bid\. Other/);
+  assert.match(said(), /^(10|9) minutes left to bid\. Other/);
+  for (const [left, says] of [[95_000, /^9[45] seconds left/], [170_000, /^2 minutes left/]] as const) {
+    sales["11"] = { ...open(), ends: at(left) };
+    await choose("Lot 2");
+    await choose("Lot 1");
+    assert.match(said(), says, "never more than there is");
+  }
   sales["11"] = open();
 });

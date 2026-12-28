@@ -20,10 +20,22 @@ test("pictures stand still once Pause is pressed or the system asks for it, and 
 });
 
 test("all that moves by itself on the home page listens to its Pause button", () => {
-  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-  for (const file of ["home.ts", "clips.ts", "motion.ts", "prompt.ts"]) {
-    assert.match(read(`./${file}`), /import \{ still \} from "\.\/still\.ts"/, file);
-    assert.doesNotMatch(read(`./${file}`), /prefers-reduced-motion/, file);
+  const files = new Map<string, string>();
+  const read = (url: URL) => {
+    if (files.has(url.href)) return;
+    const text = readFileSync(url, "utf8");
+    files.set(url.href, text);
+    for (const [, path] of text.matchAll(/^(?:import|export) (?:.* from )?"(\.{1,2}\/.*\.ts)";/gm)) read(new URL(path!, url));
+  };
+  read(new URL("./home.ts", import.meta.url));
+  let moving = 0;
+  for (const [url, text] of files) {
+    if (url.endsWith("/still.ts")) continue;
+    assert.doesNotMatch(text, /prefers-reduced-motion/, url);
+    if (!/requestAnimationFrame|\.play\(|\.placeholder = /.test(text)) continue;
+    moving++;
+    assert.match(text, /import \{ still \} from "\.\/still\.ts"/, url);
   }
-  assert.match(read("../index.html"), /<button id="pause" type="button">Pause<\/button>/);
+  assert(moving >= 5, `only ${moving} found`);
+  assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /<button id="pause" type="button">Pause<\/button>/);
 });

@@ -28,7 +28,7 @@ const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!
 const text = (id: string) => part(id).textContent;
 Object.assign(globalThis, {
   document: { hidden: false, getElementById: part, createElement: () => new Part(), addEventListener() {} },
-  matchMedia: () => ({}),
+  matchMedia: () => new EventTarget(),
   location: { search: "", hash: "" },
   history: { replaceState: (_state: unknown, _title: string, url: string) => void written.push(url) },
   fetch: () => found(),

@@ -266,6 +266,8 @@ const boxes = [...document.querySelectorAll<HTMLCanvasElement>(".art")].map((can
   new IntersectionObserver(([e]) => (box.isSeen = e!.isIntersecting)).observe(canvas);
   return box;
 });
+// All were painted when the page came, and not at that moment.
+still.addEventListener("change", () => { for (const box of boxes) box.isDone = false; });
 requestAnimationFrame(function loop(now) {
   for (const box of boxes) if (box.isSeen && !(still.matches && box.isDone)) box.paint(now / 1000);
   requestAnimationFrame(loop);

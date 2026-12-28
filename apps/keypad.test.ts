@@ -40,3 +40,14 @@ test("no form of an app has a button that a browser presses for a field", () => 
   }
   assert(count >= 3);
 });
+
+test("no app has a number field: a browser leaves a comma out of it, and 1,5 becomes 15", () => {
+  let count = 0;
+  for (const { name } of readdirSync(new URL(".", import.meta.url), { withFileTypes: true }).filter((one) => one.isDirectory())) {
+    let page: string;
+    try { page = readFileSync(new URL(`./${name}/index.html`, import.meta.url), "utf8"); } catch { continue; }
+    assert.doesNotMatch(page, /type="?number/, name);
+    count += page.match(/<input[^>]*inputmode="decimal"/g)?.length ?? 0;
+  }
+  assert(count >= 8);
+});

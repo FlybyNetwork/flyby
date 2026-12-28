@@ -15,12 +15,13 @@ export const dollarsOf = (amount: number) => count(amount / Number(TOKEN), 2);
 /** Five decimals, which is the step that prices go in. */
 export const priceOf = (price: number) => (price / LOT).toFixed(5);
 
-/** A number as somebody types it, in units of its last of `digits` decimals. A comma between thousands is left out, and any other
- * one, also after a zero at the front, is a decimal comma, which is all that some phones have on their number pad. */
-function read(text: string, digits: number): bigint | "nothing" | "no number" | "too fine" {
+/** A number as somebody types it, in units of its last of `digits` decimals. A comma is a decimal comma, which is all that some phones
+ * have on their number pad, but for one that may as well be part of a thousand. */
+function read(text: string, digits: number): bigint | "nothing" | "either" | "no number" | "too fine" {
   const typed = text.replace(/\s/g, "");
   if (!typed) return "nothing";
-  const plain = /^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(typed) ? typed.replaceAll(",", "") : typed.replace(/^(\d*),(\d*)$/, "$1.$2");
+  if (/^[\d.,]*$/.test(typed) && /^0*[1-9]\d*,\d{3}$|,.*[.,]|\..*,/.test(typed)) return "either";
+  const plain = typed.replace(",", ".");
   const [, whole, part = ""] = /^(\d*)(?:\.(\d*))?$/.exec(plain) ?? [];
   if (whole === undefined || !(whole + part)) return "no number";
   // Also with zeros at its end, as 1.500 may well be meant as thousands.
@@ -28,12 +29,14 @@ function read(text: string, digits: number): bigint | "nothing" | "no number" | 
   return BigInt(whole + part.padEnd(digits, "0"));
 }
 
+const EITHER = { wrong: "Write it without a comma, like 1000 or 1.5." };
 type Read = { value: number; wrong?: undefined } | { value?: undefined; wrong: string };
 
 /** An amount of XLM in lots, or what is wrong with it. */
 export function readAmount(text: string): Read {
   const lots = read(text, 2);
   if (lots === "nothing") return { wrong: "Type an amount of XLM." };
+  if (lots === "either") return EITHER;
   if (lots === "no number") return { wrong: "That amount isn't a number. Type one such as 250 or 12.5." };
   if (lots === "too fine") return { wrong: "Two decimals at most: amounts go in steps of 0.01 XLM." };
   if (lots < LEAST) return { wrong: `The smallest order is ${xlmOf(LEAST)} XLM.` };
@@ -45,6 +48,7 @@ export function readAmount(text: string): Read {
 export function readPrice(text: string): Read {
   const price = read(text.replace(/^\s*\$/, ""), 5);
   if (price === "nothing") return { wrong: "Type a price, or press one in the book." };
+  if (price === "either") return EITHER;
   if (price === "no number") return { wrong: "That price isn't a number. Type one such as 0.11." };
   if (price === "too fine") return { wrong: "Five decimals at most: prices go in steps of $0.00001." };
   if (price < 1) return { wrong: "The lowest price is $0.00001." };

@@ -278,7 +278,7 @@ function announce() {
   if (now === announced) return;
   const isSaid = announced === `${chosen} bidding`;
   announced = now;
-  const time = !left ? "" : left < 90 ? `${left} seconds left to bid.` : `${Math.round(left / 60)} minutes left to bid.`;
+  const time = !left ? "" : left < 120 ? `${left} seconds left to bid.` : `${Math.floor(left / 60)} minutes left to bid.`;
   $("said").textContent = isSaid && time ? time : `${time} ${told()} ${phase() === "over" ? mine() : ""}`.trim();
   // What to do next is of no use any more.
   if (phase() === "over" && !missed && !isLost) say("");
