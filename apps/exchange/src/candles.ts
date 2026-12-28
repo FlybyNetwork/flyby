@@ -58,12 +58,13 @@ export function joined(candles: Candle[], later: Candle[]) {
   return [...candles.filter((c) => !those.has(c.from)), ...later].sort((a, b) => a.from - b.from);
 }
 
-/** `candles` as they are after `points`. One that began before those goes on from what is known of it. */
+/** `candles` as they are after `points`. The one in which those begin goes on from what is known of it: its first prices may be gone. */
 export function followed(candles: Candle[], points: Point[], every: number) {
   const later = candlesOf(points, every);
   const from = points.length ? startOf(points[0]!.at, every) : NaN;
   const known = candles.find((c) => c.from === from);
-  if (known && later[0]?.from !== from) {
+  if (known) {
+    if (later[0]?.from === from) later.shift();
     const prices = points.filter((p) => p.at < from + every).map((p) => p.price);
     later.unshift({ ...known, low: Math.min(known.low, ...prices), high: Math.max(known.high, ...prices), close: prices.at(-1)! });
   }

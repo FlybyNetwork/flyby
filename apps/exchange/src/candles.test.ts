@@ -119,6 +119,26 @@ test("a candle goes on after its first prices are no longer kept", () => {
   assert.deepEqual(followed([], points.slice(200), 900_000), []);
 });
 
+test("a candle keeps its open, high and low while the page drops its first prices one by one", () => {
+  // The first two seconds have the highest and the lowest price.
+  const all = Array.from({ length: 2000 }, (_, i) => point(899_000 + i * 200, i === 6 ? 900 : i === 9 ? 9000 : 1000 + i));
+  for (const every of [60_000, 900_000]) {
+    let candles: Candle[] = [];
+    for (let i = 1; i <= all.length; i++) candles = followed(candles, all.slice(0, i).filter((p) => p.at >= all[i - 1]!.at - 330_000), every);
+    assert.deepEqual(candles, candlesOf(all, every));
+  }
+});
+
+test("a candle that the page came into the middle of gets its open from what is read later, and keeps that", () => {
+  const all = Array.from({ length: 2000 }, (_, i) => point(899_000 + i * 200, 1000 + i));
+  for (const start of [16, 500]) {
+    const seen = followed([], all.slice(start, 1000), 900_000);
+    const whole = candlesOf(all.slice(0, 1000), 900_000);
+    const read = joined(seen, whole);
+    assert.deepEqual(followed(read, all.slice(start), 900_000), candlesOf(all, 900_000));
+  }
+});
+
 test("live candles take the place of the ones read before", () => {
   const candle = (from: number, close: number): Candle => ({ from, open: 1, high: 9, low: 0, close });
   assert.deepEqual(joined([candle(0, 1), candle(1, 2)], [candle(1, 5), candle(2, 6)]).map((c) => c.close), [1, 5, 6]);
