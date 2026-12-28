@@ -8,6 +8,16 @@
   <p>Players log in with a Stellar wallet or a passkey, and get 100 test XLM. Winnings can only be cashed out to that account.</p>
   <p>Players bet against each other, so the contract never owes more than it was given. A program can even out the sides, with up to 200 test XLM a round. <code>npm start</code> runs it. For your own copy, start it once the page is up, and again after you change the contract. Leave it out where stakes are worth something, as whoever runs it may also run the session.</p>
   <pre data-name="In a second terminal"><code>npm run house -w @flyby/garden</code></pre>
+  <section id="why">
+    <h2>Why a session</h2>
+    <ul>
+      <li>A bet is in within a moment, and the program's answer mostly within a second. On Stellar each takes a ledger, about 5 seconds, so bets would have to close about 15 seconds before a round, half its length. Here it's 4 seconds.</li>
+      <li>The contract reads the price of any second from the feed. On Stellar, somebody would have to send a price every 30 seconds.</li>
+      <li>A timer ends each round. On Stellar, somebody has to send a transaction for it.</li>
+      <li>A key in the browser signs the bets, so a wallet doesn't ask about each one.</li>
+    </ul>
+    <p>Stellar alone will do for rounds of a few minutes, or if players can bet earlier. The same rules work in a contract there, and it can hold the stakes itself. On a session, players have to trust the operator with them. Either way they trust whoever sends the price.</p>
+  </section>
   <section id="rounds">
     <h2>Rounds</h2>
     <p>A round starts on every minute and half minute, and takes stakes while the one before it runs. A stalled session doesn't change its length.</p>
