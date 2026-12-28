@@ -74,6 +74,50 @@
     </ul>
     <p>A member needs as much memory, disk and speed as the session. Start them together.</p>
   </section>
+  <section id="witness">
+    <h2>Check a session yourself</h2>
+    <p>You don't have to be a member. Anybody can be a witness: this command runs a session's blocks again on your own engine, with the
+      <a href="#what-a-member-checks">checks above</a>, and compares every commit and cash-out that reached Stellar with the result.
+      Nobody has to name you, and you don't need a key.</p>
+    <pre data-name="In the repository, after npm start has installed the engine"><code>npm run witness -- --session https://session.flyby.network \
+  --to 100000 --rpc https://a.stellar.server</code></pre>
+    <p>Name a Stellar server that the operator doesn't choose for you. Without <code>--to</code> it goes on with every new block. Stop it with
+      Ctrl-C, and it goes on from there the next time. It ends with a number that a script can read:</p>
+    <table class="few">
+      <thead><tr><th>It ends with</th><th>What it says</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>All right up to a block, with how many commits and cash-outs match</td></tr>
+        <tr><td>1</td><td>What differs, with the block, or with the transaction and the state in it</td></tr>
+        <tr><td>2</td><td>It couldn't check, and why: your engine stopped, say, or a server doesn't answer. That says nothing about the operator yet. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it, the operator made that deposit or record up</td></tr>
+      </tbody>
+    </table>
+    <p><b>A witness doesn't stop a wrong commit.</b> It shows it afterwards, to whoever runs one. Only a council stops it. Tokens that were
+      paid out wrongly don't come back.</p>
+    <p>We tried it on testnet with a session of our own. It found the session right. Then we used the operator's own key to commit a count of
+      1,000,000 that nobody had tapped. Stellar took it, and <a href="https://testnet.steexp.com/tx/WRONGTX">the witness named the transaction</a>.
+      To repeat that with new keys, run <code>node evidence/witness.ts</code>. It takes about six minutes.</p>
+    <h3>How long it takes</h3>
+    <p>A session makes about 100 blocks a second in use, and 10 or fewer at rest. Our public one made 46 a second on average over its first 30 hours.
+      One PC ran its blocks again <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness-speed.txt">this fast</a>:</p>
+    <table class="few">
+      <thead><tr><th>Blocks a second</th><th>Waiting for the disk</th><th>Not waiting</th></tr></thead>
+      <tbody>
+        <tr><td>The engine that <code>npm start</code> installs</td><td>26</td><td>55</td></tr>
+        <tr><td><a href="/docs/operator/">Our engine</a></td><td>57</td><td>429</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>An engine waits after each block until the disk has it. A witness can make everything again, so it needn't. On Linux, install
+        <code>eatmydata</code> and put it before the command: <code>eatmydata npm run witness</code>. For a short check, a folder in memory does the
+        same: <code>--dir /dev/shm/witness</code>. After a power cut, start again with an empty folder.</li>
+      <li>So with our engine and <code>eatmydata</code>, a day of our session takes about three hours. With the engine that <code>npm start</code>
+        installs you don't catch up with a session in use. Check its first hours instead, with <code>--to</code>.</li>
+      <li>It needs about 1.5 GB of memory, and 5 to 10 GB of disk for a million blocks. On ext4 the engine stops at about
+        <a href="/docs/operator/">8.4 million</a>.</li>
+      <li>It always starts at the first block, and Stellar's servers forget after about seven days. So a session older than that can't be
+        checked from the start any more, except with a Stellar server that keeps more.</li>
+    </ul>
+  </section>
   <section id="what-it-does-not-do">
     <h2>Limits</h2>
     <ul>

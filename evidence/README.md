@@ -8,6 +8,9 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | A council of four signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
+| A witness finds a session right, and names a commit that its operator made up | [witness.txt](witness.txt), made by [witness.ts](witness.ts) | `node evidence/witness.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
+| Our public session's blocks up to BLOCKS came out the same on another machine, and COUNTS on Stellar match them. We ran it ourselves | [witness.txt](witness.txt), second part | `npm run witness -- --session https://session.flyby.network --to BLOCKN`, while that session is up | The same PC, with our engine and `eatmydata` |
+| With our engine a witness runs 57 blocks a second again if it waits for the PC's disk, and 429 if it doesn't. The release runs 26 and 55 | [witness-speed.txt](witness-speed.txt) | The witness prints its speed each minute | The same PC with all 16 threads |
 | A session in use makes a block about every 10 ms | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
 | 12 ms in a fresh session, 20 with the release, and the table for 1, 50 and 200 players | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
@@ -76,6 +79,18 @@ can use a little more than the file says.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
 - **The changed block.** The file says that member 4 "stops for good". It stops signing and says why. Started again, it checks every
   block from the first. The script now says it that way, and the output is as it came.
+
+## The witness
+
+`witness.ts` runs a session without a council, and then the command that [anybody can run](https://flyby.network/docs/council/#witness), twice.
+Between the two it takes the operator's keys from the session's folder and commits a count that nobody tapped. Stellar takes it, as the
+operator's signature is all it asks for there. The witness ends with 1 and names the transaction. We run both sides, so it shows that the
+check works, and not that somebody independent did it. It uses ports 9861 to 9864, or the one you name and the next three.
+
+- **What it can't tell.** A commit in the last minute before the block it stops at may belong to the next one, so it leaves that open and says so.
+  It says nothing about calls that the operator left out, late clocks, wrong prices or random values held back.
+- **Trouble of its own.** If its engine stops, a server doesn't answer or Stellar's server is behind, it says that it couldn't check, and ends with 2.
+- **The speed.** The blocks were fetched before, so the network doesn't count there. Over a home's line our public session's came in at about 370 a second.
 
 ## What to know when you read them
 
