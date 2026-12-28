@@ -491,12 +491,15 @@ fn the_page_can_check_its_rules_against_these() {
 #[test]
 fn the_page_can_check_what_it_reads_against_this() {
     let s = Session::open(&NAMES);
+    // At the same time on every run: what is shipped takes longer to set up.
+    s.pass(60_000 - s.now.get() / 1_000_000 % 60_000);
     for (n, name) in NAMES.iter().enumerate() {
         s.enter(name, n as u32).assert_success();
     }
     s.tick();
     crowd(&s, 1);
     s.put(|arena, _, _| {
+        arena.random = 21;
         arena.lives[3].safe = 0;
         for id in 0..arena.pieces.len() {
             arena.pieces[id].lunges *= (id % 5 == 0) as u32;
