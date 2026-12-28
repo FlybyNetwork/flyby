@@ -133,7 +133,10 @@ test("a program outside the page spends the budget it was given, and Stellar pay
     if (order === 1n) shopkeeper.kill();
   }
   shopkeeper = openShop();
-  const has = await until("their answers", async () => { const has: Sold = file(`shop/${contracts.app}/${other.session}.json`); return has.count === 4 && has; });
+  const theirs = `shop/${contracts.app}/${other.session}.json`;
+  // The shop may have stopped before it wrote the first of them.
+  await until("their answers", async () => existsSync(join(page, theirs)) && file(theirs).count === 4);
+  const has: Sold = file(theirs);
   assert.deepEqual([has.bought.map(({ order }) => order), has.paid, has.missed], [["1", "2", "3", "4"], String(4n * PRICE), undefined]);
 
   // The other owner ends theirs before its time.
