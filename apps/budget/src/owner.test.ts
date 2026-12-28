@@ -169,7 +169,7 @@ test("a budget that another tab opens while this one asks Stellar keeps its key"
 });
 
 /** Stellar answers a call to `open` with number 0, and says of that budget what is given. `meanwhile` runs before it says so. */
-function opening(me: Owner, asked: { args: unknown[] }[], meanwhile: (agent: Uint8Array) => Promise<void>) {
+function opening(me: Owner, asked: { args: unknown[] }[], meanwhile: (agent: Uint8Array) => Promise<void>, operator = 1) {
   const key = Keypair.random(), account = key.publicKey();
   const map = (all: Record<string, xdr.ScVal>) => xdr.ScVal.scvMap(Object.keys(all).sort().map((name) => new xdr.ScMapEntry({ key: nativeToScVal(name, { type: "symbol" }), val: all[name]! })));
   const written = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: key.xdrAccountId() }));
@@ -185,7 +185,7 @@ function opening(me: Owner, asked: { args: unknown[] }[], meanwhile: (agent: Uin
       await meanwhile(agent!);
       const bytes = (it: Uint8Array) => nativeToScVal(Buffer.from(it), { type: "bytes" });
       retval = map({
-        agent: bytes(agent!), from: bytes(from!), to: bytes(to!), operator: nativeToScVal(1, { type: "u32" }), over: nativeToScVal(false), owner: nativeToScVal(account, { type: "address" }),
+        agent: bytes(agent!), from: bytes(from!), to: bytes(to!), operator: nativeToScVal(operator, { type: "u32" }), over: nativeToScVal(false), owner: nativeToScVal(account, { type: "address" }),
         per_minute: nativeToScVal(5n, { type: "i128" }), session: nativeToScVal(70n, { type: "u64" }), spent: nativeToScVal(null), time: nativeToScVal(40n, { type: "u64" }),
         total: nativeToScVal(9n, { type: "i128" }), opened: nativeToScVal(1n, { type: "u64" }), broke: nativeToScVal(false),
       });
@@ -223,6 +223,14 @@ test("a second tab that finds a budget before the one that opens it has kept it 
   ended = [];
   await me.find(account, stellar({ agent, over: true }));
   assert.equal(localStorage.getItem(`budget-program-${toBase58(agent)}`), null);
+});
+
+test("a budget that Stellar gave to another session gets no number to put money in", async () => {
+  localStorage.removeItem(place + mine);
+  const { me, asked } = owner();
+  const { done } = opening(me, asked, async () => {}, 2);
+  await assert.rejects(done, /another session, so this page puts no money in/);
+  assert.equal(me.place, undefined);
 });
 
 test("a page that was reloaded while it opened a budget still has the key of its program", async () => {
