@@ -75,7 +75,7 @@ test("it lends the record once, and saves while there is something to tell", asy
   isLent = true;
   market.record = { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) };
   await wait(400);
-  assert.deepEqual([saves, asked.renewed], [1, 1]);
+  assert.equal(saves, 1);
   market.tally = { ...tally, lots: 1n };
   await wait(20);
   assert.equal(saves, 2);
@@ -138,10 +138,12 @@ test("a session that sends the record back is not lent it again and again, and a
   assert(saves > 0);
 });
 
-test("a renewal that failed is tried again in an hour, and one that worked in a week", async (t) => {
+test("a renewal comes an hour after the start, is tried again in an hour if it failed, and in a week if not", async (t) => {
   let works = false;
   const { asked, wait } = start(t, () => true, { renews: () => works });
   market = { tally, record: { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) } };
+  await wait(3500);
+  assert.equal(asked.renewed, 0);
   await wait(3500);
   assert.equal(asked.renewed, 1);
   works = true;

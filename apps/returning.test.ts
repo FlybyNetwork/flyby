@@ -148,8 +148,27 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   await wait(100);
   assert.deepEqual([shown(), off(), isKept(), made.asked.deposits.length], [["2,000.00", "0.00", "$200.00"], false, false, 1]);
 
-  // Money left in another tab, and this one is looked at again.
+  // Money left in another window beside this one.
   made.balances[XLM] = 1000n * sdk.TOKEN;
+  for (const tick of ticks) tick();
+  await wait(50);
+  assert.deepEqual(shown(), ONE);
+  // More left and came than this tab has read. A tab that is looked at again reads at once.
+  made.balances[XLM] = 3000n * sdk.TOKEN;
+  const { balance } = made.flyby;
+  let answers = () => {};
+  const slow = new Promise<void>((done) => (answers = done));
+  made.flyby.withdraw = async (...given) => {
+    const sent = await withdraw(...given);
+    made.flyby.balance = (...asked) => slow.then(() => balance(...asked));
+    return sent;
+  };
+  press("cash");
+  await wait(100);
+  assert.deepEqual(shown(), ["0.00", "0.00", "$0.00"]);
+  made.balances[XLM] = 1000n * sdk.TOKEN;
+  answers();
+  made.flyby.balance = balance;
   window.dispatchEvent(new Event("visibilitychange"));
   await wait(50);
   assert.deepEqual(shown(), ONE);
@@ -179,7 +198,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   element("amount").value = "10";
   (element("ticket").onsubmit as (e: object) => void)({ preventDefault() {} });
   await wait(100);
-  assert.equal(element("notice").textContent, "Your deposit is still on its way.");
+  assert.equal(element("notice").textContent, "Your deposit isn't here yet. Press again once it is.");
   lands();
   await wait(200);
   assert.deepEqual([shown(), isKept(), made.asked.deposits.length - before, gifts.length], [ONE, false, 1, 0]);

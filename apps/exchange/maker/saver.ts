@@ -59,7 +59,8 @@ export interface SaverOptions {
 
 export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, came, isAlone, report }: SaverOptions) {
   const { kept, save } = Exchange.v0_1;
-  let renewAt = 0;
+  // Not at once: its owner may have a deposit from before a restart to send, and a renewal would take that one's number.
+  let renewAt = Date.now() + DEAR_MS;
   let had = hadIt;
   /** Looks in a row that failed, and times in a row that the record was lent and did not come. */
   let [failed, lent] = [0, 0];

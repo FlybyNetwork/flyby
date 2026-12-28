@@ -12,10 +12,22 @@ import { Exchange } from "./exchange.ts";
 
 export const START = 1000;
 
+/** Calls `first` before it has somebody approve anything. */
+const after = (first: () => Promise<void>, signer: StellarSigner | ContractSigner): StellarSigner | ContractSigner => "payer" in signer
+  ? { ...signer, approve: (tx) => first().then(() => signer.approve(tx)) }
+  : { ...signer, signTransaction: (...tx) => first().then(() => signer.signTransaction(...tx)) };
 /** Signs nothing, for what goes on by itself. */
-function silent(signer: StellarSigner | ContractSigner): StellarSigner | ContractSigner {
-  const no = () => Promise.reject(new WalletError("Nobody was there to approve it"));
-  return "payer" in signer ? { ...signer, approve: no } : { ...signer, signTransaction: no };
+const silent = (signer: StellarSigner | ContractSigner) => after(() => Promise.reject(new WalletError("Nobody was there to approve it")), signer);
+
+/** What `bring` tells, and what it needs for a new deposit. */
+export interface Steps {
+  /** Gets the account that signed in ready. Without it no new deposit is made. */
+  prepare?: () => Promise<void>;
+  /** The account is asked to approve it now. */
+  asks?: () => void;
+  /** Another tab is at one, and this one waits for that. */
+  waits?: () => void;
+  sent?: (hash: string) => void;
 }
 
 export interface NewOrder {
@@ -94,32 +106,34 @@ export class Trader extends Account {
     return !!this.deposit.get();
   }
 
-  /** Brings more from the account that signed in, which `ask` gets ready to approve it. The transaction is kept until the session
-   * has it. Without `ask` it only goes on with the one that is kept, once no other tab is at it, and so it does if another tab
-   * is when this is called. Returns whether this tab saw one through. */
-  async bring(who: SignedIn, sent: (hash: string) => void, ask?: () => Promise<void>, fill = refill): Promise<boolean> {
+  /** Brings more from the account that signed in. The transaction is kept until the session has it. Without `prepare` it only goes
+   * on with the one that is kept, once no other tab is at it, and so it does if another tab is when this is called. Returns
+   * whether this tab saw one through. */
+  async bring(who: SignedIn, { prepare, asks, waits, sent }: Steps = {}, fill = refill): Promise<boolean> {
     const signer = await who.signer();
     const { network, tokens } = this.flyby.status;
     const { deposit } = this;
     let [isFree, isDone] = [false, false];
     await inTurn(deposit.place, async () => {
       isFree = true;
-      if (!ask && !deposit.get()) return;
-      if (ask) {
+      if (!prepare && !deposit.get()) return;
+      if (prepare) {
         await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
-        await ask();
-        // It is test money, so nobody has to go and find some.
-        if (!("payer" in signer)) await fill(network, who.address, 2n * BigInt(START) * TOKEN);
+        await prepare();
+        // It is test money, so nobody has to go and find some. An account has to keep a few XLM.
+        if (!("payer" in signer)) await fill(network, who.address, BigInt(START + 10) * TOKEN);
       }
-      const hash = await this.flyby.deposit(ask ? signer : silent(signer), tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, deposit);
-      sent(hash);
+      const hash = await this.flyby.deposit(prepare ? after(async () => asks?.(), signer) : silent(signer), tokens[0]!.stellar, this.address, BigInt(START) * TOKEN, deposit);
+      sent?.(hash);
       await this.arrives(hash);
       // It is kept until their balance shows it, too.
       await this.balance();
       deposit.set();
       isDone = true;
-    }, !!ask);
-    return isFree ? isDone : this.bring(who, sent);
+    }, !!prepare);
+    if (isFree) return isDone;
+    waits?.();
+    return this.bring(who, { sent });
   }
 
   /** Waits until the session has the deposit that Stellar has in this transaction. */

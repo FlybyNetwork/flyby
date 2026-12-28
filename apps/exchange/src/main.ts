@@ -442,7 +442,7 @@ async function press(order: NewOrder, cost?: number) {
 
 /** Has them get test money if they have none to trade with, and goes on with the last order that they pressed meanwhile. */
 async function supply(order: NewOrder, money: typeof signIn.money) {
-  if (!ready && (settingUp || isComing())) return say(DEPOSITING, "Your deposit is still on its way.");
+  if (!ready && (settingUp || isComing())) return say(DEPOSITING, "Your deposit isn't here yet. Press again once it is.");
   wanted = order;
   if (!ready) {
     say("One moment", "Your test XLM is on its way.");
@@ -480,6 +480,8 @@ async function pressedBefore() {
 /** Goes on with what was pressed before the player could trade. */
 function goOn() {
   const order = wanted;
+  // `pressedBefore` waits for both.
+  if (order && !(prices.length && isBookRead)) return;
   wanted = undefined;
   if (!order) return say("Ready to trade", "The exchange can take what you trade now.");
   const cost = stillCosts(order, prices.at(-1)!.price, order.buy ? asks : bids, mine);
@@ -601,7 +603,10 @@ async function look() {
   const side = (buy: boolean) => (o: { id: bigint; price: bigint; lots: bigint }) => ({
     id: o.id, buy, price: Number(o.price), lots: Number(o.lots),
   });
-  mine = [...orders.asks.map(side(false)).reverse(), ...orders.bids.map(side(true))];
+  const now: Offer[] = [...orders.asks.map(side(false)).reverse(), ...orders.bids.map(side(true))];
+  // The same list stays, or a press on one of its buttons could be lost.
+  const text = (offers: Offer[]) => offers.map((o) => `${o.id} ${o.lots} ${!!o.leaves}`).join();
+  if (text(now) !== text(mine)) mine = now;
   const isHere = xlm > 0n || dollars > 0n || mine.length > 0;
   ready = !settingUp && allowed >= BigInt(START) * TOKEN && isHere;
   drawMine();
@@ -686,12 +691,16 @@ function showWorth() {
   put("all", Number.isFinite(now) ? `$${dollarsOf(now)}` : "–");
 }
 
+/** The offers on the page. */
+let drawn: Offer[] | undefined;
 /** Shows `money` and `mine`. */
 function drawMine() {
   showWorth();
   const { xlm, dollars } = money;
   amountIn("xlm", xlm);
   amountIn("dollars", dollars);
+  if (mine === drawn) return showNow();
+  drawn = mine;
   $("open").hidden = !mine.length;
   const held = [...$("offers").children].find((item) => item.contains(document.activeElement))?.id;
   $("offers").replaceChildren(...mine.map((order) => {
@@ -801,14 +810,16 @@ async function bring() {
   const { network, tokens } = flyby.status;
   let line: Node | undefined;
   try {
-    const isMine = await player.bring(who, (hash) => {
-      line = log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
-      go(DEPOSITING, "Stellar has it. It's in your balance in a few seconds.");
-      showCards();
-    }, isNew ? async () => {
-      await payable(network, who, tokens[0]!.stellar, (text) => go(DEPOSITING, `${text}.`));
-      go(DEPOSITING, `Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`);
-    } : undefined);
+    const isMine = await player.bring(who, {
+      prepare: isNew ? () => payable(network, who, tokens[0]!.stellar, (text) => go(DEPOSITING, `${text}.`)) : undefined,
+      asks: () => go(DEPOSITING, `Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`),
+      waits: () => go(DEPOSITING, "Your other tab is at it. If it asks you to approve, do that there."),
+      sent: (hash) => {
+        line = log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
+        go(DEPOSITING, "Stellar has it. It's in your balance in a few seconds.");
+        showCards();
+      },
+    });
     if (line) line.textContent = `Deposited ${START} XLM from Stellar`;
     // What was asked before is too old.
     guess.begin();
@@ -1053,20 +1064,22 @@ async function open() {
       const account = onTestnet(flyby) ? pageOf(who.address) : undefined;
       const paid = () => {
         if (line) line.textContent = `${sum} back on Stellar`;
-        if ($("head").textContent === "Cashing out") say("Cashed out", `${sum} is back in your account on Stellar.`);
+        if ($("notice").textContent === going) say("Cashed out", `${sum} is back in your account on Stellar.`);
       };
       let line: Node | undefined;
       let sent = 0n;
+      let going = "";
       guess.begin();
       try {
         sent = await (isXlm ? player.cashOut(who.address, paid) : player.cashOutDollars(who.address, paid));
-        money = isXlm ? { ...money, xlm: money.xlm - sent } : { ...money, dollars: money.dollars - sent };
+        // It sends all there is, which may be more than was shown here.
+        money = { ...money, [isXlm ? "xlm" : "dollars"]: 0n };
       } finally {
         guess.end();
       }
       const sum = `${count(units(sent), 2)} ${symbol}`;
       line = log(`${sum} on its way back to Stellar`, account);
-      say("Cashing out", `${sum} is on its way to ${brief(who.address)} on Stellar.`);
+      say("Cashing out", (going = `${sum} is on its way to ${brief(who.address)} on Stellar.`));
       drawMine();
     } catch (e) {
       console.error(e);
@@ -1097,9 +1110,10 @@ async function open() {
     // An offer whose time is over leaves without an event.
     if (!document.hidden) void readBook();
   }, 1000);
+  // Money comes and goes without an event here, and in other windows too.
   setInterval(() => {
-    if (!document.hidden && isComing()) void showMine();
-  }, 3000);
+    if (!document.hidden) void showMine();
+  }, 4000);
 }
 
 showForm();

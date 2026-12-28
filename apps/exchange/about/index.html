@@ -71,7 +71,7 @@
         <h2>The record on Stellar</h2>
         <div>
           <p>The market saves its record on Stellar about once a minute while people trade. If somebody is there but nobody trades, that's every ten minutes. With nobody there it waits. A save after trades takes a block of its own, so your order may go in one block later.</p>
-          <p>Another contract on Stellar can call <code>market()</code> and gets:</p>
+          <p>Another contract on Stellar can call <code>market()</code>, but not while Flyby's hub is calling that contract, as in <code>flyby_action</code> or <code>flyby_undelegate</code>. It gets:</p>
           <ul class="facts">
             <li>The last price and when that was, the best offers and the number of trades so far.</li>
             <li>The highest and lowest price, the volume, and the time they're counted from. Always read that time. A save without trades doesn't change it, and a save never reaches Stellar if the next one overtakes it.</li>
