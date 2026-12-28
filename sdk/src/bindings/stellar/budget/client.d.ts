@@ -9,14 +9,14 @@ export interface Client {
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
-     * Lets `agent` spend on the session until `ends`, and returns the budget's
+     * Lets `agent` spend on the session for `time` seconds, and returns the budget's
      * number. The money is added there.
      */
     open(args: {
         owner: string | Address;
         agent: Uint8Array;
         per_minute: bigint;
-        ends: bigint;
+        time: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     budget(args: {
         id: bigint;

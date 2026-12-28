@@ -2,14 +2,14 @@
 <meta name="description" content="Flyby runs part of a Stellar contract on a fast session and settles it back. What it does and where to start." />
 <article>
 <h1>Overview</h1>
-<p class="lede">Your Stellar contract locks one record for a chain that aims for a block every 10 ms, and gets it back when it's released. A Stellar ledger takes about five seconds.</p>
+<p class="lede">A Stellar ledger takes about five seconds. A Flyby session aims for a block every 10 ms. Your contract locks a record there and gets it back when it's released.</p>
 <ol class="ways">
 <li><b>Lock</b> Your contract on Stellar locks a record of up to 4&nbsp;KB, such as a game or an order book. In code this is <code>delegate</code>.</li>
 <li><b>Run</b> A second contract changes it on the session. Players sign without pop-ups.</li>
-<li><b>Commit</b> The new state goes to Stellar for any contract to read. The record stays on the session.</li>
+<li><b>Commit</b> Stellar gets the new state, at most once a ledger, for any contract to read. The record stays on the session.</li>
 <li><b>Release</b> Your contract gets the record back, and only Stellar can change it again.</li>
 </ol>
-<p>We run a public session, and <a href="/docs/operator/">you can run your own</a>. <a href="/use/#choose">When to use one</a>.</p>
+<p>We run a public session, and <a href="/docs/operator/">you can run your own</a>. See <a href="/use/#choose">when to use one</a>.</p>
 <section id="where-to-start">
 <h2>Start here</h2>
 <ul>
@@ -34,7 +34,7 @@
 </section>
 <section id="what-to-trust">
 <h2>Trust</h2>
-<p>Flyby is an unaudited prototype on testnet. You trust whoever runs the session. Stellar checks their signature on a commit but can't tell if the commit is right.</p>
+<p>Flyby is an unaudited prototype on testnet. You trust whoever runs the session: Stellar checks their signature on a commit, but can't tell if the commit is right.</p>
 <p>If they go quiet, your contract can take its record back about an hour after asking. Deposited tokens can't get out that way. <a href="/security/">What can go wrong</a>.</p>
 </section>
 </article>

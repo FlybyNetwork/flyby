@@ -59,7 +59,7 @@ async function showOracle() {
   const name = document.createElement(isTestnet(status) ? "a" : "code");
   name.textContent = `${home.slice(0, 4)}…${home.slice(-4)}`;
   if (name instanceof HTMLAnchorElement) name.href = `https://testnet.steexp.com/contract/${home}`;
-  line!.replaceChildren("On Stellar now, ", name, ` says a bitcoin was worth $${dollars}, ${age} seconds ago.`);
+  line!.replaceChildren("On Stellar, ", name, ` has bitcoin at $${dollars}, from ${age} seconds ago.`);
   line!.hidden = false;
 }
 

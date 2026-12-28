@@ -32,7 +32,7 @@ import numpy as np
 
 import prices
 import sharp
-from model import ACROSS, COLUMN, COLUMNS, DAY, ROW, better, begin_with, chances, first_tables, pays, slopes, solve, spreads, sums, whole
+from model import ACROSS, COLUMN, COLUMNS, DAY, FITTED, ROW, better, begin_with, chances, first_tables, pays, slopes, solve, spreads, sums, whole
 from prices import boards, join, moments, pick
 
 CORES = 4
@@ -62,7 +62,7 @@ def fit(pool, days, rounds=2, start=None):
 
 def part(job):
     of, taps, p, tables = job
-    return of(boards(taps), p, tables)
+    return of(boards(taps, FITTED), p, tables)
 
 
 NAMES = (
@@ -111,7 +111,7 @@ def shown(taps, level, found, lean):
 
 def test(taps, p, tables):
     """One day's results: by every two things shown, and some squares of it for the sharp player."""
-    taps = boards(taps)
+    taps = boards(taps, ROW)
     spread, level, lean = spreads(taps, p)
     found = chances(taps, spread, level, lean, tables)
     offer = pays(taps, level, found)

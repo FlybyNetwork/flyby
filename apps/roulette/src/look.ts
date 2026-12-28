@@ -87,17 +87,17 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
         verdict.textContent = "This round is too old to read. The session no longer has its request and proof, so there is nothing to check here.";
         return;
       }
-      const { asked, answered, seed, value, isRight, all } = proven;
+      const { asked, answered, value, isRight, all } = proven;
       const end = closes(proven.round);
       about.textContent = `Round ${count(proven.round)}. Bets closed at ${clock(end)}.`;
       verdict.className = isRight ? "right" : "wrong";
       verdict.textContent = isRight
-        ? `Checked in this browser: with the operator's key, this request has one possible answer, and it is ${it}.`
-        : `Checked in this browser, and it does not hold: this proof does not lead from the request to ${it}.`;
-      limits.textContent = isRight ? "It does not show that the request was left alone. The operator could still have steered the number with a last bet of its own." : "";
+        ? `Checked in this browser: with the operator's key, this round could only land on ${it}, whatever was bet.`
+        : `Checked in this browser, and it does not hold: the proof does not show that this round had to land on ${it}.`;
+      limits.textContent = isRight ? "The operator could work the number out before bets closed, but not change it." : "";
       fact("Asked", `${clock(end + asked.after, "ms")}, ${count(asked.after)} ms after bets closed, in block ${count(asked.block)}`);
       fact("Answered", `${clock(end + answered.after, "ms")}, ${count(answered.after - asked.after)} ms later, in block ${count(answered.block)}`);
-      fact("Seed", code(seed), "The round, then the sum of the players' random parts");
+      fact("Follows from", "The operator's key, the table's address and the round. No bet has a part in it.");
       fact("Value", code(value), `Its first 8 bytes as a number, divided by 37, leave ${it}`);
       const copy = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy request, key and proof" });
       copy.onclick = () => navigator.clipboard.writeText(all).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Your browser did not allow it"));

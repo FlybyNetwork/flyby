@@ -22,15 +22,15 @@ export class Bets {
   readonly mine = new Map<string, Mark>();
   /** Everyone else's, by square, oldest first. */
   readonly others = new Map<string, Other[]>();
+  /** A row's, in the feed's units. */
+  height: number;
   private settled = new Set<string>();
-  private row: number;
   private clock: () => number;
   /** The seconds as the feed's contract keeps them, which is what a settlement goes by. */
   private book = new Book();
 
-  /** `row` is a row's height in the feed's units. */
   constructor(row: bigint, clock = () => performance.now()) {
-    this.row = Number(row);
+    this.height = Number(row);
     this.clock = clock;
   }
 
@@ -128,7 +128,7 @@ export class Bets {
   private touch(square: Mark | Other, second: number) {
     if (Math.floor(second / COLUMN) !== square.column) return false;
     if ("state" in square ? square.state !== "open" || square.dropped : square.hit) return false;
-    if (!touches(this.book.range(second, 1), square.row * this.row, this.row)) return false;
+    if (!touches(this.book.range(second, 1), square.row * this.height, this.height)) return false;
     if ("state" in square) {
       square.state = "hit";
       square.ended = this.clock();

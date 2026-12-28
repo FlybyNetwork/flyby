@@ -1,5 +1,5 @@
 import { type Keypair, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, createPubkeyAccount, type Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { bytes32 } from "./stellar.ts";
 
 /** Signs a text for a Stellar account, as SEP-53 has it. A browser wallet does this without a transaction. */
@@ -46,3 +46,12 @@ export async function signKey(owner: Keypair | MessageSigner, terms: KeyTerms) {
   if (signature.length !== 64) throw new Error("The wallet did not answer with a signature");
   return { app: terms.app, pass, signature: signature as Uint8Array & { readonly length: 64 } };
 }
+
+/** The address that a key plays as on the engine. */
+export const playerOf = (key: Uint8Array) => {
+  const signer = { publicKey: { scheme: 0, ed25519: key }, sign: () => Promise.reject(new Error("Only its public key is here")) } as unknown as Ed25519Signer;
+  return toBase58(createPubkeyAccount({ signer, nonce: 0n }).address);
+};
+
+/** What a player's key signs to be called `name`. `at` is the gateway's time in milliseconds, later for each new name. */
+export const nameMessage = (name: string, at: number) => new TextEncoder().encode(`My name on Flyby\nName: ${name}\nAt: ${at}`);

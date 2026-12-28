@@ -2,23 +2,24 @@
 // empty house. What is sold to a visitor or to a computer is paid to the seller, whose money the computers bid with.
 
 import { createHmac, randomBytes } from "node:crypto";
-import { bytes32, clientOptions, engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, toEngine, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
 import { Auction } from "../src/auction.ts";
-import { PAGE, sealOf } from "../src/bidder.ts";
+import { PAGE } from "../src/bidder.ts";
+import { copyFor, sealOf } from "../src/seal.ts";
 
-const { sale: saleOf, bidOf, bid, show, refund, settle } = Auction.v0_1;
+const { sale: saleOf, bidOf, reader, bid } = Auction.v0_1;
 export const NAMES = [
   "A red kite", "A brass compass", "A paper boat", "A blue lamp", "A tin robot", "A jar of marbles", "A wooden whistle", "A map of the Moon",
 ];
-/** For bidding, and as long again to show the bids. */
+/** For bidding. */
 export const LENGTH_MS = 60_000;
-/** The most a computer bids, and the most it adds to that as a deposit. */
-export const MOST = 20n * TOKEN;
-/** What a computer brings from Stellar when it has too little for a deposit. */
+/** The top price of its lots: low, so that a visitor's first 100 XLM go far. */
+export const MOST = 10n * TOKEN;
+/** What a computer brings from Stellar when it has too little to bid. */
 const PURSE = 200n * TOKEN;
 const FOREVER = 1n << 60n;
 /** Between two looks at the purses, as also one that fails may take from the faucet. */
@@ -45,15 +46,14 @@ interface Saved {
   lots: { app: string; auction: string; at: number }[];
 }
 
-/** What a computer does about a lot. It follows from its key, so after a restart it can still show what it sealed. */
+/** What a computer does about a lot. It follows from its key, so after a restart it knows whether it bid. */
 export function plan(key: string, app: string, auction: string) {
   const random = createHmac("sha512", key).update(`${app} ${auction}`).digest();
   const pick = (at: number, from: number, to: number) => from + (random.readUInt32BE(at) % (to - from + 1));
-  const [tenth, most] = [TOKEN / 10n, Number(MOST / (TOKEN / 10n))];
-  const amount = BigInt(pick(32, 10, most)) * tenth;
+  const tenth = TOKEN / 10n;
   return {
-    amount, deposit: amount + BigInt(pick(36, 0, most)) * tenth, salt: new Uint8Array(random.subarray(0, 32)),
-    bidMs: pick(40, 3000, 40_000), showMs: pick(44, 3000, 25_000),
+    amount: BigInt(pick(32, 10, Number(MOST / tenth))) * tenth, salt: new Uint8Array(random.subarray(0, 32)),
+    bidMs: pick(40, 3000, 40_000),
   };
 }
 
@@ -111,14 +111,14 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     for (const { over, operator, auction } of newest) {
       if (over || operator !== status.operator) continue;
       const { value } = await saleOf.view({ client, address: engineAddress(app), args: { auction } });
-      const left = value && !value.over ? ms(value.shows) - LEAD_MS - Date.now() : 0;
+      const left = value && !value.over ? ms(value.ends) - LEAD_MS - Date.now() : 0;
       // It may be called off before.
       if (left > 0) return Date.now() + Math.min(left, 30_000);
     }
     if (saved.lots.length >= LOTS) return Date.now() + 30_000;
     await flyby.hasRoom();
     const title = NAMES[Number(count % BigInt(NAMES.length))]!;
-    const id = (await (await shop.open({ seller: owner.publicKey(), title, phase_ms: LENGTH_MS })).signAndSend()).result.unwrap();
+    const id = (await (await shop.open({ seller: owner.publicKey(), title, top: MOST, time_ms: LENGTH_MS })).signAndSend()).result.unwrap();
     const { auction } = (await shop.lot({ id })).result.unwrap();
     saved.lots.push({ app, auction: String(auction), at: Date.now() });
     store();
@@ -126,7 +126,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     return Date.now() + 2 * LEAD_MS;
   }
 
-  /** Does what is due for a computer on a lot, and gives when to look again, or nothing once all is done. */
+  /** Does what is due for a computer on a lot, and gives when to look again, or nothing once all is done. The opener does the rest. */
   async function step({ app: of, auction: number, at }: Saved["lots"][number], i: number) {
     const [wallet, address, auction] = [wallets[i]!, engineAddress(of), BigInt(number)];
     const me = wallet.account.address;
@@ -136,29 +136,16 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     ]);
     const now = Date.now();
     if (!sale) return now - at > LOST_MS ? undefined : now + 1000;
-    if (sale.over) {
-      if (mine) await run(wallet, refund.invocation(address, gas(), { auction }), refund);
-      if (mine) await lasting(flyby);
-      return;
-    }
-    const { amount, deposit, salt, bidMs, showMs } = plan(saved.bidders[i]!.engine, of, number);
-    const [shows, ends] = [ms(sale.shows), ms(sale.ends)];
-    if (!mine && now < shows) {
-      const due = shows - LENGTH_MS + bidMs;
-      if (now < due) return due;
-      if (saved.app !== of || (await flyby.balance(coin, me)) < deposit) return shows;
-      const seal = await sealOf(auction, me, { amount, salt });
-      await run(wallet, bid.invocation(address, gas(), { auction, seal, deposit }), bid);
-      return shows + showMs;
-    }
-    if (mine && !mine.shown && now < ends) {
-      if (now < shows + showMs) return shows + showMs;
-      await run(wallet, show.invocation(address, gas(), { auction, amount, salt: bytes32(salt), buyer: toEngine(owner.publicKey()) }), show);
-    }
-    if (now < ends + LOOK_MS) return ends + LOOK_MS;
-    // Its timer stopped.
-    await run(wallet, settle.invocation(address, gas(), { auction }), settle);
-    return now + LOOK_MS;
+    if (sale.over) return;
+    const [{ amount, salt, bidMs }, ends] = [plan(saved.bidders[i]!.engine, of, number), ms(sale.ends)];
+    if (mine || now >= ends) return Math.max(ends, now) + LOOK_MS;
+    const due = ends - LENGTH_MS + bidMs;
+    if (now < due) return due;
+    const { value: key } = await reader.view({ client, address, args: undefined });
+    if (!key || saved.app !== of || (await flyby.balance(coin, me)) < sale.top) return ends;
+    const [seal, copy] = [await sealOf(auction, me, { amount, salt }), copyFor(key, { amount, salt })];
+    await run(wallet, bid.invocation(address, gas(), { auction, seal, copy, buyer: toEngine(owner.publicKey()) }), bid);
+    return ends + LOOK_MS;
   }
 
   const failed = (job: string, e: unknown) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });

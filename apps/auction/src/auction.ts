@@ -16,10 +16,13 @@ const __gh_entrypoints = {
       bid: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("d12259ea3dcbb732")),
       bidOf: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("1399a6e9037c304d")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("672bb0d15692b93e")),
+      open: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("3deef53db922e450")),
+      readWith: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("53b4b9bf222a7042")),
+      reader: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("31f5e196157545a2")),
       refund: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e5836802ba4e265a")),
+      refuse: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("57e1f6868dd27f29")),
       sale: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4c735698272dab1c")),
       settle: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("26244ba7ef5de0be")),
-      show: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("33ae1ec8bb0ed9fa")),
     },
   },
   FlybyApp: {
@@ -39,23 +42,33 @@ export namespace auction {
 
   export namespace v0_1 {
 
-    export type AuctionError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
+    export type AuctionError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n;
 
-    export interface Best { "bidder": __gh_protocol.ContractAddress; "buyer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "amount": bigint; }
+    export interface Best { "bidder": __gh_protocol.ContractAddress; "buyer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "amount": bigint; "at": bigint; }
 
-    export interface Bid { "seal": __gh_client_contract.FixedBytes<32>; "deposit": bigint; "shown": boolean; }
+    export interface Bid { "seal": __gh_client_contract.FixedBytes<32>; "buyer": __gh_codegen.flyby_engine$v0_1$StellarAddress; "at": bigint; }
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
-    export interface Sale { "seller": __gh_codegen.flyby_engine$v0_1$StellarAddress; "shows": bigint; "ends": bigint; "best": __gh_codegen.auction$v0_1$Best | null; "stalls": bigint; "over": boolean; }
+    export interface Sale { "seller": __gh_codegen.flyby_engine$v0_1$StellarAddress; "top": bigint; "ends": bigint; "closes": bigint; "best": __gh_codegen.auction$v0_1$Best | null; "stalls": bigint; "over": boolean; }
 
     export interface BidEvent extends __gh_client_contract.DecodedContractEvent<
       "BidEvent",
       { "auction": bigint },
-      { "bidder": __gh_protocol.ContractAddress; "deposit": bigint }
+      { "bidder": __gh_protocol.ContractAddress; "seal": __gh_client_contract.FixedBytes<32>; "copy": globalThis.Uint8Array }
     > {}
 
     export interface BidEventFilter {
+      "auction"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+    }
+
+    export interface OpenEvent extends __gh_client_contract.DecodedContractEvent<
+      "OpenEvent",
+      { "auction": bigint },
+      { "bidder": __gh_protocol.ContractAddress; "amount": bigint }
+    > {}
+
+    export interface OpenEventFilter {
       "auction"?: __gh_client_contract.ContractEventFilterValue<bigint>;
     }
 
@@ -69,13 +82,13 @@ export namespace auction {
       "auction"?: __gh_client_contract.ContractEventFilterValue<bigint>;
     }
 
-    export interface ShowEvent extends __gh_client_contract.DecodedContractEvent<
-      "ShowEvent",
+    export interface RefuseEvent extends __gh_client_contract.DecodedContractEvent<
+      "RefuseEvent",
       { "auction": bigint },
-      { "bidder": __gh_protocol.ContractAddress; "amount": bigint }
+      { "bidder": __gh_protocol.ContractAddress }
     > {}
 
-    export interface ShowEventFilter {
+    export interface RefuseEventFilter {
       "auction"?: __gh_client_contract.ContractEventFilterValue<bigint>;
     }
   }
@@ -98,7 +111,8 @@ export namespace Auction {
     export interface BidArgs {
       auction: bigint;
       seal: __gh_client_contract.FixedBytes<32>;
-      deposit: bigint;
+      copy: globalThis.Uint8Array;
+      buyer: __gh_codegen.flyby_engine$v0_1$StellarAddress;
     }
     export type BidResult = void;
 
@@ -113,10 +127,33 @@ export namespace Auction {
     }
     export type InitializeResult = void;
 
+    export interface OpenArgs {
+      auction: bigint;
+      bidder: __gh_protocol.ContractAddress;
+      amount: bigint;
+      salt: __gh_client_contract.FixedBytes<32>;
+    }
+    export type OpenResult = void;
+
+    export interface ReadWithArgs {
+      reader: __gh_client_contract.FixedBytes<32>;
+    }
+    export type ReadWithResult = void;
+
+    export type ReaderArgs = void;
+    export type ReaderResult = __gh_client_contract.FixedBytes<32> | null;
+
     export interface RefundArgs {
       auction: bigint;
+      bidder: __gh_protocol.ContractAddress;
     }
     export type RefundResult = void;
+
+    export interface RefuseArgs {
+      auction: bigint;
+      bidder: __gh_protocol.ContractAddress;
+    }
+    export type RefuseResult = void;
 
     export interface SaleArgs {
       auction: bigint;
@@ -127,14 +164,6 @@ export namespace Auction {
       auction: bigint;
     }
     export type SettleResult = void;
-
-    export interface ShowArgs {
-      auction: bigint;
-      amount: bigint;
-      salt: __gh_client_contract.FixedBytes<32>;
-      buyer: __gh_codegen.flyby_engine$v0_1$StellarAddress;
-    }
-    export type ShowResult = void;
 
     export type DeclaredException =
       {
@@ -198,7 +227,8 @@ export const spec: __gh_client_contract.ContractSpec = {
           args: [
             { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("seal"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
-            { name: __gh_s("deposit"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+            { name: __gh_s("copy"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 96n } } },
+            { name: __gh_s("buyer"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -221,9 +251,45 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
+          name: __gh_s("open"),
+          args: [
+            { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("bidder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+            { name: __gh_s("salt"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("read_with"),
+          args: [
+            { name: __gh_s("reader"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("reader"),
+          args: [
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          effect: null,
+        },
+        {
           name: __gh_s("refund"),
           args: [
             { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("bidder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: null,
+        },
+        {
+          name: __gh_s("refuse"),
+          args: [
+            { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("bidder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -240,17 +306,6 @@ export const spec: __gh_client_contract.ContractSpec = {
           name: __gh_s("settle"),
           args: [
             { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
-          effect: null,
-        },
-        {
-          name: __gh_s("show"),
-          args: [
-            { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-            { name: __gh_s("salt"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
-            { name: __gh_s("buyer"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -318,8 +373,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("NoBid"), value: 8n },
           { name: __gh_s("WrongSeal"), value: 9n },
           { name: __gh_s("BadAmount"), value: 10n },
-          { name: __gh_s("AlreadyShown"), value: 11n },
-          { name: __gh_s("NotOver"), value: 12n },
+          { name: __gh_s("NotOver"), value: 11n },
         ],
       },
     },
@@ -332,6 +386,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("bidder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("buyer"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
           { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -342,8 +397,8 @@ export const spec: __gh_client_contract.ContractSpec = {
         type_params: [],
         fields: [
           { name: __gh_s("seal"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
-          { name: __gh_s("deposit"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-          { name: __gh_s("shown"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("buyer"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+          { name: __gh_s("at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -367,8 +422,9 @@ export const spec: __gh_client_contract.ContractSpec = {
         type_params: [],
         fields: [
           { name: __gh_s("seller"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
-          { name: __gh_s("shows"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("top"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("ends"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("closes"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("best"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("auction"), major: __gh_s("0.1"), module_path: __gh_s("auction"), declared: __gh_s("Best") }, args: [] } } } },
           { name: __gh_s("stalls"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("over"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
@@ -404,7 +460,19 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       fields: [
         { name: __gh_s("bidder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-        { name: __gh_s("deposit"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+        { name: __gh_s("seal"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+        { name: __gh_s("copy"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 96n } } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("auction"), major: __gh_s("0.1"), module_path: __gh_s("auction"), declared: __gh_s("OpenEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("2aa956d1674fc36366678505425c011d32f06b73b4e0e181b765402bd1df2d53")),
+      topics: [
+        { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+      fields: [
+        { name: __gh_s("bidder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
       ],
     },
     {
@@ -418,14 +486,13 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
     },
     {
-      name: { crate_name: __gh_s("auction"), major: __gh_s("0.1"), module_path: __gh_s("auction"), declared: __gh_s("ShowEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("92c54fcbc93a5bd845ed50015b46b5173013f7ab00205cb792ebb786979bde96")),
+      name: { crate_name: __gh_s("auction"), major: __gh_s("0.1"), module_path: __gh_s("auction"), declared: __gh_s("RefuseEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("6988135f60194bb4635773fcf3c4c4c55456b7d1a7e6edefc1c9000f95b18606")),
       topics: [
         { name: __gh_s("auction"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
       ],
       fields: [
         { name: __gh_s("bidder"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-        { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
       ],
     },
   ],
@@ -458,9 +525,14 @@ export const Auction = {
           type: spec.interfaces[0]!.methods[0]!.args[1]!.ty,
         },
         {
-          abiName: "deposit",
-          publicName: "deposit",
+          abiName: "copy",
+          publicName: "copy",
           type: spec.interfaces[0]!.methods[0]!.args[2]!.ty,
+        },
+        {
+          abiName: "buyer",
+          publicName: "buyer",
+          type: spec.interfaces[0]!.methods[0]!.args[3]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[0]!.return_type,
@@ -534,6 +606,100 @@ export const Auction = {
       ],
       codecs: __gh_codecs,
     }),
+    open: __gh_client_contract.defineContractMethod<
+      Auction.v0_1.OpenArgs,
+      Auction.v0_1.OpenResult,
+      Auction.v0_1.DeclaredException
+    >({
+      interfaceName: "Auction",
+      interfaceVersion: "0.1.0",
+      abiName: "open",
+      publicName: "open",
+      entrypoint: __gh_entrypoints.Auction.v0_1.open,
+      effect: spec.interfaces[0]!.methods[3]!.effect,
+      args: [
+        {
+          abiName: "auction",
+          publicName: "auction",
+          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
+        },
+        {
+          abiName: "bidder",
+          publicName: "bidder",
+          type: spec.interfaces[0]!.methods[3]!.args[1]!.ty,
+        },
+        {
+          abiName: "amount",
+          publicName: "amount",
+          type: spec.interfaces[0]!.methods[3]!.args[2]!.ty,
+        },
+        {
+          abiName: "salt",
+          publicName: "salt",
+          type: spec.interfaces[0]!.methods[3]!.args[3]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      throws: [
+        {
+          selector: 0x4ee6f5a6bf67f86dn,
+          name: "AuctionError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    readWith: __gh_client_contract.defineContractMethod<
+      Auction.v0_1.ReadWithArgs,
+      Auction.v0_1.ReadWithResult,
+      Auction.v0_1.DeclaredException
+    >({
+      interfaceName: "Auction",
+      interfaceVersion: "0.1.0",
+      abiName: "read_with",
+      publicName: "readWith",
+      entrypoint: __gh_entrypoints.Auction.v0_1.readWith,
+      effect: spec.interfaces[0]!.methods[4]!.effect,
+      args: [
+        {
+          abiName: "reader",
+          publicName: "reader",
+          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[4]!.return_type,
+      throws: [
+        {
+          selector: 0x4ee6f5a6bf67f86dn,
+          name: "AuctionError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    reader: __gh_client_contract.defineContractMethod<
+      Auction.v0_1.ReaderArgs,
+      Auction.v0_1.ReaderResult,
+      Auction.v0_1.DeclaredException
+    >({
+      interfaceName: "Auction",
+      interfaceVersion: "0.1.0",
+      abiName: "reader",
+      publicName: "reader",
+      entrypoint: __gh_entrypoints.Auction.v0_1.reader,
+      effect: spec.interfaces[0]!.methods[5]!.effect,
+      args: [
+      ],
+      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      throws: [
+        {
+          selector: 0x4ee6f5a6bf67f86dn,
+          name: "AuctionError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     refund: __gh_client_contract.defineContractMethod<
       Auction.v0_1.RefundArgs,
       Auction.v0_1.RefundResult,
@@ -544,15 +710,53 @@ export const Auction = {
       abiName: "refund",
       publicName: "refund",
       entrypoint: __gh_entrypoints.Auction.v0_1.refund,
-      effect: spec.interfaces[0]!.methods[3]!.effect,
+      effect: spec.interfaces[0]!.methods[6]!.effect,
       args: [
         {
           abiName: "auction",
           publicName: "auction",
-          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
+        },
+        {
+          abiName: "bidder",
+          publicName: "bidder",
+          type: spec.interfaces[0]!.methods[6]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      returnType: spec.interfaces[0]!.methods[6]!.return_type,
+      throws: [
+        {
+          selector: 0x4ee6f5a6bf67f86dn,
+          name: "AuctionError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    refuse: __gh_client_contract.defineContractMethod<
+      Auction.v0_1.RefuseArgs,
+      Auction.v0_1.RefuseResult,
+      Auction.v0_1.DeclaredException
+    >({
+      interfaceName: "Auction",
+      interfaceVersion: "0.1.0",
+      abiName: "refuse",
+      publicName: "refuse",
+      entrypoint: __gh_entrypoints.Auction.v0_1.refuse,
+      effect: spec.interfaces[0]!.methods[7]!.effect,
+      args: [
+        {
+          abiName: "auction",
+          publicName: "auction",
+          type: spec.interfaces[0]!.methods[7]!.args[0]!.ty,
+        },
+        {
+          abiName: "bidder",
+          publicName: "bidder",
+          type: spec.interfaces[0]!.methods[7]!.args[1]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[7]!.return_type,
       throws: [
         {
           selector: 0x4ee6f5a6bf67f86dn,
@@ -572,15 +776,15 @@ export const Auction = {
       abiName: "sale",
       publicName: "sale",
       entrypoint: __gh_entrypoints.Auction.v0_1.sale,
-      effect: spec.interfaces[0]!.methods[4]!.effect,
+      effect: spec.interfaces[0]!.methods[8]!.effect,
       args: [
         {
           abiName: "auction",
           publicName: "auction",
-          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[8]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[4]!.return_type,
+      returnType: spec.interfaces[0]!.methods[8]!.return_type,
       throws: [
         {
           selector: 0x4ee6f5a6bf67f86dn,
@@ -600,58 +804,15 @@ export const Auction = {
       abiName: "settle",
       publicName: "settle",
       entrypoint: __gh_entrypoints.Auction.v0_1.settle,
-      effect: spec.interfaces[0]!.methods[5]!.effect,
+      effect: spec.interfaces[0]!.methods[9]!.effect,
       args: [
         {
           abiName: "auction",
           publicName: "auction",
-          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[9]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[5]!.return_type,
-      throws: [
-        {
-          selector: 0x4ee6f5a6bf67f86dn,
-          name: "AuctionError",
-          type: spec.interfaces[0]!.throws[0]!.ty,
-        },
-      ],
-      codecs: __gh_codecs,
-    }),
-    show: __gh_client_contract.defineContractMethod<
-      Auction.v0_1.ShowArgs,
-      Auction.v0_1.ShowResult,
-      Auction.v0_1.DeclaredException
-    >({
-      interfaceName: "Auction",
-      interfaceVersion: "0.1.0",
-      abiName: "show",
-      publicName: "show",
-      entrypoint: __gh_entrypoints.Auction.v0_1.show,
-      effect: spec.interfaces[0]!.methods[6]!.effect,
-      args: [
-        {
-          abiName: "auction",
-          publicName: "auction",
-          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
-        },
-        {
-          abiName: "amount",
-          publicName: "amount",
-          type: spec.interfaces[0]!.methods[6]!.args[1]!.ty,
-        },
-        {
-          abiName: "salt",
-          publicName: "salt",
-          type: spec.interfaces[0]!.methods[6]!.args[2]!.ty,
-        },
-        {
-          abiName: "buyer",
-          publicName: "buyer",
-          type: spec.interfaces[0]!.methods[6]!.args[3]!.ty,
-        },
-      ],
-      returnType: spec.interfaces[0]!.methods[6]!.return_type,
+      returnType: spec.interfaces[0]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0x4ee6f5a6bf67f86dn,
@@ -779,8 +940,7 @@ export const auction = {
       "NoBid": 8n,
       "WrongSeal": 9n,
       "BadAmount": 10n,
-      "AlreadyShown": 11n,
-      "NotOver": 12n,
+      "NotOver": 11n,
     },
     BidEvent: __gh_client_contract.defineContractEvent<
       "BidEvent",
@@ -799,7 +959,29 @@ export const auction = {
       ],
       fields: [
         { name: "bidder", type: spec.events[0]!.fields[0]!.ty },
-        { name: "deposit", type: spec.events[0]!.fields[1]!.ty },
+        { name: "seal", type: spec.events[0]!.fields[1]!.ty },
+        { name: "copy", type: spec.events[0]!.fields[2]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
+    OpenEvent: __gh_client_contract.defineContractEvent<
+      "OpenEvent",
+      auction.v0_1.OpenEvent["topics"],
+      auction.v0_1.OpenEvent["fields"],
+      auction.v0_1.OpenEventFilter
+    >({
+      name: "OpenEvent",
+      signature: spec.events[1]!.signature,
+      topics: [
+        {
+          name: "auction",
+          type: spec.events[1]!.topics[0]!.ty,
+          representation: "u64",
+        },
+      ],
+      fields: [
+        { name: "bidder", type: spec.events[1]!.fields[0]!.ty },
+        { name: "amount", type: spec.events[1]!.fields[1]!.ty },
       ],
       codecs: __gh_codecs,
     }),
@@ -810,26 +992,6 @@ export const auction = {
       auction.v0_1.OverEventFilter
     >({
       name: "OverEvent",
-      signature: spec.events[1]!.signature,
-      topics: [
-        {
-          name: "auction",
-          type: spec.events[1]!.topics[0]!.ty,
-          representation: "u64",
-        },
-      ],
-      fields: [
-        { name: "best", type: spec.events[1]!.fields[0]!.ty },
-      ],
-      codecs: __gh_codecs,
-    }),
-    ShowEvent: __gh_client_contract.defineContractEvent<
-      "ShowEvent",
-      auction.v0_1.ShowEvent["topics"],
-      auction.v0_1.ShowEvent["fields"],
-      auction.v0_1.ShowEventFilter
-    >({
-      name: "ShowEvent",
       signature: spec.events[2]!.signature,
       topics: [
         {
@@ -839,18 +1001,37 @@ export const auction = {
         },
       ],
       fields: [
-        { name: "bidder", type: spec.events[2]!.fields[0]!.ty },
-        { name: "amount", type: spec.events[2]!.fields[1]!.ty },
+        { name: "best", type: spec.events[2]!.fields[0]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
+    RefuseEvent: __gh_client_contract.defineContractEvent<
+      "RefuseEvent",
+      auction.v0_1.RefuseEvent["topics"],
+      auction.v0_1.RefuseEvent["fields"],
+      auction.v0_1.RefuseEventFilter
+    >({
+      name: "RefuseEvent",
+      signature: spec.events[3]!.signature,
+      topics: [
+        {
+          name: "auction",
+          type: spec.events[3]!.topics[0]!.ty,
+          representation: "u64",
+        },
+      ],
+      fields: [
+        { name: "bidder", type: spec.events[3]!.fields[0]!.ty },
       ],
       codecs: __gh_codecs,
     }),
   },
 } as const;
 
-export type AuctionEvent = auction.v0_1.BidEvent | auction.v0_1.OverEvent | auction.v0_1.ShowEvent;
+export type AuctionEvent = auction.v0_1.BidEvent | auction.v0_1.OpenEvent | auction.v0_1.OverEvent | auction.v0_1.RefuseEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): AuctionEvent | null {
-  return auction.v0_1.BidEvent.decode(__gh_event) ?? auction.v0_1.OverEvent.decode(__gh_event) ?? auction.v0_1.ShowEvent.decode(__gh_event);
+  return auction.v0_1.BidEvent.decode(__gh_event) ?? auction.v0_1.OpenEvent.decode(__gh_event) ?? auction.v0_1.OverEvent.decode(__gh_event) ?? auction.v0_1.RefuseEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.

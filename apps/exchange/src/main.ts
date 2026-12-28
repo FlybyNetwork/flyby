@@ -3,13 +3,14 @@ import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { past } from "../../past.ts";
 import { able, choices, guesses } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { TooLittle } from "../../account.ts";
+import { nameTag } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
@@ -41,6 +42,8 @@ interface Seen extends Trade {
   side?: "bought" | "sold";
   /** It was their offer that somebody took. */
   taken: boolean;
+  /** Who traded: not our market maker, and if there are two, the one who took the other's offer. */
+  who: string;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -56,6 +59,8 @@ let asks: Level[] = [];
 let mine: Offer[] = [];
 let ahead = Number.NEGATIVE_INFINITY;
 let trader: Trader | undefined;
+/** The test money that everybody starts with is on its way. */
+let arriving = false;
 let money = { xlm: 0n, dollars: 0n };
 /** The deposit is here, and the exchange may take what is traded. */
 let ready = false;
@@ -70,7 +75,25 @@ const session = new Promise<Flyby>((done) => (opened = done));
 const signIn = startSignIn({
   app: "exchange",
   name: "Exchange",
-  line: `You start with ${START.toLocaleString("en")} test XLM.`,
+  arrival: async () => {
+    await session;
+    const given = trader!.arrival($("have"));
+    return {
+      ...given,
+      bring: async (at) => {
+        arriving = true;
+        const settle = putIn.begin(all(), 0);
+        try {
+          await given.bring(at);
+        } finally {
+          arriving = false;
+        }
+        await look();
+        settle(all());
+        showWorth();
+      },
+    };
+  },
   network: async () => (await session).status.network,
   button: $("account"),
   stays: () => {
@@ -387,8 +410,8 @@ function moved(lots: number, dollars: number) {
   return () => by(-1n);
 }
 
-/** Places an order for whoever is ready to trade. Anybody else signs in first and brings their deposit, and then it goes in
- * if the price still stands. */
+/** Places an order for whoever is ready to trade. Anybody else signs in first and gets test money, and then it goes in if
+ * the price still stands. */
 async function press(order: NewOrder, cost?: number) {
   wanted = undefined;
   if (signIn.who && ready) return place(order, cost);
@@ -400,26 +423,38 @@ async function press(order: NewOrder, cost?: number) {
     if (!(e instanceof NotSignedIn)) say("No answer", silent(e, "The exchange does not answer right now"));
     return;
   }
-  wanted = order;
-  if (ready) return goOn();
-  showCards();
-  $("deposit").focus();
+  await supply(order);
 }
 
-/** Goes on with what was pressed before the page started over for whoever signed in. It deposits nothing. */
+/** Has them get test money if they have none to trade with, and goes on with the last order that they pressed meanwhile. */
+async function supply(order: NewOrder) {
+  wanted = order;
+  if (!ready) {
+    say("One moment", "Your test XLM is on its way.");
+    try {
+      await signIn.money((text) => say("One moment", `${text}.`));
+      await look();
+    } catch (e) {
+      console.warn(e);
+      return say("Not finished", whyNot(e));
+    }
+  }
+  if (ready && wanted === order) goOn();
+}
+
+/** Goes on with what was pressed before the page started over for whoever signed in. */
 async function pressedBefore() {
   const text = signIn.wanted();
   if (text === undefined) return;
-  wanted = JSON.parse(text);
+  // They may be watching their first money come, or close that.
+  if (!(await signIn.need().then(() => true, () => false))) return;
+  const order: NewOrder = (wanted = JSON.parse(text));
   // Without the price and the book there is no telling whether it still stands.
   for (const end = Date.now() + 10_000; !isLooked || !prices.length || !(bids.length || asks.length);) {
     if (Date.now() > end) return void (wanted = undefined);
     await new Promise((done) => setTimeout(done, 100));
   }
-  if (!wanted || settingUp) return;
-  if (ready) return goOn();
-  showCards();
-  $("deposit").focus();
+  if (wanted === order && !settingUp) await supply(order);
 }
 
 /** Goes on with what was pressed before the player could trade. */
@@ -550,7 +585,7 @@ async function look() {
   const isHere = xlm > 0n || dollars > 0n || mine.length > 0;
   ready = !settingUp && allowed >= BigInt(START) * TOKEN && isHere;
   drawMine();
-  if (!ready && !isResumed && (isHere || player.isComing)) {
+  if (!ready && !isResumed && !arriving && (isHere || player.isComing)) {
     void bring(true);
   }
   isLooked = true;
@@ -568,16 +603,16 @@ function showChain() {
 /** What the player has was read once. */
 let isLooked = false;
 
-/** The way in, for who is not signed in or has nothing here to trade with. */
+/** What they have, and the way to bring more once they have no XLM left. */
 function showCards() {
   const { who } = signIn;
   $("bring").classList.toggle("busy", settingUp);
   // Without XLM they can still buy some, but may rather bring more.
-  const isShort = !ready || (money.xlm < TOKEN && !mine.length);
-  $("bring").hidden = !who || !(settingUp || (isLooked && isShort));
-  $("have").hidden = $("holds").hidden = !ready;
+  $("bring").hidden = !who || !(settingUp || (isLooked && ready && money.xlm < TOKEN && !mine.length));
+  $("have").hidden = !who || !isLooked;
+  $("holds").hidden = !ready;
   // What they pressed goes in after the deposit, so there is nothing to choose meanwhile.
-  $("ticket").hidden = !$("bring").hidden && !ready;
+  $("ticket").hidden = settingUp;
   const isWaiting = isIdle && !!who && !isLooked;
   if (isWaiting) say("One moment", "Looking up what you have here.");
   isIdle ||= isWaiting;
@@ -586,13 +621,10 @@ function showCards() {
   $("cash").hidden = !ready || !money.xlm;
   if (held && $("cash").hidden) $($("bring").hidden ? "send" : "deposit").focus({ preventScroll: true });
   if (!who || $("bring").hidden) return;
-  // The deposit is here, but the exchange may not take from it yet.
-  const isHalf = !ready && money.xlm >= TOKEN;
-  $("bringing").textContent = settingUp ? "Setting up" : ready ? "Deposit again to trade on" : isHalf ? "Your deposit is here" : "Your deposit";
-  $("what").hidden = isHalf;
+  $("bringing").textContent = settingUp ? "Setting up" : "Deposit again to trade on";
   $("from").textContent = brief(who.address);
-  $("signs").textContent = isHalf ? "One step is left: letting the exchange take what you trade. It needs no more money and no approval from you." : `${who.how === "wallet" ? "Your wallet" : "Your device"} asks you to approve exactly this, once.`;
-  action = isHalf ? "Finish" : `Deposit ${START.toLocaleString("en")} test XLM`;
+  $("signs").textContent = `${who.how === "wallet" ? "Your wallet" : "Your device"} asks you to approve exactly this, once.`;
+  action = `Deposit ${START.toLocaleString("en")} test XLM`;
   $("then").textContent = wanted ? `Then your order goes in if the price still stands: ${said(wanted)}.` : "";
   if (isPrepared) $("deposit").textContent = action;
   else void prepare();
@@ -634,7 +666,7 @@ function showWorth() {
   const now = all();
   put("all", Number.isFinite(now) ? `$${dollarsOf(now)}` : "–");
   const change = putIn.change(now);
-  put("change", change === undefined ? "" : `${changeOf(change)} since your deposit`);
+  put("change", change === undefined ? "" : `${changeOf(change)} since you started`);
 }
 
 /** Shows `money` and `mine`. */
@@ -689,7 +721,7 @@ function showTrades() {
     // Their own trades from their own side, which is the other one when somebody took their offer.
     const bought = t.side ? t.side === "bought" : t.buy;
     const when = !t.at ? "" : new Date(t.at).toDateString() === today ? clock(t.at, true) : new Date(t.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    item.append(span(when), word(bought ? "buy" : "sell"), span(priceOf(t.price)), span(shortXlm(t.lots)));
+    item.append(span(when), word(bought ? "buy" : "sell"), nameTag(t.who), span(priceOf(t.price), bought ? "buy" : "sell"), span(shortXlm(t.lots)));
     item.title = `${t.side ? `You ${t.side}` : t.ours ? "With our market maker" : "Between two traders"}: ${xlmOf(t.lots)} XLM${t.at ? `, ${new Date(t.at).toLocaleString("en-GB")}` : ""}`;
     return item;
   }));
@@ -818,6 +850,7 @@ async function open() {
       ours: offered === maker || took === maker,
       side: bought === undefined ? undefined : bought ? "bought" : "sold",
       taken: offered === me,
+      who: toBase58(took === maker ? event.topics.maker : event.topics.taker),
     };
   };
 

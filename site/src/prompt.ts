@@ -68,7 +68,7 @@ for (const box of document.querySelectorAll<HTMLElement>("[data-prompt]")) {
     clearTimeout(copied);
     try {
       await navigator.clipboard.writeText(all);
-      copy.textContent = "Copied. Paste it to your agent";
+      copy.textContent = "Copied. Paste it into your agent";
     } catch {
       note.textContent = all;
       getSelection()?.selectAllChildren(note);

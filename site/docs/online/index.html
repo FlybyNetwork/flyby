@@ -2,7 +2,7 @@
 <meta name="description" content="Let others use your app: on our session, or on a server of your own." />
 <article>
 <h1>Put it online</h1>
-<p class="lede">Put your contracts on our session and the page on any web host.</p>
+<p class="lede">Use our session or your own server. The page goes on any web host.</p>
 <section id="ours">
 <h2>Our session</h2>
 <p><code>session.flyby.network</code> takes anyone's contracts, without an account. This deploys the app you <a href="/docs/first-app/">made</a> there and to Stellar testnet, then builds its page:</p>
@@ -11,8 +11,8 @@ VITE_GATEWAY=https://session.flyby.network VITE_FLYBY=https://flyby.network npm 
 cp data/online/app.json dist/                # where the page finds its contracts</code></pre>
 <p>Upload <code>dist</code> to a host with HTTPS, as browsers don't make keys without it.</p>
 <ul>
-<li>It's a prototype on testnet, and we clear it now and then. After that, run all three lines and upload the page again.</li>
-<li>Your contract pays for what it stores. While people use it, run the first line without <code>--replace</code> every 20 minutes. It tops the contract up when it runs low.</li>
+<li>It's a testnet prototype, and we clear it now and then. After that, run all three lines and upload the page again.</li>
+<li>Your contract pays for what it stores. While people use it, run the first line without <code>--replace</code> every 20 minutes to top it up.</li>
 <li><code>data/online</code> holds the keys of both contracts. Keep it, and don't publish it.</li>
 <li>Each visitor has the same <a href="/docs/reference/limits/">limits</a> as on our own apps.</li>
 </ul>
@@ -39,6 +39,6 @@ garden.example.com {
 </section>
 <section id="check">
 <h2>Check the app</h2>
-<p>Open the page on a phone that isn't on your network, and send something there and back. If it can't find the session, open <code>/status</code> at the gateway's address. If that page doesn't list the hub and the contracts, your proxy isn't reaching the gateway.</p>
+<p>Open the page on a phone that isn't on your network, and send something there and back. If it can't find the session, open <code>/status</code> at the gateway's address. If the hub and the contracts aren't listed there, your proxy isn't reaching the gateway.</p>
 </section>
 </article>

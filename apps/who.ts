@@ -8,6 +8,8 @@ export interface Who {
   id: string;
   /** Of a passkey: its public key. With it any app can make the account on Stellar, should it not be there. */
   key?: string;
+  /** What they chose to be called. Empty if they wanted none any more. */
+  name?: string;
 }
 
 /** An address as people compare it. */
@@ -23,12 +25,13 @@ const isShared = () => site() === SHARED;
 
 function read(text: string | null | undefined): Who | undefined {
   try {
-    const { address, how, id, key } = JSON.parse(text!);
+    const { address, how, id, key, name } = JSON.parse(text!);
     const isRight = how === "wallet" ? StrKey.isValidEd25519PublicKey(address) : how === "passkey" && StrKey.isValidContract(address);
     if (!isRight || typeof id !== "string" || !/^[\w-]{1,1400}$/.test(id)) return;
-    if (how === "wallet") return { address, how, id };
+    const more = typeof name === "string" && name.length <= 32 ? { name } : {};
+    if (how === "wallet") return { address, how, id, ...more };
     // 65 bytes, the first of them a 4.
-    if (typeof key === "string" && /^B[\w-]{86}$/.test(key)) return { address, how, id, key };
+    if (typeof key === "string" && /^B[\w-]{86}$/.test(key)) return { address, how, id, key, ...more };
   } catch {
     // Broken, or not ours: nobody is signed in.
   }

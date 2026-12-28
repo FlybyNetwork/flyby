@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, mock, test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import type { Flyby } from "@flyby/sdk";
+import { Keypair } from "@stellar/stellar-sdk";
+import { createPubkeyAccount, Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { type NotNamed, startNames } from "../gateway/src/names.ts";
+import { defaultName } from "./default-name.ts";
+import { localStorage } from "./pretend.ts";
+import { body, document, type Element, leave } from "./pretend.page.ts";
+import { signedIn, whoIs } from "./who.ts";
+
+const address = Keypair.random().publicKey();
+const who = { address, how: "wallet", id: "xbull" } as const;
+const usual = defaultName(address);
+Object.assign(document, { querySelectorAll: () => body.all.filter(({ dataset }) => dataset.player) });
+
+const wallet = () => {
+  const signer = Ed25519Signer.fromSeed(crypto.getRandomValues(new Uint8Array(32)));
+  return { account: createPubkeyAccount({ signer, nonce: 0n }) } as unknown as ReturnType<Flyby["wallet"]>;
+};
+const accountOf = ({ account }: ReturnType<typeof wallet>) => toBase58(account.address);
+
+const nothing = () => new Response("Not found", { status: 404 });
+let gateway: ReturnType<typeof startNames>;
+let answers: (url: URL, body?: string) => Promise<Response> | Response;
+let sent: string[];
+/** Questions without an answer yet. */
+let asking = 0;
+let questions = 0;
+let pages = 0;
+/** Another app: its own page, and its own key. */
+async function open() {
+  const names = (await import(`./names.ts?page=${++pages}`)) as typeof import("./names.ts");
+  const own = wallet();
+  names.playAs({ url: "http://session" } as Flyby, own);
+  return { ...names, account: accountOf(own) };
+}
+/** Until what was sent has been answered and written. */
+const pass = async (ms = 30) => {
+  mock.timers.tick(ms);
+  for (let quiet = 0; quiet < 10; quiet = asking ? 0 : quiet + 1) await wait(5);
+};
+const submit = async (form: Element, text: string) => {
+  form.querySelector("input")!.value = text;
+  await (form.onsubmit as (e: object) => Promise<void>)({ preventDefault() {} });
+};
+
+// To the end, as a page looks again for as long as it is open.
+mock.timers.enable({ apis: ["setTimeout"] });
+globalThis.fetch = (async (url: string, { body }: RequestInit = {}) => {
+  asking++;
+  questions++;
+  try {
+    return await answers(new URL(url), body as string);
+  } finally {
+    asking--;
+  }
+}) as typeof fetch;
+beforeEach(() => {
+  localStorage.removeItem("flyby-signed-in");
+  sent = [];
+  const errors: unknown[] = [];
+  gateway = startNames(join(mkdtempSync(join(tmpdir(), "names-")), "names.json"), (e) => errors.push(e));
+  answers = async (url, body) => {
+    if (!body) return Response.json({ names: gateway.of(url.searchParams.get("of")!.split(",")), at: Date.now() });
+    sent.push(JSON.parse(body).name);
+    return gateway.set(JSON.parse(body), () => undefined).then((name) => Response.json({ name }), (e: NotNamed) => new Response(e.message, { status: e.code }));
+  };
+});
+afterEach(async () => {
+  // Which ends the looking of every page.
+  answers = nothing;
+  await pass(10_000);
+  leave();
+});
+
+test("a page draws the usual name at once, and the chosen one when it has it", async () => {
+  signedIn({ ...who, name: "Ash" });
+  const other = await open();
+  await pass();
+  signedIn();
+  const { nameTag, nameOf } = await open();
+  const tag = nameTag(other.account) as unknown as Element;
+  body.append(tag);
+  assert.equal(tag.textContent, defaultName(other.account));
+  await pass();
+  assert.equal(tag.textContent, "Ash");
+  assert.equal(nameOf(other.account), "Ash");
+});
+
+test("every app has the name that was given in one of them, and the usual one before that", async () => {
+  signedIn(who);
+  const one = await open();
+  await pass();
+  assert.deepEqual([gateway.of([one.account])[one.account], one.nameOf(one.account)], [usual, usual]);
+  const field = one.nameField();
+  field.show();
+  await submit(field.form as never, " Ash  Bell ");
+  assert.equal(whoIs()!.name, "Ash Bell");
+  const two = await open();
+  await pass();
+  assert.deepEqual(gateway.of([one.account, two.account]), { [one.account]: "Ash Bell", [two.account]: "Ash Bell" });
+  // The first hears of what the second does.
+  const again = two.nameField();
+  again.show();
+  await submit(again.form as never, "");
+  await pass(10_000);
+  assert.deepEqual(gateway.of([one.account, two.account]), { [one.account]: usual, [two.account]: usual });
+});
+
+test("a name that is not possible is refused in a sentence, before it is sent and by the gateway", async () => {
+  signedIn(who);
+  const { nameField, account } = await open();
+  await pass();
+  const { form, show } = nameField();
+  show();
+  const [line] = (form as unknown as Element).querySelectorAll("p");
+  await submit(form as never, "x");
+  assert.deepEqual([line!.hidden, line!.textContent], [false, "A name has 2 to 16 characters."]);
+  assert.deepEqual(sent, [usual]);
+  answers = () => new Response("Not that one.", { status: 422 });
+  await submit(form as never, "Ash");
+  assert.equal(line!.textContent, "Not that one.");
+  answers = () => { throw new TypeError("fetch failed"); };
+  await submit(form as never, "Ash");
+  assert.match(line!.textContent, /doesn't answer/);
+  assert.equal(whoIs()!.name, undefined);
+  assert.equal(gateway.of([account])[account], usual);
+});
+
+test("with a gateway from before there were names, all are called the usual, and nobody is asked for one", async () => {
+  answers = nothing;
+  signedIn(who);
+  const { nameField, nameOf, offerName, account } = await open();
+  const { form, show } = nameField();
+  await pass();
+  show();
+  assert.equal(form.hidden, true);
+  assert.equal(offerName(() => {}), undefined);
+  assert.equal(nameOf(account), usual);
+  const before = questions;
+  await pass(60_000);
+  assert.equal(questions, before);
+});
+
+test("a name that is taken away does not come back by itself", async () => {
+  signedIn({ ...who, name: "Ash" });
+  const { account } = await open();
+  await pass();
+  gateway.ban(["Ash"]);
+  await pass(10_000);
+  await pass(10_000);
+  assert.equal(whoIs()!.name, "");
+  assert.equal(gateway.of([account])[account], usual);
+  assert.deepEqual(sent.filter((name) => name === "Ash").length, 2);
+});
+
+test("a name is offered once, and not to whoever has one", async () => {
+  const { offerName } = await open();
+  await pass();
+  signedIn(who);
+  let isDone = false;
+  const view = offerName(() => { isDone = true; }) as unknown as Element;
+  const skip = view.children.at(-1)!;
+  assert.equal(skip.textContent, `Keep ${usual}`);
+  skip.press();
+  assert.ok(isDone);
+  await pass(10_000);
+  assert.equal(offerName(() => {}), undefined);
+  signedIn({ ...who, name: "Ash" });
+  assert.equal(offerName(() => {}), undefined);
+});
+
+test("after a silence the name is brought again", async () => {
+  signedIn({ ...who, name: "Ash" });
+  const { account } = await open();
+  const works = answers;
+  answers = (url, body) => (body ? new Response("", { status: 503 }) : works(url));
+  await pass();
+  answers = works;
+  await pass(10_000);
+  assert.equal(gateway.of([account])[account], "Ash");
+});

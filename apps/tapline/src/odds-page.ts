@@ -15,7 +15,9 @@ const BASE = 48_000;
 const WAIT_MS = Number(PAIRS.btc.lead) * 1000;
 const ROWS = 13;
 const HALF = (ROWS - 1) / 2;
-const TOP = BASE / 5 + HALF;
+/** Row height in dollars. */
+const ROW = Number(PAIRS.btc.row) / UNIT;
+const TOP = BASE / ROW + HALF;
 
 const calm = $<HTMLInputElement>("calm");
 const level = $<HTMLInputElement>("level");
@@ -66,12 +68,12 @@ function show() {
   cells.forEach((cell, i) => {
     const at = priced[i]!;
     const chosen = i === picked.row * COLUMNS + picked.column;
-    const low = (TOP - Math.floor(i / COLUMNS)) * 5;
+    const low = (TOP - Math.floor(i / COLUMNS)) * ROW;
     cell.textContent = sold(at) ? times(at.pays) : "–";
     cell.style.setProperty("--chance", `${Math.round(Math.min(1, at.chance) * 100)}%`);
     cell.ariaPressed = String(chosen);
     cell.tabIndex = chosen ? 0 : -1;
-    cell.ariaLabel = `$${low.toLocaleString("en-US")} to $${(low + 5).toLocaleString("en-US")}, starting in ${(WAIT_MS / 1000 + (i % COLUMNS) * COLUMN).toFixed(1)} seconds: ${sold(at) ? `pays ${times(at.pays)}` : "not sold"}`;
+    cell.ariaLabel = `$${low.toLocaleString("en-US")} to $${(low + ROW).toLocaleString("en-US")}, starting in ${(WAIT_MS / 1000 + (i % COLUMNS) * COLUMN).toFixed(1)} seconds: ${sold(at) ? `pays ${times(at.pays)}` : "not sold"}`;
   });
   $("calm-now").textContent = `$${(BASE + offset).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
   $("level-now").textContent = `$${size.toFixed(2)} in five seconds`;
@@ -100,7 +102,7 @@ function explain(at: Price) {
 
 /** The chance of a touch in the chosen column, for each row on the chosen square's side of the line. */
 function bend(market: Market, wait: number, chosen: Price) {
-  const row = Math.floor(market.price / UNIT / 5);
+  const row = Math.floor(market.price / UNIT / ROW);
   const away = TOP - picked.row - row;
   const side = away < 0 ? -1 : 1;
   const chances = Array.from({ length: 13 }, (_, up) => price(market, ORDINARY, wait, row + side * up).chance);
@@ -112,7 +114,7 @@ function bend(market: Market, wait: number, chosen: Price) {
 
 /** The recorded half minute, stretched so its five-second moves match the slider. */
 function path(offset: number, size: number) {
-  const y = (dollars: number) => ((HALF + 1 - dollars / 5) / ROWS) * 100;
+  const y = (dollars: number) => ((HALF + 1 - dollars / ROW) / ROWS) * 100;
   const d = shape.map((v, i) => {
     const at = y(offset + (v - shape.at(-1)!) * size).toFixed(2);
     return i ? `H${((i / (shape.length - 1)) * 92).toFixed(2)}V${at}` : `M0 ${at}`;
@@ -124,7 +126,7 @@ function path(offset: number, size: number) {
 const chart = $("lab-path");
 const drag = (e: PointerEvent) => {
   const box = chart.getBoundingClientRect();
-  const dollars = (HALF + 1 - ((e.clientY - box.top) / box.height) * ROWS) * 5;
+  const dollars = (HALF + 1 - ((e.clientY - box.top) / box.height) * ROWS) * ROW;
   calm.value = String(dollars);
   show();
 };

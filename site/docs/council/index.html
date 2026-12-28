@@ -2,8 +2,7 @@
 <meta name="description" content="Let others run every block again, and have Stellar take nothing from an operator that they do not sign as well." />
 <article>
   <h1>A council</h1>
-  <p class="lede">Members run every block again on an engine of their own. Stellar then takes nothing the operator signs alone.</p>
-  <p>A member signs a commit or a cash-out only if its own engine got the same result. Without a council, you take the operator's word.</p>
+  <p class="lede">Members run every block again on their own engines, and sign a commit or a cash-out only if they got the same result. Stellar then takes nothing the operator signs alone.</p>
   <section id="what-a-member-checks">
     <h2>Checks</h2>
     <p>Each member checks:</p>
@@ -11,11 +10,11 @@
       <li>The players' signatures on every call in <a href="/docs/reference/http/#blocks">the blocks</a>, so the operator can't make one up.</li>
       <li>Every record and deposit, against the hub's events on a Stellar server of its own choice.</li>
       <li>That tokens are made only for a deposit on Stellar.</li>
-      <li>That the hub, port, tokens, timers, random values and keys run this repository's code, byte for byte, as it was when the member first joined. So join with the version the session was opened with, and update later.</li>
+      <li>That the hub, port, tokens, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. So join with the version the session was opened with, and update later.</li>
       <li>That a block it has seen never changes.</li>
-      <li>The time. A block from more than five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
+      <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
     </ul>
-    <p>If anything differs, it signs nothing more and says why.</p>
+    <p>If anything differs, it stops signing and says why.</p>
   </section>
   <section id="start-one">
     <h2>Setup</h2>
@@ -36,20 +35,20 @@
         <tr><td>5</td><td>4</td><td>1</td><td>5</td></tr>
       </tbody>
     </table>
-    <p>The hub takes no fewer, and <code>--threshold</code>, which counts the operator too, can ask for more. With two or more members, an operator and one dishonest member can't get two different histories signed. Two dishonest members may be enough, and so is the only member of a council of one.</p>
+    <p>The hub takes no fewer. <code>--threshold</code>, which counts the operator too, can ask for more. With two or more members, an operator needs at least two dishonest ones to get two different histories signed. A council of one needs only that one.</p>
     <ul>
-      <li>A member watches one session for good. For a new one, start with an empty folder. <code>key.json</code> may stay.</li>
-      <li>Keep its folder safe. Without it, or with an older copy, a member forgets what it signed, and would sign another history too.</li>
+      <li>A member watches one session for good. For a new one, empty its folder. <code>key.json</code> may stay.</li>
+      <li>Keep its folder safe. Without it, or with an older copy, a member forgets what it signed and could sign another history.</li>
       <li>The keys and threshold can't change. Read them on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
     </ul>
   </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
-    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign anything after that, and the hub can't replace it. A member that loses <code>seen.db</code> after the session's first seven days is lost too.</p>
+    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again, and the hub can't replace it. The same goes for one that loses <code>seen.db</code> after the session's first seven days.</p>
     <ul>
-      <li>If too few are left for good, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four, and watch <a href="/status/">the status page</a>.</li>
+      <li>If too few are left for good, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up.</li>
-      <li>With too few, play goes on but nothing reaches Stellar until one is back.</li>
+      <li>While too few are up, play goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
     </ul>
     <p>A member needs as much memory, disk and speed as the session. Start them together.</p>
@@ -57,9 +56,9 @@
   <section id="what-it-does-not-do">
     <h2>Limits</h2>
     <ul>
-      <li>If one person runs all the members, they catch bugs and break-ins, but not that person lying.</li>
+      <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
-      <li>The operator can still leave a call out, stop, or release a record when nobody asked, which calls off an <a href="/docs/templates/auction/">auction</a>, for example.</li>
+      <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>
       <li>Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
     </ul>
   </section>

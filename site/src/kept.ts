@@ -1,0 +1,91 @@
+// The keys of the visitor's test counter, kept in the browser from before it's locked until it's seen home. So a reload
+// goes on with the same one, and so does another tab: a browser has one counter away at a time.
+import { Keypair } from "@stellar/stellar-sdk";
+import type { Trip } from "../../apps/starter/src/trip.ts";
+
+const NAME = "counter-away";
+/** Stellar may take a lock for five minutes after it was signed, also when the page that sent it is gone. */
+const VALID_MS = 330_000;
+/** Nearly every lock lands within this. */
+const LANDS_MS = 20_000;
+/** So many answers in a row have to say that it's home. A server of Stellar's may be a ledger behind another. */
+export const SURE = 3;
+export const EVERY_MS = 2000;
+
+type Contracts = { hub: string; operator: number; home: string; app: string };
+type Mine = Pick<Trip, "owner" | "key">;
+export interface Kept {
+  owner: Keypair;
+  key: Uint8Array<ArrayBuffer>;
+  /** When its lock was about to be sent. */
+  sent: number;
+  /** Whether it was seen on the session. */
+  wasUp: boolean;
+}
+
+const placeOf = ({ hub, operator, home, app }: Contracts) => [hub, operator, home, app].join();
+
+function read(): (Kept & { place: string }) | undefined {
+  try {
+    const { place, owner, key, sent, wasUp } = JSON.parse(localStorage.getItem(NAME)!);
+    return { place, owner: Keypair.fromSecret(owner), key: Uint8Array.from(key), sent, wasUp };
+  } catch {
+    // There is none, or the browser keeps nothing for this page.
+  }
+}
+
+/** The counter that was locked from this browser and not seen home since. */
+export function kept(contracts: Contracts): Kept | undefined {
+  const found = read();
+  return found?.place === placeOf(contracts) ? found : undefined;
+}
+
+const isOf = (one: Kept | undefined, { owner }: Mine) => one !== undefined && owner instanceof Keypair && one.owner.publicKey() === owner.publicKey();
+
+/** The same, if it is this one. */
+export function keptOf(contracts: Contracts, mine: Mine) {
+  const found = kept(contracts);
+  return isOf(found, mine) ? found : undefined;
+}
+
+/** To call before it's locked, and again once it's up. False if another tab has locked one meanwhile, whose keys must
+ * not be lost. One of a wallet has none to keep: whoever has the wallet can release it. */
+export function keep(contracts: Contracts, mine: Mine, wasUp = false) {
+  const { owner, key } = mine;
+  if (!(owner instanceof Keypair)) return true;
+  const found = kept(contracts);
+  if (found && !isOf(found, mine)) return false;
+  try {
+    localStorage.setItem(NAME, JSON.stringify({ place: placeOf(contracts), owner: owner.secret(), key: [...key], sent: wasUp && found ? found.sent : Date.now(), wasUp }));
+  } catch (e) {
+    console.warn("A reload will lose the counter:", e);
+  }
+  return true;
+}
+
+export function forget(mine: Mine) {
+  if (isOf(read(), mine)) localStorage.removeItem(NAME);
+}
+
+/** Whether one was left on a session that this page isn't for any more, and forgets it. */
+export function leftBehind(contracts: Contracts) {
+  const found = read();
+  if (!found || found.place === placeOf(contracts)) return false;
+  forget(found);
+  return true;
+}
+
+/** Where a kept counter is: `up` on the session, `home` again, or never locked: `not yet`, as long as Stellar may still
+ * take the lock, and then `never`. */
+export async function whereIs(trip: Pick<Trip, "resume">, { sent, wasUp }: Pick<Kept, "sent" | "wasUp">, every = EVERY_MS) {
+  for (let gone = 1; ; gone++) {
+    if (await trip.resume()) return "up";
+    const age = Date.now() - sent;
+    if (wasUp) {
+      if (gone >= SURE) return "home";
+    } else if (age > VALID_MS) return "never";
+    // A clock that was set back must not keep anybody waiting.
+    else if (age < 0 || age > LANDS_MS) return "not yet";
+    await new Promise((done) => setTimeout(done, every));
+  }
+}

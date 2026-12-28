@@ -22,7 +22,7 @@ node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls 
 
 ## What to know when you read them
 
-- **The table.** `pub3` is our engine. The two engines took turns, three rounds each, with 1,000, 5,000 and 12,000 calls:
+- **The table.** `pub3` is our engine before patch 21 in `fast-engine/hogd`, which came later that day. The two engines took turns, three rounds each, with 1,000, 5,000 and 12,000 calls:
   108,000 in all. The README has the middle round. With 200 players the release left six calls unanswered in one round, so
   that row is the mean of its other two. Our live session ran on the same server meanwhile. With 200 players the slowest
   call took up to 2.6 seconds with our engine and up to 5.1 with the release.
