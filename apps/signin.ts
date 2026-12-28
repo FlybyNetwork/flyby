@@ -358,15 +358,17 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   } }, "Log out");
   const look = el("a", { href: pageOf(address), target: "_blank", rel: "noopener" }, "See it on Stellar");
   const actions = el("div", {}, copy, look, leave);
+  const keep = el("p", { className: "sign-keep" }, "What you have here is kept by this browser. Cash out before you clear its data.");
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
-  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), actions, sure);
+  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), keep, actions, sure);
   menu.popover = "auto";
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
     actions.hidden = false;
     sure.hidden = true;
+    keep.hidden = !answerOf(stays);
     look.hidden = !isPublic();
     name.show();
     // Below the button, and on the page also where that is narrow.
