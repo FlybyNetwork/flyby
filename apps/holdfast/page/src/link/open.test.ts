@@ -3,7 +3,7 @@ import { KeptOut } from "../play/rejoin.ts";
 
 const refuse = vi.hoisted(() => ({ why: "" }));
 const order = vi.hoisted(() => [] as string[]);
-vi.mock("./signIn.ts", () => ({ signing: () => order.push("sign-in") }));
+vi.mock("./signIn.ts", () => ({ signing: () => order.push("sign-in"), playing: () => order.push("playing") }));
 vi.mock("../../../src/session.ts", () => ({
   ready: () => order.push("key"),
   enter: () => {
@@ -24,7 +24,7 @@ it("reads the player's key only after the sign-in, which may hand it to an accou
   const { contractLink, early } = await import("./open.ts");
   early();
   await contractLink({} as never).catch(() => {});
-  expect(order).toEqual(["sign-in", "key", "sign-in", "key"]);
+  expect(order).toEqual(["sign-in", "playing", "key", "sign-in", "playing", "key"]);
 });
 
 it("tells a player why the session keeps them out, and nothing of what only a developer reads", async () => {

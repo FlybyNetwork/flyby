@@ -35,6 +35,9 @@ const { EVERY_MS, watch } = await import("./regions.ts");
 const ARENAS: Arena[] = ["eu", "us"].map((name) => ({ name, gateway: name, site: `https://${name}` }));
 const plain = fetch;
 let stop = () => {};
+/** Who the computer players of a region are. */
+const machines = { eu: [name(1)], us: [name(2)] };
+let isFull = false;
 /** The list on the screen, with the clock held: `go` lets that much time pass. */
 async function open() {
   mock.timers.enable({ apis: ["setTimeout"] });
@@ -42,7 +45,7 @@ async function open() {
   gone = new Set();
   // Each region's own page says who its computer players are.
   globalThis.fetch = (async (url: string) => ({
-    json: async () => (url.endsWith("/game.json") ? { app: "app", bots: [url.includes("eu") ? name(1) : name(2)] } : { full: false, closing: false }),
+    json: async () => (url.endsWith("/game.json") ? { app: "app", bots: url.includes("eu") ? machines.eu : machines.us } : { full: isFull, closing: false }),
   })) as never;
   const at = new Map<string, Look | null | undefined>();
   stop = watch(ARENAS, (looks: Looks) => looks.forEach((look, region) => at.set(region, look)));
@@ -66,6 +69,20 @@ test("only people are counted: no computer player, and nobody who has closed the
   const { at } = await open();
   assert.deepEqual(at.get("eu")?.people, [name(5)]);
   assert.deepEqual(at.get("us")?.people, [name(7), name(8)]);
+});
+
+test("the bots are as many as play with one person, and none where nobody gets in", async (t) => {
+  t.after(() => {
+    machines.eu = [name(1)];
+    isFull = false;
+  });
+  seats = { eu: [], us: [] };
+  machines.eu = [11, 12, 13, 14, 15, 16, 17].map(name);
+  const { at, go } = await open();
+  assert.deepEqual([at.get("eu")?.bots, at.get("us")?.bots], [6, 1]);
+  isFull = true;
+  await go(EVERY_MS);
+  assert.equal(at.get("eu")?.bots, 0);
 });
 
 test("a region that does not answer is told as such, and comes back when it does", async () => {

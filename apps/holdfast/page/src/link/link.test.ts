@@ -26,8 +26,8 @@ const START = [-61, -41, -120] as const;
 
 const said = vi.hoisted(() => [] as unknown[][]);
 vi.mock("./chip.ts", () => ({ net: {}, ruled() {}, say: (...what: unknown[]) => void said.push(what) }));
-const wins = vi.hoisted(() => ({ own: 0 }));
-vi.mock("./firstWin.ts", () => ({ wonRound: () => wins.own++ }));
+const wins = vi.hoisted(() => ({ own: [] as string[] }));
+vi.mock("./firstWin.ts", () => ({ wonRound: (player: string) => wins.own.push(player) }));
 // Who plays here is called by letters that are no address.
 vi.mock("../../../../names.ts", () => ({ nameOf: (address: string) => address }));
 const at = (x: number, y = 0, z = 0): Point => ({ x, y, z });
@@ -868,14 +868,14 @@ it("a win is told with the way to the winners on Stellar, and one's own is noted
   const { open, field, fighters, told } = await rig();
   Object.assign(field, { winners: "https://explorer.example/C" });
   const { link } = await open();
-  Object.assign(wins, { own: 0 });
+  wins.own = [];
   said.length = 0;
   told().round(fighters.get(1)!.name);
-  expect([said[0]![1], wins.own]).toEqual([{ href: "https://explorer.example/C", text: "See it on Stellar" }, 0]);
+  expect([said[0]![1], wins.own]).toEqual([{ href: "https://explorer.example/C", text: "See it on Stellar" }, []]);
   told().round(fighters.get(0)!.name);
-  expect(wins.own).toBe(1);
+  expect(wins.own).toEqual([fighters.get(0)!.name]);
   told().round(undefined);
-  expect([said.length, wins.own]).toEqual([2, 1]);
+  expect([said.length, wins.own.length]).toEqual([2, 1]);
   link.close();
 });
 

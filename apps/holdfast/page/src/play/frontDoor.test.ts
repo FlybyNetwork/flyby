@@ -45,6 +45,8 @@ vi.mock("./arenaView.ts", () => ({
     stop: () => shown.stopped++,
   }),
 }));
+const key = vi.hoisted(() => ({ player: "guest" }));
+vi.mock("../link/signIn.ts", () => ({ player: () => key.player }));
 const best = vi.hoisted(() => ({ watched: [] as (string | undefined)[], stopped: 0 }));
 vi.mock("./winners.ts", () => ({
   winnersOf: () => ({ watch: (arena?: { name: string }) => best.watched.push(arena?.name), stop: () => best.stopped++ }),
@@ -211,7 +213,7 @@ describe("the regions", () => {
     { name: "eu", title: "Europe", gateway: "http://eu.example", site: "" },
     { name: "us", title: "US West", gateway: "http://us.example", site: "" },
   ];
-  const look = (ms: number, ...people: string[]): Look => ({ ms, people, isShut: false });
+  const look = (ms: number, ...people: string[]): Look => ({ ms, people, bots: 6, isShut: false });
   const storage = (kept: Record<string, string> = {}) => ({
     kept,
     getItem: (k: string) => kept[k] ?? null,
@@ -269,7 +271,7 @@ describe("the regions", () => {
     d.tell({ eu: look(20), us: look(150) });
     d.radio(1).onclick();
     expect([d.rows()[1], d.at.search, d.local.kept]).toEqual([
-      "* US West 0 playing 150 ms",
+      "* US West 6 bots 150 ms",
       "?door=&region=us",
       { "holdfast-region": "us" },
     ]);
@@ -282,7 +284,7 @@ describe("the regions", () => {
     const d = await listed("?region=eu", { "holdfast-region": "us" });
     d.tell({ eu: look(150), us: look(20) });
     expect([d.rows()[0], d.press().includes("region=eu"), d.local.kept]).toEqual([
-      "* Europe 0 playing 150 ms",
+      "* Europe 6 bots 150 ms",
       true,
       { "holdfast-region": "us" },
     ]);
@@ -291,7 +293,7 @@ describe("the regions", () => {
     const d = await listed();
     d.tell({ eu: null, us: look(150) });
     expect([d.rows(), d.radio(0).disabled, d.radio(1).disabled]).toEqual([
-      [" Europe Not answering", "* US West 0 playing 150 ms"],
+      [" Europe Not answering", "* US West 6 bots 150 ms"],
       true,
       false,
     ]);
@@ -306,7 +308,7 @@ describe("the regions", () => {
     const d = await listed();
     d.tell({ eu: look(150, "a", "b", "c"), us: look(40) });
     expect([d.rows()[1], d.line.hidden, d.line.all("span")[0].textContent]).toEqual([
-      "* US West 0 playing 40 ms",
+      "* US West 6 bots 40 ms",
       false,
       "3 people are playing in Europe.",
     ]);
@@ -623,6 +625,7 @@ describe("who plays", () => {
     const d = drawn("?door", up, noStore, [], async () => s);
     d.door.hold();
     d.door.ready();
+    await vi.dynamicImportSettled();
     await settle();
     return { ...d, offer: d.form.all("p").find((p) => p.attrs.class === "hf-keep")! };
   };
@@ -637,7 +640,7 @@ describe("who plays", () => {
   it("is offered an account once, after a first win", async () => {
     const kept = {};
     await at(signIn(), kept);
-    wonRound();
+    wonRound("guest");
     const s = signIn(),
       d = await at(s, kept);
     expect(isOffered(d)).toBe(true);
@@ -645,14 +648,17 @@ describe("who plays", () => {
     expect(s.asked).toBe(1);
     s.told.forEach((tell) => tell({}));
     expect(isOffered(d)).toBe(false);
-    wonRound();
+    wonRound("guest");
     expect(isOffered(await at(signIn(), kept))).toBe(false);
   });
-  it("is offered none with an account", async () => {
+  it("is offered none with an account, nor after logging out for what the account won", async () => {
     const kept = {};
     await at(signIn({}), kept);
-    wonRound();
+    wonRound("the account's");
     expect(isOffered(await at(signIn({}), kept))).toBe(false);
+    expect(isOffered(await at(signIn(), kept))).toBe(false);
+    wonRound("guest");
+    expect(isOffered(await at(signIn(), kept))).toBe(true);
   });
 });
 

@@ -13,6 +13,8 @@ type News = { event: NonNullable<ReturnType<typeof decodeEvent>>; block: number 
 
 // As in the contract.
 export const SEATS = 8;
+/** Bots fill the dock up to this many players: one seat stays free for whoever comes. */
+export const COMPANY = SEATS - 1;
 export const KILLS = 20;
 export const HEALTH = 100;
 export const ARMOR = 60;

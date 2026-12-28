@@ -3,7 +3,7 @@
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import type { Arena, Look, Looks } from "./arenas.ts";
-import { AWAY_MS } from "./game.ts";
+import { AWAY_MS, COMPANY } from "./game.ts";
 import { Holdfast } from "./holdfast.ts";
 import type { Game } from "./session.ts";
 
@@ -40,7 +40,11 @@ function reader({ gateway, site }: Arena) {
       if (ms === Number.POSITIVE_INFINITY) ms = performance.now() - start;
       const { value } = await fighters.view({ client, address: engineAddress(game.app), args: undefined });
       const here = value.filter((f) => Number(f.away) < AWAY_MS).map((f) => toBase58(f.player));
-      return { people: here.filter((name) => !game.bots.includes(name)), ms: Math.round(ms), isShut: Boolean(full || closing) };
+      const people = here.filter((name) => !game.bots.includes(name));
+      const isShut = Boolean(full || closing);
+      // They come and go with the people, so this is how many whoever comes first would meet.
+      const bots = isShut ? 0 : Math.min(game.bots.length, COMPANY - 1);
+      return { people, bots, ms: Math.round(ms), isShut };
     } catch (e) {
       // It may be another session by now.
       opened = undefined;

@@ -1,13 +1,15 @@
 // After their first win, whoever plays without an account is asked once, at the front door, whether to keep it with one.
-const KEY = "holdfast-first-win";
+const KEY = "holdfast-first-win",
+  ASKED = "asked";
 
-export function wonRound() {
-  if (!localStorage.getItem(KEY)) localStorage.setItem(KEY, "won");
+/** `player` won, with an account or without. */
+export function wonRound(player: string) {
+  if (localStorage.getItem(KEY) !== ASKED) localStorage.setItem(KEY, player);
 }
 
-/** True once after the first win. */
-export function offersToKeep() {
-  if (localStorage.getItem(KEY) !== "won") return false;
-  localStorage.setItem(KEY, "asked");
+/** True once for a player without an account who won. */
+export function offersToKeep(player: string) {
+  if (localStorage.getItem(KEY) !== player) return false;
+  localStorage.setItem(KEY, ASKED);
   return true;
 }

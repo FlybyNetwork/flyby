@@ -5,8 +5,9 @@ import { isSigned } from "../../../../../gateway/src/signature.ts";
 
 let who: object | undefined;
 let tell: (who: object | undefined) => void;
+let given: { isBusy(): boolean };
 vi.mock("../../../../signin.ts", () => ({
-  startSignIn: () => ({ get who() { return who; }, onChange: (told: typeof tell) => (tell = told) }),
+  startSignIn: (options: typeof given) => (given = options, { get who() { return who; }, onChange: (told: typeof tell) => (tell = told) }),
 }));
 
 afterEach(() => vi.unstubAllGlobals());
@@ -31,15 +32,18 @@ it("the menu sets the name before there is a match, and a match in another regio
     names[playerOf(fromBase58(one.key, 32))] = one.name;
     return Response.json({ name: one.name });
   });
-  const { signing } = await import("./signIn.ts");
+  const { namedIn, player, playing, signing } = await import("./signIn.ts");
   const { nameField, nameOf, playAs } = await import("../../../../names.ts");
   signing();
   expect(kept.has("holdfast-test-key"), "one without an account plays with a key too").toBe(true);
+  // The region that the page shows, before and after somebody signs in.
+  namedIn("http://region");
   who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet", id: "xbull" };
   kept.set("flyby-signed-in", JSON.stringify(who));
   tell(who);
   const { form, show } = nameField();
   await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(Object.keys(sessions.region!)).toEqual([player()]);
   show();
   expect(form.hidden).toBe(false);
   made.find(({ type }) => type === "text")!.value = "Ash";
@@ -54,4 +58,8 @@ it("the menu sets the name before there is a match, and a match in another regio
   playAs({ url: "http://elsewhere" }, { account });
   expect(nameOf(toBase58(account.address))).toBe("Ash");
   await vi.waitFor(() => expect(sessions.elsewhere).toEqual({ [toBase58(account.address)]: "Ash" }));
+
+  expect(given.isBusy()).toBe(false);
+  playing();
+  expect(given.isBusy()).toBe(true);
 });

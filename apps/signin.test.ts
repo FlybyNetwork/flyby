@@ -321,6 +321,16 @@ test("signing out, or in as someone else, in another tab starts this one over", 
   assert.equal(page.reloads, 2);
 });
 
+test("nothing that another tab does changes a page that is busy, until it loads again", async () => {
+  localStorage.setItem(`app-keys-${address}`, "theirs");
+  const { signIn, keys } = await open(undefined, undefined, { isBusy: () => true });
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  for (const event of ["storage", "focus", "pageshow"]) await look(event);
+  assert.deepEqual([page.reloads, signIn.who, localStorage.getItem("app-test-keys")], [0, undefined, keys]);
+  const next = await open();
+  assert.deepEqual([next.signIn.who?.address, next.keys], [address, "theirs"]);
+});
+
 test("signing out leaves the keys with the account, and the next page has new ones", async () => {
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
   const { signIn, keys } = await open();

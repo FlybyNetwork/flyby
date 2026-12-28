@@ -6,7 +6,7 @@ import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { net } from "./chip.ts";
 import { ContractLink, type Told } from "./link.ts";
 import { machines } from "./names.ts";
-import { signing } from "./signIn.ts";
+import { playing, signing } from "./signIn.ts";
 import { dock } from "./solid.ts";
 
 const { blocks } = dock();
@@ -15,6 +15,7 @@ const session = () => (ARENAS.length > 1 ? ARENAS : (import.meta.env.VITE_GATEWA
 /** Opens the session while the page gets ready, so that `contractLink` only has to take a seat. */
 export const early = () => {
   signing();
+  playing();
   ready(session());
 };
 
@@ -31,6 +32,7 @@ const KEPT_OUT: Record<string, string> = {
 export async function contractLink(sim: SimExports): Promise<ContractLink> {
   let told: Told | undefined;
   signing();
+  playing();
   const { match, player, seat, bots, home, region, unhear } = await enter(session(), {
     shot: (s) => told?.shot(s),
     spawned: (n) => told?.spawned(n),

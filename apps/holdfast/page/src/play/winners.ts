@@ -39,36 +39,41 @@ async function open(arena: Arena) {
 
 /** Shows them in `box`, which stays empty while Stellar has not answered. */
 export function winnersOf(box: HTMLElement): Winners {
-  let at: Arena | undefined, turn = 0, timer: ReturnType<typeof setTimeout> | undefined;
-  async function look(arena: Arena, mine: number, opened?: ReturnType<typeof open>) {
-    try {
-      const { table, link, bots } = await (opened ??= open(arena));
-      const best = document.hidden && box.firstChild ? undefined : (await table.standings()).result.unwrap().slice(0, MOST);
-      if (mine !== turn) return;
-      if (best) {
-        const rows = best.map(({ player, wins }, i) => {
-          const name = toBase58(player);
-          return el("li", {}, el("i", {}, `${i + 1}`), el("span", {}, nameTag(name), bots.has(name) ? " (bot)" : ""), el("b", {}, `${wins}`));
-        });
-        const see = link ? [el("a", { href: link, target: "_blank", rel: "noopener" }, "See it on Stellar")] : [];
-        box.replaceChildren(
-          el("p", {}, el("span", {}, `Rounds won${arena.name && ` in ${titleOf(arena)}`}`), ...see),
-          rows.length ? el("ol", {}, ...rows) : el("small", {}, "Nobody has won a round yet."),
-          el("small", {}, "A row is a key in a browser, not a Stellar account. Play for fun, not for stakes."),
-        );
+  let at: Arena | undefined, turn = 0, shown = "", timer: ReturnType<typeof setTimeout> | undefined;
+  function draw(arena: Arena, best: { name: string; wins: string; isBot: boolean }[], link?: string) {
+    const now = JSON.stringify([best, link]);
+    // What somebody reads or has under the pointer stays while it is the same.
+    if (now === shown) return;
+    shown = now;
+    const rows = best.map(({ name, wins, isBot }, i) =>
+      el("li", {}, el("i", {}, `${i + 1}`), el("span", {}, nameTag(name), isBot ? " (bot)" : ""), el("b", {}, wins)));
+    const see = link ? [el("a", { href: link, target: "_blank", rel: "noopener" }, "See it on Stellar")] : [];
+    box.replaceChildren(
+      el("p", {}, el("span", {}, `Rounds won${arena.name && ` in ${titleOf(arena)}`}`), ...see),
+      rows.length ? el("ol", {}, ...rows) : el("small", {}, "Nobody has won a round yet."),
+      el("small", {}, "A row is a key in a browser, not a Stellar account. Play for fun, not for stakes."),
+    );
+  }
+  async function look(arena: Arena, mine: number) {
+    if (!document.hidden || !shown) {
+      try {
+        // Opened each time, as a new session has another contract, and the old one still answers.
+        const { table, link, bots } = await open(arena);
+        const best = (await table.standings()).result.unwrap().slice(0, MOST);
+        if (mine !== turn) return;
+        draw(arena, best.map(({ player, wins }) => ({ name: toBase58(player), wins: `${wins}`, isBot: bots.has(toBase58(player)) })), link);
+      } catch (e) {
+        console.warn("Could not read the winners:", e);
       }
-    } catch (e) {
-      console.warn("Could not read the winners:", e);
-      // It may be another session by now.
-      opened = undefined;
     }
-    if (mine === turn) timer = setTimeout(() => void look(arena, mine, opened), EVERY_MS);
+    if (mine === turn) timer = setTimeout(() => void look(arena, mine), EVERY_MS);
   }
   const watch = (arena: Arena | undefined) => {
     if (arena === at) return;
     at = arena;
     turn++;
     clearTimeout(timer);
+    shown = "";
     box.replaceChildren();
     if (!arena) return;
     namedIn(arena.gateway);

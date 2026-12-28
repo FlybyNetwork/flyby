@@ -59,11 +59,11 @@ const MAX_WATCHED_EACH = 50;
 const MAX_BLOCK_READS = 32;
 const MAX_BLOCK_READS_EACH = 8;
 /** A question about an unfinished call is held for only this many at once from one place. */
-const MAX_HELD_EACH = 64;
+export const MAX_HELD_EACH = 64;
 /** Other questions to the engine at once from one place. */
 const MAX_ASKED_EACH = 100;
 /** Bytes of calls from one place, all of which stay on the disk: a second, and at once. */
-const KEPT_BYTES = 300_000;
+export const KEPT_BYTES = 300_000;
 const KEPT_BYTES_BURST = 10_000_000;
 /** When the disk runs low, a byte counts for this many. */
 const SCARCE = 20;
@@ -118,6 +118,9 @@ const RESEND_MS = 20;
 const KEEP_MS = 10_000;
 const KEEP_BYTES = 16_384;
 
+/** What one address may do, unless the operator says otherwise. */
+export const LIMITS: NonNullable<ServerOptions["limits"]> = { callsPerSecond: 400, faucetPerHour: 30 };
+
 export interface ServerOptions {
   port: number;
   host: string;
@@ -166,7 +169,7 @@ interface Stream {
 }
 
 export async function startServer(options: ServerOptions) {
-  const { client, pace, limits = { callsPerSecond: 400, faucetPerHour: 30 }, here } = options;
+  const { client, pace, limits = LIMITS, here } = options;
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
   const gifts = allowance(limits.faucetPerHour / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
@@ -551,11 +554,11 @@ export async function startServer(options: ServerOptions) {
     if (!transactionHash) return text;
     // It was sent, so nothing that goes wrong from here on may say otherwise.
     try {
-      // An engine that tells of its blocks is hardly asked for them.
-      if (!news.isOn()) calls(who, 2, true);
       const whole = (receipt: unknown) => JSON.stringify({ ...said, result: { ...said.result, receipt } });
       const told = news.isOn() && (await news.receipt(transactionHash, RESEND_MS));
       if (told) return whole(told);
+      // From here on the engine is asked how it went, a few times over.
+      calls(who, 2, true);
       const ask = async (method: string, holdMs: number) => JSON.parse(await answer(id, method, { transactionHash }, holdMs, signal)).result;
       if ((await ask("getTransactionStatus", HOLD_MS))?.status !== "committed") return text;
       let receipt = await ask("getTransactionReceipt", 0);

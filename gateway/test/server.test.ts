@@ -41,7 +41,7 @@ import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
-import { type ServerOptions, startServer } from "../src/server.ts";
+import { KEPT_BYTES, LIMITS, MAX_HELD_EACH, type ServerOptions, startServer } from "../src/server.ts";
 import { XLM_LOW } from "../src/session.ts";
 import { Unsure } from "../src/stock.ts";
 
@@ -1176,10 +1176,6 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
     engine.close();
   });
   t.after(await startServer({ ...options, port: 9748, node: "http://127.0.0.1:9749" }));
-  // Each lets one address do two things a second, and four at once.
-  const limits = { callsPerSecond: 2, faucetPerHour: 1 };
-  t.after(await startServer({ ...options, port: 9753, node: "http://127.0.0.1:9749", limits }));
-  t.after(await startServer({ ...options, port: 9754, limits }));
   const near = await openFlyby("http://127.0.0.1:9748");
   const player = near.wallet(randomBytes(32));
   await fund(operator, player.account.address, 300n * TOKEN);
@@ -1198,30 +1194,70 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
   assert.equal(new Set(made.map(({ hash }) => hash)).size, 40);
   assert.deepEqual(seen.map(({ block }) => block), seen.map(({ block }) => block).sort((a, b) => a - b));
   assert.deepEqual(seen.map(({ tx, block }) => `${block} ${tx}`).sort(), made.map(({ hash, block }) => `${block} ${hash}`).sort());
+});
 
-  // A call counts as one there, and as three where the engine has to be asked how each went.
-  let refused = 0;
-  const real = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (at: string, init?: RequestInit) => {
-    const isCall = String(init?.body).includes('"sendTransaction"') && /:975[34]/.test(at);
-    const answer = await real(at, isCall ? { ...init, headers: { ...Object.fromEntries(new Headers(init!.headers)), "x-forwarded-for": "8.8.8.8" } } : init);
-    if (isCall && answer.status === 429) refused++;
-    return answer;
-  });
-  const refusedAt = async (port: number) => {
-    const before = refused;
-    const one = (await openFlyby(`http://127.0.0.1:${port}`)).wallet(randomBytes(32));
-    await fund(operator, one.account.address, 100n * TOKEN);
-    // Not the feed's keeper, which costs a call all the same.
-    const send = (i: number) => run(one, push(feed, BigInt(i)), FlybyFeed.v0_1.push).catch(() => {});
-    await Promise.all([1, 2, 3].map(send));
-    // Time for one more, and not for the six that asking for three receipts costs.
-    await sleep(700);
-    await send(4);
-    return refused - before;
+test("a call counts as three once the engine has to be asked how it went, and one address has 64 held at once", async (t) => {
+  let [isQuick, sends, height] = [true, 0, 0];
+  let ran: { transactionHash: string; answer: () => void }[] = [];
+  let told: typeof ran = [];
+  const asked = new Set<string>();
+  const node = createServer(async (request, response) => {
+    let text = "";
+    for await (const part of request) text += part;
+    const { id, method, params } = JSON.parse(text);
+    const say = (result: unknown) => response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    if (method === "sendTransaction") {
+      const transactionHash = `call ${++sends}`;
+      // Told of before it is answered, however slow this machine is.
+      if (isQuick) await new Promise<void>((answer) => ran.push({ transactionHash, answer }));
+      return say({ transactionHash });
+    }
+    if (method === "getTransactionStatus") {
+      asked.add(params.transactionHash);
+      // None is let go before all are there.
+      while (sends < 141) await sleep(5);
+      return say({ status: "pending" });
+    }
+    // The gateway asks again once it has taken in the last.
+    for (const { answer } of told) answer();
+    if (params.after !== undefined) await sleep(5);
+    [told, ran] = [ran, []];
+    const transactions = told.map(({ transactionHash }) => transactionHash);
+    say({ blockHeight: String(++height), transactions, receipts: transactions.map((transactionHash) => ({ transactionHash })) });
+  }).listen(9755);
+  t.after(() => node.close());
+  // An address may do 80 things at once.
+  t.after(await startServer({ ...options, port: 9756, node: "http://127.0.0.1:9755", limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+  const from = Number((await options.client.getChainTip()).blockHeight);
+  await run(operator, push(await feedOf(operator), 7n));
+  await sleep(100);
+  // Not the feed's deployment, which counts as more by its size.
+  const signedTransaction = (await options.journal.blocks(from, 100)).flatMap((b) => b.calls).at(-1);
+  const send = async (who: string) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: { signedTransaction } });
+    return fetch("http://127.0.0.1:9756/rpc?receipt", { method: "POST", body, headers: { "x-forwarded-for": who } });
   };
-  assert.equal(await refusedAt(9753), 0);
-  assert((await refusedAt(9754)) > 0);
+  const receiptsOf = async (who: string) => {
+    const answers = await Promise.all(Array.from({ length: 70 }, async () => (await send(who)).json()));
+    return answers.filter(({ result }) => result.receipt).length;
+  };
+
+  assert((await receiptsOf("8.8.8.1")) >= MAX_HELD_EACH);
+  assert.equal((await send("8.8.8.1")).status, 200);
+  isQuick = false;
+  asked.clear();
+  assert.equal(await receiptsOf("8.8.8.2"), 0);
+  assert.equal(asked.size, MAX_HELD_EACH);
+  assert.equal((await send("8.8.8.2")).status, 429);
+});
+
+test("eight players of Holdfast behind one address fit what it may do", () => {
+  // As the page sends them: a step every 40 ms and shots every 90 ms, most of the time.
+  const [players, callsEach, bytesEach] = [8, 36, 31_000];
+  assert(players * callsEach < LIMITS.callsPerSecond);
+  assert(players * bytesEach < KEPT_BYTES);
+  // Each call is held until its receipt is there, for which a busy session may take 200 ms.
+  assert(players * callsEach * 0.2 < MAX_HELD_EACH);
 });
 
 test("the gateway waits out unfinished answers and never sends twice", async () => {

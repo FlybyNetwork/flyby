@@ -4,7 +4,6 @@ import { standIns } from "virtual:packs";
 import { type Arena, ARENAS, choose, keep, titleOf, willed } from "../../../src/arenas.ts";
 import type { SignIn } from "../../../../signin.ts";
 import type { SettingsStore } from "../core/settings.ts";
-import { offersToKeep } from "../link/firstWin.ts";
 import type { ArenaView } from "./arenaView.ts";
 import { inviteButton, regionList, type RegionList } from "./regionList.ts";
 import type { Winners } from "./winners.ts";
@@ -405,8 +404,9 @@ export function frontDoor(
   });
   const account = el("button", { type: "button", class: "hf-sign" });
   signing?.(account).then(
-    (signIn) => {
-      if (signIn.who || !offersToKeep()) return;
+    async (signIn) => {
+      const [{ player }, { offersToKeep }] = await Promise.all([import("../link/signIn.ts"), import("../link/firstWin.ts")]);
+      if (signIn.who || !offersToKeep(player())) return;
       const sign = el("button", { type: "button" }, "Sign up");
       sign.addEventListener("click", () => {
         signIn.need().catch((e: unknown) => console.info(e));
@@ -414,7 +414,7 @@ export function frontDoor(
       signIn.onChange((who) => {
         if (who) offer.hidden = true;
       });
-      offer.append("You won a round. ", sign, " and this browser keeps your wins with your account.");
+      offer.append("You won a round. ", sign, " to keep it with an account. If yours has played here before, it keeps its own wins, and this one stays in this browser for whoever signs up next.");
       offer.hidden = false;
     },
     (e: unknown) => console.warn("Nobody can sign in:", e),

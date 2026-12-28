@@ -50,6 +50,8 @@ export interface SignInOptions {
   button: HTMLElement;
   /** What would stay behind if they logged out now, such as "$12.00 and a bet on red". */
   stays?: () => string | undefined;
+  /** Whether nothing may change now, as in the middle of a match. What another tab did is then taken up when the page loads again. */
+  isBusy?: () => boolean;
 }
 
 /** The dialog was closed, or somebody signed in elsewhere: what was wanted is not to go on. */
@@ -595,7 +597,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** Another tab, or another app that shares the sign-in, may have changed who is signed in. */
   function look() {
     const now = whoIs();
-    if ((who && !isKept) || now?.address === who?.address) return;
+    if (options.isBusy?.() || (who && !isKept) || now?.address === who?.address) return;
     if (who || !now || !enter(now)) return location.reload();
     // What was pressed in this tab was pressed before, and maybe nobody looks at it.
     asking?.dialog?.end();

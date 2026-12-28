@@ -495,7 +495,7 @@ export class ContractLink implements Link {
           const { winners } = this.field;
           say(`${called(winner)} wins the round. The win goes to Stellar.`, winners ? { href: winners, text: "See it on Stellar" } : undefined);
         }
-        if (winner === this.me.name) wonRound();
+        if (winner === this.me.name) wonRound(winner);
         this.#state();
       },
       seats: () => this.#seats(),

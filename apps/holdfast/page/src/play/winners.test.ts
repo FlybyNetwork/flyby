@@ -28,7 +28,6 @@ class El {
   href?: string;
   append(...k: (El | string)[]) { this.kids.push(...k); }
   replaceChildren(...k: (El | string)[]) { this.kids = k; }
-  get firstChild() { return this.kids[0]; }
   get text(): string { return this.kids.map((k) => (typeof k === "string" ? k : k.text)).join(" ").replace(/ +/g, " ").trim(); }
   get links(): string[] { return this.kids.flatMap((k) => (typeof k === "string" ? [] : [...(k.href ? [k.href] : []), ...k.links])); }
 }
@@ -116,6 +115,22 @@ it("reads once at a time after going back to a region, and not in a hidden page 
   await vi.advanceTimersByTimeAsync(EVERY_MS);
   expect(stellar.asked).toHaveLength(1);
   page.hidden = false;
+  winners.stop();
+});
+
+it("reads the contract of a new session, and leaves what is the same alone", async () => {
+  let home = "C-OLD";
+  vi.stubGlobal("fetch", async () => Response.json({ home, bots: [] }));
+  const { box, winners } = shown();
+  winners.watch(EU);
+  await settle();
+  const first = box.kids[0];
+  await vi.advanceTimersByTimeAsync(EVERY_MS);
+  expect(box.kids[0]).toBe(first);
+  home = "C-NEW";
+  await vi.advanceTimersByTimeAsync(EVERY_MS);
+  expect(stellar.asked).toEqual(["C-OLD", "C-OLD", "C-NEW"]);
+  expect(box.links).toEqual(["https://explorer.example/C-NEW"]);
   winners.stop();
 });
 
