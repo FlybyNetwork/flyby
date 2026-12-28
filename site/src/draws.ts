@@ -32,16 +32,16 @@ export async function showDraws(list: HTMLElement) {
           continue;
         }
         const found = asked.get(key);
-        // Asked for before this page was opened.
-        if (!found) continue;
-        asked.delete(key);
         const value = RandomEvent.decode(e)!;
+        // Asked for before this page was opened, or while its line was down.
+        if (found?.fields.count !== value.fields.count) continue;
+        asked.delete(key);
         const good = await checkRandom(found, value, operator);
         const hex = Array.from(value.fields.value, (byte) => byte.toString(16).padStart(2, "0")).join("");
         const line = row([
           short(toBase58(value.topics.app)),
           `${hex.slice(0, 16)}…`,
-          good ? "The only value it could have" : "Not the value it should have",
+          good ? "Fits its request and the key" : "Not the value it should have",
           e.block.toLocaleString("en"),
         ]);
         line.title = hex;

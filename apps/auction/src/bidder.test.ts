@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mock, test, type TestContext } from "node:test";
-import { setImmediate as turn } from "node:timers/promises";
+import { mock, test } from "node:test";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import nacl from "tweetnacl";
@@ -172,70 +171,6 @@ test("a page opens its own bid once the session says that bidding is over, at on
   now += ms;
   assert.equal(await bidder.tend(4n), undefined);
   assert.equal(sent.length, 0);
-});
-
-/** Two lots with a bid of this page on each: 1 only it can open, 2 our program too. The session is away from `gone` to `back`, and a call
- * takes five seconds to fail. Gives when each bid was sent, in milliseconds. */
-async function slowly(t: TestContext, ends: Record<string, number>, gone = Infinity, back = Infinity) {
-  const { flyby } = session();
-  const ms = 1_000_000n;
-  let now = 10_000;
-  const isAway = () => now >= gone && now < back;
-  t.mock.timers.enable({ apis: ["setInterval"] });
-  t.mock.method(performance, "now", () => now);
-  t.mock.method(console, "warn", () => {});
-  const answer = async <T>(value: T) => {
-    if (isAway()) throw new Error("No answer");
-    return value;
-  };
-  Object.assign(flyby.client, { getChainTip: () => answer({ blockHeight: 5n }), getBlockByHeight: () => answer({ blockTimepoint: BigInt(now) * ms }) });
-  const bidder = new Bidder(flyby, { home, app });
-  t.mock.method(bidder, "look", (auction: bigint) => {
-    const end = BigInt(ends[String(auction)]!);
-    return answer({ sale: { ends: end * ms, closes: (end + 15_000n) * ms, over: false }, bid: { seal: auction }, reader: { key: reads.publicKey, at: 1n } });
-  });
-  t.mock.method(bidder, "secret", async (auction: bigint) => ({ amount: 5n, salt: new Uint8Array(32), key: auction === 1n ? new Uint8Array(32) : reads.publicKey }));
-  t.mock.method(open, "invocation", (_app: unknown, _gas: unknown, { auction }: { auction: bigint }) => auction);
-  const sent: Record<string, number[]> = { 1: [], 2: [] };
-  let calls = 0;
-  t.mock.method(bidder, "callNow" as never, async (auction: bigint) => {
-    sent[String(auction)]!.push(now);
-    calls++;
-    const until = now + 5000;
-    while (now < until) await turn();
-    calls--;
-    throw new Error("No answer");
-  });
-  const looks = new Map(Object.keys(ends).map((id) => [BigInt(id), 0n]));
-  const busy = new Set<bigint>();
-  for (; now < 25_000; now += 100) {
-    for (const [id, next] of looks) if (!busy.has(id) && BigInt(now) * ms >= next) {
-      busy.add(id);
-      // As the page does without an answer.
-      void bidder.tend(id).catch(() => BigInt(now + 1000) * ms).then((again) => { looks.set(id, again!); busy.delete(id); });
-    }
-    t.mock.timers.tick(100);
-    for (let i = 0; i < 12; i++) await turn();
-  }
-  while (calls) { now += 100; await turn(); }
-  return sent;
-}
-
-test("a page tries again at once if its call to open a bid took long to fail, while the session was there", async (t) => {
-  const [first, second] = (await slowly(t, { 2: 10_000 }))["2"]!;
-  assert.deepEqual([first, second! - first! < 5700], [15_500, true], `${first}, ${second}`);
-});
-
-test("a page waits again if its call to open a bid failed because the session was away", async (t) => {
-  const [first, second] = (await slowly(t, { 2: 10_000 }, 15_600, 20_000))["2"]!;
-  assert.equal(first, 15_500);
-  assert.ok(second! >= 23_000, `again at ${second}`);
-});
-
-test("a call that fails on one lot, as the session was away, opens no bid early on another", async (t) => {
-  const sent = await slowly(t, { 1: 11_800, 2: 10_000 }, 12_000, 16_600);
-  assert.equal(sent["1"]![0], 11_800);
-  assert.ok(sent["2"]![0]! >= 19_600, `the other one at ${sent["2"]![0]}`);
 });
 
 test("on a slow line a page still opens its bid, as each question has its own time for an answer", async (t) => {

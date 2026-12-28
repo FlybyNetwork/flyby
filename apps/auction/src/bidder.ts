@@ -266,16 +266,12 @@ export class Bidder extends Account {
     if (kept && now < sale.closes) {
       const secret = { amount: kept.amount, salt: bytes32(kept.salt) };
       const left = Number(sale.closes - now) / 1e6;
-      // A call can take seconds to fail. Meanwhile only the session's own answers tell that it is not away.
-      const asking = setInterval(() => this.#time().then((then) => this.#since(then), () => {}), WAIT_MS);
       try {
         await this.callNow(open.invocation(this.app, gas(), { auction, bidder: this.address, ...secret }), open, Math.min(BID_MS, left));
       } catch (e) {
         console.warn("The bid did not open:", e);
         // Again at once, but not all pages in the same moment.
         return now + after(Math.round(Math.random() * 500));
-      } finally {
-        clearInterval(asking);
       }
     }
     return now + after(LOOK_MS);
