@@ -9,7 +9,8 @@ export declare const Error: {
 /**
  * A market as it was at `at`. The operator of its session signs it, and Stellar does not check it. Amounts are in the
  * smallest units of the two tokens, and a price is what 10,000,000 units of the base token cost in units of the quote
- * token. What is not known is 0. Times are in Unix seconds.
+ * token. What is not known is 0. Times are in Unix seconds. Do not settle anything by the prices or the volume: one person
+ * with two accounts can set them. A new session has a new record elsewhere and this one stays as it was, so check `at`.
  */
 export interface Market {
     ask: bigint;
@@ -30,7 +31,7 @@ export interface Market {
     from: bigint;
     high: bigint;
     /**
-     * The price of the newest trade. Two accounts of one person can set it, so do not settle anything by it.
+     * The price of the newest trade.
      */
     last: bigint;
     /**
