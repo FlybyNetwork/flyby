@@ -44,7 +44,7 @@ const hears = new Map<string, (e: object) => void>();
 let beat = () => {}, draw = () => {};
 /** The page is opened by somebody who wants no motion. */
 const calm = { matches: true };
-const stored = new Map<string, string>([["engulf-used-peace", "yes"]]);
+const stored = new Map<string, string>([["outgrow-used-peace", "yes"]]);
 const page = { hidden: false, getElementById: part, querySelector: (of: string): object | null => (of === "h1" ? part("name") : null), querySelectorAll: (): object[] => [], createElement: () => new Part() };
 Object.assign(globalThis, {
   document: page,

@@ -1,5 +1,5 @@
 [package]
-name = "engulf"
+name = "outgrow"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ doctest = false
 test = false
 
 [[bin]]
-name = "engulf"
+name = "outgrow"
 path = "src/main.rs"
 required-features = ["entrypoints"]
 test = false
@@ -32,7 +32,7 @@ thruput-sdk = { workspace = true, features = ["alloc"] }
 thruput-sdk = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-engulf = { path = ".", features = ["dev"] }
+outgrow = { path = ".", features = ["dev"] }
 flyby-port = { workspace = true, features = ["dev"] }
 flyby-token = { workspace = true, features = ["dev"] }
 flyby-tasks = { workspace = true, features = ["dev"] }

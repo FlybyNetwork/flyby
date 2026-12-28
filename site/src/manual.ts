@@ -39,11 +39,11 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
     group: "Templates",
     pages: [
       ["/docs/templates/", "Start from a template"],
-      ["/docs/templates/dice/", "Dice"],
-      ["/docs/templates/auction/", "Sealed-bid auction"],
       ["/docs/templates/predict/", "Up or down"],
-      ["/docs/templates/budget/", "A budget for a program"],
       ["/docs/templates/stream/", "Pay by the second"],
+      ["/docs/templates/budget/", "A budget for a program"],
+      ["/docs/templates/auction/", "Sealed-bid auction"],
+      ["/docs/templates/dice/", "Dice"],
     ],
   },
   {

@@ -28,7 +28,7 @@ let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
   </section>
   <section id="pause">
     <h2>Pauses</h2>
-    <p><code>pause</code> stops the pay in the block that has the call, and takes the same call to go on. Nobody is prompted, as a key in the browser signs it. On Stellar alone each pause would wait for the next ledger, about 5 seconds, and the pay would run on until then.</p>
+    <p><code>pause</code> stops the pay in the block that has the call, and takes the same call to go on. Nobody is prompted, as a key in the browser signs it.</p>
     <p>It's the only thing here that needs a session. The pay is the rate times the time, so a contract on Stellar could count it by the ledger's clock and hold the money itself, with no operator to trust.</p>
     <pre data-src="apps/stream/contract/src/lib.rs"><code>stream.earn(now);
 stream.paused = Some(now);</code></pre>

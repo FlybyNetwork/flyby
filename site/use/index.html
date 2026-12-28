@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>What to build on Flyby</title>
-    <meta name="description" content="Games, trading, auctions, small payments, agents and devices: what each would lock on Stellar, and what Stellar gets." />
+    <meta name="description" content="Trading, small payments, agents, auctions, games and devices: what each would lock on Stellar, and what Stellar gets." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="What to build on Flyby" />
-    <meta property="og:description" content="Games, trading, auctions, small payments, agents and devices: what each would lock on Stellar, and what Stellar gets." />
+    <meta property="og:description" content="Trading, small payments, agents, auctions, games and devices: what each would lock on Stellar, and what Stellar gets." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -16,33 +16,20 @@
     <main id="main" class="use">
       <div class="opening">
         <h1>Use cases</h1>
-        <p class="lede">Flyby suits apps that change with every tap and still settle on Stellar.</p>
+        <p class="lede">Flyby suits apps that change many times a second and still settle on Stellar.</p>
       </div>
 
       <section id="choose" class="choose">
-        <div><h2>Stellar directly</h2><p>Five seconds is fine for payments, savings, votes and most trading of real assets. There's nobody extra to trust, and it's ready for real money.</p></div>
+        <div><h2>Stellar directly</h2><p>For payments, savings, votes and most trading of real assets. There's nobody extra to trust, and it's ready for real money.</p></div>
         <div><h2>Your own server</h2><p>Your users already trust you, and Stellar only needs the result. You build the settlement, and people take your word for the rules.</p></div>
-        <div><h2>A Flyby session</h2><p>Your app changes with every tap, and its rules should be public. You write two contracts, and your users trust an operator. Testnet only.</p></div>
-      </section>
-
-      <section id="games" class="case">
-        <div>
-          <h2>Games</h2>
-          <p>Every move is a contract call. The rules and the dice are public code.</p>
-          <p class="see">Play <a data-app="engulf">%CELL%</a>, <a data-app="holdfast">Holdfast</a> or <a data-app="roulette">Roulette</a>. Start from <a href="/docs/templates/dice/">the dice template</a></p>
-        </div>
-        <dl class="legs">
-          <div><dt>Locked</dt><dd>A garden, a table or a character</dd></div>
-          <div class="up"><dt>On the session</dt><dd>Moves, turns on a timer, dice</dd></div>
-          <div><dt>Back on Stellar</dt><dd>A result, a high score or a prize</dd></div>
-        </dl>
+        <div><h2>A Flyby session</h2><p>Your app changes many times a second, and its rules should be public. You write two contracts, and your users trust an operator. Testnet only.</p></div>
       </section>
 
       <section id="markets" class="case">
         <div>
-          <h2>Trading and prediction</h2>
-          <p>Orders have to land while the price still holds. A session has live BTC and XLM prices, and can match an order in the same block.</p>
-          <p class="see">Try <a data-app="tapline">Tapline</a> or <a data-app="exchange">Exchange</a>. Start from <a href="/docs/templates/predict/">up or down</a></p>
+          <h2>Trading and price markets</h2>
+          <p>In high-frequency trading an order has to land while the price still holds. A program can place and cancel orders many times a second here, and the contract matches each in one block. A session has live BTC and XLM prices.</p>
+          <p class="see">Try <a data-app="exchange">Exchange</a> or <a data-app="tapline">Tapline</a>. Start from <a href="/docs/templates/predict/">up or down</a></p>
         </div>
         <dl class="legs">
           <div><dt>Locked</dt><dd>A market, a round or a position</dd></div>
@@ -51,27 +38,14 @@
         </dl>
       </section>
 
-      <section id="auctions" class="case">
-        <div>
-          <h2>Auctions and drops</h2>
-          <p>Bidders sign nothing for a bid, and nobody has to come back to open one. Whoever is outbid gets the money back in the call that opens the bids. Our template takes 150 bids on each lot, one a block.</p>
-          <p class="see">Start from <a href="/docs/templates/auction/">the sealed-bid auction</a></p>
-        </div>
-        <dl class="legs">
-          <div><dt>Locked</dt><dd>The lot, its seller and its top price</dd></div>
-          <div class="up"><dt>On the session</dt><dd>Bids, the reveal, refunds</dd></div>
-          <div><dt>Back on Stellar</dt><dd>The winner and the price</dd></div>
-        </dl>
-      </section>
-
       <section id="payments" class="case">
         <div>
           <h2>Small, frequent payments</h2>
           <p>People deposit once and pay as they go. The operator holds the tokens until they cash out, so keep amounts small.</p>
-          <p class="see">Start from <a href="/docs/templates/budget/">a budget for a program</a>, or read <a href="/docs/tokens/">how tokens move</a></p>
+          <p class="see">Try <a data-app="stream">Stream</a>, or start from <a href="/docs/templates/stream/">its template</a>. <a href="/docs/tokens/">How tokens move</a></p>
         </div>
         <dl class="legs">
-          <div><dt>Locked</dt><dd>Nothing. Tokens are deposited instead</dd></div>
+          <div><dt>Locked</dt><dd>The terms of a stream. A plain transfer locks nothing</dd></div>
           <div class="up"><dt>On the session</dt><dd>Transfers and allowances</dd></div>
           <div><dt>Back on Stellar</dt><dd>One cash-out, to any account</dd></div>
         </dl>
@@ -87,6 +61,32 @@
           <div><dt>Locked</dt><dd>The budget and its rules</dd></div>
           <div class="up"><dt>On the session</dt><dd>Each action, checked against the budget</dd></div>
           <div><dt>Back on Stellar</dt><dd>What was spent, once it's over</dd></div>
+        </dl>
+      </section>
+
+      <section id="auctions" class="case">
+        <div>
+          <h2>Auctions and drops</h2>
+          <p>Bidders get no wallet prompt for a bid, and nobody has to come back to open one. Whoever is outbid gets the money back in the call that opens the bids. Our template takes 150 bids on each lot, one a block.</p>
+          <p class="see">Start from <a href="/docs/templates/auction/">the sealed-bid auction</a></p>
+        </div>
+        <dl class="legs">
+          <div><dt>Locked</dt><dd>The lot, its seller and its top price</dd></div>
+          <div class="up"><dt>On the session</dt><dd>Bids, the reveal, refunds</dd></div>
+          <div><dt>Back on Stellar</dt><dd>The winner and the price</dd></div>
+        </dl>
+      </section>
+
+      <section id="games" class="case">
+        <div>
+          <h2>Games</h2>
+          <p>Every move is a contract call. The rules and the dice are public code.</p>
+          <p class="see">Play <a data-app="outgrow">%CELL%</a>, <a data-app="holdfast">Holdfast</a> or <a data-app="roulette">Roulette</a>. Start from <a href="/docs/templates/dice/">the dice template</a></p>
+        </div>
+        <dl class="legs">
+          <div><dt>Locked</dt><dd>A garden, a table or a character</dd></div>
+          <div class="up"><dt>On the session</dt><dd>Moves, turns on a timer, dice</dd></div>
+          <div><dt>Back on Stellar</dt><dd>A result, a high score or a prize</dd></div>
         </dl>
       </section>
 
@@ -113,13 +113,13 @@
           <li>Real money. This is an unaudited prototype on testnet.</li>
           <li>Secrets. Anyone can read every record and call.</li>
           <li>One record is over 4&nbsp;KB. Split it, or commit a summary.</li>
-          <li>Milliseconds decide between players on different continents. A session runs in one place, and distance adds to every tap. You can run one <a href="/docs/client/#regions">in each region</a>, but their players don't meet.</li>
+          <li>Milliseconds decide between people on different continents. A session runs in one place, and distance adds to every tap. You can run one <a href="/docs/client/#regions">in each region</a>, but their users don't meet.</li>
         </ul>
       </section>
 
       <section id="next">
         <h2>Templates</h2>
-        <pre data-name="In the repository"><code>npm run new -- garden --from dice</code></pre>
+        <pre data-name="In the repository"><code>npm run new -- garden --from stream</code></pre>
         <p class="onward"><a href="/docs/templates/">See the templates</a> or <a href="/docs/quickstart/">start a session</a></p>
       </section>
     </main>

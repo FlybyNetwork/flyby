@@ -28,7 +28,7 @@ export async function ownContracts() {
   return (await (await fetch("/counter.json", { cache: "no-store" })).json()) as { hub: string; operator: number; home: string; app: string };
 }
 
-export async function learnNames(status: Status) {
+export async function learnNames(status: Pick<Status, "network" | "tokens">) {
   if (isTestnet(status)) explorer = "https://testnet.steexp.com";
   for (const { stellar, symbol } of status.tokens) known.set(stellar, symbol);
   const contracts = await ownContracts();
@@ -38,7 +38,7 @@ export async function learnNames(status: Status) {
 }
 
 /** Our own apps go by the names that the foot of the page has. */
-export function learnApps({ hub }: Status, learned: () => void) {
+export function learnApps({ hub }: Pick<Status, "hub">, learned: () => void) {
   return homes(APPS, hub, (address, app) => {
     known.set(address, document.querySelector(`footer [data-app="${app}"]`)!.textContent!);
     learned();
@@ -83,7 +83,7 @@ export function detail(e: Entry) {
     case "cashed_out":
       return `${amount()} to ${short(String(f.to))}`;
     case "signers_changing":
-      return f.calledOff ? "The change is called off" : `They can take over from ledger ${f.from}`;
+      return f.calledOff ? "The change is called off" : f.replaced ? "A later change took its place" : `They can take over from ledger ${f.from}`;
     case "signers_changed":
       return "The list announced before counts from now on";
     case "action_ran":

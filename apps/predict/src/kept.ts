@@ -21,14 +21,6 @@ export async function readKept({ status }: Pick<Flyby, "status">, home: string, 
   return { market, commit };
 }
 
-/** How many seconds a Stellar ledger took on average, over all that the network's server still has: about a week on testnet. */
-export async function ledgerSeconds(network: Flyby["status"]["network"], server: Pick<rpc.Server, "getTransaction"> = openRpc(network)) {
-  // Any answer tells the times, also that there is no such transaction.
-  const { latestLedger, oldestLedger, latestLedgerCloseTime, oldestLedgerCloseTime } = await server.getTransaction("0".repeat(64));
-  const [ledgers, seconds] = [latestLedger - oldestLedger, Number(latestLedgerCloseTime) - Number(oldestLedgerCloseTime)];
-  return ledgers > 0 && seconds > 0 ? seconds / ledgers : undefined;
-}
-
 /** The rows on the page, from top to bottom. */
 export const rowsOf = ({ played, ups, downs, held, owed }: Market) => [
   `${played.toLocaleString("en")}, ${ups.toLocaleString("en")} up and ${downs.toLocaleString("en")} down`,

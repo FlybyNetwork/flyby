@@ -2,7 +2,7 @@
 <meta name="description" content="Save a record to Stellar while it stays on the session, and run code on Stellar after a commit." />
 <article>
 <h1>Commits and actions</h1>
-<p class="lede">A commit saves a record to Stellar while play goes on. An action has the same transaction call a contract there.</p>
+<p class="lede">A commit saves a record to Stellar while the app goes on. An action has the same transaction call a contract there.</p>
 <p>The counter commits its state and offers it as a high score:</p>
 <pre data-src="engine/counter/src/lib.rs"><code>/// Saves the count to Stellar and offers it as a high score there.
 pub fn commit(&amp;mut self, delegation: u64) {

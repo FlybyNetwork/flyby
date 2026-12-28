@@ -104,7 +104,7 @@ state.writeBigUInt64BE(1_000_000n);
 await bad.commit({ app, commits: [{ key, delegation, after: commits, number: commits + 1n, state, release: false }], actions: [] });
 await until("the false count", async () => (await onStellar()) === 1_000_000n);
 const wrong = await newest("committed");
-say(`${now()}  With its own right key, it commits 1,000,000. Stellar takes it, as nobody else has to sign\n${link(wrong)}`);
+say(`${now()}  With its own right key, it commits 1,000,000. The hub takes it, as it wants no other signature here\n${link(wrong)}`);
 await later();
 check((await witness()) === ENDS.differs, "the witness finds it wrong");
 say(`The transaction it names is the false one, ${wrong}. The count on Stellar is still ${(await onStellar()).toLocaleString("en")}: a witness shows a false commit, and doesn't undo it`);

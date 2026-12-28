@@ -15,7 +15,7 @@ export class Player extends Account {
 
   constructor(flyby: Flyby, app: string) {
     const token = engineAddress(flyby.status.tokens[0]!.engine);
-    super(flyby, engineAddress(app), { name: "engulf", start: BigInt(START) * TOKEN, least: BigInt(STAKE), spends: [token] });
+    super(flyby, engineAddress(app), { name: "outgrow", start: BigInt(START) * TOKEN, least: BigInt(STAKE), spends: [token] });
   }
 
   protected override async inPlay() {

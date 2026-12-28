@@ -1,5 +1,5 @@
-use engulf::arena::*;
-use engulf::*;
+use outgrow::arena::*;
+use outgrow::*;
 use flyby_engine::*;
 use flyby_token::ERC20Client;
 use thruput_sdk::stats::gas_remaining;
@@ -23,8 +23,8 @@ fn token() -> ERC20Client {
     ERC20Client::new(&who("token"))
 }
 
-fn game() -> EngulfClient {
-    EngulfClient::new(&who("game"))
+fn game() -> OutgrowClient {
+    OutgrowClient::new(&who("game"))
 }
 
 struct Session {
@@ -40,11 +40,11 @@ impl Session {
         flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
         // `BUILT=1 cargo test` plays what is shipped, in the memory it has there.
         if std::env::var("BUILT").is_ok() {
-            let contract = load_rv32_contract(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine/engulf.rv32a"));
+            let contract = load_rv32_contract(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine/outgrow.rv32a"));
             chain.setup_create_contract(&contract);
             chain.setup_create_deployment(&who("game"), &contract);
         } else {
-            engulf::register_mock_contract(&chain).deploy_contract_to(&who("game"));
+            outgrow::register_mock_contract(&chain).deploy_contract_to(&who("game"));
         }
         let now = chain
             .transact(|tx| tx.call(&who("anyone")).run(get_block_timepoint))
@@ -114,7 +114,7 @@ impl Session {
 
     /// Runs as the contract itself, with its storage at hand.
     fn put(&self, change: impl FnOnce(&mut Arena, &mut Clock, &mut Vec<Dot>) + std::panic::UnwindSafe + 'static) {
-        self.run("game", move || Engulf::put(change)).assert_success();
+        self.run("game", move || Outgrow::put(change)).assert_success();
         self.pass(1);
     }
 
@@ -279,7 +279,7 @@ fn the_largest_way_home_fits_in_a_call_too() {
     }
 }
 
-/// `BUILT=1 cargo test -p engulf -- --ignored --nocapture` prints them.
+/// `BUILT=1 cargo test -p outgrow -- --ignored --nocapture` prints them.
 #[test]
 #[ignore = "a measurement"]
 fn costs() {
@@ -331,8 +331,8 @@ fn costs() {
     measure("one is paid", "operator", step());
 }
 
-fn fails(result: TransactResult, with: EngulfError) {
-    assert_eq!(result.assert_abort_as::<EngulfError>(), with);
+fn fails(result: TransactResult, with: OutgrowError) {
+    assert_eq!(result.assert_abort_as::<OutgrowError>(), with);
 }
 
 fn aim(x: i32, y: i32) -> Wish {
@@ -399,7 +399,7 @@ impl Session {
     }
 }
 
-/// What Stellar gets of a round, as `apps/engulf/stellar` reads it.
+/// What Stellar gets of a round, as `apps/outgrow/stellar` reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Record {
     number: u32,
@@ -509,7 +509,7 @@ fn money_only_moves() {
 }
 
 /// `src/rules.test.ts` plays the same game with the page's copy of the rules, and has to come to the same rows.
-/// `ROWS=1 cargo test -p engulf` writes them anew.
+/// `ROWS=1 cargo test -p outgrow` writes them anew.
 #[test]
 fn the_page_can_check_its_rules_against_these() {
     let mut dice = Dice(21);
@@ -554,7 +554,7 @@ fn the_page_can_check_its_rules_against_these() {
 }
 
 /// `src/game.test.ts` reads the news of this step, and has to find in it what the contract has.
-/// `ROWS=1 cargo test -p engulf` writes them anew.
+/// `ROWS=1 cargo test -p outgrow` writes them anew.
 #[test]
 fn the_page_can_check_what_it_reads_against_this() {
     let s = Session::open(&NAMES);
@@ -709,7 +709,7 @@ fn a_stake_becomes_a_cell_and_comes_back_three_seconds_after_the_wish() {
 #[test]
 fn what_the_house_gives_comes_up_as_dots() {
     let s = Session::open(&["ann", "house"]);
-    fails(s.run("house", || game().give(0)), EngulfError::BadState);
+    fails(s.run("house", || game().give(0)), OutgrowError::BadState);
     s.run("house", || game().give(6 * STAKE)).assert_success();
     s.pass(10);
     assert_eq!((s.held("house"), s.books().waiting), (PURSE - 6 * STAKE as i128, 6 * STAKE));
@@ -907,11 +907,11 @@ fn whoever_is_in_an_arena_that_stopped_can_go_without_a_step() {
     });
     s.enter("cat", 2).assert_success();
     s.tick();
-    fails(leaves("ann"), EngulfError::NotStopped);
+    fails(leaves("ann"), OutgrowError::NotStopped);
     s.pass(STOPPED_MS - 100);
-    fails(leaves("ann"), EngulfError::NotStopped);
+    fails(leaves("ann"), OutgrowError::NotStopped);
     s.pass(100);
-    fails(leaves("dan"), EngulfError::NotAllowed);
+    fails(leaves("dan"), OutgrowError::NotAllowed);
     // Two in one block do not see each other, so one of them is sent again.
     let both = [s.run("ann", || game().leave()), s.run("cat", || game().leave())];
     s.pass(5);
@@ -922,7 +922,7 @@ fn whoever_is_in_an_arena_that_stopped_can_go_without_a_step() {
     assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
     assert_eq!(s.standings(), [Winner { player: who("ann"), worth: (out.worth / CENT) as u32 }]);
     assert_eq!(s.end_of("ann").map(|end| end.out), Some(out));
-    fails(leaves("ann"), EngulfError::NotAllowed);
+    fails(leaves("ann"), OutgrowError::NotAllowed);
     s.assert_whole();
     leaves("cat").assert_success();
     assert_eq!(s.held("cat"), PURSE, "a stake that waits comes back whole");
@@ -931,7 +931,7 @@ fn whoever_is_in_an_arena_that_stopped_can_go_without_a_step() {
     s.enter("dan", 2).assert_success();
     s.tick();
     assert!(s.sitters()[1].is_some_and(|s| s.is_in) && s.sitters()[0].is_none());
-    fails(leaves("bob"), EngulfError::NotStopped);
+    fails(leaves("bob"), OutgrowError::NotStopped);
     s.assert_whole();
 }
 
@@ -1033,12 +1033,12 @@ fn whoever_comes_begins_far_from_those_who_could_eat_them() {
 fn only_its_player_steers_a_seat_and_an_old_call_changes_nothing() {
     let s = Session::open(&["ann", "bob"]);
     s.enter("ann", 0);
-    fails(s.steer("bob", 0, 1, aim(0, 0)), EngulfError::NotAllowed);
-    fails(s.enter("bob", 0), EngulfError::SeatTaken);
-    fails(s.enter("bob", SEATS as u32), EngulfError::SeatTaken);
-    fails(s.enter("ann", 1), EngulfError::AlreadyIn);
+    fails(s.steer("bob", 0, 1, aim(0, 0)), OutgrowError::NotAllowed);
+    fails(s.enter("bob", 0), OutgrowError::SeatTaken);
+    fails(s.enter("bob", SEATS as u32), OutgrowError::SeatTaken);
+    fails(s.enter("ann", 1), OutgrowError::AlreadyIn);
     s.tick();
-    fails(s.enter("ann", 1), EngulfError::AlreadyIn);
+    fails(s.enter("ann", 1), OutgrowError::AlreadyIn);
     s.steer("ann", 0, 5, aim(0, 0)).assert_success();
     s.steer("ann", 0, 4, Wish { leaves: true, splits: 9, ..aim(0, 0) }).assert_success();
     s.tick();
@@ -1064,7 +1064,7 @@ fn a_far_pointer_makes_nobody_faster() {
         let at = std::rc::Rc::new(std::cell::Cell::new(0));
         s.tick();
         let ran = s.run("game", || {
-            let game = thruput_sdk::storage::contract_state_root::<Engulf>();
+            let game = thruput_sdk::storage::contract_state_root::<Outgrow>();
             game.look().pieces[0].at.x
         });
         at.set(ran.assert_return_as::<i32>());
@@ -1401,7 +1401,7 @@ fn a_payment_that_the_token_refuses_stays_owed() {
     s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
     let out = s.tick_to_out();
     assert_eq!(s.books().owed, out.worth);
-    fails(s.run("bob", || game().collect(&who("ann"))), EngulfError::NothingOwed);
+    fails(s.run("bob", || game().collect(&who("ann"))), OutgrowError::NothingOwed);
     s.pass(5);
     s.fill_purse(3, "bob");
     s.run("bob", || token().transfer(&who("game"), STAKE as i128)).assert_success();
@@ -1410,7 +1410,7 @@ fn a_payment_that_the_token_refuses_stays_owed() {
     s.pass(5);
     assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
     assert_eq!(s.books().owed, 0);
-    fails(s.run("bob", || game().collect(&who("ann"))), EngulfError::NothingOwed);
+    fails(s.run("bob", || game().collect(&who("ann"))), OutgrowError::NothingOwed);
 }
 
 #[test]
@@ -1557,10 +1557,10 @@ fn strangers_and_a_second_room_are_refused() {
     let s = Session::new();
     assert!(!s.receive(StellarAddress::Contract([9; 32]), &[]).is_success());
     s.pass(10);
-    fails(s.enter("ann", 0), EngulfError::WrongRoom);
+    fails(s.enter("ann", 0), OutgrowError::WrongRoom);
     s.receive(HOME, &[]).assert_success();
     s.pass(10);
-    fails(s.run("ann", || FlybyTickClient::new(&who("game")).flyby_tick(ROOM)), EngulfError::NotAllowed);
+    fails(s.run("ann", || FlybyTickClient::new(&who("game")).flyby_tick(ROOM)), OutgrowError::NotAllowed);
     s.pass(10);
-    fails(s.run("ann", || FlybyAppClient::new(&who("game")).flyby_release(ROOM)), EngulfError::NotAllowed);
+    fails(s.run("ann", || FlybyAppClient::new(&who("game")).flyby_release(ROOM)), OutgrowError::NotAllowed);
 }

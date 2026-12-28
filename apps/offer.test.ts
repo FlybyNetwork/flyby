@@ -149,6 +149,16 @@ test("each visit writes anew that a name was offered, also while nobody is signe
   assert(written.includes("flyby-name-offered: 1"));
 });
 
+/** Presses `by`, and as the browser does it the menu that is its own opens or closes. */
+function pressFor(signIn: { openName(by: HTMLButtonElement): void }, by = new Element() as unknown as HTMLButtonElement) {
+  const was = by.popoverTargetElement;
+  signIn.openName(by);
+  const its = by.popoverTargetElement as unknown as Element | undefined;
+  if (its && was) (its.ontoggle as (e: object) => void)({ newState: "closed" });
+  else its?.showPopover();
+  return by;
+}
+
 test("opened for the name before the session told any, the menu goes there once it has", async () => {
   await logIn(await open());
   for (const isClosed of [false, true]) {
@@ -157,7 +167,7 @@ test("opened for the name before the session told any, the menu goes there once 
     const { form, input } = { form: menu().querySelector("form")!, input: menu().querySelector("input")! };
     let focused = 0;
     Object.assign(input, { focus: () => focused++ });
-    signIn.openName();
+    pressFor(signIn);
     assert.deepEqual([form.hidden, focused], [true, 0]);
     if (isClosed) (menu().ontoggle as (e: object) => void)({ newState: "closed" });
     isSilent = false;
@@ -179,16 +189,17 @@ test("the menu opened without its name field leaves the offer", async () => {
   assert.equal(button.textContent, OFFER);
 });
 
-test("a press elsewhere on the page opens the menu at the name, however often", async () => {
+test("a press elsewhere on the page opens the menu at the name, and the next one closes it", async () => {
   const guest = await open();
-  guest.signIn.openName();
+  assert.ok(!pressFor(guest.signIn).popoverTargetElement, "nobody is signed in");
   await logIn(guest);
   const { signIn } = await open();
   let focused = 0;
   Object.assign(menu().querySelector("input")!, { focus: () => focused++ });
-  signIn.openName();
-  signIn.openName();
-  assert.equal(focused, 2);
+  const by = pressFor(signIn);
+  assert.deepEqual([by.popoverTargetElement as unknown, focused], [menu(), 1]);
+  pressFor(signIn, by);
+  assert.equal(focused, 1);
   menu().showPopover();
-  assert.equal(focused, 2, "the button alone leads to the address");
+  assert.equal(focused, 1, "the button alone leads to the address");
 });

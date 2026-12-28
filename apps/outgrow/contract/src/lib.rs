@@ -1,10 +1,10 @@
-//! Engulf: one arena for up to sixteen players, whose size is the money they hold. Whoever is eaten loses all of it to
+//! Outgrow: one arena for up to sixteen players, whose size is the money they hold. Whoever is eaten loses all of it to
 //! the eater, and whoever gets out keeps it. A timer moves everyone twenty times a second, by what each last wished.
 //!
 //! Only the timer's steps change the arena. A player's calls write nothing but their own seat, so that all of them can
 //! act in the same block. The tokens held are always those in the arena, in stakes that wait for it, and owed to players.
 //!
-//! On Stellar `stellar/standings` keeps its best players, and `apps/engulf/stellar` its last rounds.
+//! On Stellar `stellar/standings` keeps its best players, and `apps/outgrow/stellar` its last rounds.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -47,7 +47,7 @@ const ROW: usize = 36;
 pub const CENT: u64 = 100_000;
 
 #[contract_exception]
-pub enum EngulfError {
+pub enum OutgrowError {
     AlreadyInitialized = 1,
     NotAllowed = 2,
     /// The room came from a contract other than this game's on Stellar.
@@ -205,7 +205,7 @@ pub struct RoundEvent {
 
 #[thruput_sdk::storage]
 #[cfg_attr(feature = "dev", derive(Debug))]
-pub struct Engulf {
+pub struct Outgrow {
     config: Value<Config>,
     /// The delegation this game runs on. Whoever puts money in writes it exclusively, and so do the timer's last step and
     /// the release: they would not see each other in one block, and the money would stay with nobody to move it.
@@ -245,7 +245,7 @@ fn encode(standings: &[Winner]) -> State {
         bytes.extend_from_slice(&winner.worth.to_be_bytes());
     }
     let state = bytes.as_slice().try_into().ok();
-    state.or_throw(EngulfError::BadState)
+    state.or_throw(OutgrowError::BadState)
 }
 
 /// Ranks a player by the most they ever got out with, and tells whether that changed anything.
@@ -266,7 +266,7 @@ fn rank(standings: &mut Vec<Winner>, player: ContractAddress, worth: u32) -> boo
 }
 
 fn kept(bytes: Vec<u8>) -> Bytes {
-    bytes.try_into().ok().or_throw(EngulfError::BadState)
+    bytes.try_into().ok().or_throw(OutgrowError::BadState)
 }
 
 /// Money in hundreds of its smallest unit, which is as exact as a radius is.
@@ -332,10 +332,10 @@ pub fn side(left: u64) -> i32 {
 /// At a time, so that no sum can overflow.
 pub const MOST_GIVEN: u64 = 1000 * STAKE;
 
-impl Engulf {
+impl Outgrow {
     /// So that the room is still there, with its timer, when this block is over: see `room`.
     fn hold_room(&mut self) {
-        let room = self.open_room().or_throw(EngulfError::WrongRoom);
+        let room = self.open_room().or_throw(OutgrowError::WrongRoom);
         self.room.set_exclusive(&room);
     }
 
@@ -426,7 +426,7 @@ impl Engulf {
         self.tally.set_exclusive(&tally);
     }
 
-    /// The round that just ended, as `apps/engulf/stellar` reads it. `left` is what lies in the arena for the next.
+    /// The round that just ended, as `apps/outgrow/stellar` reads it. `left` is what lies in the arena for the next.
     fn record(&mut self, clock: &Clock, left: u64) -> Data {
         let mut tally = self.tally.get();
         let lives = clock.lives.iter().sum::<u32>() - tally.returned;
@@ -451,7 +451,7 @@ impl Engulf {
         ] {
             bytes.extend_from_slice(&number.to_be_bytes());
         }
-        bytes.as_slice().try_into().ok().or_throw(EngulfError::BadState)
+        bytes.as_slice().try_into().ok().or_throw(OutgrowError::BadState)
     }
 
     /// Tells who is out, owes them what they are worth with their `share` of it, and keeps on Stellar who was worth the most without,
@@ -562,7 +562,7 @@ impl Engulf {
         let parts = bytes.chunks(896);
         let last = parts.len() - 1;
         for (n, part) in parts.enumerate() {
-            let data = part.try_into().ok().or_throw(EngulfError::BadState);
+            let data = part.try_into().ok().or_throw(OutgrowError::BadState);
             log_event(&StepEvent { time: now, is_last: n == last, data });
         }
         let goes_on = clock.here != 0 || !clock.queue.is_empty() || (0..SEATS).any(|n| waits(&clock, n));
@@ -588,12 +588,12 @@ impl Engulf {
     }
 }
 
-#[contract(throws = EngulfError, emits(StepEvent, SeatEvent, OutEvent, RoundEvent))]
-impl Engulf {
+#[contract(throws = OutgrowError, emits(StepEvent, SeatEvent, OutEvent, RoundEvent))]
+impl Outgrow {
     pub fn initialize(&mut self, config: &Config) {
         ensure(
             self.config.try_get().none_if_missing().is_none(),
-            EngulfError::AlreadyInitialized,
+            OutgrowError::AlreadyInitialized,
         );
         self.config.set_exclusive(config);
         let now = millis();
@@ -639,7 +639,7 @@ impl Engulf {
         for n in (0..DOTS).filter(|n| (*n >= DOTS / 2) == (half > 0) && dots[*n].worth > 0) {
             dot(&mut bytes, n, &dots[n]);
         }
-        bytes.as_slice().try_into().ok().or_throw(EngulfError::BadState)
+        bytes.as_slice().try_into().ok().or_throw(OutgrowError::BadState)
     }
 
     pub fn books(&self) -> Books {
@@ -676,14 +676,14 @@ impl Engulf {
     pub fn enter(&mut self, seat: u32) {
         self.hold_room();
         self.wake();
-        ensure((seat as usize) < SEATS, EngulfError::SeatTaken);
+        ensure((seat as usize) < SEATS, OutgrowError::SeatTaken);
         let clock = self.clock.get();
         let sits = |n: u32| self.seat(n).filter(|s| clock.here >> n & 1 == 1 || s.life > clock.lives[n as usize]);
-        ensure(sits(seat).is_none(), EngulfError::SeatTaken);
+        ensure(sits(seat).is_none(), OutgrowError::SeatTaken);
         let player = get_caller();
         let before = self.joined.at(&player).try_get().none_if_missing();
         let is_in = before.and_then(sits).is_some_and(|s| s.player == player);
-        ensure(!is_in, EngulfError::AlreadyIn);
+        ensure(!is_in, OutgrowError::AlreadyIn);
         self.joined.at_mut(&player).set_exclusive(&seat);
         let life = clock.lives[seat as usize] + 1;
         self.seats.at_mut(&seat).set_exclusive(&Seat {
@@ -705,8 +705,8 @@ impl Engulf {
     /// `splits` and `shots` count all of this life, so that none is lost with a call, and `call` numbers its calls.
     #[allow(clippy::too_many_arguments)]
     pub fn steer(&mut self, seat: u32, life: u32, call: u32, aim: Spot, splits: u32, shots: u32, leaves: bool) {
-        let mut mine = self.seat(seat).or_throw(EngulfError::NotAllowed);
-        ensure(mine.player == get_caller(), EngulfError::NotAllowed);
+        let mut mine = self.seat(seat).or_throw(OutgrowError::NotAllowed);
+        ensure(mine.player == get_caller(), OutgrowError::NotAllowed);
         // One that comes late says what they wanted before, maybe in another life.
         if life != mine.life || call <= mine.call {
             return;
@@ -724,7 +724,7 @@ impl Engulf {
     /// Adds the caller's money to what is strewn as dots, from the next step on. Nobody gets it back but by eating.
     pub fn give(&mut self, amount: u64) {
         self.hold_room();
-        ensure(amount > 0 && amount <= MOST_GIVEN, EngulfError::BadState);
+        ensure(amount > 0 && amount <= MOST_GIVEN, OutgrowError::BadState);
         let giver = get_caller();
         self.given.set_exclusive(&(self.given() + amount));
         let token = self.config.get().token;
@@ -733,7 +733,7 @@ impl Engulf {
 
     /// Starts the timer, which stops by itself when nobody is there. Anyone may call this; one that runs is left alone.
     pub fn wake(&mut self) {
-        let room = self.open_room().or_throw(EngulfError::WrongRoom);
+        let room = self.open_room().or_throw(OutgrowError::WrongRoom);
         let tasks = self.config.get().tasks;
         let task = tasks.client().task(&get_current_address(), room);
         if task.is_none_or(|t| millis() > *t.due / 1_000_000 + STOPPED_MS) {
@@ -744,13 +744,13 @@ impl Engulf {
     /// Takes the caller out of an arena that has stopped and pays them at once, or gives back the stake they wait with.
     pub fn leave(&mut self) {
         let (mut clock, seats) = (self.clock.get(), self.all_seats());
-        ensure(millis() > clock.at + STOPPED_MS, EngulfError::NotStopped);
+        ensure(millis() > clock.at + STOPPED_MS, OutgrowError::NotStopped);
         let player = get_caller();
         let sits = |n: &usize| {
             let is_mine = |s: Seat| s.player == player && (clock.here >> n & 1 == 1 || s.life > clock.lives[*n]);
             seats[*n].is_some_and(is_mine)
         };
-        let n = (0..SEATS).find(sits).or_throw(EngulfError::NotAllowed);
+        let n = (0..SEATS).find(sits).or_throw(OutgrowError::NotAllowed);
         if clock.here >> n & 1 == 1 {
             let mut arena = self.arena();
             let outs = arena.take(n, Why::Left).into_iter().collect();
@@ -768,20 +768,20 @@ impl Engulf {
     /// Pays a player what a step could not. Anyone may call this.
     pub fn collect(&mut self, player: &ContractAddress) {
         let mut clock = self.clock.get();
-        ensure(self.pay(&mut clock, *player), EngulfError::NothingOwed);
+        ensure(self.pay(&mut clock, *player), OutgrowError::NothingOwed);
         self.clock.set_exclusive(&clock);
     }
 }
 
 #[contract]
-impl FlybyApp for Engulf {
+impl FlybyApp for Outgrow {
     fn flyby_receive(&mut self, delegation: u64, app: &StellarAddress, _key: Key, state: State, _data: Data) {
         let config = self.config.get();
-        ensure(config.port == get_caller(), EngulfError::NotAllowed);
-        ensure(*app == config.home, EngulfError::Stranger);
-        ensure(self.open_room().is_none(), EngulfError::WrongRoom);
+        ensure(config.port == get_caller(), OutgrowError::NotAllowed);
+        ensure(*app == config.home, OutgrowError::Stranger);
+        ensure(self.open_room().is_none(), OutgrowError::WrongRoom);
         let is_whole = state.as_slice().len().is_multiple_of(ROW);
-        ensure(is_whole, EngulfError::BadState);
+        ensure(is_whole, OutgrowError::BadState);
         self.room.set_exclusive(&delegation);
         self.standings.set(&state);
     }
@@ -790,8 +790,8 @@ impl FlybyApp for Engulf {
     /// lies about, and stakes that waited go back. What lies about with nobody there goes to the house.
     fn flyby_release(&mut self, delegation: u64) {
         let port = self.config.get().port;
-        ensure(get_caller() == port.client().operator(), EngulfError::NotAllowed);
-        ensure(self.open_room() == Some(delegation), EngulfError::WrongRoom);
+        ensure(get_caller() == port.client().operator(), OutgrowError::NotAllowed);
+        ensure(self.open_room() == Some(delegation), OutgrowError::WrongRoom);
         let (mut clock, mut arena, seats) = (self.clock.get(), self.arena(), self.all_seats());
         let mut ground = Ground::new(self.dots());
         self.take_gifts(&mut clock, &mut arena);
@@ -825,15 +825,15 @@ impl FlybyApp for Engulf {
 }
 
 #[contract]
-impl FlybyTick for Engulf {
+impl FlybyTick for Outgrow {
     fn flyby_tick(&mut self, room: u64) -> bool {
-        ensure(self.config.get().tasks == get_caller(), EngulfError::NotAllowed);
+        ensure(self.config.get().tasks == get_caller(), OutgrowError::NotAllowed);
         self.open_room() == Some(room) && self.step()
     }
 }
 
 #[cfg(feature = "dev")]
-impl Engulf {
+impl Outgrow {
     pub fn look(&self) -> Arena {
         self.arena()
     }

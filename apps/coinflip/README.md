@@ -3,14 +3,14 @@
 Double or nothing in test XLM, against somebody who waits with the same stake on the other side, or else against our
 bot. Play it at https://coinflip.flyby.network. The proof of a flip links to its contract on Stellar.
 
-## Why it needs a session
+## What the session adds
 
-The random number may only come after the stake, so a fair flip takes two steps. On Stellar those are two ledgers, about ten
-seconds. On a session they are a few blocks, so a player who leaves the winnings on can flip several times in one ledger. The
-page shows how many, and how long each answer took.
+The random number may only come after the stake, so a fair flip takes two steps. On a session those are a few
+blocks apart, so a player who leaves the winnings on can flip several times in a few seconds. The page shows how many, and how long
+each answer took.
 
-With Soroban's `env.prng()` a flip fits in one ledger. But whoever calls it through their own contract can make the
-transaction fail when they lose, and the player gets no proof to check.
+We don't draw with Soroban's `env.prng()`, in the same step as the stake: whoever calls it through their own contract could make the
+transaction fail when they lose, and the player would get no proof to check.
 
 ## The two contracts
 

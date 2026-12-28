@@ -644,21 +644,30 @@ export class ContractLink implements Link {
     const ask = () => this.me.leave?.(this.seat).then(() => "", String);
     let answer = ask();
     // Whoever was just hit has to stay for a while.
-    const again = async (goesOn: () => boolean, soon?: () => void) => {
-      for (const until = performance.now() + HEAL_MS + SOON_MS; performance.now() < until; answer = ask()) {
-        const why = await Promise.race([answer, new Promise((done) => setTimeout(done, SOON_MS))]);
-        if (typeof why !== "string" || !why.includes("TooSoon")) return;
-        soon?.();
+    const again = async (goesOn: () => boolean, waits?: (why: string) => void) => {
+      let says = "";
+      for (let heard = performance.now(); goesOn(); ) {
+        const why = await Promise.race([answer, new Promise<null>((done) => setTimeout(done, SOON_MS, null))]),
+          isHit = !!why?.includes("TooSoon"),
+          [, kind, reason] = /^(NoAnswer|NotTaken)\b:? ?(.*)/s.exec(why ?? "") ?? [];
+        // Another hit can come at any time, and only the contract knows when they may go. A line that is down is not waited for.
+        if (isHit) heard = performance.now();
+        else if ((why !== null && !kind) || performance.now() - heard >= HEAL_MS) return;
+        if (isHit) says = "You were hit just now, so your soldier has to stay a few seconds longer.";
+        else if (kind === "NotTaken") says = `The session didn't take it: ${reason}.`;
+        else says ||= "The session hasn't answered yet. This can take a few seconds.";
+        waits?.(says);
+        if (why === null) continue;
         await new Promise((done) => setTimeout(done, SOON_MS / 4));
-        if (!goesOn()) return;
+        if (goesOn()) answer = ask();
       }
     };
     let stays = true;
     void again(() => stays);
     net.keep = () => (stays = false);
-    net.leave = (soon) => {
+    net.leave = (waits) => {
       stays = false;
-      return again(() => true, soon);
+      return again(() => true, waits);
     };
   }
 

@@ -31,7 +31,7 @@
 
   <rect class="layer" x="724" y="32" width="244" height="468" rx="10" />
   <text class="name" x="740" y="64">Session</text>
-  <text x="740" y="89">blocks of about 10 ms</text>
+  <text x="740" y="89">10-millisecond blocks</text>
   <rect class="box" x="740" y="110" width="212" height="98" rx="6" />
   <text class="name mid" x="846" y="142">Services</text>
   <text class="mid" x="846" y="167">prices, timers,</text>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Round } from "@flyby/sdk/bindings/stellar/engulf/index.js";
+import type { Round } from "@flyby/sdk/bindings/stellar/outgrow/index.js";
 import { readRounds, rowOf, sumOf } from "./rounds.ts";
 
 const round: Round = {

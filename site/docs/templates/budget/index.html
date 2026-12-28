@@ -5,7 +5,7 @@
   <p class="lede">Give a program its own key, one address it can pay, a spending limit and an end time. What's left goes back to you on Stellar.</p>
   <pre data-name="In the repository"><code>npm start -- --apps budget</code></pre>
   <p>Then open <code>http://localhost:5179</code>. A plain <code>npm start</code> has it too.</p>
-  <p>On the page, a small program buys Bitcoin's price from a shop, one second for 0.01 test XLM, many times between two Stellar ledgers. You could use it for an agent or a subscription.</p>
+  <p>On the page, a small program buys Bitcoin's price from a shop, one second for 0.01 test XLM, one purchase after another. You could use it for an agent or a subscription.</p>
   <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single address often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money. What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
   <section id="terms">
     <h2>Terms</h2>
@@ -53,7 +53,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
       <li>If the shop was away, it goes on from the last block it noted and answers what was paid since. It stays closed until it has read that far. In a busy session that takes the longer, the longer it was away.</li>
       <li>If its note in <code>shop-answered-&lt;contract&gt;.json</code> is gone, it finds only payments among the session's last 20,000 events, and no more than 1,000. Those are the events of all apps, so in a busy session that can be a few minutes.</li>
       <li>What it can't find is noted as <code>missed</code> in the budget's file. That isn't paid back, and the program goes on. The shop compares the budgets once it has read three days of the session's events, which can take minutes after a start. For a budget that is over by then, nothing is noted.</li>
-      <li>If a crash takes the session's last blocks, the shop can skip what is paid in the blocks that replace them. It is noted as missed only when the shop next connects to the session.</li>
+      <li>If a crash takes the session's last blocks, the shop can skip what is paid in the blocks that replace them. It is noted as missed only when the shop next connects to the session, and not at all if the shop had answered as much in the lost blocks.</li>
       <li>If a budget has bought all seconds there are, the next payment waits for the next second.</li>
       <li>What the shop earns stays on the session, with the key in <code>apps/budget/data</code>.</li>
       <li>Run one shop for each copy of the repository. If <code>npm run dev</code> runs beside <code>npm start</code>, both shops write the same <code>shop.json</code>, and the page can say that the shop is closed.</li>

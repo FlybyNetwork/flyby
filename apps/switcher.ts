@@ -11,8 +11,8 @@ list.onkeydown = (e) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
   if (!step) return;
   e.preventDefault();
-  const rows = [...list.querySelectorAll("a")];
-  rows.at((rows.indexOf(document.activeElement as HTMLAnchorElement) + step) % rows.length)!.focus();
+  const rows = [...list.querySelectorAll("a")], from = rows.indexOf(document.activeElement as HTMLAnchorElement);
+  rows.at(from < 0 ? Math.min(step, 0) : (from + step) % rows.length)!.focus();
 };
 document.addEventListener("focusin", ({ target }) => {
   if (!(target as Element).closest("#apps-list, [data-apps]")) list.hidePopover();

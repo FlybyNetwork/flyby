@@ -74,8 +74,8 @@ let stopped: { id: bigint | undefined; why: string } | undefined;
 const GOES_ON = `budget-running-${contracts.app}`;
 /** The payments of the last few seconds: from which budget, and when this page heard of it. */
 let paid: { id: bigint; at: number }[] = [];
-/** About as long as a ledger on Stellar. */
-const LEDGER_S = 5;
+/** How far back the page counts payments. */
+const RECENT_S = 5;
 /** The budgets that are over, by their number on the session, and whether Stellar has paid back the rest. */
 const returned = new Map<bigint, "on its way" | "arrived" | "not seen">();
 /** Those that spent more than was signed, as Stellar says, and those it was asked about. */
@@ -223,9 +223,9 @@ async function findTab() {
 function pace() {
   const why = stopped?.id === session ? stopped?.why ?? "" : "";
   if (!now || now.over) return why;
-  paid = paid.filter(({ at }) => at > performance.now() - LEDGER_S * 1000);
+  paid = paid.filter(({ at }) => at > performance.now() - RECENT_S * 1000);
   const { length } = paid.filter(({ id }) => id === session);
-  const count = `${counted(length)} in the last ${LEDGER_S} seconds, about one Stellar ledger.`;
+  const count = `${counted(length)} in the last ${RECENT_S} seconds.`;
   if (isElsewhere()) return why;
   if (isOn() && !isShopOpen()) return "The program pays nothing until the shop is back.";
   if (isOn() && unanswered() >= MOST_OPEN && quiet() > 3000) return `The program waits until the shop has answered its last ${counted(unanswered())}.${quiet() > GIVES_UP_MS ? " If that takes too long, end the budget to get the rest back." : ""}`;

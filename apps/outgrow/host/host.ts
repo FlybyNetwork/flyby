@@ -1,22 +1,22 @@
-// Runs an Engulf arena through a public Flyby gateway: deploys the game on both sides once and opens its room. After
+// Runs an Outgrow arena through a public Flyby gateway: deploys the game on both sides once and opens its room. After
 // that the game needs no host; this only adds computer players while a person is there. They stake test XLM of their own.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { clientOptions, engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Client as Rounds } from "@flyby/sdk/bindings/stellar/engulf/index.js";
+import { Client as Rounds } from "@flyby/sdk/bindings/stellar/outgrow/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
 import { closeRoom, openRoom, type Room, WASM } from "../../room.ts";
 import { load, save } from "../../saved.ts";
-import { Engulf } from "../src/engulf.ts";
+import { Outgrow } from "../src/outgrow.ts";
 import { calls, Cell, Game, keptOf, methods, type Sitter } from "../src/game.ts";
 import { Life } from "../src/life.ts";
 import { SPARED_MS, TEMPERS, think } from "../src/minds.ts";
 import { SHUT_MS, side, STAKE, type Wish } from "../src/rules.ts";
 
-const CODE = new URL("../../../contracts/engine/engulf.rv32a", import.meta.url);
-const ROUNDS = new URL("../../../contracts/stellar/flyby_engulf.wasm", import.meta.url);
+const CODE = new URL("../../../contracts/engine/outgrow.rv32a", import.meta.url);
+const ROUNDS = new URL("../../../contracts/stellar/flyby_outgrow.wasm", import.meta.url);
 /** With people in the arena, there are this many cells in it, of people and computers. */
 const COMPANY = 7;
 /** They stay this long after the last person, who may come back or watch. */
@@ -78,7 +78,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       }
       const rounds = toEngine(saved.rounds);
       return (at) =>
-        Engulf.v0_1.initialize.invocation(at, gas(), {
+        Outgrow.v0_1.initialize.invocation(at, gas(), {
           config: { port: engineAddress(port), home, rounds, tasks: engineAddress(tasks), token: coin, house: purse.account.address, bots: saved.bots.map((key) => flyby.wallet(Buffer.from(key, "hex")).account.address) },
         });
     },
@@ -163,11 +163,11 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     if (filled === round || Date.now() < fillsAt || saved.deposit) return;
     filled = round;
     try {
-      const { value } = await Engulf.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
+      const { value } = await Outgrow.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
       const inCells = [...(game.frames.at(-1)?.pieces.values() ?? [])].reduce((sum, p) => sum + p.worth, 0);
       const amount = GROUND - (value.arena + value.dots - BigInt(Math.round(inCells)));
       if (amount < TOKEN) return;
-      const isGiven = await send("given", amount, GIVEN_HOURLY, () => run(purse, Engulf.v0_1.give.invocation(at, gas(), { amount }), Engulf.v0_1.give));
+      const isGiven = await send("given", amount, GIVEN_HOURLY, () => run(purse, Outgrow.v0_1.give.invocation(at, gas(), { amount }), Outgrow.v0_1.give));
       if (!isGiven) return report({ kind: "resting", why: "the house has given what it may in an hour" });
       report({ kind: "given", round, amount: Number(amount) / Number(TOKEN) });
     } catch (e) {

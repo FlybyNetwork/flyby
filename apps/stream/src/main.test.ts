@@ -74,6 +74,8 @@ let [endFails, pauseFails]: [Error | undefined, boolean] = [undefined, false];
 let [isLost, onFails] = [false, false];
 /** The session is silent until this is done. */
 let hangs: Promise<void> | undefined;
+/** Answers these itself, if a test decides when. */
+let answers: { end: () => Promise<void>; pause: (paused: boolean) => Promise<void> } | undefined;
 /** What this player has on the session, and what the faucet makes of it. */
 let mine = 5n * TOKEN;
 let topUp = async () => {};
@@ -126,9 +128,11 @@ mock.module("./payer.ts", { namedExports: {
     broke = async ({ session }: { session: bigint }) => (compared.push(session), isBroken);
     end = async () => {
       did.push("end");
+      if (answers) return answers.end();
       if (endFails) throw endFails;
     };
     pause = async (id: bigint, paused: boolean) => {
+      if (answers) return answers.pause(paused);
       if (hangs) await hangs;
       if (pauseFails) throw new Error("No answer");
       if (!paused && onFails) throw new NoAnswer("The session did not answer");
@@ -358,6 +362,77 @@ test("pay that an end has stopped goes on only if nothing was signed, and an end
   endFails = undefined;
   [stream, place, there] = before;
   await look();
+});
+
+test("after ends that they decline, the pay is as the payer last had it, in whatever order all this is pressed and answered", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const before = [stream, place, there] as const;
+  t.after(() => {
+    [stream, place, there] = before;
+    answers = undefined;
+    return look();
+  });
+  const works = (id: string) => !part(id).hidden && !part(id).disabled && part(id).ariaDisabled !== "true";
+  const soon = async () => { for (let i = 0; i < 4; i++) await turn(); };
+  /** The session's calls that wait for an answer, oldest first, and how to decline the end that is asked for. */
+  let calls: { paused: boolean; isTheirs: boolean; hasLanded?: boolean; done: () => void; fail: (e: Error) => void }[] = [];
+  let [decline, isPressing, wants, session]: [(() => void) | undefined, boolean, boolean, bigint] = [undefined, false, false, 1000n];
+  answers = {
+    end: () => new Promise((_, fail) => { decline = () => { decline = undefined; fail(new Error("You did not approve it")); }; }),
+    pause: (paused) => new Promise((done, fail) => { calls.push({ paused, isTheirs: isPressing, done, fail }); }),
+  };
+  const steps = {
+    End: { can: () => works("end"), go: () => part("end").press() },
+    Own: { can: () => works("pause"), go: async () => {
+      [wants, isPressing] = [part("pause").textContent === "Pause", true];
+      part("pause").press();
+      await turn();
+      isPressing = false;
+    } },
+    Decline: { can: () => !!decline, go: () => decline!() },
+    // The page can see what a call did before its answer.
+    Land: { can: () => !!calls[0] && !calls[0].hasLanded, go: () => {
+      calls[0]!.hasLanded = true;
+      stream = { ...stream, paused: calls[0]!.paused ? at(0) : null };
+      return look();
+    } },
+    Answer: { can: () => calls.length > 0, go: () => {
+      const { paused, hasLanded, done } = calls.shift()!;
+      if (!hasLanded) stream = { ...stream, paused: paused ? at(0) : null };
+      done();
+    } },
+    // Only the pause of an end: if the payer's own call fails, or the one that goes on, the page says so.
+    Fail: { can: () => !!calls[0]?.paused && !calls[0].isTheirs && !calls[0].hasLanded, go: () => calls.shift()!.fail(new Error("Not taken")) },
+  };
+  type Step = keyof typeof steps;
+  const run = async (order: Step[]) => {
+    [stream, calls, decline, wants] = [{ ...running(), over: false, paused: null }, [], undefined, false];
+    place = there = { id: 0n, session: session++ };
+    await look();
+    for (const step of order) {
+      await steps[step].go();
+      await soon();
+    }
+    const next = (Object.keys(steps) as Step[]).filter((step) => steps[step].can());
+    while (decline || calls.length) {
+      await steps[decline ? "Decline" : "Answer"].go();
+      await soon();
+    }
+    assert.equal(!!stream.paused, wants, order.join(", "));
+    return next;
+  };
+  // The second end's pause is still to be sent when they press Go on.
+  await run(["End", "Answer", "Decline", "End", "Own", "Answer", "Answer", "Decline"]);
+  // Their own pause is not taken for that of the first end.
+  await run(["End", "Own", "Decline", "Answer", "Answer", "End", "Decline"]);
+  let orders: Step[][] = [[]];
+  for (let length = 0; length <= 4; length++) {
+    const longer: Step[][] = [];
+    for (const order of orders) {
+      for (const step of await run(order)) longer.push([...order, step]);
+    }
+    orders = longer;
+  }
 });
 
 test("an end that isn't signed frees the page while the session is silent, and one can be asked for once the time is up", async (t) => {

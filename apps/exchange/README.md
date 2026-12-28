@@ -2,18 +2,14 @@
 
 An order book for test XLM and TESTUSD, a dollar we made up. One contract on a session holds the book and matches the orders.
 
-| The same offer, 20 times | Exchange | Stellar's own order book |
-| --- | --- | --- |
-| Placed | 66 ms | 4.1 s |
-| Cancelled | 65 ms | 3.5 s |
+From a home, an offer took 66 ms to place and 65 ms to cancel: medians of 20 on our public session, on 28 December 2026, from before the
+call was signed until its result was known. [Every transaction](../../evidence/offers.txt), and [the script](../../evidence/offers.ts), which
+sends the same offers to Stellar's own order book too.
 
-Medians from a home on 28 December 2026, from before the call was signed until its result was known. On our public session and on Stellar's
-test network, in turn. Those to Stellar were sent at random moments between two ledgers. [Every transaction](../../evidence/offers.txt), and [the script](../../evidence/offers.ts).
+## What the session adds
 
-## Why it needs a session
-
-- Whoever keeps offers in a book has to take them back when the price moves, or somebody trades on the old ones. On Stellar that waits for the
-  next ledger.
+- Whoever keeps offers in a book has to take them back when the price moves, or somebody trades on the old ones. Here a cancelled offer is
+  gone as soon as the session has the call.
 - An offer costs nothing to place or cancel, and the page signs it without asking.
 
 Stellar's own order book is the better one for real money: validators check each trade, and nobody holds yours for you.

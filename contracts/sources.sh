@@ -3,7 +3,8 @@
 # sources.txt, and CI compares: a contract changed without a build would ship as it was.
 set -eu
 cd "$(dirname "$0")/.."
-[ $# -gt 0 ] || set -- engine stellar apps/*/contract apps/*/stellar contracts/engine contracts/stellar
+# A folder without a Cargo.toml is left over from an app that is gone.
+[ $# -gt 0 ] || set -- engine stellar $(ls apps/*/contract/Cargo.toml apps/*/stellar/Cargo.toml | sed 's#/Cargo.toml$##') contracts/engine contracts/stellar
 for dir; do
   # Files that git tracks, or would, without the tests. Sorted by byte on every system.
   files=$(git ls-files --cached --others --exclude-standard "$dir" |
