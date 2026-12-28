@@ -40,6 +40,11 @@ import region.Caddyfile
 	redir {$VITE_TAPLINE}{uri} permanent
 }
 
+{$WWW_TAPLINEHERE:tapline-here.localhost} {
+	import door
+	redir {$VITE_TAPLINE}{uri} permanent
+}
+
 {$WWW_ENGULF:engulf.localhost} {
 	import door
 	redir {$VITE_OUTGROW}{uri} permanent

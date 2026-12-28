@@ -13,6 +13,8 @@ x-names: &names
   VITE_TAPLINE: https://tapline.trade
   WWW_FLYBY: https://www.flyby.network
   WWW_TAPLINE: https://www.tapline.trade
+  # Where the other apps are, for who types it.
+  WWW_TAPLINEHERE: https://tapline.flyby.network
   # Outgrow's name before.
   WWW_ENGULF: https://engulf.flyby.network
   VITE_OUTGROW: https://outgrow.flyby.network
