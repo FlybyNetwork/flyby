@@ -155,7 +155,7 @@ export class Game {
     // It lands in the transaction that answers it.
     const landed = rolls.events.find(({ blockHeight }) => blockHeight === answered?.blockHeight);
     if (asked && !landed) return;
-    if (!asked || !answered || !landed) throw new Told("Too many others have rolled since, so it can't be checked any more.");
+    if (!asked || !answered || !landed) throw new Told("Too many others have rolled since, or it never reached the session, so it can't be checked.");
     const { value } = answered.fields;
     // As `face` in contract/src/lib.rs.
     const first = new DataView(value.buffer, value.byteOffset).getUint32(0);

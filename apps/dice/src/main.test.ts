@@ -301,13 +301,13 @@ test("one who is in the table is asked once, and signs in and signs only if they
 test("a player hears before they sign in what becomes of the game that the account has here, and only then goes along", async () => {
   assert.doesNotMatch(options.line, /before/);
   localStorage.setItem(`${key().replace("test-", "")}-GOTHER`, "{}");
-  assert.match(options.line, /you go on with its game, and the one you have now is back when you log out\.$/);
+  assert.match(options.line, /you go on with that game\. The one you have now is back when you log out\.$/);
   assert.equal(options.goesAlong(), false);
   assert.equal(asked!.goesAlong, true);
   [table.at(-1)!.account, holder, signIn.who, closes] = [undefined, undefined, undefined, true];
   await look();
   await press("keep");
-  assert.match(asked!.line, /you play on here, and a game it left open or a best round it didn't keep is lost\.$/);
+  assert.match(asked!.line, /you go on with the game you have now\. The account's open game, or a best round it didn't keep, is lost\.$/);
   assert.deepEqual([asked!.goesAlong, options.goesAlong()], [true, false]);
   closes = false;
 });
@@ -327,12 +327,12 @@ test("a roll that gets no answer says how to keep the score", async () => {
 test("the score is on its way at once, and the next game waits until the score is home", async () => {
   calls.length = 0;
   await press("home");
-  assert.equal(text("notice"), "Bringing your game home to Stellar.");
+  assert.equal(text("notice"), "Your record is on its way back to Stellar.");
   assert.equal(text("score"), "22");
   next = 3;
   await press("roll");
   assert.deepEqual(calls, ["home"]);
-  assert.match(text("notice"), /goes home first/);
+  assert.match(text("notice"), /has to reach Stellar first/);
   home.resolve(true);
   await settled();
   assert.deepEqual(calls, ["home", "start", "roll"]);
@@ -362,7 +362,7 @@ test("a session that does not let go of the score says so, also to whoever waits
   await press("roll");
   home.resolve(false);
   await settled();
-  assert.match(text("notice"), /Keep this page open: about an hour/);
+  assert.match(text("notice"), /Keep this page open\. About an hour/);
   assert.deepEqual(calls, []);
 });
 
@@ -375,7 +375,7 @@ test("a roll that lands after the game was ended changes nothing", async () => {
   isLost = false;
   await press("home");
   landed(5, 8, 0);
-  assert.deepEqual([text("notice"), text("pot")], ["Bringing your game home to Stellar.", "0"]);
+  assert.deepEqual([text("notice"), text("pot")], ["Your record is on its way back to Stellar.", "0"]);
   home.resolve(true);
   await settled();
 });
@@ -446,7 +446,7 @@ test("whoever only looks sends nothing, also when a game is open", async () => {
   opens.resolve();
   await press("roll");
   await press("home");
-  assert.equal(text("notice"), "Your game is home on Stellar.");
+  assert.equal(text("notice"), "Your record is back on Stellar.");
   next = 3;
   for (const id of ["roll", "bank"]) {
     [calls.length, isAway, proven] = [0, true, 3];
@@ -521,9 +521,23 @@ test("after a reload this tab's last roll can be checked if it was sent and no o
   assert.deepEqual([both.asked, isUp(5)], [undefined, true]);
   [isLast, isUnsent] = [true, true];
   sessionStorage.setItem("dice-last-roll", JSON.stringify({ delegation: "7", seed: "0b", key: [5] }));
-  assert.equal((await load("unsent")).asked, undefined);
+  const unsent = await load("unsent");
+  assert.equal(unsent.asked?.seed, "0b", "it may be on its way");
+  const late = async () => {
+    timers.findLast(({ ms }) => ms === 3000)!.then();
+    await settled();
+  };
+  await late();
+  assert.equal(unsent.asked, undefined);
   assert.equal(sessionStorage.getItem("dice-last-roll"), null);
-  [isAway, isUnsent] = [false, false];
+  // It gets there after the first look.
+  sessionStorage.setItem("dice-last-roll", JSON.stringify({ delegation: "7", seed: "0c", key: [5] }));
+  const slow = await load("slow");
+  [isUnsent, proven] = [false, undefined];
+  await lands(6);
+  await late();
+  assert.deepEqual([slow.asked?.seed, isUp(6)], ["0c", true]);
+  isAway = false;
 });
 
 test("a roll that was refused leaves nothing for one of another tab", async () => {

@@ -91,9 +91,9 @@ const signIn = startSignIn({
   name: "Dice",
   get line() {
     const others = (!mine || now || best()) && Object.keys(localStorage).some((place) => place.startsWith(THEIRS));
-    const then = !others ? "" : ` If it has played in this browser before, ${isKeeping
-      ? "you play on here, and a game it left open or a best round it didn't keep is lost."
-      : "you go on with its game, and the one you have now is back when you log out."}`;
+    const then = !others ? "" : ` If you've played with that account in this browser before, ${isKeeping
+      ? "you go on with the game you have now. The account's open game, or a best round it didn't keep, is lost."
+      : "you go on with that game. The one you have now is back when you log out."}`;
     return `One signature puts your best round on Stellar under your account.${then}`;
   },
   goesAlong: () => isKeeping,
@@ -218,7 +218,7 @@ function funded() {
         return await game.fund();
       } catch (e) {
         console.warn(e);
-        say(e instanceof FaucetEmpty ? "The faucet is empty for now." : "The session does not answer.");
+        say(e instanceof FaucetEmpty ? "The faucet is empty for now." : "The session isn't answering.");
         for (let left = REST_S; left > 0; left--) {
           more(`Next try in 0:${String(left).padStart(2, "0")}`, true);
           await new Promise((done) => setTimeout(done, 1000));
@@ -265,15 +265,18 @@ function current() {
   if (!now) throw new Told("Your game was ended in another tab. Roll to start a new one.");
   return now;
 }
+/** A roll sent just before a reload is on the session after this long, if it ever gets there. */
+const LATE_MS = 3000;
 /** Finds out if this page's last roll is still the last of the game, as another tab may have rolled since, or it was never sent. */
-async function recall() {
+async function recall(isLate = false) {
   const roll = game.asked;
   if (!roll) return;
   // Without an answer it can still be checked later.
-  const found = await game.proof().catch((e) => (e instanceof Told ? { isLast: false, face } : void console.warn(e)));
+  const found = await game.proof().catch((e) => (e instanceof Told ? null : void console.warn(e)));
   // One that is in the air leads here again when it lands.
-  if (!found || game.asked !== roll || rolling || !now) return;
-  if (!found.isLast) {
+  if (found === undefined || game.asked !== roll || rolling || !now) return;
+  if (!found && !isLate) return void setTimeout(() => recall(true), LATE_MS);
+  if (!found?.isLast) {
     game.asked = undefined;
     remember();
   } else if (!now.rolling) land(found.face);
@@ -367,7 +370,7 @@ on("roll", "Rolling", async () => {
   draw();
   try {
     if (!now) {
-      say(ending ? "Your last game goes home first, then the next one starts." : "Starting a game. Stellar takes about 10 seconds.");
+      say(ending ? "Your last game has to reach Stellar first. Then the next one starts." : "Starting a game. Stellar takes about 10 seconds.");
       const opened = open();
       draw();
       await opened;
@@ -411,7 +414,7 @@ on("bank", "", async () => {
   play("banked");
   say(`${was.pot} banked.`);
   const isBest = best() > kept;
-  more(isBest ? "Your best reaches Stellar in 10 to 40 seconds. A ledger closes about every 5, and the apps here take turns." : "", isBest);
+  more(isBest ? "Your best round reaches Stellar in 10 to 40 seconds. A ledger closes about every 5 seconds, and our apps take turns." : "", isBest);
   draw();
   await guess.until(game.bank, () => { more(""); if (now === banked) [now, rolls, banking] = [was, had, undefined]; }, again);
   // Another tab may have banked this pot, or gone on.
@@ -427,9 +430,9 @@ on("home", "", async () => {
   ending = (async () => {
     let [said, stuck] = ["", ""];
     try {
-      if (await game.bringHome()) said = "Your game is home on Stellar.";
+      if (await game.bringHome()) said = "Your record is back on Stellar.";
       else {
-        said = stuck = "Stellar has your request, but the session doesn't answer. Keep this page open: about an hour after you first asked, a button here takes back what last reached Stellar.";
+        said = stuck = "Stellar has your request, but the session doesn't answer. Keep this page open. About an hour after you first asked, a button here lets you take back the record that last reached Stellar.";
       }
     } catch (e) {
       said = whyNot(e);
@@ -444,13 +447,13 @@ on("home", "", async () => {
     draw();
     return stuck;
   })();
-  return "Bringing your game home to Stellar.";
+  return "Your record is on its way back to Stellar.";
 });
-on("back", "Taking back what last reached Stellar", async () => {
+on("back", "Taking back your record", async () => {
   await game.takeBack();
   rolls = [];
   await Promise.all([again(), stellar()]);
-  return heard("Your game is home on Stellar.");
+  return heard("Your record is back on Stellar.");
 });
 
 /** Puts the player's best round under their account. They sign in first, if nobody is, and then sign once. */
@@ -528,7 +531,7 @@ $("proof").addEventListener("beforetoggle", async (e) => {
       draw();
     }
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
-    $("sum").innerHTML = `<b>${value.slice(0, 8)}</b> is ${first.toLocaleString("en")}. Divided by 6 it leaves ${first % 6}, and one more is <b>${1 + first % 6}</b>.`;
+    $("sum").innerHTML = `The first eight digits, <b>${value.slice(0, 8)}</b>, are the number ${first.toLocaleString("en")}. Divided by 6, that leaves ${first % 6}. Add one for the roll: <b>${1 + first % 6}</b>.`;
     $("seed").textContent = seed;
     $("key").textContent = key;
     $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}`;
@@ -536,7 +539,7 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     else tell("This roll does not check out. Your seed and the operator's key do not give this number.", "wrong");
   } catch (why) {
     console.warn(why);
-    tell(why instanceof Told ? why.message : "The session doesn't answer, so it can't be checked right now.", "");
+    tell(why instanceof Told ? why.message : "The session isn't answering, so it can't be checked right now.", "");
   }
 });
 
