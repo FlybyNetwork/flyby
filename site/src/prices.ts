@@ -15,15 +15,19 @@ const ASK_MS = 3000;
 const LEAST = 0.0004;
 /** The page asks for the past in so many parts, one a second, as visitors behind one address share a limit. The SDK asks again for what is refused. */
 const PARTS = 3;
-/** Reads of Stellar that fail in a row before the page says so: one may get lost. */
-const FAILS = 3;
+/** After this long without an answer from Stellar the page says so: one may get lost, or be slow. */
+const SILENT_MS = 15_000;
 /** A price not posted for this long has stopped. */
 const QUIET_MS = 5000;
 
 interface Mark { at: number; price: number }
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+const linked = new URLSearchParams(location.search).get("feed");
 // The guard needs Stellar alone, so it doesn't wait for the session.
-void askGuard("BTC", "USD");
+const [first, other] = (linked && /^\w{1,32}\/\w{1,32}$/.test(linked) ? linked : "BTC/USD").split("/") as [string, string];
+void askGuard(first, other);
 
 const flyby = await (async () => {
   for (;;) {
@@ -32,7 +36,7 @@ const flyby = await (async () => {
     } catch (e) {
       $("fast-note").textContent = `${e instanceof NotTaken ? "Too many calls from your network" : "The session isn't answering"}. Trying again`;
       $("slow-note").textContent = "Its address comes from the session";
-      await new Promise((done) => setTimeout(done, ASK_MS));
+      await wait(ASK_MS);
     }
   }
 })();
@@ -43,7 +47,7 @@ async function findOracle() {
   if (oracle) return oracle;
   const { home } = (await (await fetch("/oracle.json")).json()) as { home: string };
   oracle = new Oracle({ contractId: home, ...readOptions(network) });
-  $<HTMLAnchorElement>("commits").href = `/explorer/?contract=${home}`;
+  $<HTMLAnchorElement>("commits").href = `/explorer/?contract=${home}#lookup`;
   // Only testnet has an explorer.
   if (isTestnet(flyby.status)) {
     const address = $<HTMLAnchorElement>("home");
@@ -89,9 +93,10 @@ function show(feed: (typeof feeds)[number]) {
         filled = true;
         const part = SPAN_MS / PARTS;
         for (let i = 0; i < PARTS; i++) {
-          if (i) await new Promise((done) => setTimeout(done, 1000));
+          if (i) await wait(1000);
           if (!open) return;
-          const kept = await lately(flyby.client, address, at - i * part, part / 1000).catch(() => undefined);
+          const read = () => lately(flyby.client, address, at - i * part, part / 1000);
+          const kept = await read().catch(() => wait(1000).then(read)).catch(() => undefined);
           // What is older would leave a gap. The next connection asks again.
           if (!kept) {
             filled = false;
@@ -112,20 +117,27 @@ function show(feed: (typeof feeds)[number]) {
 
   const [base, quote] = feed.name.split("/") as [string, string];
   void askGuard(base, quote, !isTestnet(flyby.status));
-  let fails = 0;
+  /** Since when Stellar has been asked without an answer that is of use, and what is wrong. */
+  let asking: number | undefined;
+  let trouble = "Stellar isn't answering";
   async function ask() {
     while (open) {
-      if (!document.hidden) {
+      if (document.hidden) asking = undefined;
+      else {
+        asking ??= performance.now();
         let failed = "The oracle's address didn't load. Trying again";
         try {
           const contract = quote === "USD" ? await soon(findOracle()) : undefined;
           failed = "Stellar isn't answering";
-          const last = contract && (await soon(contract.last_save({ asset: { tag: "Other", values: [base] } }))).result;
+          const answer = contract && (await soon(contract.last_save({ asset: { tag: "Other", values: [base] } })));
+          failed = "The oracle's call failed";
+          const last = answer?.result;
           if (!open) return;
-          fails = 0;
+          asking = undefined;
+          trouble = "Stellar isn't answering";
           if (last) {
             posted = { price: Number(last.price) / 1e8, seconds: Number(last.second) };
-            tell(posted);
+            tell({ price: last.price * 10n ** 6n, seconds: posted.seconds });
             const [low, high] = [last.low, last.high].map((p) => dollars(Number(p) / 1e8, Number(last.price) / 1e8));
             const span = Number(last.second - last.since) + 1;
             $("slow-range").textContent = `Between ${low} and ${high} in the ${span === 1 ? "second" : `${span} seconds`} before`;
@@ -135,11 +147,11 @@ function show(feed: (typeof feeds)[number]) {
             if (before?.price !== posted.price) stair.push({ at: performance.now() - ago, price: posted.price });
           } else $("slow-note").textContent = "The oracle doesn't have this one";
         } catch {
-          fails++;
+          trouble = failed;
           if (open && !posted) $("slow-note").textContent = failed;
         }
       }
-      await new Promise((done) => setTimeout(done, ASK_MS));
+      await wait(ASK_MS);
     }
   }
   void ask();
@@ -166,7 +178,7 @@ function show(feed: (typeof feeds)[number]) {
     if (posted) {
       $("slow").textContent = dollars(posted.price);
       const age = Math.max(0, Math.round(Date.now() / 1000 - posted.seconds));
-      $("slow-note").textContent = `${fails < FAILS ? "From" : "Stellar isn't answering. Price from"} ${age} ${age === 1 ? "second" : "seconds"} ago`;
+      $("slow-note").textContent = `${asking && now - asking > SILENT_MS ? `${trouble}. Price from` : "From"} ${age} ${age === 1 ? "second" : "seconds"} ago`;
     }
     const all = [...run, ...stair].map((m) => m.price);
     if (!all.length) return;
@@ -207,7 +219,6 @@ const buttons = feeds.map((feed) => {
   return button;
 });
 $("feeds").append(...buttons);
-const linked = new URLSearchParams(location.search).get("feed");
 const found = feeds.findIndex((feed) => feed.name === linked);
 buttons[Math.max(0, found)]?.click();
 $("absent").hidden = linked === null || found >= 0;

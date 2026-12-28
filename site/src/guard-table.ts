@@ -10,8 +10,8 @@ const GUARD_MS = 15_000;
 export const EXPLORER = "https://testnet.steexp.com";
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 
-/** Our price on Stellar, of the feed that is shown. */
-let posted: { price: number; seconds: number } | undefined;
+/** Our price on Stellar, of the feed that is shown, with the guard's 14 decimals: as a fraction it would be rounded. */
+let posted: { price: bigint; seconds: number } | undefined;
 export const tell = (last: typeof posted) => void (posted = last);
 
 /** Only testnet has one, as other networks have no other oracles. */
@@ -30,7 +30,7 @@ async function findGuard() {
 
 const table = $("guard-table");
 /** The cells with a time, and when the guard was heard last. */
-let times: { cell: HTMLElement; second: number; ours?: number }[] = [];
+let times: { cell: HTMLElement; second: number; ours?: bigint }[] = [];
 let heard = 0;
 /** What the guard is asked for now, and the number of that turn: the loop of an earlier one ends. */
 let asked = "";
@@ -82,17 +82,18 @@ export async function askGuard(base: string, quote: string, isAlone = false) {
       const { price, note, rows } = read(look);
       say(note);
       times = [];
-      table.querySelector("tbody")!.replaceChildren(...rows.map((row) => {
+      table.querySelector("tbody")!.replaceChildren(...rows.map((row, i) => {
         const line = document.createElement("tr");
         const cell = () => line.appendChild(document.createElement("td"));
         const [name, cost, from, state] = [cell(), cell(), cell(), cell()];
         name.append(Object.assign(document.createElement("a"), { href: `${EXPLORER}/contract/${row.address}`, title: row.address, textContent: row.name }));
         cost.textContent = row.price === undefined ? "–" : dollars(row.price);
         if (row.seconds === undefined) from.textContent = "–";
-        else times.push({ cell: from, second: row.seconds, ours: row.name === "Ours" ? row.price : undefined });
+        else times.push({ cell: from, second: row.seconds, ours: row.name === "Ours" ? look.answers[i]!.last.price : undefined });
         state.textContent = row.note;
         return line;
       }));
+      table.querySelector("caption")!.textContent = `${base}/USD`;
       table.querySelector("tfoot th")!.textContent = `${base} price`;
       table.querySelector("tfoot td")!.textContent = price === undefined ? "None now" : dollars(price);
       table.hidden = !rows.length;

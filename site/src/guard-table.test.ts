@@ -23,7 +23,9 @@ Object.assign(globalThis, {
   setInterval() {},
   fetch: async () => Response.json({ guard: "GUARD", worth: "TX" }),
 });
-mock.timers.enable({ apis: ["setTimeout"] });
+/** Half a minute into a minute. */
+const NOW = 1_800_000_030;
+mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW * 1000 });
 
 /** What was asked of the guard, each to be answered by the test. */
 const asks: { asset: string; answer: (result: () => object) => void; fail: () => void }[] = [];
@@ -35,7 +37,8 @@ class Guard {
 mock.module("@flyby/sdk", { namedExports: { ...sdk } });
 mock.module("@flyby/sdk/bindings/stellar/guard/index.js", { namedExports: { Client: Guard } });
 mock.module(new URL("./pulse.ts", import.meta.url).href, { namedExports: { soon: (answer: Promise<unknown>) => answer } });
-const { askGuard } = await import("./guard-table.ts");
+const PRICE = 6512345678904n;
+const { askGuard, tell } = await import("./guard-table.ts");
 
 const says = (dollars: number) => () => {
   const price = BigInt(dollars) * 10n ** 14n;
@@ -63,6 +66,7 @@ test("an answer that comes after another feed was picked is not shown", async ()
   lumen!.answer(says(2));
   await settled();
   assert.equal(shown(), "XLM price $2.00000");
+  assert.equal(part("guard-table").querySelector("caption").textContent, "XLM/USD");
   // Nor does the first feed go on being asked for.
   assert.equal((await again()).asset, "XLM");
   assert.equal(asks.length, 0);
@@ -80,4 +84,20 @@ test("a call that fails in the guard is not told as one that Stellar did not ans
   (await again()).answer(says(50_000));
   await settled();
   assert.equal(shown(), "BTC price $50,000.00");
+});
+
+test("ours has the second of the same price on Stellar, whatever its digits", async () => {
+  // As fractions, with 8 decimals and with 14, these two are not the same number.
+  const last = PRICE * 10n ** 6n;
+  assert.notEqual(Number(last) / 1e14, Number(PRICE) / 1e8);
+  const ours = { source: { kind: { tag: "Flyby" }, address: "Flyby" }, last: { price: last, timestamp: BigInt(NOW - 30) }, state: { tag: "Counted" } };
+  const from = () => part("guard-table").querySelector("tbody").children[0]!.children[2]!.textContent;
+  tell({ price: last + 1n, seconds: NOW - 2 });
+  (await again()).answer(() => ({ median: last, answers: [ours] }));
+  await settled();
+  assert.equal(from(), "30 seconds ago");
+  tell({ price: last, seconds: NOW - 2 });
+  (await again()).answer(() => ({ median: last, answers: [ours] }));
+  await settled();
+  assert.equal(from(), "2 seconds ago");
 });
