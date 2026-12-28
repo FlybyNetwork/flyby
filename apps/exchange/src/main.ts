@@ -842,11 +842,14 @@ async function addMore(isResuming = false) {
       putIn.begin(now)(now + START * LOTS_PER_XLM * (prices.at(-1)?.price ?? NaN));
     }, isResuming);
     go(HEAD, "Stellar has it. It's in your balance in a few seconds.");
-    for (let [was, end] = [money.xlm, Date.now() + 90_000]; ; was = money.xlm) {
+    for (let [was, end] = [money.xlm, Date.now() + (isResuming ? 20_000 : 90_000)]; ; was = money.xlm) {
       await new Promise((done) => setTimeout(done, 500));
       await look().catch(console.warn);
       if (money.xlm - was >= (BigInt(START) * TOKEN) / 2n) break;
-      if (Date.now() > end) throw new Error("The deposit has not arrived");
+      if (Date.now() < end) continue;
+      // One from before a reload may have been here already.
+      if (isResuming) break;
+      throw new Error("The deposit has not arrived");
     }
     if (line) line.textContent = `Deposited ${START} XLM from Stellar`;
     go("Deposited", `${START.toLocaleString("en")} XLM is here.`);
@@ -865,6 +868,10 @@ $("more").onclick = () => {
 $("deposit").onclick = () => {
   if ($("deposit").ariaDisabled !== "true") void bring();
 };
+// The keyboard scrolls the list, which has no bar to scroll it back.
+$("trades").addEventListener("focusout", (e) => {
+  if (!$("trades").contains(e.relatedTarget as Node | null)) $("trades").scrollTop = 0;
+});
 signIn.onChange(() => void showMine());
 showCards();
 
@@ -900,7 +907,7 @@ function showKept() {
   const link = (text: string, href?: string) => (href ? Object.assign(document.createElement("a"), { href, target: "_blank", textContent: text }) : text);
   $("saved").replaceChildren(...(market
     ? ["Saved ", link("", kept!.commit && keptAt.tx?.(kept!.commit.tx)), " in the market's ", link("contract", keptAt.home), ", for other contracts to read."]
-    : [isKeptSilent ? "Stellar isn't answering. This page asks again." : "Nothing is saved yet. The first save comes within ten minutes."]));
+    : [isKeptSilent ? "Stellar isn't answering. This page asks again." : "Nothing is saved yet. A save comes about a minute after a trade."]));
   showSaved();
 }
 
@@ -951,9 +958,13 @@ async function open() {
   };
 
   const readBook = keeping(async () => {
-    const { value } = await Exchange.v0_1.depth.view({ client, address: app, args: undefined });
+    const [{ value }, makers] = await Promise.all([
+      Exchange.v0_1.depth.view({ client, address: app, args: undefined }),
+      Exchange.v0_1.orders.view({ client, address: app, args: { owner: engineAddress(market.maker) } }),
+    ]);
     const side = (levels: { price: bigint; lots: bigint }[]) => levels.map((l) => ({ price: Number(l.price), lots: Number(l.lots) }));
     [bids, asks] = [side(value.bids), side(value.asks)];
+    ours = { bids: side(makers.value.bids), asks: side(makers.value.asks) };
     isBookRead = true;
     showNow();
   }, 80);
@@ -1044,7 +1055,6 @@ async function open() {
         const change = BookEvent.decode(e) ?? PushedOutEvent.decode(e);
         if (!change) continue;
         book = true;
-        if (change.topics.owner.join() === maker) void makers();
         if (change.topics.owner.join() !== me) continue;
         player.changed(BigInt(e.block));
         own = true;
@@ -1101,13 +1111,6 @@ async function open() {
   $("cash").onclick = () => void cashOut("XLM");
   $("cash-dollars").onclick = () => void cashOut("TESTUSD");
   void pressedBefore();
-  const makers = keeping(async () => {
-    const { value } = await Exchange.v0_1.orders.view({ client, address: app, args: { owner: engineAddress(market.maker) } });
-    const side = (orders: { price: bigint; lots: bigint; until: bigint }[]) => orders.map((o) => ({ price: Number(o.price), lots: Number(o.lots) }));
-    ours = { bids: side(value.bids), asks: side(value.asks) };
-    showBook();
-  }, 100);
-  void makers();
   if (market.home) void followKept(flyby, market.home);
   setInterval(() => {
     showChain();
@@ -1117,10 +1120,7 @@ async function open() {
     const text = quiet ? "The price has stopped. Your offers stay in the book, and this page goes on once it's back." : prices.length ? "" : "Opening the order book";
     if ($("closed").textContent !== text) $("closed").textContent = text;
     // An offer whose time is over leaves without an event.
-    if (!document.hidden) {
-      void readBook();
-      void makers();
-    }
+    if (!document.hidden) void readBook();
   }, 1000);
 }
 
