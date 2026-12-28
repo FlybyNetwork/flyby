@@ -500,6 +500,22 @@ test("however many payments came while it slept, only the last ones are written 
   assert.deepEqual([kept, orders.length, orders.at(-1)], [2, 16, `7/${order - 1n}`]);
 });
 
+test("prices that were kept for all contracts together before still show, but not at another purchase of the same number", async () => {
+  await visit(undefined);
+  const time = 1_766_900_000_000n;
+  localStorage.setItem(`budget-answers-${toBase58(shop)}`, JSON.stringify({ [`7/${time}`]: "1", "7/2": "1" }));
+  await visit(running(), mine);
+  const orders = [time, 2n];
+  mock.method(PayEvent, "decode", (event: { order: bigint }) => ({ topics: { to: shop, budget: 7n }, fields: { order: event.order, amount: TOKEN / 100n } }));
+  mock.method(flyby.client, "getEvents", async () => ({ events: orders.map((order) => ({ event: { order } })), nextCursor: null, latestIndexedBlockHeight: 1n }));
+  await again();
+  await again();
+  const [key] = Object.keys(localStorage).filter((name) => name.startsWith("budget-answers-") && name !== `budget-answers-${toBase58(shop)}`);
+  const kept = JSON.parse(localStorage.getItem(key!)!);
+  assert.equal(kept[`7/${time}`], "1");
+  assert.notEqual(kept["7/2"], "1");
+});
+
 test("if the page can't see the rest arrive, it says where to look", async () => {
   isSeen = false;
   await visit(running(), { id: 0n, session: 7n });
