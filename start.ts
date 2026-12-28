@@ -291,10 +291,16 @@ const vite = join(root, "node_modules/vite/bin/vite.js");
 async function build(name: string, cwd: string) {
   const served = join(root, "dist", basename(cwd));
   const made = `${served}.new`;
+  const old = `${served}.old`;
+  // A build that was stopped while they changed places.
+  if (!existsSync(served) && existsSync(old)) renameSync(old, served);
   await finish(name, cwd, [vite, "build", "--logLevel", "warn", "--outDir", made, "--emptyOutDir"]);
   // A page opened before still asks for the old parts it loads later.
   if (existsSync(served)) cpSync(join(served, "assets"), join(made, "assets"), { recursive: true, force: false });
-  const old = `${served}.old`;
+  // The SDK's files, which sdk/release.ts makes and not this build. The folder data outlives dist.
+  for (const from of [served, join(root, cwd, "data")].filter(existsSync)) {
+    for (const file of readdirSync(from)) if (/^flyby-sdk.*\.tgz$/.test(file)) cpSync(join(from, file), join(made, file));
+  }
   rmSync(old, { recursive: true, force: true });
   if (existsSync(served)) renameSync(served, old);
   renameSync(made, served);

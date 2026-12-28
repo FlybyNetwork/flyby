@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { nameMessage, playerOf } from "@flyby/sdk";
-import { likeness, tidy, whyNotName } from "@flyby/sdk/names";
+import { likeness, tidy, whyNotName } from "../src/name-rules.ts";
 import { profaneWords } from "@2toad/profanity";
 import { StrKey } from "@stellar/stellar-sdk";
 import { createPubkeyAccount, Ed25519Signer, toBase58 } from "@thruputchain/client";

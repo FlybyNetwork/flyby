@@ -1,6 +1,6 @@
+use ::stream::*;
 use flyby_engine::*;
 use flyby_token::ERC20Client;
-use stream::*;
 use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -49,7 +49,7 @@ impl World {
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
-        stream::register_mock_contract(&env).deploy_contract_to(&who("streams"));
+        ::stream::register_mock_contract(&env).deploy_contract_to(&who("streams"));
         let mut w = World { env, start: 0 };
         w.run("operator", || {
             port().initialize(&who("operator"));

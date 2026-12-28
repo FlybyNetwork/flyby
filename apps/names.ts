@@ -223,7 +223,7 @@ async function agree() {
 }
 
 /** Has the gateway call the player this. Gives its answer. */
-async function send(name: string): Promise<{ code: number; why?: string }> {
+async function send(name: string): Promise<{ code: number; why?: string; name?: string }> {
   const { url, wallet, account } = mine!;
   signedAt = Math.max(Date.now() + ahead, signedAt + 1);
   const at = signedAt;
@@ -236,12 +236,14 @@ async function send(name: string): Promise<{ code: number; why?: string }> {
   });
   const said = await answer.text();
   if (!answer.ok) return { code: answer.status, why: whyRefused(answer.status, said) };
+  // As the gateway writes it.
+  const { name: now } = JSON.parse(said) as { name: string };
   if (mine!.url === url) {
-    known.set(account, JSON.parse(said).name);
+    known.set(account, now);
     refused = undefined;
   }
   draw();
-  return { code: 200 };
+  return { code: 200, name: now };
 }
 
 /** The gateway has a whole sentence for a name that is not possible, and for one who changes it too often. */
@@ -253,11 +255,11 @@ function whyRefused(code: number, said: string) {
 
 /** Why the player cannot be called that, if so. Without a name they get their default one back. */
 async function rename(text: string): Promise<string | undefined> {
-  const rules = await import("@flyby/sdk/names");
   const { url, account } = mine!;
-  const name = rules.tidy(text);
-  const why = (name && rules.whyNotName(name)) || (await send(name || defaultOf(mine!.account))).why;
+  const own = text.trim();
+  const { why, name: now } = await send(own || defaultOf(account));
   if (why) return why;
+  const name = own && now!;
   const who = whoPlays();
   if (who) signedIn({ ...who, name });
   try {

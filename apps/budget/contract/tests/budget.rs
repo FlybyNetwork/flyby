@@ -1,4 +1,4 @@
-use budget::*;
+use ::budget::*;
 use flyby_engine::*;
 use flyby_token::ERC20Client;
 use thruput_sdk::*;
@@ -47,7 +47,7 @@ impl World {
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
-        budget::register_mock_contract(&env).deploy_contract_to(&who("budgets"));
+        ::budget::register_mock_contract(&env).deploy_contract_to(&who("budgets"));
         let mut w = World { env, start: 0 };
         w.run("operator", || {
             port().initialize(&who("operator"));

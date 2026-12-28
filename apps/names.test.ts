@@ -114,13 +114,14 @@ test("every app has the name that was given in one of them, and the usual one be
   assert.deepEqual(gateway.of([one.account, two.account]), { [one.account]: usual, [two.account]: usual });
 });
 
-test("a name that is not possible is refused in a sentence, before it is sent and by the gateway", async () => {
+test("a name that is not possible is refused in the gateway's sentence", async () => {
   signedIn(who);
   const { nameField, account } = await open();
   await pass();
   const { form, show } = nameField();
   show();
   const [line] = (form as unknown as Element).querySelectorAll("p");
+  answers = () => new Response("A name has 2 to 16 characters.", { status: 422 });
   await submit(form as never, "x");
   assert.deepEqual([line!.hidden, line!.textContent], [false, "A name has 2 to 16 characters."]);
   assert.deepEqual(sent, [usual]);

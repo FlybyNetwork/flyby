@@ -1,29 +1,31 @@
 // Makes a new app in apps/<name>: a contract for each side, a program that deploys them, and a page.
 // It starts out as a working counter, or as one of the templates.
 // Usage: npm run new -- <name> [--from dice|auction|predict|budget|stream]
+// With --out <folder> --rev <commit>, sdk/pack.ts has it make a project for sdk/src/create.ts to copy. That one needs nothing else of
+// this repository, and takes the crates from the commit on GitHub.
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { renamed } from "./apps/renamed.ts";
+import { THRUPUT } from "./gateway/src/version.ts";
+import { FILE, fileOf, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
 
 const root = import.meta.dirname;
+const SESSION = "https://session.flyby.network";
 const TEMPLATES = ["dice", "auction", "predict", "budget", "stream"];
-const { values: { from }, positionals: [name = ""] } = parseArgs({ allowPositionals: true, options: { from: { type: "string" } } });
-const app = join(root, "apps", name);
-if (!/^[a-z][a-z0-9]*$/.test(name)) fail("Give it a name in small letters and digits: npm run new -- garden");
-if (existsSync(app)) fail(`apps/${name} is there already`);
-// Its Stellar package is flyby-<name>, and the kit in stellar/sdk is flyby-stellar.
-if (name === "stellar" || existsSync(join(root, "stellar", name))) fail(`"${name}" is one of Flyby's own contracts. Choose another name`);
+const { values: { from, out, rev }, positionals: [name = ""] } = parseArgs({ allowPositionals: true, options: { from: { type: "string" }, out: { type: "string" }, rev: { type: "string" } } });
+const app = join(out ?? root, "apps", name);
+if (name && existsSync(app)) fail(`apps/${name} is there already`);
 if (from !== undefined && !TEMPLATES.includes(from)) fail(`There is no template "${from}". There are ${TEMPLATES.join(", ")}`);
-// The contract's bindings go to src/<name>.ts.
-if (existsSync(join(root, "apps", from ?? "starter", "src", `${name}.ts`))) fail(`"${name}" is the name of one of its files. Choose another name`);
+const why = whyNotCalled(name, root, from ?? "starter");
+if (why) fail(why);
 
 const copy = (from: string, to: string) =>
   cpSync(join(root, from), join(app, to), {
     recursive: true,
-    filter: (path) => !["node_modules", "data", "dist", "public", "test_snapshots", "README.md"].includes(basename(path)),
+    filter: (path) => !["node_modules", "data", "dist", "public", "test_snapshots", "README.md"].includes(basename(path)) && !basename(path).startsWith(".env"),
   });
 const change = (file: string, ...changes: [from: string, to: string][]) => {
   const path = join(app, file);
@@ -37,6 +39,12 @@ const change = (file: string, ...changes: [from: string, to: string][]) => {
 
 if (from) template(from);
 else counter();
+// deploy.ts imports what the contracts' build makes, so it couldn't say this itself.
+change("package.json", ['"dev": "', '"dev": "test -e ../../contracts/engine/${PWD##*/}.rv32a || { echo Build the contracts first: npm run contracts -- ${PWD##*/} >&2; exit 1; } && ']);
+if (out) {
+  own(out);
+  process.exit();
+}
 execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
 
 const stellar = process.platform === "darwin" ? "brew install stellar-cli"
@@ -73,6 +81,64 @@ function counter() {
     ["@flyby/sdk/bindings/flyby_counter.ts", `./${name}.ts`],
     ["bindings/stellar/counter/", `bindings/stellar/${name}/`],
   );
+}
+
+/** Adds the files that an app here shares with the others, and takes the rest from where anybody can get it. */
+function own(out: string) {
+  const files = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts")).map((file) => join(app, file));
+  for (const file of files) {
+    for (const [, path] of readFileSync(file, "utf8").matchAll(/ from "(\.\.?\/[^"]+\.ts)"/g)) {
+      const at = join(dirname(file), path!);
+      const ours = join(root, relative(out, at));
+      // What is in neither is made with the contracts. The wallets bring some hundred packages, and a counter needs none.
+      if (existsSync(at) || !existsSync(ours) || path === "./wallet.ts") continue;
+      cpSync(ours, at);
+      files.push(at);
+    }
+  }
+  change("../why.ts", [`import { WalletError } from "./wallet.ts";\n`, ""], ["  if (e instanceof WalletError) return ALONE;\n", ""]);
+  const both = ["Cargo.toml", "Cargo.lock"].flatMap((file) => [`engine/${file}`, `stellar/${file}`]);
+  for (const file of [...both, "engine/.cargo", "engine/rust-toolchain.toml", "engine/thruput.toml", "contracts/build.sh", "contracts/sources.sh", "tsconfig.json"]) cpSync(join(root, file), join(out, file), { recursive: true });
+  writeFileSync(join(out, "contracts/sources.txt"), "");
+  for (const side of ["engine", "stellar"]) {
+    const path = join(out, side, "Cargo.toml");
+    writeFileSync(path, readFileSync(path, "utf8")
+      .replace(/^exclude = .*\n/m, "")
+      .replace(/^members = .*$/m, `members = ["apps/*/${side === "engine" ? "contract" : "stellar"}"]`)
+      .replaceAll(/\{ path = "\w+" \}/g, `{ git = "${REPOSITORY}", rev = "${rev}" }`));
+    // Without our own crates, which come from GitHub or stay here.
+    const lock = join(out, side, "Cargo.lock");
+    writeFileSync(lock, readFileSync(lock, "utf8").replace(/\[\[package\]\]\nname = .+\nversion = .+\n(?!source)(?:dependencies = \[[^\]]*\]\n)?\n?/g, ""));
+  }
+  change("../../contracts/build.sh",
+    [`$(sed -n 's/^export const THRUPUT = "\\(.*\\)";/\\1/p' gateway/src/version.ts)`, THRUPUT],
+    ['engine="port token counter feed tasks random keys"', 'engine=""'],
+    ['stellar="hub counter guard worth standings"', 'stellar=""'],
+    ['if [ $# -eq 0 ]; then cp "$on_stellar/wasm32v1-none/release/flyby_probe.wasm" contracts/stellar/; fi\n', ""],
+    ["sdk/src/bindings/tmp", "contracts/tmp"],
+    ["sdk/src/bindings/stellar/$name", "apps/$name/src/bindings"],
+    ["\nnow=$(sh", "npx --no-install flyby link\n\nnow=$(sh"],
+  );
+  change("../launch.ts",
+    // From the same places as the page, such as an .env file.
+    ['import { parseArgs } from "node:util";\n', 'import { parseArgs } from "node:util";\nimport { loadEnv } from "vite";\n'],
+    ['default: "http://127.0.0.1:8787"', `default: loadEnv("development", process.cwd(), "VITE_").VITE_GATEWAY ?? "${SESSION}"`],
+    ["Start one in another terminal and leave it running: npm start", "npm run dev uses ours, unless VITE_GATEWAY names another"],
+  );
+  // An install can leave the app's own client out: without scripts, or before the app's folder is there.
+  change("package.json", ["node deploy.ts", "flyby link && node deploy.ts"], ['"build": "', '"build": "flyby link && ']);
+  // Also in a build, which would look for a session on each visitor's computer.
+  change("src/main.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
+  const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const scripts = {
+    setup: `cargo install thruput --version ${THRUPUT} --locked --root .tools`,
+    contracts: "sh contracts/build.sh",
+    new: "flyby new",
+    dev: `npm run dev -w @flyby/${name}`,
+    check: "flyby link && tsc",
+    postinstall: "flyby link",
+  };
+  writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, private: true, type, engines, workspaces: ["apps/*"], scripts, dependencies: { "@flyby/sdk": SDK.replace(FILE, fileOf(rev!)) }, overrides, devDependencies }, null, 2)}\n`);
 }
 
 function template(from: string) {

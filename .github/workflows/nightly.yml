@@ -1,5 +1,5 @@
 name: nightly
-# What takes too long for every change: the tutorial word for word, and an app made from every template.
+# What takes too long for every change: the tutorial word for word, an app made from every template, and a project made with npx.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -10,12 +10,27 @@ jobs:
   copies:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - npm run check:tutorial
+          - npm run check:templates
+          - npm run check:create
+          # The oldest that the docs promise. Without `env` the npx inside would take over the packages of the one outside.
+          - npx --yes -p node@22.18.0 -p npm@10 env -u npm_config_package npm run check:create
+          # The early versions of 24 differ in how they treat links.
+          - npx --yes -p node@24.6.0 env -u npm_config_package npm run check:create
+          # And 12 of npm refuses what the others install.
+          - npx --yes -p npm@12 env -u npm_config_package npm run check:create
     env:
       THRUPUT: 0.49.1
       STELLAR_CLI: 30.1.0
       STELLAR_CLI_SHA256: 3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b
     steps:
+      # All of its history, as cargo refuses a clone without it.
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - uses: actions/cache@v4
@@ -30,7 +45,4 @@ jobs:
           echo "$HOME/stellar" >> "$GITHUB_PATH"
           rustup target add wasm32v1-none
       - run: npm ci
-      - run: npm run check:tutorial
-      # Also after a tutorial that failed.
-      - if: ${{ !cancelled() }}
-        run: npm run check:templates
+      - run: ${{ matrix.run }}

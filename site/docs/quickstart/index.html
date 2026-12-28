@@ -11,11 +11,61 @@
 
 <section id="what-you-need">
 <h2>Requirements</h2>
-<p>Flyby isn't on npm or crates.io, so work in a copy of <a href="https://github.com/FlybyNetwork/flyby">its repository</a>.</p>
+<p>Work in a project of your own, or in a copy of <a href="https://github.com/FlybyNetwork/flyby">our repository</a>, which also has the session and every app. Flyby isn't on npm or crates.io, so the commands below use our own addresses.</p>
 <ul>
+<li>For your own project: Node 22.18 or newer. Its contracts need the tools in the last point.</li>
 <li>For a session: Node 22.18 or newer and Rust, or only Docker. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
 <li>For your own contracts: also <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. <a href="/docs/first-app/">On Linux</a> it takes one command too.</li>
 </ul>
+</section>
+
+<section id="your-own-project">
+<h2>In your own project</h2>
+<p>This makes a new project: a counter with both contracts, their tests and a page. It runs on our public session and Stellar testnet.</p>
+<pre data-name="An empty folder"><code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
+cd garden
+npm run setup        # once: the session's compiler, which takes some minutes
+npm run contracts    # again after you change a contract
+npm run dev</code></pre>
+<p>To add another app like it, with contracts of its own, run <code>npm run new -- orchard</code> in the project. <code>npm run contracts -- orchard</code> builds it, and <code>npm run dev -w @flyby/orchard</code> runs it.</p>
+<p>Some versions of npm warn that they don't know <code>allow-remote</code>. Leave it in the project's <code>.npmrc</code>, as npm 12 needs it.</p>
+<p>To add only the TypeScript SDK to a project you have:</p>
+<pre data-name="Your project"><code>npm install https://flyby.network/flyby-sdk.tgz</code></pre>
+<ul>
+<li>With npm 12, first run <code>npm config set --location=project allow-remote=root</code>, or it refuses to install from an address.</li>
+<li>The same line gets a newer SDK later. Once there is one, a fresh <code>npm install</code> or <code>npm ci</code> with your old lock file fails, and that line helps there too.</li>
+<li>To stay on a version, install it from its own address, which never changes. It's under <code>dependencies</code> in <code>node_modules/@flyby/sdk/template/package.json</code>.</li>
+<li><code>npm audit</code> warns about the <code>axios</code> that Stellar's SDK asks for. If you have none of your own, <code>npm pkg set overrides.axios=1.23.0</code> and another <code>npm install</code> replace it.</li>
+<li>In a workspace, set both in its root folder. npm ignores them elsewhere.</li>
+</ul>
+<p>This reads our public session. Run it with <code>node first.mts</code>.</p>
+<pre data-name="first.mts"><code>import { engineAddress, openFlyby } from "@flyby/sdk";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+
+const { client, status } = await openFlyby("https://session.flyby.network");
+console.log(status.hub, status.tokens.map((token) => token.symbol));
+
+// Ask a contract on the session.
+const port = engineAddress(status.port);
+const { value } = await FlybyPort.v0_1.operator.view({ client, address: port });
+console.log(value);</code></pre>
+<p>The Rust crates come from the repository, about 35&nbsp;MB. Each works with one version of the SDK it builds on:</p>
+<pre data-name="Your contract on Stellar"><code>cargo add soroban-sdk@=30.0.0
+cargo add --git https://github.com/FlybyNetwork/flyby flyby-stellar</code></pre>
+<pre data-name="Your contract on the session"><code>cargo add thruput-sdk@=0.67.0
+cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
+<ul>
+<li>A session contract needs more in its <code>Cargo.toml</code> and a nightly Rust. Copy <code>engine</code> and <code>apps/garden/contract</code> from the project above.</li>
+<li>The crates change with the session. In your own <code>Cargo.toml</code>, add <code>rev = "…"</code> with a commit, so that yours don't change by themselves. A project made with <code>npx</code> has that.</li>
+</ul>
+<h3 id="newer">Get a newer version</h3>
+<p>A project keeps the SDK, the crates and the engine it was made with. To get newer ones, make a new project of the same name in another folder, and copy all of <code>apps/garden</code> into it except <code>node_modules</code> and <code>package.json</code>. That takes along the page, <code>deploy.ts</code>, <code>vite.config.ts</code> and a hidden <code>.env</code>. Packages you added go into the new <code>package.json</code> with <code>npm install</code>. For each other app, run <code>npm run new</code> there with its name first, and copy it the same way.</p>
+<ul>
+<li>Then build the contracts and run it. If they come out different, they are deployed anew, and what users left in the old ones stays there.</li>
+<li>If something can't find <code>@flyby/sdk/bindings/stellar/garden</code>, run <code>npm install</code>, which puts it there. <code>npm run dev</code> and <code>npm run build</code> do that themselves.</li>
+<li>Contracts run only on the engine they were built for. When we move the public session to a new engine, it starts empty, and an older project doesn't work there. The <a href="/docs/changelog/">changelog</a> says when that happens, and when Thruput's or Stellar's own SDK asks for changes in your code.</li>
+</ul>
+<p>The rest of this page is for a copy of the repository.</p>
 </section>
 
 <section id="start-a-session">

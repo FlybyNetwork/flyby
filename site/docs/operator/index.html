@@ -132,6 +132,8 @@ process.exit();</code></pre>
       <li>Keep the folder on a mirrored disk. Only it and the council know what each user has. If it's lost, records can be taken back, but deposits stay in the hub.</li>
       <li>Never go back to an older copy of the folder, which would pay every later cash-out again. The gateway notices and doesn't start.</li>
       <li>To move a session, stop it, move the folder and start it there.</li>
+      <li>If your site serves the SDK, keep a copy of <code>site/data</code>. Every <code>flyby-sdk-….tgz</code> in it is named by projects made with it, and none can be made again later.</li>
+      <li>Each build of the site takes them from there. After you go back to a version of Flyby that doesn't, copy them to <code>dist/site</code> by hand.</li>
     </ul>
     <h3 id="new-keys">Replace a key</h3>
     <p>You can replace your signing key, and the council's, on the hub. It takes the owner's account and as many of the present keys as a payment does, yours always among them. So do it before a key is stolen, or if one of a council's is. If you sign alone and your key is stolen, it's too late: the thief can take every deposit at once. If you've lost your own key, nobody can replace it. Hubs from before this was added have no <code>change_signers</code>, and keep their keys for good.</p>
