@@ -410,6 +410,10 @@ test("a link to a stream of an earlier session, or to none, says so", async () =
     await import(`./main.ts${search}` as string);
     await settled();
     assert.equal(part("state").textContent, says);
+    Object.assign(part("rate"), { value: "1" });
+    Object.assign(part("time"), { value: "3" });
+    frames.at(-1)!();
+    assert.equal(part("rest").textContent, "0.0000", "what the hidden form would cost is nobody's");
     assert.equal(part("open").hidden, true);
   }
 });

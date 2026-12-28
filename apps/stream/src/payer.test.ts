@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 import { TOKEN, toEngine } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction } from "@stellar/stellar-sdk";
@@ -7,7 +7,7 @@ import { toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { earned, needed, Payer } from "./payer.ts";
-import type { stream as types } from "./stream.ts";
+import { stream as types } from "./stream.ts";
 
 const at = (seconds: number) => BigInt(seconds) * 1_000_000_000n;
 const stream = { per_second: 5n, since: at(100), ends: at(160), time: at(60), left: 200n, owed: 3n, paid: 10n } as types.v0_1.Stream;
@@ -110,55 +110,85 @@ test("a stream that another browser opened is found on Stellar, if it still runs
   assert.deepEqual(me.place, { id: 1n, session: 1n, payer: passkey });
 });
 
-test("money counts as with the worker only once Stellar has paid the call that sent it", async (t) => {
+/** A call's events: what it had the token send, and which stream that was for. */
+type Sent = { to: string; amount: bigint; total: bigint; player?: number } | { collected: bigint } | { over: bigint; returned: bigint };
+/** A page whose session shows these calls, the newest first. It tells how much of a stream's money is still to come, and which total it waits for. */
+function pageOf(t: TestContext, calls: Sent[][]) {
   const { me } = payer();
-  const { client } = (me as unknown as { flyby: { client: object } }).flyby;
-  const [worker, other] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
-  const { ExitEvent } = flyby_engine.v0_1;
-  t.mock.method(ExitEvent, "allFromReceipt", ((receipt: { to: string[] }) => receipt.to.map((to) => ({ topics: { player: address(3) }, fields: { to: toEngine(to), total: 30n } }))) as never);
-  let indexed = 8n;
-  const waited: unknown[][] = [];
-  Object.assign(client, {
-    getChainTip: async () => ({ blockHeight: 9n }),
-    // The newest is there only a moment after the block that the page has read.
-    getEvents: async ({ cursor }: { cursor?: string }) => ({
-      latestIndexedBlockHeight: indexed++, nextCursor: cursor === "end" ? null : cursor ? "end" : "more",
-      events: (indexed <= 9n ? ["older"] : cursor === "end" ? ["payout", "older"] : cursor ? [] : ["end"]).map((transactionHash) => ({ transactionHash })),
-    }),
-    getTransactionReceipt: async () => null,
-    waitForTransactionReceipt: async (of: string) => ({ of, to: of === "end" ? [other] : [worker] }),
-  });
-  Object.assign((me as unknown as { flyby: object }).flyby, { paidOut: async (_token: unknown, { of }: { of: string }, to: string) => void waited.push([of, to]) });
-  const hub = { paid: async ({ to }: { to: string }) => (assert.equal(to, worker), { result: 10n }) } as unknown as Parameters<typeof me.landed>[3];
-  const coming = (amount: bigint) => void waited.push([amount]);
-  await me.landed(2n, worker, coming, hub);
-  assert.deepEqual(waited, [[20n], ["payout", worker]], "at the end only the payer got something");
-  await assert.rejects(me.landed(2n, Keypair.random().publicKey(), coming, hub), /does not show/);
-});
-
-test("of two streams to one worker neither counts what the other paid", async (t) => {
-  const { me } = payer();
-  const worker = Keypair.random().publicKey();
-  // The first paid 30, and then the second 50. The totals are the worker's, over both.
-  const totals: Record<string, bigint> = { "1": 30n, "2": 80n };
-  t.mock.method(flyby_engine.v0_1.ExitEvent, "allFromReceipt", (({ of }: { of: string }) => [{ topics: { player: address(3) }, fields: { to: toEngine(worker), total: totals[of] } }]) as never);
+  const events = <T>(turn: (sent: Sent) => T | undefined) => (({ events }: { events: Sent[] }) => events.flatMap((one) => turn(one) ?? [])) as never;
+  t.mock.method(flyby_engine.v0_1.ExitEvent, "allFromReceipt", events((one) => ("to" in one ? { topics: { player: address(one.player ?? 1) }, fields: { ...one, to: toEngine(one.to) } } : undefined)));
+  t.mock.method(types.v0_1.CollectEvent, "allFromReceipt", events((one) => ("collected" in one ? { topics: { stream: one.collected } } : undefined)));
+  t.mock.method(types.v0_1.OverEvent, "allFromReceipt", events((one) => ("over" in one ? { topics: { stream: one.over }, fields: one } : undefined)));
   const { flyby } = me as unknown as { flyby: { client: object } };
-  Object.assign(flyby, { paidOut: async () => {} });
-  let asked = "";
+  let [asked, waitsFor, indexed] = [0n, 0n, 8n];
+  Object.assign(flyby, { paidOut: async (_token: unknown, { events: [exit] }: { events: { total: bigint }[] }) => { waitsFor = exit!.total; } });
   Object.assign(flyby.client, {
     getChainTip: async () => ({ blockHeight: 9n }),
-    getEvents: async () => ({ latestIndexedBlockHeight: 9n, nextCursor: null, events: [{ transactionHash: asked }] }),
-    waitForTransactionReceipt: async (of: string) => ({ of }),
+    // One on each page, and none on the first. The newest is there only a moment after the block that the page has read.
+    getEvents: async ({ cursor = 0 }: { cursor?: number }) => {
+      const mine = calls.filter((call) => call.some((one) => ("collected" in one ? one.collected : "over" in one ? one.over : undefined) === asked));
+      const isBehind = !cursor && indexed < 9n;
+      return { latestIndexedBlockHeight: indexed++, nextCursor: cursor < mine.length ? cursor + 1 : null, events: isBehind ? [{ transactionHash: calls.at(-1) }] : mine.slice(Math.max(0, cursor - 1), cursor).map((transactionHash) => ({ transactionHash })) };
+    },
+    waitForTransactionReceipt: async (events: Sent[]) => ({ events }),
   });
-  const coming = async (id: bigint, result: bigint) => {
+  return async (id: bigint, to: string, paid: bigint) => {
+    [asked, indexed] = [id, 8n];
     let left: bigint | undefined;
-    asked = `${id}`;
-    await me.landed(id, worker, (amount) => { left = amount; }, { paid: async () => ({ result }) } as unknown as Parameters<typeof me.landed>[3]);
-    return left;
+    await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { to: string }) => (assert.equal(of.to, to), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
+    return [left, waitsFor];
   };
-  assert.deepEqual([await coming(1n, 80n), await coming(2n, 80n)], [0n, 0n], "all is there");
-  assert.deepEqual([await coming(1n, 30n), await coming(2n, 30n)], [0n, 50n], "only the first is there");
-  assert.equal(await coming(1n, 10n), 20n);
+}
+const [worker, other] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
+
+test("money counts as with the worker only once Stellar has paid the call that sent it", async (t) => {
+  const coming = pageOf(t, [
+    // At the end only the payer got something, as the worker had all of theirs before.
+    [{ to: other, amount: 5n, total: 5n }, { over: 2n, returned: 5n }],
+    [{ to: worker, amount: 20n, total: 30n }, { collected: 2n }],
+    [{ to: worker, amount: 10n, total: 10n }, { collected: 2n }],
+  ]);
+  assert.deepEqual(await coming(2n, worker, 0n), [30n, 30n]);
+  assert.deepEqual(await coming(2n, worker, 10n), [20n, 30n]);
+  assert.deepEqual(await coming(2n, worker, 30n), [0n, 30n]);
+  await assert.rejects(coming(2n, Keypair.random().publicKey(), 10n), /does not show/);
+});
+
+test("of two streams to one worker neither counts what the other paid, nor what it still has to", async (t) => {
+  // By turns: 10 from the first, 25 from the second, 5 from the first, 40 from the second.
+  const coming = pageOf(t, [
+    [{ to: worker, amount: 40n, total: 80n }, { collected: 2n }],
+    [{ to: worker, amount: 5n, total: 40n }, { collected: 1n }],
+    [{ to: worker, amount: 25n, total: 35n }, { collected: 2n }],
+    [{ to: worker, amount: 10n, total: 10n }, { collected: 1n }],
+  ]);
+  const both = async (paid: bigint) => [await coming(1n, worker, paid), await coming(2n, worker, paid)];
+  assert.deepEqual(await both(0n), [[15n, 40n], [65n, 80n]]);
+  assert.deepEqual(await both(10n), [[5n, 40n], [65n, 80n]], "the first has its 10 while the other's 25 are on their way");
+  assert.deepEqual(await both(35n), [[5n, 40n], [40n, 80n]]);
+  assert.deepEqual(await both(40n), [[0n, 40n], [40n, 80n]]);
+  assert.deepEqual(await both(80n), [[0n, 40n], [0n, 80n]]);
+});
+
+test("one call that pays out two streams tells each its own", async (t) => {
+  const coming = pageOf(t, [[
+    { to: worker, amount: 7n, total: 7n, player: 9 },
+    { to: worker, amount: 10n, total: 10n }, { to: other, amount: 1n, total: 1n }, { over: 1n, returned: 1n },
+    { to: worker, amount: 25n, total: 35n }, { over: 2n, returned: 0n },
+  ]]);
+  assert.deepEqual([await coming(1n, worker, 0n), await coming(2n, worker, 0n)], [[10n, 10n], [25n, 35n]], "7 are another contract's");
+  assert.deepEqual([await coming(1n, worker, 10n), await coming(2n, worker, 10n)], [[0n, 10n], [25n, 35n]]);
+});
+
+test("who pays their own account is not told that what comes back was earned", async (t) => {
+  const coming = pageOf(t, [
+    [{ to: worker, amount: 10n, total: 30n }, { to: worker, amount: 70n, total: 100n }, { over: 1n, returned: 70n }],
+    [{ to: worker, amount: 20n, total: 20n }, { collected: 1n }],
+    [{ to: worker, amount: 50n, total: 1050n }, { over: 2n, returned: 50n }],
+  ]);
+  assert.deepEqual(await coming(1n, worker, 20n), [10n, 30n]);
+  assert.deepEqual(await coming(1n, worker, 30n), [0n, 30n], "what comes back may still be on its way");
+  await assert.rejects(coming(2n, worker, 0n), /does not show/, "all of it came back");
 });
 
 test("of a stream kept here and one that an old tab still kept as before, the later one is shown", () => {

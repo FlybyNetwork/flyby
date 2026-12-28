@@ -2,6 +2,7 @@ import { clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngi
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import { unsure } from "../../send.ts";
@@ -86,8 +87,8 @@ export class Payer extends Account {
 
   /** Waits until Stellar has paid the worker all that this stream has sent them by now. Tells first how much of it is still to come. */
   async landed(id: bigint, to: string, coming: (amount: bigint) => void, hub: Pick<ReturnType<typeof openHub>, "paid"> = openHub(this.flyby.status.network, this.flyby.status.hub)) {
-    const { client } = this.flyby;
-    const token = engineAddress(this.flyby.status.tokens[0]!.engine);
+    const { client, status: { operator, tokens } } = this.flyby;
+    const token = engineAddress(tokens[0]!.engine);
     const only = { addresses: [this.app], topics: { stream: id } };
     const start = { order: "descending", anchor: { kind: "atEnd" } } as const;
     const filters = [CollectEvent.filter(only), OverEvent.filter(only)];
@@ -96,25 +97,30 @@ export class Payer extends Account {
     let sent = await newest();
     // Events can come after the block that the page has read.
     for (; sent.latestIndexedBlockHeight < blockHeight; sent = await newest()) await new Promise((done) => setTimeout(done, 100));
-    for (;;) {
+    let last: Payout | undefined;
+    let [paid, left] = [0n, 0n];
+    const isDone = async () => {
       for (const { transactionHash } of sent.events) {
         // The event can be there before its receipt.
-        const receipt = await client.waitForTransactionReceipt(transactionHash);
-        const exits = flyby_engine.v0_1.ExitEvent.allFromReceipt(receipt, { address: token });
-        // At its end only the payer may get something, if the worker had all of theirs before.
-        const exit = exits.findLast(({ fields }) => fromEngine(fields.to) === to);
-        if (!exit) continue;
-        const { operator, tokens } = this.flyby.status;
-        const { result } = await hub.paid({ operator, token: tokens[0]!.stellar, player: exit.topics.player as unknown as Buffer, to });
-        // Both count what every stream sent them. If Stellar has paid more than this one's newest, all of its money is there.
-        coming(exit.fields.total > result ? exit.fields.total - result : 0n);
-        return this.flyby.paidOut(token, receipt, to);
+        const { events } = await client.waitForTransactionReceipt(transactionHash);
+        const payout = payoutIn(events, { app: this.app, token, id, to });
+        if (!payout) continue;
+        if (!last) {
+          last = payout;
+          paid = (await hub.paid({ operator, token: tokens[0]!.stellar, player: this.app as unknown as Buffer, to })).result;
+        }
+        // Totals run over all streams to this worker, and Stellar pays them in that order.
+        const missing = payout.total - paid;
+        if (missing <= 0n) return true;
+        left += missing < payout.amount ? missing : payout.amount;
       }
-      // A page can be empty and not the last.
-      if (!sent.nextCursor) break;
-      sent = await client.getEvents({ filters, limit: 5, cursor: sent.nextCursor });
-    }
-    throw new Error("The session does not show what it sent");
+      return false;
+    };
+    // A page can be empty and not the last.
+    while (!(await isDone()) && sent.nextCursor) sent = await client.getEvents({ filters, limit: 5, cursor: sent.nextCursor });
+    if (!last) throw new Error("The session does not show what it sent");
+    coming(left);
+    return this.flyby.paidOut(token, { events: [last.event] }, to);
   }
 
   /** Looks on Stellar for the last stream of whoever signed in that still runs, among their newest five, and keeps it as the last
@@ -175,4 +181,33 @@ export function earned({ left, owed, paid, per_second, since, paused, ends }: st
   const time = (until < ends ? until : ends) - since;
   const more = time > 0n ? (per_second * time) / 1_000_000_000n : 0n;
   return paid + owed + (more < left ? more : left);
+}
+
+type Events = Awaited<ReturnType<Flyby["client"]["waitForTransactionReceipt"]>>["events"];
+interface Payout {
+  amount: bigint;
+  /** All that the contract had sent this account by then, for any stream. */
+  total: bigint;
+  event: Events[number];
+}
+
+/** What a call sent the worker of one stream. It can pay out other streams too: each one's payouts come just before its own event. */
+function payoutIn(events: Events, { app, token, id, to }: { app: ContractAddress; token: ContractAddress; id: bigint; to: string }): Payout | undefined {
+  let sent: (Payout & { to: string })[] = [];
+  for (const event of events) {
+    const one = { events: [event] };
+    for (const { topics, fields } of flyby_engine.v0_1.ExitEvent.allFromReceipt(one, { address: token })) {
+      if (toBase58(topics.player) === toBase58(app)) sent.push({ amount: fields.amount, total: fields.total, event, to: fromEngine(fields.to) });
+    }
+    const [over] = OverEvent.allFromReceipt(one, { address: app });
+    const [done = over] = CollectEvent.allFromReceipt(one, { address: app });
+    if (!done) continue;
+    if (done.topics.stream === id) {
+      // What nobody earned goes back last, and the payer can be the worker too.
+      if (over?.fields.returned) sent.pop();
+      return sent.find((payout) => payout.to === to);
+    }
+    sent = [];
+  }
+  return undefined;
 }

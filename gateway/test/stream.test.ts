@@ -116,6 +116,10 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   assert.ok(ranOut!.paid >= RATE * 2n && ranOut!.paid < RATE * 4n, `${ranOut!.paid}`);
   await Promise.all([first, second].map((id) => me.landed(id, worker.publicKey(), () => {})));
   assert.equal(await sent(worker), ended!.paid + ranOut!.paid);
+  // Stellar counts both together, and each still knows its own.
+  const left: bigint[] = [];
+  for (const id of [first, second]) await me.landed(id, worker.publicKey(), (amount) => void left.push(amount));
+  assert.deepEqual(left, [0n, 0n]);
   for (const [who, { paid }] of [[one, ended!], [two, ranOut!]] as const) {
     await until("what was not earned", async () => (await sent(who)) === all - paid);
     await until("the record", async () => {

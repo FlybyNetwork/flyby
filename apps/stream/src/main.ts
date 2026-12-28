@@ -162,7 +162,7 @@ const { on, say, draw } = buttons(() => [
 /** Between two calls nothing reaches the page, and nothing has to: the rate is known. */
 function count() {
   // Before there is one, the left side has what the one they fill in would cost.
-  const sum = total(), whole = now ? all() : plan();
+  const sum = total(), whole = now ? all() : watched ? 0n : plan();
   const coins = (amount: bigint) => (Number(amount) / Number(TOKEN)).toFixed(amount < 1000n * TOKEN ? 4 : 2);
   $("earned").textContent = coins(sum);
   $("rest").textContent = coins(whole - sum);
