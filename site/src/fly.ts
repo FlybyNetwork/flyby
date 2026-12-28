@@ -10,6 +10,7 @@ import { forget, keep, kept, keptOf, leftBehind, whereIs } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText, way } from "./pulse.ts";
+import { tapsOn } from "./taps.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
 const SHOWN = 8;
@@ -108,15 +109,13 @@ async function watchCount(flying: Trip) {
   }
 }
 
-async function play(work: () => Promise<unknown>, done: (ms: number) => void) {
+const taps = tapsOn($("notice"));
+function play(work: () => Promise<unknown>, done: (ms: number) => void) {
   const start = performance.now();
-  try {
-    await work();
-    done(performance.now() - start);
-  } catch (e) {
+  return taps(() => work().then(() => done(performance.now() - start)), (e) => {
     console.error(e);
-    $("notice").textContent = e instanceof NotTaken ? whyNot(e) : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
-  }
+    return e instanceof NotTaken ? whyNot(e) : refusal(e) ? "The session refused that. Try again." : "No answer. If it went through, it will show here.";
+  });
 }
 
 function added(ms: number) {
