@@ -199,7 +199,8 @@ test("a page whose stream is refused hears so until it has one, also when a line
   assert.deepEqual([told, events, connected], [[true], 0, 0]);
   const { stop } = flyby.watch({ contracts: [contract], read: async () => {}, show: () => shown++ });
   flyby.onCrowded((is) => late!.push(is));
-  flyby.onCrowded((is) => is || assert.fail("told"))();
+  let gone = 0;
+  flyby.onCrowded(() => gone++)();
   await sleep(1800);
   assert.deepEqual([told, late, shown], [[true], [true], 1]);
   stop();
@@ -207,6 +208,7 @@ test("a page whose stream is refused hears so until it has one, also when a line
   isFull = false;
   await sleep(1000);
   assert.deepEqual([told, late, events, connected], [[true, false], [true, false], 1, 1]);
+  assert.equal(gone, 1, "it was told once, and then taken away");
 });
 
 test("a refused stream is asked for twice a second for ten seconds, and then ever more seldom, until somebody comes back", async (t) => {
@@ -223,6 +225,8 @@ test("a refused stream is asked for twice a second for ten seconds, and then eve
     if (now === 13) throw new TypeError("Failed to fetch");
     return new Response("Too many streams from one place", { status: now === 19 ? 503 : 429 });
   });
+  const told: boolean[] = [];
+  flyby.onCrowded((is) => told.push(is));
   const stop = flyby.follow({ contracts: [contract], take: () => {} });
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
   const until = async (end: number) => {
@@ -237,22 +241,95 @@ test("a refused stream is asked for twice a second for ten seconds, and then eve
   tries = [];
   page.dispatchEvent(new Event("visibilitychange"));
   await settle();
+  assert.deepEqual(tries, [100]);
+  await until(110);
+  assert.deepEqual(tries, [100]);
   window.dispatchEvent(new Event("online"));
-  await settle();
-  assert.deepEqual(tries, [100, 100]);
+  await until(112);
+  assert.deepEqual(tries, [100, 110, 110.5, 111, 111.5, 112], "another network has refused nothing");
+  assert.deepEqual(told, [true], "but there is no stream yet");
   stop();
   await until(200);
-  assert.deepEqual(tries, [100, 100]);
+  assert.equal(tries.length, 6);
+  assert.deepEqual(told, [true, false]);
+});
+
+test("one refusal alone is not told", async (t) => {
+  let asked = 0;
+  const { url } = await gateway(t, (response) => {
+    if (asked++) response.write(": ready 6\n\n");
+    else response.writeHead(429).end("Too many streams from one place");
+  });
+  const flyby = await openFlyby(url);
+  let told = 0;
+  flyby.onCrowded(() => told++);
+  await new Promise<void>((connected) => t.after(flyby.follow({ contracts: [contract], connected, take: () => {} })));
+  assert.equal(asked, 2);
+  assert.equal(told, 0);
+});
+
+test("a listener of onCrowded that throws neither ends a stream nor keeps the others from hearing it", async (t) => {
+  let asked = 0;
+  const { url } = await gateway(t, (response) => {
+    if (++asked > 2) response.write(": ready 6\n\n");
+    else response.writeHead(429).end("Too many streams from one place");
+  });
+  const flyby = await openFlyby(url);
+  const [first, other]: boolean[][] = [[], []];
+  flyby.onCrowded((is) => { first!.push(is); throw new Error("a mistake"); });
+  flyby.onCrowded((is) => other!.push(is));
+  let connected = 0;
+  t.after(flyby.follow({ contracts: [contract], connected: () => connected++, take: () => {} }));
+  await sleep(2500);
+  assert.deepEqual([first, other], [[true, false], [true, false]]);
+  assert.deepEqual([asked, connected], [3, 1]);
+});
+
+test("a stream stops also if a listener of onCrowded throws at that", async (t) => {
+  let asked = 0, isOpen = false;
+  const { url } = await gateway(t, (response) => {
+    if (++asked < 3) return void response.writeHead(429).end("Too many streams from one place");
+    isOpen = true;
+    response.on("close", () => { isOpen = false; });
+  });
+  const flyby = await openFlyby(url);
+  flyby.onCrowded((is) => { if (!is) throw new Error("a mistake"); });
+  const stop = flyby.follow({ contracts: [contract], take: () => {} });
+  await sleep(1500);
+  assert.deepEqual([asked, isOpen], [3, true]);
+  stop();
+  await sleep(1200);
+  assert.deepEqual([asked, isOpen], [3, false]);
+});
+
+test("a listener of onCrowded that stops its streams leaves no other with what was before", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const flyby = await openFlyby(url);
+  t.mock.method(globalThis, "fetch", async () => new Response("Too many streams from one place", { status: 429 }));
+  const stops: (() => void)[] = [], [first, other]: boolean[][] = [[], []];
+  flyby.onCrowded((is) => {
+    first!.push(is);
+    if (is) for (const stop of stops) stop();
+  });
+  flyby.onCrowded((is) => other!.push(is));
+  for (let i = 0; i < 2; i++) stops.push(flyby.follow({ contracts: [contract], take: () => {} }));
+  await sleep(1500);
+  assert.deepEqual([first, other], [[true, false], []]);
+  let last: boolean | undefined;
+  flyby.onCrowded((is) => { last = is; });
+  assert.equal(last, undefined);
 });
 
 test("a contract that logs too much to follow is not put down to the visitor's network", async (t) => {
   let asked = 0;
   const { url } = await gateway(t, (response) => (asked++, void response.writeHead(429).end("That contract logs too much to follow")));
   const flyby = await openFlyby(url);
-  flyby.onCrowded(() => assert.fail("told"));
+  let told = 0;
+  flyby.onCrowded(() => told++);
   t.after(flyby.follow({ contracts: [contract], take: () => {} }));
   await sleep(1800);
   assert(asked >= 3, `${asked}`);
+  assert.equal(told, 0);
 });
 
 test("a call that is never answered ends, and another session than the one expected is not used", async (t) => {

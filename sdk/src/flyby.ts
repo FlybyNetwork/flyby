@@ -197,14 +197,27 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
   /** The streams of this page that are refused, as its network has too many open. */
   const crowded = new Set<object>();
-  const tellCrowded = new Set<(isCrowded: boolean) => void>();
+  /** Whom to tell so, each with what it heard last. */
+  const tellCrowded = new Map<(isCrowded: boolean) => void, boolean>();
+  function tell() {
+    for (const [told, heard] of tellCrowded) {
+      // Asked anew for each, as the one before may have stopped its stream.
+      const isCrowded = crowded.size > 0;
+      if (heard === isCrowded) continue;
+      tellCrowded.set(told, isCrowded);
+      try {
+        told(isCrowded);
+      } catch (e) {
+        console.error("The app failed at what onCrowded told it:", e);
+      }
+    }
+  }
 
   function followed(options: FollowOptions) {
     const crowd = (isCrowded: boolean) => {
-      const was = crowded.size > 0;
       if (isCrowded) crowded.add(crowd);
       else crowded.delete(crowd);
-      if (crowded.size > 0 !== was) for (const told of tellCrowded) told(!was);
+      tell();
     };
     const take = (events: StreamEvent[]) => {
       for (const { block } of events) saw(BigInt(block));
@@ -409,8 +422,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** Tells once the visitor's network has too many streams open for this page to get its own, also if that is so already,
      * and once it has it or follows nothing any more. Returns a function that ends that. */
     onCrowded(told: (isCrowded: boolean) => void) {
-      tellCrowded.add(told);
-      if (crowded.size) told(true);
+      tellCrowded.set(told, false);
+      tell();
       return () => { tellCrowded.delete(told); };
     },
 
@@ -549,8 +562,9 @@ function follow(
   /** Ends the pause before the next try. */
   let goOn = () => {};
   page?.addEventListener("visibilitychange", () => (turn.abort(), goOn()), { signal: stop.signal });
+  let refusals = 0;
   // It may be another network, which refused nothing.
-  if (page) addEventListener("online", () => goOn(), { signal: stop.signal });
+  if (page) addEventListener("online", () => (refusals = 0, goOn()), { signal: stop.signal });
   let failed = false;
   let pause = 500;
   let failedAt = Number.NEGATIVE_INFINITY;
@@ -586,7 +600,6 @@ function follow(
   void (async () => {
     let silence: ReturnType<typeof setTimeout> | undefined;
     let most = SILENT_MS;
-    let refusals = 0;
     while (!stop.signal.aborted) {
       turn = new AbortController();
       // A lost network does not say so.
@@ -600,11 +613,14 @@ function follow(
         const answer = await fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal });
         const why = answer.ok ? "" : await answer.text();
         // A contract that logs too much gets the same status, and is not the network's.
-        if (answer.status === 429 && why.startsWith("Too many")) refusals++;
-        // Nothing else ends it, as a line that is lost in between.
-        else if (answer.ok) refusals = 0;
-        // The first may only be a page before this one that has just closed.
-        crowd(refusals > 1);
+        if (answer.status === 429 && why.startsWith("Too many")) {
+          // The first may only be a page before this one that has just closed.
+          if (++refusals > 1) crowd(true);
+        } else if (answer.ok) {
+          // Nothing else ends it, as a line that is lost in between.
+          refusals = 0;
+          crowd(false);
+        }
         if (!answer.ok || !answer.body) throw new Error(why);
         // Not `for await`, which Safari learned late.
         const text = answer.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -656,10 +672,10 @@ function follow(
     }
   })();
   return () => {
-    crowd(false);
     stop.abort();
     turn.abort();
     goOn();
+    crowd(false);
   };
 }
 
