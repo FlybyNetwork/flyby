@@ -6,16 +6,16 @@ use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
 struct World {
     chain: Env,
     room: Address,
-    game: EngulfClient<'static>,
+    game: OutgrowClient<'static>,
 }
 
 fn world() -> World {
     let chain = Env::default();
     chain.mock_all_auths();
     let (hub, room) = (Address::generate(&chain), Address::generate(&chain));
-    let game = chain.register(Engulf, (hub, room.clone()));
+    let game = chain.register(Outgrow, (hub, room.clone()));
     World {
-        game: EngulfClient::new(&chain, &game),
+        game: OutgrowClient::new(&chain, &game),
         room,
         chain,
     }

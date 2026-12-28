@@ -38,7 +38,7 @@ let me: Player | undefined, balance = 0n, owed = 0n;
 let bots: string[] = [];
 
 const signIn = startSignIn({
-  app: "engulf", name: CELL, line: `You get ${START} test XLM to play with.`,
+  app: "outgrow", name: CELL, line: `You get ${START} test XLM to play with.`,
   arrival: async () => {
     await joined;
     return me!.arrival($("purse"));
@@ -105,7 +105,7 @@ const isPlaying = () => !!life.held;
 let isEntering = false, isAlone = false, isElsewhere = false;
 /** Whether the session takes money in, and whether the arena has stopped with this player in it. */
 let isOpen = true, isStuck = false;
-const alone = new Alone("engulf");
+const alone = new Alone("outgrow");
 let taking: Promise<boolean> | undefined;
 /** Asks again every second, until the other window is closed or its player is out. */
 function take() {
@@ -175,11 +175,11 @@ function pulse(now: number) {
 const turns = (a: Spot, b: Spot) => length(between(a, b)) > 24 + 0.02 * length(a);
 
 function hasSeen(what: string) {
-  return localStorage.getItem(`engulf-used-${what}`) !== null;
+  return localStorage.getItem(`outgrow-used-${what}`) !== null;
 }
 function seen(what: string) {
   try {
-    localStorage.setItem(`engulf-used-${what}`, "yes");
+    localStorage.setItem(`outgrow-used-${what}`, "yes");
   } catch {
     // Then it is shown again next time.
   }

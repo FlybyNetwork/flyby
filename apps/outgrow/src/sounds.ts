@@ -27,4 +27,4 @@ export function notes(sound: Sound, { size = 0, row = 0 } = {}): Note[] {
 }
 
 export const startSounds = (button: HTMLButtonElement) =>
-  start(button, { kept: "engulf-sound", asked: ["split", "shoot"], press: "split", notes });
+  start(button, { kept: "outgrow-sound", asked: ["split", "shoot"], press: "split", notes });

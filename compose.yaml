@@ -10,7 +10,7 @@ services:
     volumes:
       - session:/flyby/gateway/data
       - tapline:/flyby/apps/tapline/data
-      - engulf:/flyby/apps/engulf/data
+      - outgrow:/flyby/apps/outgrow/data
       - exchange:/flyby/apps/exchange/data
       - dice:/flyby/apps/dice/data
       - auction:/flyby/apps/auction/data
@@ -24,7 +24,7 @@ services:
 volumes:
   session:
   tapline:
-  engulf:
+  outgrow:
   exchange:
   dice:
   auction:

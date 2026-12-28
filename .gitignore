@@ -12,8 +12,7 @@ test_snapshots/
 apps/tapline/public/market.json
 apps/tapline/public/market-xlm.json
 apps/exchange/public/market.json
-apps/engulf/public/game.json
-apps/holdfast/public/game.json
+apps/*/public/game.json
 # Bought models, moves and sounds, which may not be passed on as files.
 apps/holdfast/game/
 apps/*/public/app.json

@@ -2,11 +2,11 @@
 
 import { engineAddress, type Flyby, gas, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { decodeEvent, Engulf } from "./engulf.ts";
+import { decodeEvent, Outgrow } from "./outgrow.ts";
 import type { Held, Kept } from "./life.ts";
 import { type Dot, DOTS, type Piece, seatOf, SEATS, type Spot, STAKE, STOPPED_MS, type Wish } from "./rules.ts";
 
-const { collect, endOf: ended, enter, ground, leave, owedTo: owed, round, seatOf: kept, sitters, standings, steer, wake } = Engulf.v0_1;
+const { collect, endOf: ended, enter, ground, leave, owedTo: owed, round, seatOf: kept, sitters, standings, steer, wake } = Outgrow.v0_1;
 type Event = NonNullable<ReturnType<typeof decodeEvent>>;
 
 /** A piece as a step tells it. `worth` is exact to a hundred of the smallest unit, as a radius is. */

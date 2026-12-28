@@ -9,7 +9,7 @@ const at = (letter: string) => `C${letter.repeat(55)}`;
 test("a contract has the name of the app that says it's its own, whichever others don't answer", async (t) => {
   const says: Record<string, object> = {
     "https://roulette/app.json": { hub: at("H"), operator: 1, home: at("R"), app: "9BdJ5QwMSK9QvpP7P8MvW77H29Z47jk9aUDpZfA4N1VW", waysOut: ["fwyLVA4z9q6"] },
-    "https://engulf/game.json": { hub: at("H"), home: at("G"), rounds: at("A"), network: { rpcUrl: "" } },
+    "https://outgrow/game.json": { hub: at("H"), home: at("G"), rounds: at("A"), network: { rpcUrl: "" } },
     "https://tapline/market-xlm.json": { hub: at("H"), home: at("X") },
   };
   t.mock.method(globalThis, "fetch", async (url: string) => {
@@ -17,11 +17,11 @@ test("a contract has the name of the app that says it's its own, whichever other
     if (url.startsWith("https://dice")) throw new TypeError("Failed to fetch");
     return says[url] ? Response.json(says[url]) : new Response("<!doctype html>", { status: 404 });
   });
-  const apps = Object.fromEntries(["roulette", "engulf", "tapline", "dice", "budget"].map((name) => [name, `https://${name}`]));
+  const apps = Object.fromEntries(["roulette", "outgrow", "tapline", "dice", "budget"].map((name) => [name, `https://${name}`]));
   const found: [string, string][] = [];
   void homes(apps, at("H"), (address, app) => found.push([address, app]));
   await new Promise((done) => setImmediate(done));
-  assert.deepEqual(found.sort(), [[at("A"), "engulf"], [at("G"), "engulf"], [at("R"), "roulette"], [at("X"), "tapline"]]);
+  assert.deepEqual(found.sort(), [[at("A"), "outgrow"], [at("G"), "outgrow"], [at("R"), "roulette"], [at("X"), "tapline"]]);
 });
 
 test("every app writes the file that it is asked for", () => {

@@ -8,7 +8,7 @@ import { isTestnet, onBlock, onSession } from "./pulse.ts";
 
 export const APPS: Record<string, string> = {
   tapline: import.meta.env.VITE_TAPLINE ?? "http://localhost:5173",
-  engulf: import.meta.env.VITE_ENGULF ?? "http://localhost:5184",
+  outgrow: import.meta.env.VITE_OUTGROW ?? "http://localhost:5184",
   exchange: import.meta.env.VITE_EXCHANGE ?? "http://localhost:5175",
   dice: import.meta.env.VITE_DICE ?? "http://localhost:5176",
   auction: import.meta.env.VITE_AUCTION ?? "http://localhost:5177",

@@ -1,4 +1,4 @@
-//! Engulf's rounds on Stellar: keeps the last ten, and refuses one whose money does not add up. The game itself is on a
+//! Outgrow's rounds on Stellar: keeps the last ten, and refuses one whose money does not add up. The game itself is on a
 //! session, and its contract there sends each round as it ends.
 #![no_std]
 
@@ -65,10 +65,10 @@ enum Key {
 }
 
 #[contract]
-pub struct Engulf;
+pub struct Outgrow;
 
 #[contractimpl]
-impl Engulf {
+impl Outgrow {
     pub fn __constructor(env: Env, hub: Address, room: Address) {
         env.storage().instance().set(&Key::Hub, &hub);
         env.storage().instance().set(&Key::Room, &room);

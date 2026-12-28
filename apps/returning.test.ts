@@ -81,7 +81,7 @@ async function open(name: string, visit: number) {
 
 /** What the browser kept of each app. */
 const kept = new Map<string, object>();
-for (const name of ["auction", "budget", "coinflip", "engulf", "exchange", "predict", "stream"]) {
+for (const name of ["auction", "budget", "coinflip", "exchange", "outgrow", "predict", "stream"]) {
   test(`${name}: whoever had their first money gets no more by opening the page again`, async () => {
     localStorage.setItem("flyby-signed-in", JSON.stringify({ address: Keypair.random().publicKey(), how: "wallet", id: "xbull" }));
     begin();

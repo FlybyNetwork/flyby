@@ -169,9 +169,9 @@ test("an app made from a template has no list of ours", () => {
 test("the cell game has one name wherever people read it", () => {
   const pages = ["apps", "site"].flatMap((at) => readdirSync(new URL(`../${at}`, import.meta.url), { recursive: true, encoding: "utf8" })
     .filter((path) => path.endsWith(".html") && !/node_modules|dist|data/.test(path)).map((path) => `${at}/${path}`));
-  assert.ok(pages.includes("apps/engulf/index.html") && pages.includes("site/index.html"));
-  assert.deepEqual(pages.filter((path) => /\bEngulf\b/.test(text(path))), [], "a page says %CELL%");
-  assert.match(filled(text("apps/engulf/index.html")), new RegExp(`<h1>${CELL}</h1>`));
+  assert.ok(pages.includes("apps/outgrow/index.html") && pages.includes("site/index.html"));
+  assert.deepEqual(pages.filter((path) => /\bOutgrow\b/.test(text(path))), [], "a page says %CELL%");
+  assert.match(filled(text("apps/outgrow/index.html")), new RegExp(`<h1>${CELL}</h1>`));
   // Those two can't take it from cell.ts.
   assert.ok(text("README.md").includes(`| ${CELL} |`), "README.md");
   for (const name of [CELL, "Engulf"]) assert.ok(whyNotName(name), `sdk/src/names.ts: no player may be called ${name}`);

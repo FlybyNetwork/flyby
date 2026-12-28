@@ -1,7 +1,7 @@
 // The last rounds, read from Stellar itself and not from the session.
 
 import { type Flyby, readOptions } from "@flyby/sdk";
-import { Client as Home, type Round } from "@flyby/sdk/bindings/stellar/engulf/index.js";
+import { Client as Home, type Round } from "@flyby/sdk/bindings/stellar/outgrow/index.js";
 import { xlm } from "../../money.ts";
 
 type Network = Flyby["status"]["network"];

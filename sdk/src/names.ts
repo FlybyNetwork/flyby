@@ -62,7 +62,7 @@ const INSIDE = new RegExp([
   ...LISTED.filter((word) => /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]+$/u.test(word)),
 ].join("|"));
 
-/** Ours, wallets', and what pages call somebody by. */
+/** Ours, wallets', and what pages call somebody by. Outgrow's old address, engulf, is still ours. */
 const OURS = /^(?:flyby|tapline|holdfast|outgrow|engulf|stellar|admin|moderator|official|support|freighter|lobstr|xbull)|(?:flyby|tapline|holdfast|outgrow|engulf|stellar|admin|moderator|official|support|freighter|lobstr|xbull)$/;
 const TAKEN = new Set(["bot", "bots", "computer", "computers", "marketmaker", "mod", "staff", "albedo", "you", "nobody"]);
 

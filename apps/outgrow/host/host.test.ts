@@ -8,7 +8,7 @@ import * as sdk from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import * as room from "../../room.ts";
-import * as made from "../src/engulf.ts";
+import * as made from "../src/outgrow.ts";
 import * as real from "../src/game.ts";
 import * as minds from "../src/minds.ts";
 import { STILL } from "../src/rules.ts";
@@ -18,12 +18,12 @@ let begins!: Parameters<typeof room.openRoom>[4]["start"];
 /** What the session is told, by the name of the call, and what it answers. */
 const calls: string[] = [];
 let status: object = {}, fails: Error | undefined, isStopped = false, game: real.Game;
-const { v0_1 } = made.Engulf, nameOf = (method: unknown) => Object.entries(v0_1).find(([, one]) => one === method)?.[0] ?? "transfer";
+const { v0_1 } = made.Outgrow, nameOf = (method: unknown) => Object.entries(v0_1).find(([, one]) => one === method)?.[0] ?? "transfer";
 mock.module("@flyby/sdk", { namedExports: { ...sdk, clientOptions: () => ({}), lasting: async () => {}, refill: async () => {}, run: async (_wallet: object, _call: object, method: unknown) => {
   calls.push(nameOf(method));
   if (fails) throw fails;
 } } });
-mock.module("../src/engulf.ts", { namedExports: { ...made, Engulf: { v0_1: Object.assign(v0_1, { books: { view: async () => ({ value: { arena: 0n, dots: 0n } }) } }) } } });
+mock.module("../src/outgrow.ts", { namedExports: { ...made, Outgrow: { v0_1: Object.assign(v0_1, { books: { view: async () => ({ value: { arena: 0n, dots: 0n } }) } }) } } });
 mock.module("../../room.ts", { namedExports: { ...room, openRoom: async (...all: Parameters<typeof room.openRoom>) => ((begins = all[4].start), { app: "1".repeat(32), home: "C1" }), closeRoom: async () => calls.push("close") } });
 /** Whom the bots leave alone, as of their last look. */
 let spared: ReadonlySet<number> | undefined;
@@ -43,7 +43,7 @@ mock.module("../src/game.ts", { namedExports: { ...real, keptOf: async () => ({ 
 /** The contracts on Stellar that were renewed, and whether that fails. */
 const renewed: string[] = [];
 let isRefused = false;
-mock.module("@flyby/sdk/bindings/stellar/engulf/index.js", { namedExports: { Client: class {
+mock.module("@flyby/sdk/bindings/stellar/outgrow/index.js", { namedExports: { Client: class {
   id: string;
   constructor({ contractId }: { contractId: string }) { this.id = contractId; }
   rounds = async () => ({ signAndSend: async () => {
@@ -71,7 +71,7 @@ test("the hourly limit holds over a new start of the host, and what was refused 
 
 /** A host with an empty arena, a purse and a Stellar that takes each deposit once, however often it is asked. */
 async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[] }) => Promise<void>, bots: string[] = [], rounds?: string) {
-  const dir = mkdtempSync(join(tmpdir(), "engulf-")), file = join(dir, "host.json"), key = "11".repeat(32);
+  const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json"), key = "11".repeat(32);
   writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
   mock.method(globalThis, "fetch", async () => ({ json: async () => ({}) }));
@@ -225,7 +225,7 @@ test("the house gives nothing while nobody knows what became of a deposit", asyn
 });
 
 test("the house and the timer: a gift is tried again after a pause and counts only if it may have gone, and a session that ends is left", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "engulf-")), file = join(dir, "host.json");
+  const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json");
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000_000 });
   mock.method(globalThis, "fetch", async () => ({ json: async () => status }));
   const wallet = () => ({ account: { address: new Uint8Array(32) } });
