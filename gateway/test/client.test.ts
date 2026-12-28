@@ -507,14 +507,16 @@ test("calls and deployments have as long to arrive however fast a session makes 
   });
   for (blockMs of [10, 2]) {
     const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
-    await run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n })).catch(() => {});
+    const call = FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n });
+    await run(wallet, call).catch(() => {});
+    await run(wallet, call, undefined, 8000).catch(() => {});
     await deploy(wallet, engineCode("flyby_feed"), 0n).catch(() => {});
     const calls = [FlybyFeed.v0_1.push.call({ address: contract, gasLimit: gas(), args: { price: 1n, seen: 0n, until: 1n } })];
     await wallet.executeCallsAndWait({ calls, gasLimit: gas() }).catch(() => {});
   }
-  // Three seconds and one twice, as blocks of 10 ms and of 2, and the few made while the call was put together.
+  // Three seconds, eight for who waits that long, and one twice, as blocks of 10 ms and of 2, and the few made while the call was put together.
   const hundreds = Object.fromEntries(Object.entries(until).map(([ms, blocks]) => [ms, blocks.map((n) => Math.floor(n / 100) * 100)]));
-  assert.deepEqual(hundreds, { 10: [300, 100, 100], 2: [1500, 500, 500] });
+  assert.deepEqual(hundreds, { 10: [300, 800, 100, 100], 2: [1500, 4000, 500, 500] });
 });
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
