@@ -62,7 +62,7 @@ export class Chips {
     const [sure, unsure] = [this.chips.filter((chip) => !chip.isUnsure), this.chips.filter((chip) => chip.isUnsure)];
     const known = new Set([...sure.filter(lies), ...unsure.filter(lies)]);
     const kept = this.chips.filter((chip) => known.has(chip));
-    // What is there beyond that came from another page, or from this one before it was loaded again.
+    // What is there beyond that came from another page, or from this one before it was loaded again. All of it on one spot counts as one chip.
     const others = left.flatMap((amount, spot) => (amount ? [{ spot, amount, isUnsure: false }] : []));
     this.chips = this.isKnown ? [...kept, ...others] : [...others, ...kept];
     this.isKnown = true;

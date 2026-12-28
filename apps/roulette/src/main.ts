@@ -190,15 +190,15 @@ function draw() {
       li.append(button);
       return li;
     }));
-    // The keyboard stays on the number it was on, which moves by one when a ball rests.
-    if (at >= 0) toNumber(at + (latest.length > before.length ? 1 : 0));
+    // The keyboard stays on the number it was on, which moves by one when a ball rests. The page stays where it is being read.
+    if (at >= 0) toNumber(at + (latest.length > before.length ? 1 : 0), true);
   }
 }
 
 function drawUndo(round: number, isInTime: boolean, isAsked: boolean) {
   const button = $<HTMLButtonElement>("undo");
   const one = isInTime ? me?.chips.last(round) : undefined;
-  if (!one && document.activeElement === button) $("grid").querySelector<HTMLElement>("[tabindex='0']")?.focus();
+  if (!one && document.activeElement === button) $("grid").querySelector<HTMLElement>("[tabindex='0']")?.focus({ preventScroll: true });
   button.hidden = !one;
   // Not `disabled`, which would take the keyboard's place away for the blink that a call takes.
   button.ariaDisabled = String(isUndoing || isAsked);
@@ -243,12 +243,12 @@ function follow(isOpen: boolean, left: number) {
 }
 
 /** One stop for the keyboard, like the table. Only the first row of them is in sight. */
-function toNumber(to: number) {
+function toNumber(to: number, preventScroll = false) {
   const all = [...$("numbers").querySelectorAll("button")];
   const seen = all.filter((one) => one.getBoundingClientRect().top === all[0]!.getBoundingClientRect().top);
   const next = seen[Math.max(0, Math.min(to, seen.length - 1))];
   all.forEach((one) => (one.tabIndex = one === next ? 0 : -1));
-  next?.focus();
+  next?.focus({ preventScroll });
 }
 $("numbers").addEventListener("keydown", (e) => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
