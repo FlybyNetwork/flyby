@@ -288,17 +288,21 @@ function lookUp(isLate = false) {
     // Another tab may have rolled since.
     if (roll === untold() && isLast && now && !now.rolling) {
       roll.isTold = true;
+      const isFree = [HELLO, STILL, ""].includes($("notice").textContent);
       if (isNews && side === 1) {
         rolls = [];
         put(1, lost);
         loss = `Your last roll was a one. ${took(lost)}. ${after()}`;
         // Beside another notice it goes below that one. That of a press makes way.
-        if (rolling || [HELLO, STILL, ""].includes($("notice").textContent)) say(loss);
+        if (rolling || isFree) say(loss);
         else more(heard(loss) || loss);
-      } else if (isNews && sent) {
-        put(side, 0);
-        say(heard(`${side}. The pot is ${now.pot}.`));
-      } else land(side);
+      } else if (isNews && (isFree || rolling && sent)) {
+        // Under another notice the player has gone on, and only the list learns the number.
+        if (sent) {
+          put(side, 0);
+          say(heard(`${side}. The pot is ${now.pot}.`));
+        } else land(side);
+      }
       [shownAt, sent] = [answered, 0];
     }
     remember();

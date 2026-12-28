@@ -759,6 +759,23 @@ test("a loss whose landing the page missed is told with the next read, and befor
   assert.deepEqual([calls, text("said"), keeps()], [["roll"], "5. The pot is 5.", [1, 5]], "the next press rolls");
 }));
 
+test("a number that is found late doesn't undo what the player did since", () => withLoss(async () => {
+  for (const isFailing of [false, true]) {
+    lies = { ...lies!, pot: 20n };
+    sessionStorage.removeItem(PLACE);
+    await load(`banked-${isFailing}`);
+    const slow = later();
+    [isMissed, next, proven, tookAway, found, failing] = [true, 4, 4, 0, isFailing ? undefined : slow.promise, isFailing ? 1 : 0];
+    await press("roll");
+    await press("bank");
+    slow.resolve();
+    await settled();
+    await look();
+    [isMissed, found] = [false, undefined];
+    assert.deepEqual([text("notice"), part(".run").innerHTML, keeps()], ["24 banked. 7 turns left.", "", [4]], `failing: ${isFailing}`);
+  }
+}));
+
 test("a one that lands while a press waits stops that press", () => withLoss(async () => {
   kept7({ seed: "0b" });
   const slow = later();
@@ -852,7 +869,7 @@ test("each roll of the round can be checked, and a new round begins a new list",
   [isCutOff, next, proven] = [true, 3, 3];
   await press("roll");
   isCutOff = false;
-  assert.deepEqual([keeps(), isThere(), isUp(3)], [[4, 5, 6, 3], true, true]);
+  assert.deepEqual([keeps(), isThere()], [[4, 5, 6, 3], true]);
   // A landing that comes late, after the next roll is out, is of the one before.
   [isLost, proven] = [true, undefined];
   await press("roll");

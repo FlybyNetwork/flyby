@@ -9,6 +9,7 @@ import { sendAs } from "../../agree.ts";
 import type { Guesses } from "../../buttons.ts";
 import { Ahead, checkDraw, NO_SEED, type Slot } from "../../draws.ts";
 import { Told } from "../../money.ts";
+import { past } from "../../past.ts";
 import { send } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund, STORAGE } from "../../storage.ts";
@@ -22,10 +23,6 @@ const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
 const OFFER_S = 30;
 /** Ledgers to look for a commit in: about two minutes. */
 const BACK = 24;
-/** How many landings to look at for a roll of this tab, as others may have rolled in between. */
-const LANDINGS = 6;
-/** And how many requests, those of all players. */
-const REQUESTS = 50;
 const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
 /** A player's word that their best round goes under this account, as `keep` in stellar/src/lib.rs reads it. */
 export const wordOf = (player: Keypair, home: string, account: string) => player.sign(new Uint8Array([...xdrOf(home), ...xdrOf(account)]));
@@ -204,42 +201,37 @@ export class Game {
    * hasn't landed. */
   async proof({ delegation, seed, key, slot, since }: Rolled) {
     const { client, status } = this.#flyby;
-    const from = (blockHeight: bigint, order: "ascending" | "descending") => ({ start: { order, anchor: { kind: "atHeight", blockHeight } as const }, limit: REQUESTS });
-    const rolls = { event: RollEvent, addresses: [this.#app], topics: { delegation } };
-    const random = { addresses: [engineAddress(status.random)], topics: { app: this.#app } };
-    // Anybody can send the same seed in a game of theirs.
-    const isIts = ({ fields }: { fields: { tag: bigint; seed: Uint8Array } }) => fields.tag === delegation && hex(fields.seed) === seed;
-    const [landings, { events: [last] }] = await Promise.all([
-      client.getContractEvents({ ...rolls, ...from(since, "ascending"), limit: LANDINGS }),
-      client.getContractEvents({ ...rolls, start: { order: "descending", anchor: { kind: "atEnd" } }, limit: 1 }),
-    ]);
-    let isCut = landings.events.length === LANDINGS;
-    for (const landed of landings.events) {
-      const [asks, answers] = await Promise.all([
-        client.getContractEvents({ event: RandomRequestEvent, ...random, ...from(landed.blockHeight, "descending") }),
-        client.getContractEvents({ event: RandomEvent, ...random, ...from(landed.blockHeight, "descending") }),
-      ]);
-      const asked = asks.events.find(isIts);
+    const about = { addresses: [engineAddress(status.random)], topics: { app: this.#app } };
+    const landings = RollEvent.filter({ addresses: [this.#app], topics: { delegation } });
+    const tell = (event: Parameters<typeof RollEvent.decode>[0], block: bigint) => ({
+      block, asked: RandomRequestEvent.decode(event), answered: RandomEvent.decode(event), landed: RollEvent.decode(event),
+    });
+    const find = (seen: ReturnType<typeof tell>[]) => {
+      // Anybody can send the same seed in a game of theirs.
+      const ask = seen.find(({ asked }) => asked?.fields.tag === delegation && hex(asked.fields.seed) === seed);
+      const answer = ask && seen.find(({ answered }) => answered?.fields.tag === delegation && answered.fields.count === ask.asked!.fields.count);
       // It lands in the transaction that answers it.
-      const answered = answers.events.find(({ blockHeight, fields }) => blockHeight === landed.blockHeight && fields.tag === delegation && fields.count === asked?.fields.count);
-      if (!asked || !answered) {
-        isCut ||= asks.events.length === REQUESTS;
-        continue;
-      }
-      const { value } = answered.fields;
-      // As `face` in contract/src/lib.rs.
-      const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
-      const face = Number(landed.fields.face);
-      const is = !key ? undefined : 1 + first % 6 === face ? await checkDraw(asked, answered, { app: this.#app, key, slot }) : "wrong" as const;
-      return {
-        face, lost: Number(landed.fields.lost), isLast: last?.blockHeight === landed.blockHeight, value: hex(value), first, seed, key: key && hex(key),
-        asked: asked.blockHeight, answered: answered.blockHeight, is,
-      };
+      return { ask, answer, landing: answer && seen.find(({ block, landed }) => landed && block === answer.block) };
+    };
+    let isCut = false;
+    const seen = await past(client, [RandomRequestEvent.filter(about), RandomEvent.filter(about), landings], tell, (seen) => !!find(seen).landing, undefined, () => { isCut = true; }, since + 1n);
+    const { ask, answer, landing } = find(seen);
+    if (!landing) {
+      if (isCut) throw new Told("The page couldn't find this roll among so many others, so it can't check it.");
+      if (ask) return;
+      throw new Told("The session no longer has this roll, or never got it, so it can't be checked.");
     }
-    const asks = await client.getContractEvents({ event: RandomRequestEvent, ...random, ...from(since, "ascending") });
-    const isThere = asks.events.some(isIts);
-    if (isCut || !isThere && asks.events.length === REQUESTS) throw new Told("The page couldn't find this roll among so many others, so it can't check it.");
-    if (!isThere) throw new Told("The session no longer has this roll, or never got it, so it can't be checked.");
+    const [asked, answered, { face: side, lost }] = [ask!.asked!, answer!.answered!, landing.landed!.fields];
+    const [last] = await past(client, [landings], (_, block) => ({ block }), () => true);
+    const { value } = answered.fields;
+    // As `face` in contract/src/lib.rs.
+    const first = new DataView(value.buffer, value.byteOffset).getUint32(0);
+    const face = Number(side);
+    const is = !key ? undefined : 1 + first % 6 === face ? await checkDraw(asked, answered, { app: this.#app, key, slot }) : "wrong" as const;
+    return {
+      face, lost: Number(lost), isLast: last?.block === landing.block, value: hex(value), first, seed, key: key && hex(key),
+      asked: ask!.block, answered: answer!.block, is,
+    };
   }
 
   /** Ends the loan. What was not banked is lost. Says whether the session has let go of the score. */
