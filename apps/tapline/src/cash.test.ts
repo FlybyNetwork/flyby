@@ -41,7 +41,10 @@ async function open(pay: (step: (text: string) => void) => Promise<void> = async
   const { startCash } = (await import(`./cash.ts${at}`)) as typeof import("./cash.ts");
   module.restore();
   const elements: Record<string, Element> = {};
-  const $ = (id: string) => (elements[id] ??= Object.assign(new Element(), { hidden: id !== "stay", click() { (this as unknown as Element).press(); } }));
+  const $ = (id: string) => (elements[id] ??= Object.assign(new Element(), { hidden: id !== "stay", click() { (this as unknown as Element).press(); },
+    focus() { Object.assign(document, { activeElement: this }); },
+    contains: (one: unknown) => id === "out" && ["send", "old", "back", "stay"].some((inside) => !!one && elements[inside] === one),
+  }));
   const signIn = startSignIn({ app: "tapline", name: "Tapline", line: "", network: async () => flyby.status.network, button: $("account") as never });
   const { flyby: common } = session();
   const flyby = {
@@ -285,4 +288,31 @@ test("a balance on Stellar that could not be read is known to be missing", async
   tab.player.outside = outside;
   await tab.cash.look();
   assert.deepEqual([tab.cash.isRead, tab.$("back").hidden], [true, false]);
+});
+
+test("the keyboard keeps its place while money moves, and has one once the panel is gone", async () => {
+  let approve = () => {};
+  const tab = await reopen(wallet(first), () => new Promise((done) => (approve = done)));
+  world.held.set(tab.me, FIFTY);
+  tab.show();
+  const sent = tab.send();
+  assert.equal(document.activeElement, tab.$("send"));
+  await turns();
+  assert.deepEqual([tab.$("send").disabled, tab.$("send").ariaDisabled], [false, "true"]);
+  assert.equal(document.activeElement, tab.$("send"), "so Escape still closes the panel");
+  approve();
+  await sent;
+  assert.deepEqual([tab.$("out").hidden, tab.$("send").ariaDisabled], [true, "false"]);
+  assert.equal(document.activeElement, tab.$("cash"));
+  // The balance is read as empty, and the button goes too.
+  tab.show();
+  assert.equal(tab.$("cash").hidden, true);
+  assert.equal(document.activeElement, tab.$("notice"));
+
+  world.outside = FIFTY;
+  world.held.clear();
+  await tab.cash.look();
+  tab.show();
+  await tab.send("back");
+  assert.equal(document.activeElement, tab.$("notice"), "nothing is left to press until the dollars are here");
 });

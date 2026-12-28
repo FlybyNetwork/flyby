@@ -25,11 +25,14 @@ p { text-wrap: pretty; }
 .top, main, .foot { width: min(100%, 67.5rem); margin-inline: auto; border-inline: 1px solid var(--line); padding-inline: var(--pad); }
 main > section, .foot { position: relative; padding-block: clamp(3.5rem, 8vw, 6rem); scroll-margin-top: 1rem; }
 main > section::before, .foot::before { content: ""; position: absolute; top: 0; left: 50%; width: 100vw; translate: -50%; height: 1px; background: repeating-linear-gradient(90deg, var(--edge) 0 4px, transparent 4px 9px); }
+/* The dots stand on the lines, unless those are the edges of the screen. */
+:root { --past: 3px; }
+@media (max-width: 68rem) { :root { --past: 0px; } }
 main > section::after, .foot::after {
-  content: ""; position: absolute; top: -2px; inset-inline: calc(-1 * var(--pad) - 3px); height: 5px; pointer-events: none;
+  content: ""; position: absolute; top: -2px; inset-inline: calc(-1 * var(--pad) - var(--past)); height: 5px; pointer-events: none;
   background: radial-gradient(circle, var(--faint) 1.6px, transparent 2.1px) left / 5px 5px no-repeat, radial-gradient(circle, var(--faint) 1.6px, transparent 2.1px) right / 5px 5px no-repeat;
 }
-.foot::after { inset-inline: -3px; }
+.foot::after { inset-inline: calc(-1 * var(--past)); }
 
 .top { display: flex; align-items: center; gap: 1.75rem; height: 4rem; }
 .logo { font-size: 1.125rem; font-weight: 600; letter-spacing: -0.035em; text-decoration: none; }

@@ -1,6 +1,7 @@
 // The way out: the button in the header, and what it opens.
 
 import { type Flyby, NoAnswer, NotTaken, refusal } from "@flyby/sdk";
+import { able, toNotice } from "../../buttons.ts";
 import { xlm } from "../../money.ts";
 import { pageOf, type SignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -28,7 +29,10 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   const [send, old, back] = [$<HTMLButtonElement>("send"), $<HTMLButtonElement>("old"), $<HTMLButtonElement>("back")];
   const isTestnet = network.passphrase.startsWith("Test");
   let isBusy = false;
-  const busy = (is: boolean) => (isBusy = send.disabled = old.disabled = back.disabled = is);
+  const busy = (is: boolean) => {
+    isBusy = is;
+    for (const one of [send, old, back]) able(one, !is);
+  };
   /** The dollars in their own account on Stellar. */
   let away = 0n;
   let isRead = false;
@@ -37,6 +41,8 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
   /** `xlms` is what is left from when the game was played in XLM. `isOffered` is false for one who has hardly played. */
   function show(money: bigint | undefined, xlms: bigint, isOffered: boolean) {
     shown = [money, xlms, isOffered];
+    const at = document.activeElement as HTMLElement | null;
+    const isHere = at === $("cash") || out.contains(at);
     // Less than a cent would read as nothing.
     const some = money !== undefined && money >= DOLLAR / 100n;
     const isAway = away >= DOLLAR / 100n;
@@ -51,6 +57,8 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
     send.hidden = !some;
     old.hidden = !xlms;
     old.textContent = `Send ${xlm(xlms)} XLM from before`;
+    if (isHere && $("cash").hidden) toNotice();
+    else if (isHere && at!.hidden) $("stay").focus();
   }
 
   /** Reads what their account on Stellar has. */
@@ -62,15 +70,26 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
     show(...shown);
   }
 
+  /** After the panel has closed by itself. */
+  function goOn(wasHere: boolean) {
+    busy(false);
+    step("");
+    show(...shown);
+    if (wasHere) $("cash").hidden ? toNotice() : $("cash").focus();
+    done();
+  }
+
   async function bring() {
     if (isBusy) return;
     busy(true);
+    let wasHere = false;
     try {
       const who = await signIn.need();
       step(who.how === "wallet" ? "Approve it in your wallet" : "Approve it with your passkey");
       const sum = away;
       const hash = await me.bringBack(await who.signer(), sum);
       log(`${dollars(sum)} on its way back`, isTestnet ? `https://testnet.steexp.com/tx/${hash}` : undefined);
+      wasHere = out.contains(document.activeElement);
       out.hidden = true;
       away = 0n;
     } catch (e) {
@@ -78,16 +97,14 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
       say(me.isComing && !(e instanceof NotTaken || e instanceof WalletError) ? "No answer yet. Press it again to go on: it isn't sent twice." : whyNotReady(e, "That did not go through, and nothing was sent. Try again."));
       look().catch(console.warn);
     } finally {
-      busy(false);
-      step("");
-      done();
+      goOn(wasHere);
     }
   }
 
   async function leave(isOld: boolean) {
     if (isBusy) return;
     busy(true);
-    let sending = false;
+    let [sending, wasHere] = [false, false];
     try {
       const who = await signIn.need();
       const to = brief(who.address);
@@ -106,15 +123,14 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
       const amount = await (isOld ? me.cashOutOld(paid) : me.cashOutDollars(paid));
       sum = isOld ? `${xlm(amount)} XLM` : dollars(amount);
       line = log(`${sum} on its way to ${to}`, isTestnet ? pageOf(who.address) : undefined);
+      wasHere = out.contains(document.activeElement);
       out.hidden = true;
       sent();
     } catch (e) {
       console.error(e);
       say(sending ? whyNotSent(e) : whyNotReady(e));
     } finally {
-      busy(false);
-      step("");
-      done();
+      goOn(wasHere);
     }
   }
 

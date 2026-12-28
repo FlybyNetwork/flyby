@@ -2,7 +2,7 @@
 
 /* The lab */
 .lab { display: grid; grid-template-columns: minmax(0, 1fr) 17.5rem; margin-inline: calc(-1 * var(--pad)); padding-block: 0 !important; }
-.lab::after { inset-inline: -3px !important; }
+.lab::after { inset-inline: calc(-1 * var(--past)) !important; }
 .sheet { display: grid; grid-template-columns: minmax(0, 0.32fr) minmax(0, 1fr); height: 31rem; border-right: 1px solid var(--line); }
 #lab-path { position: relative; border-right: 1px dashed var(--edge); cursor: ns-resize; touch-action: pan-y; background: repeating-linear-gradient(var(--rule) 0 1px, transparent 1px calc(100% / 13)); }
 #lab-path svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
