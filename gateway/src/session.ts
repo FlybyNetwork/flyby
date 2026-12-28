@@ -212,9 +212,8 @@ export async function startSession(options: SessionOptions) {
       const { signers, threshold } = (await patiently(() => hub.operator({ operator }), options.onError)).result.unwrap();
       return signers.map((key) => StrKey.encodeEd25519PublicKey(key)).join() === known.join() && threshold === (saved.council?.threshold ?? 1);
     };
-    // A Stellar server can be a few ledgers behind the one that took the new keys.
-    for (const end = Date.now() + BEHIND_MS; !(await isOurs()); await sleep(1000)) {
-      if (Date.now() > end) throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
+    if (!(await comesTrue(isOurs, BEHIND_MS))) {
+      throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
     if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
       // For a minute, as an order from before the start can still be on its way.
@@ -470,6 +469,15 @@ export async function patiently<T>(ask: () => Promise<T>, onError: (error: unkno
       await sleep(Math.min(15_000, 1000 * 2 ** (i - 1)));
     }
   }
+}
+
+/** Asks again for `ms` after the first no, as a Stellar server can be a few ledgers behind another. */
+export async function comesTrue(ask: () => Promise<boolean>, ms: number, pauseMs = 1000) {
+  for (let end: number | undefined; !(await ask()); await sleep(pauseMs)) {
+    end ??= Date.now() + ms;
+    if (Date.now() > end) return false;
+  }
+  return true;
 }
 
 class WrongHub extends Error {}
