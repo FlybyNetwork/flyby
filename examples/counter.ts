@@ -147,6 +147,9 @@ const { events } = await rpc.getEvents({
   limit: 100,
 });
 const link = (tx: string) => (testnet ? `https://testnet.steexp.com/tx/${tx}` : tx);
-for (const e of events) {
+// A public session's hub serves other apps at the same time.
+const isOurs = (e: (typeof events)[number]) =>
+  e.topic.some((t) => scValToNative(t) === appId) || Buffer.from(me).equals(scValToNative(e.value).player ?? Buffer.alloc(0));
+for (const e of events.filter(isOurs)) {
   console.log(`${String(scValToNative(e.topic[0]!)).padEnd(24)} ${link(e.txHash)}`);
 }
