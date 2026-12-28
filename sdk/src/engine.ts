@@ -110,6 +110,7 @@ class Transport extends HttpTransport {
     }
     // The client library asks this for each receipt, and a session's answer never changes. All our sessions give the same one, so it
     // keeps no call off another session: only its last block does, or that its contract or the account's tokens aren't there.
+    // Once a session can have a network of its own, a new one at the same address must be asked anew.
     if (method === "getNetworkInfo" && this.#network) return this.#network as T;
     const answer = await this.#ask<T>(method, params, options);
     if (method === "getNetworkInfo") this.#network = answer;

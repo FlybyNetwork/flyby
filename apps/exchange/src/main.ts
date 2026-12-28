@@ -560,7 +560,8 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
 /** Whether a press sent nothing since the last order, or the last cancel, that was sent. */
 const early = { order: false, cancel: false };
 function sayEarly(what: keyof typeof early) {
-  if (early[what]) $("detail").textContent = `Next press not sent: wait 0.4 s${what === "order" ? " and for the answer" : ""}`;
+  // An order on its way has the place to itself.
+  if (early[what] && (what === "order" || !placing)) $("detail").textContent = `Next press not sent: wait 0.4 s${what === "order" ? " and for the answer" : ""}`;
 }
 
 function why(e: unknown): [head: string, text: string] {
@@ -719,13 +720,13 @@ function drawMine() {
       // The next offer moves up once this one is gone, and the second half of a double click would land on it.
       early.cancel = performance.now() - cancelledAt < 400;
       if (early.cancel) return sayEarly("cancel");
-      cancelledAt = performance.now();
+      const from = (cancelledAt = performance.now());
       play("cancelled");
       const leaving = { ...order, leaves: true };
       mine = mine.map((o) => (o === order ? leaving : o));
       const back = order.buy ? moved(0, order.lots * order.price) : moved(order.lots, 0);
       guess.begin();
-      await trader!.cancel(order.id).then(() => say(`${Math.round(performance.now() - cancelledAt)} ms`, `Cancelled: ${order.buy ? "buy" : "sell"} ${xlmOf(order.lots)} XLM at ${priceOf(order.price)}. What it held is back.`, { time: true }), (e) => {
+      await trader!.cancel(order.id).then(() => say(`${Math.round(performance.now() - from)} ms`, `Cancelled: ${order.buy ? "buy" : "sell"} ${xlmOf(order.lots)} XLM at ${priceOf(order.price)}. What it held is back.`, { time: true }), (e) => {
         console.warn(e);
         say(...why(e));
         mine = mine.map((o) => (o === leaving ? order : o));
