@@ -1,6 +1,7 @@
-//! Predict: will the price be higher in half a minute? Everyone stakes on up
+//! Predict: will the price be higher in twelve seconds? Everyone stakes on up
 //! or down, and the side that is right wins from the other as much as it put up
-//! itself. There is no house. Its Stellar half is `apps/predict/stellar`.
+//! itself. The contract takes no side; a bot in `house` can even them out. Its
+//! Stellar half is `apps/predict/stellar`.
 //!
 //! The clock makes the rounds, and the feed's history decides them: whoever ends a
 //! round, and however late, the result is the same.
@@ -19,8 +20,9 @@ use thruput_sdk::*;
 thruput_sdk::declare_mock_contract!();
 
 const MS: u64 = 1_000_000;
-/// Round `n` takes stakes from `n` times this after 1970, and then runs for as long again.
-pub const ROUND_MS: u64 = 30_000;
+/// Round `n` takes stakes from `n` times this after 1970, and then runs for as long again. Stakes and an answer to them need
+/// some seconds before `CLOSED_MS`, and whoever has seen the last result some to choose. A minute is a whole number of rounds.
+pub const ROUND_MS: u64 = 12_000;
 /// Stakes stop this long before a round starts to run. The price of a second can be from two
 /// seconds before it, and be of a source that was silent for half a second more.
 pub const CLOSED_MS: u64 = 4_000;
@@ -146,8 +148,8 @@ pub struct Predict {
     stakes: Map<(u64, bool), Map<ContractAddress, Balance>>,
     /// From a round's first stake on. Empty until the round has ended.
     closed: Map<u64, Value<Closed>>,
-    /// The rounds with stakes that had not ended when the last of them got its first: three at most, unless the
-    /// session stood still. Only first stakes write it, so that one and the end of a round fit in one block.
+    /// The rounds with stakes that had not ended when the last of them got its first: three at most, or six while the
+    /// feed is silent, unless the session stood still. Only first stakes write it, so that one and the end of a round fit in one block.
     begun: Value<Vec<u64>>,
     /// What all stakes that are not claimed yet can still take out.
     owed: Balance,

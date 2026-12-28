@@ -16,6 +16,7 @@ import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/coinflip/index.js";
 import { Coinflip, coinflip } from "../../apps/coinflip/src/coinflip.ts";
 import { hex, isHeads, link, seedOf } from "../../apps/coinflip/src/flipper.ts";
+import { nextRequest, NO_SEED } from "../../apps/draws.ts";
 import { past } from "../../apps/past.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
@@ -81,14 +82,24 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
     return all.find(isIt);
   });
 
+  const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
+  const about = { addresses: [session.random], topics: { app } };
+  const requestOf = async (seed: string) =>
+    (await past(client, [RandomRequestEvent.filter(about)], (e) => RandomRequestEvent.decode(e)?.fields, (some) => some.some((one) => hex(one.seed) === seed))).find((one) => hex(one.seed) === seed);
+
   // Until she has both won and lost.
   const outcomes = new Set<boolean>();
   let flips = 0n;
   for (; outcomes.size < 2; flips++) {
     assert.ok(flips < 30n, "the coin always lands on one side");
     const [had, was] = [await held(alice), await banked()];
-    const { heads, flip } = await landed(await put(alice, true));
-    assert.equal(flip.rival, null);
+    // What the page asks for before it sends the seed is the request that comes.
+    const slot = await nextRequest((signal) => flip.view({ ...at, args: { heads: true, stake: STAKE, seed: NO_SEED, waits: false }, caller: alice.account.address, signal }));
+    const seed = await put(alice, true);
+    const { heads, flip: { rival } } = await landed(seed);
+    assert.equal(rival, null);
+    const { tag, count } = (await requestOf(seed))!;
+    assert.deepEqual([slot, count], [{ tag, count }, flips + 1n]);
     const won = heads ? STAKE : -STAKE;
     assert.deepEqual([await held(alice), await banked()], [had + won, was - won]);
     outcomes.add(heads!);
@@ -108,8 +119,6 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   assert.deepEqual([await held(alice), await held(bob), await banked()], [had + won, other - won, was]);
 
   // The number behind it is the only one there could be, and both had a part in it.
-  const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
-  const about = { addresses: [session.random], topics: { app } };
   const newest = async <T>(event: { filter(of: typeof about): never; decode(e: never): T | null }) =>
     (await past(client, [event.filter(about)], (e) => event.decode(e as never) ?? undefined, () => true))[0]!;
   const [asked, answered] = [await newest(RandomRequestEvent as never) as never, await newest(RandomEvent as never) as never];
