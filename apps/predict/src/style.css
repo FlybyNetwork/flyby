@@ -53,7 +53,7 @@ main > h2 { padding: 0.75rem var(--edge) 1.5rem; font-size: 1.5rem; }
 /* The start price is the middle of both: the line of the running round goes on between the two sides of the next. */
 .chart, #sides { grid-row: 3; margin: 1.5rem 0; }
 .chart, #sides { border-block: 1px dashed var(--edge-line); }
-.chart { grid-column: 1; position: relative; color: var(--ink); background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+.chart { grid-column: 1; position: relative; overflow: clip; color: var(--ink); background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
 .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
 main::before { content: ""; grid-area: 3 / 1; z-index: 1; margin: 1.5rem 0; background: linear-gradient(to right, #08090a, #0000 12%); pointer-events: none; }
 .chart path { fill: none; stroke: currentColor; vector-effect: non-scaling-stroke; }
@@ -97,6 +97,9 @@ main::before { content: ""; grid-area: 3 / 1; z-index: 1; margin: 1.5rem 0; back
 #sides strong { grid-row: span 2; align-self: center; font-size: 3.5rem; font-weight: 450; line-height: 1; letter-spacing: -0.05em; color: var(--ink); }
 #sides span { text-wrap: balance; }
 #sides span b { font-size: 1.375rem; }
+/* Pressed for a round that had closed. */
+#sides .carried { box-shadow: inset 0 0 0 2px var(--ink); }
+#sides .carried span:last-child { color: var(--ink); }
 #sides :is(:disabled, [aria-disabled="true"]) { cursor: default; background: none; }
 #sides :is(:disabled, [aria-disabled="true"]) strong { color: var(--soft); }
 #sides .mine :is(strong, span:last-child) { color: var(--mine); }

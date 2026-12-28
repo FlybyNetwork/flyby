@@ -103,8 +103,9 @@ function chart() {
   head.classList.toggle("late", x > 60);
   head.classList.toggle("below", y > 50);
   if (scene && scene !== from && !isStill.matches) {
-    document.querySelector(".chart")!.animate([{ translate: `100% calc(${wasAt} - 50%)` }, {}], { duration: 600, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
-    $("sides").animate([{ opacity: 0, translate: "25%" }, {}], { duration: 600, easing: "ease-out" });
+    const box = document.querySelector<HTMLElement>(".chart")!;
+    const translate = `${box.clientWidth}px ${((parseFloat(wasAt) - 50) / 100) * box.clientHeight}px`;
+    for (const one of [box.querySelector("svg")!, head]) one.animate([{ translate }, {}], { duration: 600, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
   }
   scene = from;
 }
@@ -130,6 +131,9 @@ function promise(isUp: boolean, { pots, mine }: typeof stakes) {
   if (has && theirs < ours && left() < CLOSED_MS + 2000) return `${what}, ${xlm((has * theirs) / ours)} of it covered so far`;
   return `${what} gets ${xlm(2n * bet)} if it ${isUp ? "rises" : "falls"}`;
 }
+
+/** The side they pressed for a round that had closed by then. It takes one more press, as what it gets may differ. */
+let carried: boolean | undefined;
 
 const toCollect = () => owed.reduce((sum, one) => sum + one.amount, 0n);
 /** What the notice said of the last round, which has a colour as long as it is there. */
@@ -158,7 +162,9 @@ const { on, say, draw } = buttons(() => [
   const taking = isNow ? stakes : NOTHING, most = Number(taking.pots[0] > taking.pots[1] ? taking.pots[0] : taking.pots[1]) || 1;
   for (const [i, side] of ["up", "down"].entries()) {
     $(side).textContent = xlm(taking.pots[i]!);
-    $(`if${side}`).textContent = market ? promise(!i, taking) : "";
+    const isCarried = carried === !i;
+    $(`if${side}`).textContent = market ? `${isCarried && closes > 0 ? "Press to confirm: " : ""}${promise(!i, taking)}` : "";
+    $(`stake${side}`).classList.toggle("carried", isCarried);
     $(`stake${side}`).classList.toggle("mine", taking.mine[i]! > 0n);
     $(`stake${side}`).style.setProperty("--pot", String(Number(taking.pots[i]) / most));
     $(`stake${side}`).style.setProperty("--met", String(Number(taking.pots[1 - i]) / most));
@@ -264,7 +270,11 @@ on("out", "Cashing out", async () => {
 const add = ([up, down]: readonly [bigint, bigint], isUp: boolean, amount: bigint) =>
   isUp ? [up + amount, down] as const : [up, down + amount] as const;
 const stands = (round: bigint) => round === BigInt(open()) && left() > CLOSED_MS;
-const isLate = (round: bigint) => `You are in. Bets on ${named(round)} have closed, so nothing was placed. Press again for the next round.`;
+/** Leaves it to one more press. Gives what to say of it. */
+function carry(round: bigint, up: boolean) {
+  carried = up;
+  return `Bets on ${named(round)} have closed. Press ${up ? "Up" : "Down"} to bet on the next round.`;
+}
 
 /** A side was pressed by somebody who may not be able to stake yet, and that gets them what they need. */
 const sit = (pressed: Pressed) => seated(signIn, pressed, () => ready, again, async () => {
@@ -277,7 +287,8 @@ for (const up of [true, false]) {
   on(up ? "stakeup" : "stakedown", "", async () => {
     const amount = typed($<HTMLInputElement>("amount").value), round = BigInt(open());
     if (!(await sit({ up, round: String(round), amount: $<HTMLInputElement>("amount").value }))) return "";
-    if (!stands(round)) return isLate(round);
+    if (!stands(round)) return carry(round, up);
+    carried = undefined;
     if (amount > balance) throw new Error(`You have ${xlm(balance)} XLM`);
     // Shown at once if it can go through, and put back if the session refuses.
     const was = { balance, stakes }, told = toldOf;
@@ -365,5 +376,5 @@ if (pressed !== undefined) {
   // After the wait, in which it could be changed.
   $<HTMLInputElement>("amount").value = amount;
   if (isIn && ready && stands(BigInt(round))) $(up ? "stakeup" : "stakedown").click();
-  else say(isIn && ready ? isLate(BigInt(round)) : "You are in. Press Up or Down to bet.");
+  else say(isIn && ready ? carry(BigInt(round), up) : "You are in. Press Up or Down to bet.");
 }
