@@ -125,14 +125,15 @@ test("what Up or down owes is twice every open bet, and what the contract before
   const { argv } = process;
   process.env.VITE_GATEWAY = "http://127.0.0.1:1";
   t.after(() => { process.argv = argv; });
+  const run = (what: string) => import(`./owed.ts?${what}`);
   process.argv = ["node", "owed.ts", `predict=${toBase58(now)}`];
-  await import("./owed.ts?predict");
+  await run("predict");
   assert.match(said[0]!, /^ok predict .* holds 1,010\.0000000 XLM, owes 1,010\.0000000$/);
   says = five;
-  await assert.rejects(import("./owed.ts?half"), { message: "1 count wrongly what they owe" });
+  await assert.rejects(run("half"), { message: "1 count wrongly what they owe" });
   said.length = 0;
   has = 19n * sdk.TOKEN;
   process.argv = ["node", "owed.ts", `rounds=${toBase58(before)}`];
-  await import("./owed.ts?rounds");
+  await run("rounds");
   assert.match(said[0]!, /^ok rounds .* holds 19\.0000000 XLM, owes 19\.0000000$/);
 });
