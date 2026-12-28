@@ -548,18 +548,20 @@ test("after a transaction with the owner's key from outside, the session goes on
   const { operator } = session;
   const outside = openHub(net, session.hub.options.contractId, owner);
   const url = async (hub: typeof outside, url: string) => (await (await hub.set_url({ operator, url })).signAndSend()).result.unwrap();
+  // Stellar takes one transaction at a time from an account, and one that the session sent just before it stopped may still wait there.
+  const fromOutside = (to: string) => until(`Stellar to take ${to}`, async () => (await url(outside, to), true));
   const told = async (work: Promise<unknown>) => {
     const why = String(await work.then(() => "", (e) => e));
     return BigInt(/--take-over (\d+)/.exec(why)?.[1] ?? assert.fail(why));
   };
   // Nothing of the session's own may take the number meanwhile.
   await session.stop();
-  await url(outside, "http://one");
+  await fromOutside("http://one");
   const takeOver = await told(open(next));
   session = await open(next, { takeOver });
   await url(session.hub, "http://two");
   await session.stop();
-  await url(outside, "http://three");
+  await fromOutside("http://three");
   assert((await told(open(next, { takeOver }))) > takeOver, "it does not cover the next time");
   session = await open(next, { takeOver: await told(open(next)) });
   await url(session.hub, "http://four");
