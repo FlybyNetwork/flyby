@@ -8,7 +8,7 @@ import * as sdk from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
-const hashOf = (path: string) => createHash("sha256").update(readFileSync(new URL(`../contracts/${path}`, import.meta.url))).digest("hex");
+const hashOf = (...paths: string[]) => createHash("sha256").update(Buffer.concat(paths.map((path) => readFileSync(new URL(`../contracts/${path}`, import.meta.url))))).digest("hex");
 const contract = (n: number) => sdk.fromEngine({ case: "Contract", value: [address(n)] });
 const [HUB, HOME] = [contract(1), contract(2)];
 const APP = toBase58(address(3));
@@ -56,10 +56,23 @@ class Stellar {
     does("open", { unwrap: () => 1n }, () => (record = { operator, engine_app, delegation: 1n }))();
   last_save = async () => ({ result: { second: BigInt(savedAt) } });
 }
+/** What the guard was made to ask, and whether it has a price. */
+let sources: { kind: { tag: string }; address: string }[] = [];
+let isRefused = false;
+class Guard {
+  static deploy = async (args: { sources: typeof sources }) => {
+    sources = args.sources;
+    return does("deploy guard", { options: { contractId: contract(10) } })();
+  };
+  look = async () => ({ result: { answers: sources.map(({ kind }) => ({ source: { kind }, state: { tag: kind.tag === "Flyby" ? "Counted" : "Stale" } })) } });
+}
 class Worth {
-  static deploy = does("deploy worth", { options: { contractId: contract(9) } });
+  static deploy = async ({ guard }: { guard: string }) => {
+    assert.equal(guard, contract(10));
+    return does("deploy worth", { options: { contractId: contract(9) } })();
+  };
   worth = async () => ({
-    result: { isErr: () => false, unwrap: () => 1n },
+    result: { isErr: () => isRefused, unwrap: () => 1n },
     signAndSend: async () => ({ result: { unwrap: () => 1n }, sendTransactionResponse: { hash: "worth-tx" } }),
   });
 }
@@ -83,6 +96,7 @@ mock.module("@flyby/sdk", { namedExports: {
   run: async () => void did.push("wake"),
 } });
 mock.module("@flyby/sdk/bindings/stellar/oracle/index.js", { namedExports: { Client: Stellar } });
+mock.module("@flyby/sdk/bindings/stellar/guard/index.js", { namedExports: { Client: Guard } });
 mock.module("@flyby/sdk/bindings/stellar/worth/index.js", { namedExports: { Client: Worth } });
 mock.method(Date, "now", () => now);
 mock.method(globalThis, "fetch", async (url: string) => {
@@ -94,7 +108,7 @@ mock.method(globalThis, "fetch", async (url: string) => {
 const rust = (half: string) => readFileSync(new URL(`oracle/${half}/src/lib.rs`, import.meta.url), "utf8");
 /** Of an asset in the record, as both contracts say. */
 const BYTES = 200;
-const upToDate = { home: HOME, bytes: BYTES, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], worth: { home: contract(9), hash: hashOf("stellar/flyby_worth.wasm"), tx: "worth-tx" } };
+const upToDate = { home: HOME, bytes: BYTES, hash: hashOf("stellar/flyby_oracle.wasm"), assets: ["BTC"], worth: { guard: contract(10), home: contract(9), hash: hashOf("stellar/flyby_guard.wasm", "stellar/flyby_worth.wasm"), tx: "worth-tx" } };
 const running = { app: APP, hash: hashOf("engine/oracle.rv32a"), madeFor: HOME, funded: true };
 let runs = 0;
 /** Runs the setup with these files, and returns what it left in them, what it said and what it wrote for the page. */
@@ -127,6 +141,7 @@ beforeEach(() => {
   savedAt = 0;
   [did, sessions, record, later] = [[], {}, undefined, () => {}];
   [asked, fails] = [0, () => false];
+  [sources, isRefused] = [[], false];
 });
 
 test("a newer session that runs keeps the prices", async () => {
@@ -176,7 +191,7 @@ test("the prices are waited for while the session before still runs", async () =
 test("a contract on the session made for another one on Stellar is made again", async () => {
   // The file of the half on Stellar was moved away.
   const { here } = await setUp({ home: {}, here: { ...running, madeFor: contract(5) } });
-  assert.deepEqual(did, ["deploy", "deploy app", "open", "deploy worth"]);
+  assert.deepEqual(did, ["deploy", "deploy app", "open", "deploy guard", "deploy worth"]);
   assert.equal(here.madeFor, HOME);
   did = [];
   heldBy(1);
@@ -313,4 +328,33 @@ test("a new oracle takes as many feeds as its contract does", async () => {
   flyby.status.feeds = ["A", "B", "C", "D", "E"].map((name) => ({ name: `${name}/USD`, engine: feeds[0]!.engine }));
   const { home } = await setUp({ home: {}, here: {} }).finally(() => (flyby.status.feeds = feeds));
   assert.equal(home.assets.length, Number(rust("contract").match(/MOST: usize = (\d+);/)?.[1]));
+});
+
+test("on testnet the guard asks three other oracles, and the page hears of it", async () => {
+  const { passphrase } = flyby.status.network;
+  flyby.status.network.passphrase = sdk.NETWORKS.testnet.passphrase;
+  const { page, said } = await setUp({ home: { ...upToDate, worth: undefined } }).finally(() => (flyby.status.network.passphrase = passphrase));
+  assert.deepEqual(sources.map((s) => s.kind.tag), ["Flyby", "Reflector", "RedStone", "Chainlink"]);
+  assert.equal(new Set(sources.map((s) => s.address)).size, 4);
+  assert.equal(sources[0]!.address, HOME);
+  assert.deepEqual(page, { home: HOME, guard: contract(10), worth: "worth-tx" });
+  assert.doesNotMatch(said, /one source/);
+});
+
+test("where there is no other oracle, the page has no guard to show", async () => {
+  const { page, said } = await setUp({ home: { ...upToDate, worth: undefined } });
+  assert.deepEqual(sources.map((s) => s.address), [HOME, HOME, HOME]);
+  assert.deepEqual(page, { home: HOME, worth: "worth-tx" });
+  assert.match(said, /one source here, ours/);
+});
+
+test("when the guard refuses, the setup says which oracle is to blame", async () => {
+  heldBy(1);
+  isRefused = true;
+  const { passphrase } = flyby.status.network;
+  flyby.status.network.passphrase = sdk.NETWORKS.testnet.passphrase;
+  const { page, said, home } = await setUp({ home: { ...upToDate, worth: undefined } }).finally(() => (flyby.status.network.passphrase = passphrase));
+  assert.match(said, /no price for XLM now: Flyby counted, Reflector stale, RedStone stale, Chainlink stale/);
+  assert.equal(home.worth.tx, undefined);
+  assert.equal(page.guard, contract(10));
 });

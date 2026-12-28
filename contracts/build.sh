@@ -22,7 +22,7 @@ if [ $# -gt 0 ]; then
 else
   engine="port token counter feed tasks random keys"
   apps=$(cd apps && ls -d */contract | cut -d/ -f1)
-  stellar="hub counter worth standings"
+  stellar="hub counter guard worth standings"
 fi
 for app in $apps; do
   if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi

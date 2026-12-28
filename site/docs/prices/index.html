@@ -57,37 +57,7 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 </section>
 <section id="from-a-contract-on-stellar">
 <h2>Prices on Stellar</h2>
-<p>Any Stellar contract can read our copy through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the interface Reflector has too. This one reads both, and refuses if they're over 10% apart or either is old:</p>
-<pre data-src="stellar/worth/src/lib.rs, on Stellar"><code>pub fn worth(env: Env, asset: Asset, amount: i128) -> Result&lt;i128, Error> {
-    let (price, dollar) = read(&amp;env, Key::Oracle, &amp;asset, OLDEST)?;
-    let (other, other_dollar) = read(&amp;env, Key::Second, &amp;asset, SECOND_OLDEST)?;
-    // The two may have different decimals.
-    let (ours, theirs) = (price * other_dollar, other * dollar);
-    if (ours - theirs).abs() > theirs / 10 {
-        return Err(Error::Disagree);
-    }
-    let dollars = amount * price / dollar;
-    Worth {
-        asset,
-        amount,
-        dollars,
-    }
-    .publish(&amp;env);
-    Ok(dollars)
-}
-
-fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt;(i128, i128), Error> {
-    let oracle: Address = env.storage().instance().get(&amp;oracle).unwrap();
-    let oracle = OracleClient::new(env, &amp;oracle);
-    let last = oracle.lastprice(asset).ok_or(Error::NoPrice)?;
-    if last.price &lt;= 0 {
-        return Err(Error::NoPrice);
-    }
-    if last.timestamp.abs_diff(env.ledger().timestamp()) > oldest {
-        return Err(Error::TooOld);
-    }
-    Ok((last.price, 10i128.pow(oracle.decimals())))
-}</code></pre>
+<p>Any Stellar contract can read our copy through <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0040.md">SEP-40</a>, the interface Reflector has too. If value depends on it, <a href="#guard">ask the guard</a> instead.</p>
 <p>Don't read it from an action or <code>flyby_undelegate</code>, as Stellar would refuse the call. <a href="/docs/commits/#good-to-know">Send the price along in the data</a> instead.</p>
 <p id="oracle" hidden></p>
 <ul>
@@ -99,6 +69,36 @@ fn read(env: &amp;Env, oracle: Key, asset: &amp;Asset, oldest: u64) -> Result&lt
 <li><code>price</code> and <code>prices</code> go back ten minutes, with the last price saved in each. A minute without one is left out. <code>lastprice</code> answers however old its price is.</li>
 <li>The address stays when a new session on the same hub takes over. Prices stand still until the old session releases them, for an hour or more if it's gone. <a href="/security/#unfinished">What our key can change</a></li>
 <li>It follows the first four dollar prices the session had when it was first deployed. For other rules, run your own copy of <code>apps/oracle</code>.</li>
+</ul>
+</section>
+<section id="guard">
+<h2>Price guard</h2>
+<p>A contract on testnet that asks four oracles and gives their median, so our operator can't move the price alone: ours, <a href="https://reflector.network">Reflector</a>, <a href="https://www.redstone.finance">RedStone</a> and <a href="https://chain.link">Chainlink</a>. This one asks it what an amount is worth:</p>
+<pre data-src="stellar/worth/src/lib.rs, on Stellar"><code>pub fn worth(env: Env, asset: Symbol, amount: i128) -> Result&lt;i128, Error> {
+    let guard: Address = env.storage().instance().get(&amp;Key::Guard).unwrap();
+    let guard = GuardClient::new(&amp;env, &amp;guard);
+    let price = match guard.try_median(&amp;asset) {
+        Ok(price) => price.unwrap(),
+        // It says why there is none. Don't go on with an older one instead.
+        Err(why) => return Err(why.unwrap()),
+    };
+    let dollar = 10i128.pow(guard.decimals());
+    let dollars = amount.checked_mul(price).ok_or(Error::TooLarge)? / dollar;
+    Worth {
+        asset,
+        amount,
+        dollars,
+    }
+    .publish(&amp;env);
+    Ok(dollars)
+}</code></pre>
+<ul>
+<li>It has BTC and XLM, with 14 decimals.<span id="guard-home"></span></li>
+<li>An oracle is left out if it fails, or if its price is over 2% from the median or stale: 3 minutes for ours, 15 for Reflector's, 25 hours for the other two. Those write once a day, or when the price moves 0.5%.</li>
+<li>At least three have to be left, so two or more aren't ours. Otherwise <code>median</code> gives an error: <code>TooFew</code> have a fresh price, or they're <code>Apart</code>. Pass that on, and let people take out money without a price.</li>
+<li><code>look</code> gives each oracle's price, its time and why it was left out. <a href="/prices/#guard">See it live</a></li>
+<li>Nobody can change its oracles or its code. If one of them moves, we deploy a new guard.</li>
+<li>A local network has one source, ours, and no guard. The example runs there, with our price in every place.</li>
 </ul>
 </section>
 </article>

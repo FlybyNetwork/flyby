@@ -2,13 +2,17 @@
 
 import { engineAddress, NotTaken, openFlyby, readOptions } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Client as Guard } from "@flyby/sdk/bindings/stellar/guard/index.js";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { lately } from "../../apps/lately.ts";
 import { ownContracts, short } from "./entries.ts";
+import { reader } from "./guard.ts";
 import { GATEWAY, isTestnet } from "./pulse.ts";
 
 const SPAN_MS = 60_000;
 const ASK_MS = 3000;
+/** The others change every few minutes at most. */
+const GUARD_MS = 15_000;
 /** The least the picture is high, as a part of the price, so that a still market looks still. */
 const LEAST = 0.0004;
 /** A price not posted for this long has stopped. */
@@ -18,6 +22,13 @@ interface Mark { at: number; price: number }
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const dollars = (price: number) =>
   `$${price.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: price < 10 ? 5 : 2 })}`;
+
+/** How long ago a Unix second was. */
+const ago = (second: number) => {
+  const seconds = Math.max(0, Math.round(Date.now() / 1000 - second));
+  const [n, unit] = seconds < 100 ? [seconds, "second"] : seconds < 6000 ? [Math.round(seconds / 60), "minute"] : [Math.round(seconds / 3600), "hour"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+};
 
 const flyby = await (async () => {
   for (;;) {
@@ -32,10 +43,13 @@ const flyby = await (async () => {
 })();
 const { feeds, network } = flyby.status;
 let oracle: Oracle | undefined;
+/** None on a network that has no other oracles, or before it is there. */
+let guard: Guard | undefined;
 /** Asks for the oracle's address until it is there. */
 async function findOracle() {
   if (oracle) return oracle;
-  const { home, worth } = (await (await fetch("/oracle.json")).json()) as { home: string; worth?: string };
+  const { home, guard: guardHome, worth } = (await (await fetch("/oracle.json")).json()) as { home: string; guard?: string; worth?: string };
+  guard = guardHome ? new Guard({ contractId: guardHome, ...readOptions(network) }) : undefined;
   oracle = new Oracle({ contractId: home, ...readOptions(network) });
   // Only testnet has an explorer.
   if (isTestnet(flyby.status)) {
@@ -121,6 +135,50 @@ function show(feed: (typeof feeds)[number]) {
     }
   }
   void ask();
+
+  const read = reader();
+  async function askGuard() {
+    $("guard-table").hidden = true;
+    const say = (text: string) => ($("guard-note").textContent = text);
+    if (quote !== "USD") return void say("It has prices in dollars alone.");
+    say("Asking the guard");
+    for (; open; await new Promise((done) => setTimeout(done, GUARD_MS))) {
+      if (document.hidden) continue;
+      try {
+        await findOracle();
+        if (!open) return;
+        if (!guard) {
+          return void say(isTestnet(flyby.status)
+            ? "It isn't on Stellar yet."
+            : "There's one source here, ours, and no guard: this network has no other oracle. On testnet it asks Reflector, RedStone and Chainlink.");
+        }
+        const { result } = await guard.look({ asset: base });
+        if (!open) return;
+        const { median, note, rows } = read(result);
+        if (rows.every((row) => row.price === undefined)) say("None of its oracles has this one.");
+        else say(median === undefined ? `${note} A contract that asks is told so, and gets no price.` : note);
+        const table = $("guard-table");
+        table.querySelector("tbody")!.replaceChildren(...rows.map((row) => {
+          const line = document.createElement("tr");
+          const name = document.createElement("td");
+          if (isTestnet(flyby.status)) {
+            name.append(Object.assign(document.createElement("a"), { href: `https://testnet.steexp.com/contract/${row.address}`, title: row.address, textContent: row.name }));
+          } else name.textContent = row.name;
+          const cells = [row.price === undefined ? "–" : dollars(row.price), row.seconds === undefined ? "–" : ago(row.seconds), row.note];
+          line.append(name, ...cells.map((text) => Object.assign(document.createElement("td"), { textContent: text })));
+          return line;
+        }));
+        table.querySelector("tfoot td")!.textContent = median === undefined ? "None now" : dollars(median);
+        table.hidden = false;
+      } catch {
+        if (!open) return;
+        // The last answer would grow old unseen.
+        $("guard-table").hidden = true;
+        say("Stellar isn't answering. Trying again.");
+      }
+    }
+  }
+  void askGuard();
 
   const beat = setInterval(() => {
     const now = performance.now();
