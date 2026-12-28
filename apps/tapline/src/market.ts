@@ -111,7 +111,7 @@ export const linkTo = ({ market, column, row, end }: Required<Asked>, isXlm: boo
 /** Undefined if an address names no bet. */
 export function askedIn(search: string): Asked | undefined {
   const asked = new URLSearchParams(search);
-  const [column, row] = [Number(asked.get("column")), Number(asked.get("row"))];
+  const [column, row] = [Number(asked.get("column")), Number(asked.get("row") || NaN)];
   if (!column || !Number.isSafeInteger(column) || !Number.isSafeInteger(row)) return;
   return { market: asked.get("market") ?? "", column, row, end: asked.get("end") ?? undefined };
 }

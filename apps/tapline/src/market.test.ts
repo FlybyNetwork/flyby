@@ -52,5 +52,7 @@ test("a result's link says which market and square it was", () => {
   }
   assert.equal(askedIn(""), undefined);
   assert.equal(askedIn("?column=x&row=1"), undefined);
+  for (const cut of ["?column=5", "?column=5&row="]) assert.equal(askedIn(cut), undefined, `${cut} is not row 0`);
+  assert.equal(askedIn("?column=5&row=0")!.row, 0);
   assert.equal(askedIn("?column=5&row=1")!.market, "", "so it is no market's of today");
 });
