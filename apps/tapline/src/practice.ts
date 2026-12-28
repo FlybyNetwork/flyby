@@ -4,9 +4,8 @@ import { secondsLeft } from "./breaks.ts";
 import { COLUMN, COLUMNS, columnAt, LEAD, PAIRS } from "./market.ts";
 import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
+import { COSTS, ending, START } from "./trial.ts";
 
-const START = 100;
-const STAKE = 5;
 /** Taps on a column end this long before it starts, as in the contract. */
 const LEAD_MS = LEAD * 1000;
 
@@ -37,7 +36,7 @@ export function startPractice() {
   };
   const showPoints = () => {
     $("points").textContent = points.toFixed(2);
-    $("again").hidden = points >= STAKE || [...marks.values()].some((m) => m.state === "open");
+    $("again").hidden = points >= COSTS || [...marks.values()].some((m) => m.state === "open");
   };
 
   const prices = new Prices(() => {
@@ -55,13 +54,7 @@ export function startPractice() {
     mark.state = state;
     mark.ended = mark.sure = performance.now();
     points += state === "won" ? mark.payout : state === "back" ? mark.stake : 0;
-    say(
-      state === "won"
-        ? `Touched. ${mark.payout.toFixed(2)} points back.`
-        : state === "lost"
-          ? `Missed. ${mark.stake} points gone.`
-          : "The price broke off, so your points came back.",
-    );
+    say(ending(state, mark.payout));
     if (!away) play(state, { row: mark.row, times: mark.payout / mark.stake });
     showPoints();
   }
@@ -70,22 +63,24 @@ export function startPractice() {
     const key = `${column}/${row}`;
     if (marks.has(key)) return;
     const pays = column < firstOnSale(prices.now(), LEAD_MS) ? 0 : payAt(board, column, row);
-    if (!pays || points < STAKE) {
+    if (!pays || points < COSTS) {
       play("refused");
       return say(pays ? "Not enough points left for a tap." : "Tap a square with a number in it.");
     }
-    points -= STAKE;
-    const mark: Mark = { column, row, stake: STAKE, payout: (STAKE * pays) / 100, state: "open" };
+    points -= COSTS;
+    const mark: Mark = { column, row, stake: COSTS, payout: (COSTS * pays) / 100, state: "open" };
     marks.set(key, mark);
     play("tap", { row });
     hasTapped = true;
-    say(`${STAKE} points on ${dollars(row * ROW)} to ${dollars(row * ROW + ROW)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
+    say(`${COSTS} points on ${dollars(row * ROW)} to ${dollars(row * ROW + ROW)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
     showPoints();
   }
 
   const chart = new Chart(canvas, PAIRS.btc, tap);
+  chart.sign = "";
   canvas.addEventListener("keydown", (e) => {
-    if (e.key.startsWith("Arrow") || chart.moved()) say(chart.describe(board));
+    const hasMoved = chart.moved();
+    if (e.key.startsWith("Arrow") || hasMoved) say(`${hasMoved ? "The odds moved. Press Enter again. " : ""}${chart.describe(board)}`);
   });
   $("again").onclick = () => {
     points = START;

@@ -1,7 +1,9 @@
-import { type Flyby, fromEngine, readOptions } from "@flyby/sdk";
+import { type Flyby, fromEngine, openRpc, readOptions } from "@flyby/sdk";
 import { Client as Home, type Totals } from "@flyby/sdk/bindings/stellar/tapline/index.js";
 import { type ContractAddress, isThruputError } from "@thruputchain/client";
-import { Tapline } from "./tapline.ts";
+import { past } from "../../past.ts";
+import { healthOf } from "./proof.ts";
+import { Tapline, tapline } from "./tapline.ts";
 
 type Session = Pick<Flyby, "client" | "record" | "status">;
 
@@ -14,42 +16,76 @@ export async function homeOf({ client }: Pick<Flyby, "client">, app: ContractAdd
   return book?.value ? fromEngine(book.value.home) : undefined;
 }
 
-/** What Stellar says of a market, without the session: its totals, and whether its record is lent. */
+/** What Stellar says of a market, without the session: its totals, whether its record is lent, and the time there in seconds. */
 export async function readTotals(flyby: Session, home: string) {
   const contract = new Home({ ...readOptions(flyby.status.network), contractId: home });
-  const [totals, record] = await Promise.all([contract.totals().then(({ result }) => result.unwrap()), flyby.record(home, new TextEncoder().encode("totals"))]);
-  return { totals: totals ?? undefined, isLent: !!record };
+  const [totals, record, { now }] = await Promise.all([
+    contract.totals().then(({ result }) => result), flyby.record(home, new TextEncoder().encode("totals")), healthOf(openRpc(flyby.status.network)),
+  ]);
+  return { totals: totals ?? undefined, isLent: !!record, now };
+}
+
+/** Reports go out about once a minute. */
+const OLD_SECONDS = 300;
+/** The taps that the market itself has settled. Without its answer the page goes by Stellar alone. */
+const settledBy = ({ client }: Session, app: ContractAddress) =>
+  Tapline.v0_1.totals.view({ client, address: app, args: undefined }).then(({ value }) => value.taps, () => undefined);
+
+/** When the market settled the first of its latest `count` taps, in seconds. */
+async function settledAt({ client }: Session, app: ContractAddress, count: number) {
+  const { SettleEvent } = tapline.v0_1;
+  let isCut = false;
+  const blocks = await past(client, [SettleEvent.filter({ addresses: [app] })], (event, block) => (SettleEvent.decode(event) ? { block } : undefined), (seen) => seen.length >= count, 5, () => (isCut = true));
+  // So many since then: it was long ago.
+  if (isCut) return 0;
+  const first = blocks[Math.min(count, blocks.length) - 1];
+  const block = first && (await client.getBlockByHeight({ blockHeight: first.block }));
+  return block ? Number(BigInt(block.blockTimepoint) / 1_000_000_000n) : undefined;
+}
+
+/** Stellar refuses totals that break a rule, and has older ones then. Of a tap that was only just settled it can't know yet. */
+async function whyOld(session: Session, app: ContractAddress, { taps, until }: Totals, now: number, settled = taps) {
+  if (settled <= taps || now - Number(until) < OLD_SECONDS) return;
+  const at = await settledAt(session, app, Number(settled - taps)).catch(() => undefined);
+  if (at === undefined || now - at < OLD_SECONDS) return;
+  const since = new Date(Number(until) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `these are from ${since}. Stellar has taken over none since, and the session says that it settled ${(settled - taps).toLocaleString("en-US")} more.`;
 }
 
 /** What a page can show of a board's totals: them, or why not. */
 export async function look(session: Promise<Session>, app: ContractAddress | undefined, read = readTotals): Promise<{ home?: string; totals?: Totals; note?: string }> {
-  if (!app) return { note: "this page does not know where that board is." };
+  if (!app) return { note: "this page doesn't know where that board is." };
   let flyby: Session;
   let home: string | undefined;
   try {
     flyby = await session;
     home = await homeOf(flyby, app);
   } catch {
-    return { note: "the session did not answer, and it knows where the totals are. Load the page again to retry." };
+    return { note: "the session didn't answer, and it knows where the totals are. Load the page again to retry." };
   }
   if (!home) return { note: "no contract on Stellar. A market that is just made gets one within minutes, and one from before there were totals goes on without." };
   try {
-    const { totals, isLent } = await read(flyby, home);
-    if (totals) return { home, totals, note: isLent ? undefined : "the session does not have the record at the moment, so these are the last totals from before." };
-    return { home, note: isLent ? "nothing is written yet. The first totals follow within minutes." : "its contract is on Stellar, but the session does not have the record yet. The first totals follow once it does." };
+    const [{ totals, isLent, now }, settled] = await Promise.all([read(flyby, home), settledBy(flyby, app)]);
+    if (totals && totals.until === undefined) return { home, note: "its contract on Stellar is an older one, which this page can't read." };
+    if (totals && isLent) return { home, totals, note: await whyOld(flyby, app, totals, now, settled) };
+    if (totals) return { home, totals, note: "the session doesn't have the record at the moment, so these are the last totals from before." };
+    return { home, note: isLent ? "nothing is written yet. The first totals follow within minutes." : "its contract is on Stellar, but the session doesn't have the record yet. The first totals follow once it does." };
   } catch {
-    return { home, note: "Stellar did not answer. Load the page again to retry." };
+    return { home, note: "Stellar didn't answer. Load the page again to retry." };
   }
 }
 
+const time = (seconds: bigint) => new Date(Number(seconds) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const dollars = (units: bigint) => (Number(units) / 1e7).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 /** The totals as the page's table shows them, from top to bottom. */
-export const rowsOf = ({ taps, staked, paid, held, since }: Totals) => [
+export const rowsOf = ({ taps, staked, paid, held, owed, since, until }: Totals) => [
   taps.toLocaleString("en-US"),
   dollars(staked),
   dollars(paid),
   staked ? (Number((paid * 10_000n) / staked) / 100).toFixed(2) : "–",
   dollars(held),
-  new Date(Number(since) * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+  dollars(owed),
+  time(since),
+  time(until),
 ];

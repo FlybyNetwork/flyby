@@ -125,7 +125,7 @@ With 200 players at once a fresh session made 73 to 81, and with nobody there it
 With our engine, beside the nine apps we had on 26 and 27 December:
 
 - A call from the same server was signed, run and confirmed in 15 ms at the median.
-- A tap on Tapline from a home took 76 ms at the median and 158 ms at worst. The page showed a time for 33 of 40 taps.
+- A tap on Tapline from a home took 67 ms at the median and 124 ms at worst. Of 40 clicks 38 were confirmed; the page said why of the other two.
 
 On a fresh session, for players on the same server (medians, with the 95th percentile in brackets):
 
@@ -202,8 +202,8 @@ The main limits are here, and all that we know of on the [security page](https:/
   only cash-outs and the ways out its operator lists.
 - Each new session starts a new record of Exchange's market at a new address on Stellar, and the old one goes on answering. Readers
   have to check its `at`, and look the address up again.
-- Tapline and Exchange are for test money. Single bets and offers stay on the session, and only totals reach Stellar.
-  Exchange's record also has the last price and the best offers. Tapline's odds
+- Tapline and Exchange are for test money. Single bets and offers stay on the session. Totals reach Stellar,
+  Tapline's with a hash of the prices that decided its bets, Exchange's with the last price and the best offers. Tapline's odds
   [can be beaten](https://tapline.trade/odds/): someone who sees Binance's prices before the board got back about 130 of
   every 100 staked on Bitcoin's nearest squares, as they close only one second ahead.
 - Holdfast trusts a player's aim, so [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).

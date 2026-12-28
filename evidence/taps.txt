@@ -1,8 +1,16 @@
-26 December 2026, 23:49 UTC. Chrome on a Mac at a home, Tapline's page on our server, reached through an SSH tunnel.
-40 clicks, one a second. The page printed a time for the 33 that were confirmed. Only this summary was kept, not each time:
+28 December 2026, 03:31 UTC. Chrome on a Mac at a home, https://tapline.trade/, signed in with a passkey.
 
-taps 40 confirmed 33 median 76 worst 158
+$ node evidence/taps.mjs https://tapline.trade/ 40
+each confirmed one, in ms: 63 85 61 67 80 65 122 67 61 67 60 65 62 80 59 118 62 60 70 64 64 67 72 74 60 124 68 70 65 64 71 63 67 66 68 122 66 68
+1 not: The odds moved first. Your stake is untouched.
+1 not: Tap a square with a number in it.
+40 clicks, 38 confirmed, median 67 ms, worst 124 ms
 
-27 December 2026, 05:45 UTC, the same way, 30 clicks:
+And again, 03:32 UTC:
 
-taps 30 confirmed 29 median 69 worst 158
+each confirmed one, in ms: 69 68 80 76 84 63 70 108 61 73 58 76 65 64 62 65 91 118 64 63 89 86 66 70 64 69 70 115 73 69 65 66 60 64 70 121 65 72
+2 not: Tap a square with a number in it.
+40 clicks, 38 confirmed, median 69 ms, worst 121 ms
+
+The script clicks the same five places in turn, and now and then the square there is too far from the price to be sold.
+An earlier version of it, on 26 December, had 33 of 40 with a median of 76 ms. It didn't keep what the page said of the other 7.

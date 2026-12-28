@@ -77,7 +77,7 @@ test("a price says until when it is worth taking", (t) => {
   blockMs = 10;
   const slow = { latest: () => ({ price: Date.now(), at: Date.now() - 4000 }), stop: () => {} };
   postPrices(wallet, feed, slow, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS)();
-  assert.deepEqual(sent.pop(), push(1_000_010, 996_010, 1_000_410));
+  assert.deepEqual(sent.pop(), push(1_000_010, 996_010, 1_000_360));
 });
 
 test("a feed whose price stands still has a post in every second", (t) => {
@@ -92,6 +92,19 @@ test("a feed whose price stands still has a post in every second", (t) => {
     stop();
     const missed = Array.from({ length: 170 }, (_, i) => start + i).filter((s) => !seconds.has(s));
     assert.deepEqual(missed, [], `with blocks of ${blockMs} ms and posts ${leastMs} ms apart`);
+  }
+});
+
+test("a price that stands still is posted within half a second, also if each look comes late", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  for (let look = 100; look < 150; look++) {
+    const at: number[] = [];
+    const wallet = { execute: async () => at.push(Date.now()) } as unknown as Wallet;
+    const source = { latest: () => ({ price: 0.4, at: Date.now() }), stop: () => {} };
+    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => 10 }, assert.ifError, EACH_SECOND_MS, look);
+    for (let ms = 0; ms < 3000; ms++) t.mock.timers.tick(1);
+    stop();
+    assert.ok(at.length > 5 && at.slice(1).every((ms, i) => ms - at[i]! < 500), `with ${look} ms between looks`);
   }
 });
 
