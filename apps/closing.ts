@@ -16,17 +16,25 @@ export async function restsNow(url: string) {
 
 const CLOSING = "This session is about to end and takes no more deposits. Finish up and cash out: what's left in it can't be paid out later.";
 const AWAY = "The session isn't answering. This page keeps trying, and what it shows may be old.";
+const CROWDED = "Too many calls from your network. Trying again.";
 const FULL = "This session is nearly full. For now it only lets money out: cash-outs, and in some apps a call like a refund.";
 
-/** Says so on top of the page while the session does not answer or has no more room, and once it is about to end, as what is left in it
- * then stays there. `heard` is told whether it still takes money in. What comes back looks at once. */
-export function whenClosing({ url }: Pick<Flyby, "url">, heard = (_isOpen: boolean) => {}) {
+/** Says so on top of the page while the session does not answer, gives this network no stream or has no more room, and once it is
+ * about to end, as what is left in it then stays there. `heard` is told whether it still takes money in.
+ * What comes back looks at once. */
+export function whenClosing({ url, onCrowded }: Pick<Flyby, "url" | "onCrowded">, heard = (_isOpen: boolean) => {}) {
   let bar: HTMLElement | undefined;
   let missed = 0;
   let next: ReturnType<typeof setTimeout> | undefined;
+  /** What the last look at the session gave, and whether it refuses the page's stream. */
+  let [state, isCrowded] = ["", false];
   const check = async () => {
+    let away = AWAY;
     const now = await fetch(`${url}/status`)
-      .then((r) => r.json() as Promise<{ closing?: boolean; full?: boolean }>)
+      .then((r) => {
+        if (r.status === 429) away = CROWDED;
+        return r.json() as Promise<{ closing?: boolean; full?: boolean }>;
+      })
       .catch(() => undefined);
     missed = now ? 0 : missed + 1;
     if (now) heard(!now.closing && !now.full);
@@ -34,7 +42,11 @@ export function whenClosing({ url }: Pick<Flyby, "url">, heard = (_isOpen: boole
     next = setTimeout(check, now ? 60_000 : 5000);
     // One lost answer is no news.
     if (missed === 1) return;
-    const text = now ? [now.closing && CLOSING, now.full && FULL].filter(Boolean).join(" ") : AWAY;
+    state = now ? [now.closing && CLOSING, now.full && FULL].filter(Boolean).join(" ") : away;
+    tell();
+  };
+  function tell() {
+    const text = isCrowded && ![AWAY, CROWDED].includes(state) ? `${state} ${CROWDED}`.trim() : state;
     if (text === (bar?.textContent ?? "")) return;
     bar?.remove();
     bar = undefined;
@@ -45,7 +57,11 @@ export function whenClosing({ url }: Pick<Flyby, "url">, heard = (_isOpen: boole
     // Every app looks different, so this brings its own look.
     Object.assign(bar.style, { margin: "0", padding: "0.75rem 1rem", background: "#14231f", color: "#fff", font: "600 1rem/1.4 system-ui, sans-serif", textAlign: "center", position: "relative", zIndex: "10" });
     document.body.prepend(bar);
-  };
+  }
+  onCrowded((is) => {
+    isCrowded = is;
+    tell();
+  });
   void check();
   // Not only at the next look, up to a minute later: a press waits without a word meanwhile.
   addEventListener("offline", () => void check());

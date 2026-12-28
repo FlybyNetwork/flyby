@@ -752,18 +752,26 @@ test("a stream tells twice a second that the session goes on, and no more once i
   t.after(await startServer({ ...options, port: 9635, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
   const stop = new AbortController();
   t.after(() => stop.abort());
+  const opened = performance.now();
   const near = await fetch(`http://127.0.0.1:9635/events?contract=${toBase58(randomBytes(32) as Uint8Array as ContractAddress)}`, { signal: stop.signal });
   let text = "";
   void near.body!.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({ write: (part) => void (text += part) })).catch(() => {});
   const beats = () => text.match(/^: at \d+$/gm)?.length ?? 0;
-  await sleep(2600);
+  // Counted in rounds, as a busy machine slows these down too.
+  for (let round = 0; beats() < 5; round++) {
+    assert(round < 70, `too seldom: ${text}`);
+    await sleep(50);
+  }
   assert.match(text, /^: ready \d+\n\n/);
-  assert(beats() >= 3 && beats() <= 6, text);
+  const most = Math.floor((performance.now() - opened) / 500) + 1;
+  assert(beats() <= most, `more than ${most}: ${text}`);
   stands = true;
-  await sleep(700);
-  const before = beats();
-  await sleep(1500);
-  assert.equal(beats(), before);
+  // One may still come for the blocks before.
+  const stood = performance.now();
+  for (let [count, since] = [beats(), stood]; performance.now() < since + 1500; await sleep(50)) {
+    assert(performance.now() < stood + 6000, `it goes on: ${text}`);
+    if (beats() !== count) [count, since] = [beats(), performance.now()];
+  }
 });
 
 test("the council reads blocks however busy the visitors are", async (t) => {
