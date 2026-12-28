@@ -73,21 +73,23 @@ export function startPanel(rowOf: (row: number) => string) {
     if (e.key === "Escape") $("shut").click();
   };
 
-  /** `gift`: what the next tap brings, to someone who never had test dollars or has none left. `asks`: they are late, and
-   * the page asks for them again in that many seconds. `others` have squares open too. */
-  function open(marks: Mark[], now: number, gift: "first" | "more" | undefined, asks: number | undefined, others: number) {
+  /** `isBroke`: too little is left for any stake. `asks`: test dollars are late, and the page asks for them again in that
+   * many seconds. `others` have squares open too. */
+  function open(marks: Mark[], now: number, isBroke: boolean, asks: number | undefined, others: number) {
+    const late = asks === undefined ? "" : asks > 0 ? `Asking again in ${asks} s` : "Asking again now";
+    put($("late"), late && `Your test dollars are late. ${late}.`);
     const [first, second] = $("brief").children;
     const most = marks.reduce((sum, { payout }) => sum + payout, 0);
     const next = marks[0];
     if (next) {
       put(first!, `${marks.length} open, up to $${exactly(most)}`);
       put(second!, next.state === "hit" ? "Touched, being paid" : `${results.length ? "" : "If the line touches it, you win. "}${next.column * COLUMN > now / 1000 ? "Next starts " : "Running, "}${countdown(next.column, now)}`);
-    } else if (asks !== undefined) {
+    } else if (late) {
       put(first!, "Your test dollars are late");
-      put(second!, asks > 0 ? `Asking again in ${asks} s` : "Asking again now");
+      put(second!, late);
     } else {
-      put(first!, gift === "more" ? "You are out of test dollars" : "Tap a square");
-      put(second!, gift === "more" ? "Your next tap brings 1,000 more." : gift ? "Your first tap comes with 1,000 test dollars." : others ? `${others} ${others === 1 ? "other plays" : "others play"} here now. Theirs are the small squares.` : results.length ? "The number is what it pays." : "If the line touches it, you win.");
+      put(first!, isBroke ? "You are out of test dollars" : "Tap a square");
+      put(second!, isBroke ? "Your next tap brings 1,000 more." : others ? `${others} ${others === 1 ? "other plays" : "others play"} here now.` : results.length ? "" : "If the line touches it, you win.");
     }
   }
 

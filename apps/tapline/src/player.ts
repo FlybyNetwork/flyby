@@ -19,7 +19,7 @@ const ASKED_MS = 5000;
 export class Player extends Account {
   private dollar: ContractAddress;
   private askedFor: string;
-  private paysTo: string;
+  private tappedAt: string;
   /** As last read. */
   private known?: { held: bigint; may: bigint };
   private readying?: Promise<boolean>;
@@ -31,22 +31,16 @@ export class Player extends Account {
     const { engine, stellar } = dollarOf(flyby);
     this.token = stellar;
     this.dollar = engineAddress(engine);
-    this.askedFor = `tapline-asked-${engine}`;
-    this.paysTo = `tapline-payee-${stellar}`;
+    this.askedFor = this.mine(`tapline-asked-${engine}`);
+    this.tappedAt = this.mine("tapline-tapped");
   }
 
-  /** The account on Stellar that dollars were last cashed out to. */
-  get payee() {
-    return localStorage.getItem(this.paysTo) ?? undefined;
+  /** Someone who has tapped needs no telling how, and may have bets. */
+  get hasTapped() {
+    return localStorage.getItem(this.tappedAt) !== null;
   }
-  set payee(account: string | undefined) {
-    if (account) localStorage.setItem(this.paysTo, account);
-    else localStorage.removeItem(this.paysTo);
-  }
-
-  /** An account on Stellar whose key is in this browser. */
-  get own() {
-    return this.stellar;
+  tapped() {
+    localStorage.setItem(this.tappedAt, "yes");
   }
 
   /** The dollars this player holds, and those the game may take of them. */
@@ -112,10 +106,15 @@ export class Player extends Account {
     throw new NotTaken("The faucet has no test dollars right now");
   }
 
-  /** Sends all dollars to an account on Stellar. */
-  cashOutDollars(to: string, paid?: () => void) {
+  /** Sends all dollars to the account that signed in. */
+  cashOutDollars(paid?: () => void) {
     this.known = undefined;
-    return this.cashOut(to, paid, this.dollar);
+    return this.cashOut(this.account, paid, this.dollar);
+  }
+
+  /** And the XLM from when the game was played in that. */
+  cashOutOld(paid?: () => void) {
+    return this.cashOut(this.account, paid);
   }
 
   /** This player's latest taps, oldest first, and what became of them. `isWhole` says that no tap of theirs is

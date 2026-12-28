@@ -17,10 +17,11 @@ whole numbers.
 import numpy as np
 
 COLUMN, LEAD, COLUMNS, ROWS = 5, 1, 8, 12
-ROW = 5.0
+# Dollars. The odds are fitted on rows of the first height and judged on the second, which is the one on sale.
+FITTED, ROW = 5.0, 10.0
 DAY = 86_400
-# No square is sold while either average five-second move is above this.
-FASTEST = 8 * ROW
+# No square is sold while either average five-second move is above this many rows.
+FASTEST = 8
 # Seconds of each half hour in which no column that starts is sold.
 CLOSED = 60
 # On weekdays, by minute of the day (UTC): the first minutes after US shares open and the last before they close, in
@@ -153,8 +154,8 @@ def sides(taps, level):
 
 def distances(taps, up):
     """How far the near and the far side of each row are, for the rows above the price or those below."""
-    near = taps["low"] - taps["price"][:, None]
-    near, far = (near, near + ROW) if up else (-near - ROW, -near)
+    near, row = taps["low"] - taps["price"][:, None], taps["row"]
+    near, far = (near, near + row) if up else (-near - row, -near)
     return near[:, None, :], far[:, None, :]
 
 
@@ -185,7 +186,7 @@ def among(begin, spans):
 
 
 def is_open(taps):
-    calm = np.maximum(taps["fast"], taps["slow"]) <= FASTEST
+    calm = np.maximum(taps["fast"], taps["slow"]) <= FASTEST * taps["row"]
     weekday, wild = among(taps["begin"], WILD)
     return ((taps["begin"] % 1800 >= CLOSED) & ~(weekday & wild) & calm[:, None])[:, :, None]
 
@@ -226,9 +227,9 @@ def sums(taps, p, tables):
             on = (UP if up else DOWN) if n == 0 else slice(ROWS, None) if up else slice(0, ROWS + 1)
             side = taps["low"][:, None, on]
             if n == 0:
-                hit = high >= side if up else low < side + ROW
+                hit = high >= side if up else low < side + taps["row"]
             else:
-                hit = low >= side + ROW if up else high < side
+                hit = low >= side + taps["row"] if up else high < side
             i, t = between(LEANS, 1000 * (lean if up else -lean))
             gap = 1000 * distances(taps, up)[n][:, :, on] / np.exp(spread[n])[:, :, None]
             keep = opened & (gap < GAPS[-1])

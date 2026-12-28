@@ -7,7 +7,7 @@ import zipfile
 
 import numpy as np
 
-from model import ACROSS, COLUMN, COLUMNS, DAY, LAST, LEAD, LOOKS, ROW
+from model import ACROSS, COLUMN, COLUMNS, DAY, LAST, LEAD, LOOKS
 
 SOURCE = "https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1s/BTCUSDT-1s-{}.zip"
 BEFORE = 7200
@@ -62,13 +62,13 @@ def moments(folder, date):
     return taps
 
 
-def boards(taps):
+def boards(taps, row):
     """The same with every square on sale: when its column starts, its lowest price, and whether it was touched."""
     first = (taps["at"] + 1 + LEAD + COLUMN - 1) // COLUMN * COLUMN
     begin = first[:, None] + np.arange(COLUMNS) * COLUMN
-    low = (np.floor(taps["price"] / ROW)[:, None] + ACROSS) * ROW
-    won = (taps["bottom"][:, :, None] < low[:, None] + ROW) & (taps["top"][:, :, None] >= low[:, None])
-    return {**taps, "begin": begin, "wait": begin - taps["at"][:, None] - 1, "low": low, "won": won}
+    low = (np.floor(taps["price"] / row)[:, None] + ACROSS) * row
+    won = (taps["bottom"][:, :, None] < low[:, None] + row) & (taps["top"][:, :, None] >= low[:, None])
+    return {**taps, "row": row, "begin": begin, "wait": begin - taps["at"][:, None] - 1, "low": low, "won": won}
 
 
 def pick(taps, which):
