@@ -32,7 +32,7 @@ const LEAD_MS = 10_000;
 const LOTS = 4;
 /** One that has not by now never will. */
 const LOST_MS = 600_000;
-/** A session makes about two blocks a second while it rests, and ours and other programs' calls add a few. With someone
+/** A session makes a block or two a second while it rests, and ours and other programs' calls add a few. With someone
  * there it makes ten at least. */
 const RESTING = 8;
 

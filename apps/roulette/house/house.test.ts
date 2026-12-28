@@ -27,7 +27,7 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
 });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; isPoor?: boolean; refuse?: number; stop?: number } = {}) {
+async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; isPoor?: boolean; refuse?: number; stop?: number; isAlone?: () => boolean } = {}) {
   let now = at;
   t.mock.method(Date, "now", () => now);
   const dir = mkdtempSync(join(tmpdir(), "house-"));
@@ -100,7 +100,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
       held[who[0]!]! += 1000n * DOLLAR;
     },
   } as unknown as Flyby;
-  const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]));
+  const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]), world.isAlone);
   t.after(stop);
   if (!world.isPoor) await stop.opened;
   return {
@@ -230,4 +230,23 @@ test("after a stop it still finds a ball that is stuck, whoever bet on it", asyn
   const it = await house(t, late + 50 * ROUND_MS, { next: ROUND - 5 }, { balls: { [ROUND - 2]: ROLLING, [ROUND]: WAITING } });
   await it.house.act();
   assert.deepEqual(it.calls, [`void ${ROUND - 2} of 7`, `void ${ROUND} of 7`]);
+});
+
+test("with nobody there it bets on nothing, but still ends every round, and it is back at the table with the first who comes", async (t) => {
+  let alone = true;
+  const left = { bets: [{ app: APP, round: ROUND, player: 0 }] };
+  const it = await house(t, late, left, { balls: { [ROUND]: WAITING }, isAlone: () => alone });
+  await until(() => it.calls.includes(`spin ${ROUND}`));
+  it.balls[ROUND] = LANDED;
+  it.to((ROUND + 1) * ROUND_MS + 5000);
+  await until(() => !it.saved().bets.length);
+  for (let round = ROUND + 1; round < ROUND + 4; round++) {
+    it.to(round * ROUND_MS + 100);
+    await new Promise((done) => setTimeout(done, 300));
+  }
+  assert.ok(!it.calls.some((call) => call.startsWith("bet")), it.calls.join());
+  alone = false;
+  const from = performance.now();
+  await until(() => it.calls.includes(`bet ${ROUND + 3} by 2`));
+  assert.ok(performance.now() - from < 1000);
 });

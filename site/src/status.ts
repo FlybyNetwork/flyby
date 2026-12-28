@@ -50,7 +50,7 @@ onSession((s, crowded) => {
   show("session", !closing && !full, closing ? "It's about to end. Cash out what you have in it" : full ? "Nearly out of room, so it takes only cash-outs" : "It answers");
   if (s.perSecond !== undefined) {
     const pace = `${paceText(s)} a second`;
-    show("blocks", s.perSecond > 0.5, s.perSecond <= 0.5 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `Idle, ${pace}. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
+    show("blocks", s.perSecond > 0, s.perSecond === 0 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `Idle, ${pace}. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
   }
   const { freeGb, memory, cashOuts, link } = s.status;
   // An older gateway does not say.
