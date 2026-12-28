@@ -34,7 +34,7 @@ To build contracts:
 ```sh
 rustup target add wasm32v1-none
 brew install stellar-cli         # 30 or newer: check `stellar --version`, and `brew upgrade stellar-cli` an old one
-# on Linux, in the repository's folder: Stellar's ready-made one, without sudo
+# on Linux, in the repository's folder: Stellar's ready-made one, without sudo. Ignore its hint about PATH
 curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"
 ```
 

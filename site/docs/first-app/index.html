@@ -5,6 +5,7 @@
 <p class="lede">Take a working counter, add a button that doubles it up to a thousand, and show the best score from Stellar.</p>
 <p>You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. On Linux, run this in the repository's folder:</p>
 <pre><code>curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"</code></pre>
+<p>You can ignore its hint about <code>PATH</code>, as the build adds the folder itself.</p>
 
 <section id="make">
 <h2>Create the app</h2>
