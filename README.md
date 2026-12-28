@@ -248,7 +248,8 @@ timers, random values and prices.
 
 A session is one node, run by one operator, with no other validators. It runs `thruput node`, which its own help calls
 "a local development node". `npm start` installs Thruput's release, and everything works on that.
-From outside you can't see which engine a session runs.
+From outside you can't see which engine a session runs. It does hand out its contracts' code, and
+`node evidence/code.mjs https://session.flyby.network` compares that with `contracts/engine`. That's the session's own answer.
 
 The public session runs it with [our patches](fast-engine), for Linux on x86-64. Each patch says at its top what it does, and
 what it means for a power cut where that matters. A build needs about 6 GB of memory a job and 30 GB of disk, and takes hours
