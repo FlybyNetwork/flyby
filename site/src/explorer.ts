@@ -1,15 +1,15 @@
 import "./shell.ts";
-import { isCrowded, NotTaken, openHub, type Status } from "@flyby/sdk";
+import { isCrowded, NotTaken, openHub } from "@flyby/sdk";
 import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { whenMoved } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
-import { remembered } from "./last.ts";
+import { lastPlace, type Place } from "./last.ts";
 import { onLedger, onSession } from "./pulse.ts";
 import { showDraws } from "./draws.ts";
 import { showReadings } from "./readings.ts";
-import { markCalledOff, watchChange } from "./signers.ts";
+import { markChanges, watchChange } from "./signers.ts";
 
 const BARS = 120;
 const PAGE = 25;
@@ -22,7 +22,7 @@ let kind = "";
 let contract = "";
 let shown = PAGE;
 let ledger = 0;
-let status: Status | undefined;
+let status: Place | undefined;
 let hub: Hub | undefined;
 
 const bars = Array.from({ length: BARS }, () => document.createElement("i"));
@@ -51,7 +51,7 @@ function draw() {
     .reverse()
     .map((e) => ({
       // Names come later than the first events, and only the rows that they are for are made anew.
-      id: `${known.get(e.about ?? "") ?? ""} ${e.fields.calledOff ?? ""} ${e.id}`,
+      id: `${known.get(e.about ?? "") ?? ""} ${detail(e)} ${e.id}`,
       make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), txLink(e.tx)]),
     }));
   if (rows.length === 0) {
@@ -102,7 +102,8 @@ async function lookUp() {
   if (asked === status.hub) {
     return facts("The hub itself", [], "It holds the tokens and the latest state of every locked record. All its events are below.");
   }
-  if (status.tokens.some((t) => t.stellar === asked)) {
+  // While the session is away, its tokens may be known only by their events.
+  if (status.tokens.some((t) => t.stellar === asked) || all.some((e) => e.about === asked && (e.name === "deposited" || e.name === "cashed_out"))) {
     const pool = (await hub.pool({ operator: status.operator, token: asked })).result;
     if (asked !== contract) return;
     return facts(`${title()}, held by the hub for this operator`, [
@@ -127,7 +128,7 @@ async function lookUp() {
       `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, release asked for, way out open from ledger ${r.rollback_from}`}`,
     ]),
     some.length === 0
-      ? "The hub has no events for this contract in the last hour."
+      ? `The hub has no events for this contract in the last hour.${status.tokens.length || known.has(asked) ? "" : " If it's a token, this page can show what the hub holds once the session is back."}`
       : `${away.length} of the ${keys.size > some.length ? "latest " : ""}${some.length} record${some.length === 1 ? "" : "s"} it used in the last hour ${away.length === 1 ? "is" : "are"} on a session now.`,
   );
 }
@@ -173,7 +174,8 @@ let caughtUp = false;
 function take(entries: Entry[], latest: number, done: boolean) {
   ledger = Math.max(ledger, latest);
   all.push(...entries);
-  for (const e of entries) markCalledOff(e, latest, hub!, status!.operator).then((is) => is && draw(), (e) => console.warn("The keys can't be read:", e));
+  // Each time, as a read can fail.
+  markChanges(all, latest, hub!, status!.operator).then((is) => is && draw(), (e) => console.warn("The keys can't be read:", e));
   const kept = all.findIndex((e) => e.ledger >= ledger - BACK);
   const old = kept < 0 ? all.length : kept;
   all.splice(0, old);
@@ -200,10 +202,11 @@ onLedger((l) => {
   ledger = Math.max(ledger, l.sequence);
   drawBars();
 });
-onSession((s, crowded) => {
-  if (s && status && s.status.hub !== status.hub) return location.reload();
+onSession(async (s, crowded) => {
+  if (s && status && (s.status.hub !== status.hub || s.status.tokens.length !== status.tokens.length)) return location.reload();
   if (status) return;
-  const found = s?.status ?? remembered();
+  const found = s?.status ?? await lastPlace();
+  if (status) return;
   if (!found) {
     const none = row([`${crowded ? "Too many calls from your network" : "The session isn't answering"}, so this page can't tell where to look on Stellar. It goes on once ${crowded ? "there's room" : "the session is back"}.`]);
     none.firstElementChild!.setAttribute("colspan", "6");

@@ -18,6 +18,7 @@ test.mock.module("@flyby/sdk", {
   },
 });
 const { watchChange } = await import("./signers.ts");
+const { lastPlace } = await import("./last.ts");
 
 /** A page just opened, on a site whose own session is `own`. */
 async function open(t: TestContext, own?: object) {
@@ -78,4 +79,14 @@ test("Stellar's silence is told of at once on opening, and after three failures 
   answer = fails;
   for (let i = 0; i < 4; i++) await passed(30_000);
   assert.match(line.textContent, /from ledger 20,000/);
+});
+
+test("the site's own session goes before another that this browser saw, and brings the tokens it saw there", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(status("own"))));
+  const tokens = [{ symbol: "XLM" }];
+  for (const [hub, known] of [["another", []], ["own", tokens]] as const) {
+    kept = { "flyby-session": JSON.stringify({ ...status(hub), network: { rpcUrl: "old" }, tokens }) };
+    const place = await lastPlace();
+    assert.deepEqual([place?.hub, place?.network.rpcUrl, place?.tokens], ["own", "", known]);
+  }
 });

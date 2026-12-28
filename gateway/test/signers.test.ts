@@ -134,10 +134,13 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   const { signAuthEntry } = contract.basicNodeSigner(key(owner), net.passphrase);
   await call.signAuthEntries({ address: key(owner).publicKey(), signAuthEntry });
   const from = (await call.signAndSend()).result.unwrap();
+  // By the guide, the new keys sign while everything still runs.
+  const announced = (await hub.signer_change({ operator })).result!;
+  const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessage(hub, "accept", operator, announced)) }));
   await exit(20n * TOKEN);
   await until("a cash-out by the old keys meanwhile", async () => (await paid()) === 20n * TOKEN);
 
-  // Step 4 of the guide, with a commit and a cash-out that wait.
+  // Step 5 of the guide, with a commit and a cash-out that wait.
   const unsent = mock.method(rpc.Server.prototype, "sendTransaction", async () => { throw new Error("Stellar is away"); });
   for (const call of [EngineCounter.v0_1.increment, EngineCounter.v0_1.commit]) await run(wallet, call.invocation(game, gas(), { delegation }));
   await until("the try", () => unsent.mock.callCount() > 0);
@@ -149,8 +152,6 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   await Promise.all(members.map((m) => m.stop()));
   unsent.mock.restore();
   await until("the ledger", async () => (await openRpc(net).getLatestLedger()).sequence > from);
-  const announced = (await hub.signer_change({ operator })).result!;
-  const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessage(hub, "accept", operator, announced)) }));
   (await (await hub.accept_signers({ operator, signatures: accepted })).signAndSend()).result.unwrap();
 
   assert.equal(await count(), 0n);
