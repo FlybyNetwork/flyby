@@ -14,7 +14,7 @@ import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place, START } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
-import { CLOSED_MS, clockOf, exact, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
+import { clockOf, exact, Life, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
 const SHOWN = 8;
 /** The most cells on the board. */
@@ -55,6 +55,7 @@ const { FundEvent, PayEvent } = budget.v0_1;
 
 /** The shop, as its program told of it last. Not known until it was asked. */
 let sign: Sign | undefined;
+const life = new Life();
 let isAsked = false;
 /** What the budget that this page shows has got from it. */
 let sold: Sold | undefined;
@@ -94,8 +95,11 @@ let isAsking = false;
 const isTooLate = ({ how }: SignedIn) => {
   isAsking = how === "passkey" && performance.now() - pressedAt > 2000;
   keepOpening(isAsking);
+  if (isAsking) see("open");
   return isAsking;
 };
+/** On a phone the page is longer than the screen. */
+const see = (id: string) => $(id).scrollIntoView({ block: "nearest" });
 /** Has the budget that they are opening until their passkey is asked for, so that a reload goes on with it. */
 const OPENING = `budget-opening-${contracts.app}`;
 const keepOpening = (isOpening: boolean) => isOpening ? sessionStorage.setItem(OPENING, JSON.stringify(FIELDS.map(value))) : sessionStorage.removeItem(OPENING);
@@ -190,11 +194,13 @@ const shown = () => running ?? me.place;
 const isOurs = () => !!shown()?.key;
 /** Whether it pays another shop than this page's, whose answers are not here. */
 const isElsewhere = () => !!now && !!sign && toBase58(now.to) !== sign.address;
-const isShopOpen = () => !!sign && Math.abs(clock.now() - sign.at) < CLOSED_MS;
+const isShopOpen = () => !!sign && life.isOpen(clock.now());
 const canBuy = () => isShopOpen() && !isElsewhere();
 const counted = (count: number) => `${count.toLocaleString("en")} ${count === 1 ? "payment" : "payments"}`;
 /** How many payments of the budget on show the shop has not answered, as far as this page has read. */
 const unanswered = () => purchases((now?.spent ?? 0n) - settled(sold));
+/** How many payments the program here made, how many of them before the reading on show began, and when the last one did. */
+let [made, seen, readAt] = [0, 0, -Infinity];
 /** When a payment or an answer was last seen here, or the shop opened. */
 let news = 0;
 const quiet = () => performance.now() - news;
@@ -279,24 +285,25 @@ function board(all: bigint, spent: bigint, can: number) {
 }
 
 async function read() {
-  if (!signIn.who) return { mine: 0n, approved: false, found: undefined, place: undefined };
-  const place = shown();
+  if (!signIn.who) return { mine: 0n, approved: false, found: undefined, place: undefined, before: made };
+  const place = shown(), before = made;
+  readAt = performance.now();
   const [mine, approved, found] = await Promise.all([
     me.balance(),
     me.approved(),
     place && me.look(place.session),
     findTab(),
   ]);
-  return { mine, approved, found, place };
+  return { mine, approved, found, place, before };
 }
 
-function show({ mine, approved, found, place }: Awaited<ReturnType<typeof read>>) {
+function show({ mine, approved, found, place, before }: Awaited<ReturnType<typeof read>>) {
   const ran = isOpen(), was = session, its = place?.session;
   // Money came from elsewhere, so it isn't spent any more.
   if (found && now && its === was && found.left > now.left) stopped = undefined;
   if (its !== was) [sold] = [undefined, $("orders").replaceChildren()];
   if (its !== was || found?.spent !== now?.spent) news = performance.now();
-  [balance, ready, now, session] = [mine, approved && mine >= TOKEN, found, its];
+  [balance, ready, now, session, seen] = [mine, approved && mine >= TOKEN, found, its, before];
   // Theirs is open, here or on another device, so none is being opened any more.
   if (isOpen()) keepOpening(false);
   if (isOpen() && isAsking) {
@@ -338,9 +345,19 @@ async function work(id: bigint) {
   const may = async () => {
     // In a hidden tab the browser may let a timer through only once a minute, and the last sign of life is too old by then.
     if (!isShopOpen() && performance.now() - askedAt > 5000) await askShop();
-    return session === id && (!!now?.over || (canBuy() && unanswered() < MOST_OPEN));
+    // Events that don't come tell the page of no payment.
+    if (made > seen && performance.now() - readAt > 1000) {
+      readAt = performance.now();
+      void again();
+    }
+    return session === id && (!!now?.over || (canBuy() && unanswered() + made - seen < MOST_OPEN));
   };
-  const spend = async () => (await me.program(id, isOn)).spend(id, PRICE, { isOn, may, now: clock.now });
+  // One without an answer may have been paid.
+  const told = { sent: (_id: bigint, _order: bigint, isPaid: boolean | undefined, block?: bigint) => {
+    if (isPaid !== false) made++;
+    if (block !== undefined) me.changed(block);
+  } };
+  const spend = async () => (await me.program(id, isOn)).spend(id, PRICE, { isOn, may, now: clock.now, told });
   // The last one here may still be asleep. A tab that was duplicated goes on by itself too, but one is enough.
   const before = spending;
   spending = before.then(async () => {
@@ -364,6 +381,7 @@ async function askShop() {
   try {
     const wasOpen = isShopOpen();
     [sign, isAsked] = [await signAt("", contracts.app), true];
+    if (sign) life.saw(sign.at, clock.now());
     if (isShopOpen() && !wasOpen) news = performance.now();
     if (isOn() && isElsewhere()) stop();
     draw();
@@ -476,6 +494,7 @@ on("open", "", async () => {
   say("Putting the money in");
   // Shown already if the money fails to go in: it waits for that, and a second one is not needed.
   await again();
+  see("left");
   // A reload may come right after the money.
   if (!agent) sessionStorage.setItem(GOES_ON, String(opened.session));
   await sure(me.fund(opened.session, amount));
@@ -524,6 +543,7 @@ on("end", "Asking Stellar to end it", async () => {
   }
   await again();
   say("");
+  see("state");
   return "";
 });
 

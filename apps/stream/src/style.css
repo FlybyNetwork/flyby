@@ -105,7 +105,7 @@ pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); color: var(--ink);
 footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
 
 @media (max-width: 64rem) {
-  main, [role="alert"] ~ main { grid-template: none / 1fr 1fr; gap: 0 1rem; height: auto; min-height: 0; }
+  main, [role="alert"] ~ main { grid-template: none / repeat(2, minmax(0, 1fr)); gap: 0 1rem; height: auto; min-height: 0; }
   .top h2 { font-size: 1.1875rem; }
   .from, .to { grid-area: auto; align-self: start; margin-top: 0.75rem; }
   .to { order: 1; }
@@ -118,11 +118,13 @@ footer { padding: 1.5rem var(--edge); border-top: 1px solid var(--line); }
   .payout { min-height: 6rem; }
   .sum b { font-size: 2.25rem; }
   #back, #hand { position: static; }
+  #back { white-space: normal; }
   #hand { flex-wrap: wrap; gap: 0 1rem; }
   #took { order: 2; grid-area: auto / 1 / auto / -1; justify-self: start; margin-top: 0.25rem; text-align: left; }
   #said { order: 4; grid-row: auto; }
   /* With nothing to say it would only cover the lines below it. */
   #said:has(#notice:empty) { position: static; }
+  #said:has(#notice:empty):not(:has(button:not([hidden]))) { min-height: 0; padding-block: 0; border: 0; }
 }
 /* A phone on its side. */
 @media (max-height: 30rem) {

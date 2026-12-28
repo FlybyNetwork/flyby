@@ -1,4 +1,4 @@
-import { CLOSED_MS, clockOf, dollars, MOST_OPEN, missedOf, purchases, settled, type Sign, type Sold } from "./shop.ts";
+import { clockOf, dollars, Life, MOST_OPEN, missedOf, purchases, settled, type Sign, type Sold } from "./shop.ts";
 
 /** So long after the last answer it says that some are missing, and sooner if nothing is paid for want of them. */
 const [WAITS_MS, STOPS_MS] = [15_000, 3000];
@@ -35,8 +35,9 @@ export class Buyer {
   #spent: (budget: bigint) => Promise<bigint | undefined>;
   #say: (text: string) => void;
   #open = new Map<bigint, Open>();
-  /** The shop's last sign of life, when it was new here, and when it was asked for. */
-  #seen: { at?: number; address?: string; since: number; asked: number } = { since: -Infinity, asked: -Infinity };
+  #life = new Life();
+  /** The shop's address, and when its last sign of life was asked for. */
+  #seen: { address?: string; asked: number } = { asked: -Infinity };
   #isOpen: boolean | undefined;
   /** Whom each budget pays. */
   #shops = new Map<bigint, string>();
@@ -139,10 +140,8 @@ export class Buyer {
     this.#seen.asked = Date.now();
     const { at, address } = (await tried(this.#sign())) ?? {};
     if (address !== undefined) this.#seen.address = address;
-    // The first one may be old, by a clock that is not the one here. A second one shows that the shop is there, unless it is 0, of one that
-    // only starts.
-    if (at !== undefined && at !== this.#seen.at) [this.#seen.since, this.#seen.at] = [this.#seen.at === undefined || !at ? at : Date.now(), at];
-    const isOpen = Math.abs(Date.now() - this.#seen.since) < CLOSED_MS;
+    if (at !== undefined) this.#life.saw(at, Date.now());
+    const isOpen = this.#life.isOpen(Date.now());
     if (isOpen !== this.#isOpen) this.#say(isOpen ? "The shop is open." : "The shop is closed right now. Your program pays nothing until it's back.");
     this.#isOpen = isOpen;
     for (const [id, shop] of this.#shops) {

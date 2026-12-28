@@ -61,8 +61,8 @@ export interface Told {
   found(id: bigint, budget: Budget): void;
   /** Before a payment is sent, as its answer can be lost. */
   paying(id: bigint, order: bigint): void;
-  /** What became of it: it was paid, it was not, or nobody knows. */
-  sent(id: bigint, order: bigint, isPaid: boolean | undefined): void;
+  /** What became of it: it was paid, in this block, it was not, or nobody knows. */
+  sent(id: bigint, order: bigint, isPaid: boolean | undefined, block?: bigint): void;
   done(id: bigint, why: string): void;
   trouble(e: unknown): void;
 }
@@ -87,14 +87,17 @@ export class Program {
     return fund(this.#flyby, this.address);
   }
 
-  /** Pays for `order`. "TooFast" means wait, and those in `DONE` that this budget is. */
+  /** Pays for `order`, and gives the block. "TooFast" means wait, and those in `DONE` that this budget is. */
   async pay(id: bigint, amount: bigint, order: bigint) {
-    await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);
+    const { receipt } = await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);
+    return receipt.blockHeight;
   }
 
   /** Pays `amount` again and again, as fast as the budget lets it, until `isOn` says no. A call that doesn't get through is
    * tried again. While `may` says no it waits. Throws what the contract refuses once the budget is done. */
-  async spend(id: bigint, amount: bigint, { isOn = () => true, may = () => true, now = Date.now }: { isOn?: () => boolean; may?: () => boolean | Promise<boolean>; now?: () => number } = {}) {
+  async spend(id: bigint, amount: bigint, { isOn = () => true, may = () => true, now = Date.now, told }: {
+    isOn?: () => boolean; may?: () => boolean | Promise<boolean>; now?: () => number; told?: Pick<Told, "sent">;
+  } = {}) {
     const budget = await through(() => look(this.#flyby, this.#app, id), isOn);
     if (!budget) throw new Error("NotHere");
     const one = running(id, amount, budget);
@@ -103,7 +106,7 @@ export class Program {
         await sleep(PAUSE_MS);
         continue;
       }
-      await through(() => this.#once(one, amount, now), isOn);
+      await through(() => this.#once(one, amount, now, told), isOn);
       await sleep(until(one.next, now()));
     }
   }
@@ -174,13 +177,13 @@ export class Program {
   }
 
   /** Pays once, and notes when to try again. */
-  async #once(one: Running, amount: bigint, now: () => number, told?: Pick<Told, "paying" | "sent">) {
+  async #once(one: Running, amount: bigint, now: () => number, told?: Pick<Told, "sent"> & Partial<Pick<Told, "paying">>) {
     const order = BigInt(Date.now()), from = now();
-    told?.paying(one.id, order);
+    told?.paying?.(one.id, order);
     let isPaid = true;
     try {
-      await this.pay(one.id, amount, order);
-      told?.sent(one.id, order, true);
+      const block = await this.pay(one.id, amount, order);
+      told?.sent(one.id, order, true, block);
       // No more than all of it can be on its way back, unless the clock was set back.
       one.fullAt = Math.min(Math.max(one.fullAt, from), from + MINUTE_MS) + one.time;
     } catch (e) {

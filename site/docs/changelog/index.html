@@ -32,7 +32,7 @@
 </ul>
 <h3>New</h3>
 <ul>
-<li>In the <a href="/docs/templates/budget/#program">budget</a> template the shop is a program, <code>shop/main.ts</code>, that all budgets pay. Each payment buys another second of Bitcoin's price, and <code>agent.ts</code> gets the answers too. It needs the page's address for that, as the third argument. The page's program and <code>agent.ts</code> pay only while the shop is open and answers. A budget that is open now pays a shop that isn't there any more, so end it to get the rest back.</li>
+<li>In the <a href="/docs/templates/budget/#program">budget</a> template the shop is a program, <code>shop/main.ts</code>, that all budgets pay. Each payment buys another second of Bitcoin's price, and <code>agent.ts</code> gets the answers too. It needs the page's address for that, as the third argument. The page's program and <code>agent.ts</code> pay only while the shop is open and answers. A budget that is open now is on the old contracts, and the new page doesn't show it. The rest comes back when its time is up.</li>
 <li><a href="/docs/reference/typescript/#saw"><code>flyby.saw</code></a> takes a block that your page read elsewhere, which saves its next call a trip.</li>
 <li><code>GET /status</code> has <code>hoursLeft</code>, how long the session's disk lasts if it goes on as in the last hour, once that can be told.</li>
 <li>A <a href="/docs/templates/stream/#pause">stream</a> can be paused without a signature, and whoever is paid has a page of their own. "End it now" pauses the pay first, and the page links the stream's transactions on Stellar.</li>

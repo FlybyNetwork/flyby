@@ -114,6 +114,7 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   address = here;
   get place() { return place; }
   program = async (id: bigint) => (programs.push(id), new Program(flyby, address(1), address(3)));
+  changed() {}
   balance = async () => has;
   approved = async () => true;
   prepare = async () => {};
@@ -140,11 +141,13 @@ const compared: bigint[] = [];
 let spending = 0;
 /** Whether the program that started last may pay now. */
 let mayPay = async () => false;
+/** Tells the page what became of its program's payment. */
+let sent: (id: bigint, order: bigint, isPaid: boolean | undefined) => void;
 /** What the contract says once the budget is done. */
 let refuses = "";
-modules.method(Program.prototype, "spend", async (_id: bigint, _amount: bigint, { isOn, may }: { isOn: () => boolean; may: typeof mayPay }) => {
+modules.method(Program.prototype, "spend", async (_id: bigint, _amount: bigint, { isOn, may, told }: { isOn: () => boolean; may: typeof mayPay; told: { sent: typeof sent } }) => {
   spending++;
-  mayPay = may;
+  [mayPay, sent] = [may, told.sent];
   while (isOn() && !refuses) await wait(2);
   spending--;
   if (refuses) throw new Error(refuses);
@@ -575,6 +578,50 @@ test("the page shows what the shop has answered, each purchase once, and asks un
   assert.deepEqual([text("got"), text("none")], ["", "Nothing bought yet."]);
 });
 
+test("the page's program stops for want of answers also if the session's events don't come", async () => {
+  await visit({ ...running(), left: 4n * TOKEN }, mine, {}, "7");
+  await until(() => spending === 1);
+  // It reads again after a second at the earliest, and then sees what was paid.
+  for (let i = 0; i < 9; i++) sent(7n, 1n, true);
+  sent(7n, 1n, false);
+  assert.equal(await mayPay(), true);
+  sent(7n, 1n, undefined);
+  assert.equal(await mayPay(), false, "one without an answer may be paid");
+  now = { ...running(), left: 4n * TOKEN, spent: 9n * PRICE };
+  passed += 1100;
+  await until(() => text("spent") === "0.09" || (void mayPay(), false));
+  assert.equal(await mayPay(), true);
+  now = { ...now, spent: 10n * PRICE };
+  sent(7n, 1n, true);
+  passed += 1100;
+  await until(() => text("spent") === "0.1" || (void mayPay(), false));
+  assert.equal(await mayPay(), false);
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
+test("a shop whose clock is off is open from its second sign of life on, and closed once no more come", async () => {
+  await visit({ ...running(), left: 4n * TOKEN }, mine, {}, "7");
+  await until(() => spending === 1);
+  const signed = (at: number) => { sign = () => ({ app, address: toBase58(shop), at }); };
+  const later = (ms: number) => { [ahead, passed] = [ahead + ms, passed + ms]; };
+  // An hour behind.
+  signed(Date.now() - 3_600_000);
+  later(60_000);
+  assert.equal(await mayPay(), true);
+  later(60_000);
+  assert.equal(await mayPay(), false, "the same one again says nothing");
+  signed(0);
+  later(6000);
+  assert.equal(await mayPay(), false, "one that only starts is not open yet");
+  signed(Date.now() - 3_500_000);
+  later(6000);
+  assert.equal(await mayPay(), true);
+  await part("run").click();
+  await until(() => spending === 0);
+  ahead = 0;
+});
+
 test("a budget that pays another shop is not spent, also after a reload, and says so", async () => {
   await visit({ ...over(), to: address(5) }, mine);
   await until(() => !part("there").hidden);
@@ -613,7 +660,9 @@ test("the page's program pays only while the shop is open and has answered all b
   sold[`/shop/${app}/7.json`] = got(1);
   // After a while it asks only now and then.
   while (!(await mayPay())) await again().then(() => wait(5));
-  sign = () => ({ app, address: toBase58(shop), at: Date.now() - 60_000 });
+  // It gives no more signs of life.
+  const last = sign!();
+  sign = () => last;
   // It asks for the shop itself, as a hidden tab's timers are late.
   [ahead, passed] = [ahead + 60_000, passed + 6000];
   assert.equal(await mayPay(), false);
@@ -650,7 +699,9 @@ test("no budget is opened while the shop is closed, and it is looked for once mo
   part("agent").value = toBase58(address(6));
   let opened = 0;
   does.open = async () => { opened++; [now, place] = [waiting(), mine]; };
-  for (const its of [undefined, () => ({ app, address: toBase58(shop), at: Date.now() - 60_000 }), () => ({ app: "another", address: toBase58(shop), at: Date.now() })]) {
+  // The last sign that it gave.
+  const last = sign!();
+  for (const its of [undefined, () => last, () => ({ app: "another", address: toBase58(shop), at: Date.now() })]) {
     sign = its;
     await part("open").click();
     // What it heard before still counts for a while.

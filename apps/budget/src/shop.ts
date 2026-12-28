@@ -31,6 +31,19 @@ export const payments = (client: Flyby["client"], app: ContractAddress, address:
 export interface Sign { app: string; address: string; at: number }
 /** One that said nothing for so long is closed. */
 export const CLOSED_MS = 45_000;
+/** Whether the shop is there, by its signs of life. */
+export class Life {
+  #at: number | undefined;
+  #since = -Infinity;
+  /** The first sign may be old, by a clock that is not the one here. A second one shows that the shop is there, unless it is 0, of one
+   * that only starts. */
+  saw(at: number, now: number) {
+    if (at !== this.#at) [this.#since, this.#at] = [this.#at === undefined || !at ? at : now, at];
+  }
+  isOpen(now: number) {
+    return Math.abs(now - this.#since) < CLOSED_MS;
+  }
+}
 /** Whoever has paid for so many that the shop has not answered pays no more until it does. */
 export const MOST_OPEN = 10;
 

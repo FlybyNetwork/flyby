@@ -149,7 +149,7 @@ const { on, say, draw } = buttons(() => [
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
   $("state").textContent = !now ? (isEarlier ? (operator ? "This link is from an earlier session." : "This link is damaged. Ask for it again.") : watched && isRead ? "There's no such stream on this session." : "")
-    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : isMine() ? ", also if you leave this page" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : "";
+    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : isMine() ? ", also if you leave this page" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : watched ? "It has ended" : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() <= 0 ? "" : watched || isMine() || isDry ? took : "Only the browser that started it can pause it.";
   if (!watched) {
@@ -504,6 +504,8 @@ $("copy").addEventListener("click", () => {
 });
 /** The stream whose pay an end has stopped, as far as anybody knows, and not the payer. */
 let held: bigint | undefined;
+/** The stream that Stellar was asked to end, or may have been. Its pay goes on only if the payer presses that. */
+let asked: bigint | undefined;
 /** The last press of "end". */
 let ending: symbol | undefined;
 /** What the session is asked for an end, one after the other. The first is sent at once. */
@@ -545,9 +547,12 @@ on("end", "Asking Stellar to end it", async () => {
   say(`${goOn ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
   try {
     await me.end(who);
+    asked = id;
   } catch (e) {
     // Without an answer it may end all the same, and then nothing more is to be earned. Else the page doesn't wait for the session.
-    if (!(e instanceof NoAnswer)) goOn?.(e);
+    if (e instanceof NoAnswer) asked = id;
+    else if (asked === id) throw new Told(`${whyNot(e, REFUSED)} What you asked before may still end it.`, { cause: e });
+    else goOn?.(e);
     throw e;
   }
   say("Stellar has your request. Waiting for the session to act on it");

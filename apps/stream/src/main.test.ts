@@ -310,7 +310,10 @@ test("a pause stops the count and the coins at once, and says how long this pres
 
 test("pay that an end has stopped goes on only if nothing was signed, and an end is asked for though the pause fails", async (t) => {
   t.mock.method(console, "warn", () => {});
-  const before = stream;
+  const before = [stream, place, there] as const;
+  /** One that Stellar was never asked to end. */
+  const fresh = (session: bigint) => { place = there = { id: 0n, session }; };
+  fresh(20n);
   const ends = async (fails?: Error) => {
     [stream, endFails, did.length] = [{ ...running(), over: false, paused: null }, fails, 0];
     await look();
@@ -318,10 +321,9 @@ test("pay that an end has stopped goes on only if nothing was signed, and an end
     await settled();
     return did;
   };
-  assert.deepEqual(await ends(new Error("not signed")), ["pause 2", "end", "go on 2"]);
-  assert.deepEqual(await ends(new NoAnswer("Stellar may have taken the call")), ["pause 2", "end"], "it may end all the same");
+  assert.deepEqual(await ends(new Error("not signed")), ["pause 20", "end", "go on 20"]);
   isLost = true;
-  assert.deepEqual(await ends(new Error("not signed")), ["pause 2", "end", "go on 2"], "it may be paused");
+  assert.deepEqual(await ends(new Error("not signed")), ["pause 20", "end", "go on 20"], "it may be paused");
   [isLost, onFails] = [false, true];
   await ends(new Error("You did not approve it"));
   assert.equal(part("notice").textContent, "You didn't approve it, so nothing was sent. The pay may be paused now. If it is, press Go on.");
@@ -329,13 +331,29 @@ test("pay that an end has stopped goes on only if nothing was signed, and an end
   pauseFails = true;
   assert.deepEqual(await ends(), ["end"]);
   assert.deepEqual(await ends(new Error("not signed")), ["end"], "there is nothing to undo");
-  [pauseFails, endFails, stream] = [false, undefined, before];
+  pauseFails = false;
+  // Stellar was asked to end these, or may have been.
+  for (const [id, first] of [[21n, undefined], [22n, new NoAnswer("Stellar may have taken the call")]] as const) {
+    fresh(id);
+    assert.deepEqual(await ends(first), [`pause ${id}`, "end"], "it may end all the same");
+    [endFails, did.length] = [new Error("You did not approve it"), 0];
+    part("end").press();
+    await settled();
+    assert.deepEqual([did, part("pause").textContent], [[`pause ${id}`, "end"], "Go on"], "nor does a second press that isn't signed have it go on");
+    assert.equal(part("notice").textContent, "You didn't approve it, so nothing was sent. What you asked before may still end it.");
+    part("pause").press();
+    await settled();
+    assert.equal(did.at(-1), `go on ${id}`, "but the payer can");
+  }
+  endFails = undefined;
+  [stream, place, there] = before;
   await look();
 });
 
 test("an end that isn't signed frees the page while the session is silent, and one can be asked for once the time is up", async (t) => {
   t.mock.method(console, "warn", () => {});
-  const before = stream;
+  const before = [stream, place, there] as const;
+  place = there = { id: 0n, session: 23n };
   let answer!: () => void;
   [stream, endFails, did.length, hangs] = [{ ...running(), over: false, paused: null }, new Error("You did not approve it"), 0, new Promise((done) => { answer = done; })];
   await look();
@@ -348,14 +366,14 @@ test("an end that isn't signed frees the page while the session is silent, and o
   answer();
   hangs = undefined;
   await settled();
-  assert.deepEqual(did, ["end", "end", "pause 2", "pause 2"]);
+  assert.deepEqual(did, ["end", "end", "pause 23", "pause 23"]);
   [stream, did.length] = [{ ...running(), over: false, paused: null, ends: at(-60) }, 0];
   await look();
   assert.deepEqual([part("end").hidden, part("end").disabled, part("close").hidden], [false, false, false]);
   part("end").press();
   await settled();
   assert.deepEqual([did, part("notice").textContent], [["end"], "Stellar has your request, but the session hasn't acted on it."]);
-  stream = before;
+  [stream, place, there] = before;
   await look();
 });
 
