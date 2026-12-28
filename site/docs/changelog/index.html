@@ -33,6 +33,7 @@
 <li>Operators can <a href="/docs/operator/#new-keys">replace their signing keys</a> on hubs deployed from now on, with a day's notice.</li>
 <li><a href="/docs/reference/typescript/#saw"><code>flyby.saw</code></a> takes a block that your page read elsewhere, which saves its next call a trip.</li>
 <li><code>GET /status</code> has <code>hoursLeft</code>, how long the session's disk lasts if it goes on as in the last hour, once that can be told.</li>
+<li><a href="/docs/reference/http/#status"><code>GET /status</code></a> says why Stellar refuses a cash-out: <code>noTrustline</code> and <code>tooLittle</code>, in <code>cashOuts</code>.</li>
 <li>A <a href="/docs/templates/stream/#pause">stream</a> can be paused without a signature, and whoever is paid has a page of their own.</li>
 <li><code>flyby.paidOut</code> takes the account as a third argument, for a call that paid several.</li>
 <li>A <a href="/docs/prices/#guard">price guard</a> on Stellar gives the median of the independent oracles that agree: Reflector, RedStone and Chainlink. It takes three within 2% of it, and ours can be the third.</li>

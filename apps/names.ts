@@ -35,6 +35,8 @@ let signedAt = 0;
 let refused: string | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let isSoon = false;
+/** Draws what the menu's button says. */
+let changed = () => {};
 
 /** Some apps list players by their key on Stellar. */
 const accountOf = (address: string) => (StrKey.isValidEd25519PublicKey(address) ? playerOf(StrKey.decodeEd25519PublicKey(address)) : address);
@@ -49,6 +51,7 @@ export function playAs({ url }: Pick<Flyby, "url">, wallet: Wallet) {
     // Another region has names of its own.
     for (const one of [known, asked]) one.clear();
     [isOn, isOff, refused] = [false, false, undefined];
+    changed();
   }
   mine = { url, wallet, account: toBase58(wallet.account.address) };
   soon();
@@ -154,6 +157,7 @@ function draw() {
     const name = called(tag.dataset.player!);
     if (tag.textContent !== name) tag.textContent = name;
   }
+  changed();
 }
 
 /** Each app has a key of its own. Here the name of whoever signed in and that of the key become one. */
@@ -162,7 +166,10 @@ async function agree() {
   if (!isOn || !who) return;
   const [here, usual] = [known.get(mine!.account), defaultName(who.address)];
   // They had one before they last logged out.
-  if (who.name === undefined && here && here !== usual) return void signedIn({ ...who, name: here });
+  if (who.name === undefined && here && here !== usual) {
+    signedIn({ ...who, name: here });
+    return changed();
+  }
   const name = who.name || usual;
   if (name === here || name === refused) return;
   const { url } = mine!;
@@ -209,6 +216,7 @@ async function rename(text: string): Promise<string | undefined> {
   if (why) return why;
   const who = whoPlays();
   if (who) signedIn({ ...who, name });
+  changed();
 }
 
 function nameForm(done: () => void) {
@@ -246,8 +254,9 @@ function nameForm(done: () => void) {
   return { form, save, fill };
 }
 
-/** For the menu of whoever is signed in. `show` is for each time that it opens. */
-export function nameField() {
+/** For the menu of whoever is signed in. `show` is for each time that it opens, and `draw` for when `isUnnamed` may say otherwise. */
+export function nameField(draw = () => {}) {
+  changed = draw;
   const { form, save, fill } = nameForm(() => {
     save.textContent = "Saved";
     setTimeout(() => { save.textContent = "Save"; }, 1500);
@@ -261,14 +270,10 @@ export function nameField() {
   } };
 }
 
-/** Asks for a name, as a view of the sign-in dialog. `done` once they have one or go on without. Nothing if they have been
- * asked before, or if there are no names here. */
-export function offerName(done: () => void) {
-  if (!isOn || known.has(mine!.account) || whoPlays()?.name !== undefined) return;
-  const { form, fill } = nameForm(done);
-  fill();
-  const skip = make("button", { type: "button", className: "sign-skip", textContent: `Keep ${defaultOf(mine!.account)}`, onclick: done });
-  const view = make("div", { className: "sign-view" });
-  view.append(make("h2", { textContent: "Pick a name" }), make("p", { className: "sign-line", textContent: "Other players see it. You can change it later." }), form, skip);
-  return view;
+/** Whether whoever is signed in goes by the usual name and has chosen none. False while the gateway tells no names. */
+export function isUnnamed() {
+  const who = whoPlays();
+  if (!isOn || !who || who.name !== undefined) return false;
+  const here = known.get(mine!.account);
+  return !here || here === defaultName(who.address);
 }

@@ -4,6 +4,7 @@ import { connect, engineAddress, isCrowded, readBacking, type Status } from "@fl
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
+import { refusedText } from "./refused.ts";
 import { APPS } from "./shell.ts";
 import { watchChange } from "./signers.ts";
 
@@ -58,8 +59,8 @@ onSession((s, crowded) => {
   // An older gateway does not say.
   if (!cashOuts) show("cashouts", null, "It doesn't say how many wait");
   else {
-    const { waiting, seconds, failed, held } = cashOuts;
-    const again = failed ? `, ${failed.toLocaleString("en")} tried again after a refusal` : "";
+    const { waiting, seconds, held } = cashOuts;
+    const again = refusedText(cashOuts);
     if (held) show("cashouts", false, `Paused, as Stellar holds less than it should. ${waiting.toLocaleString("en")} waiting`);
     else show("cashouts", seconds < SLOW_S, waiting ? `${waiting.toLocaleString("en")} waiting, the first for ${seconds} s${again}` : `None waiting${again}`);
   }
