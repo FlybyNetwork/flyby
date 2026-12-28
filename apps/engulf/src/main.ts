@@ -263,6 +263,7 @@ function left({ name, why, by, worth }: Gone, eater = game.sitters[by]?.name) {
   if (why === "eaten") result.line = `Your cell was worth ${money(most)} XLM at its biggest.`;
   if (why === "over") result.line = `The round is over. You got ${money(worth)} XLM.`;
   play(why === "eaten" ? "eaten" : why === "left" ? "out" : "over");
+  if (why === "left") void standings();
   show();
 }
 
