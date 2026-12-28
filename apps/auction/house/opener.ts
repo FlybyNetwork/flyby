@@ -123,19 +123,22 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
       await run(wallet, settle.invocation(at.address, gas(), { auction }), settle, CALL_MS);
       return LOOK_MS;
     }
-    // What is still sealed goes back now, and nobody has to see what was in it.
+    // What is still sealed goes back by itself now.
     if (now >= sale.closes) return LOOK_MS;
-    const bids = await read(auction, sale.top);
-    if (!bids.length) return LOOK_MS;
     // Those that go back come first, so that nobody can hold one back until others are open.
-    const turn = bids.sort((a, b) => Number(!!a.amount) - Number(!!b.amount)).slice(0, AT_ONCE);
-    const unread = turn.filter(({ amount }) => !amount).length;
-    if (unread && until(sale.ends) > -PAGES_MS) return TICK_MS;
+    const bids = (await read(auction, sale.top)).sort((a, b) => Number(!!a.amount) - Number(!!b.amount));
+    if (!bids.length) return LOOK_MS;
     // Reading many can take long.
-    if ((await time()) >= sale.closes) return TICK_MS;
-    await run(wallet, openAll.invocation(at.address, gas(), { auction, bids: turn }), openAll, CALL_MS);
-    report({ kind: "opened", auction: String(auction), bids: turn.length, unread });
-    return bids.length > AT_ONCE ? 0 : LOOK_MS;
+    const early = Number(sale.ends - (await time())) / 1e6 + PAGES_MS;
+    if (!bids[0]!.amount && early > 0) return early;
+    for (let i = 0; i < bids.length; i += AT_ONCE) {
+      if ((await time()) >= sale.closes) return TICK_MS;
+      const turn = bids.slice(i, i + AT_ONCE);
+      // It passes over those that their pages opened meanwhile.
+      await run(wallet, openAll.invocation(at.address, gas(), { auction, bids: turn }), openAll, CALL_MS);
+      report({ kind: "opened", auction: String(auction), bids: turn.length, unread: turn.filter(({ amount }) => !amount).length });
+    }
+    return LOOK_MS;
   }
 
   async function look(auction: bigint, lot: Lot) {

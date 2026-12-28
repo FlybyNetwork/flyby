@@ -143,8 +143,6 @@ test("a full lot is opened in two calls, what goes back first, and the gateway i
   now.isBroken = false;
   to(12_200);
   await act();
-  to(12_300);
-  await act();
   const [first, second] = calls.slice(1).map((call) => call.split(" ").slice(2));
   assert.deepEqual([first!.length, second!.length, first![0]], [75, 75, "161:0"]);
   assert.equal(new Set([...first!, ...second!]).size, 150);
