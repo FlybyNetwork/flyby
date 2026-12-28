@@ -27,6 +27,8 @@ const GIVEN_HOURLY = 600n * TOKEN;
 const POCKET = 25n * TOKEN;
 const PURSE = 500n * TOKEN;
 const LOW = PURSE / 5n;
+/** What the arena may take from each of them in all. The purse gives that away in some ten weeks of play. */
+const ALLOWED = 1_000_000n * TOKEN;
 /** Between two looks at what the session says of itself, and at whether the arena has stopped. */
 const LOOK_MS = 10_000;
 const temper = (n: number) => Object.values(TEMPERS)[n % Object.keys(TEMPERS).length]!;
@@ -34,7 +36,6 @@ const temper = (n: number) => Object.values(TEMPERS)[n % Object.keys(TEMPERS).le
 /** In the token's smallest unit, as text for the file. */
 type Spent = { at: number; amount: string }[];
 interface Saved extends Room {
-  approved?: string;
   deposit?: string;
   /** What went to the computers, and to the ground, in the last hour. A host that starts again goes on counting. */
   pocketed?: Spent;
@@ -73,12 +74,10 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const names = bots.map((bot) => bot.cell.name);
 
   async function approve() {
-    if (saved.approved === app) return;
-    for (const { cell } of bots) await flyby.approve(cell.wallet, coin, at, 1_000_000n * TOKEN);
-    await flyby.approve(purse, coin, at, 1_000_000n * TOKEN);
-    await lasting(flyby);
-    saved.approved = app;
-    store();
+    for (const wallet of [purse, ...bots.map(({ cell }) => cell.wallet)]) {
+      const { value } = await ERC20.v0_1.allowance.view({ client: flyby.client, address: coin, args: { owner: wallet.account.address, spender: at } });
+      if (value < PURSE) await flyby.approve(wallet, coin, at, ALLOWED);
+    }
   }
 
   async function stock() {
@@ -188,7 +187,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
         const free = game.sitters.flatMap((s, i) => (s ? [] : [i]));
         const place = free.at(-1 - n);
         // Not all of them at once, and not when they would only wait.
-        if (n < wanted && place !== undefined && (game.round.isOver || left > SHUT_MS + 5000)) void act(bot, () => bot.cell.enter(place), 1500 + Math.random() * 4000);
+        if (n < wanted && place !== undefined && (game.round.isOver || left > SHUT_MS + 5000)) void act(bot, async () => (await flyby.balance(coin, bot.cell.address)) >= BigInt(STAKE) && bot.cell.enter(place), 1500 + Math.random() * 4000);
         continue;
       }
       const { life, isIn } = game.sitters[seat]!, mind = bot.life;

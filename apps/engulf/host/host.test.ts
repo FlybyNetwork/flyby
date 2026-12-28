@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
+import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import * as room from "../../room.ts";
 import * as made from "../src/engulf.ts";
 import * as real from "../src/game.ts";
@@ -31,6 +32,8 @@ mock.module("../src/game.ts", { namedExports: { ...real, Cell: class extends rea
   override isStopped = () => isStopped;
 } } });
 const { spend, startHost } = await import("./host.ts");
+let allowed = 0n;
+mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: allowed }));
 
 test("the hourly limit holds over a new start of the host, and what was refused does not count", () => {
   const saved = {};
@@ -44,13 +47,13 @@ test("the hourly limit holds over a new start of the host, and what was refused 
 });
 
 /** A host with an empty arena, a purse and a Stellar that takes each deposit once, however often it is asked. */
-async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[] }) => Promise<void>) {
+async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[] }) => Promise<void>, bots: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), "engulf-")), file = join(dir, "host.json"), key = "11".repeat(32);
-  writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots: [], deposit }));
+  writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit }));
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
   mock.method(globalThis, "fetch", async () => ({ json: async () => ({}) }));
   const at = {
-    purse, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[],
+    purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[],
     kept: () => JSON.parse(readFileSync(file, "utf8")).deposit,
     after: async (ms: number) => {
       calls.length = 0;
@@ -62,7 +65,7 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
     },
   };
   const flyby = {
-    url: "", client: {}, wallet: () => ({ account: { address: new Uint8Array(32) } }), approve: async () => {}, balance: async () => BigInt(at.purse) * sdk.TOKEN, follow: () => () => {},
+    url: "", client: {}, wallet: (key: Uint8Array) => ({ account: { address: new Uint8Array(32).fill(key[0]!) } }), approve: async (_wallet: object, _token: object, _spender: object, amount: bigint) => void (at.approvals.push(amount), (allowed += amount)), balance: async (_token: object, of: Uint8Array) => BigInt(of[0] === 0x22 ? at.has : at.purse) * sdk.TOKEN, follow: () => () => {},
     status: { port: "1".repeat(32), tasks: "1".repeat(32), tokens: [{ engine: "1".repeat(32), stellar: "XLM" }] },
     deposit: async (_from: object, _token: string, _to: object, amount: bigint, { get, set }: sdk.Kept) => {
       if (!get()) {
@@ -110,6 +113,28 @@ test("so is one that came only after the host had stopped waiting for it", async
     at.purse = 40;
     await at.after(6000);
     assert.deepEqual([at.kept(), at.sent, at.purse], [undefined, ["deposit 1", "deposit 2"], 540]);
+  });
+});
+
+test("a bot without the stake stays out until it has it", async () => {
+  await withPurse(480, undefined, async (at) => {
+    at.has = 4;
+    await at.after(9000);
+    assert.ok(!calls.includes("enter"));
+    at.has = 25;
+    await at.after(9000);
+    assert.ok(calls.includes("enter"));
+  }, ["22".repeat(32)]);
+});
+
+test("what the arena may take is renewed before it runs out", async () => {
+  allowed = 0n;
+  await withPurse(480, undefined, async (at) => {
+    await at.after(20_000);
+    assert.deepEqual(at.approvals, [1_000_000n * sdk.TOKEN], "once");
+    allowed = 20n * sdk.TOKEN;
+    await at.after(6000);
+    assert.equal(at.approvals.length, 2);
   });
 });
 
