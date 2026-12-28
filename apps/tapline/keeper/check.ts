@@ -1,5 +1,5 @@
 // Checks one bet against Stellar: the prices of its five seconds, the hash of them, and the transaction that has it.
-// Usage: node keeper/check.ts <column> <row> [btc or xlm] [gateway] [address of the market on the session]
+// Usage: node apps/tapline/keeper/check.ts <column> <row> [btc or xlm] [gateway] [address of the market on the session]
 // Column and row are in the address of the page that a result in the board's History opens.
 
 import { readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { Tapline } from "../src/tapline.ts";
 import { homeOf } from "../src/totals.ts";
 
 const [column, row, board = "btc", gateway = "http://127.0.0.1:8787", market] = process.argv.slice(2);
-if (!column || !row || !(board in PAIRS)) throw new Error("Usage: node keeper/check.ts <column> <row> [btc or xlm] [gateway] [market]");
+if (!column || !row || !(board in PAIRS)) throw new Error("Usage: node apps/tapline/keeper/check.ts <column> <row> [btc or xlm] [gateway] [market]");
 const pair = PAIRS[board as keyof typeof PAIRS];
 const flyby = await openFlyby(gateway, { background: true });
 const app = engineAddress(market ?? JSON.parse(readFileSync(new URL(`../public/${pair.file}`, import.meta.url), "utf8")).app);

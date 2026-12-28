@@ -1,8 +1,9 @@
 // Runs a Tapline market through a public Flyby gateway: deploys and funds it
 // once, then opens and closes columns, settles taps, and has the contract write
-// its totals to Stellar. All it does after setting up is allowed to anyone, so a
-// second keeper can take over. The pool is in the session's test dollars, which
-// come from its faucet.
+// its totals to Stellar. After setting up, only its owner may hand over the record
+// and have totals sent anew that Stellar refused. The rest is allowed to anyone, so
+// a second keeper can take that over. The pool is in the session's test dollars,
+// which come from its faucet.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type P
 import { STORAGE } from "../../storage.ts";
 import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
+import type { Verdict } from "../src/verdict.ts";
 import { onStellar } from "./stellar.ts";
 
 const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url);
@@ -25,6 +27,11 @@ const RECORD = new TextEncoder().encode("totals");
 const REPORT_MS = 60_000;
 /** And after a report that failed. One has the prices of two minutes at most, so the next must not come much later. */
 const RETRY_MS = 10_000;
+/** How often to look for Stellar's answer to a report, and how many times: it comes within seconds, but may take minutes. */
+const ANSWER_MS = 10_000;
+const ANSWER_LOOKS = 12;
+/** A start waits this long to hear of a refusal that came while no keeper ran, before it opens a column. */
+const FIRST_ANSWER_MS = 5000;
 /** Stellar archives a contract that nobody renews for 30 days. */
 const RENEW_MS = 7 * 86_400_000;
 /** A stop waits this long for what is under way with Stellar. */
@@ -48,6 +55,8 @@ interface Saved {
   home?: string;
   /** Whether that key has its account on Stellar. */
   paid?: boolean;
+  /** What Stellar last said to its totals. */
+  verdict?: Verdict;
   /** Every tap made and column opened before this block has been settled or closed. */
   block?: number;
 }
@@ -86,6 +95,11 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   let settling = 0;
   let resting = 0;
   const { report } = options;
+  /** Stellar refused the latest totals that reached it. Until it takes some over, no column is opened. If it says nothing,
+   * all stays as it was: a slow Stellar stops no board. */
+  const isRefused = () => saved.verdict?.ok === false;
+  /** No column is opened before this. A market without a contract on Stellar has no answer to wait for. */
+  let unheard = saved.home ? Date.now() + FIRST_ANSWER_MS : 0;
   /** What the market was made with, which is not always what new ones get. */
   let rules: { row: bigint; lead: bigint } | undefined;
   void (async () => {
@@ -235,7 +249,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     // The first who comes waits for one, and the engine runs calls on one pool one by one: the nearest gets a head start.
     const isFirst = ![...columns.keys()].some((c) => c >= now + first) && ![...busy].some((job) => job.startsWith("open"));
     for (let column = now + first; column <= now + COLUMNS && !options.ending; column++) {
-      if (columns.has(column) || !isSold(column) || Date.now() < resting || options.isAlone?.()) continue;
+      if (columns.has(column) || !isSold(column) || Date.now() < Math.max(resting, unheard) || isRefused() || options.isAlone?.()) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
         if (!columns.has(column)) columns.set(column, newest);
@@ -270,9 +284,35 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   let retrying: ReturnType<typeof setInterval> | undefined;
   /** Of a market that is ending: its pool was taken out, and Stellar was told so. */
   let isOver = false;
+  /** How many looks are left. The last report before this start may still get its answer. */
+  let looks = ANSWER_LOOKS;
+  let isLooking = false;
+  /** How many reports in a row told Stellar anew what it had refused, and how many rounds are left until the next. */
+  let anew = 0;
+  let wait = 0;
+  /** Hears what Stellar said to the reports, whoever sent them. */
+  async function look() {
+    if (isLooking || options.ending || !saved.home) return;
+    isLooking = true;
+    const before = isRefused();
+    try {
+      saved.verdict = await onStellar.verdict(flyby, saved.home, saved.verdict);
+      unheard = 0;
+      if (isRefused() === before) return;
+      if (before) anew = wait = 0;
+      store();
+      report({ kind: before ? "accepted" : "refused", home: saved.home, number: saved.verdict.number });
+    } catch (e) {
+      // What Stellar's server answers is thrown as it is, not as an Error.
+      report({ kind: "retrying", job: "hear Stellar's answer", why: (e as Error).message });
+    } finally {
+      isLooking = false;
+    }
+  }
   /** Has the totals written to Stellar. Whether there are new ones the contract knows, whatever changed them. The market
-   * goes on meanwhile, and without this if Stellar or the session refuses. */
+   * goes on meanwhile, and without this if the session refuses or Stellar is silent. */
   async function tell() {
+    void look();
     if (telling || rest-- > 0) return;
     telling = true;
     try {
@@ -283,8 +323,19 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         report({ kind: "kept", home: saved.home });
       }
       const isEmpty = !!options.ending && caughtUp && !taps.size && !columns.size && !(await Tapline.v0_1.free.view({ ...view, args: undefined })).value;
-      if ((await Tapline.v0_1.isTold.view({ ...view, args: undefined })).value) isOver = isEmpty;
-      else await run(wallet, Tapline.v0_1.report.invocation(app, gas()), Tapline.v0_1.report);
+      let { value: isTold } = await Tapline.v0_1.isTold.view({ ...view, args: undefined });
+      // The session takes what Stellar refused for told, and with no new bets nothing would change that. Money that the owner
+      // moves does, so this takes the least there is. Each time later, as with a hand-over.
+      if (isTold && isRefused() && !options.ending && wait-- <= 0) {
+        wait = Math.min(2 ** anew++, 60) - 1;
+        await run(wallet, Tapline.v0_1.withdraw.invocation(app, gas(), { amount: 1n }), Tapline.v0_1.withdraw);
+        isTold = false;
+      }
+      if (isTold) isOver = isEmpty;
+      else {
+        await run(wallet, Tapline.v0_1.report.invocation(app, gas()), Tapline.v0_1.report);
+        looks = ANSWER_LOOKS;
+      }
       refused = 0;
       clearInterval(retrying);
       if (Date.now() > renewed + RENEW_MS) {
@@ -306,6 +357,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   }
   const keeps = !!(options.ending ? saved.home : saved.owner);
   const teller = keeps ? setInterval(() => void tell(), REPORT_MS) : undefined;
+  const looker = keeps ? setInterval(() => looks-- > 0 && void look(), ANSWER_MS) : undefined;
   if (keeps) void tell();
 
   /** Someone else may have opened or closed it; the contract knows. */
@@ -328,6 +380,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size && (!keeps || isOver),
     stop: async () => {
       clearInterval(teller);
+      clearInterval(looker);
       unfollow();
       streams++;
       clearInterval(timer);

@@ -9,7 +9,7 @@ import { clockGap } from "../../clock.ts";
 import { lately } from "../../lately.ts";
 import { crowdedOut, restsNow, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
-import { Breaks, secondsLeft, whyShut } from "./breaks.ts";
+import { Breaks, LATE, NO_PRICE, RACING, Refusal, REFUSED, secondsLeft, whyPaused, whyShut } from "./breaks.ts";
 import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
@@ -62,6 +62,7 @@ const prices: { at: number; price: number }[] = [];
 const bets = new Bets(pair.row);
 /** What somebody who has not signed in plays. */
 const trial = new Trial(pair.row);
+trial.resume();
 /** Seconds before a column starts at which its sales end, and the height of its rows, both as the market has them. */
 let lead = LEAD;
 let height = pair.row;
@@ -143,6 +144,7 @@ let nextAsk: number | undefined;
 /** What the practice round says below the board, once somebody has tapped. */
 let told = "";
 function showTrial() {
+  trial.keep();
   $("start").hidden = trial.hasTapped;
   $("late").textContent = `You have ${START} practice points, and need no account.`;
   const [first, second] = $("brief").children;
@@ -159,7 +161,7 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("keeps").textContent = "On ten hours of past prices the pool kept about 15 of every 100 staked.";
+  $("keeps").textContent = "Bitcoin's odds, tested on only ten hours of XLM prices. The pool kept about 15 of every 100.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;
@@ -180,6 +182,7 @@ for (const news of ["storage", "pageshow"]) {
   addEventListener(news, () => {
     readStake();
     showStake(stake);
+    trial.resume();
   });
 }
 
@@ -207,6 +210,7 @@ function practise(column: number, row: number, pays: number) {
     play("refused");
     return notice("Your last points are in play. You get new ones once those squares have ended.");
   }
+  $("notice").classList.remove("on");
   play("tap", { row });
   say(`${COSTS} practice points placed. It pays ${((COSTS * pays) / 100).toFixed(2)} if the line touches it.`);
   showOpen();
@@ -535,16 +539,13 @@ function showPrice(price: number) {
 const DOWN = "The session isn't answering";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
-const NO_PRICE = "No live price right now";
 const WAKING_MS = 5000;
 const ASLEEP = "Asleep, as nobody has played for a while. Move or tap to wake it";
-const LATE = "Short break: the price is late. Your squares stay.";
-const RACING = "Short break: the price moves too fast. Your squares stay.";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
   const text = breaks.show(why, performance.now(), why === LATE || why === RACING);
   if ($("closed").textContent !== text) $("closed").textContent = text;
-  $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && !why.startsWith("Too many calls");
+  $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && why !== REFUSED && !why.startsWith("Too many calls");
 }
 
 // From the start: a page from before a new session must not go on with it.
@@ -698,7 +699,7 @@ async function open() {
   });
 
   let noneSince: number | undefined;
-  // The contract sells nothing until it has a minute of unbroken prices.
+  const refusal = new Refusal(async (last) => (await import("./totals.ts")).answerTo(flyby, app, last));
   const whyClosed = async () => {
     // At rest a price is up to a second old, which is no break.
     if (await restsNow(GATEWAY)) {
@@ -706,23 +707,20 @@ async function open() {
       return ASLEEP;
     }
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    if (performance.now() - heard > 3000) return NO_PRICE;
-    const left = value ? Number(value.since) + 60 - Math.floor(engineNow() / 1000) : 60;
-    if (left > 0) return `Squares open in ${left} s`;
-    // It takes no taps on a price older than half a second.
-    const late = engineNow() - Number(value!.at / 1_000_000n) > 500;
-    if (late) return LATE;
-    const racing = [value!.fast, value!.slow].some((level) => level > BigInt(FASTEST) * height);
-    if (racing) return RACING;
+    if (refusal.is) refusal.look();
+    const paused = whyPaused({ silent: performance.now() - heard, isRefused: refusal.is, quote: value, now: engineNow(), fastest: BigInt(FASTEST) * height });
+    if (paused) return paused;
     // The first column that still takes taps.
     const next = firstOnSale(engineNow(), closing());
     const unsold = whyUnsold(next, engineNow());
     if (unsold) return unsold;
     // With nobody there the keeper opens none, and does within a moment of the first who comes.
     noneSince ??= performance.now();
+    const since = performance.now() - noneSince;
+    if (since > 1500) refusal.look();
     const why = await whyShut(client, app, next + 1).catch(console.warn);
     if (why) return why;
-    return performance.now() - noneSince < WAKING_MS ? "Waking up. Squares open in a moment" : "No square is open right now";
+    return since < WAKING_MS ? "Waking up. Squares open in a moment" : "No square is open right now";
   };
 
   let asking = false;
@@ -754,7 +752,10 @@ async function open() {
       showTrip(performance.now() - from);
       board = { column, row, pays: value.map(Number) };
       const isOpen = !!prices.length && board.pays.some(Boolean);
-      if (isOpen) noneSince = undefined;
+      if (isOpen) {
+        noneSince = undefined;
+        refusal.over();
+      }
       closed(isOpen ? "" : await whyClosed());
       answered = performance.now();
       failed = undefined;
