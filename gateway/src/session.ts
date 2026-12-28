@@ -34,7 +34,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
-import { type Council, isCouncil, meetCouncil } from "./council.ts";
+import { type Council, isCouncil, meetCouncil, reachedBy } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers } from "./numbers.ts";
@@ -276,6 +276,7 @@ export async function startSession(options: SessionOptions) {
     const bridge = startBridge({
       held: () => held !== false,
       isFull: options.isFull,
+      reached: async () => saved.council && reachedBy(saved.council),
       payments,
       stellar,
       calls: { ...calls, commit: (bundle, signal) => turns.run("", () => calls.commit(bundle, signal), signal) },

@@ -14,6 +14,7 @@ import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, remembered, startBridge } from "../src/bridge.ts";
+import { Behind } from "../src/council.ts";
 import { Payments } from "../src/payments.ts";
 import {
   type Bundle,
@@ -233,6 +234,7 @@ function open(
   file = owing([]),
   held = () => false,
   isFull = () => false,
+  reached = async (): Promise<number | undefined> => undefined,
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -250,6 +252,7 @@ function open(
   const bridge = startBridge({
     held,
     isFull,
+    reached,
     stellar: { getEvents: hub.getEvents },
     client: engine,
     calls: hub.calls,
@@ -506,6 +509,73 @@ test("an app that commits faster than Stellar takes it stays bounded and current
     await b.stop();
     assert(most <= 200 + Number(records) + 300, `${most} bundles waited`);
     assert.equal(hub.ran.length, Number(last / 5n));
+  }
+});
+
+/** A council that has come to a block, and holds a question about a later one for a while. */
+function slowCouncil(hub: PretendHub, blocks: Record<string, bigint>) {
+  const council = { height: 1n, there: true, asked: [] as string[] };
+  const { commit } = hub.calls;
+  hub.calls.commit = async (b) => {
+    const what = b.commits.map((c) => `${b.app === app ? "a" : "b"}${c.number}`).join();
+    council.asked.push(what);
+    if (!council.there) throw new Error("Only 1 of 3 signatures");
+    if (blocks[what]! > council.height) {
+      await sleep(300);
+      throw new Behind(`Not seen up to block ${council.height}`);
+    }
+    return commit(b);
+  };
+  return Object.assign(council, { reached: async () => (council.there ? Number(council.height) : undefined) });
+}
+
+test("a commit goes as soon as the council has come to it, and keeps no other waiting", async () => {
+  const hub = new PretendHub();
+  const other = toEngine(StrKey.encodeContract(Buffer.alloc(32, 8)));
+  hub.give(app, 1n);
+  hub.give(fromEngine(other), 2n);
+  const engine = new PretendEngine();
+  const council = slowCouncil(hub, { a1: 10n, a2: 5000n, b1: 20n });
+  const b = open(hub, {}, engine, {}, owing([]), () => false, () => false, council.reached);
+  const commits = (of: string, d: bigint) => hub.records.get(`${of}/${d}`)!.commits;
+  try {
+    engine.commit([1n], 1n, [], undefined, 10n);
+    await until("the first question", () => council.asked.length === 1);
+    engine.commit([2n], 1n, [], undefined, 20n, other);
+    await sleep(3500);
+    // Until it is there, nobody is asked again.
+    assert.deepEqual(council.asked, ["a1"]);
+    // A newer state does not make the one before it wait for a later block.
+    engine.commit([1n], 2n, [], undefined, 5000n);
+    await sleep(700);
+    council.height = 10n;
+    await until("the first commit", () => commits(app, 1n) === 1n, 1.5);
+    council.height = 20n;
+    await until("the other app's", () => commits(fromEngine(other), 2n) === 1n, 1.5);
+    council.height = 5000n;
+    await until("the newer state", () => commits(app, 1n) === 2n, 1.5);
+    assert.deepEqual(council.asked, ["a1", "a1", "b1", "a2"]);
+  } finally {
+    await b.stop();
+  }
+});
+
+test("a council that has come to a commit and does not sign it, or is not there, is asked ever less often", async () => {
+  for (const there of [true, false]) {
+    const hub = new PretendHub();
+    hub.give(app, 1n);
+    const engine = new PretendEngine();
+    const council = slowCouncil(hub, { a1: 10n });
+    council.there = there;
+    const b = open(hub, {}, engine, {}, owing([]), () => false, () => false, async () => (there ? 50 : undefined));
+    try {
+      engine.commit([1n], 1n, [], undefined, 10n);
+      await sleep(6000);
+      assert(council.asked.length >= 2 && council.asked.length <= 4, `${council.asked.length} questions`);
+      assert.equal(hub.records.get(`${app}/1`)!.commits, 0n);
+    } finally {
+      await b.stop();
+    }
   }
 });
 

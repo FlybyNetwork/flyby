@@ -57,7 +57,7 @@ function addToBundle(
   if (!found) return;
   const app = fromEngine(found.fields.app);
   const id = `${transaction} ${app}`;
-  const bundle = bundles.get(id) ?? { app, commits: [], actions: [] };
+  const bundle = bundles.get(id) ?? { app, commits: [], actions: [], block: blockHeight };
   bundles.set(id, bundle);
   if (commit) {
     const { key, number, release } = commit.fields;

@@ -19,6 +19,10 @@ export type Claim = { bundle: Bundle } | { out: CashOut };
 
 /** The longest question a member reads. */
 export const MOST_BODY = 1_000_000;
+/** How a member begins its answer when its engine has not come to what it is asked about. */
+export const NOT_SEEN = "Not seen up to block";
+/** Enough of them would sign, once they have caught up. */
+export class Behind extends Error {}
 /** A member may have to catch up first. */
 const ANSWER_MS = 15_000;
 
@@ -63,6 +67,7 @@ export async function askCouncil(
   const headers = { [ASKED_BY]: askedBy(operator, body) };
   const signatures: { signer: number; signature: Buffer }[] = [];
   const refusals: string[] = [];
+  let late = 0;
   const enough = new AbortController();
   const until = AbortSignal.any([enough.signal, AbortSignal.timeout(ANSWER_MS), ...(signal ? [signal] : [])]);
   await Promise.all(
@@ -76,13 +81,16 @@ export async function askCouncil(
         signatures.push({ signer: i + 1, signature: raw });
         if (signatures.length >= missing) enough.abort();
       } catch (e) {
-        refusals.push(`${url}: ${e instanceof Error ? e.message : e}`);
+        const why = e instanceof Error ? e.message : String(e);
+        if (why.startsWith(NOT_SEEN)) late++;
+        refusals.push(`${url}: ${why}`);
       }
     }),
   );
   signal?.throwIfAborted();
   if (signatures.length < missing) {
-    throw new Error(`Only ${signatures.length + 1} of ${threshold} signatures; ${refusals.join("; ")}`);
+    const why = `Only ${signatures.length + 1} of ${threshold} signatures; ${refusals.join("; ")}`;
+    throw signatures.length + late >= missing ? new Behind(why) : new Error(why);
   }
   return signatures.sort((a, b) => a.signer - b.signer).slice(0, missing);
 }

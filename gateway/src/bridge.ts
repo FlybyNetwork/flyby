@@ -15,6 +15,7 @@ import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
+import { Behind } from "./council.ts";
 import type { Payments } from "./payments.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
 import { type Bundle, type CashOut, type HubCalls, type Queued, Refused } from "./stellar.ts";
@@ -46,6 +47,8 @@ const FEW_BYTES = 16_000;
 const EACH = 4;
 const ASKING = 32;
 const OFFERING = 64;
+/** How often a council that is behind is asked how far it has come. */
+const COUNCIL_MS = 500;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
 /** Newer than any commit: for a record that is no longer ours. */
@@ -94,6 +97,8 @@ export interface BridgeOptions {
   held?: () => boolean;
   /** Whether there is no room for more records. */
   isFull?: () => boolean;
+  /** The block that enough of the council have come to, if enough are there. */
+  reached?: () => Promise<number | undefined>;
   stellar: rpc.Server;
   calls: HubCalls;
   client: Client;
@@ -200,6 +205,9 @@ class Bridge {
   /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
   private heardAt = performance.now();
   private landedAt = performance.now();
+  /** Whether the council was behind when last asked to sign, and the block it had come to when last
+   * looked at, unless too few were there to tell. */
+  private council: { behind: boolean; block?: bigint; next: number } = { behind: false, block: 0n, next: 0 };
 
   constructor(options: BridgeOptions) {
     this.o = options;
@@ -511,7 +519,8 @@ class Bridge {
       }
       const isHeld = (b: Queued) => about(b).some((d) => held.has(d));
       const last = isHeld(bundle) ? undefined : q.findLast((b) => !isHeld(b));
-      const joined = last && merge([last, bundle]);
+      // One that waits for the council would wait longer with each that joins it.
+      const joined = last && !this.isAhead(last) && merge([last, bundle]);
       const most = Math.max(MOST_JOINED, last?.commits.length ?? 0, commits.length);
       if (joined && !joined.actions.length && joined.commits.length <= most) {
         q[q.indexOf(last)] = joined;
@@ -538,7 +547,7 @@ class Bridge {
     for (const [app, q] of this.queues) {
       const leaves = home && q.bundles.some((b) => b.commits.some((c) => c.release));
       const before = !next || (leaves !== leaving ? leaves : q.tried < next[1].tried);
-      if (!before || q.patience.waiting || !q.bundles.some((b) => maySend(q, b))) continue;
+      if (!before || q.patience.waiting || !q.bundles.some((b) => this.maySend(q, b))) continue;
       next = [app, q];
       leaving = leaves;
     }
@@ -557,8 +566,28 @@ class Bridge {
     return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused, heard: ago(this.heardAt) };
   }
 
+  /** Whether a council known to be behind has yet to come to it. Asked too early, a member holds
+   * the question for seconds, and with it what others wait to send. */
+  private isAhead({ block = 0n }: Queued) {
+    return this.council.behind && block > (this.council.block ?? 0n);
+  }
+
+  private maySend(q: Queue, b: Queued) {
+    return !this.isAhead(b) && !about(b).some((d) => q.held.get(d)?.waiting);
+  }
+
+  private async lookAtCouncil() {
+    const { council } = this;
+    if (!council.behind || performance.now() < council.next) return;
+    const block = await this.o.reached?.();
+    council.next = performance.now() + COUNCIL_MS;
+    council.block = block === undefined ? undefined : BigInt(block);
+    council.behind = block !== undefined && [...this.queues.values()].some((q) => q.bundles.some((b) => this.isAhead(b)));
+  }
+
   async sendCommits() {
     if (!this.due()) this.landedAt = performance.now();
+    await this.lookAtCouncil();
     for (let next; !this.stop.signal.aborted && (next = this.nextToSend(this.tries % 2 === 1)); ) {
       const [app, q] = next;
       q.tried = ++this.tries;
@@ -568,7 +597,8 @@ class Bridge {
       } catch (e) {
         if (this.stop.signal.aborted) return;
         q.landed.clear();
-        q.patience.failed();
+        // It goes as soon as the council has come to it.
+        if (!(e instanceof Behind)) q.patience.failed();
         this.o.report({ kind: "retrying", what: `commits of ${app}`, why: message(e) });
       }
     }
@@ -581,7 +611,7 @@ class Bridge {
     const { report } = this.o;
     const pick = () =>
       q.bundles
-        .filter((b) => maySend(q, b))
+        .filter((b) => this.maySend(q, b))
         .slice(0, q.size);
     const unknown = (b: Queued) => b.commits.some((c) => !q.landed.has(c.delegation));
     const news = merge(pick()).commits.filter((c) => !q.landed.has(c.delegation));
@@ -653,27 +683,28 @@ class Bridge {
         (b.commits.length ? commits : actions).push(b);
         return [];
       }
-      const { app } = b;
-      commits.push(...b.commits.filter(isHeld).map((c) => ({ app, commits: [c], actions: [] })));
-      actions.push(...b.actions.filter(isHeld).map((a) => ({ app, commits: [], actions: [a] })));
+      const { app, block } = b;
+      commits.push(...b.commits.filter(isHeld).map((c) => ({ app, commits: [c], actions: [], block })));
+      actions.push(...b.actions.filter(isHeld).map((a) => ({ app, commits: [], actions: [a], block })));
       const rest = <T extends { delegation: bigint }>(of: T[]) => of.filter((x) => !isHeld(x));
-      return { app, commits: rest(b.commits), actions: rest(b.actions) };
+      return { app, commits: rest(b.commits), actions: rest(b.actions), block };
     });
     q.bundles = [...free.filter(isWork), ...commits, ...actions];
   }
 
   /** Returns why Stellar refused the bundle, or nothing when it landed. */
-  private async tryCommit(app: string, q: Queue, sent: Queued[], { commits, ...rest }: Queued) {
+  private async tryCommit(app: string, q: Queue, sent: Queued[], { block = 0n, commits, actions }: Queued) {
     const after = (c: Queued["commits"][number]) => q.landed.get(c.delegation)!;
-    const bundle = { ...rest, commits: commits.map((c) => ({ ...c, after: after(c) })) };
+    const bundle = { app, actions, commits: commits.map((c) => ({ ...c, after: after(c) })) };
     try {
       const hash = await this.o.calls.commit(bundle, this.stop.signal);
+      this.council.block ??= 0n;
       q.bundles = q.bundles.filter((b) => !sent.includes(b));
       for (const c of commits) {
         q.held.delete(c.delegation);
         q.landed.set(c.delegation, c.release ? GONE : c.number);
       }
-      const ran = rest.actions.at(-1)?.number ?? 0n;
+      const ran = actions.at(-1)?.number ?? 0n;
       this.dropActions(q, (a) => a.number < ran, "a later one has run");
       this.settle(q);
       q.refused = undefined;
@@ -683,6 +714,11 @@ class Bridge {
       return "";
     } catch (e) {
       if (e instanceof Refused) return e.message;
+      if (!(e instanceof Behind)) throw e;
+      const { council } = this;
+      // One that it has come to and not seen may never be signed, so that waits longer each time.
+      if (council.block === undefined || block <= council.block) throw new Error(e.message);
+      council.behind = true;
       throw e;
     }
   }
@@ -784,8 +820,11 @@ function merge(bundles: Queued[]): Queued {
     if (c.number > (commits.get(c.delegation)?.number ?? 0n)) commits.set(c.delegation, c);
   }
   const actions = bundles.flatMap((b) => b.actions).sort((a, b) => Number(a.number - b.number));
-  return { app: bundles[0]?.app ?? "", commits: [...commits.values()], actions };
+  return { app: bundles[0]?.app ?? "", commits: [...commits.values()], actions, block: latest(bundles) };
 }
+
+/** With no block, as an older version kept them, it waits for none. */
+const latest = (bundles: Queued[]) => bundles.reduce((most, { block = 0n }) => (block > most ? block : most), 0n);
 
 /** Roughly the bytes these take. */
 function weight(bundles: Queued[]) {
@@ -816,8 +855,6 @@ function newestStates(bundles: Queued[]) {
 /** The records that a bundle's commits and actions belong to. */
 const about = (b: Queued) => [...b.commits, ...b.actions].map((x) => x.delegation);
 
-const maySend = (q: Queue, b: Queued) => !about(b).some((d) => q.held.get(d)?.waiting);
-
 const isWork = (b: Queued) => b.commits.length > 0 || b.actions.length > 0;
 
 /** Tells a bundle from the others in its queue, also after newer commits joined it. */
@@ -828,11 +865,11 @@ function named({ commits, actions }: Queued) {
 
 /** What Stellar refused, as smaller pieces: first the commits without the actions, then
  * halves of either. A single commit or action stays as it is. */
-function split({ app, commits, actions }: Queued): Queued[] {
+function split({ app, commits, actions, block }: Queued): Queued[] {
   const half = <T>(all: T[]) => groups(all, Math.ceil(all.length / 2));
-  if (!actions.length) return half(commits).map((c) => ({ app, commits: c, actions }));
-  if (!commits.length) return half(actions).map((a) => ({ app, commits, actions: a }));
-  return [{ app, commits, actions: [] }, { app, commits: [], actions }];
+  if (!actions.length) return half(commits).map((c) => ({ app, commits: c, actions, block }));
+  if (!commits.length) return half(actions).map((a) => ({ app, commits, actions: a, block }));
+  return [{ app, commits, actions: [], block }, { app, commits: [], actions, block }];
 }
 
 function message(e: unknown) {
