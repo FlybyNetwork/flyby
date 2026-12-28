@@ -1,4 +1,4 @@
-// Of the contract with rounds, which the one in contract/ replaced. Players can still collect there. Not generated any more.
+// Of the contract with rounds, which the one in contract/ replaced. Players can still collect there. Not generated any more, and `rounds` was `predict`.
 // Generated from predict.rv32a - FlybyApp interface v0.1.0
 // Generated from predict.rv32a - FlybyTick interface v0.1.0
 // Generated from predict.rv32a - Predict interface v0.1.0
@@ -46,7 +46,7 @@ export namespace flyby_engine {
   }
 }
 
-export namespace predict {
+export namespace rounds {
 
   export namespace v0_1 {
 
@@ -713,13 +713,13 @@ export const Predict = {
   },
 } as const;
 
-export const predict = {
+export const rounds = {
   v0_1: {
     ClosedEvent: __gh_client_contract.defineContractEvent<
       "ClosedEvent",
-      predict.v0_1.ClosedEvent["topics"],
-      predict.v0_1.ClosedEvent["fields"],
-      predict.v0_1.ClosedEventFilter
+      rounds.v0_1.ClosedEvent["topics"],
+      rounds.v0_1.ClosedEvent["fields"],
+      rounds.v0_1.ClosedEventFilter
     >({
       name: "ClosedEvent",
       signature: spec.events[0]!.signature,
@@ -752,9 +752,9 @@ export const predict = {
     },
     StakeEvent: __gh_client_contract.defineContractEvent<
       "StakeEvent",
-      predict.v0_1.StakeEvent["topics"],
-      predict.v0_1.StakeEvent["fields"],
-      predict.v0_1.StakeEventFilter
+      rounds.v0_1.StakeEvent["topics"],
+      rounds.v0_1.StakeEvent["fields"],
+      rounds.v0_1.StakeEventFilter
     >({
       name: "StakeEvent",
       signature: spec.events[1]!.signature,
@@ -775,18 +775,18 @@ export const predict = {
   },
 } as const;
 
-export type FlybyAppEvent = predict.v0_1.ClosedEvent | predict.v0_1.StakeEvent;
+export type FlybyAppEvent = rounds.v0_1.ClosedEvent | rounds.v0_1.StakeEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyAppEvent | null {
-  return predict.v0_1.ClosedEvent.decode(__gh_event) ?? predict.v0_1.StakeEvent.decode(__gh_event);
+  return rounds.v0_1.ClosedEvent.decode(__gh_event) ?? rounds.v0_1.StakeEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.
 export namespace __gh_codegen {
   export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
-  export type predict$v0_1$Closed = predict.v0_1.Closed;
-  export type predict$v0_1$Config = predict.v0_1.Config;
-  export type predict$v0_1$Market = predict.v0_1.Market;
-  export type predict$v0_1$Outcome = predict.v0_1.Outcome;
-  export type predict$v0_1$PredictError = predict.v0_1.PredictError;
+  export type predict$v0_1$Closed = rounds.v0_1.Closed;
+  export type predict$v0_1$Config = rounds.v0_1.Config;
+  export type predict$v0_1$Market = rounds.v0_1.Market;
+  export type predict$v0_1$Outcome = rounds.v0_1.Outcome;
+  export type predict$v0_1$PredictError = rounds.v0_1.PredictError;
 }
