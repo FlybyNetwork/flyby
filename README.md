@@ -125,15 +125,18 @@ What isn't built is under [Unfinished](#unfinished).
 
 New in 2026:
 
-- **Protocol 30.** All 16 contracts in `contracts/stellar` are built for it, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L13). The clients use
+- **Protocol 30.** All 16 contracts in `contracts/stellar` are built for it, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L13).
+  `stellar contract info env-meta --wasm contracts/stellar/flyby_hub.wasm` prints the protocol. The clients use
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L15).
-- **Passkey accounts.** Signing up makes a contract account with Smart Account Kit, which runs [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
+- **Passkey accounts.** Signing up makes a contract account with Smart Account Kit, which runs [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8)
+  ([its hash](https://github.com/stellar/smart-account-kit/blob/main/docs/deployments-stellar-accounts-0.8-2026-10-25.md)).
+  [One such account](https://testnet.steexp.com/contract/CCJCR64JGUM2SBB4YLLIA5CCDHU47TGJ7MNPYHX32PKJKRPSSOAYLW6R) got Tapline's cash-out below.
   There's no seed phrase, and [the page pays the fees](apps/passkey.ts#L183) from a test key of its own.
 
 From before:
 
 - **Calls across contracts.** A commit saves the record and [calls another contract](stellar/hub/src/lib.rs#L430) in the same transaction. If that call fails, the
-  commit stands.
+  commit stands ([test](stellar/hub/src/test.rs#L312)).
 - **Oracles.** [Ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [An example](stellar/worth/src/lib.rs#L76) reads it and Reflector,
   and refuses a price that's old or over 10% from the other. The session's feeds [check themselves against Reflector](gateway/src/main.ts#L179) too.
 - **Wallets.** [Stellar Wallets Kit](apps/wallet.ts#L9) connects the others. Accounts that are contracts can deposit and cash out like any other.
@@ -143,7 +146,12 @@ From before:
 
 These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise. The hub is
 [`CB23WATT…O7YG3`](https://testnet.steexp.com/contract/CB23WATTEXCX6XKS6HREYE3DSBAT5LWVZIYLJUG4QZC2MREFUFEO7YG3), which runs
-`contracts/stellar/flyby_hub.wasm` byte for byte.
+`contracts/stellar/flyby_hub.wasm` byte for byte. These two print the same hash:
+
+```sh
+curl -s https://api.stellar.expert/explorer/testnet/contract/CB23WATTEXCX6XKS6HREYE3DSBAT5LWVZIYLJUG4QZC2MREFUFEO7YG3 | grep -o '"wasm":"[0-9a-f]*'
+shasum -a 256 contracts/stellar/flyby_hub.wasm
+```
 
 <!-- Replace these and the hub above when the public session moves to a new hub. -->
 
@@ -163,6 +171,7 @@ These succeeded on Stellar testnet, on 27 December 2026 unless it says otherwise
 | Outgrow | [4a8317f4…](https://testnet.steexp.com/tx/4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba) | The table of its best players is committed after a cash-out (28 December). This one is on another session's hub, [`CB45WEAR…GA5LX`](https://testnet.steexp.com/contract/CB45WEAR5ITQW2SS5U7K7DDKI6BCD47T5AV6QPQNWTG4J6MQJAEGA5LX), of the same code. The game's code is in `apps/engulf`, after its first name |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, here in Europe (28 December), also on Roulette's hub |
 | Oracle | [375d679e…](https://testnet.steexp.com/tx/375d679e5418159cece84252b3a0dc41a7e92ecd66565f1fdc80a10b8947702b) | Both prices are committed, for any contract to read |
+| Price check | [66c90cee…](https://testnet.steexp.com/tx/66c90ceeb1dc5f6af67099d321de09a35dd5632f91c6d17ca2f5a39e24f45bb6) | `stellar/worth` reads our oracle and Reflector, and says what 1,000 XLM are worth: 111.66 dollars (28 December) |
 | Tapline | [1a0d3a60…](https://testnet.steexp.com/tx/1a0d3a6061507a579ba8e4413d2a4409310efc9ed9c0035222c5b0cba6a02f4b) | 997 test dollars are cashed out to an account that is a contract (26 December) |
 | Tokens, for any app | [20daf08a…](https://testnet.steexp.com/tx/20daf08a7dce6593e0cd1dc3b8160f5d4848176eaa3dc2dbc630a328d83c1d8a) | 1,000 XLM is deposited: the hub holds it |
 |  | [16278e05…](https://testnet.steexp.com/tx/16278e05aeebcb6158ad59dfdeeb0df41b18589ea43013850a2531206e46ebb4) | The same player cashes it out, 15 seconds later |
@@ -195,12 +204,13 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 ### Speed
 
 Our public session made 104 blocks a second over ten minutes on 28 December, one every 9.6 ms ([the count](evidence/pace.txt)).
+Count them yourself in about a minute: `node evidence/pace.mjs https://session.flyby.network 1`.
 With 200 players at once a fresh session made 73 to 81, and with nobody there it makes one or two.
 
 With our engine, on the server that runs our apps:
 
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)). Of 40 clicks 38 were
-  confirmed, and the page said why of the other two.
+  confirmed, and the page said why of the other two. The page shows how long your own last tap took.
 - A call from the server itself was signed, run and confirmed in 15 ms at the median, beside the nine apps we had then
   ([27 December](evidence/one-player.txt)).
 
@@ -238,6 +248,7 @@ timers, random values and prices.
 
 A session is one node, run by one operator, with no other validators. It runs `thruput node`, which its own help calls
 "a local development node". `npm start` installs Thruput's release, and everything works on that.
+From outside you can't see which engine a session runs.
 
 The public session runs it with [our patches](fast-engine), for Linux on x86-64. Each patch says at its top what it does, and
 what it means for a power cut where that matters. A build needs about 6 GB of memory a job and 30 GB of disk, and takes hours
