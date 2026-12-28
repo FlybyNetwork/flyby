@@ -1,3 +1,4 @@
+import { looked } from "../../../src/game.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadWorld } from "../../rules/js/host.ts";
 import { loadSim } from "../../rules/js/sim-wasm.ts";
@@ -13,7 +14,6 @@ import {
   type Field,
   type Fighter,
   known,
-  looked,
   type Player,
   shotOf,
   standing,

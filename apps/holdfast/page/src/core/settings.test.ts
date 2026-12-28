@@ -487,7 +487,7 @@ describe("the settings page fields", () => {
     expect([store.value.audio.master, store.value.audio.sfx]).toEqual([d.master, 1]);
     expect(load({ audio: { music: 0.3 } }).audio.music).toBe(0.3);
     // 0.5 was the first level, and saved with whatever else they set. Whoever chooses it since then keeps it.
-    expect(load({ audio: { music: 0.5 }, controls: { bindsVersion: 3 } }).audio.music).toBe(d.music);
+    expect(load({ audio: { music: 0.5 }, controls: { bindsVersion: 3 } }).audio.music).toBe(0.18);
     expect(load({ audio: { music: 0.5 }, controls: { bindsVersion: defaults().controls.bindsVersion } }).audio.music).toBe(0.5);
     store.update({ audio: { music: -1 } });
     expect(store.value.audio.music).toBe(0);

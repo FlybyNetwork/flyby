@@ -1,6 +1,6 @@
 // A match as seen from above: who stood where, and each shot, kept for some seconds so that it can be shown late.
 
-import { type Match, SEATS, type Shot } from "./game.ts";
+import { looked, type Match, placed, REST_MS, SEATS, type Shot } from "./game.ts";
 
 /** Whole centimetres from the middle of the dock, east, south and up, and the way they look in whole degrees, 0 to the north and more to the left. */
 export type Place = [x: number, y: number, z: number, look: number];
@@ -12,11 +12,17 @@ export interface Scene {
   /** Kills this round, by seat. */
   kills: number[];
 }
+/** With who was there and when the round ends, as both can change before it is shown. */
+export interface Seen extends Scene { names: (string | null)[]; ends: number }
 export interface Trace { time: number; seat: number; from: [number, number, number]; to: [number, number, number]; hit?: number; isKill?: true }
 /** What a page carries of a match that is over. */
 export interface Recorded { on: string; names: (string | null)[]; ends: number; scenes: Scene[]; shots: Trace[] }
 
 export const EVERY_MS = 200;
+/** A scene is of a moment that long ago: what is between two steps is only known with the second one. */
+export const LATE_MS = 300;
+/** After a longer gap, as in a tab that nobody saw, what came before is no use. */
+const GAP_MS = 2000;
 const DEGREES = 180 / Math.PI;
 
 /** The least of two ways round from `a` to `b`, in degrees. */
@@ -26,8 +32,10 @@ type Way = [x: number, y: number, z: number, look: number];
 /** How somebody went from one scene to the next, a millisecond. None if they were out, or came back elsewhere. */
 function way(a: Scene | undefined, b: Scene | undefined, seat: number): Way | undefined {
   const from = a?.places[seat], to = b?.places[seat];
-  if (!from || !to || a === b || Math.hypot(to[0] - from[0], to[1] - from[1]) > 400) return undefined;
+  if (!from || !to || a === b) return undefined;
   const time = Math.max(1, b!.time - a!.time);
+  // Nobody runs at 20 metres a second.
+  if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 2 * Math.max(EVERY_MS, time)) return undefined;
   return [(to[0] - from[0]) / time, (to[1] - from[1]) / time, (to[2] - from[2]) / time, turn(from[3], to[3]) / time];
 }
 
@@ -59,7 +67,7 @@ export function between([before, a, b, after]: Around, time: number): (Place | n
 
 /** Keeps what `match` says for `keep` milliseconds. */
 export class Recorder {
-  readonly scenes: Scene[] = [];
+  readonly scenes: Seen[] = [];
   readonly shots: Trace[] = [];
   readonly #match: Match;
   readonly #keep: number;
@@ -71,14 +79,20 @@ export class Recorder {
 
   /** To be called every `EVERY_MS`. */
   look() {
-    const time = this.#match.now(), places: Scene["places"] = Array(SEATS).fill(null), kills: number[] = Array(SEATS).fill(0);
+    const time = this.#match.now() - LATE_MS, { round } = this.#match, last = this.scenes.at(-1);
+    const places: Scene["places"] = Array(SEATS).fill(null), kills: number[] = Array(SEATS).fill(0), names: Seen["names"] = Array(SEATS).fill(null);
+    // This round's news came then: all of what was before it is still of the last one.
+    const began = round.starts - REST_MS;
+    for (const f of this.#match.here()) names[f.seat] = f.name;
     for (const f of this.#match.fighters.values()) {
-      kills[f.seat] = f.kills;
-      if (!f.alive) continue;
-      const { x, y, z } = this.#match.placed(f, time);
-      places[f.seat] = [Math.round(x), Math.round(y), Math.round(z), Math.round(f.yaw * DEGREES)];
+      kills[f.seat] = Math.max(0, f.kills - this.shots.filter((s) => s.isKill && s.seat === f.seat && s.time > time).length);
+      const isOut = f.trail[0]!.time > time || (!f.alive && time >= (f.left ? began : f.hurt));
+      if (isOut) continue;
+      const { x, y, z } = placed(f, time);
+      places[f.seat] = [Math.round(x), Math.round(y), Math.round(z), Math.round(looked(f, time).yaw * DEGREES)];
     }
-    this.scenes.push({ time, places, kills });
+    if (last && time - last.time > GAP_MS) this.scenes.length = 0;
+    this.scenes.push({ time, places, kills, names, ends: last && time < began ? last.ends : round.ends });
     while (this.scenes.length > 2 && this.scenes[1]!.time < time - this.#keep) this.scenes.shift();
     while (this.shots[0] && this.shots[0].time < time - this.#keep) this.shots.shift();
   }
@@ -91,9 +105,9 @@ export class Recorder {
   }
 }
 
-export type Around = [before: Scene | undefined, a: Scene, b: Scene, after: Scene | undefined];
+export type Around<S = Scene> = [before: S | undefined, a: S, b: S, after: S | undefined];
 /** The scenes on both sides of a time, and one more each way if there is one. */
-export function around(scenes: readonly Scene[], time: number): Around | undefined {
+export function around<S extends Scene>(scenes: readonly S[], time: number): Around<S> | undefined {
   if (!scenes.length) return undefined;
   let i = scenes.length - 1;
   while (i > 0 && scenes[i]!.time > time) i--;

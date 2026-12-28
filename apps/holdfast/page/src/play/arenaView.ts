@@ -55,15 +55,16 @@ function live(arena: Arena) {
     }, EVERY_MS);
   })().catch((e: unknown) => console.warn("The match cannot be shown:", e));
   return {
-    /** Once there is as much of it as it is shown late, and somebody moved in that time. */
+    /** Once there is as much of it as it is shown late, and while somebody is there. */
     showing(t: number): Showing | undefined {
       const first = recorder?.scenes[0];
       if (!first || !match) return undefined;
       const at = clocked(match.now() - BEHIND_MS, t);
       if (first.time > at) return undefined;
-      const here = new Set(match.here().map((f) => f.seat));
-      const names = Array.from({ length: 8 }, (_, seat) => (here.has(seat) ? match!.fighters.get(seat)!.name : null));
-      return { isLive: true, title: `Live, ${BEHIND_MS / 1000} s behind`, at, ends: match.round.ends, scenes: recorder!.scenes, shots: recorder!.shots, names };
+      const { scenes, shots } = recorder!,
+        { names, ends } = around(scenes, at)![1];
+      if (!names.some(Boolean)) return undefined;
+      return { isLive: true, title: `Live, ${BEHIND_MS / 1000} s behind`, at, ends, scenes, shots, names };
     },
     stop() {
       stopped = true;
@@ -101,9 +102,8 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
   const fit = () => {
     const { width: w, height: h } = stage.getBoundingClientRect();
     isResized = false;
-    scale = devicePixelRatio;
-    if (!w || !h) return;
-    [wide, high] = [w, h];
+    if (!w || !h || (w === wide && h === high && scale === devicePixelRatio)) return false;
+    [wide, high, scale] = [w, h, devicePixelRatio];
     for (const c of [canvas, dock]) {
       c.width = Math.floor(w * scale);
       c.height = Math.floor(h * scale);
@@ -114,6 +114,7 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
     }
     frame = framed(w, h);
     drawDock(dock.getContext("2d")!, frame);
+    return true;
   };
   const sized = new ResizeObserver(() => void (isResized = true));
   sized.observe(stage);
@@ -209,9 +210,10 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
     // Or the numbers go from one whole pixel to the next.
     g.textRendering = "geometricPrecision";
     const numbered: [number, number][] = [];
+    for (const seat of covered) if (!places[seat]) covered.delete(seat);
     board.forEach(({ seat, kills }, i) => {
       const p = places[seat];
-      if (!p) return void covered.delete(seat);
+      if (!p) return;
       const [x, y] = onFrame(frame, metres(p)),
         look = (p[3] * Math.PI) / 180,
         ahead = onFrame(frame, [p[0] / 100 - Math.sin(look) * 4, p[1] / 100 - Math.cos(look) * 4, p[2] / 100]);
@@ -237,8 +239,7 @@ export function arenaView(stage: HTMLElement, list: HTMLElement): ArenaView {
   const turn = (t: number) => {
     raf = requestAnimationFrame(turn);
     const isDue = !calm.matches || t - last >= 1000,
-      isCleared = isResized || scale !== devicePixelRatio;
-    if (isCleared) fit();
+      isCleared = (isResized || scale !== devicePixelRatio) && fit();
     if (!wide || (!isDue && !isCleared)) return;
     if (isDue) {
       last = t;
