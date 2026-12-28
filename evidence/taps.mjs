@@ -19,9 +19,11 @@ await page.goto(url);
 await page.locator("#account").click();
 await page.getByText("Create New Passkey Wallet").click();
 await page.waitForFunction(() => /^\$1,0/.test(document.querySelector("#balance b").textContent), undefined, { timeout: 90_000 });
-// It asks for a name, and any will do.
-await page.getByRole("button", { name: /^Keep / }).click({ timeout: 30_000 });
-await page.waitForFunction(() => !document.querySelector("dialog[open]"), undefined, { timeout: 30_000 });
+// The box closes by itself. Where a page asks for a name first, any will do.
+await page.waitForFunction(() => {
+  [...document.querySelectorAll("dialog[open] button")].find(({ textContent }) => textContent.startsWith("Keep "))?.click();
+  return !document.querySelector("dialog[open]");
+}, undefined, { timeout: 30_000 });
 // None are sold just after an hour or a half hour, and for a moment after a rest.
 await page.waitForFunction(() => !document.getElementById("closed").textContent, undefined, { timeout: 150_000 });
 await page.evaluate(() => {
