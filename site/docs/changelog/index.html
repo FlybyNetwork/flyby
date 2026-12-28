@@ -19,7 +19,7 @@
 <ul>
 <li>The oracle follows the first four dollar prices of the session it was first deployed with. <code>price</code> and <code>prices</code> go back ten minutes, and <code>last_save</code> has the exact second, and the low and high of the 100 seconds before it.</li>
 <li>In the <a href="/docs/templates/auction/">auction</a> template bids open by themselves at the end. Every bidder puts down the lot's top price, and a bid that nobody opened comes back whole. Copies keep the old rules.</li>
-<li>The standings on Stellar are a contract of their own, <code>stellar/standings</code>, for any game. A player's number there is called <code>score</code> instead of <code>wins</code>.</li>
+<li>The standings on Stellar are a contract of their own, <code>stellar/standings</code>, for any game. In rooms deployed from now on, a player's number there is called <code>score</code> instead of <code>wins</code>.</li>
 <li><a data-app="engulf">Engulf</a>: a real-time arena for sixteen, where a cell is worth its size in test XLM.</li>
 <li><a href="/docs/reference/http/#faucet"><code>POST /faucet</code></a> takes <code>xlm</code> and gives that much test XLM on the session at once, up to 1,000. The answer's <code>xlm</code> says whether it came, and <code>flyby.faucet</code> returns that. A 424 says that the session gave none.</li>
 <li>Operators set how much the hub may hold for a session with <a href="/docs/operator/#cap"><code>--cap</code></a>. After a call with the owner's key from elsewhere, <a href="/docs/operator/#take-over"><code>--take-over</code></a> lets a session go on.</li>
