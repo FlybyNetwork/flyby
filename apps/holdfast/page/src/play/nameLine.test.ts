@@ -38,7 +38,7 @@ it("says what others call the player, and opens the account's menu, or a guest's
   names.tell({ name: "Cold Mesh 8", isPicked: false });
   expect(line.text).toBe("You play as [Cold Mesh 8][Pick a name]");
   press();
-  expect([names.cards, signIn.openName.mock.calls.length]).toEqual([1, 1]);
+  expect([names.cards, signIn.openName.mock.calls]).toEqual([1, [[line.kids.at(-1)]]]);
   names.tell({ name: "Ash", isPicked: true });
   expect(line.text).toBe("You play as [Ash][Change]");
   // It is told at every look, and only a change is drawn, as the button would lose the focus.

@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const loaded = vi.hoisted(() => [] as unknown[]);
+vi.mock("../../../src/arenas.ts", () => ({ choose: (region: string) => void loaded.push(region) }));
 vi.mock("./visit.ts", () => ({ loadAs: (to: unknown) => void loaded.push(to) }));
 const { net } = await import("../link/chip.ts");
 const { departure } = await import("./depart.ts");
@@ -12,7 +13,7 @@ beforeEach(() => {
 
 it("gives up the seat first, and loads the page only once the session has let the player go", async () => {
   const did: string[] = [];
-  let letGo!: () => void, soon: (() => void) | undefined;
+  let letGo!: () => void, soon: ((why: string) => void) | undefined;
   const depart = departure(
     () => {
       did.push("closed");
@@ -23,15 +24,16 @@ it("gives up the seat first, and loads the page only once the session has let th
         return new Promise((done) => (letGo = done));
       };
     },
-    () => did.push("waits"),
+    (why) => did.push(why),
   );
   void depart({ play: true });
   // A second press, for somewhere else, changes nothing.
   void depart({});
   await settle();
   expect([did, loaded]).toEqual([["closed", "asked"], []]);
-  soon!();
-  expect(did).toEqual(["closed", "asked", "waits"]);
+  soon!("silent");
+  soon!("hit");
+  expect(did).toEqual(["closed", "asked", "silent", "hit"]);
   letGo();
   await settle();
   expect(loaded).toEqual([{ play: true }]);
@@ -41,4 +43,19 @@ it("goes at once where no seat was ever taken", async () => {
   const waits = vi.fn();
   await departure(() => {}, waits)({ idle: true });
   expect([loaded, waits.mock.calls.length]).toEqual([[{ idle: true }], 0]);
+});
+
+it("keeps the region that was picked last at once, and goes there also if the way back into the old one ends while the player waits", async () => {
+  let letGo!: () => void;
+  const depart = departure(() => (net.leave = () => new Promise((done) => (letGo = done))), () => {});
+  void depart({ play: true }, "asia");
+  void depart({ play: true }, "us");
+  // At once, as a reload may come before the contract lets them go.
+  expect(loaded).toEqual(["asia", "us"]);
+  await settle();
+  // The old region, as it is kept once somebody is in.
+  loaded.push("eu");
+  letGo();
+  await settle();
+  expect(loaded).toEqual(["asia", "us", "eu", "us", { play: true }]);
 });

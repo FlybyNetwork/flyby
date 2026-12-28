@@ -156,7 +156,7 @@ import { otherShot } from "./otherShot.ts";
 import { casePort, viewPort } from "./spentCase.ts";
 import { actionKey, settingsMenu } from "./settingsMenu.ts";
 import { gameCursor, onceCalm } from "./gameCursor.ts";
-import { ARENAS, choose } from "../../../src/arenas.ts";
+import { ARENAS } from "../../../src/arenas.ts";
 import { departure } from "./depart.ts";
 import { otherRegion } from "./regionList.ts";
 import { SHADOW_ONLY } from "../render/engine.ts";
@@ -446,16 +446,13 @@ export async function playMode(
     leave: () => toDoor(),
     region: { arenas: ARENAS, at: () => net.region, me: () => net.me, move: (region) => moveTo(region) },
   });
-  const moveTo = (region: string) => {
-    choose(region);
-    void depart({ play: true });
-  };
+  const moveTo = (region: string) => void depart({ play: true }, region);
   const depart = departure(
     () => {
       left.abort();
       session?.dispose();
     },
-    () => menu.leaving(),
+    (why) => menu.leaving(why),
   );
   const toDoor = (why?: "idle") => void depart(why ? { [why]: true } : {});
   document.body.append(menu.el);
