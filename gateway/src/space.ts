@@ -85,6 +85,17 @@ export async function roomIn(dir: string, given = ENGINE_MEMORY): Promise<Room> 
   return { freeGb, memory: !used ? undefined : Math.round((used / bytesOf(given)) * 1000) / 1000 };
 }
 
+const EXT4 = 0xef53;
+/** The engine keeps a file for each block in one folder. On ext4 that folder was full at 8.4 million, with the disk nearly empty. */
+const EXT4_BLOCKS = 8_400_000;
+
+/** What to say of a disk that takes no more blocks long before it is full. Linux does not tell us whether it was made with `large_dir`. */
+export function endsEarly(type: number, blocks: number) {
+  if (type !== EXT4) return;
+  const why = "The session's folder is on ext4. Unless that was made with large_dir, the engine stops for good at about 8.4 million blocks, a day at full speed";
+  return blocks < EXT4_BLOCKS * 0.7 ? `${why}. Use XFS for a session that is to last` : `${why}, and it is past ${EXT4_BLOCKS * 0.7 / 1e6} million. Start a new session on XFS soon`;
+}
+
 /** Whether it is time to slow down, and whether to take only cash-outs: a full disk or memory stops the engine for good. */
 export const shortOf = ({ freeGb, memory = 0 }: Room) => ({
   low: [

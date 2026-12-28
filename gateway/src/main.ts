@@ -2,7 +2,7 @@
 // Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
 
-import { readFile } from "node:fs/promises";
+import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
@@ -15,7 +15,7 @@ import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource } from "./prices.ts";
 import { reflector } from "./reflector.ts";
-import { roomIn, shortOf } from "./space.ts";
+import { endsEarly, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 
@@ -134,6 +134,16 @@ parts.push(pace.stop);
 if (room!.memory === undefined) log({ kind: "warning", why: "This system does not tell how full the engine's memory is, so the session does not slow down for it" });
 // Slow blocks take a fiftieth of the room.
 pace.spare(!!short.low);
+const { type } = await statfs(dir);
+let early: string | undefined;
+const checkBlocks = async () => {
+  const why = endsEarly(type, Number((await client.getChainTip()).blockHeight));
+  if (why && why !== early) log({ kind: "warning", why });
+  early = why;
+};
+await checkBlocks();
+const checkingBlocks = setInterval(() => void checkBlocks().catch(onError), 600_000);
+parts.push(() => clearInterval(checkingBlocks));
 const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
