@@ -2,7 +2,7 @@
 
 import type { Status } from "@flyby/sdk";
 
-export type Place = Pick<Status, "network" | "hub" | "operator">;
+export type Place = Pick<Status, "network" | "hub" | "operator" | "tokens">;
 
 const LAST = "flyby-session";
 
@@ -23,8 +23,10 @@ export function remember(status: Status) {
   }
 }
 
-/** This site's own session, as its setup wrote it down, or else the one this browser saw last. */
+/** This site's own session, as its setup wrote it down, or else the one this browser saw last. Only a browser that saw it knows its tokens. */
 export async function lastPlace(): Promise<Place | undefined> {
   const own = await fetch("/counter.json", { cache: "no-store" }).then((r) => r.json() as Promise<Partial<Place>>).catch(() => undefined);
-  return own?.network && own.hub && own.operator !== undefined ? (own as Place) : remembered();
+  const last = remembered();
+  if (!own?.network || !own.hub || own.operator === undefined || (own.hub === last?.hub && own.operator === last.operator)) return last;
+  return { network: own.network, hub: own.hub, operator: own.operator, tokens: [] };
 }

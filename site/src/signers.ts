@@ -44,11 +44,16 @@ export async function readChange(hub: Pick<Hub, "signer_change" | "operator">, o
   }
 }
 
-/** Marks an announcement that only calls off another. Before its keys can take over, the hub still has those it was made with. */
-export async function markCalledOff(e: Entry, ledger: number, hub: Pick<Hub, "operator">, operator: number) {
-  const change = e.fields as unknown as Keys & { from: number };
-  if (e.name !== "signers_changing" || ledger >= change.from) return false;
-  return (e.fields.calledOff = isSame(change, (await hub.operator({ operator })).result.unwrap()));
+/** Marks each announcement that a later one replaced at once, and then those that only call off another. Whether there are new ones of those. */
+export async function markChanges(entries: Entry[], ledger: number, hub: Pick<Hub, "operator">, operator: number) {
+  const changes = entries.filter((e) => e.name === "signers_changing");
+  for (const e of changes.slice(0, -1)) e.fields.replaced = true;
+  // Before its keys can take over, the hub still has those it was made with.
+  const open = changes.filter((e) => e.fields.calledOff === undefined && ledger < (e.fields.from as number));
+  if (!open.length) return false;
+  const present = (await hub.operator({ operator })).result.unwrap();
+  for (const e of open) e.fields.calledOff = isSame(e.fields as unknown as Keys, present);
+  return open.some((e) => e.fields.calledOff);
 }
 
 /** Shows it in `line` for as long as the page is open. */
