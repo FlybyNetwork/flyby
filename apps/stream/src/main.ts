@@ -8,11 +8,11 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { Told, typed, xlm } from "../../money.ts";
 import { past } from "../../past.ts";
-import { patient } from "../../patient.ts";
+import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { earned, Payer, START } from "./payer.ts";
+import { earned, LONGEST, Payer, START } from "./payer.ts";
 import { stream } from "./stream.ts";
 
 const SHOWN = 6;
@@ -54,7 +54,7 @@ const left = () => (now && !now.over ? Math.ceil((Number(now.ends / 1_000_000n) 
 const late = () => left() < -5;
 /** What went into it, seen while it ran: once it is over, only what was paid is left of that. */
 let put = 0n;
-const all = () => (!now ? 0n : !now.over ? now.left + now.owed + now.paid : put || now.paid + (now.per_second * (now.ends - now.since)) / 1_000_000_000n);
+const all = () => (!now ? 0n : !now.over ? now.left + now.owed + now.paid : put || (now.per_second * now.time) / 1_000_000_000n);
 const total = () => (now?.over ? now.paid : now ? earned(now, clock.now()) : 0n);
 /** What it takes to pay for all that they fill in. */
 const plan = () => {
@@ -84,6 +84,7 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 const REFUSED = {
   TooLittle: "Too little is earned for a payout yet. Wait a few seconds.",
   TooLate: "The stream's time is up. Everyone gets paid out now.",
+  NotAllowed: "The first money has to come from the browser that opened the stream.",
   NotHere: "This stream is over. Start a new one.",
   NotOver: "The stream still runs. Try again in a few seconds.",
   BadAmount: "The stream can't take that amount.",
@@ -144,10 +145,10 @@ function show({ mine, approved, found }: Awaited<ReturnType<typeof read>>) {
   // The list of another stream goes at once: finding this one's can take a while.
   if (found?.id !== now?.id) {
     $("payouts").replaceChildren();
-    put = BigInt(localStorage.getItem(`stream-put-${found?.id}`) ?? 0);
+    put = me.put;
   }
   [balance, ready, now] = [mine, approved && mine >= TOKEN, found];
-  if (now && !now.over && put !== all()) localStorage.setItem(`stream-put-${now.id}`, String((put = all())));
+  if (now && !now.over && put !== all()) me.put = put = all();
   draw();
   void list();
 }
@@ -223,8 +224,7 @@ on("open", "", () => start().finally(() => { $("steps").hidden = !isAsking; }));
 async function start() {
   const [rate, time] = [typed(value("rate")), Math.round(Number(value("time")))];
   if (!(time > 0)) throw new Told("Enter for how many seconds it runs.");
-  // The contract takes three days, by a clock that can be some seconds behind.
-  if (time > 259_000) throw new Told("It can run for 259,000 seconds at most, just under three days.");
+  if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
   const named = value("to").trim();
   if (named && !isAddress(named)) return NO_ADDRESS;
   if (!signIn.who) {
@@ -249,7 +249,7 @@ async function start() {
   if (rate * BigInt(time) > balance) throw new Told(`This takes ${xlm(rate * BigInt(time))} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);
   if (named && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and this pay can't carry one. Enter another.");
   // Side by side, as the device asks for a passkey only soon after the press.
-  await Promise.all([payable(network, who, xlmOnStellar, say), patient(() => me.prepare(), say)]);
+  await together(say, (say) => payable(network, who, xlmOnStellar, say), (say) => patient(() => me.prepare(), say));
   reached(1);
   if (isTooLate(who)) return READY;
   say(`Signing the terms on Stellar: ${confirm(who)}`);
@@ -270,8 +270,8 @@ on("fund", "Adding the money", async () => {
 });
 on("collect", "Sending it to Stellar", async () => {
   await me.collect(me.place!.session);
-  // What it changed is read while the next button works again.
-  void again();
+  // Until that is read, there seems to be as much to send as before.
+  await again();
   return "On its way to the worker's Stellar account. The pay keeps running.";
 });
 on("end", "Asking Stellar to end it", async () => {

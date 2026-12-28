@@ -11,6 +11,7 @@ const ID: u64 = 2;
 const PER_MINUTE: i128 = 600;
 const MINUTE: u64 = 60_000;
 const ENDS: u64 = 3 * MINUTE;
+const WAIT_MS: u64 = WAIT / 1_000_000;
 
 fn who(name: &str) -> ContractAddress {
     ContractAddress::named(name)
@@ -107,6 +108,7 @@ impl World {
     ) -> TransactResult {
         self.run("operator", move || {
             let data = [
+                who("owner").as_slice(),
                 who("agent").as_slice(),
                 &per_minute.to_be_bytes(),
                 &(time_ms / 1000).to_be_bytes(),
@@ -278,12 +280,53 @@ fn its_time_starts_with_the_first_money_and_only_with_that() {
 fn one_that_gets_no_money_ends_all_the_same() {
     let w = World::new();
     w.receive(ID + 1, HOME, PER_MINUTE, ENDS).assert_success();
-    w.at(ENDS + 10);
+    w.at(WAIT_MS + 10);
     let end = w.run("operator", || {
         FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), ID + 1)
     });
     end.assert_success();
     ended(&end, 0, 0);
+}
+
+#[test]
+fn only_the_one_who_opened_it_starts_its_time() {
+    let w = World::new();
+    w.run("operator", || port().credit(ID + 1, &XLM, &who("shop"), 2))
+        .assert_success();
+    w.at(10);
+    let next = ID + 2;
+    w.receive(next, HOME, PER_MINUTE, MINUTE).assert_success();
+    w.at(1000);
+    w.run("shop", || token().adjust_allowance(&who("budgets"), 2))
+        .assert_success();
+    w.at(2000);
+    let add = |name, amount| w.run(name, move || budgets().fund(next, amount));
+    fails(add("shop", 1), BudgetError::NotAllowed);
+    w.at(MINUTE);
+    add("owner", 1000).assert_success();
+    // By then more brings no more time, so it may come from anyone.
+    w.at(MINUTE + 1);
+    add("shop", 1).assert_success();
+    let budget = w.run("operator", move || budgets().budget(next));
+    let budget = budget.assert_return_as::<Option<Budget>>().unwrap();
+    assert_eq!(*budget.ends, (w.start + 2 * MINUTE) * 1_000_000);
+}
+
+#[test]
+fn one_waits_ten_minutes_for_its_money_and_is_here_for_three_days_at_most() {
+    let w = World::new();
+    let next = ID + 1;
+    w.receive(next, HOME, PER_MINUTE, 1000).assert_success();
+    w.at(WAIT_MS - 1000);
+    let add = move || budgets().fund(next, 10);
+    w.run("owner", add).assert_success();
+    let longest = 3 * 24 * 60 * MINUTE - WAIT_MS;
+    let longer = w.receive(next + 1, HOME, 1, longest + 1000);
+    fails(longer, BudgetError::BadTerms);
+    w.receive(next + 1, HOME, 1, longest).assert_success();
+    w.at(2 * WAIT_MS);
+    let add = move || budgets().fund(next + 1, 10);
+    fails(w.run("owner", add), BudgetError::TooLate);
 }
 
 #[test]

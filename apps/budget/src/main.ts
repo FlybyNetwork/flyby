@@ -7,7 +7,7 @@ import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { Told, typed, xlm } from "../../money.ts";
-import { patient } from "../../patient.ts";
+import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -71,6 +71,7 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 const REFUSED = {
   NotEnough: "The budget is spent. Add to it, or open the next one once it ends.",
   TooLate: "The budget's time is up. What's left goes back to you.",
+  NotAllowed: "The first money has to come from the browser that opened the budget.",
   NotHere: "This budget is over. Open a new one.",
   TooFast: "The budget is at its limit. Wait a moment and try again.",
   NotOver: "The budget still runs. Try again in a few seconds.",
@@ -91,7 +92,7 @@ const { on, say, draw } = buttons(() => [
   $("left").textContent = xlm(now?.left ?? 0n);
   $("spent").textContent = xlm(now?.spent ?? 0n);
   $("ends").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-  $("state").textContent = !now?.over ? "" : `The last one is over and spent ${xlm(now.spent)} XLM. ${
+  $("state").textContent = !now?.over ? (open && now!.left + now!.spent === 0n ? "Signed. Its time starts once you add the money." : "") : `The last one is over and spent ${xlm(now.spent)} XLM. ${
     put > now.spent ? `The other ${xlm(put - now.spent)} XLM goes to your Stellar account.` : ""}`;
   // What was said of it while it ran is no longer so.
   if (now?.over && RUNNING.includes($("notice").textContent)) $("notice").textContent = "";
@@ -174,9 +175,8 @@ function show({ mine, approved, shops, found, stored }: Awaited<ReturnType<typeo
   price ??= stored;
   if (price !== undefined) for (const payment of shop.take()) receipt(payment, price);
   [balance, ready, earned, now] = [mine, approved && mine >= TOKEN, shops, found];
-  const place = `budget-put-${me.place?.session}`;
-  if (now && !now.over) localStorage.setItem(place, String(now.left + now.spent));
-  put = BigInt(localStorage.getItem(place) ?? 0);
+  if (now && !now.over) me.put = now.left + now.spent;
+  put = me.put;
   draw();
 }
 
@@ -260,7 +260,7 @@ on("open", "", async () => {
   }
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less, or cash out: your next budget then starts with ${START} again.`);
   // Side by side, as the device asks for a passkey only soon after the press.
-  await Promise.all([payable(network, who, xlmOnStellar, say), patient(() => me.prepare(), say)]);
+  await together(say, (say) => payable(network, who, xlmOnStellar, say), (say) => patient(() => me.prepare(), say));
   if (isTooLate(who)) return READY;
   say(`Signing the limits on Stellar: ${confirm(who)}`);
   const id = await me.open(who, perMinute, time);

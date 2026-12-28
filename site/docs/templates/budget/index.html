@@ -8,7 +8,8 @@
   <section id="terms">
     <h2>Terms</h2>
     <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session.</p>
-    <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(agent.clone());
+    <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(from.clone());
+data.append(&amp;Bytes::from(agent.clone()));
 data.extend_from_array(&amp;per_minute.to_be_bytes());
 data.extend_from_array(&amp;time.to_be_bytes());
 data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
@@ -41,7 +42,8 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
     <ul>
       <li>The program can pay anyone. To allow only certain shops, send their addresses with the limits and check them in <code>pay</code>.</li>
       <li>One budget makes one payment a block, because two at once could spend the same money.</li>
-      <li>A budget runs for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
+      <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
+      <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>
       <li>The operator holds the money until the budget ends. If it goes silent, the owner can take the record back on Stellar, but not the money.</li>
     </ul>
   </section>
