@@ -11,9 +11,13 @@ const SELLER: StellarAddress = StellarAddress::Account([2; 32]);
 /// Amounts in these tests are in whole XLM.
 const ONE: i128 = 10_000_000;
 const FUND: i128 = 1000;
-const PHASE: u64 = 10_000;
+/// What every bidder puts down.
+const TOP: i128 = 500;
+const TIME: u64 = 10_000;
 const BEAT: u64 = BEAT_MS as u64;
 const BIDDERS: [&str; 3] = ["alice", "bob", "carol"];
+/// Once bidding is over, and no bid can be opened any more.
+const CLOSED: u64 = TIME + OPENING_MS;
 
 fn who(name: &str) -> ContractAddress {
     ContractAddress::named(name)
@@ -72,6 +76,7 @@ impl House {
                 tasks: Address::new(who("tasks")),
                 token: Address::new(who("token")),
             });
+            house().read_with([5; 32]);
         })
         .assert_success();
         h.env.advance_block();
@@ -94,7 +99,7 @@ impl House {
             .assert_return_as::<TimePoint>();
         h.start = *now + 1_000_000_000;
         h.at(0);
-        h.receive(4, HOME, PHASE as u32).assert_success();
+        h.receive(4, HOME, TIME as u32, TOP * ONE).assert_success();
         h.at(1);
         h
     }
@@ -131,29 +136,39 @@ impl House {
         held / ONE
     }
 
-    fn receive(&self, arrival: u64, app: StellarAddress, phase: u32) -> TransactResult {
+    fn receive(&self, arrival: u64, app: StellarAddress, time: u32, top: i128) -> TransactResult {
         self.run("operator", move || {
-            let data = [&phase.to_be_bytes()[..], SELLER.to_stellar().as_slice()].concat();
+            let (time, top) = (time.to_be_bytes(), top.to_be_bytes());
+            let data = [&time[..], &top, SELLER.to_stellar().as_slice()].concat();
             let (key, state) = (bytes(&[0; 8]), bytes(&[]));
             port().receive(arrival, &who("auction"), &app, key, state, bytes(&data))
         })
     }
 
-    fn bid(&self, name: &'static str, amount: i128, deposit: i128) -> TransactResult {
+    fn bid(&self, name: &'static str, amount: i128) -> TransactResult {
         self.run(name, move || {
             let seal = seal(ID, &who(name), amount * ONE, &salt(name));
-            house().bid(ID, seal, deposit * ONE)
+            house().bid(ID, seal, bytes(&[1; 96]), account(name))
         })
     }
 
-    fn show(&self, name: &'static str, amount: i128) -> TransactResult {
-        self.run(name, move || {
-            house().show(ID, amount * ONE, salt(name), account(name))
+    /// Opened by someone who is none of the bidders.
+    fn open(&self, name: &'static str, amount: i128) -> TransactResult {
+        self.run("dave", move || {
+            house().open(ID, &who(name), amount * ONE, salt(name))
         })
+    }
+
+    fn refuse(&self, caller: &'static str, name: &'static str) -> TransactResult {
+        self.run(caller, || house().refuse(ID, &who(name)))
     }
 
     fn refund(&self, name: &'static str) -> TransactResult {
-        self.run(name, || house().refund(ID))
+        self.run("dave", || house().refund(ID, &who(name)))
+    }
+
+    fn balances(&self) -> [i128; 3] {
+        BIDDERS.map(|name| self.balance(name))
     }
 
     fn tick(&self) -> TransactResult {
@@ -192,19 +207,23 @@ fn seller_got(result: &TransactResult) -> i128 {
 }
 
 #[test]
-fn the_highest_bid_buys_and_the_rest_comes_back() {
+fn the_highest_bid_buys_and_the_rest_comes_back_by_itself() {
     let h = House::new();
-    h.bid("alice", 300, 500).assert_success();
-    h.bid("bob", 400, 400).assert_success();
-    h.bid("carol", 700, 800).assert_success();
-    h.at(PHASE);
-    assert_eq!(h.balance("auction"), 1700);
-    h.show("alice", 300).assert_success();
-    h.at(PHASE + 1);
-    h.show("bob", 400).assert_success();
-    h.at(2 * PHASE);
-    // Carol never showed hers, so the highest bid shown is Bob's.
-    let ended = h.tick();
+    for (name, amount) in [("alice", 300), ("bob", 400), ("carol", 200)] {
+        h.bid(name, amount).assert_success();
+    }
+    h.at(TIME);
+    assert_eq!(h.balances(), [500; 3]);
+    assert_eq!(h.balance("auction"), 1500);
+    h.open("alice", 300).assert_success();
+    h.at(TIME + 1);
+    assert_eq!(h.balances(), [500; 3]);
+    h.open("bob", 400).assert_success();
+    h.at(TIME + 2);
+    // Outbid, so hers is back already.
+    assert_eq!(h.balances(), [1000, 500, 500]);
+    // The last one opened ends it, at once.
+    let ended = h.open("carol", 200);
     ended.assert_success();
     let expected = [
         &(400 * ONE).to_be_bytes()[..],
@@ -213,229 +232,372 @@ fn the_highest_bid_buys_and_the_rest_comes_back() {
     .concat();
     assert_eq!(result(&ended), expected);
     assert_eq!(seller_got(&ended), 400);
-    h.at(2 * PHASE + 1);
-    assert_eq!(h.balance("auction"), 1300);
-    // Hers cost her a tenth of the deposit.
-    assert_eq!(BIDDERS.map(|name| seller_got(&h.refund(name))), [0, 0, 0]);
-    h.at(2 * PHASE + 2);
-    // It stays there: a seller who runs the session could have left out her call.
-    assert_eq!(h.balance("auction"), 80);
-    assert_eq!(BIDDERS.map(|name| h.balance(name)), [1000, 600, 920]);
-    fails(h.refund("alice"), AuctionError::NoBid);
+    h.at(TIME + 3);
+    assert!(h.sale().over);
+    assert_eq!(h.balances(), [1000, 600, 1000]);
+    assert_eq!(h.balance("auction"), 0);
 }
 
 #[test]
 fn bids_count_only_in_their_time() {
     let h = House::new();
-    fails(h.show("alice", 1), AuctionError::WrongTime);
-    h.at(PHASE - 1);
-    h.bid("alice", 300, 300).assert_success();
-    h.at(PHASE);
-    fails(h.bid("bob", 300, 300), AuctionError::WrongTime);
+    h.at(TIME - 1);
+    h.bid("alice", 300).assert_success();
+    h.bid("carol", 200).assert_success();
+    fails(h.open("alice", 300), AuctionError::WrongTime);
+    h.at(TIME);
+    fails(h.bid("bob", 300), AuctionError::WrongTime);
     fails(h.run("bob", || house().settle(ID)), AuctionError::WrongTime);
     fails(h.refund("alice"), AuctionError::NotOver);
-    h.at(2 * PHASE);
-    fails(h.show("alice", 300), AuctionError::WrongTime);
+    h.at(CLOSED - 1);
+    h.open("carol", 200).assert_success();
+    h.at(CLOSED);
+    fails(h.open("alice", 300), AuctionError::WrongTime);
     h.run("bob", || house().settle(ID)).assert_success();
-    h.at(2 * PHASE + 1);
+    h.at(CLOSED + 1);
     fails(h.run("bob", || house().settle(ID)), AuctionError::NotHere);
     // The timer comes too late, and does no harm.
     h.tick().assert_success();
-    fails(h.bid("bob", 300, 300), AuctionError::NotHere);
+    fails(h.bid("bob", 300), AuctionError::NotHere);
+    fails(h.open("alice", 300), AuctionError::NotHere);
+    fails(h.refuse("operator", "alice"), AuctionError::NotHere);
 }
 
 #[test]
-fn only_what_was_sealed_can_be_shown() {
+fn only_what_was_sealed_can_be_opened() {
     let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
-    h.bid("bob", 900, 100).assert_success();
+    h.bid("alice", 300).assert_success();
+    h.bid("bob", TOP + 1).assert_success();
     h.at(1000);
-    fails(h.bid("alice", 400, 400), AuctionError::AlreadyBid);
-    let small = || house().bid(ID, [0; 32], ONE - 1);
-    fails(h.run("carol", small), AuctionError::BadAmount);
-    h.at(PHASE);
-    fails(h.show("alice", 301), AuctionError::WrongSeal);
-    fails(h.show("bob", 900), AuctionError::BadAmount);
-    fails(h.show("carol", 1), AuctionError::NoBid);
-    h.show("alice", 300).assert_success();
-    h.at(PHASE + 1);
-    fails(h.show("alice", 300), AuctionError::AlreadyShown);
+    fails(h.bid("alice", 400), AuctionError::AlreadyBid);
+    h.at(TIME);
+    fails(h.open("alice", 301), AuctionError::WrongSeal);
+    let salted = || house().open(ID, &who("alice"), 300 * ONE, salt("bob"));
+    fails(h.run("alice", salted), AuctionError::WrongSeal);
+    fails(h.open("bob", TOP + 1), AuctionError::BadAmount);
+    fails(h.open("carol", 1), AuctionError::NoBid);
+    h.open("alice", 300).assert_success();
+    h.at(TIME + 1);
+    fails(h.open("alice", 300), AuctionError::NoBid);
     let best = h.sale().best.unwrap();
     assert_eq!((best.bidder, best.amount), (who("alice"), 300 * ONE));
 }
 
 #[test]
-fn a_seal_copied_from_another_bidder_opens_nothing() {
+fn a_bid_nobody_opened_comes_back_whole() {
     let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
-    h.run("bob", || {
-        house().bid(ID, seal(ID, &who("alice"), 300, &salt("alice")), ONE)
-    })
-    .assert_success();
-    h.at(PHASE);
-    let copied = h.run("bob", || {
-        house().show(ID, 300, salt("alice"), account("bob"))
-    });
-    fails(copied, AuctionError::WrongSeal);
+    h.bid("alice", 300).assert_success();
+    h.bid("bob", 200).assert_success();
+    h.at(TIME);
+    h.open("bob", 200).assert_success();
+    h.at(CLOSED);
+    assert_eq!(seller_got(&h.tick()), 200);
+    h.at(CLOSED + 1);
+    assert_eq!(h.balance("auction"), TOP);
+    assert_eq!(seller_got(&h.refund("alice")), 0);
+    h.at(CLOSED + 2);
+    fails(h.refund("alice"), AuctionError::NoBid);
+    fails(h.refund("bob"), AuctionError::NoBid);
+    assert_eq!(h.balances(), [1000, 800, 1000]);
+    assert_eq!(h.balance("auction"), 0);
 }
 
 #[test]
-fn two_bids_shown_in_one_block_do_not_both_win() {
+fn a_bid_that_cannot_be_read_goes_back_and_holds_nobody_up() {
     let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
-    h.bid("bob", 200, 200).assert_success();
-    h.at(PHASE);
-    h.show("alice", 300).assert_success();
+    h.bid("alice", 300).assert_success();
+    h.bid("bob", 200).assert_success();
+    h.at(1);
+    fails(h.refuse("alice", "bob"), AuctionError::NotAllowed);
+    h.refuse("operator", "bob").assert_success();
+    h.at(2);
+    assert_eq!(h.balances(), [500, 1000, 1000]);
+    fails(h.refuse("operator", "bob"), AuctionError::NoBid);
+    // There is time to bid again.
+    h.bid("bob", 250).assert_success();
+    h.at(TIME);
+    h.open("alice", 300).assert_success();
+    h.at(TIME + 1);
+    fails(h.refuse("operator", "alice"), AuctionError::NoBid);
+    assert_eq!(seller_got(&h.refuse("operator", "bob")), 300);
+    h.at(TIME + 2);
+    assert!(h.sale().over);
+    assert_eq!(h.balances(), [700, 1000, 1000]);
+}
+
+#[test]
+fn a_seal_copied_from_another_bidder_opens_nothing() {
+    let h = House::new();
+    h.run("bob", || {
+        let seal = seal(ID, &who("alice"), 300, &salt("alice"));
+        house().bid(ID, seal, bytes(&[]), account("bob"))
+    })
+    .assert_success();
+    h.at(TIME);
+    let copied = || house().open(ID, &who("bob"), 300, salt("alice"));
+    fails(h.run("bob", copied), AuctionError::WrongSeal);
+}
+
+#[test]
+fn two_bids_opened_in_one_block_do_not_both_win() {
+    let h = House::new();
+    for (name, amount) in [("alice", 300), ("bob", 200), ("carol", 100)] {
+        h.bid(name, amount).assert_success();
+    }
+    h.at(TIME);
+    h.open("alice", 300).assert_success();
     // The session sends it again in a later block, where it is not the best.
-    assert!(!h.show("bob", 200).is_success());
-    h.at(PHASE + 1);
-    h.show("bob", 200).assert_success();
-    h.at(PHASE + 2);
+    assert!(!h.open("bob", 200).is_success());
+    h.at(TIME + 1);
+    h.open("bob", 200).assert_success();
+    h.at(TIME + 2);
     assert_eq!(h.sale().best.unwrap().amount, 300 * ONE);
 }
 
 #[test]
-fn the_first_of_two_equal_bids_buys() {
+fn the_first_of_equal_bids_to_be_sealed_buys() {
+    let last = who("alice").max(who("bob"));
+    for order in [["alice", "bob", "carol"], ["carol", "bob", "alice"]] {
+        let h = House::new();
+        h.bid("alice", 300).assert_success();
+        h.bid("bob", 300).assert_success();
+        h.at(2);
+        h.bid("carol", 300).assert_success();
+        for (n, name) in order.into_iter().enumerate() {
+            h.at(TIME + n as u64);
+            h.open(name, 300).assert_success();
+        }
+        h.at(TIME + 9);
+        // Two of them came in one block, so the lower address decides.
+        let best = h.sale().best.unwrap();
+        assert!(best.bidder != who("carol") && best.bidder != last);
+    }
+}
+
+#[test]
+fn a_bid_of_nothing_or_too_much_cannot_win() {
     let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
-    h.bid("bob", 300, 300).assert_success();
-    h.bid("carol", 0, 300).assert_success();
-    h.at(PHASE);
-    fails(h.show("carol", 0), AuctionError::BadAmount);
-    h.show("bob", 300).assert_success();
-    h.at(PHASE + 1);
-    h.show("alice", 300).assert_success();
-    h.at(PHASE + 2);
-    assert_eq!(h.sale().best.unwrap().bidder, who("bob"));
+    h.bid("alice", 0).assert_success();
+    h.bid("bob", -1).assert_success();
+    h.bid("carol", TOP).assert_success();
+    h.at(TIME);
+    fails(h.open("alice", 0), AuctionError::BadAmount);
+    fails(h.open("bob", -1), AuctionError::BadAmount);
+    h.open("carol", TOP).assert_success();
+    h.at(CLOSED);
+    assert_eq!(seller_got(&h.tick()), TOP);
+    h.at(CLOSED + 1);
+    assert_eq!(h.balance("carol"), FUND - TOP);
 }
 
 #[test]
 fn an_auction_called_off_gives_everything_back() {
     let h = House::new();
-    h.bid("alice", 300, 500).assert_success();
-    h.at(PHASE);
-    h.show("alice", 300).assert_success();
-    h.at(PHASE + 1);
+    h.bid("alice", 300).assert_success();
+    h.bid("bob", 200).assert_success();
+    h.at(TIME);
+    h.open("alice", 300).assert_success();
+    h.at(TIME + 1);
     let release = || FlybyAppClient::new(&who("auction")).flyby_release(ID);
     fails(h.run("alice", release), AuctionError::NotAllowed);
     let ended = h.run("operator", release);
-    ended.assert_success();
+    assert_eq!(seller_got(&ended), 0);
     assert!(result(&ended).is_empty());
-    h.at(PHASE + 2);
-    h.refund("alice").assert_success();
-    h.at(PHASE + BEAT);
-    assert_eq!(h.balance("alice"), FUND);
+    h.at(TIME + 2);
+    assert_eq!(h.sale().best, None);
+    h.refund("bob").assert_success();
+    h.at(TIME + BEAT);
+    assert_eq!(h.balances(), [FUND; 3]);
     h.tick().assert_success();
 }
 
 #[test]
 fn an_auction_stands_still_while_the_session_is_away() {
     let h = House::new();
-    h.bid("alice", 700, 800).assert_success();
+    h.bid("alice", 400).assert_success();
     h.at(6_000);
     // Four seconds of bidding were left, and still are.
     h.leap(9_500);
     h.tick().assert_success();
-    h.at(PHASE + 2_000);
-    h.bid("bob", 400, 400).assert_success();
-    h.at(PHASE + 6_000);
-    h.show("bob", 400).assert_success();
-    // Away again, until long after the end: Alice still gets to show hers.
-    h.leap(20 * PHASE);
+    h.at(TIME + 2_000);
+    h.bid("bob", 300).assert_success();
+    h.at(TIME + 6_000);
+    h.open("bob", 300).assert_success();
+    // Away again, until long after the end: Alice's can still be opened.
+    h.leap(20 * TIME);
     let back = h.tick();
     back.assert_success();
     assert!(back.filter_events::<CommitEvent>(&who("port")).is_empty());
-    h.at(20 * PHASE + 1_000);
-    h.show("alice", 700).assert_success();
-    h.at(20 * PHASE + 2_000);
+    h.at(20 * TIME + 1_000);
     assert!(!h.sale().over);
-    h.at(22 * PHASE);
-    assert!(h.sale().over);
+    h.open("alice", 400).assert_success();
+    h.at(20 * TIME + 1_001);
     assert_eq!(h.sale().best.unwrap().bidder, who("alice"));
-    assert_eq!(h.balance("auction"), 800 - 700 + 400);
+    assert_eq!(h.balances(), [600, 1000, 1000]);
 }
 
-/// A refused `show` is public too, and so is the bid in it.
+/// A refused `open` is public too, and so is the bid in it.
 #[test]
 fn bidding_never_opens_again() {
-    for (back, shown) in [(PHASE + 4_000, true), (2 * PHASE + 4_000, false)] {
+    for (back, opened) in [(TIME + 4_000, true), (CLOSED + 4_000, false)] {
         let h = House::new();
-        h.bid("alice", 300, 300).assert_success();
-        h.at(PHASE - 1_000);
+        h.bid("alice", 300).assert_success();
+        h.bid("carol", 100).assert_success();
+        h.at(TIME - 1_000);
         h.tick().assert_success();
         // The session is away as bidding ends, and Alice's is the first call after it.
         h.leap(back);
-        assert_eq!(h.show("alice", 300).is_success(), shown);
+        assert_eq!(h.open("alice", 300).is_success(), opened);
         h.leap(back + 1);
         h.tick().assert_success();
         h.leap(back + 2);
-        fails(h.bid("bob", 301, 301), AuctionError::WrongTime);
+        fails(h.bid("bob", 301), AuctionError::WrongTime);
         // Nor does she lose by it.
-        assert_eq!(h.show("alice", 300).is_success(), !shown);
-        h.at(4 * PHASE + 5_000);
+        assert_eq!(h.open("alice", 300).is_success(), !opened);
+        h.at(back + OPENING_MS + 10_000);
         assert_eq!(h.sale().best.unwrap().bidder, who("alice"));
         assert!(h.sale().over);
     }
 }
 
-#[test]
-fn choosing_among_bids_of_ones_own_costs_a_tenth_of_the_others() {
-    let h = House::new();
-    for (name, amount) in [("alice", 100), ("bob", 200), ("carol", 300)] {
-        h.bid(name, amount, amount).assert_success();
+/// The numbers a test draws, always the same for one seed.
+struct Draw(u64);
+
+impl Draw {
+    fn below(&mut self, end: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % end
     }
-    h.at(PHASE);
-    h.show("bob", 200).assert_success();
-    h.at(2 * PHASE);
-    assert_eq!(seller_got(&h.tick()), 200);
-    // What is held is what was not given back yet, and the tenths, which nobody gets.
-    let mut now = 2 * PHASE + 1;
-    h.at(now);
-    for (name, held) in [("alice", 310), ("carol", 40), ("bob", 40)] {
-        assert_eq!(seller_got(&h.refund(name)), 0);
-        now += 1;
-        h.at(now);
-        assert_eq!(h.balance("auction"), held);
-    }
-    assert_eq!(BIDDERS.map(|name| h.balance(name)), [990, 800, 970]);
 }
 
+/// All that there is to know at once, as each question takes a while.
+#[contract_type]
+pub struct Books {
+    pub alice: i128,
+    pub bob: i128,
+    pub carol: i128,
+    pub held: i128,
+    pub sealed: i128,
+    pub sale: Sale,
+}
+
+impl House {
+    fn books(&self) -> Books {
+        let books = self.run("operator", || {
+            let has = |name| token().get_balance_of(&who(name)) / ONE;
+            let is_sealed = |name: &&str| house().bid_of(ID, &who(name)).is_some();
+            let [alice, bob, carol] = BIDDERS.map(has);
+            Books {
+                alice,
+                bob,
+                carol,
+                held: has("auction"),
+                sealed: BIDDERS.iter().filter(|name| is_sealed(name)).count() as i128,
+                sale: house().sale(ID).unwrap(),
+            }
+        });
+        books.assert_return_as()
+    }
+}
+
+/// Whatever is called, in whatever order: what is held is one top price for each bid still sealed and one for the
+/// best, and what leaves goes to its bidder or to the seller.
 #[test]
-fn a_bid_nobody_could_show_costs_nothing() {
-    // Nothing was sold.
-    let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
-    h.at(2 * PHASE);
-    h.tick().assert_success();
-    h.at(2 * PHASE + 1);
-    assert_eq!(seller_got(&h.refund("alice")), 0);
-    // The session was away for a part of the sale.
-    let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
-    h.bid("bob", 200, 200).assert_success();
-    h.at(PHASE);
-    h.show("bob", 200).assert_success();
-    h.leap(2 * PHASE + 5_000);
-    h.tick().assert_success();
-    h.at(5 * PHASE);
-    assert!(h.sale().over);
-    assert_eq!(seller_got(&h.refund("alice")), 0);
-    h.at(5 * PHASE + 1);
-    assert_eq!(h.balance("alice"), FUND);
-    assert_eq!(h.balance("auction"), 0);
+fn the_money_always_adds_up() {
+    // More of them, to look longer: MONEY_SEEDS=500 cargo test -p auction money
+    let seeds = std::env::var("MONEY_SEEDS").map_or(3, |seeds| seeds.parse().unwrap());
+    let mut sold = 0;
+    for seed in 1..=seeds as u64 {
+        let h = House::new();
+        let mut draw = Draw(0x9E37_79B9_7F4A_7C15 ^ seed);
+        let amounts = BIDDERS.map(|_| draw.below(4) as i128 * 100 + 100);
+        let (mut now, mut paid, mut had) = (1, 0, [FUND; 3]);
+        for turn in 0..25 {
+            let i = draw.below(3) as usize;
+            let (name, amount) = (BIDDERS[i], amounts[i]);
+            let call = match draw.below(10) {
+                0..=2 => h.bid(name, amount),
+                3 => h.open(name, amount + 1),
+                4..=5 => h.open(name, amount),
+                6 => h.refund(name),
+                7 if turn % 4 == 0 => h.refuse("operator", name),
+                7 => h.refuse(name, name),
+                8 if turn % 10 == 9 => h.run("operator", || {
+                    FlybyAppClient::new(&who("auction")).flyby_release(ID)
+                }),
+                _ => h.run("dave", || house().settle(ID)),
+            };
+            if call.is_success() {
+                paid += seller_got(&call);
+            }
+            now += 1;
+            h.at(now);
+            if draw.below(12) == 0 {
+                // The session goes away now and then, for a few seconds.
+                now += draw.below(6_000);
+                h.leap(now);
+            }
+            let ticked = h.tick();
+            if ticked.is_success() {
+                paid += seller_got(&ticked);
+            } else {
+                // It is not due yet, or gone.
+                ticked.assert_abort_as::<TaskError>();
+            }
+            now += 1 + draw.below(900);
+            h.at(now);
+
+            let Books {
+                alice,
+                bob,
+                carol,
+                held,
+                sealed,
+                sale,
+            } = h.books();
+            let is_open = sale.best.is_some() && !sale.over;
+            assert_eq!(held, TOP * (sealed + is_open as i128));
+            assert_eq!(held + alice + bob + carol + paid, 3 * FUND);
+            let has = [alice, bob, carol];
+            // Nobody has less than before, but whoever bid just now.
+            let less = |i: usize| had[i] - has[i];
+            assert!((0..3).all(|j| less(j) <= 0 || j == i && less(j) == TOP));
+            had = has;
+        }
+        // In the end nothing is left here, with nobody but the buyer having paid.
+        now += CLOSED + BEAT;
+        h.at(now);
+        for name in BIDDERS {
+            h.refund(name);
+        }
+        h.at(now + 1);
+        let books = h.books();
+        assert_eq!((books.held, books.sealed), (0, 0));
+        let best = books.sale.best;
+        let has = [books.alice, books.bob, books.carol];
+        for (name, has) in BIDDERS.into_iter().zip(has) {
+            let price = best.filter(|best| best.bidder == who(name));
+            assert_eq!(has, FUND - price.map_or(0, |best| best.amount / ONE));
+        }
+        sold += best.is_some() as u32;
+    }
+    assert!(sold > seeds / 5, "{sold} sold");
 }
 
 #[test]
 fn an_auction_without_a_timer_still_ends() {
     let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
+    h.bid("alice", 300).assert_success();
+    h.bid("bob", 200).assert_success();
     // Nobody looks but by hand, every four seconds, and the timer never comes back.
     let mut now = 0;
     while !h.sale().over {
         now += 4_000;
-        assert!(now < 60_000, "It never ends");
+        assert!(now < 90_000, "It never ends");
         h.leap(now);
-        let _ = h.show("alice", 300);
+        let _ = h.open("alice", 300);
         now += 1;
         h.leap(now);
         let _ = h.run("bob", || house().settle(ID));
@@ -448,36 +610,37 @@ fn an_auction_without_a_timer_still_ends() {
 #[test]
 fn an_auction_whose_timer_stopped_can_be_ended_by_hand() {
     let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
-    h.at(PHASE);
-    h.show("alice", 300).assert_success();
+    h.bid("alice", 300).assert_success();
+    h.bid("bob", 200).assert_success();
+    h.at(TIME);
+    h.open("alice", 300).assert_success();
     // Longer than the timer would ever take: it is gone.
-    h.leap(9 * PHASE);
+    h.leap(9 * TIME);
     h.run("bob", || house().settle(ID)).assert_success();
-    h.at(9 * PHASE + 1);
+    h.at(9 * TIME + 1);
     assert!(!h.sale().over);
-    h.at(11 * PHASE);
+    h.at(9 * TIME + CLOSED);
     assert!(h.sale().over);
-    assert_eq!(h.balance("auction"), 0);
+    assert_eq!(h.balance("auction"), TOP);
 }
 
 /// As in a session that is short of room, which takes calls and runs no timers.
 #[test]
 fn ending_by_hand_adds_lost_time_only_once() {
     let h = House::new();
-    h.bid("alice", 300, 300).assert_success();
-    h.leap(PHASE + 1_000);
-    h.show("alice", 300).assert_success();
-    h.leap(2 * PHASE + 1);
+    h.bid("alice", 300).assert_success();
+    h.bid("bob", 200).assert_success();
+    h.leap(TIME + 1_000);
+    h.open("alice", 300).assert_success();
+    h.leap(CLOSED + 1);
     h.run("bob", || house().settle(ID)).assert_success();
     // Time was lost since the timer last looked, at the start.
-    h.leap(4 * PHASE);
+    h.leap(2 * CLOSED);
     fails(h.run("bob", || house().settle(ID)), AuctionError::WrongTime);
-    h.leap(4 * PHASE + 1);
+    h.leap(2 * CLOSED + 1);
     h.run("bob", || house().settle(ID)).assert_success();
-    h.leap(4 * PHASE + 2);
+    h.leap(2 * CLOSED + 2);
     assert!(h.sale().over);
-    h.refund("alice").assert_success();
 }
 
 #[test]
@@ -489,20 +652,20 @@ fn ending_by_hand_costs_nobody_time_to_bid() {
             h.leap(at);
             h.run("alice", || house().settle(ID));
         }
-        h.leap(PHASE - 500);
+        h.leap(TIME - 500);
         h.tick().assert_success();
-        h.leap(PHASE - 499);
-        let left = *h.sale().shows - h.start - (PHASE - 500) * 1_000_000;
-        assert!(left >= (PHASE - 1) * 1_000_000, "{left}");
-        h.at(2 * PHASE - 1_000);
-        h.bid("bob", 500, 500).assert_success();
+        h.leap(TIME - 499);
+        let left = *h.sale().ends - h.start - (TIME - 500) * 1_000_000;
+        assert!(left >= (TIME - 1) * 1_000_000, "{left}");
+        h.at(2 * TIME - 1_000);
+        h.bid("bob", 500).assert_success();
     }
 }
 
 #[test]
 fn an_auction_without_bids_sells_nothing() {
     let h = House::new();
-    h.at(2 * PHASE);
+    h.at(TIME);
     let ended = h.tick();
     ended.assert_success();
     assert!(result(&ended).is_empty());
@@ -510,17 +673,34 @@ fn an_auction_without_bids_sells_nothing() {
 }
 
 #[test]
+fn only_the_opener_says_who_reads_the_bids() {
+    let h = House::new();
+    let reader = || house().reader();
+    let read_with = || house().read_with([6; 32]);
+    fails(h.run("alice", read_with), AuctionError::NotAllowed);
+    let kept: Option<[u8; 32]> = h.run("alice", reader).assert_return_as();
+    assert_eq!(kept, Some([5; 32]));
+}
+
+#[test]
 fn records_from_elsewhere_are_refused() {
     let h = House::new();
-    let elsewhere = h.receive(5, StellarAddress::Contract([9; 32]), 10_000);
+    let elsewhere = h.receive(5, StellarAddress::Contract([9; 32]), 10_000, ONE);
     fails(elsewhere, AuctionError::Stranger);
-    fails(h.receive(5, HOME, u32::MAX), AuctionError::BadState);
+    fails(
+        h.receive(5, HOME, 10_000, LEAST - 1),
+        AuctionError::BadState,
+    );
+    h.receive(5, HOME, 10_000, LEAST).assert_success();
     let tick = || FlybyTickClient::new(&who("auction")).flyby_tick(ID);
     fails(h.run("alice", tick), AuctionError::NotAllowed);
     let forged = || {
         let key = b"record".as_slice().try_into().unwrap();
-        let (state, data) = ([].as_slice().try_into().unwrap(), [].as_slice().try_into().unwrap());
-        FlybyAppClient::new(&who("auction")).flyby_receive(ID + 1, &HOME, key, state, data)
+        let (state, data) = (
+            [].as_slice().try_into().unwrap(),
+            [].as_slice().try_into().unwrap(),
+        );
+        FlybyAppClient::new(&who("auction")).flyby_receive(ID + 2, &HOME, key, state, data)
     };
     fails(h.run("alice", forged), AuctionError::NotAllowed);
 }

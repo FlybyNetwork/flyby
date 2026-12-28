@@ -1,8 +1,8 @@
 <title>Gateway over HTTP</title>
-<meta name="description" content="The five endpoints of a Flyby gateway, with the engine methods it lets through." />
+<meta name="description" content="The seven endpoints of a Flyby gateway, with the engine methods it lets through." />
 <article>
 <h1>Gateway over HTTP</h1>
-<p class="lede">Use these five endpoints to write a client in any language. The TypeScript SDK uses nothing else.</p>
+<p class="lede">Use these seven endpoints to write a client in any language. The TypeScript SDK uses nothing else.</p>
 <p>Bodies are JSON, and any website may call. There's an <a href="/openapi.json">OpenAPI description</a> too.</p><section id="status">
 <h2><code>GET /status</code></h2>
 <p>Describes the session, without waking it. If your page shows the block height, ask for <code>/status?shown</code> while someone is there. It keeps blocks coming for five more seconds.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
@@ -94,6 +94,18 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <li>An address may ask 30 times an hour. A request for 6 tokens or fewer counts as six twentieths of one, so 100 new players an hour can share an address.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
   -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…" }'</code></pre><pre data-name="Answer"><code>{}</code></pre>
+</section>
+<section id="names">
+<h2><code>GET /names</code></h2>
+<p>What players are called. Two may have the same name, so show the address too.</p>
+<p><code>of</code> takes up to 100 accounts, with commas between them. Those without a name are left out of the answer.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/names?of=8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG"</code></pre><pre data-name="Answer"><code>{ "names": { "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG": "Late Phase 59" }, "at": 1798416000000 }</code></pre>
+</section>
+<section id="set-name">
+<h2><code>POST /names</code></h2>
+<ul>
+<li>A player sets their own with <code>key</code>, <code>name</code>, <code>at</code> and <code>signature</code>. <code>at</code> is the time in milliseconds, at most five minutes off and later than the last. The engine key signs <code>nameMessage(name, at)</code> from <code>@flyby/sdk</code>. Key and signature are base58.</li>
+<li>A name has 2 to 16 characters of one alphabet, and bad words are refused. A player can change it five times an hour.</li>
+</ul>
 </section>
 <section id="background">
 <h2>Background programs</h2>

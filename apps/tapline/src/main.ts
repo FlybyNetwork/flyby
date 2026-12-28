@@ -18,6 +18,7 @@ import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, marketIn,
 import { cameBack, logInFirst } from "./enter.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { startPanel } from "./panel.ts";
+import { startPlayers } from "./players.ts";
 import { Player } from "./player.ts";
 import { missedWins } from "./wins.ts";
 import { startSounds } from "./sounds.ts";
@@ -125,6 +126,8 @@ const isDry = () => isIn() && money !== undefined && money + bets.coming < LEAST
 let nextAsk: number | undefined;
 const showOpen = () => panel.open(bets.running, engineNow(), isDry() && !isFresh, isDry() && nextAsk ? Math.max(0, Math.ceil((nextAsk - performance.now()) / 1000)) : undefined, new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
 setInterval(showOpen, 200);
+const showPlayers = startPlayers($("players"));
+setInterval(() => showPlayers(bets.others.values()), 200);
 
 for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair === PAIRS.xlm ? "?xlm" : "")) link.ariaCurrent = "page";
 if (pair !== PAIRS.btc) {

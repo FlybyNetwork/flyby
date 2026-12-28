@@ -3,6 +3,12 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. Flyby has no version numbers yet, and <a href="/docs/project/#versions">anything can still change</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="28-december-2026">
+<h2>28 December 2026</h2>
+<ul>
+<li>In the <a href="/docs/templates/auction/">auction</a> template bids open by themselves at the end. Every bidder puts down the lot's top price, and a bid that nobody opened comes back whole. Copies keep the old rules.</li>
+</ul>
+</section>
 <section id="27-december-2026">
 <h2>27 December 2026</h2>
 <h3>Affects your code</h3>
@@ -13,6 +19,7 @@
 </ul>
 <h3>New</h3>
 <ul>
+<li>Players can pick a name, in the menu behind their address. It shows in every app. A gateway keeps them at <a href="/docs/reference/http/#names"><code>/names</code></a>.</li>
 <li><a data-app="roulette">Roulette</a>: one table for everyone, in test dollars.</li>
 <li>While someone uses it, a session makes a block every 10 ms, not only when a call comes in.</li>
 <li><a data-app="tapline">Tapline</a> has a new look and shows what others play. A square turns green as soon as the price touches it.</li>

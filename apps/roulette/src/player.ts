@@ -24,6 +24,8 @@ const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
 
 /** Where the rounds that a player bet on are kept, by table and player. */
 const ROUNDS = "roulette-rounds-";
+/** Where the newest round that brought a player something, or took it, is kept. */
+const LAST = "roulette-last";
 /** None of two lists is lost, as nobody would collect what its rounds brought. */
 const both = (one: string, other: string) => JSON.stringify([...new Set([...JSON.parse(one), ...JSON.parse(other)])]);
 
@@ -61,6 +63,16 @@ export class Player extends Account {
     this.dollar = engineAddress(engine);
     this.askedFor = this.mine(`roulette-asked-${engine}`);
     for (const key of Object.keys(localStorage)) if (key.startsWith(ROUNDS) && !key.slice(ROUNDS.length).includes("-")) this.mine(key, both);
+  }
+
+  /** What the newest round with bets of this player came to, also after the page is opened again. */
+  get last(): { round: number; net: bigint } | undefined {
+    const [round, net] = JSON.parse(localStorage.getItem(this.mine(LAST)) ?? "[]");
+    return round && { round, net: BigInt(net) };
+  }
+
+  ended(round: number, net: bigint) {
+    if (round > (this.last?.round ?? 0)) localStorage.setItem(this.mine(LAST), JSON.stringify([round, String(net)]));
   }
 
   private get at() {
@@ -215,9 +227,8 @@ export class Player extends Account {
   private async put(round: number, chips: { spot: number; amount: bigint }[]) {
     const sums = new Map<number, bigint>();
     for (const { spot, amount } of chips) sums.set(spot, (sums.get(spot) ?? 0n) + amount);
-    const [salt] = crypto.getRandomValues(new BigUint64Array(1));
     const bets = [...sums].map(([spot, amount]) => ({ spot: BigInt(spot), amount }));
-    return this.noting(this.call(bet.invocation(this.app, gas(), { round: BigInt(round), bets, salt: salt! }), bet));
+    return this.noting(this.call(bet.invocation(this.app, gas(), { round: BigInt(round), bets }), bet));
   }
 
   /** The rounds up to `last` that are over and still have bets of this player, also on tables that this one replaced.

@@ -5,6 +5,7 @@ import { type ContractSigner, needsMemo, type StellarNetwork, type StellarSigner
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
+import { copyButton, nameField, offerName } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
 import { patient } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
@@ -297,7 +298,7 @@ function ask({ name, line, network }: SignInOptions, done: (who: Who) => string 
     /** In place of the ways to sign in. */
     put(view: HTMLElement) {
       views.append(view);
-      show(view, view.querySelector("h2") ?? undefined);
+      show(view, view.querySelector<HTMLElement>("input") ?? view.querySelector("h2") ?? undefined);
     },
     /** Says what is wrong. Done once they want it tried again, or the browser is online again. */
     trouble: (text: string) => new Promise<void>((again) => {
@@ -313,12 +314,8 @@ const WIDE = 288;
 
 /** The address, and the way out. */
 function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean) {
-  const copy = el("button", { type: "button", onclick: () => {
-    navigator.clipboard.writeText(address).then(() => {
-      copy.textContent = "Copied";
-      setTimeout(() => { copy.textContent = "Copy address"; }, 1500);
-    }, () => { copy.textContent = "Select it above to copy"; });
-  } }, "Copy address");
+  const name = nameField();
+  const copy = copyButton(address);
   const leave = el("button", { type: "button", onclick: () => {
     const left = stays();
     if (!left) return out();
@@ -331,7 +328,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   const actions = el("div", {}, copy, look, leave);
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
-  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, el("p", { className: "sign-address" }, address), actions, sure);
+  const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), actions, sure);
   menu.popover = "auto";
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
@@ -339,6 +336,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     actions.hidden = false;
     sure.hidden = true;
     look.hidden = !isPublic();
+    name.show();
     // Below the button, and on the page also where that is narrow.
     const { bottom, right } = button.getBoundingClientRect();
     const wide = document.documentElement.clientWidth;
@@ -359,8 +357,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   const { app, name, network, button } = options;
   const told: ((who: SignedIn | undefined) => void)[] = [];
   let who: SignedIn | undefined;
-  /** From the first question until they can play, or have closed the dialog. */
-  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; fail: (why: Error) => void; wanted?: string; dialog?: ReturnType<typeof ask> } | undefined;
+  /** From the first question until they can play and were asked for a name, or have closed the dialog. */
+  let asking: { answer: Promise<SignedIn>; done: (who: SignedIn) => void; fail: (why: Error) => void; wanted?: string; dialog?: ReturnType<typeof ask>; isIn?: SignedIn } | undefined;
   /** False in a browser that keeps nothing for us: then only this page knows who signed in. */
   let isKept = true;
   let net: StellarNetwork | undefined;
@@ -429,12 +427,13 @@ export function startSignIn(options: SignInOptions): SignIn {
     return now.answer;
   }
 
-  /** What they wanted does not go on. The money does, if it is on its way. */
+  /** What they wanted goes on if they are in and only the name was left. If not, just the money does, if it is on its way. */
   function closed() {
     const now = asking;
     if (!now) return;
     asking = undefined;
     forget();
+    if (now.isIn) return now.done(now.isIn);
     now.fail(new NotSignedIn("The dialog was closed"));
     if (who) greet();
   }
@@ -474,7 +473,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     }
   }
 
-  /** Has the dialog show the money come, unless they have it, and then goes on with what they wanted. */
+  /** Has the dialog show the money come, unless they have it, then asks for a name, and goes on with what they wanted. */
   async function settle(now: NonNullable<typeof asking>, as: SignedIn) {
     const isOpen = () => asking === now;
     const arrival = await options.arrival?.();
@@ -503,10 +502,11 @@ export function startSignIn(options: SignInOptions): SignIn {
       stop();
     }
     if (!isOpen()) return;
-    asking = undefined;
-    forget();
-    now.dialog?.end();
-    now.done(as);
+    now.isIn = as;
+    if (!now.dialog) return closed();
+    const offer = offerName(now.dialog.end);
+    if (offer) now.dialog.put(offer);
+    else now.dialog.end();
   }
 
   let greeting: AbortController | undefined;

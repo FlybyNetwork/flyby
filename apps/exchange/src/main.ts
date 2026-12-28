@@ -3,13 +3,14 @@ import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { past } from "../../past.ts";
 import { able, choices, guesses } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
 import { crowdedOut, silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { TooLittle } from "../../account.ts";
+import { nameTag } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
@@ -41,6 +42,8 @@ interface Seen extends Trade {
   side?: "bought" | "sold";
   /** It was their offer that somebody took. */
   taken: boolean;
+  /** Who traded: not our market maker, and if there are two, the one who took the other's offer. */
+  who: string;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -718,7 +721,7 @@ function showTrades() {
     // Their own trades from their own side, which is the other one when somebody took their offer.
     const bought = t.side ? t.side === "bought" : t.buy;
     const when = !t.at ? "" : new Date(t.at).toDateString() === today ? clock(t.at, true) : new Date(t.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    item.append(span(when), word(bought ? "buy" : "sell"), span(priceOf(t.price)), span(shortXlm(t.lots)));
+    item.append(span(when), word(bought ? "buy" : "sell"), nameTag(t.who), span(priceOf(t.price), bought ? "buy" : "sell"), span(shortXlm(t.lots)));
     item.title = `${t.side ? `You ${t.side}` : t.ours ? "With our market maker" : "Between two traders"}: ${xlmOf(t.lots)} XLM${t.at ? `, ${new Date(t.at).toLocaleString("en-GB")}` : ""}`;
     return item;
   }));
@@ -847,6 +850,7 @@ async function open() {
       ours: offered === maker || took === maker,
       side: bought === undefined ? undefined : bought ? "bought" : "sold",
       taken: offered === me,
+      who: toBase58(took === maker ? event.topics.maker : event.topics.taker),
     };
   };
 
