@@ -34,4 +34,5 @@ test("a page's own words stay, and a contract's refusal has the page's words for
   assert.throws(() => typed("0"), (e) => whyNot(e) === "Enter an amount above zero.");
   assert.equal(whyNot(new Error("Closed"), { Closed: "Bets have closed." }), "Bets have closed.");
   assert.doesNotMatch(whyNot(new Error("Closed")), /Closed/);
+  assert.match(whyNot(new Error("you did not approve it")), /didn't approve it, so nothing was sent/);
 });
