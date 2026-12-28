@@ -5,6 +5,7 @@ import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type 
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
+import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, nameField, offerName } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
@@ -383,6 +384,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     button.ariaExpanded = String(isOpen);
     if (isOpen) copy.focus();
   };
+  pressBeside();
   addEventListener("resize", () => menu.hidePopover());
   // The browser opens and closes it then. A click that only opens it would do so again after the press beside it closed it.
   (button as HTMLButtonElement).popoverTargetElement = menu;

@@ -7,7 +7,15 @@
 [data-apps][data-apps][data-apps]::after { content: ""; position: absolute; inset: calc(50% - 22px) -8px; }
 [data-apps][data-apps][data-apps]:focus-visible { outline: 2px solid var(--sign-accent, #f7f8f8); outline-offset: 4px; border-radius: 2px; }
 [data-apps] svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.3; opacity: 0.6; }
-[data-apps]:is(:hover, [aria-expanded="true"]) svg { opacity: 1; }
+[data-apps]:hover svg, :root:has(#apps-list:popover-open) [data-apps] svg { opacity: 1; }
+/* A phone's header has no room to spare beside a balance: the arrow is below the name, which is cut short if all else is as narrow as it gets. */
+@media (max-width: 30rem) {
+  :has(> [data-apps]) { min-width: 0; }
+  :has(> [data-apps]) ~ * { flex-shrink: 1000; }
+  [data-apps][data-apps][data-apps] { max-width: 100%; vertical-align: bottom; }
+  [data-apps] span { overflow: hidden; text-overflow: ellipsis; }
+  [data-apps] svg { position: absolute; top: calc(100% - 3px); left: calc(50% - 5px); }
+}
 
 #apps-list {
   display: none; position: fixed; inset: 56px auto auto 16px; box-sizing: border-box; width: min(368px, 100vw - 32px); height: auto; max-height: calc(100dvh - 72px); margin: 0; padding: 6px;
