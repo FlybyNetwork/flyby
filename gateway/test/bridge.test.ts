@@ -690,6 +690,32 @@ test("an exit during a payment, read twice, and read again after it was paid, is
   assert.deepEqual([...hub.paid], [["a", 8n], ["b", huge]]);
 });
 
+test("a payment that was too small for a new account goes at once when more is owed", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const payments = new Payments(owing([cashOut("new", 5n)]));
+  t.after(() => payments.close());
+  for (let i = 0; i < 12; i++) {
+    payments.failed(payments.next(false)!, true);
+    t.mock.timers.tick(600_000);
+  }
+  payments.failed(payments.next(false)!, true);
+  payments.owe([cashOut("new", 5n)]);
+  assert.equal(payments.next(false), undefined, "nothing more is owed");
+  payments.owe([cashOut("new", 12n, 7n)]);
+  assert.deepEqual(payments.health(), { waiting: 1, seconds: 7200, failed: 0 });
+  assert.equal(payments.unpaid().get("xlm"), 11n);
+  const out = payments.next(false)!;
+  assert.deepEqual(out, cashOut("new", 12n));
+  assert.equal(payments.unpaid().size, 0, "it may be paid by now");
+  // Another one while it is on its way.
+  payments.owe([cashOut("new", 13n, 1n)]);
+  assert.equal(payments.unpaid().size, 0);
+  payments.failed(out, true);
+  assert.equal(payments.next(false), undefined);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(payments.next(false), cashOut("new", 13n));
+});
+
 test("those who wait for a cash-out are owed it, but for one that may have been paid", (t) => {
   const file = owing([cashOut("a", 3n * 10n ** 9n), { ...cashOut("b", 5n * 10n ** 9n), token: "test" }]);
   let payments = new Payments(file);
