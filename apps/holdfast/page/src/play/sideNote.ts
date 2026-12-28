@@ -4,7 +4,7 @@ import type { Finished } from "./finishedMatch.ts";
 import type { CameBack, OnlineGame } from "./onlinePlay.ts";
 
 const CSS = `
-.hf-side-note{position:fixed;left:50%;top:calc(var(--hf-s,1) * 136px);transform:translateX(-50%);z-index:6;display:none;pointer-events:none;padding:10px 22px;background:rgba(8,10,12,.78);border-bottom:2px solid;font:800 16px/1.3 system-ui,-apple-system,'Segoe UI',sans-serif;color:#f2f4f6;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}`;
+.hf-side-note{position:fixed;left:50%;top:calc(var(--hf-s,1) * 136px);transform:translateX(-50%);z-index:6;display:none;pointer-events:none;padding:10px 18px;background:rgb(8 9 10/.8);border-left:2px solid;font:500 15px/1.3 var(--sans);color:#f7f8f8;white-space:nowrap}`;
 /** How long the line stays up, ms. */
 export const SIDE_NOTE_MS = 4000;
 

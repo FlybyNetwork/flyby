@@ -46,7 +46,7 @@
       <section id="play" aria-label="The table">
         <div id="state" role="status">
           <h2>Tap the table to bet</h2>
-          <p>A chip can't be taken back.</p>
+          <p>Undo takes your last chip back until bets close.</p>
           <span id="left" aria-hidden="true" hidden>Closes in <b></b></span>
         </div>
 
@@ -63,7 +63,8 @@
 
         <div id="bet">
           <div id="chips" role="radiogroup" aria-label="Chip"></div>
-          <p><span id="took">Chips are final once down.</span><br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
+          <button id="undo" type="button" hidden>Undo</button>
+          <p><span id="people"></span><br /><span id="whose" hidden><i class="others"></i> people <i class="computers"></i> computers</span></p>
         </div>
         <div id="grid" role="group" aria-label="The table" aria-describedby="keys"></div>
         <p id="keys">Arrows move, Enter bets. Or type 0–36, R red, B black, O odd, E even, L low, H high, D dozen, C column.</p>
@@ -94,21 +95,23 @@
       <section>
         <h2>The rounds</h2>
         <p>The clock makes them. A round starts every 18 seconds, takes bets for 11 and spins for 7. Everyone sees the same ball. If nobody bets, no ball is thrown.</p>
+        <p>On Stellar, each chip would need its own signature and fee, and wait about 5 seconds for a ledger. In this session a chip needs no prompt, and the contract's own timer asks for the number.</p>
         <p>A number pays 36 for each dollar on it, a dozen or a column 3, and red, black, odd, even or a half 2, your own dollar included. The wheel has a single zero, so the bank keeps about 2.7 of every 100 dollars bet.</p>
         <p>What you win is collected for you, also if you close the page and come back later in the same browser, logged in with the same account.</p>
+        <p>Your dollars belong to a key in this browser, so if you clear its data before you cash out, they are gone.</p>
       </section>
       <section>
         <h2>The number</h2>
-        <p>When bets close, the table's contract asks for a verifiable random value. It follows from the operator's key, the table's address and the round, so no bet can change it, not even one of the operator's. No player can work it out early. Another contract checks the proof that comes with the answer, and the answer is the number. Your browser can check it too: open any of the latest numbers. It is there in about a tenth of a second. The ball only takes its time to show it.</p>
+        <p>When bets close, the table's contract asks for a verifiable random value. It follows from the operator's key, the table's address and the round, so no bet can change it, not even one of the operator's. No player can work it out early. Another contract checks the proof that comes with the answer, and the answer is the number. Your browser can check it too: open any of the latest numbers. A hash of the newest round's request and proof goes to Stellar, and your browser compares that as well. The number is there in about a tenth of a second. The ball only takes its time to show it.</p>
         <p>So that you need not play alone, a few of our computers bet too, by the same rules. Their chips have a dashed edge. The bank is ours as well.</p>
         <p>Before the first bet of a round, the table's contract sets aside what the bank could lose on any one number. You can have up to $50 on a number and $100 on every other spot, and 20 players can do so on the same spot while the bank is full.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
-        <p>One operator runs the session, and the bank is its own. It can't change a number, but it can work out every one before you bet. So it could refuse a bet that would win, hold the ball back, or bet on the number itself. In the first two cases you keep your chips. With money of worth you would not want that.</p>
+        <p>One operator runs the session, and the bank is its own. It can't change a number, but it can work out every one before you bet. So it could refuse a bet that would win or an Undo of one that would lose, hold the ball back, or bet on the number itself. If it refuses a bet or holds the ball back, you keep your chips. With money of worth you would not want that.</p>
         <p>A ball that has not landed after two minutes never will, and then anyone can have every bet of that round given back.</p>
         <p>The operator also puts the calls in order, holds your dollars while they are on the session and signs your cash-out. If it goes silent, they are stuck.</p>
-        <p>This is a prototype on a test network and has not been audited. The dollars are worth nothing.</p>
+        <p>This is a prototype on a test network and has not been audited.</p>
       </section>
     </div>
     <footer>Each chip is a contract call on <a href="http://localhost:5172">Flyby</a>, a fast session for Stellar.</footer>

@@ -1,73 +1,167 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { startStock } from "../src/stock.ts";
+import { Networks } from "@stellar/stellar-sdk";
+import { NETWORKS, NoAnswer, TOKEN } from "@flyby/sdk";
+import { raised } from "../src/session.ts";
+import { came, startStock, type StockOptions } from "../src/stock.ts";
 
-test("a failed read does not leave the faucet empty, and one order is made at a time", async (t) => {
+/** A stock whose orders arrive at once, unless told otherwise. */
+function stocked(t: { after: (f: () => void) => void }, given: Partial<StockOptions>) {
+  const errors: unknown[] = [];
+  let made = 0n;
+  const stock = startStock({
+    held: async () => 0n,
+    order: async () => ++made,
+    due: async () => made + 1n,
+    newest: async () => made,
+    low: 50n,
+    roundMs: 5,
+    onError: (e) => errors.push(e),
+    ...given,
+  });
+  t.after(stock.stop);
+  return { stock, errors };
+}
+
+test("a failed read does not leave the faucet empty, one order is made at a time, and the next once it has arrived", async (t) => {
   let reads = 0;
   let held = 0n;
-  let orders = 0;
-  const errors: unknown[] = [];
-  const stock = startStock({
+  let due = 1n;
+  let orders = 0n;
+  const { stock, errors } = stocked(t, {
     held: async () => {
       if (!reads++) throw new Error("a block landed meanwhile");
       return held;
     },
     order: async () => {
-      orders++;
-      setTimeout(() => (held = 100n), 60);
+      setTimeout(() => ([held, due] = [100n, due + 1n]), 60);
+      return ++orders;
     },
-    low: 50n,
-    roundMs: 5,
-    lostMs: 2000,
-    onError: (e) => errors.push(e),
+    due: async () => due,
+    newest: async () => 0n,
   });
-  t.after(stock.stop);
   await stock.ready();
   assert.equal(held, 100n);
-  assert.equal(orders, 1);
+  assert.equal(orders, 1n);
   assert.equal(errors.length, 1);
   held = 10n;
-  await sleep(50);
-  assert.equal(orders, 1, "the last order may still be on its way");
+  await sleep(40);
+  assert.equal(orders, 2n, "the first has arrived");
 });
 
-test("an order that never arrives is made again", async (t) => {
+test("while the session takes nothing in, no second order is made", async (t) => {
   let orders = 0;
-  const stock = startStock({
-    held: async () => (orders > 1 ? 100n : 0n),
-    order: async () => {
-      if (!orders++) throw new Error("no answer");
-    },
-    low: 50n,
-    roundMs: 5,
-    lostMs: 100,
-    onError: () => {},
-  });
-  t.after(stock.stop);
+  stocked(t, { order: async () => BigInt(++orders), due: async () => 1n, newest: async () => 0n, lostMs: 20 });
   await sleep(200);
-  assert.equal(orders, 2);
+  assert.equal(orders, 1);
 });
 
-test("an order that Stellar was too busy for is made again soon, and one that may still arrive is not", async (t) => {
-  const orders = async (why: string) => {
+test("an order that nobody answered is made again, unless it reached Stellar", async (t) => {
+  const orders = async (newest: bigint) => {
     let made = 0;
-    const stock = startStock({
-      held: async () => 0n,
+    stocked(t, {
+      held: async () => (made > 1 ? 100n : 0n),
       order: async () => {
-        made++;
-        throw new Error(why);
+        if (!made++) throw new Error("no answer");
+        return 1n;
       },
-      low: 50n,
-      roundMs: 5,
-      busyMs: 20,
-      lostMs: 60_000,
-      onError: () => {},
+      newest: async () => (made ? newest : 0n),
+      due: async () => 1n,
+      lostMs: 50,
     });
-    t.after(stock.stop);
     await sleep(200);
     return made;
   };
-  assert((await orders('Sending the transaction to the network failed!\n{ "status": "TRY_AGAIN_LATER" }')) > 2);
-  assert.equal(await orders("no answer"), 1);
+  assert.equal(await orders(0n), 2);
+  assert.equal(await orders(1n), 1);
+});
+
+test("after a restart, what is on its way is waited for", async (t) => {
+  let [held, due, orders] = [0n, 7n, 0];
+  stocked(t, { held: async () => held, due: async () => due, newest: async () => 7n, order: async () => BigInt(++orders) });
+  await sleep(50);
+  [held, due] = [100n, 8n];
+  await sleep(50);
+  assert.equal(orders, 0);
+});
+
+test("an order that Stellar did not queue is made again soon, and one that may still arrive is not", async (t) => {
+  const orders = async (why: unknown) => {
+    let made = 0;
+    stocked(t, {
+      order: async () => {
+        made++;
+        throw why;
+      },
+      busyMs: 20,
+    });
+    await sleep(200);
+    return made;
+  };
+  const failed = (answer: object) => new Error(`Sending the transaction to the network failed!\n${JSON.stringify(answer, null, 2)}`);
+  assert((await orders(failed({ status: "TRY_AGAIN_LATER" }))) > 2);
+  assert((await orders(failed({ status: "ERROR", errorResult: { result: "tx_bad_seq" } }))) > 2);
+  assert((await orders({ code: -32004, message: "busy" })) > 2);
+  assert.equal(await orders(new Error("no answer")), 1);
+});
+
+test("an order that takes long to fail is not made again at once", async (t) => {
+  let ended = 0;
+  let gap = 0;
+  stocked(t, {
+    order: async () => {
+      if (ended) gap ||= Date.now() - ended;
+      await sleep(150);
+      ended ||= Date.now();
+      throw new Error("no answer");
+    },
+    lostMs: 100,
+  });
+  await sleep(450);
+  assert(gap >= 95, `${gap} ms`);
+});
+
+test("where no more may come, nobody waits for it, and it is asked about now and then", async (t) => {
+  let asked = 0;
+  const { stock, errors } = stocked(t, { order: async () => void asked++, lostMs: 1000 });
+  const start = Date.now();
+  await stock.ready();
+  assert(Date.now() - start < 500);
+  await sleep(100);
+  assert.equal(asked, 1);
+  assert.deepEqual(errors, []);
+});
+
+test("a start does not wait forever for the first order", async (t) => {
+  const { stock } = stocked(t, { order: () => new Promise(() => {}), lostMs: 50 });
+  await stock.ready();
+});
+
+test("the faucet says whether a gift came, also when nobody answered", async () => {
+  const errors: unknown[] = [];
+  const gift = (e: unknown, ...balances: bigint[]) =>
+    came(async () => { if (e) throw e; }, async () => {
+      const now = balances.shift();
+      if (now === undefined) throw new Error("a block landed meanwhile");
+      return now;
+    }, (e) => errors.push(e));
+  const lost = new NoAnswer("No answer to the call");
+  assert.equal(await gift(undefined, 0n), true);
+  assert.equal(await gift(new Error("InsufficientBalance"), 0n), false);
+  assert.equal(errors.length, 1);
+  assert.equal(await gift(lost, 5n, 6n), true);
+  // It may still come, or nobody can look.
+  await assert.rejects(gift(lost, 5n, 5n), NoAnswer);
+  await assert.rejects(gift(lost), NoAnswer);
+});
+
+test("only the limit that every session had is raised, for test XLM only", () => {
+  const old = 1_000_000n * TOKEN;
+  for (const net of [NETWORKS.local, NETWORKS.testnet]) {
+    assert(raised("XLM", net, old) > 1000n * old);
+    for (const own of [0n, 1n, old - 1n, old + 1n]) assert.equal(raised("XLM", net, own), own);
+    assert.equal(raised("TESTUSD", net, old), old);
+  }
+  assert.equal(raised("XLM", { ...NETWORKS.testnet, passphrase: Networks.PUBLIC }, old), old);
 });

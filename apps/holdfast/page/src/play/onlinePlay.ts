@@ -1,3 +1,4 @@
+import { ARENAS, titleOf } from "../../../src/arenas.ts";
 import { ArmContinuity } from "../anim/armContinuity.ts";
 import { TICK_RATE, yawOf } from "../net/protocol.ts";
 import { skyClock } from "../render/noise.ts";
@@ -854,11 +855,16 @@ export function online(host: Host, deathCamOn: () => boolean = () => true): Onli
     feedTo: () => feedTo,
     line() {
       const c = client.counters,
-        k = c.corrections;
-      let fixes = "";
-      for (const r in k) if (k[r as keyof typeof k] > 0) fixes += `${fixes ? " " : ""}${r} ${k[r as keyof typeof k]}`;
-      fixes ||= "none";
-      return `net ${client.state} seat ${client.seat}  webtransport  rtt ${net.ping ?? c.rttMs.toFixed(0)} ms${net.shot === null ? "" : `  shot ${net.shot} ms`}  lead ${Number.isNaN(c.margin) ? "-" : c.margin.toFixed(1)}/${c.target.toFixed(1)} ticks (frame ${client.clock.frame.toFixed(1)})  corrections ${fixes}  stand-ins 0  others ${client.others.seats.size}`;
+        where = ARENAS.find((a) => a.name === net.region),
+        corrected = Object.values(c.corrections).reduce((a, b) => a + b, 0);
+      const rows: [string, string][] = [
+        ["Region", where ? titleOf(where) : "–"],
+        ["Delay", `${net.ping ?? c.rttMs.toFixed(0)} ms`],
+        ["Shot answered", net.shot === null ? "–" : `${net.shot} ms`],
+        ["Ticks ahead", Number.isNaN(c.margin) ? "–" : c.margin.toFixed(1)],
+        ["Corrections", String(corrected)],
+      ];
+      return rows.map(([name, value]) => name.padEnd(NUMBERS_W - value.length) + value).join("\n");
     },
     failure,
     dispose() {
@@ -875,6 +881,9 @@ export function online(host: Host, deathCamOn: () => boolean = () => true): Onli
     },
   };
 }
+
+/** How many letters a line of the connection's numbers has. */
+const NUMBERS_W = 24;
 
 /** The key that joins again once the link is lost, unless the player moved it. */
 export const REJOIN_KEY = DEFAULT_BINDS.rejoin;

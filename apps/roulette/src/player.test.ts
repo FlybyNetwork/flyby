@@ -4,8 +4,8 @@ import { NotTaken } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, localStorage, session } from "../../pretend.ts";
 import { Player } from "./player.ts";
-import { Roulette } from "./roulette.ts";
-import { closes, DOLLAR, SPOTS } from "./table.ts";
+import { Roulette, roulette } from "./roulette.ts";
+import { broughtBy, closes, DOLLAR, SPOTS } from "./table.ts";
 
 const app = toBase58(address(1));
 const place = (table: string) => `roulette-rounds-${table}-${toBase58(address(2))}`;
@@ -19,14 +19,15 @@ function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n |
   localStorage.setItem(place(app), JSON.stringify(rounds));
   const called: string[] = [];
   const collected = new Set<bigint>();
-  const { ball, betsOf, bet, spin, collect } = Roulette.v0_1;
+  const { ball, betsOf, bet, takeBack, spin, collect } = Roulette.v0_1;
   mock.method(ball, "view", async ({ args }: { args: { round: bigint } }) => ({ value: balls[Number(args.round)] ?? null }));
   mock.method(betsOf, "view", async ({ args }: { args: { round: bigint } }) => ({
     value: Array.from({ length: SPOTS }, (_, spot) => (collected.has(args.round) || !balls[Number(args.round)] ? 0n : spot === 17 ? DOLLAR : spot === RED ? 2n * DOLLAR : 0n)),
   }));
-  for (const [name, method] of Object.entries({ bet, spin, collect, void: Roulette.v0_1.void })) {
-    mock.method(method, "invocation", (_: ContractAddress, _gas: unknown, { round, spots, bets }: { round: bigint; spots?: bigint[]; bets?: { spot: bigint; amount: bigint }[] }) => {
+  for (const [name, method] of Object.entries({ bet, takeBack, spin, collect, void: Roulette.v0_1.void })) {
+    mock.method(method, "invocation", (_: ContractAddress, _gas: unknown, { round, spots, bets, spot, amount }: { round: bigint; spot?: bigint; amount?: bigint; spots?: bigint[]; bets?: { spot: bigint; amount: bigint }[] }) => {
       if (spots) collected.add(round);
+      if (amount) return `${name} ${round} ${amount / DOLLAR} from ${spot}`;
       if (bets) return `${name} ${round} ${bets.map(({ spot, amount }) => `${amount / DOLLAR} on ${spot}`).join()}`;
       return `${name} ${round}${spots ? ` ${spots}` : ""}`;
     });
@@ -202,4 +203,72 @@ test("a spot that is full turns away only its own chip, and a close all of them 
   assert.equal(second, third);
   failing();
   assert.deepEqual(await bet(9), ["taken"]);
+});
+
+test("a round comes to the same whether the page saw the ball rest or was opened again before", async () => {
+  const landed = { 7: { stage: 2n as const, number: 17n }, 8: { stage: 3n as const, number: 0n } };
+  const mine = Array.from({ length: SPOTS }, (_, spot) => (spot === 17 ? DOLLAR : spot === RED ? 2n * DOLLAR : 0n));
+  const { net } = broughtBy(mine, 17);
+  assert.equal(net, 33n * DOLLAR);
+  const { player, called } = playing([7], landed);
+  // This page is gone before it says anything, and the next one reads the round.
+  const again = new Player(player["flyby"], { app });
+  const [one] = await again.owed(7, closes(7) + 7000);
+  assert.equal(one!.net, net);
+  again.ended(7, one!.net);
+  assert.deepEqual(again.last, { round: 7, net });
+  mock.method(again, "call" as never, async (call: string) => void called.push(call));
+  await again.collect(one!);
+  assert.deepEqual(called, [`collect 7 17,${RED}`]);
+  // Once it is collected nothing is left to sum up, and what it came to stays.
+  const third = new Player(player["flyby"], { app });
+  assert.deepEqual(await third.owed(7, closes(7) + 9000), []);
+  assert.deepEqual(third.last, { round: 7, net });
+  third.ended(7, 0n);
+  assert.deepEqual(third.last, { round: 7, net });
+});
+
+test("a chip is taken back after the call that put it down, and counts as held again", async () => {
+  const { player, called, waiting } = playing([], {});
+  await player.funds();
+  const { held } = player["known"]!;
+  let answer = () => {};
+  waiting(new Promise((then) => (answer = then)));
+  const calls = [player.bet(3, 17, DOLLAR), player.takeBack(3, 17, DOLLAR)];
+  answer();
+  await Promise.all(calls);
+  assert.deepEqual(called, ["bet 3 1 on 17", "takeBack 3 1 from 17"]);
+  assert.equal(player["known"]!.held, held);
+});
+
+test("people are counted by the bets that still lie, without the computers, and only if someone else is there", async () => {
+  const { player } = playing([5], { 5: { stage: 0n, number: 0n } });
+  const [me, house, ann, bob] = [address(2), address(3), address(4), address(5)];
+  const { BetEvent, BackEvent } = roulette.v0_1;
+  const told = (...bets: [ContractAddress, bigint][]) => bets.map(([player, amount]) => ({ fields: { player, amount } }));
+  let asked = 0;
+  // In pages, as the session gives them.
+  const pages = [told([me, 1n], [house, 9n], [ann, 5n]), told([bob, 4n], [ann, 1n], [me, 1n])];
+  let back = told([bob, 3n], [bob, 1n]);
+  Object.assign(player["flyby"].client, {
+    getContractEvents: async ({ event, cursor, topics }: { event: unknown; cursor?: string; topics: { round: bigint } }) => {
+      asked++;
+      assert.equal(topics.round, 5n);
+      if (event === BackEvent) return { events: back, nextCursor: null };
+      assert.equal(event, BetEvent);
+      return cursor ? { events: pages[1], nextCursor: null } : { events: pages[0], nextCursor: "more" };
+    },
+  });
+  let all = 100n * DOLLAR;
+  mock.method(Roulette.v0_1.pots, "view", async () => ({ value: Array.from({ length: SPOTS }, (_, spot) => (spot === 1 ? all : 0n)) }));
+  // Bob took all of his back.
+  assert.equal((await player.bets(5, [house])).people, 2);
+  back = told([bob, 3n]);
+  assert.equal((await player.bets(5, [house])).people, 3);
+  // Who the computers are is not known, or all that lies there is this player's and theirs.
+  assert.equal((await player.bets(5, [])).people, undefined);
+  asked = 0;
+  all = 6n * DOLLAR;
+  assert.equal((await player.bets(5, [house])).people, undefined);
+  assert.equal(asked, 0);
 });

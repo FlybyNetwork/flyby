@@ -2,7 +2,15 @@ import { expect, it, vi } from "vitest";
 import { KeptOut } from "../play/rejoin.ts";
 
 const refuse = vi.hoisted(() => ({ why: "" }));
-vi.mock("../../../src/session.ts", () => ({ ready: () => {}, enter: () => Promise.reject(new Error(refuse.why)) }));
+const order = vi.hoisted(() => [] as string[]);
+vi.mock("./signIn.ts", () => ({ signing: () => order.push("sign-in") }));
+vi.mock("../../../src/session.ts", () => ({
+  ready: () => order.push("key"),
+  enter: () => {
+    order.push("key");
+    return Promise.reject(new Error(refuse.why));
+  },
+}));
 const at = (name: string) => ({ name, title: name === "us" ? "US West" : "Europe", gateway: "", site: "" });
 vi.mock("../../../src/arenas.ts", async (own) => ({ ...(await own<object>()), ARENAS: arenas }));
 const arenas = vi.hoisted(() => [] as { name: string }[]);
@@ -11,6 +19,13 @@ vi.stubGlobal("localStorage", { getItem: () => null });
 vi.stubGlobal("sessionStorage", { getItem: (k: string) => (k.endsWith("near") ? near.region : null) });
 vi.stubGlobal("location", { search: "?region=us" });
 vi.mock("./solid.ts", () => ({ dock: () => ({ blocks: [] }) }));
+
+it("reads the player's key only after the sign-in, which may hand it to an account", async () => {
+  const { contractLink, early } = await import("./open.ts");
+  early();
+  await contractLink({} as never).catch(() => {});
+  expect(order).toEqual(["sign-in", "key", "sign-in", "key"]);
+});
 
 it("tells a player why the session keeps them out, and nothing of what only a developer reads", async () => {
   const { contractLink } = await import("./open.ts");

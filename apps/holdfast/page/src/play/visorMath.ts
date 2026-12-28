@@ -124,14 +124,7 @@ export const bearingOf = (dx: number, dz: number) => ((((Math.atan2(dx, -dz) * 1
 /** The ground the map box shows across its width, m. */
 export const MAP_ACROSS = 120;
 /** The map box on its panel: its size, the player arrow's place in it, and the screen px a world metre takes. */
-export const MAP_BOX = { W: 0, H: 193, AX: 0, AY: 0, k: 0, y0: 55 };
-{
-  const P = plane(47, 26.56);
-  MAP_BOX.W = P.u(278);
-  MAP_BOX.AX = P.u(163.3);
-  MAP_BOX.AY = P.y(163.3, 171.7) - MAP_BOX.y0;
-  MAP_BOX.k = MAP_BOX.W / MAP_ACROSS;
-}
+export const MAP_BOX = { W: 231, H: 193, AX: 115.5, AY: 116.5, k: 231 / MAP_ACROSS, y0: 40 };
 /** The map's canvas matrix (a, b, c, d, e, f) from world metres to map box px for a player at (`x`, `z`) facing
  *  `bearing`: turned about the player, the arrow fixed; it puts a point where mapPin does. */
 export function mapMatrix(x: number, z: number, bearing: number): [number, number, number, number, number, number] {

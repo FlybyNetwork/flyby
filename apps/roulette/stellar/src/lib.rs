@@ -30,6 +30,8 @@ pub struct Table {
     pub paid: i128,
     /// The latest numbers, newest first.
     pub numbers: Vec<u32>,
+    /// The SHA-256 of the request and the answer behind the newest round, as `digest` in the session's contract makes it.
+    pub digest: BytesN<32>,
 }
 
 #[contracttype]
@@ -123,13 +125,14 @@ fn decode(state: &Bytes) -> Result<Option<Table>, Error> {
     if state.is_empty() {
         return Ok(None);
     }
-    let bytes: BytesN<{ 48 + KEPT }> = state.try_into().map_err(|_| Error::BadState)?;
+    let bytes: BytesN<{ 48 + KEPT + 32 }> = state.try_into().map_err(|_| Error::BadState)?;
     let bytes = bytes.to_array();
     let whole = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().unwrap());
     let amount = |at: usize| i128::from_be_bytes(bytes[at..at + 16].try_into().unwrap());
+    let digest: [u8; 32] = bytes[48 + KEPT..].try_into().unwrap();
     let mut numbers = Vec::new(state.env());
     // 255 stands for a spin that has not been.
-    for number in bytes[48..].iter().take_while(|number| **number != 255) {
+    for number in bytes[48..48 + KEPT].iter().take_while(|number| **number != 255) {
         if *number > 36 {
             return Err(Error::BadState);
         }
@@ -141,5 +144,6 @@ fn decode(state: &Bytes) -> Result<Option<Table>, Error> {
         staked: amount(16),
         paid: amount(32),
         numbers,
+        digest: BytesN::from_array(state.env(), &digest),
     }))
 }

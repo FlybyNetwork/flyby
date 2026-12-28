@@ -7,6 +7,8 @@ export const BETS_MS = 11_000;
 export const LOST_MS = 120_000;
 /** The numbers 0 to 36, then red, black, odd, even, low, high, three dozens and three columns. */
 export const SPOTS = 49;
+/** How many numbers the table remembers. */
+const KEPT = 20;
 /** A test dollar, in its smallest unit, and the smallest bet. */
 export const DOLLAR = 10_000_000n;
 export const LEAST = DOLLAR / 10n;
@@ -68,6 +70,14 @@ export const taken = (mine: readonly bigint[], asked: readonly bigint[]) => mine
 export const due = (bets: readonly bigint[], number: number) =>
   total(bets.map((bet, spot) => (wins(spot, number) ? bet * BigInt(pays(spot)) : 0n)));
 
+/** What a round came to for a player: what they bet, what comes back, and the difference. Without a number the ball never
+ * landed, and all of it comes back. */
+export function broughtBy(bets: readonly bigint[], number: number | undefined) {
+  const staked = total(bets);
+  const back = number === undefined ? staked : due(bets, number);
+  return { staked, back, net: back - staked };
+}
+
 /** Which round it is at a time on the session, and how far it has come. */
 export function roundAt(now: number) {
   const round = Math.floor(now / ROUND_MS);
@@ -79,9 +89,9 @@ export const closes = (round: number) => round * ROUND_MS + BETS_MS;
 
 /** The table as Stellar keeps it: the last round with a ball, and the latest numbers, newest first. */
 export function readTable(state: Uint8Array) {
-  if (state.length < 48) return { round: -1, numbers: [] };
+  if (state.length < 48 + KEPT) return { round: -1, numbers: [] };
   const view = new DataView(state.buffer, state.byteOffset, state.byteLength);
-  return { round: Number(view.getBigUint64(8)), numbers: [...state.subarray(48)].filter((number) => number !== NONE) };
+  return { round: Number(view.getBigUint64(8)), numbers: [...state.subarray(48, 48 + KEPT)].filter((number) => number !== NONE) };
 }
 
 /** Rounded down: nobody is shown more than they have. */
