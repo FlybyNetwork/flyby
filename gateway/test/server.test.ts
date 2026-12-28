@@ -1204,59 +1204,49 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
   assert.deepEqual(seen.map(({ tx, block }) => `${block} ${tx}`).sort(), made.map(({ hash, block }) => `${block} ${hash}`).sort());
 });
 
-test("a call counts as three once the engine has to be asked how it went, and one address has 64 held at once", async (t) => {
-  let [isQuick, sends, height] = [true, 0, 0];
-  let ran: { transactionHash: string; answer: () => void }[] = [];
-  let told: typeof ran = [];
-  const asked = new Set<string>();
-  const node = createServer(async (request, response) => {
-    let text = "";
-    for await (const part of request) text += part;
-    const { id, method, params } = JSON.parse(text);
-    const say = (result: unknown) => response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
-    if (method === "sendTransaction") {
-      const transactionHash = `call ${++sends}`;
-      // Told of before it is answered, however slow this machine is.
-      if (isQuick) await new Promise<void>((answer) => ran.push({ transactionHash, answer }));
-      return say({ transactionHash });
-    }
-    if (method === "getTransactionStatus") {
-      asked.add(params.transactionHash);
-      // None is let go before all are there.
-      while (sends < 141) await sleep(5);
-      return say({ status: "pending" });
-    }
-    // The gateway asks again once it has taken in the last.
-    for (const { answer } of told) answer();
-    if (params.after !== undefined) await sleep(5);
-    [told, ran] = [ran, []];
-    const transactions = told.map(({ transactionHash }) => transactionHash);
-    say({ blockHeight: String(++height), transactions, receipts: transactions.map((transactionHash) => ({ transactionHash })) });
-  }).listen(9755);
-  t.after(() => node.close());
-  // An address may do 80 things at once.
-  t.after(await startServer({ ...options, port: 9756, node: "http://127.0.0.1:9755", limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+test("a call counts as one where the engine tells of its blocks, else as three, and one address has 64 held at once", async (t) => {
   const from = Number((await options.client.getChainTip()).blockHeight);
   await run(operator, push(await feedOf(operator), 7n));
   await sleep(100);
   // Not the feed's deployment, which counts as more by its size.
   const signedTransaction = (await options.journal.blocks(from, 100)).flatMap((b) => b.calls).at(-1);
-  const send = async (who: string) => {
-    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: { signedTransaction } });
-    return fetch("http://127.0.0.1:9756/rpc?receipt", { method: "POST", body, headers: { "x-forwarded-for": who } });
-  };
-  const receiptsOf = async (who: string) => {
-    const answers = await Promise.all(Array.from({ length: 70 }, async () => (await send(who)).json()));
-    return answers.filter(({ result }) => result.receipt).length;
-  };
-
-  assert((await receiptsOf("8.8.8.1")) >= MAX_HELD_EACH);
-  assert.equal((await send("8.8.8.1")).status, 200);
-  isQuick = false;
-  asked.clear();
-  assert.equal(await receiptsOf("8.8.8.2"), 0);
-  assert.equal(asked.size, MAX_HELD_EACH);
-  assert.equal((await send("8.8.8.2")).status, 429);
+  for (const [tells, port, next] of [[true, 9755, 200], [false, 9757, 429]] as const) {
+    let [sends, height] = [0, 0];
+    const asked = new Set<string>();
+    const node = createServer(async (request, response) => {
+      let text = "";
+      for await (const part of request) text += part;
+      const { id, method, params } = JSON.parse(text);
+      const say = (more: object) => response.end(JSON.stringify({ jsonrpc: "2.0", id, ...more }));
+      if (method === "sendTransaction") {
+        const transactionHash = `call ${++sends}`;
+        // None is answered, and so charged for its receipt, before all are there.
+        while (sends < 70) await sleep(5);
+        return say({ result: { transactionHash } });
+      }
+      if (method === "getTransactionStatus") {
+        asked.add(params.transactionHash);
+        return say({ result: { status: "pending" } });
+      }
+      if (!tells) return say({ error: { code: -32601, message: "Method not found" } });
+      if (params.after !== undefined) await sleep(5);
+      say({ result: { blockHeight: String(++height), transactions: [], receipts: [] } });
+    }).listen(port);
+    t.after(() => node.close());
+    // An address may do 80 things at once.
+    t.after(await startServer({ ...options, port: port + 1, node: `http://127.0.0.1:${port}`, limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+    // By now it knows which kind of engine it has.
+    await sleep(200);
+    const send = () => fetch(`http://127.0.0.1:${port + 1}/rpc?receipt`, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: { signedTransaction } }),
+      headers: { "x-forwarded-for": "8.8.8.8" },
+    });
+    const answers = await Promise.all(Array.from({ length: 70 }, send));
+    assert(answers.every(({ status }) => status === 200));
+    assert.equal(asked.size, MAX_HELD_EACH);
+    assert.equal((await send()).status, next);
+  }
 });
 
 test("eight players of Holdfast behind one address fit what it may do", () => {

@@ -555,11 +555,11 @@ export async function startServer(options: ServerOptions) {
     if (!transactionHash) return text;
     // It was sent, so nothing that goes wrong from here on may say otherwise.
     try {
+      // One that tells of its blocks is asked less, and the players of an address share its limit.
+      if (!news.isOn()) calls(who, 2, true);
       const whole = (receipt: unknown) => JSON.stringify({ ...said, result: { ...said.result, receipt } });
       const told = news.isOn() && (await news.receipt(transactionHash, RESEND_MS));
       if (told) return whole(told);
-      // From here on the engine is asked how it went, a few times over.
-      calls(who, 2, true);
       const ask = async (method: string, holdMs: number) => JSON.parse(await answer(id, method, { transactionHash }, holdMs, signal)).result;
       if ((await ask("getTransactionStatus", HOLD_MS))?.status !== "committed") return text;
       let receipt = await ask("getTransactionReceipt", 0);
