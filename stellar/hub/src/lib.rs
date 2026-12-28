@@ -35,6 +35,8 @@ const TTL: u32 = 518_400;
 const ROLLBACK_WAIT: u32 = 720;
 /// About a day: how long everyone has before an operator's new signers can take over.
 const SIGNERS_WAIT: u32 = 17_280;
+/// About six days: how long they then have. A forgotten change must not wait for its keys to leak.
+const SIGNERS_OPEN: u32 = 103_680;
 /// Stellar storage keys are limited to 250 bytes, ours included.
 const MAX_KEY: u32 = 128;
 /// The session engine takes in nothing larger.
@@ -61,6 +63,7 @@ pub enum Error {
     TooEarly = 14,
     BadToken = 15,
     TooLarge = 16,
+    TooLate = 17,
 }
 
 #[contracttype]
@@ -375,9 +378,9 @@ impl FlybyHub {
         Ok(from)
     }
 
-    /// Puts the announced signers in place of the present ones. The new ones sign,
-    /// so a mistyped or lost key cannot lock up what the operator holds.
-    /// Anyone may send it.
+    /// Puts the announced signers in place of the present ones, within a week of the
+    /// announcement. Every new one signs, not only the threshold, so a mistyped or lost
+    /// key cannot get in unseen. Anyone may send it.
     pub fn accept_signers(
         env: Env,
         operator: u32,
@@ -386,13 +389,17 @@ impl FlybyHub {
         let mut op = load_operator(&env, operator)?;
         let mut change = Self::signer_change(env.clone(), operator).ok_or(Error::TooEarly)?;
         match change.from {
+            Some(ledger) if env.ledger().sequence() >= ledger + SIGNERS_OPEN => {
+                return Err(Error::TooLate)
+            }
             Some(ledger) if env.ledger().sequence() >= ledger => {}
             _ => return Err(Error::TooEarly),
         }
         op.signers = change.signers.clone();
-        op.threshold = change.threshold;
+        op.threshold = op.signers.len();
         let message = new_signers(&env, "flyby_accept_signers_v1", operator, &change);
         check_signatures(&env, &op, message, &signatures)?;
+        op.threshold = change.threshold;
         save(&env, &Key::Operator(operator), &op);
         change.from = None;
         save(&env, &Key::SignerChange(operator), &change);

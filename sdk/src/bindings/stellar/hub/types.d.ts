@@ -71,6 +71,9 @@ export declare const Error: {
     16: {
         message: string;
     };
+    17: {
+        message: string;
+    };
 };
 /**
  * Struct: Commit

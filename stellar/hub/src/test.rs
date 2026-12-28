@@ -934,6 +934,46 @@ fn signers_that_cannot_sign_never_take_over() {
     assert_eq!(again, Err(Some(Error::TooEarly)));
 }
 
+/// Four of five are enough to pay, but not to let in a fifth that nobody can sign with.
+#[test]
+fn every_new_signer_has_to_sign_to_take_over() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let m = w.new_signers(op, 1, &[0, 1, 2, 3, 4], 4);
+    w.change_signed(&m, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT);
+    let four = w.accept(&m, &[0, 1, 2, 3]);
+    assert_eq!(four, Err(Some(Error::NotEnoughSignatures)));
+    assert!(w.accept(&m, &[0, 1, 2, 3, 3]).is_err());
+    assert_eq!(w.hub.operator(&op).signers, w.list(&[0]));
+    assert_eq!(w.accept(&m, &[0, 1, 2, 3, 4]), Ok(()));
+    assert_eq!(w.hub.operator(&op).threshold, 4);
+    w.deposit(op, 7, 100).unwrap();
+    let out = w.cash_out(op, 7, &Address::generate(&w.env), 100);
+    assert_eq!(w.pay_by(&out, &[0, 1, 2, 3]), Ok(100));
+}
+
+#[test]
+fn a_change_that_nobody_finishes_lapses_after_a_week() {
+    let w = world();
+    let late = w.operator(1, 1);
+    let in_time = w.operator(1, 1);
+    let lapses = w.new_signers(late, 1, &[1], 1);
+    let lands = w.new_signers(in_time, 1, &[1], 1);
+    w.change_signed(&lapses, &[0]).unwrap();
+    w.change_signed(&lands, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT + SIGNERS_OPEN - 1);
+    assert_eq!(w.accept(&lands, &[1]), Ok(()));
+    w.wait(1);
+    assert_eq!(w.accept(&lapses, &[1]), Err(Some(Error::TooLate)));
+    assert_eq!(w.hub.operator(&late).signers, w.list(&[0]));
+    // The present key can announce it anew.
+    let again = w.new_signers(late, 2, &[1], 1);
+    w.change_signed(&again, &[0]).unwrap();
+    w.wait(SIGNERS_WAIT);
+    assert_eq!(w.accept(&again, &[1]), Ok(()));
+}
+
 #[test]
 fn a_newer_change_replaces_or_cancels_one_that_waits() {
     let w = world();

@@ -147,7 +147,9 @@ test("an operator announces new signers, and its owner's account sends nothing f
   const next = Keypair.random();
   const { sequence } = await openRpc(net).getLatestLedger();
 
-  const hub = openHub(net, contractId, payer!);
+  const sender = Keypair.random();
+  await friendbot(net, sender.publicKey());
+  const hub = openHub(net, contractId, sender);
   const last = (await hub.signer_change({ operator })).result;
   const change = { number: (last?.number ?? 0n) + 1n, signers: [next.rawPublicKey()], threshold: 1 };
   const signatures = [{ signer: 0, signature: signer!.sign(signersMessage(hub, "change", operator, change)) }];

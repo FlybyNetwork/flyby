@@ -8,6 +8,8 @@ import { APPS } from "./shell.ts";
 
 export const NAMES: Record<string, string> = {
   operator_registered: "Operator joined",
+  signers_changing: "New keys announced",
+  signers_changed: "New keys in use",
   delegated: "Locked",
   deposited: "Tokens in",
   committed: "Committed",
@@ -80,6 +82,10 @@ export function detail(e: Entry) {
       return amount();
     case "cashed_out":
       return `${amount()} to ${short(String(f.to))}`;
+    case "signers_changing":
+      return `They can take over from ledger ${f.from}`;
+    case "signers_changed":
+      return "The list announced before counts from now on";
     case "action_ran":
       return f.ok ? "It worked" : "It refused";
     default:

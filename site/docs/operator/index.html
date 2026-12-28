@@ -119,12 +119,14 @@ process.exit();</code></pre>
       <li>To move a session, stop it, move the folder and start it there.</li>
     </ul>
     <h3 id="new-keys">Replace a key</h3>
-    <p>You can replace your signing key, and the council's, on the hub. It takes the owner's account and as many of the present keys as a payment does, yours always among them. So do it before a key is stolen, or if one of a council's is. If you sign alone and your key is stolen, it's too late: the thief can take every deposit at once. If you've lost your own key, nobody can replace it.</p>
+    <p>You can replace your signing key, and the council's, on the hub. It takes the owner's account and as many of the present keys as a payment does, yours always among them. So do it before a key is stolen, or if one of a council's is. If you sign alone and your key is stolen, it's too late: the thief can take every deposit at once. If you've lost your own key, nobody can replace it. Hubs from before this was added have no <code>change_signers</code>, and keep their keys for good.</p>
     <p>There's no command for it, and the gateway doesn't notice a change by itself. By hand:</p>
     <ol>
       <li>Make the new key, 32 random bytes as 64 hex digits, away from the old one. A council member makes its own and tells you only its address, <code>G…</code>.</li>
-      <li>Announce the whole new list on the hub, your own key first. The present signers all sign the same message. Let another account send it, as here, or the gateway takes it for <a href="#take-over">another copy of the session</a>:
-        <pre data-src="gateway/test/stellar.test.ts"><code>const hub = openHub(net, contractId, payer!);
+      <li>Announce the whole new list on the hub, your own key first. The present signers all sign the same message. Send it from an account made for this. <b>Neither <code>owner</code> nor <code>payer</code> from <code>keys.json</code> may send it</b>, or the gateway takes it for <a href="#take-over">another copy of the session</a>. After a call from <code>payer</code> no cash-out goes out again. The owner only signs. <code>friendbot</code> fills the account on a test network:
+        <pre data-src="gateway/test/stellar.test.ts"><code>const sender = Keypair.random();
+await friendbot(net, sender.publicKey());
+const hub = openHub(net, contractId, sender);
 const last = (await hub.signer_change({ operator })).result;
 const change = { number: (last?.number ?? 0n) + 1n, signers: [next.rawPublicKey()], threshold: 1 };
 const signatures = [{ signer: 0, signature: signer!.sign(signersMessage(hub, "change", operator, change)) }];
@@ -135,9 +137,9 @@ const from = (await call.signAndSend()).result.unwrap();</code></pre>
         <code>signersMessage</code> is in <code>gateway/src/stellar.ts</code>.</li>
       <li>Wait for the ledger it returns, about a day later. Until then the session goes on with the old keys. Apps can ask for their records back in that time, and users can cash out.</li>
       <li>Stop the gateway, and every member whose key or whose operator's key changes. With an old key the gateway's commits would be refused, and actions lost.</li>
-      <li>Let as many of the new signers as the new threshold sign <code>signersMessage(hub, "accept", operator, change)</code>, and send <code>accept_signers</code> from any account. The old keys stay until this lands, so a wrong new key locks nothing up. To call it off instead, announce the present list again.</li>
-      <li>Put your new key in <code>keys.json</code> as <code>signer</code>. In the gateway's <code>session.json</code>, <code>council</code> has the members in the hub's order and the threshold. A member with a new key puts it in its <code>key.json</code>. If yours changed, every member removes <code>signer</code> from its <code>session.json</code>, and asks the hub again.</li>
-      <li>Start them again. What the old keys signed and nobody sent is signed again, and nothing is paid twice.</li>
+      <li>Let every one of the new signers sign <code>signersMessage(hub, "accept", operator, change)</code>, also those that stay, and send <code>accept_signers</code> from the account you made. Again, not from <code>owner</code> or <code>payer</code>. The old keys stay until this lands, so with a wrong new key nothing changes. You have six days, then it lapses and you announce it again. To call it off instead, announce the present list again.</li>
+      <li>Put your new key in <code>keys.json</code> as <code>signer</code>. In the gateway's <code>session.json</code>, <code>council</code> has the members in the hub's order and the threshold. A member with a new key puts it in its <code>key.json</code>. If yours changed, every member removes <code>signer</code> from its <code>session.json</code>, and asks the hub again. Do this only after step 5.</li>
+      <li>Start them again. If you dropped a member or changed the threshold, leave out <code>--council</code> and <code>--threshold</code>, and <code>COUNCIL</code> in front of <code>live/compose.yaml</code>: the session knows its own. The gateway doesn't start if its keys aren't the hub's. What the old keys signed and nobody sent is signed again, and nothing is paid twice.</li>
     </ol>
     <p>This replaces nothing else in <code>keys.json</code>. If the whole file was stolen, the thief also has the owner's account, the one that pays cash-outs and the engine's key.</p>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>

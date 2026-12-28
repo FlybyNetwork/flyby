@@ -98,9 +98,9 @@ export interface Client {
         operator: number;
     }, options?: MethodOptions): Promise<AssembledTransaction<SignerChange | null>>;
     /**
-     * Puts the announced signers in place of the present ones. The new ones sign,
-     * so a mistyped or lost key cannot lock up what the operator holds.
-     * Anyone may send it.
+     * Puts the announced signers in place of the present ones, within a week of the
+     * announcement. Every new one signs, not only the threshold, so a mistyped or lost
+     * key cannot get in unseen. Anyone may send it.
      */
     accept_signers(args: {
         operator: number;
