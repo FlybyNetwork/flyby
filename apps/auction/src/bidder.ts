@@ -17,7 +17,7 @@ export const NAME = "auction";
 export const START = 100;
 /** The lowest top price, as in contract/src/lib.rs. */
 export const LEAST = TOKEN;
-/** How long bids are opened, as in contract/src/lib.rs. It goes on by as long as the session was away. */
+/** How long bids are opened, as in contract/src/lib.rs. If the session is away then, it starts again. */
 const OPENING_MS = 15_000;
 /** With bids among them that it cannot read, our program opens none for this long at most, so that their pages can open those. */
 const HOLD_MS = 4000;
@@ -232,10 +232,12 @@ export class Bidder extends Account {
       return sale.ends;
     }
     // What our program cannot read has to be open before it gives that back. Whether it still runs nobody can tell for sure: its last
-    // sign is old as well if the session was away.
+    // sign is old as well if the session was away. The timer adds that time some blocks after it is back, so the page also waits
+    // from when it first sees the end, but never until too late.
     if (!this.#closed.has(auction)) this.#closed.set(auction, now);
-    const [held, closed] = [heldUntil(sale), this.#closed.get(auction)!];
-    const due = isRead(reader, kept) ? (held > closed ? held : closed) + after(AFTER_MS) : now;
+    const [held, closed, latest] = [heldUntil(sale), this.#closed.get(auction)!, sale.closes - after(2 * AFTER_MS)];
+    const seen = closed < latest ? closed : latest;
+    const due = isRead(reader, kept) ? (held > seen ? held : seen) + after(AFTER_MS) : now;
     if (now < due) return due;
     if (now > sale.closes + after(LATE_MS)) await this.call(settle.invocation(this.app, gas(), { auction }), settle, CALL_MS);
     if (kept && now < sale.closes) {

@@ -99,7 +99,7 @@
         <li><strong>Pay.</strong> The highest bid buys. If two are equal, the first one does. The seller is paid on Stellar. Everything else comes back at once, even for a bid that was never opened.</li>
       </ol>
       <p>Our own program puts things up, so there's always something for sale. Two bots of ours bid on those and on nothing else. They're labelled. They bid with the seller's money, so what they win stays with us.</p>
-      <p>If the session is down for more than 3 seconds, the sale is extended by the time it lost, three times at most.</p>
+      <p>If the session is down for more than 3 seconds, bidding is extended by the time it lost. If the end passed meanwhile, the bids get their 15 seconds to open once it's back. That happens three times at most.</p>
       <h3>Why a session</h3>
       <p>A bid here is one call without a signature. It opens by itself when bidding ends, and in the same call everyone who is outbid gets their money back. On Stellar alone you'd sign a transaction to bid and another to open it, or trust a program to open it there.</p>
       <h3>What is kept where</h3>

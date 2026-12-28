@@ -724,6 +724,39 @@ fn an_auction_stands_still_while_the_session_is_away() {
     assert_eq!(h.balances(), [600, 1000, 1000]);
 }
 
+/// Whoever opens bids counts back from `closes`, and until then all top prices are held.
+#[test]
+fn opening_takes_as_long_as_ever_after_the_session_was_away() {
+    // Back before the end, and after it: gone long before it, just before it, and while bids were opened.
+    for (last, back) in [
+        (1_000, 6_000),
+        (1_000, 60_000),
+        (TIME - 100, TIME + 5_000),
+        (TIME + 9_000, 60_000),
+    ] {
+        for by_hand in [false, true] {
+            let h = House::new();
+            h.bid("alice", 300).assert_success();
+            h.at(last);
+            // The second time is after the end in any case.
+            for (back, by_hand) in [(back, by_hand), (back + OPENING_MS - 1, false)] {
+                let ends = *h.sale().ends;
+                h.leap(back);
+                if by_hand {
+                    h.run("bob", || house().settle(ID)).assert_success();
+                } else {
+                    h.tick().assert_success();
+                }
+                let at = h.start + back * 1_000_000;
+                h.leap(back + 1);
+                let sale = h.sale();
+                assert_eq!(*sale.ends > ends, at < ends);
+                assert_eq!(*sale.closes, at.max(*sale.ends) + OPENING_MS * 1_000_000);
+            }
+        }
+    }
+}
+
 #[test]
 fn only_over_three_seconds_count_as_away_and_only_three_times() {
     let h = House::new();
@@ -957,11 +990,11 @@ fn ending_by_hand_adds_lost_time_only_once() {
     h.leap(CLOSED + 1);
     h.run("bob", || house().settle(ID)).assert_success();
     // Time was lost since the timer last looked, at the start.
-    h.leap(2 * CLOSED);
+    h.leap(CLOSED + OPENING_MS);
     fails(h.run("bob", || house().settle(ID)), AuctionError::WrongTime);
-    h.leap(2 * CLOSED + 1);
+    h.leap(CLOSED + OPENING_MS + 1);
     h.run("bob", || house().settle(ID)).assert_success();
-    h.leap(2 * CLOSED + 2);
+    h.leap(CLOSED + OPENING_MS + 2);
     assert!(h.sale().over);
 }
 

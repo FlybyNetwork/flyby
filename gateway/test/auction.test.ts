@@ -44,7 +44,8 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   const owner = Keypair.random();
   await friendbot(net, owner.publicKey());
   const made = await Home.deploy({ hub: session.hub.options.contractId, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: await uploadCode(net, owner, "flyby_auction") });
-  const home = (await made.signAndSend()).result;
+  // A client that a deploy returns bids the least there is, and a busy Stellar drops its calls.
+  const home = new Home({ ...clientOptions(net, owner), contractId: (await made.signAndSend()).result.options.contractId });
   const { initialize, sale: saleOf, bidders, bid, open, reader } = Auction.v0_1;
   const app = await deploy(session.wallet, engineCode("auction"), 20n * TOKEN, (at) =>
     initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, token: xlm } }));

@@ -124,6 +124,19 @@ test("a page opens its own bid once the session says that bidding is over, at on
     await bidder.tend(4n);
     assert.equal(sent.pop()?.[0], "open");
   }
+  // It sees the end late, or the session was away from 40 minutes before it.
+  there = { key: reads.publicKey, at: 1n };
+  for (const [seen, closes, due] of [[24_000n, 25_000n, 24_000n], [22_500n, 25_000n, 23_500n], [2_470_000n, 2_485_000n, 2_475_500n]] as const) {
+    now = 9_999n * ms;
+    await bidder.tend(4n);
+    [now, sale.closes] = [seen * ms, closes * ms];
+    if (due > seen) assert.equal(await bidder.tend(4n), due * ms);
+    assert.equal(sent.length, 0);
+    now = due * ms;
+    await bidder.tend(4n);
+    assert.equal(sent.pop()?.[0], "open");
+  }
+  [sale.closes, there] = [25_000n * ms, undefined];
   // Without an answer it goes again at once, and waits no longer than there is time.
   isSilent = true;
   t.mock.method(console, "warn", () => {});

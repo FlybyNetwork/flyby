@@ -89,7 +89,8 @@ pub struct Sale {
     /// The most a bid can be, and what every bidder puts down.
     pub top: i128,
     /// Bids are taken until `ends`, then opened until `closes`. Both move on by as
-    /// long as the session was away, but `ends` not once it has passed.
+    /// long as the session was away. Once `ends` has passed it stays, and opening
+    /// starts again from when the session is back.
     pub ends: TimePoint,
     pub closes: TimePoint,
     /// The highest bid opened so far.
@@ -344,7 +345,7 @@ impl Auction {
         if at < sale.ends {
             sale.ends = TimePoint::new(*sale.ends + gap);
         }
-        sale.closes = TimePoint::new(*sale.closes + gap);
+        sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);
         // The timer goes on with what a call began.
         sale.stalls += u32::from(!last.by_hand);
         self.sales.at_mut(&auction).set_exclusive(sale);

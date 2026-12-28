@@ -244,10 +244,10 @@ test("many pages have longer to open their bids, as a lot opens one a block for 
   assert.equal(calls.length, 2);
 });
 
-for (const [when, back, made] of [
-  ["with the session there all the time", 10_000, 0],
-  ["with the session away over the end", 40_000, 30_000],
-  ["before the contract made up for the time away", 16_000, 0],
+for (const [when, ends, back, closes] of [
+  ["with the session there all the time", 10_000, 10_000, 25_000],
+  ["with the session away from 40 minutes before the end", 2_410_000, 2_470_000, 2_485_000],
+  ["before the contract made up for the time away", 10_000, 16_000, 25_000],
 ] as const) {
   test(`a page tells no bid while someone can still choose which of theirs to open, ${when}`, async (t) => {
     const { start, bid, calls, to, now, sale, client, executeAndWait } = session(t);
@@ -261,7 +261,7 @@ for (const [when, back, made] of [
     await twice(act);
     to(9_900);
     await act();
-    sale.closes += BigInt(made) * 1_000_000n;
+    [sale.ends, sale.closes] = [ends, closes].map((ms) => BigInt(START + ms) * 1_000_000n) as [bigint, bigint];
     let next: bigint | undefined = 0n;
     for (let ms: number = back; ms < back + 8_000 && !sale.over; ms += 100) {
       to(ms);

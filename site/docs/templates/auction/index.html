@@ -25,7 +25,7 @@
       <li>The call that opens the last bid also pays the seller on Stellar and releases the record with the result.</li>
     </ol>
     <p>Bids can be opened for 15 seconds. If some are still sealed then, a <a href="/docs/timers/">timer</a> ends the auction without them and gives those back whole.</p>
-    <p>A lot takes 150 bids, one a block. More at the same moment go into the next blocks. The program opens that many well within the 15 seconds it has, and one call can give all of them back. So while it runs, who wins doesn't depend on how many there are, or on the order they open in. If it is down for those 15 seconds, only bids whose pages are open get opened, and the highest of them wins.</p>
+    <p>A lot takes 150 bids, one a block. More at the same moment go into the next blocks. The program opens that many well within the 15 seconds it has, and one call can give all of them back. So while it runs, who wins doesn't depend on how many there are, or on the order they open in. If it is down for those 15 seconds, only bids whose pages are open and get through in time are opened, and the highest of them wins. On a very busy computer 146 of 150 got through.</p>
     <h3>Session downtime</h3>
     <p>The timer looks every second. After a gap of over 3 seconds it moves the end by as long, so there is still time to open every bid. The end of bidding moves too, unless it has passed. This happens three times at most, as an auction has to end even without its timer.</p>
     <p><strong>One gap is left:</strong> anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again. So if a session is short of room, runs no timers and then goes away too, a bid can stay sealed. Its bidder gets everything back.</p>
@@ -61,7 +61,7 @@
 } else {
     self.give_back(auction, bidder, &amp;sale);
 }</code></pre>
-    <p>If there is such a bid, the program waits a second and a half before it opens any, and 40 milliseconds more for each further one, four seconds at most. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time. Any other page waits a second and a half longer than those four, in case the program is down. Both count from the sale's <code>closes</code>, which moves on by the time the session was away.</p>
+    <p>If there is such a bid, the program waits a second and a half before it opens any, and 40 milliseconds more for each further one, four seconds at most. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time. Any other page waits a second and a half longer than those four, in case the program is down. Both count from the sale's <code>closes</code>. If the session was away at the end, that is 15 seconds after it's back.</p>
   </section>
   <section id="best">
     <h2>The highest bid</h2>
@@ -77,13 +77,14 @@
     <pre data-src="apps/auction/contract/src/lib.rs"><code>if at &lt; sale.ends {
     sale.ends = TimePoint::new(*sale.ends + gap);
 }
-sale.closes = TimePoint::new(*sale.closes + gap);</code></pre>
+sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);</code></pre>
   </section>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
       <li>Whoever has the key can read every bid before the end. That is the operator, or you in your copy.</li>
       <li>While the program is down, or doesn't get through to the session in the 5.5 seconds after the end, someone can still seal many bids and choose. It costs them nothing.</li>
+      <li>If the program's key is replaced while a lot runs, the open pages have four seconds to open their own bids. With more than about 63 bids that can be too short for some, and those go back.</li>
       <li>Someone can fill a lot with 150 bids of their own and keep everyone else out. Each of them ties up the top price until the end.</li>
       <li>A lot takes one bid a block. When 150 people bid at once in our tests, 28 to 52 were in after a second and 80 to 108 after two. All got in, the last after 3 to 7 seconds. In a rush like that a bid in the last seconds can come too late.</li>
       <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets everything back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
