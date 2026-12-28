@@ -486,6 +486,37 @@ test("a deposit that pays for months of storage is signed and sent once", async 
   assert.deepEqual(sent.map((tx) => tx.fee), ["66500000"]);
 });
 
+test("calls and deployments have as long to arrive however fast a session makes its blocks", async (t) => {
+  const until: Record<string, number[]> = {};
+  const real = globalThis.fetch;
+  let blockMs = 10;
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs });
+    if (!String(at).includes("/rpc")) return real(at, request);
+    const { id, method, params } = JSON.parse(String(request!.body));
+    const says: Record<string, object> = {
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
+      getNetworkInfo: { networkHash: "1".repeat(32) },
+      getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
+    };
+    if (method === "sendTransaction") {
+      const { tx } = deserializeSignedTransaction(fromHex0x(params.signedTransaction));
+      (until[blockMs] ??= []).push(Number(tx.uniquifier.block_expiry_height) - 1000);
+    }
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  for (blockMs of [10, 2]) {
+    const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
+    await run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n })).catch(() => {});
+    await deploy(wallet, engineCode("flyby_feed"), 0n).catch(() => {});
+    const calls = [FlybyFeed.v0_1.push.call({ address: contract, gasLimit: gas(), args: { price: 1n, seen: 0n, until: 1n } })];
+    await wallet.executeCallsAndWait({ calls, gasLimit: gas() }).catch(() => {});
+  }
+  // Three seconds and one twice, as blocks of 10 ms and of 2, and the few made while the call was put together.
+  const hundreds = Object.fromEntries(Object.entries(until).map(([ms, blocks]) => [ms, blocks.map((n) => Math.floor(n / 100) * 100)]));
+  assert.deepEqual(hundreds, { 10: [300, 100, 100], 2: [1500, 500, 500] });
+});
+
 test("a call after a rest takes no trip to ask for the newest block, if the page has just heard of one", async (t) => {
   let asked: string[] = [];
   let expiry = 0;
@@ -523,37 +554,6 @@ test("a call after a rest takes no trip to ask for the newest block, if the page
   assert.deepEqual(await trips(2000n), ["sendTransaction"]);
   assert(expiry >= 2300 && expiry < 2400, `three seconds from the block it heard of, not ${expiry}`);
   assert.deepEqual(await trips(), ["getChainTip", "sendTransaction"]);
-});
-
-test("calls and deployments have as long to arrive however fast a session makes its blocks", async (t) => {
-  const until: Record<string, number[]> = {};
-  const real = globalThis.fetch;
-  let blockMs = 10;
-  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
-    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs });
-    if (!String(at).includes("/rpc")) return real(at, request);
-    const { id, method, params } = JSON.parse(String(request!.body));
-    const says: Record<string, object> = {
-      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
-      getNetworkInfo: { networkHash: "1".repeat(32) },
-      getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
-    };
-    if (method === "sendTransaction") {
-      const { tx } = deserializeSignedTransaction(fromHex0x(params.signedTransaction));
-      (until[blockMs] ??= []).push(Number(tx.uniquifier.block_expiry_height) - 1000);
-    }
-    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
-  });
-  for (blockMs of [10, 2]) {
-    const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
-    await run(wallet, FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n })).catch(() => {});
-    await deploy(wallet, engineCode("flyby_feed"), 0n).catch(() => {});
-    const calls = [FlybyFeed.v0_1.push.call({ address: contract, gasLimit: gas(), args: { price: 1n, seen: 0n, until: 1n } })];
-    await wallet.executeCallsAndWait({ calls, gasLimit: gas() }).catch(() => {});
-  }
-  // Three seconds and one twice, as blocks of 10 ms and of 2, and the few made while the call was put together.
-  const hundreds = Object.fromEntries(Object.entries(until).map(([ms, blocks]) => [ms, blocks.map((n) => Math.floor(n / 100) * 100)]));
-  assert.deepEqual(hundreds, { 10: [300, 100, 100], 2: [1500, 500, 500] });
 });
 
 /** A wallet at an engine that never says more of a call than `status`, and what it was asked. */
