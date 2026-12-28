@@ -15,12 +15,12 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, file = join(mkdtempSync(join(tmpdir(), "room-")), "seen");
   const now = Math.floor(Date.now() / 1000);
   /** What it says with so much free, after it saw these: hours ago, and GB. */
-  const says = (freeGb: number, seen: [number, number][], memory?: number, at = url) => {
+  const says = (freeGb: number, seen: [number, number][], memory?: number, at = url, keep = file) => {
     room = { freeGb, memory };
     writeFileSync(file, seen.map(([hours, gb]) => `${now - hours * 3600} ${gb}\n`).join(""));
-    return new Promise<string>((ok, no) => execFile("sh", [join(import.meta.dirname, "room.sh"), at, file], (e, out) => (e ? no(e) : ok(out.trim()))));
+    return new Promise<string>((ok, no) => execFile("sh", [join(import.meta.dirname, "room.sh"), at, keep], (e, out) => (e ? no(e) : ok(out.trim()))));
   };
-  assert.equal(await says(160, []), "ok: 160 GB free, no growth to tell yet, 0% of the memory in use");
+  assert.equal(await says(160, []), "ok: 160 GB free, no growth to tell yet, an unknown part of the memory in use");
   assert.equal(await says(158, [[20, 160]], 0.02), "ok: 158 GB free, 61.7 days until it slows down, 2% of the memory in use");
   // Ten days, and five.
   assert.match(await says(110, [[12, 115]]), /^ok: 110 GB free, 10\.0 days/);
@@ -35,18 +35,24 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   // One GB less in a short time can be next to nothing, and a fast fill is told at once.
   assert.match(await says(45, [[1, 46]]), /^ok: 45 GB free, no growth to tell yet/);
   assert.match(await says(66, [[5, 90]]), /^now: 66 GB free, 0\.6 days/);
-  // The disk got bigger: what was before no longer counts. A little more room is no bigger disk.
-  assert.match(await says(196, [[12, 40], [7, 200]]), /^ok: 196 GB free, 13\.6 days/);
-  assert.match(await says(50, [[4, 60], [0.2, 44]]), /^ok: 50 GB free, no growth to tell yet/);
-  assert.match(await says(47, [[4, 60], [0.2, 44]]), /^now: 47 GB free, 0\.7 days/);
+  // Room that was freed, at once or bit by bit, and a bigger disk take nothing off the pace.
+  assert.match(await says(196, [[12, 40], [7, 200]]), /^ok: 196 GB free, 23\.3 days/);
+  assert.match(await says(46, [[12, 60], [6, 50], [1, 40]]), /^now: 46 GB free, 0\.9 days/);
+  const freed = Array.from({ length: 21 }, (_, i): [number, number] => [15 - i / 6, 20 + 4 * i]);
+  assert.match(await says(54, [...freed, [6, 77]]), /^now: 54 GB free, 0\.6 days/);
+  // Up and down by one is rounding.
+  assert.match(await says(45, Array.from({ length: 140 }, (_, i) => [(140 - i) / 6, 45 + (i % 2)])), /^ok: 45 GB free, no growth to tell yet/);
   assert.match(await says(30, [[12, 30]]), /^ok: 30 GB free/);
   assert.match(await says(29, [[12, 29]]), /^now: 29 GB free/);
   assert.match(await says(8, [[12, 20]]), /^now: 8 GB free, 0\.0 days/);
   assert.match(await says(100, [], 0.3), /^ok: /);
+  assert.match(await says(100, [], 0.5), /^soon: /);
   assert.match(await says(100, [], 0.31), /^soon: /);
   assert.match(await says(100, [], 0.51), /^now: 100 GB free, no growth to tell yet, 51% of the memory in use$/);
   assert.equal(await says(100, [], 0, "http://127.0.0.1:1"), "now: http://127.0.0.1:1 doesn't answer");
   // It still tells what it can when it can't write.
+  mkdirSync(file.replace("seen", "folder"));
+  assert.match(await says(100, [], 0, url, file.replace("seen", "folder")), /^now: .*folder can't be written$/);
   mkdirSync(`${file}.new`);
-  assert.equal(await says(100, []), `now: 100 GB free, no growth to tell yet, 0% of the memory in use, but ${file} can't be written`);
+  assert.equal(await says(100, []), `now: 100 GB free, no growth to tell yet, an unknown part of the memory in use, but ${file} can't be written`);
 });

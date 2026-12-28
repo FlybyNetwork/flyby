@@ -10,19 +10,22 @@ status=$(curl -fsS -m 20 "$1/status" 2>/dev/null) || status=
 number() { printf '%s' "$status" | sed -n "s/.*\"$1\":\([0-9.]*\).*/\1/p"; }
 gb=$(number freeGb) memory=$(number memory)
 [ -n "$gb" ] || { echo "now: $1 doesn't answer"; exit; }
-# Only the last day counts, and only since the disk last got bigger.
-seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 < day { next } $2 > last + 5 { n = 0 } { line[n++] = $0; last = $2 } END { for (i = 0; i < n; i++) print line[i] }')
+seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')
 lost=
-{ echo "$seen" > "$2.new" && mv "$2.new" "$2"; } 2>/dev/null || lost=", but $2 can't be written"
-echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least=$NOW_GB -v memory="${memory:-0}" -v much=$SOON_MEMORY -v most=$NOW_MEMORY -v lost="$lost" '
-  NR == 1 { from = $1; had = $2 }
+{ [ ! -d "$2" ] && echo "$seen" > "$2.new" && mv "$2.new" "$2"; } 2>/dev/null || lost=", but $2 can't be written"
+echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least=$NOW_GB -v memory="$memory" -v much=$SOON_MEMORY -v most=$NOW_MEMORY -v lost="$lost" '
+  NR == 1 { from = $1; low = $2 }
+  # Room that was freed takes nothing off what was used. Up and down by one is only rounding, as the session tells whole GB.
+  $2 < low { used += low - $2; low = $2 }
+  $2 > low + 1 { low = $2 }
   { to = $1; has = $2 }
   END {
-    # A short burst counts as six hours of use. The session tells whole GB, so one less can be next to nothing.
+    # A short burst counts as six hours of use, and one GB less can be next to nothing.
     time = to - from < 21600 ? 21600 : to - from
-    days = had - has > 1 ? (has - slow) / (had - has) * time / 86400 : 999
+    days = used > 1 ? (has - slow) / used * time / 86400 : 999
     if (days < 0) days = 0
     word = has < least || days < act || memory + 0 > most + 0 || lost ? "now" : days < soon || memory + 0 > much + 0 ? "soon" : "ok"
     left = days < 999 ? sprintf("%.1f days until it slows down", days) : "no growth to tell yet"
-    printf "%s: %d GB free, %s, %d%% of the memory in use%s\n", word, has, left, memory * 100, lost
+    share = memory == "" ? "an unknown part" : sprintf("%d%%", memory * 100)
+    printf "%s: %d GB free, %s, %s of the memory in use%s\n", word, has, left, share, lost
   }'
