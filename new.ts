@@ -118,6 +118,8 @@ function own(out: string) {
     ["sdk/src/bindings/tmp", "contracts/tmp"],
     ["sdk/src/bindings/stellar/$name", "apps/$name/src/bindings"],
     ["\nnow=$(sh", "npx --no-install flyby link\n\nnow=$(sh"],
+    ["Next, with npm start running in another terminal:", "Next:"],
+    ["Built every contract", "Built. Next: npm run dev"],
   );
   change("../launch.ts",
     // From the same places as the page, such as an .env file.
@@ -131,7 +133,7 @@ function own(out: string) {
   change("src/main.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const scripts = {
-    setup: `cargo install thruput --version ${THRUPUT} --locked --root .tools`,
+    setup: `cargo install thruput --version ${THRUPUT} --locked --root .tools && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
     contracts: "sh contracts/build.sh",
     new: "flyby new",
     dev: `npm run dev -w @flyby/${name}`,
