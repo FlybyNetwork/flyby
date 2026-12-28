@@ -1,0 +1,65 @@
+28 December 2026, 20:14 to 20:23 UTC. A project made outside the repository, by the quickstart's own lines, against our public session and
+Stellar testnet. Apple M1 Max with 10 cores that had much else to do (a load of 27 to 50), Node 24.6.0, npm 11.5.1. The packed SDK and
+the Rust crates are of commit 30722c53. They came from this Mac, as the repository was not public yet: the file from a server on it, and
+the crates from a copy that git was told to take for https://github.com/FlybyNetwork/flyby.
+
+  10 s  npx --allow-remote=root <address>/flyby-sdk.tgz garden
+ 147 s  npm run setup, which compiles the session's compiler
+  63 s  npm run contracts, the first time
+  22 s  npm run dev, until its page was up. This deploys both contracts
+ 242 s  together
+
+Rust with both its versions was there already, and npm and cargo had many packages from before. The `stellar` tool here was 28.1.0, so npm run contracts first stopped after 2 s and said
+which it found, where, and that it needs 30. Version 30.1.0 then went into the project's .tools/bin.
+
+  On Stellar      CBJF65F7TW3VWFTGB5RJCWHPDM7G62WNSF23J64XYVB4BWBSW2DQUJSI
+  On the session  GvCN2nEBNA9phJvnwGpAX2MKai4wZ8Hh4zohv7kfHfX8
+  Hub             CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X
+
+$ node evidence/own-project.mjs
+Open the page                0.46 s   session –, Stellar 0, "A counter kept on Stellar. Hand it over to change it fast."
+Hand it over                10.25 s   session 0, Stellar 0, ""
+Add one (1)                  0.16 s   session 1, Stellar 0, ""
+Add one (2)                  0.15 s   session 2, Stellar 0, ""
+Add one (3)                  0.15 s   session 3, Stellar 0, ""
+Add one (4)                  0.17 s   session 4, Stellar 0, ""
+Add one (5)                  0.15 s   session 5, Stellar 0, ""
+Commit                       2.91 s   session 5, Stellar 5, ""
+Add one (6)                  0.16 s   session 6, Stellar 5, ""
+Bring it home               10.60 s   session –, Stellar 6, ""
+No error on the page
+
+$ node evidence/own-project.mjs
+Open the page                0.38 s   session –, Stellar 0, "A counter kept on Stellar. Hand it over to change it fast."
+Hand it over                 9.91 s   session 0, Stellar 0, ""
+Add one (1)                  0.16 s   session 1, Stellar 0, ""
+Add one (2)                  0.16 s   session 2, Stellar 0, ""
+Add one (3)                  0.15 s   session 3, Stellar 0, ""
+Add one (4)                  0.15 s   session 4, Stellar 0, ""
+Add one (5)                  0.15 s   session 5, Stellar 0, ""
+Commit                       9.75 s   session 5, Stellar 5, ""
+Add one (6)                  0.14 s   session 6, Stellar 5, ""
+Bring it home               14.10 s   session –, Stellar 6, ""
+No error on the page
+
+A second app in the same project, beside the first:
+
+   2 s  npm run new -- orchard
+   9 s  npm run contracts -- orchard
+  21 s  npm run dev -w @flyby/orchard, until its page was up, on port 5181
+
+  On Stellar      CAJRBVTTW5FYYUAV6DS4CMRJ3JZIPRCRYZRBH5LWQXTBE5ZOFS2AEXG7
+  On the session  n1pu99rY8upoxofaER5GahNkZYPFkQU8q9SMqcqSqYQ
+
+$ node evidence/own-project.mjs http://127.0.0.1:5181/
+Open the page                0.69 s   session –, Stellar 0, "A counter kept on Stellar. Hand it over to change it fast."
+Hand it over                 8.15 s   session 0, Stellar 0, ""
+Add one (1)                  0.16 s   session 1, Stellar 0, ""
+Add one (2)                  0.16 s   session 2, Stellar 0, ""
+Add one (3)                  0.15 s   session 3, Stellar 0, ""
+Add one (4)                  0.15 s   session 4, Stellar 0, ""
+Add one (5)                  0.17 s   session 5, Stellar 0, ""
+Commit                       8.58 s   session 5, Stellar 5, ""
+Add one (6)                  0.16 s   session 6, Stellar 5, ""
+Bring it home               15.11 s   session –, Stellar 6, ""
+No error on the page
