@@ -65,8 +65,8 @@ export async function openRoom(
   const home = new Standings({ ...options, contractId: saved.home });
   const engine_app = Buffer.from(engineAddress(saved.app));
   const record = await openHub(network, hub, owner).record({ app: saved.home, key: Buffer.from("room") });
-  // It is home already, and nobody could play for long.
-  if (!record.result && flyby.status.closing) return { home: saved.home, app: saved.app, code: saved.hash };
+  // It is home already or on its way, and nobody could play for long.
+  if (flyby.status.closing && (!record.result || record.result.rollback_from)) return { home: saved.home, app: saved.app, code: saved.hash };
   const delegation =
     record.result?.delegation ??
     (await (await home.open({ operator, engine_app })).signAndSend()).result.unwrap();
