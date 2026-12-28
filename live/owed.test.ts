@@ -5,7 +5,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { budget } from "../apps/budget/src/budget.ts";
 import { address, session } from "../apps/pretend.ts";
 import { predict, Predict } from "../apps/predict/src/predict.ts";
-import { predict as rounds, Predict as Rounds } from "../apps/predict/src/rounds.ts";
+import { rounds, Predict as Rounds } from "../apps/predict/src/rounds.ts";
 import { roulette, Roulette } from "../apps/roulette/src/roulette.ts";
 import { stream } from "../apps/stream/src/stream.ts";
 

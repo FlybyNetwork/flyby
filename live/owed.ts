@@ -14,7 +14,7 @@ import { exchange, Exchange } from "../apps/exchange/src/exchange.ts";
 import { past } from "../apps/past.ts";
 import { due as wonOf } from "../apps/predict/src/bet.ts";
 import { predict, Predict } from "../apps/predict/src/predict.ts";
-import { predict as rounds, Predict as Rounds } from "../apps/predict/src/rounds.ts";
+import { rounds, Predict as Rounds } from "../apps/predict/src/rounds.ts";
 import { roulette, Roulette } from "../apps/roulette/src/roulette.ts";
 import { due as paidOf, most, pays } from "../apps/roulette/src/table.ts";
 import { stream, Streams } from "../apps/stream/src/stream.ts";
