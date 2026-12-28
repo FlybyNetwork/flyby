@@ -150,6 +150,9 @@ pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); white-space: pre-w
 [data-state="part"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--flying); }
 [data-state="wrong"] #verdict { padding-left: 0.75rem; border-left: 2px solid var(--bad); }
 #proof:not([data-state="right"], [data-state="part"], [data-state="wrong"]) #shown { visibility: hidden; }
+#rolls { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+#rolls button { width: 2.375rem; min-height: 44px; padding: 0; border: 0; border-radius: 0; color: var(--soft); }
+#rolls [aria-pressed="true"] { color: var(--mine); }
 #value { display: grid; grid-template-columns: repeat(17, 1.125rem); margin-bottom: 1.4rem; }
 #value .hex { grid-column: span 2; width: 2.25rem; margin-bottom: -0.65rem; color: var(--soft); }
 #value .hex:nth-child(16n + 9) { grid-column: 2 / span 2; }
@@ -164,12 +167,12 @@ pre { padding: 0.75rem 1rem; font: 0.8125rem/1.5 var(--mono); white-space: pre-w
   .odds { width: 11.5rem; }
 }
 @media (max-width: 60rem) {
-  /* Over the bar, which is then a little further down. */
-  body:has(#offer:not([hidden])) { padding-bottom: 3.5rem; }
-  #offer { position: fixed; inset: auto 0 0; justify-content: center; gap: 0.5rem; padding: 0.35rem; background: var(--panel); border-top: 1px solid var(--edge); }
+  /* A row of its own, above the links. */
+  nav { flex-wrap: wrap; }
+  #offer { order: -1; flex: 1 0 100%; flex-wrap: wrap; justify-content: center; gap: 0 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 48rem) {
-  #offer span { display: none; }
+  #offer span { flex: 1 0 100%; text-align: center; }
   main { grid-template: "pot odds" auto "die die" 1fr "do do" auto / 1fr auto; gap: 1rem; padding: 1rem; }
   .pot, .odds { align-self: start; }
   .score { text-align: right; line-height: 1.3; }
