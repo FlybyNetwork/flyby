@@ -73,7 +73,7 @@ async function house(t: TestContext, left: object, world: World) {
     faucet: async () => calls.push("faucet"),
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
-  const reports: { job?: string }[] = [];
+  const reports: { job?: string; why?: string }[] = [];
   const stop = await startHouse(flyby, APP, file, (event) => reports.push(event));
   t.after(stop);
   await stop.opened;
@@ -133,13 +133,13 @@ test("Stellar gets the last flips once nobody plays", async (t) => {
   assert.deepEqual((await house(t, {}, { ...calm, count, isOpen: false })).calls, []);
 });
 
-test("a coin from before this program, whose count it can't read, is reported once and not asked again", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+test("a coin from before this program, whose count it can't read, is reported once, and still sends Stellar the last flips", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   // The flips, the heads, the XLM, and when and with how many Stellar was told, without the hash.
-  const { asks, reports } = await house(t, {}, { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]) });
-  for (let i = 0; i < 3; i++) {
+  const old = await house(t, {}, { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]) });
+  for (let i = 0; i < 16; i++) {
     t.mock.timers.tick(5000);
     for (let turns = 0; turns < 30; turns++) await new Promise(setImmediate);
   }
-  assert.deepEqual([asks(), reports.filter(({ job }) => job === "count").length], [1, 1]);
+  assert.deepEqual([old.asks(), old.reports.filter(({ job, why }) => job === "count" && why?.includes("decode")).length, old.calls], [1, 1, ["save", "save"]], "once a minute, as it can't know whether there are any");
 });

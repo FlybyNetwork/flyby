@@ -269,11 +269,15 @@ export class Flipper extends Account {
     const { number, before } = all[mine]!;
     if (flips < number) return;
     if (all[0]!.number < flips) return { number, flips };
-    let hash: Uint8Array = before;
     // This one as the page knows it, whatever the session says of it now.
-    hash = link(hash, flip, unhex(value));
-    for (const one of all.slice(0, mine).reverse()) if (one.number <= flips) hash = link(hash, one.flip, one.value);
-    return { number, flips, isRight: same(hash, state.subarray(32)) };
+    let hash = link(before, flip, unhex(value)), last = number, isInRow = true;
+    for (const one of all.slice(0, mine).reverse()) {
+      if (one.number > flips) break;
+      isInRow &&= one.number === ++last;
+      hash = link(hash, one.flip, one.value);
+    }
+    // The hash does not hold the numbers.
+    return { number, flips, isRight: isInRow && last === flips && same(hash, state.subarray(32)) };
   }
 }
 

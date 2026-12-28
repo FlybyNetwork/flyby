@@ -111,6 +111,10 @@ test("a flip is found in the hash that Stellar has, and one that was told otherw
     assert.deepEqual(await check(), { number: 2n, flips: BigInt(flips), isRight: true });
   }
   assert.equal((await me.onStellar({ flip, heads }, hex(bytes(1))))?.isRight, false, "another number than the proof's");
+  // The same flips, but told with other numbers.
+  log.splice(0, 5, ...told().map((one, i) => ({ ...one, event: { fields: { ...(one as { event: { fields: object } }).event.fields, number: [5n, 5n, 4n, 3n, 1n][i] } } }) as Told));
+  assert.deepEqual(await check(), { number: 3n, flips: 5n, isRight: false });
+  log.splice(0, 5, ...told());
   home.state = kept(5, bytes(9));
   assert.equal((await check())?.isRight, false);
   home.state = kept(5);

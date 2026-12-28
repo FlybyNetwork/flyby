@@ -118,10 +118,10 @@ const { on, say, draw } = buttons(
       button.ariaLabel = waits ? `${xlm(one)}, somebody waits` : null;
     });
     for (const button of document.querySelectorAll<HTMLButtonElement>(".row button")) button.disabled = busy || isWanted || !!air || !!seat;
-    const [offer, ...line] = against();
+    const [links, ...line] = against();
     write("#against span", line);
     $("take").textContent = `Take ${name(!heads)}`;
-    for (const id of ["take", "wait", "join"]) $(id).hidden = offer !== id;
+    for (const id of ["take", "wait", "join"] as const) $(id).hidden = !links.includes(id);
     $("last").replaceChildren(...past.slice(0, 5).map((one) => {
       const item = document.createElement("li");
       item.textContent = one.heads ? "H" : "T";
@@ -158,26 +158,28 @@ function speed(): string[] {
   return other ? ["Against ", other, [".", ...rest].join(" ")] : rest.length ? [rest.join(" ")] : [];
 }
 
-/** Which link there is, and before it, who has the other side: words, their address, and words. */
-function against(): [link: "take" | "wait" | "join" | "", ...line: string[]] {
-  if (!now) return [""];
-  if (seat?.app) return ["", `Your ${xlm(seat.stake)} XLM still wait in an older version of this game. Stop waiting to get them back.`];
-  if (!now.is_open) return ["", seat ? `The game is moving to Stellar right now, so nobody can join. Stop waiting to get your ${xlm(seat.stake)} XLM back.` : "The game is moving to Stellar right now."];
-  if (seat && !air) return ["", `Waiting for a person on ${name(!seat.heads)} with ${xlm(seat.stake)} XLM`];
+/** Which links there are, and before them, who has the other side: words, their address, and words. */
+function against(): [links: ("take" | "wait" | "join")[], ...line: string[]] {
+  if (!now) return [[]];
+  if (seat?.app) return [[], `Your ${xlm(seat.stake)} XLM still wait in an older version of this game. Stop waiting to get them back.`];
+  if (!now.is_open) return [[], seat ? `The game is moving to Stellar right now, so nobody can join. Stop waiting to get your ${xlm(seat.stake)} XLM back.` : "The game is moving to Stellar right now."];
+  if (seat && !air) return [[], `Waiting for a person on ${name(!seat.heads)} with ${xlm(seat.stake)} XLM`];
   if (air) {
     const other = air.flip && me.other(air.flip);
-    return other ? ["", "Against ", other] : ["", air.flip ? "Against our bot" : ""];
+    return other ? [[], "Against ", other] : [[], air.flip ? "Against our bot" : ""];
   }
   elsewhere = others().find((one) => one.stake !== stake && has(one.stake));
-  const join = elsewhere && ["join", "", toBase58(elsewhere.player), ` waits on ${name(elsewhere.heads)} with ${xlm(elsewhere.stake)} XLM.`] as const;
-  if (!has(stake)) return join ? [...join] : ["", `You have ${xlm(balance)} XLM. Pick a smaller stake.`];
+  const theirs = elsewhere && [toBase58(elsewhere.player), ` waits on ${name(elsewhere.heads)} with ${xlm(elsewhere.stake)} XLM.`] as const;
+  // Why it can't be flipped comes first, whoever waits.
+  if (!has(stake)) return theirs ? [["join"], `You have ${xlm(balance)} XLM. `, ...theirs] : [[], `You have ${xlm(balance)} XLM. Pick a smaller stake.`];
   const rival = waiting(!heads);
-  if (rival) return ["", "Against ", toBase58(rival.player), `, who waits on ${name(!heads)}`];
-  const same = waiting(heads);
-  if (same) return ["take", "", toBase58(same.player), ` waits on ${name(heads)} too.`];
-  if (join) return [...join];
-  if (signIn.who && hadFirst && balance < TOKEN) return ["wait", `You have no test XLM. Your next flip gets you ${START}.`];
-  return ["wait", stake <= now.most ? "Against our bot." : now.most >= TOKEN ? `Our bot takes up to ${xlm(now.most)} XLM right now.` : "Our bot is out of XLM right now."];
+  if (rival) return [[], "Against ", toBase58(rival.player), `, who waits on ${name(!heads)}`];
+  const bot = stake <= now.most ? "" : now.most >= TOKEN ? `Our bot takes up to ${xlm(now.most)} XLM right now.` : "Our bot is out of XLM right now.";
+  const same = waiting(heads), first = bot && `${bot} `;
+  if (same) return [["take"], first, toBase58(same.player), ` waits on ${name(heads)} too.`];
+  if (theirs) return [["join", "wait"], first, ...theirs];
+  if (signIn.who && hadFirst && balance < TOKEN) return [["wait"], `You have no test XLM. Your next flip gets you ${START}.`];
+  return [["wait"], bot || "Against our bot."];
 }
 
 /** For who cannot see it on the screen. */
@@ -258,14 +260,15 @@ async function toss(heads: boolean, on: bigint, isRide = false) {
 
 /** The newest flip of this player's that has come down. */
 let landing: Flip | undefined;
-/** Whether it had come down before that one. A slow answer can still tell of it. */
-const isOver = (flip: Flip) => !!landing && flip.at < landing.at;
+/** Whether it began before that one, or before the one in the air. A slow answer can still tell of it. */
+const isOver = (flip: Flip) => [landing, air?.flip].some((newer) => newer && flip.at < newer.at) || (!!air && !air.flip && !isOwn(flip));
 /** Shows how this player's coin landed, once. */
 async function land({ flip, heads: up }: Landed) {
   if (landing && idOf(landing) === idOf(flip)) return;
   const isIts = (one?: Sent) => one?.seed === me.seedIn(flip);
   if (isOver(flip)) {
     if (isIts(me.sent)) me.sent = undefined;
+    if (up === null) say("An earlier coin never landed, and its stake is back.");
     return;
   }
   landing = flip;
@@ -389,7 +392,7 @@ const { again } = flyby.watch({
     if (before === turn) {
       seat = mine;
       // What came of a coin shows only once it lies there.
-      if (!air) balance = done && done.heads === me.side(done.flip) ? held - 2n * done.flip.stake : held;
+      if (!air) balance = done && !isOver(done.flip) && done.heads === me.side(done.flip) ? held - 2n * done.flip.stake : held;
     }
     if (found.flip) up(found.flip);
     follow(old);
@@ -447,9 +450,8 @@ function miss(lost: Sent | Flip) {
 
 /** The session has this player's coin in the air. */
 function up(flip: Flip, isNew = false) {
-  if (landing && (idOf(flip) === idOf(landing) || isOver(flip))) return;
-  // Another tab's. What this page is sending gets refused, and then that one shows.
-  if (air && !air.flip && !isOwn(flip)) return;
+  // Also another tab's. What this page is sending gets refused, and then that one shows.
+  if ((landing && idOf(flip) === idOf(landing)) || isOver(flip)) return;
   if (!air) {
     // Somebody came for one who waited, or the page was opened just now.
     air = { heads: me.side(flip), stake: flip.stake, since: performance.now(), isTimed: isNew };
@@ -520,7 +522,7 @@ async function compare(one: Landed, value: string, isShown: () => boolean) {
       }
       const { number, flips, isRight } = all, many = (n: bigint) => n.toLocaleString("en");
       return isRight ? `This was flip ${many(number)}. Stellar keeps one hash of all ${many(flips)} so far, and your browser has just come to the same one with this flip in it.`
-        : `This was flip ${many(number)}, and the hash that Stellar has of all ${many(flips)} so far does not fit it.`;
+        : `The session says this was flip ${many(number)}, and what Stellar has of all ${many(flips)} so far does not fit that.`;
     }).catch((e) => {
       console.warn(e);
       isDone = e instanceof Told;

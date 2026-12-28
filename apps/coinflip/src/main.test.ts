@@ -271,6 +271,13 @@ test("with somebody on the same side, the link takes the other one", async () =>
   await page.read().then(page.show);
   assert.deepEqual([text("take"), part("#take").hidden, part("#wait").hidden, isOn("wait")], ["Take tails", false, true, false]);
   calls.length = 0;
+  most = 2n * X;
+  await page.read().then(page.show);
+  assert.match(text("against span"), /^Our bot takes up to 2 XLM right now\. .* waits on heads too\.$/);
+  assert.deepEqual([isOn("flip"), isOn("take")], [false, true]);
+  most = 200n * X;
+  await page.read().then(page.show);
+  calls.length = 0;
   await press("take");
   assert.deepEqual(calls, []);
   await press("flip");
@@ -332,7 +339,7 @@ test("a proof looks until Stellar has the flip, and stops once it is closed", as
   assert.equal(await asks(0), 1);
   assert.match(text("stellar"), /isn't there yet/);
   assert.equal(await asks(3000), 1);
-  assert.match(text("stellar"), /does not fit it/);
+  assert.match(text("stellar"), /does not fit that/);
   toggle("closed");
   stellar = [undefined];
   toggle("open");
@@ -439,6 +446,43 @@ test("a read that ends after a later flip has landed does not bring the older on
   assert.deepEqual([shows(), coin], [before, []]);
 });
 
+test("an older flip that is found late is in the balance, and leaves the coin in the air alone", async () => {
+  await calm();
+  // It lands at once without an answer, and the slow read that finds it ends only after the next one went up.
+  [isLost, isInstant, hide] = [true, true, true];
+  await press("flip");
+  [isLost, isInstant, hide] = [false, false, false];
+  const { flip: first } = landed as { flip: Flip };
+  const late = await page.read();
+  landed = undefined;
+  await press("flip");
+  coin.length = 0;
+  // Before the session told of the new one, and after.
+  for (const toss of [undefined, flying]) {
+    if (toss) page.take([{ toss }]);
+    page.show(late);
+    await settled();
+    assert.deepEqual([coin, text("what"), text("balance")], [[], "On heads", String(held / X)]);
+  }
+  await fall(false);
+  const after = await page.read();
+  page.show({ ...after, done: { flip: first, heads: true } });
+  await settled();
+  assert.deepEqual([text("what"), text("balance")], ["Lost", String(held / X)]);
+});
+
+test("an older coin that never landed is told also after a newer one", async () => {
+  await calm();
+  await press("flip");
+  const first = flying!;
+  await fall(true);
+  await press("flip");
+  await fall(true);
+  page.take([{ land: { flip: { ...first, at: first.at - 1n }, heads: null } }]);
+  await settled();
+  assert.deepEqual([text("what"), text("notice")], ["Won", "An earlier coin never landed, and its stake is back."]);
+});
+
 test("a page that is loaded again while the coin comes down still knows of the flip", async () => {
   await calm();
   let isDown = () => {};
@@ -458,7 +502,13 @@ test("somebody who waits with another stake is named, and one press takes the ot
   seats = [{ player: RIVAL, heads: true, stake: 10n * X }];
   await page.read().then(page.show);
   assert.match(text("against span"), /waits on heads with 10 XLM\.$/);
-  assert.deepEqual([part("#join").hidden, part("#wait").hidden, part("#stakes").children[2]!.ariaLabel, part("#stakes").children[1]!.ariaLabel], [false, true, "10, somebody waits", null]);
+  assert.deepEqual([part("#join").hidden, isOn("join"), part("#wait").hidden, isOn("wait"), part("#stakes").children[2]!.ariaLabel, part("#stakes").children[1]!.ariaLabel], [false, true, false, true, "10, somebody waits", null]);
+  most = 2n * X;
+  await page.read().then(page.show);
+  assert.match(text("against span"), /^Our bot takes up to 2 XLM right now\. .* waits on heads with 10 XLM\.$/);
+  assert.deepEqual([isOn("flip"), isOn("join"), isOn("wait")], [false, true, true]);
+  most = 200n * X;
+  await page.read().then(page.show);
   await press("join");
   assert.deepEqual([calls.filter((call) => call !== "ask"), text("flip")], [[], "Flip 10 XLM"], "it only picks");
   assert.match(text("against span"), /^Against .*, who waits on heads$/);
@@ -478,6 +528,11 @@ test("a stake that is more than they have says so, and is not offered", async ()
   pick.stake!((25n * X) as never);
   await page.read().then(page.show);
   assert.deepEqual([isOn("flip"), isOn("wait"), text("against span")], [false, false, "You have 20 XLM. Pick a smaller stake."]);
+  seats = [{ player: RIVAL, heads: true, stake: 10n * X }];
+  await page.read().then(page.show);
+  assert.match(text("against span"), /^You have 20 XLM\. .* waits on heads with 10 XLM\.$/);
+  assert.deepEqual([isOn("flip"), isOn("join"), part("#wait").hidden], [false, true, true]);
+  seats = [];
   // Whoever has not been given any yet can press, and gets it.
   isReady = false;
   await page.read().then(page.show);

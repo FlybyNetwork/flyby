@@ -125,15 +125,20 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   }
 
   /** Whether the coin is from before this program, whose count it cannot read. */
-  let isOld = false;
+  let isOld = false, toldAt = 0;
   /** Sends Stellar the flips since it was last sent the count, when no other lands to do it. */
   async function tell() {
-    if (isOld) return;
-    const now = await count.view({ ...at, args: undefined }).then((got) => got.value, (e) => {
-      isOld = isThruputError(e, "contractDecodeFailed");
-      throw e;
-    });
-    if (!now || now.flips === now.sent || Date.now() - Number(now.saved) < SAVE_MS + SPARE_MS) return;
+    if (isOld) {
+      // Nothing is sent if there is nothing new.
+      if (Date.now() - toldAt < SAVE_MS + SPARE_MS) return;
+      toldAt = Date.now();
+    } else {
+      const now = await count.view({ ...at, args: undefined }).then((got) => got.value, (e) => {
+        isOld = isThruputError(e, "contractDecodeFailed");
+        throw e;
+      });
+      if (!now || now.flips === now.sent || Date.now() - Number(now.saved) < SAVE_MS + SPARE_MS) return;
+    }
     if ((await look.view({ ...at, args: { player: me, stakes: [] } })).value.is_open) await run(wallet, send.invocation(at.address, gas()), send);
   }
 
