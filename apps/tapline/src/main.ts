@@ -474,6 +474,7 @@ const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const NO_PRICE = "No live price right now";
 const WAKING_MS = 5000;
+const ASLEEP = "Asleep, as nobody has played for a while. Move or tap to wake it";
 const LATE = "Short break: the price is late. Your squares stay.";
 const RACING = "Short break: the price moves too fast. Your squares stay.";
 /** Why nobody can tap, if so. */
@@ -629,6 +630,12 @@ async function open() {
   let noneSince: number | undefined;
   // The contract sells nothing until it has a minute of unbroken prices.
   const whyClosed = async () => {
+    // At rest a price is up to a second old, which is no break.
+    const { resting } = (await (await fetch(`${GATEWAY}/status`)).json()) as { resting?: boolean };
+    if (resting) {
+      noneSince = undefined;
+      return ASLEEP;
+    }
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (performance.now() - heard > 3000) return NO_PRICE;
     const left = value ? Number(value.since) + 60 - Math.floor(engineNow() / 1000) : 60;

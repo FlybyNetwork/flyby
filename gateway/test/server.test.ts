@@ -410,7 +410,7 @@ test("an engine that fails or hangs gives callers an error, and soon", async (t)
   }).listen(9741, "127.0.0.1");
   const node = "http://127.0.0.1:9741";
   let shown = 0;
-  const calm = { called: async () => {}, shown: () => shown++ } as unknown as ServerOptions["pace"];
+  const calm = { called: async () => {}, shown: () => shown++, resting: () => false } as unknown as ServerOptions["pace"];
   const limits = { callsPerSecond: 2000, faucetPerHour: 1 };
   const own = { port: 9623, node, pace: calm, limits, onError: () => {} };
   const close = await startServer({ ...options, ...own });
@@ -1346,4 +1346,16 @@ test("blocks are told with every call signed, except the newest", async () => {
   assert((await ask(1)).blocks.length <= 100);
   assert.deepEqual((await ask(from + 1_000_000)).blocks, []);
   for (const bad of ["0", "-1", "x", "1.5", ""]) assert.equal((await ask(bad)).status, 400);
+});
+
+test("the status says that the session rests, without waking it, and hears that something is open", async (t) => {
+  let [rests, held, called] = [true, 0, 0];
+  const pace = { ...options.pace, resting: () => rests, held: () => void held++, called: async () => void called++ };
+  t.after(await startServer({ ...options, port: 9719, pace }));
+  const ask = async (more = "") => (await fetch(`http://127.0.0.1:9719/status${more}`)).json();
+  assert.equal((await ask()).resting, true);
+  assert.deepEqual([held, called], [0, 0]);
+  rests = false;
+  assert(!("resting" in (await ask("?open"))));
+  assert.deepEqual([held, called], [1, 0]);
 });
