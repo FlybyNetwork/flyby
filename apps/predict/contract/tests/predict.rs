@@ -6,8 +6,8 @@ use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
-/// Stakes in these tests count in the smallest one there is, 0.1 XLM.
-const ONE: i128 = 1_000_000;
+/// Stakes in these tests count in the smallest one there is, 1 XLM.
+const ONE: i128 = 10_000_000;
 const FUND: i128 = 1000;
 /// Everyone who has `FUND` when a test starts. The house puts all of it into the bank.
 const PEOPLE: [&str; 4] = ["alice", "bob", "carol", "house"];
@@ -349,13 +349,13 @@ fn a_bet_starts_only_at_a_price_that_is_not_too_old() {
     g.env.advance_block();
     fails(g.try_bet("alice", true, 1), PredictError::NoPrice);
     g.price(1000, 500);
-    g.at(1000 + STALE_MS + 1);
+    g.at(1701);
     fails(g.try_bet("alice", true, 1), PredictError::NoPrice);
     g.at(4000);
     g.push(501);
     // A block sees the price of the one before it.
     fails(g.try_bet("alice", true, 1), PredictError::NoPrice);
-    g.at(4000 + STALE_MS);
+    g.at(4700);
     assert_eq!(g.bet("alice", true, 1).start, 501);
 }
 
@@ -421,7 +421,7 @@ fn a_bank_that_runs_low_takes_no_bets_and_owes_nothing_it_lacks() {
 }
 
 #[test]
-fn a_player_has_fifty_open_bets_at_most() {
+fn a_player_has_twenty_open_bets_at_most() {
     let g = Game::new();
     let bets: Vec<Bet> = (0..MOST_OPEN)
         .map(|n| g.bet("alice", n % 2 == 0, 1))
@@ -464,9 +464,9 @@ fn an_end_reads_the_newest_price_and_a_late_one_the_history() {
     g.at(ends);
     assert_eq!(settled(&g.settle(&first)), [(510, 20)]);
     g.price(ends + 50, 480);
-    g.at(g.end_of(&second) + PROMPT_MS);
+    g.at(g.end_of(&second) + 100);
     assert_eq!(settled(&g.tick(&second)), [(480, 0)]);
-    g.at(g.end_of(&third) + PROMPT_MS + 1);
+    g.at(g.end_of(&third) + 101);
     fails(g.try_settle(&third), PredictError::NotOver);
     fails(g.try_tick(&third), PredictError::NotOver);
     g.at(11_999);
@@ -515,7 +515,7 @@ fn a_bet_that_ends_as_a_second_turns_has_one_result_at_a_time() {
     assert_eq!(g.end_of(&bet), 11_999);
     g.price(11_500, 600);
     g.price(11_997, 400);
-    g.at(11_999 + PROMPT_MS);
+    g.at(12_099);
     assert_eq!(settled(&g.settle(&bet)), [(400, 0)]);
 }
 
@@ -779,6 +779,25 @@ fn stellar_is_told_of_the_newest_bets_and_of_all_the_money() {
     assert_eq!(g.task(&second), None);
 }
 
+/// The timer of a bet that somebody settles by hand may be lost, so it is set anew to tell Stellar.
+#[test]
+fn an_end_by_hand_is_told_to_stellar_too() {
+    let g = Game::new();
+    let first = g.bet("alice", true, 1);
+    g.price(4000, 500);
+    let second = g.bet("bob", true, 1);
+    assert_eq!(told(&g.end(&first, 501)).len(), 1);
+    let now = g.end_of(&second) + 50;
+    g.price(now - 1, 501);
+    let ended = g.settle(&second);
+    assert_eq!((settled(&ended), told(&ended)), (vec![(501, 2)], vec![]));
+    let due = (*g.task(&second).unwrap().due - g.start) / 1_000_000;
+    assert_eq!(due, now + RUN_MS);
+    g.at(due);
+    assert_eq!(told(&g.tick(&second))[0].counts[0], 2);
+    assert_eq!(g.task(&second), None);
+}
+
 /// Of many bets in a row, one timer at a time comes again. Should it get lost, that of a later bet does.
 #[test]
 fn one_timer_tells_stellar_and_another_takes_over_if_it_is_lost() {
@@ -943,6 +962,64 @@ fn an_open_bet_ends_even_if_storage_ran_out() {
         [vec![], vec![]]
     );
     assert_eq!(g.bank(), g.balance("predict"));
+}
+
+/// More players than one tenth of a second has blocks of 10 ms. Each block takes one end.
+#[test]
+fn of_fifteen_players_whose_bets_end_together_the_last_go_by_the_history() {
+    let g = Game::new();
+    let names: Vec<String> = (0..15).map(|n| format!("player {n}")).collect();
+    for name in &names {
+        g.env.setup_grant_storage_tokens(&who(name), 1_000_000_000);
+        let to = who(name);
+        g.run("alice", move || token().transfer(&to, 10 * ONE))
+            .assert_success();
+        g.env.advance_block();
+        g.run(name, || token().adjust_allowance(&who("predict"), 10 * ONE))
+            .assert_success();
+    }
+    g.price(1300, 500);
+    let mut open: Vec<Bet> = names.iter().map(|name| g.bet(name, true, 1)).collect();
+    // The newest price wins. The middle of the second, with this lowest one, loses.
+    g.price(11_100, 480);
+    g.price(11_300, 510);
+    let mut ended = Vec::new();
+    for block in 0..80 {
+        g.at(11_315 + block * 10);
+        let ticks: Vec<_> = open.iter().map(|bet| g.try_tick(bet)).collect();
+        let ends: Vec<_> = ticks
+            .iter()
+            .filter(|t| t.is_success())
+            .flat_map(ends_in)
+            .collect();
+        assert!(ends.len() <= 1);
+        for (bet, end, paid) in ends {
+            open.retain(|one| *one != bet);
+            ended.push((end, paid / ONE));
+        }
+    }
+    let prompt = ended.iter().filter(|one| **one == (510, 2)).count();
+    let late = ended.iter().filter(|one| **one == (495, 0)).count();
+    // The blocks from 11,315 to 11,415 ms. The last bet's tenth of a second is over at 11,416.
+    assert_eq!((prompt, late, open.len()), (11, 4, 0));
+}
+
+#[test]
+fn a_call_that_ends_all_it_can_is_far_from_the_gas_there_is() {
+    let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
+    let bets: Vec<Bet> = (0..=AT_ONCE).map(|_| g.bet("alice", true, 1)).collect();
+    g.price(g.end_of(&bets[AT_ONCE]) - 1, 501);
+    let id = bets[0].id;
+    let result = g.run("carol", move || {
+        let before = gas_remaining();
+        FlybyTasksClient::new(&who("tasks")).run(&who("predict"), id);
+        before - gas_remaining()
+    });
+    assert_eq!(settled(&result).len(), 1 + AT_ONCE);
+    let gas = result.assert_return_as::<u64>();
+    println!("{gas} for {} ends", 1 + AT_ONCE);
+    // A call has 25 million.
+    assert!(gas < 5_000_000, "{gas}");
 }
 
 #[test]
