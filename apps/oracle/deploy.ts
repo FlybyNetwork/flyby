@@ -10,8 +10,9 @@ import { parseArgs } from "node:util";
 import { clientOptions, deploy, engineAddress, friendbot, gas, lasting, NETWORKS, openFlyby, openHub, openRpc, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { Oracle } from "./src/oracle.ts";
 import { Client as StellarOracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
+import { Client as Guard } from "@flyby/sdk/bindings/stellar/guard/index.js";
 import { Client as Worth } from "@flyby/sdk/bindings/stellar/worth/index.js";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Contract, Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { REFLECTOR } from "../../gateway/src/reflector.ts";
 import { reasonOf } from "../reason.ts";
@@ -20,6 +21,7 @@ import { load, save, topUp } from "../saved.ts";
 const built = (path: string) => readFileSync(new URL(`../../contracts/${path}`, import.meta.url));
 const code = built("engine/oracle.rv32a");
 const wasm = built("stellar/flyby_oracle.wasm");
+const guardWasm = built("stellar/flyby_guard.wasm");
 const worthWasm = built("stellar/flyby_worth.wasm");
 const { values } = parseArgs({
   options: {
@@ -55,10 +57,18 @@ interface Home {
   assets?: string[];
   /** The size of its record, which stays what it was made with. */
   bytes?: number;
-  /** The example that reads it, and a transaction of that. */
+  /** The contract that compares it with other oracles. Its hash is of its code and of whom it asks. */
+  guard?: { home: string; hash: string };
+  /** The example that asks the guard, and a transaction of that. Its hash is of its code and of the guard's address. */
   worth?: { home: string; hash: string; tx?: string };
 }
 
+/** The other oracles on testnet that the guard asks: https://developers.stellar.org/docs/data/oracles/oracle-providers */
+const OTHERS = {
+  Reflector: REFLECTOR,
+  RedStone: "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+  Chainlink: "CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4",
+};
 /** Of an asset in the record, as both contracts have it. */
 const BYTES = 200;
 /** As many as the contract on the session takes, which has a test for it. */
@@ -239,43 +249,77 @@ async function takeOver() {
   return true;
 }
 
+/** Whether there are other oracles to compare ours with. Only testnet has them. */
+const isGuarded = network.passphrase === NETWORKS.testnet.passphrase;
+
+const ours = { kind: { tag: "Flyby" as const, values: undefined }, address: home };
+const others = (Object.entries(OTHERS) as [keyof typeof OTHERS, string][]).map(([tag, address]) => ({ kind: { tag, values: undefined }, address }));
+// Elsewhere ours takes the places of others too, for the example to have an answer. That guards nothing.
+const standIn = { ...ours, kind: { tag: "Reflector" as const, values: undefined } };
+const sources = isGuarded ? [ours, ...others] : [ours, standIn, standIn];
+const hashWith = (contract: Uint8Array, made: unknown) => hashOf(Buffer.concat([contract, Buffer.from(JSON.stringify(made))]));
+/** In ledgers, 10 days: with less left before Stellar archives the guard, the setup sends it a transaction, which gives it 30. */
+const RENEW = 172_800;
+async function renew() {
+  const { guard } = onStellar();
+  if (!guard) return;
+  const { entries, latestLedger } = await openRpc(network).getLedgerEntries(new Contract(guard.home).getFootprint());
+  if ((entries[0]?.liveUntilLedgerSeq ?? 0) - latestLedger > RENEW) return;
+  await (await new Guard({ ...options, contractId: guard.home }).look({ asset: "XLM" })).signAndSend({ force: true });
+}
+
+/** The guard and the example of this version, if they are on Stellar. The file may have those of an earlier one. */
+function onStellar() {
+  const guard = saved.guard?.hash === hashWith(guardWasm, sources) ? saved.guard : undefined;
+  const worth = guard && saved.worth?.hash === hashWith(worthWasm, guard.home) ? saved.worth : undefined;
+  return { guard, worth };
+}
+
 /** Has the example read the price once, for a transaction to look at. */
-async function readOnce() {
-  if (saved.worth?.hash !== hashOf(worthWasm)) {
-    // A local network has no other oracle, so there ours is compared with itself.
-    const second = network.passphrase === NETWORKS.testnet.passphrase ? REFLECTOR : home;
-    const wasmHash = await uploadCode(network, owner, worthWasm);
-    const made = await Worth.deploy({ oracle: home, second }, { ...options, wasmHash });
-    saved.worth = { home: (await made.signAndSend()).result.options.contractId, hash: hashOf(worthWasm) };
+async function readOnce(tries: number) {
+  let { guard, worth } = onStellar();
+  if (!guard) {
+    const wasmHash = await uploadCode(network, owner, guardWasm);
+    const made = await Guard.deploy({ sources }, { ...options, wasmHash });
+    saved.guard = guard = { home: (await made.signAndSend()).result.options.contractId, hash: hashWith(guardWasm, sources) };
     save(homeFile, saved);
   }
-  if (saved.worth.tx) return;
-  const example = new Worth({ ...options, contractId: saved.worth.home });
-  // A new oracle has its first price after a few ledgers.
-  for (let tries = 20; ; tries--) {
-    const asked = await example.worth({ asset: { tag: "Other", values: ["XLM"] }, amount: 1000n * TOKEN });
+  if (!worth) {
+    const wasmHash = await uploadCode(network, owner, worthWasm);
+    const made = await Worth.deploy({ guard: guard.home }, { ...options, wasmHash });
+    saved.worth = worth = { home: (await made.signAndSend()).result.options.contractId, hash: hashWith(worthWasm, guard.home) };
+    save(homeFile, saved);
+  }
+  if (worth.tx) return;
+  const example = new Worth({ ...options, contractId: worth.home });
+  // A new oracle has its first price after a few ledgers, and another may be stale for longer.
+  for (; ; tries--) {
+    const asked = await example.worth({ asset: "XLM", amount: 1000n * TOKEN });
     if (asked.result.isErr()) {
       if (tries > 1) {
         await sleep(3000);
         continue;
       }
-      // The message is what the contract has written at its error, and the one for an old price has nothing there.
-      console.log(`Oracle: its example has read no price yet. The next run tries again. The contract said: ${asked.result.unwrapErr().message || "The price is too old."}`);
+      const { answers } = (await new Guard({ ...options, contractId: guard.home }).look({ asset: "XLM" })).result;
+      console.log(`Oracle: the guard has no price for XLM now: ${answers.map((a) => `${a.source.kind.tag} ${a.state.tag.toLowerCase()}`).join(", ")}. The next run asks again.`);
       return;
     }
     // It changes nothing, so it would not be sent unless forced.
     const sent = await asked.signAndSend({ force: true });
-    console.log(`Oracle: 1,000 XLM are worth ${Number(sent.result.unwrap()) / Number(TOKEN)} dollars to ${saved.worth.home}`);
-    saved.worth.tx = sent.sendTransactionResponse!.hash;
+    console.log(`Oracle: 1,000 XLM are worth ${Number(sent.result.unwrap()) / Number(TOKEN)} dollars to ${worth.home}`);
+    worth.tx = sent.sendTransactionResponse!.hash;
     save(homeFile, saved);
     return;
   }
 }
 
 const isOn = await takeOver();
-if (isOn) await readOnce().catch((e) => console.warn(`Oracle: its example could not read a price. The next run tries again. The reason: ${reasonOf(e)}`));
+// The guard needs no session. While another has the prices, there is nothing here to wait for.
+await readOnce(isOn ? 20 : 1).then(renew).catch((e) => console.warn(`Oracle: the guard or its example is not done. The next run tries again. The reason: ${reasonOf(e)}`));
+if (!isGuarded) console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
 mkdirSync(dirname(values.out), { recursive: true });
-const said = JSON.stringify({ home, worth: saved.worth?.tx });
+// The guard before still answers when a new one could not be made.
+const said = JSON.stringify({ home, guard: isGuarded ? saved.guard?.home : undefined, worth: onStellar().worth?.tx });
 writeFileSync(values.out, said);
 if (values.served && existsSync(values.served)) writeFileSync(join(values.served, "oracle.json"), said);
 console.log(`Oracle: ${home} on Stellar, ${isOn ? `${here.app} on the session` : "not on this session"}`);
