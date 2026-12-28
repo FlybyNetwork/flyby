@@ -100,7 +100,7 @@ mock.module("../src/exchange.ts", {
     },
   },
 });
-const saved = { stellar: "11".repeat(32), engine: "22".repeat(32), app: XLM, approved: XLM };
+const saved: Record<string, string | undefined> = { stellar: "11".repeat(32), engine: "22".repeat(32), app: XLM, approved: XLM };
 mock.module("../../saved.ts", {
   namedExports: { load: () => saved, save: () => {}, gather: async () => {}, sameCode: () => {} },
 });
@@ -292,6 +292,17 @@ test("an address without a book is not kept, so the right one is taken after it"
   await start(t, more, XLM);
   assert.deepEqual([saved.app, gifts.length], [XLM, 1]);
   await assert.rejects(start(t, more, DOLLAR), /belongs to another book/);
+});
+
+test("a wrong address that was written down gives way to the right one, but a book of its own does not", async (t) => {
+  const { app, approved } = saved;
+  t.after(() => Object.assign(saved, { app, approved, home: undefined }));
+  const approve = async () => {};
+  Object.assign(saved, { app: DOLLAR, approved: undefined, home: "its record" });
+  await assert.rejects(start(t, { approve }, XLM), /belongs to another book/);
+  saved.home = undefined;
+  await start(t, { approve }, XLM);
+  assert.deepEqual([saved.app, saved.approved], [XLM, XLM]);
 });
 
 test("it does not quote on a book in other lots", async (t) => {

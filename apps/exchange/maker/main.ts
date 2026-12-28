@@ -58,5 +58,5 @@ setInterval(fill, 600_000);
 
 endAfter(() => {
   log({ kind: "taking its offers out" });
-  return maker.stop().catch((e) => log({ kind: "left offers behind", why: String(e) }));
+  return maker.stop();
 }, "its last offers may stay for up to ten seconds, and a deposit on its way is seen through at the next start");
