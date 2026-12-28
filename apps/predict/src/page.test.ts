@@ -29,6 +29,8 @@ const seen = () => { for (const does of listens) does(); };
 let ticks: (() => void)[] = [];
 /** What the server has of our computer's program. */
 let house: object = {};
+const found = async (): Promise<object> => ({ ok: true, status: 200, json: async () => house });
+let look = found;
 const page = anything({
   addEventListener: (kind: string, does: () => void) => { if (kind === "visibilitychange") listens.push(does); },
   createElement: element,
@@ -39,7 +41,7 @@ Object.assign(globalThis, {
   document: page, sessionStorage: new Store(), HTMLElement: class {}, HTMLInputElement: class {}, window: globalThis,
   location: { hostname: "localhost", hash: "", search: "", reload() {} }, history: { replaceState() {} },
   matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: () => 0, getComputedStyle: () => anything(), setInterval: (does: () => void) => ticks.push(does),
-  addEventListener() {}, fetch: async () => ({ json: async () => house }),
+  addEventListener() {}, fetch: () => look(),
 });
 register(`data:text/javascript,${encodeURIComponent(`export async function load(url, context, next) {
   return url.endsWith(".css") ? { format: "module", source: "", shortCircuit: true } : next(url, context);
@@ -239,6 +241,55 @@ test("whoever comes back after a while isn't told that our bot is gone before th
   await wait(20);
   assert.equal(offered(), "5 comes back unless somebody bets on down");
   house = {};
+});
+
+test("only an answer says that our bot is gone, and a look that failed or is from before the page rested is none", async () => {
+  let now = Number(open) * 30_000 + 1000;
+  mock.method(Date, "now", () => now);
+  mock.method(Player.prototype, "house", async () => ({ stake: [0n, 0n], has: 100n * TOKEN }));
+  const offered = () => elements.get("ifup")!.textContent;
+  const until = async (text: string) => { for (let i = 0; i < 400 && (ticks[0]!(), offered()) !== text; i++) await wait(5); assert.equal(offered(), text); };
+  const [checking, covered, alone] = ["Checking what this pays", "5 gets 10 if it rises", "5 comes back unless somebody bets on down"];
+  house = { app, bot: toBase58(address(6)), at: now };
+  const { at, again } = await visit({});
+  await again();
+  assert.equal(offered(), covered);
+  const rest = (ms: number) => {
+    page.hidden = true;
+    seen();
+    now += ms;
+    at.open += BigInt(ms / 30_000);
+    page.hidden = false;
+    seen();
+  };
+  for (const fails of [async () => { throw new TypeError("Failed to fetch"); }, async () => ({ ok: false, status: 502 })]) {
+    look = fails;
+    rest(60_000);
+    await wait(20);
+    assert.equal(offered(), checking);
+    [house, look] = [{ ...house, at: now }, found];
+    await until(covered);
+  }
+  // This one is on its way while the page rests, and brings what was so before.
+  let bring = (_: object) => {};
+  look = () => new Promise<object>((done) => { bring = done; });
+  for (const does of ticks) does();
+  const old = { ...house };
+  rest(60_000);
+  look = async () => { throw new TypeError("Failed to fetch"); };
+  bring({ ok: true, status: 200, json: async () => old });
+  await wait(20);
+  assert.equal(offered(), checking);
+  // The server has no such file, or gives a page for it.
+  for (const none of [{ ok: false, status: 404 }, { ok: true, status: 200, json: async () => JSON.parse("<!doctype html>") }]) {
+    look = async () => none;
+    await until(alone);
+    look = async () => { throw new TypeError("Failed to fetch"); };
+    rest(60_000);
+    await wait(20);
+    assert.equal(offered(), checking);
+  }
+  [house, look] = [{}, found];
 });
 
 test("the page counts on our bot for 45 seconds after its last sign of life, and until 5 seconds before bets have to be in", async () => {

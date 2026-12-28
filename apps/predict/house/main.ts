@@ -1,12 +1,11 @@
 // Runs the computer that evens out the two sides. Usage: npm run house -- [--gateway http://127.0.0.1:8787] [--dir data/dev]
 
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
 import { tell } from "../../bring.ts";
 import { load } from "../../saved.ts";
-import { startHouse } from "./house.ts";
+import { sign, startHouse } from "./house.ts";
 
 /** Between two signs of life. It looks every 15 seconds, and the page believes one for 45. */
 const EVERY_MS = 10_000;
@@ -24,23 +23,18 @@ const { app } = load<{ app?: string }>(join(values.dir, `app-${flyby.status.port
   throw new Error(`No market in ${values.dir} for this session: run deploy.ts first`);
 });
 // The page reads this to say which bets are its own, and to count on it only while it runs. Not in app.json, which every setup writes anew.
-const page = new URL("../public/", import.meta.url).pathname, file = join(page, "house.json");
-mkdirSync(page, { recursive: true });
+const page = new URL("../public/", import.meta.url);
 let bot: string | undefined, last = 0;
-function sign(at: number) {
-  writeFileSync(`${file}.new`, JSON.stringify({ app, bot, at }));
-  renameSync(`${file}.new`, file);
-  // A live page is served from where it was built.
-  tell(join("../../dist", basename(process.cwd())), file);
-}
+/** A live page is served from where it was built. */
+const show = (at: number) => tell(join("../../dist", basename(process.cwd())), sign(page, { app: app!, bot: bot!, at }));
 function alive() {
   if (!bot || Date.now() - last < EVERY_MS) return;
-  sign((last = Date.now()));
+  show((last = Date.now()));
 }
 const stop = await startHouse(flyby, app!, join(values.dir, `house-${flyby.status.port}.json`), log, alive);
 bot = stop.address;
 // Before the page is built, which takes the file along.
-sign(0);
+show(0);
 void stop.act();
 log({ kind: "ready" });
 

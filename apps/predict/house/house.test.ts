@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
 import { type Flyby, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { COVER, reply } from "../src/bet.ts";
 import { Predict } from "../src/predict.ts";
-import { startHouse } from "./house.ts";
+import { sign, startHouse } from "./house.ts";
 
 const NONE = [0n, 0n] as const;
 
@@ -28,6 +29,17 @@ test("it stays out of an empty round and an even one, and stakes no more than it
   assert.equal(reply([1000n * TOKEN, 0n], NONE, 3n * TOKEN)!.amount, 3n * TOKEN);
   // The contract takes no less than a tenth.
   assert.equal(reply([1000n * TOKEN, 0n], NONE, 0n), undefined);
+});
+
+test("its sign of life is in the page's folder, also if that has a space and an accent in its name", () => {
+  const folder = mkdtempSync(join(tmpdir(), "my dir é ")), word = { app: "a", bot: "b", at: 1 };
+  const page = new URL("public/", pathToFileURL(`${folder}/`));
+  for (const at of [1, 2]) {
+    const file = sign(page, { ...word, at });
+    assert.equal(file, join(folder, "public", "house.json"));
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...word, at });
+  }
+  assert.deepEqual([readdirSync(folder), readdirSync(join(folder, "public"))], [["public"], ["house.json"]]);
 });
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;

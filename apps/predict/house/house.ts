@@ -1,6 +1,8 @@
 // A computer that bets on the smaller side of a round until both are equal, so that whoever is right gets double.
 
 import { randomBytes } from "node:crypto";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
@@ -24,6 +26,15 @@ interface Saved {
   app?: string;
   /** What may still owe it something, also in a market that this one replaced. */
   stakes: { app: string; round: string }[];
+}
+
+/** Leaves its sign of life in the page's folder, and says in which file. */
+export function sign(page: URL, word: { app: string; bot: string; at: number }) {
+  const file = fileURLToPath(new URL("house.json", page));
+  mkdirSync(page, { recursive: true });
+  writeFileSync(`${file}.new`, JSON.stringify(word));
+  renameSync(`${file}.new`, file);
+  return file;
 }
 
 /** `alive` is told whenever it has looked at the open round, and covers what it can. */

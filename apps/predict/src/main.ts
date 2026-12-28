@@ -66,8 +66,9 @@ let house: House | undefined;
 /** When its program last gave a sign of life, on the session's clock. */
 let heard = -Infinity;
 const isNear = () => clock.now() - heard < HOUSE_MS;
-/** Whether that was asked since they last came back to this page. */
+/** Whether that was answered since they last came back to this page, and how often they did. */
 let isAsked = false;
+let returns = 0;
 /** In milliseconds: how long this player's last bet took from the press until the session had it, and a Stellar ledger on average. */
 let took: number | undefined;
 let ledger: number | undefined;
@@ -242,16 +243,28 @@ function whileSeen(ms: number, does: () => Promise<void>) {
   go();
 }
 
-/** Follows our computer's program, which may start later than this page, or stop. */
+/** Follows our computer's program, which may start later than this page, or stop. Only an answer says that it isn't there. */
 async function followHouse() {
-  try {
-    const { app, bot, at }: { app: string; bot: string; at: number } = await (await fetch("/house.json", { cache: "no-store", signal: AbortSignal.timeout(5000) })).json();
-    if (app !== contracts.app) return;
-    const isNew = !its;
-    [its, heard] = [engineAddress(bot), at];
-    if (isNew) await again();
-  } catch {} finally {
-    isAsked = true;
+  while (!document.hidden) {
+    const from = returns;
+    try {
+      const answer = await fetch("/house.json", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      if (!answer.ok && answer.status !== 404) throw new Error(`/house.json gave ${answer.status}`);
+      // Some servers give a page for what they don't have.
+      const { app, bot, at }: { app?: string; bot?: string; at?: number } = answer.ok ? await answer.json().catch((e) => { if (e instanceof SyntaxError) return {}; throw e; }) : {};
+      // Asked before the page rested, it says nothing of now.
+      if (from !== returns) continue;
+      isAsked = true;
+      if (app !== contracts.app || !bot || !at) return;
+      const isNew = !its;
+      [its, heard] = [engineAddress(bot), at];
+      if (isNew) await again();
+      return;
+    } catch (e) {
+      console.warn("Could not look for our bot:", e);
+      isAsked = false;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
   }
 }
 
@@ -316,7 +329,7 @@ async function rowOf(round: bigint) {
   const row = document.createElement("li");
   row.className = `${["up", "down", ""][Number(result.outcome)]}${closed ? "" : " quiet"}`;
   row.textContent = closed?.outcome === 2n ? "Returned" : signed(Number(result.end - result.start));
-  row.title = `${named(round)}: ${dollars(result.start)} to ${dollars(result.end)}${closed ? "" : ", no bets"}`;
+  row.title = `${named(round)}: ${result.start && result.end ? `${dollars(result.start)} to ${dollars(result.end)}` : "returned"}${closed ? "" : ", no bets"}`;
   over.set(round, row);
 }
 async function past(open: bigint) {
@@ -437,6 +450,7 @@ setInterval(() => {
 signIn.onChange(() => void again());
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
+  returns++;
   // What it knows of our computer is as old as the page's rest.
   if (!isNear()) [house, isAsked] = [undefined, false];
   draw();

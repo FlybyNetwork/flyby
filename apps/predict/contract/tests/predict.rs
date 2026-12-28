@@ -636,7 +636,9 @@ fn a_round_ends_in_a_block_with_bets_and_claims() {
         FlybyTasksClient::new(&who("tasks")).run(&who("predict"), second)
     });
     ended.assert_success();
-    assert_eq!(told(&ended).remove(0).counts, [2, 2, 0]);
+    // The money is what it was as the block began: before alice took 20 and carol staked 1.
+    let told = told(&ended).remove(0);
+    assert_eq!((told.counts, told.money), ([2, 2, 0], [40 * ONE; 2]));
     g.env.advance_block();
     assert_eq!(g.balance("predict"), 21);
 }
