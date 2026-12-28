@@ -20,7 +20,7 @@ use core::f64::consts::{PI, TAU};
 /// Bumped whenever a field of the block moves or changes meaning.
 pub const LAYOUT_VERSION: u32 = 34;
 /// Bumped whenever a rule changes what a tick does.
-pub const RULES_VERSION: u32 = 156;
+pub const RULES_VERSION: u32 = 157;
 
 pub struct Match<'a> {
     pub world: &'a World,
