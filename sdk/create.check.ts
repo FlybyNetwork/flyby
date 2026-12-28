@@ -5,12 +5,11 @@
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { renamed } from "../apps/renamed.ts";
 import { followTutorial } from "../copy.ts";
 import { pack, revOf } from "./pack.ts";
 import { FILE, fileOf } from "./src/project.ts";
@@ -41,18 +40,10 @@ async function run(folder: string, command: string, ...args: string[]) {
   const [code] = await once(spawn(command, args, { cwd: join(at, folder), env, stdio: ["ignore", "inherit", "inherit"] }), "exit");
   if (code !== 0) throw new Error(`${command} ${args.join(" ")} failed. It is still in ${at}`);
 }
-/** Another app beside the first, with a name that the SDK of the session's contracts has too. */
-function second() {
-  const apps = join(at, "garden/apps");
-  cpSync(join(apps, "garden"), join(apps, "event"), { recursive: true });
-  for (const file of readdirSync(join(apps, "event"), { recursive: true, encoding: "utf8" })) {
-    const path = join(apps, "event", file);
-    if (/\.(ts|rs|toml|json|html)$/.test(file)) writeFileSync(path, renamed(readFileSync(path, "utf8"), "garden", "event"));
-  }
-}
 try {
   await run(".", "npx", "--allow-remote=root", "--yes", url, "garden", url);
-  second();
+  // Another app beside it, with a name that the SDK of the session's contracts has too.
+  await run("garden", "npm", "run", "new", "--", "event");
   followTutorial(join(at, "garden"));
   await run("garden", "npm", "install");
   await run("garden", "npm", "run", "contracts");
@@ -69,8 +60,9 @@ try {
   if (!said) throw new Error("The quickstart no longer says what to copy");
   mkdirSync(join(at, "newer"));
   await run("newer", "npx", "--allow-remote=root", "--yes", url, "garden", url);
+  await run("newer/garden", "npm", "run", "new", "--", "event");
+  for (const name of ["garden", "event"]) cpSync(join(at, "garden/apps", name), join(at, "newer/garden/apps", name), { recursive: true, filter: (path) => !said.slice(1).includes(basename(path)) });
   const app = join(at, "newer/garden/apps/garden");
-  cpSync(join(at, "garden/apps/garden"), app, { recursive: true, filter: (path) => !said.slice(1).includes(basename(path)) });
   const page = readFileSync(join(app, "index.html"), "utf8");
   for (const [, id] of readFileSync(join(app, "src/main.ts"), "utf8").matchAll(/(?:\$|\bon)\("(\w+)"/g)) if (!page.includes(`id="${id}"`)) throw new Error(`The newer project's page has no ${id}`);
   await run("newer/garden", "npm", "run", "check");

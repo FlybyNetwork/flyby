@@ -103,6 +103,7 @@ function own(out: string) {
   for (const side of ["engine", "stellar"]) {
     const path = join(out, side, "Cargo.toml");
     writeFileSync(path, readFileSync(path, "utf8")
+      .replace(/^exclude = .*\n/m, "")
       .replace(/^members = .*$/m, `members = ["apps/*/${side === "engine" ? "contract" : "stellar"}"]`)
       .replaceAll(/\{ path = "\w+" \}/g, `{ git = "${REPOSITORY}", rev = "${rev}" }`));
     // Without our own crates, which come from GitHub or stay here.
@@ -132,6 +133,7 @@ function own(out: string) {
   const scripts = {
     setup: `cargo install thruput --version ${THRUPUT} --locked --root .tools`,
     contracts: "sh contracts/build.sh",
+    new: "flyby new",
     dev: `npm run dev -w @flyby/${name}`,
     check: "flyby link && tsc",
     postinstall: "flyby link",

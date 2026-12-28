@@ -7,6 +7,8 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import { join, relative, resolve } from "node:path";
 import { FILE, IGNORED, NAME, SDK, whyNotCalled } from "./project.ts";
 
+/** Where this SDK is installed. */
+const PROJECT = join(import.meta.dirname, "../../../..");
 const CLIENTS = "node_modules/@flyby/sdk/dist/bindings/stellar";
 
 // Older ones can't run a project's TypeScript, nor all that follows here.
@@ -14,6 +16,7 @@ if (!process.features.typescript) fail(`This needs Node 22.18 or newer, and here
 const template = join(import.meta.dirname, "../template");
 const [what = "", ...rest] = process.argv.slice(2);
 if (what === "link") link();
+else if (what === "new") add(...rest);
 else if (what === "--fill") fill(rest[0]!, rest[1]!);
 else create(what, ...rest);
 
@@ -23,15 +26,19 @@ function create(name: string, sdk = SDK, ...more: string[]) {
   if (more.length || !/^https?:\/\//.test(sdk) || !sdk.endsWith(`/${FILE}`)) fail(`It takes only a name: npx --allow-remote=root ${SDK} garden`);
   const why = whyNotCalled(name, template)
     || (existsSync(name) && `There is a ${name} here already`)
-    // Cargo reads them as patterns, and finds no app.
-    || (/[*?[]/.test(process.cwd()) && "Cargo can't build in a folder with *, ? or [ in its path, and this one has that. Go to another folder");
+    // Cargo reads the first three as patterns, and the last one parts the folders in PATH.
+    || (/[*?[:]/.test(process.cwd()) && "Cargo can't build in a folder with *, ?, [ or : in its path, and this one has that. Go to another folder");
   if (why) fail(why);
   const stop = (why: string) => {
     rmSync(name, { recursive: true, force: true });
     fail(why);
   };
   outlast();
-  mkdirSync(name);
+  try {
+    mkdirSync(name);
+  } catch {
+    fail("You can't make a folder here. Go to one that is yours");
+  }
   try {
     writeFileSync(join(name, "package.json"), "{}");
     // In a folder that belongs to a workspace, npm installs everything for that one.
@@ -54,18 +61,13 @@ function fill(name: string, sdk: string) {
   if (why) fail(why);
   cpSync(template, name, { recursive: true });
   renameSync(join(name, "apps", NAME), join(name, "apps", name));
-  for (const file of readdirSync(name, { recursive: true, encoding: "utf8" })) {
-    const path = join(name, file);
-    if (file.startsWith("node_modules") || !statSync(path).isFile()) continue;
-    const text = readFileSync(path, "utf8");
-    const own = text.replaceAll(NAME, name).replaceAll(SDK.slice(0, -4), sdk.slice(0, -4));
-    if (own !== text) writeFileSync(path, own);
-  }
+  rewrite(name, (text) => text.replaceAll(NAME, name).replaceAll(SDK.slice(0, -4), sdk.slice(0, -4)));
   // npm leaves links and .gitignore out of what it packs.
   for (const side of ["engine", "stellar"]) symlinkSync("../apps", join(name, side, "apps"));
   writeFileSync(join(name, ".gitignore"), `${IGNORED.join("\n")}\n`);
-  // With git, `npm run dev` can tell whether the contracts were changed after they were built.
-  if (spawnSync("git", ["rev-parse", "--git-dir"], { cwd: name }).status) spawnSync("git", ["init", "-q"], { cwd: name });
+  // With git, `npm run dev` can tell whether the contracts were changed after they were built. One further up may ignore the project.
+  const git = (...args: string[]) => spawnSync("git", args, { cwd: name }).status;
+  if (git("rev-parse", "--git-dir") || !git("check-ignore", "-q", "package.json")) git("init", "-q");
   outlast();
   try {
     install(name);
@@ -89,10 +91,46 @@ Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v
   apps/${name}/src         the page`);
 }
 
+/** Adds another app like the first to the project that this SDK is in: npm run new -- <name> */
+function add(name = "", ...more: string[]) {
+  process.chdir(PROJECT);
+  const why = whyNotCalled(name, template)
+    || (more.length && "It takes only a name: npm run new -- orchard")
+    || (!existsSync("engine/Cargo.lock") && "This works only in a project made with npx")
+    || (existsSync(join("apps", name)) && `There is an app called ${name} here already`)
+    || (new RegExp(`^name = "${name}"\nversion = .+\nsource`, "m").test(readFileSync("engine/Cargo.lock", "utf8")) && `Your contracts use a crate called ${name}. Choose another name`);
+  if (why) fail(why);
+  outlast();
+  const app = join("apps", name);
+  try {
+    cpSync(join(template, "apps", NAME), app, { recursive: true });
+    rewrite(app, (text) => text.replaceAll(NAME, name));
+    install(".");
+  } catch {
+    rmSync(app, { recursive: true, force: true });
+    fail(`apps/${name} couldn't be made, and nothing of it is left. You can try again`);
+  }
+  console.log(`
+Made apps/${name}.
+
+  npm run contracts -- ${name}       builds its contracts, and again after you change them
+  npm run dev -w @flyby/${name}      deploys them and serves its page`);
+}
+
+function rewrite(folder: string, change: (text: string) => string) {
+  for (const file of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
+    const path = join(folder, file);
+    if (file.startsWith("node_modules") || !statSync(path).isFile()) continue;
+    const text = readFileSync(path, "utf8");
+    const own = change(text);
+    if (own !== text) writeFileSync(path, own);
+  }
+}
+
 /** Puts each app's own client on Stellar beside the SDK's, where the same import finds it as in our repository. A new SDK comes without. */
 function link() {
   // An app's scripts run in the app's folder.
-  process.chdir(join(import.meta.dirname, "../../../.."));
+  process.chdir(PROJECT);
   // An image for a server may have only the lists of packages at first.
   if (!existsSync("apps")) return;
   for (const name of readdirSync("apps")) {

@@ -27,6 +27,7 @@ cd garden
 npm run setup        # once: the session's compiler, which takes some minutes
 npm run contracts    # again after you change a contract
 npm run dev</code></pre>
+<p>To add another app like it, with contracts of its own, run <code>npm run new -- orchard</code> in the project. <code>npm run contracts -- orchard</code> builds it, and <code>npm run dev -w @flyby/orchard</code> runs it.</p>
 <p>Some versions of npm warn that they don't know <code>allow-remote</code>. Leave it in the project's <code>.npmrc</code>, as npm 12 needs it.</p>
 <p>To add only the TypeScript SDK to a project you have:</p>
 <pre data-name="Your project"><code>npm install https://flyby.network/flyby-sdk.tgz</code></pre>
@@ -58,10 +59,10 @@ cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
 <li>The crates change with the session. In your own <code>Cargo.toml</code>, add <code>rev = "…"</code> with a commit, so that yours don't change by themselves. A project made with <code>npx</code> has that.</li>
 </ul>
 <h3 id="newer">Get a newer version</h3>
-<p>A project keeps the SDK, the crates and the engine it was made with. To get newer ones, make a new project of the same name in another folder, and copy all of <code>apps/garden</code> into it except <code>node_modules</code> and <code>package.json</code>. That takes along the page, <code>deploy.ts</code>, <code>vite.config.ts</code> and a hidden <code>.env</code>. Packages you added go into the new <code>package.json</code> with <code>npm install</code>.</p>
+<p>A project keeps the SDK, the crates and the engine it was made with. To get newer ones, make a new project of the same name in another folder, and copy all of <code>apps/garden</code> into it except <code>node_modules</code> and <code>package.json</code>. That takes along the page, <code>deploy.ts</code>, <code>vite.config.ts</code> and a hidden <code>.env</code>. Packages you added go into the new <code>package.json</code> with <code>npm install</code>. For each other app, run <code>npm run new</code> there with its name first, and copy it the same way.</p>
 <ul>
 <li>Then build the contracts and run it. If they come out different, they are deployed anew, and what users left in the old ones stays there.</li>
-<li>If something can't find <code>@flyby/sdk/bindings/stellar/garden</code>, run <code>npx flyby link</code>. <code>npm run dev</code> and <code>npm run build</code> do that themselves.</li>
+<li>If something can't find <code>@flyby/sdk/bindings/stellar/garden</code>, run <code>npm install</code>, which puts it there. <code>npm run dev</code> and <code>npm run build</code> do that themselves.</li>
 <li>Contracts run only on the engine they were built for. When we move the public session to a new engine, it starts empty, and an older project doesn't work there. The <a href="/docs/changelog/">changelog</a> says when that happens, and when Thruput's or Stellar's own SDK asks for changes in your code.</li>
 </ul>
 <p>The rest of this page is for a copy of the repository.</p>
