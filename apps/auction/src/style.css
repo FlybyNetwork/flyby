@@ -89,6 +89,7 @@ main { flex: 1; overflow-x: clip; display: grid; grid-template-columns: minmax(0
 }
 #bids i::after { top: auto; height: calc(var(--amount) * 100%); border-top: 1px solid transparent; }
 #bids span { height: 1.75rem; padding-top: 0.35rem; font-size: 0.8rem; line-height: 1.1; letter-spacing: -0.04em; color: var(--soft); }
+#bids .player { display: block; max-width: 100%; }
 #bids .shown i { border-color: transparent; }
 #bids .shown i::before { opacity: 0; }
 #bids .shown i::after { border-color: var(--soft); background: linear-gradient(#ffffff14, transparent); }

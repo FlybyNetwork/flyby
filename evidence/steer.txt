@@ -1,0 +1,21 @@
+28 December 2026, 13:16 UTC. A Mac at a home, busy with other work, playing in the public arena as its page does.
+
+$ node evidence/steer.ts https://engulf.flyby.network https://session.flyby.network 100
+each turn, in ms: 88 109 97 91 103 90 88 80 107 93 87 79 119 116 88 73 75 86 92 103 121 122 72 119 97 70 103 142 116 82 96 104 116 102 102 97 90 91 92 82 66 69 92 114 118 120 69 107 85 91 104 103 112 88 85 90 115 119 74 108 104 75 112 92 71 69 67 90 87 114 97 69 117 120 95 75 95 103 94 82 113 81 94 74 115 70 106 77 84 109 93 78 113 190 198 146 122 104 101 107
+100 turns, 100 seen in a step, median 95 ms, nine of ten within 119, worst 198
+810 gaps between steps: median 50 ms, nine of ten within 60, worst 144
+at most 7 players in the arena, of them 6 bots of ours at the end
+
+And again, 13:26 UTC:
+
+each turn, in ms: 102 97 92 98 119 133 100 116 155 80 103 99 97 78 98 78 99 79 83 107 81 94 148 89 101 76 89 100 87 95 74 103 74 113 83 94 79 76 90 92 105 93 76 75 137 101 99 107 77 98 71 111 90 109 104 122 77 99 134 99 88 117 92 94 70 71 94 111 102 73 110 116 72 76 99 113 67 121 71 94 85 68 82 89 89 127 100 86 86 118 81 114 107 91 107 108 71 80 110 75
+100 turns, 100 seen in a step, median 94 ms, nine of ten within 118, worst 155
+825 gaps between steps: median 50 ms, nine of ten within 59, worst 112
+at most 8 players in the arena, of them 6 bots of ours at the end
+
+And again, 13:27 UTC:
+
+each turn, in ms: 91 105 79 93 118 93 82 118 109 77 112 83 101 88 133 98 104 130 82 92 98 131 113 110 110 77 86 77 90 116 92 102 84 111 86 83 114 81 108 108 106 103 96 93 90 102 91 80 93 74 83 103 75 80 95 101 89 79 109 117 107 68 112 111 96 86 88 72 110 73 116 113 86 74 103 120 83 79 108 107 128 99 115 76 113 122 85 85 108 80 95 101 73 109 94 110 75 85 93 105
+100 turns, 100 seen in a step, median 96 ms, nine of ten within 116, worst 133
+827 gaps between steps: median 50 ms, nine of ten within 60, worst 87
+at most 7 players in the arena, of them 6 bots of ours at the end

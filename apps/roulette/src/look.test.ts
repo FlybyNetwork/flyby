@@ -56,3 +56,13 @@ test("the newest number has its commit looked up if the next round is on Stellar
   await turns();
   assert.match(row().textContent, /: Another number can't be ruled out\. It is in commit  of ledger 990\.$/);
 });
+
+test("only a round that is proven is shown as right, and only a proof that fails as wrong", async () => {
+  for (const [held, style] of [["only", "right"], ["unseen", ""], ["open", ""], ["wrong", "wrong"]] as const) {
+    is = held;
+    // Not the newest, so nothing is read from Stellar.
+    await look.number(1, { round: 9, numbers: [3, 7] });
+    const { verdict, limits } = proofs.sayHeld(held, 7);
+    assert.deepEqual([elements["look-verdict"]!.className, elements["look-verdict"]!.textContent, elements["look-limits"]!.textContent], [style, verdict, limits]);
+  }
+});

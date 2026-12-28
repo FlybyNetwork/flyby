@@ -8,7 +8,7 @@
   <p>Open the page in two browsers to bid against yourself.</p>
   <section id="why">
     <h2>Why a session</h2>
-    <p>The gain is in what bidders don't have to do. The operator holds the money and the key to the bids in exchange, see <a href="#limits">Limits</a>.</p>
+    <p>Bids stay hidden from other bidders and bidding closes to the second, without a second step for each bidder. The operator holds the money and the key to the bids in exchange, see <a href="#limits">Limits</a>.</p>
     <div class="wide" tabindex="0" role="region" aria-label="Here and on Stellar alone"><table class="plain"><thead><tr><th></th><th>Here</th><th>The same auction on Stellar alone</th></tr></thead><tbody>
       <tr><td>To bid</td><td>One call, no signature</td><td>A signed transaction with the deposit</td></tr>
       <tr><td>To open it</td><td>Nothing, a program does</td><td>Coming back to sign a second one, or a program with the key there too</td></tr>
@@ -62,7 +62,20 @@
 } else {
     self.give_back(auction, bidder, &amp;sale);
 }</code></pre>
-    <p>If there is such a bid, the program waits a second and a half before it opens any, and 40 milliseconds more for each further one, four seconds at most. A page whose own bid can't be read, as it was sealed for a key that is lost, can open it in that time. Any other page waits a second and a half longer than those four, in case the program is down. Both count from the sale's <code>closes</code>. If the session was away for more than three seconds, at the end or later, the contract moves that to 15 seconds after it's back. Until its timer has done so, the program waits a second and a half from its first answer on, and the pages three. If a page's call to open its bid takes over three seconds to fail, the page can wait up to three seconds longer before it tries again. After an outage in which the contract's timer doesn't run either, a page can in rare cases open its bid too early.</p>
+    <p>So the program and the pages take turns. The times count from the end of bidding:</p>
+    <ul>
+      <li><strong>0 seconds:</strong> the program opens all bids if it can read every one. If not, it waits, and a page whose own bid was sealed for a key that is lost can open it.</li>
+      <li><strong>1.5 seconds:</strong> the program gives back what it can't read and opens the rest. It waits 40 milliseconds more for each further bid it can't read, up to 4 seconds after the end.</li>
+      <li><strong>5.5 seconds:</strong> any page can open its own bid, in case the program is down.</li>
+      <li><strong>15 seconds:</strong> the contract's timer gives back what is still sealed.</li>
+    </ul>
+    <p>An outage changes that:</p>
+    <ul>
+      <li>If the session was away for more than 3 seconds, at the end or later, the contract moves the sale's <code>closes</code> to 15 seconds after it's back, and the other times move along.</li>
+      <li>Until the contract's timer has done so, the program waits 1.5 seconds from its first answer on, and the pages 3.</li>
+      <li>If a page's call to open its bid takes over 3 seconds to fail, the page can wait up to 3 seconds longer before it tries again.</li>
+      <li>If the contract's timer doesn't run after the outage either, a page can in rare cases open its bid too early.</li>
+    </ul>
   </section>
   <section id="best">
     <h2>The highest bid</h2>
@@ -92,6 +105,7 @@ sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);</code></pre>
       <li>Once you change the contracts, the program opens no more bids on the old ones, with or without <code>--replace</code>, though their page still takes bids. End the running lots first.</li>
       <li>A lot is only a name. The contract doesn't hold or deliver what's sold, it records the buyer's address on Stellar. You deliver it.</li>
       <li>There's no lowest price. If only one person bids, they buy at their bid, however low.</li>
+      <li>A seller can bid on their own lot. The contract doesn't refuse it, as a second account would get around that and nothing can tell the two apart. It works like a hidden lowest price: to win you have to beat that bid too, and you still pay only your own.</li>
       <li>Whoever bids the top price first can't be beaten. Sellers should set it well above what they expect.</li>
       <li>On our own lots the same program sells, runs two bots that bid, and has the key to every bid. The bots bid with the seller's money. What a bot bids follows from its own key and the lot's number, and each buys under an address of its own.</li>
       <li>If the operator goes silent, the sale and the money in it wait until it returns. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
