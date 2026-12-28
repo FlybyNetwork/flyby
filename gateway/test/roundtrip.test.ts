@@ -664,11 +664,41 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 2n * TOKEN }));
   const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };
   await until("the cash-out", async () => (await session.hub.paid(paid)).result === 2n * TOKEN);
-  // Nobody has to say it again: the hub's limits stay as they are.
+  // Nobody has to say it again.
   assert.equal(session.closing, true);
   await session.stop();
+  errors.length = 0;
   session = await open(join(dir, "next"));
   assert.equal(session.closing, true);
+  assert.equal((await xlmPool()).cap, 0n);
+  // Its log doesn't ask for the limit that would let deposits in again.
+  assert(!errors.some((e) => String(e).includes("The faucet brings no")), String(errors));
+  const again = async (xlm: bigint) => {
+    await session.stop();
+    session = await open(join(dir, "next"), { caps: new Map([["XLM", xlm * TOKEN], ["TESTUSD", 0n]]) });
+    return [session.closing, (await xlmPool()).cap];
+  };
+  assert.deepEqual(await again(5n), [false, 5n * TOKEN]);
+  // Without deposits, but not about to end.
+  assert.deepEqual(await again(0n), [false, 0n]);
+});
+
+test("a session doesn't start on a network that has begun again, and says so", async () => {
+  await session.stop();
+  const next = join(dir, "next");
+  const changed = async (name: string, change: (was: any) => object) => {
+    const file = join(next, name);
+    const was = load(file) as object;
+    save(file, { ...was, ...change(was) });
+    const why = await open(next).then(() => "it started", String);
+    save(file, was);
+    return why;
+  };
+  const far = `${10_000_000n << 32n}-0`;
+  assert.match(await changed("session.json", ({ progress }) => ({ progress: { ...progress, cursor: far } })), /network was reset/);
+  // The new network may have more ledgers by now than the old one had.
+  assert.match(await changed("keys.json", () => ({ payer: randomBytes(32).toString("hex") })), /doesn't know this session's accounts/);
+  session = await open(next);
 });
 
 test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {

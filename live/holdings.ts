@@ -2,22 +2,36 @@ import { openHub, readOptions, type Status } from "@flyby/sdk";
 import { contract } from "@stellar/stellar-sdk";
 
 type Token = { balance: (args: { id: string }) => Promise<{ result: bigint }> };
-type Read = { pool: (token: string) => Promise<{ deposited: bigint; paid: bigint }>; balance: (token: string) => Promise<bigint> };
+type Read = {
+  isOperator: (operator: number) => Promise<boolean>;
+  pool: (operator: number, token: string) => Promise<{ deposited: bigint; paid: bigint }>;
+  balance: (token: string) => Promise<bigint>;
+};
 
-/** What the hub's books say it holds of each token for a session, and what it really has. */
-export async function holdings({ network, hub, operator, tokens }: Pick<Status, "network" | "hub" | "operator" | "tokens">, read: Read = {
-  pool: async (token) => (await openHub(network, hub).pool({ operator, token })).result,
+const from = ({ network, hub }: Pick<Status, "network" | "hub">): Read => ({
+  isOperator: async (operator) => (await openHub(network, hub).operator({ operator })).result.isOk(),
+  pool: async (operator, token) => (await openHub(network, hub).pool({ operator, token })).result,
   balance: async (token) => {
     const client = (await contract.Client.from({ ...readOptions(network), contractId: token })) as unknown as Token;
     return (await client.balance({ id: hub })).result;
   },
-}) {
-  return Promise.all(tokens.map(async ({ symbol, stellar }) => {
+});
+
+/** What the hub's books say it holds of each of a session's tokens, for all its operators as they share one balance, and what it really has. */
+export async function holdings(session: Pick<Status, "network" | "hub" | "tokens">, read = from(session)) {
+  // The hub numbers them from 1, without a gap.
+  const operators: number[] = [];
+  while (await read.isOperator(operators.length + 1)) operators.push(operators.length + 1);
+  return Promise.all(session.tokens.map(async ({ symbol, stellar }) => {
     // A deposit or a cash-out can come between two reads, and a server can be a ledger behind.
     for (let tries = 0; ; tries++) {
-      const { deposited, paid } = await read.pool(stellar);
+      let books = 0n;
+      for (const operator of operators) {
+        const { deposited, paid } = await read.pool(operator, stellar);
+        books += deposited - paid;
+      }
       const has = await read.balance(stellar);
-      if (has >= deposited - paid || tries === 2) return { symbol, books: deposited - paid, has };
+      if (has >= books || tries === 2) return { symbol, books, has };
       await new Promise((done) => setTimeout(done, 6000));
     }
   }));

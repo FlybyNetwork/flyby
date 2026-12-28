@@ -160,6 +160,9 @@ export const remembered = ({ cursor, ledger }: Pick<Progress, "ledger" | "cursor
 export const beganAgain = ({ cursor, ledger }: Pick<Progress, "ledger" | "cursor">, latestLedger: number) =>
   (cursor ? heardUpTo(cursor) : ledger) > latestLedger + 100;
 
+export const resetText = (latestLedger: number) =>
+  `Stellar's network was reset: it is at ledger ${latestLedger}, and this session was further. Its hub and all in it are gone`;
+
 /** The last ledger whose events have all been read. */
 export function heardUpTo(cursor: string | undefined) {
   const position = /^\d+/.exec(cursor ?? "")?.[0] ?? "0";
@@ -200,6 +203,8 @@ class Bridge {
   private changed = false;
   private saveAfter = 0;
   private largest = false;
+  /** Stellar has begun again without all that is here. */
+  private isReset = false;
   private tries = 0;
   /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
   private heardAt = performance.now();
@@ -268,7 +273,15 @@ class Bridge {
     const { cursor, ledger } = this.read;
     const page = await stellar.getEvents(
       cursor ? { filters, cursor, limit: 100 } : { filters, startLedger: ledger, limit: 100 },
-    );
+    ).catch(async (e) => {
+      // It refuses a place past its last ledger.
+      const { latestLedger } = await stellar.getHealth().catch(() => { throw e; });
+      if (!beganAgain(this.read, latestLedger)) throw e;
+      if (!this.isReset) this.o.report({ kind: "stuck", what: "the link to Stellar", why: resetText(latestLedger) });
+      this.isReset = true;
+    });
+    if (!page) return;
+    this.isReset = false;
     for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
       this.read.ledger = Math.max(this.read.ledger, ledger);
@@ -558,7 +571,7 @@ class Bridge {
     const waiting = this.due();
     const ago = (at: number) => Math.round((performance.now() - at) / 1000);
     const refused = [...this.queues.values()].reduce((sum, q) => sum + q.held.size, 0);
-    return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused, heard: ago(this.heardAt) };
+    return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused, heard: ago(this.heardAt), ...(this.isReset && { reset: true }) };
   }
 
   async sendCommits() {

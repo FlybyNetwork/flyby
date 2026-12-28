@@ -357,9 +357,13 @@ test("only the limit that every session had is raised, for test XLM only", () =>
   assert.equal(raised("XLM", { ...NETWORKS.testnet, passphrase: Networks.PUBLIC }, old), old);
 });
 
-test("a session is closing for as long as the hub takes nothing for it", () => {
-  assert.equal(isClosing(new Map([["XLM", 0n], ["TESTUSD", 0n]])), true);
-  assert.equal(isClosing(new Map([["XLM", 0n], ["TESTUSD", 1n]])), false);
+test("a session is closing until a limit is set again, and one that never took deposits is not", () => {
+  const none = new Map([["XLM", 0n], ["TESTUSD", 0n]]);
+  const some = new Map([["TESTUSD", 1n]]);
+  assert.equal(isClosing({ closing: true, caps: some }, {}), true);
+  for (const caps of [undefined, new Map(), none]) assert.equal(isClosing({ caps }, { closing: true }), true);
+  assert.equal(isClosing({ caps: some }, { closing: true }), false);
+  for (const caps of [undefined, none, some]) assert.equal(isClosing({ caps }, {}), false);
 });
 
 test("a server that answers late and is then behind is asked again, and one that never comes round is given up", async () => {

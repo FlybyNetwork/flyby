@@ -844,7 +844,7 @@
               },
               "held": {
                 "type": "boolean",
-                "description": "True while nobody is paid, because Stellar holds less than the session owes. Otherwise left out"
+                "description": "True while nobody is paid, because the hub's books have less than the session owes. Otherwise left out"
               }
             }
           },
@@ -868,6 +868,10 @@
               "heard": {
                 "type": "integer",
                 "description": "Seconds since the hub's events were last read"
+              },
+              "reset": {
+                "type": "boolean",
+                "description": "True once Stellar's network has begun again, and the session's hub is gone. Otherwise left out"
               }
             }
           }

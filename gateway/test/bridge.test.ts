@@ -252,7 +252,7 @@ function open(
   const bridge = startBridge({
     held,
     isFull,
-    stellar: { getEvents: hub.getEvents },
+    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }) },
     client: engine,
     calls: hub.calls,
     wallet,
@@ -571,6 +571,29 @@ test("the link's health tells a silent Stellar from one app's refused record", a
   await until("some seconds without a landing", () => down.health().seconds >= 2);
   assert.equal(down.health().waiting, 1);
   await down.stop();
+});
+
+test("a network that begins again under a running session is told of once, and is no silent server", async () => {
+  const hub = new PretendHub();
+  const read = hub.getEvents;
+  hub.ledger = 950;
+  hub.getEvents = async () => {
+    if (hub.ledger < 1000) throw new Error("startLedger must be within the ledger range");
+    return read();
+  };
+  const b = open(hub, { ledger: 1000 });
+  const resets = () => b.events.filter((e) => e.kind === "stuck" && /was reset: it is at ledger 7,/.test(e.why)).length;
+  await until("a server that is behind", () => b.events.some((e) => e.kind === "retrying"));
+  assert.equal(b.health().reset, undefined);
+  hub.ledger = 7;
+  await until("the reset", () => b.health().reset === true);
+  const before = b.events.length;
+  await sleep(1200);
+  assert.deepEqual([resets(), b.events.length], [1, before]);
+  // It was a server far behind after all.
+  hub.ledger = 1001;
+  await until("its events again", () => b.health().reset === undefined);
+  await b.stop();
 });
 
 test("while cash-outs are held none is paid, and none is lost", async () => {
@@ -1242,8 +1265,8 @@ test("a place in Stellar's events is lost once the ledger it is in was forgotten
     assert.equal(remembered(place, 1001), false);
   }
   // A server a few ledgers behind is no other network.
-  assert.equal(beganAgain(after, 950), false);
-  assert.equal(beganAgain(after, 850), true);
+  assert.equal(beganAgain(after, 899), false);
+  assert.equal(beganAgain(after, 898), true);
   assert.equal(beganAgain({ ledger: 1000, cursor: undefined }, 850), true);
 });
 

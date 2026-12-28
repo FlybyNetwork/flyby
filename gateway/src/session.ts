@@ -8,7 +8,7 @@ import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { beganAgain, type BridgeEvent, type Progress, remembered, startBridge } from "./bridge.ts";
+import { beganAgain, type BridgeEvent, type Progress, remembered, resetText, startBridge } from "./bridge.ts";
 import {
   type Client,
   clientOptions,
@@ -101,7 +101,7 @@ export interface SessionOptions {
   caps?: Map<string, bigint>;
   /** Goes on from this number of the owner's account, which something other than this folder used. */
   takeOver?: bigint;
-  /** Take no more deposits, for good. All else goes on, so that everyone can leave. */
+  /** Take no more deposits until `caps` sets a limit again. All else goes on, so that everyone can leave. */
   closing?: boolean;
   /** Pay nobody before `hold(false)`, when someone has seen that Stellar holds what is owed. */
   holdFirst?: boolean;
@@ -133,6 +133,8 @@ interface Saved {
   isNew?: boolean;
   /** Whether its limits on the hub are ours of today, or its operator's. */
   raised?: boolean;
+  /** Whether it takes no more deposits, as it is about to end. */
+  closing?: boolean;
 }
 
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
@@ -161,7 +163,8 @@ export async function startSession(options: SessionOptions) {
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
     const file = join(dir, "session.json");
     const numbersFile = join(dir, "numbers.json");
-    if (!existsSync(file)) {
+    const isKnown = existsSync(file);
+    if (!isKnown) {
       // Those of a session that is gone, and that the new one owes nothing.
       rmSync(numbersFile, { force: true });
       save(file, await setUp(options, keys, wallet, numbersFile));
@@ -185,7 +188,7 @@ export async function startSession(options: SessionOptions) {
     // It would miss deposits, and records asked for or taken back, while the hub sent it more.
     const { oldestLedger, latestLedger } = await patiently(() => stellar.getHealth(), options.onError);
     if (beganAgain(saved.progress, latestLedger)) {
-      throw new Error(`Stellar's network was reset: it is at ledger ${latestLedger}, and this session was further. Its hub and all in it are gone. Move ${dir} away to start a new one`);
+      throw new Error(`${resetText(latestLedger)}. Move ${dir} away to start a new one`);
     }
     if (!remembered(saved.progress, oldestLedger)) {
       throw new Error(
@@ -200,7 +203,10 @@ export async function startSession(options: SessionOptions) {
     const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
-    })), options.onError);
+    })), options.onError, (e) => isKnown && isMissing(e)).catch((e) => {
+      if (!isMissing(e)) throw e;
+      throw new Error(`Stellar doesn't know this session's accounts. Either its network was reset, and the hub and all in it are gone: then move ${dir} away to start a new one. Or keys.json there is another session's`, { cause: e });
+    });
     const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
@@ -222,10 +228,16 @@ export async function startSession(options: SessionOptions) {
       // For a minute, as an order from before the start can still be on its way.
       await patiently(async () => (await (await hub.set_url({ operator, url: options.url! })).signAndSend()).result.unwrap(), options.onError, undefined, 8);
     }
+    const closing = isClosing(options, saved);
+    // Before the limits, so that a start that fails between them still ends closed.
+    if (closing && !saved.closing) {
+      saved.closing = true;
+      save(file, saved);
+    }
     let isRaised = true;
     const caps = new Map<string, bigint>();
     for (const { symbol, stellar: token } of saved.tokens) {
-      const asked = options.closing ? 0n : options.caps?.get(symbol);
+      const asked = closing ? 0n : options.caps?.get(symbol);
       const { cap } = (await patiently(() => hub.pool({ operator, token }), options.onError)).result;
       // On the hub, so that it counts for every program that would send a deposit.
       const wanted = asked ?? (saved.raised ? cap : raised(symbol, net, cap));
@@ -242,8 +254,9 @@ export async function startSession(options: SessionOptions) {
       }));
     }
     // Once, as from then on the old limit is one that its operator chose.
-    if (!options.closing && !saved.raised && isRaised) {
-      saved.raised = true;
+    if (!closing && ((!saved.raised && isRaised) || saved.closing)) {
+      saved.raised ||= isRaised;
+      saved.closing = false;
       save(file, saved);
     }
     const port = engineAddress(saved.port);
@@ -321,7 +334,7 @@ export async function startSession(options: SessionOptions) {
     const stocked = (token: typeof dollar, unit: bigint, enough: bigint, full = enough, most = unit, before = async (_amount: bigint) => {}) => {
       const [limit, least] = [caps.get(token.symbol)!, leastLimit(unit, enough)];
       if (limit < least) {
-        if (!options.closing) options.onError(new Error(`The faucet brings no ${token.symbol}: the hub may hold ${limit / TOKEN} for this session, and that takes a limit of ${least / TOKEN} or more`));
+        if (!closing) options.onError(new Error(`The faucet brings no ${token.symbol}: the hub may hold ${limit / TOKEN} for this session, and that takes a limit of ${least / TOKEN} or more`));
         return;
       }
       const held = () => balanceOf(client, token.engine, wallet.account.address);
@@ -403,7 +416,7 @@ export async function startSession(options: SessionOptions) {
       random,
       keys: passes,
       tokens,
-      closing: isClosing(caps),
+      closing,
       owes: () => payments.owes(),
       cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
       link: bridge.health,
@@ -443,8 +456,12 @@ export function orderSize({ has, enough, full, unit, most, room }: Record<"has" 
   return amount > 0n ? amount : 0n;
 }
 
-/** Whether the hub takes no deposit any more, by its limits: a start without `--closing` leaves them at nothing. */
-export const isClosing = (caps: Map<string, bigint>) => [...caps.values()].every((cap) => cap === 0n);
+/** Whether a session takes no more deposits: from a start with `--closing` until one whose `--cap` lets the hub hold something. */
+export const isClosing = ({ closing, caps }: Pick<SessionOptions, "closing" | "caps">, saved: Pick<Saved, "closing">) =>
+  Boolean(closing || (saved.closing && ![...(caps?.values() ?? [])].some((cap) => cap > 0n)));
+
+/** Accounts stay for good, so one that was there is missing only on another network, or on one that has begun again. */
+const isMissing = (e: unknown) => e instanceof Error && e.message.startsWith("Account not found");
 
 /** What a limit on the hub should be now. Only the one that every session used to get is raised,
  * as any other was set by the session's operator. */
