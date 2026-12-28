@@ -6,6 +6,9 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import { launch } from "../launch.ts";
 import { Auction } from "./src/auction.ts";
 
+if (process.argv.includes("--replace")) {
+  console.log("If something is still for sale in the contracts this replaces, our program opens no more bids there. Each that nobody opens goes back whole.");
+}
 await launch({
   stellar: "flyby_auction",
   engine: "auction.rv32a",

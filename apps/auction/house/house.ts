@@ -59,10 +59,12 @@ export function plan(key: string, app: string, auction: string) {
   };
 }
 
-export async function startHouse(flyby: Flyby, { app, home, isOld = false }: { app: string; home: string; isOld?: boolean }, file: string, report: (event: object) => void, isAlone = () => false) {
+export async function startHouse(flyby: Flyby, { app, home }: { app: string; home: string }, file: string, report: (event: object) => void, isAlone = () => false) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), bidders: [{ engine: seed() }, { engine: seed() }], lots: [] }));
   const store = () => save(file, saved);
+  // What it bid on a contract that was replaced comes back by itself.
+  saved.lots = saved.lots.filter((lot) => lot.app === app);
   const { client, status } = flyby;
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
   const wallets = saved.bidders.map(({ engine }) => flyby.wallet(Buffer.from(engine, "hex")));
@@ -117,7 +119,7 @@ export async function startHouse(flyby: Flyby, { app, home, isOld = false }: { a
       // It may be called off before.
       if (left > 0) return Date.now() + Math.min(left, 30_000);
     }
-    if (saved.lots.filter((lot) => lot.app === app).length >= LOTS) return Date.now() + 30_000;
+    if (saved.lots.length >= LOTS) return Date.now() + 30_000;
     await flyby.hasRoom();
     const title = NAMES[Number(count % BigInt(NAMES.length))]!;
     const id = (await (await shop.open({ seller: owner.publicKey(), title, top: MOST, time_ms: LENGTH_MS })).signAndSend()).result.unwrap();
@@ -132,7 +134,10 @@ export async function startHouse(flyby: Flyby, { app, home, isOld = false }: { a
   async function step({ app: of, auction: number, at }: Saved["lots"][number], i: number) {
     const [wallet, address, auction] = [wallets[i]!, engineAddress(of), BigInt(number)];
     const me = wallet.account.address;
-    const { value: sale } = await saleOf.view({ client, address, args: { auction } });
+    const [{ value: sale }, { value: mine }] = await Promise.all([
+      saleOf.view({ client, address, args: { auction } }),
+      bidOf.view({ client, address, args: { auction, bidder: me } }),
+    ]);
     const now = Date.now();
     if (!sale) return now - at > LOST_MS ? undefined : now + 1000;
     if (sale.over) return;
@@ -141,8 +146,6 @@ export async function startHouse(flyby: Flyby, { app, home, isOld = false }: { a
       await run(wallet, settle.invocation(address, gas(), { auction }), settle);
       return now + LOOK_MS;
     }
-    if (isOld) return Math.max(ms(sale.closes), now) + LOOK_MS;
-    const { value: mine } = await bidOf.view({ client, address, args: { auction, bidder: me } });
     const [{ amount, salt, bidMs }, ends] = [plan(saved.bidders[i]!.engine, of, number), ms(sale.ends)];
     if (mine || now >= ends) return Math.max(ends, now) + LOOK_MS;
     const due = ends - LENGTH_MS + bidMs;
@@ -166,8 +169,7 @@ export async function startHouse(flyby: Flyby, { app, home, isOld = false }: { a
         if (Date.now() < (due.get(name) ?? 0)) continue;
         due.set(name, await step(lot, i).then((next) => next ?? Infinity, (e) => {
           failed(`lot ${name}`, e);
-          // A contract from before may be laid out in another way.
-          return Date.now() - lot.at > LOST_MS ? Infinity : Date.now() + (lot.app === app ? LOOK_MS : 60_000);
+          return Date.now() - lot.at > LOST_MS ? Infinity : Date.now() + LOOK_MS;
         }));
       }
       if (names.some((name) => due.get(name) !== Infinity)) continue;

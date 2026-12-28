@@ -468,15 +468,12 @@ fn a_lot_full_of_bids_is_opened_in_one_call_and_the_highest_wins() {
 }
 
 #[test]
-fn everyone_gets_everything_back_however_many_pages_they_fill() {
-    let crowd = &crowd()[..PAGE as usize + 1];
+fn a_lot_full_of_bids_that_nobody_opened_gives_them_all_back() {
+    let crowd = &crowd()[..FULL];
     let h = House::full(crowd);
-    let off = || {
-        let app = FlybyAppClient::new(&who("auction"));
-        app.flyby_release(ID)
-    };
-    h.run("operator", off).assert_success();
-    h.leap(1);
+    // The timer does it.
+    h.at(TIME + OPENING_MS + 2 * BEAT);
+    assert!(h.sale().over);
     assert_eq!(h.balance("auction"), 0);
     for (name, _) in crowd {
         assert_eq!(h.balance(name), TOP);

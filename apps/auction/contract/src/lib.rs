@@ -30,8 +30,8 @@ pub const MOST_STALLS: u32 = 3;
 pub const LEAST: i128 = 10_000_000;
 /// How long bids can be opened. It is over sooner once all of them are.
 pub const OPENING_MS: u64 = 15_000;
-/// One call surely opens as many, so who wins never hangs on how many bids there are. They take a third of its gas, and most of
-/// the 64 KB of memory that it has: see `costs` in tests/auction.rs.
+/// One call surely opens or gives back as many, so who wins never hangs on how many bids there are. They take a third of its gas,
+/// and most of the 64 KB of memory that it has: see `costs` in tests/auction.rs.
 pub const MOST_BIDS: u32 = 150;
 /// How many bidders fit in one answer of the session, which has 1,024 bytes at most.
 pub const PAGE: u32 = 30;

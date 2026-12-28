@@ -1,13 +1,11 @@
 // Runs what opens the bids, the seller, and the computers that bid. Usage: npm run house -- [--gateway http://127.0.0.1:8787] [--dir data/dev]
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { engineAddress, openFlyby } from "@flyby/sdk";
-import { isThruputError } from "@thruputchain/client";
+import { openFlyby } from "@flyby/sdk";
 import { watchRest } from "../../rest.ts";
-import { load } from "../../saved.ts";
-import { Auction } from "../src/auction.ts";
+import { load, sameCode } from "../../saved.ts";
 import { startHouse } from "./house.ts";
 import { startOpener } from "./opener.ts";
 
@@ -20,24 +18,26 @@ const { values } = parseArgs({
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 const flyby = await openFlyby(values.gateway, { background: true });
 // Not from the page's file, which more than one setup writes.
-const { app, home, engine } = load<{ app?: string; home?: string; engine: string }>(join(values.dir, `app-${flyby.status.port}.json`), () => {
+const deployed = load<{ app?: string; home?: string; engine: string; hash?: string }>(join(values.dir, `app-${flyby.status.port}.json`), () => {
   throw new Error(`No auctions in ${values.dir} for this session: run deploy.ts first`);
 });
+const { app, home, engine } = deployed;
+const [engineFile, stellarFile] = ["auction.rv32a", "flyby_auction"];
+const code = [`engine/${engineFile}`, `stellar/${stellarFile}.wasm`].map((path) => readFileSync(new URL(`../../../contracts/${path}`, import.meta.url)));
+let isOld = false;
+sameCode(deployed, code, () => { isOld = true; });
+if (isOld) {
+  log({ kind: "ready", app, note: "Nothing is sold and no bid is opened: this version needs its own contracts. Run deploy.ts with --replace, and then start this again" });
+  // One that ends would only be started again.
+  setInterval(() => {}, 2 ** 30);
+  await new Promise(() => {});
+}
 // Whoever deployed the contract.
 const wallet = flyby.wallet(Buffer.from(engine, "hex"));
-const houseFile = join(values.dir, `house-${flyby.status.port}.json`);
-const { lots }: { lots: { app: string }[] } = existsSync(houseFile) ? JSON.parse(readFileSync(houseFile, "utf8")) : { lots: [] };
-// Where the house still sells, others may too.
-const replaced = new Set(lots.map((lot) => lot.app).filter((other) => other !== app));
-const stopOpener = await startOpener(flyby, [app!, ...replaced], wallet, join(values.dir, `opener-${flyby.status.port}.json`), log);
+const stopOpener = await startOpener(flyby, app!, wallet, join(values.dir, `opener-${flyby.status.port}.json`), log);
 // It opens all within a second, for which the session has to be awake.
 const rest = watchRest(values.gateway, stopOpener.isDue);
-const isOld = await Auction.v0_1.bidders.view({ client: flyby.client, address: engineAddress(app!), args: { auction: 0n, page: 0n } }).then(() => false, (e) => {
-  if (isThruputError(e, "contractViewFailed")) return true;
-  throw e;
-});
-if (isOld) log({ kind: "old contract", app, note: "It is from before this code. Bids on it are still opened, but no computer bids. To use the new one: node deploy.ts --replace" });
-const stop = await startHouse(flyby, { app: app!, home: home!, isOld }, houseFile, log, rest.rests);
+const stop = await startHouse(flyby, { app: app!, home: home! }, join(values.dir, `house-${flyby.status.port}.json`), log, rest.rests);
 // The page reads this to label them. Not in app.json, which every setup writes anew.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
