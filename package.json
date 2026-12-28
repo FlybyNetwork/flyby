@@ -13,6 +13,7 @@
     "check": "tsc && tsc -p apps/holdfast/page",
     "check:tutorial": "node site/first-app.check.ts",
     "check:templates": "node templates.check.ts",
+    "check:create": "node sdk/create.check.ts",
     "test": "npm test --workspaces --if-present"
   },
   "overrides": { "axios": "1.23.0" },

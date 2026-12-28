@@ -27,6 +27,7 @@ fi
 for app in $apps; do
   if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi
 done
+mkdir -p contracts/engine contracts/stellar
 
 if [ $# -eq 0 ]; then
   (cd stellar && stellar contract build)
@@ -61,6 +62,6 @@ done
 now=$(sh contracts/sources.sh)
 if [ $# -gt 0 ]; then
   built=" apps/$1/| contracts/"
-  now=$(echo "$now" | grep -E "$built"; grep -vE "$built" contracts/sources.txt)
+  now=$(echo "$now" | grep -E "$built"; grep -vE "$built" contracts/sources.txt || true)
 fi
 echo "$now" | LC_ALL=C sort -k2 > contracts/sources.txt

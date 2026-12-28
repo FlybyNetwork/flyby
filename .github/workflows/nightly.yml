@@ -1,5 +1,5 @@
 name: nightly
-# What takes too long for every change: the tutorial word for word, and an app made from every template.
+# What takes too long for every change: the tutorial word for word, an app made from every template, and a project made with npx.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -15,7 +15,9 @@ jobs:
       STELLAR_CLI: 30.1.0
       STELLAR_CLI_SHA256: 3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b
     steps:
+      # All of its history, as cargo refuses a clone without it.
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - uses: actions/cache@v4
@@ -34,3 +36,5 @@ jobs:
       # Also after a tutorial that failed.
       - if: ${{ !cancelled() }}
         run: npm run check:templates
+      - if: ${{ !cancelled() }}
+        run: npm run check:create

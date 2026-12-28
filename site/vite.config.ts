@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { defineConfig, loadEnv } from "vite";
 import { named } from "../apps/cell.ts";
 import { license, server } from "../apps/preview.ts";
+import { FILE, pack } from "../sdk/pack.ts";
 import { FOOTER, HEADER, PREVIEW } from "./src/frame.ts";
 import { dress, PAGES, searchable } from "./src/manual.ts";
 
@@ -31,6 +32,12 @@ export default defineConfig(({ mode }) => ({
         emit(".well-known/agent-skills/index.json", JSON.stringify({ $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json", skills }, null, 2));
         const urls = [...MAIN, ...PAGES.map(({ path }) => path.slice(1))].map((path) => `<url><loc>https://flyby.network/${path}</loc></url>`);
         emit("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`);
+      },
+    },
+    {
+      name: "sdk",
+      generateBundle() {
+        this.emitFile({ type: "asset", fileName: FILE, source: pack() });
       },
     },
     {
