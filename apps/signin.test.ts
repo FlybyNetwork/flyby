@@ -393,6 +393,23 @@ test("a guest whose account is another's game here hears after the page started 
   assert.equal(stored()["app-test-keys"], guest.keys, "and is there for whoever signs in next");
 });
 
+test("the menu says how to have the money back while there is some, and nothing in an app without money", async () => {
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  let left: string | undefined = "$12.00";
+  const line = async (more: Partial<SignInOptions>) => {
+    await open(undefined, undefined, { stays: () => left, ...more });
+    const menu = body.all.findLast(({ id }) => id === "sign-menu")!;
+    (menu.onbeforetoggle as (e: object) => void)({ newState: "open" });
+    const { hidden, textContent } = menu.all.find(({ className }) => className === "sign-keep")!;
+    return hidden ? undefined : textContent;
+  };
+  const keeps = "Your dollars are kept by this browser.";
+  assert.equal(await line({ keeps }), keeps);
+  assert.equal(await line({}), undefined);
+  left = undefined;
+  assert.equal(await line({ keeps }), undefined);
+});
+
 test("a guest whose keys went to another account while the tab slept is not told that they wait here", async () => {
   await open(undefined, undefined, { stays: () => "A pot of 30" });
   const keys = stored()["app-test-keys"]!;

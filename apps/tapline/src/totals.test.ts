@@ -49,7 +49,7 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   const totals = { taps: 1234n, staked: 90_000_000n, paid: 55_700_000n, held: 20_034_300_000n, owed: 0n, since: 1_798_000_000n, ...PROOF };
   let settled = 1234n;
   t.mock.method(Tapline.v0_1.totals, "view", async () => ({ value: { taps: settled } }));
-  const lent = () => look(session, app, async () => ({ totals, isLent: true, now: NOW }));
+  const lent = () => look(session, app, async () => ({ totals, isRefused: false, isLent: true, now: NOW }));
   assert.deepEqual(await lent(), { home, totals, note: undefined });
   settled = 1236n;
   assert.match((await lent()).note!, /taken over none since, and the session says that it settled 2 more/);
@@ -79,12 +79,17 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
     totals.until = BigInt(NOW - 600);
     assert.match((await lent()).note!, /taken over none since/);
   }
+  settled = totals.taps;
   const cases: [string, RegExp, Awaited<ReturnType<typeof look>>][] = [
-    ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isLent: false, now: NOW }))],
-    ["not lent", /doesn't have the record yet/, await look(session, app, async () => ({ totals: undefined, isLent: false, now: NOW }))],
-    ["not told", /nothing is written yet/, await look(session, app, async () => ({ totals: undefined, isLent: true, now: NOW }))],
+    ["home again", /last totals from before/, await look(session, app, async () => ({ totals, isRefused: false, isLent: false, now: NOW }))],
+    ["not lent", /doesn't have the record yet/, await look(session, app, async () => ({ totals: undefined, isRefused: false, isLent: false, now: NOW }))],
+    ["not told", /nothing is written yet/, await look(session, app, async () => ({ totals: undefined, isRefused: false, isLent: true, now: NOW }))],
     // The five fields of before, as today's client reads them: by their place.
-    ["an older contract", /older one, which this page can't read/, await look(session, app, async () => ({ totals: { from: 5n, held: 4n, owed: 3n, paid: 2n, prices: 1n } as never, isLent: true, now: NOW }))],
+    ["an older contract", /older one, which this page can't read/, await look(session, app, async () => ({ totals: { from: 5n, held: 4n, owed: 3n, paid: 2n, prices: 1n } as never, isRefused: false, isLent: true, now: NOW }))],
+    ["refused", /refused a report of this board's totals\. No new squares/, await look(session, app, async () => ({ totals, isRefused: true, isLent: true, now: NOW }))],
+    ["refused from the start", /refused a report of this board's totals and has none yet\. No new squares/, await look(session, app, async () => ({ totals: undefined, isRefused: true, isLent: true, now: NOW }))],
+    ["perhaps refused", /^Stellar didn't say whether it refused/, await look(session, app, async () => ({ totals, isRefused: undefined, isLent: true, now: NOW }))],
+    ["perhaps refused from the start", /^nothing is written yet, and Stellar didn't say/, await look(session, app, async () => ({ totals: undefined, isRefused: undefined, isLent: true, now: NOW }))],
     ["Stellar is down", /Stellar didn't answer/, await look(session, app, async () => Promise.reject(new Error("offline")))],
     ["no session", /session didn't answer/, await look(Promise.reject(new Error("offline")), app)],
     ["no such board", /doesn't know where that board is/, await look(session, undefined)],

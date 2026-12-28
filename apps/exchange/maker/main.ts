@@ -8,6 +8,8 @@ import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Exchange } from "../src/exchange.ts";
+import { holdFolder } from "../../../gateway/src/node.ts";
+import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
 import { startMaker } from "./maker.ts";
@@ -30,6 +32,9 @@ for (const [name, value] of Object.entries(settings)) {
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator } = flyby.status;
+mkdirSync(values.dir, { recursive: true, mode: 0o700 });
+// Two with one key would take back each other's offers.
+process.once("exit", holdFolder(values.dir, "maker"));
 const maker = await startMaker(flyby, {
   file: join(values.dir, `maker-${flyby.status.port}.json`),
   app: values.app,
@@ -51,9 +56,7 @@ const fill = () =>
 fill();
 setInterval(fill, 600_000);
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, async () => {
-    await maker.stop().catch((e) => log({ kind: "left offers behind", why: String(e) }));
-    process.exit(0);
-  });
-}
+endAfter(() => {
+  log({ kind: "taking its offers out" });
+  return maker.stop().catch((e) => log({ kind: "left offers behind", why: String(e) }));
+}, "its last offers may stay for up to ten seconds, and a deposit on its way is seen through at the next start");

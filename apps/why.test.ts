@@ -33,6 +33,8 @@ test("whatever Stellar or its faucet did, it is said in words with something to 
     [new Error("Transaction failed! Cannot parse result."), /failed, so nothing changed\. Try again/],
     [new Error("The token refused: the balance is too low"), /too little for that. Try a smaller amount/],
     [new Error("The token refused: the account has no trustline for it"), /approve it in your wallet/],
+    // Of dollars as well as of XLM.
+    [new Error("The hub refused: OverCap"), /^The session holds as much of this token as it may, so it can't take more/],
     [new Error("StillRolling"), /look at what you have/],
     [new TooLittle(), /too little XLM.*try again/],
   ] as const;

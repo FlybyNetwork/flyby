@@ -4,6 +4,7 @@
 
 import { parseArgs } from "node:util";
 import { NETWORKS } from "@flyby/sdk";
+import { endAfter } from "../../apps/ending.ts";
 import { startMember } from "./member.ts";
 
 const { values } = parseArgs({
@@ -35,6 +36,4 @@ const member = await startMember({
   },
 });
 report({ kind: "ready", url: member.url, key: member.key });
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => void member.stop().then(() => process.exit(0)));
-}
+endAfter(member.stop, "its engine may still be running, and the next start ends that");

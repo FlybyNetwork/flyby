@@ -45,7 +45,7 @@ pub const SPOTS: u32 = 49;
 /// How many numbers the table on Stellar remembers.
 pub const KEPT: usize = 20;
 const NONE: u8 = 255;
-const SIZE: usize = 48 + KEPT + 32;
+const SIZE: usize = 48 + KEPT + 32 + 32;
 const REDS: [u8; 18] = [
     1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
 ];
@@ -164,6 +164,10 @@ pub struct Roulette {
     bank: Balance,
     /// How many times `SEAT` the bank has set aside, by round.
     seats: Map<u64, Balance>,
+    /// The same for all rounds that are not over.
+    aside: Balance,
+    /// What the rounds that are over pay, and nobody collected yet.
+    owed: Balance,
     /// What can still be bet, by round and spot. Balances, so any number of players can bet in one block.
     rooms: Map<(u64, u32), Balance>,
     balls: Map<u64, Value<Ball>>,
@@ -249,6 +253,10 @@ struct Table {
     numbers: [u8; KEPT],
     /// Of the newest round.
     digest: [u8; 32],
+    /// All that is the bank's, also what it has set aside, and what players have not collected yet of the rounds that are over.
+    /// The rest of what the contract holds are the bets of rounds that are not.
+    bank: i128,
+    owed: i128,
 }
 
 impl Table {
@@ -263,6 +271,8 @@ impl Table {
                 paid: 0,
                 numbers: [NONE; KEPT],
                 digest: [0; 32],
+                bank: 0,
+                owed: 0,
             };
         };
         let whole = |at: usize| u64::from_be_bytes(core::array::from_fn(|i| bytes[at + i]));
@@ -274,6 +284,8 @@ impl Table {
             paid: amount(32),
             numbers: core::array::from_fn(|i| bytes[48 + i]),
             digest: core::array::from_fn(|i| bytes[48 + KEPT + i]),
+            bank: amount(80 + KEPT),
+            owed: amount(96 + KEPT),
         }
     }
 
@@ -284,7 +296,9 @@ impl Table {
         bytes[16..32].copy_from_slice(&self.staked.to_be_bytes());
         bytes[32..48].copy_from_slice(&self.paid.to_be_bytes());
         bytes[48..48 + KEPT].copy_from_slice(&self.numbers);
-        bytes[48 + KEPT..].copy_from_slice(&self.digest);
+        bytes[48 + KEPT..80 + KEPT].copy_from_slice(&self.digest);
+        bytes[80 + KEPT..96 + KEPT].copy_from_slice(&self.bank.to_be_bytes());
+        bytes[96 + KEPT..].copy_from_slice(&self.owed.to_be_bytes());
         let state = bytes.as_slice().try_into().ok();
         state.or_throw(RouletteError::WrongTable)
     }
@@ -326,8 +340,26 @@ impl Roulette {
         self.seats.at_mut(&round).delete_exclusive();
         self.players.at_mut(&round).delete_exclusive();
         self.balls.at_mut(&round).delete_exclusive();
+        self.free(seats);
         self.bank.increase(seats * SEAT);
         true
+    }
+
+    /// Notes that a round for which the bank set so much aside is over.
+    fn free(&mut self, seats: i128) {
+        self.aside
+            .try_decrease(seats)
+            .or_throw(RouletteError::BankTooSmall);
+    }
+
+    /// The table with the amounts as they are now.
+    fn counted(&self, table: Table) -> State {
+        Table {
+            bank: self.bank.get() + self.aside.get() * SEAT,
+            owed: self.owed.get(),
+            ..table
+        }
+        .encode()
     }
 
     /// Notes that a player's bets on so many spots are gone, and tells whether those were the last.
@@ -372,6 +404,7 @@ impl Roulette {
             .try_decrease(seats * SEAT)
             .or_throw(RouletteError::BankTooSmall);
         self.seats.at_mut(&round).increase(seats);
+        self.aside.increase(seats);
         for spot in 0..SPOTS {
             self.rooms
                 .at_mut(&(round, spot))
@@ -411,7 +444,9 @@ impl Roulette {
         if newest.is_none_or(|newest| newest.round < round) {
             self.laid.set_exclusive(&laid);
         }
+        self.free(seats);
         self.bank.increase(seats * SEAT + staked - paid);
+        self.owed.increase(paid);
         log_event(&BallEvent {
             round,
             ball,
@@ -430,7 +465,7 @@ impl Roulette {
             table.numbers[0] = number(&value) as u8;
             table.digest = digest(&get_current_address(), round, &self.key.get(), &value);
         }
-        let state = table.encode();
+        let state = self.counted(table);
         self.last.set_exclusive(&state);
         self.config.get().port.client().commit(delegation, state);
     }
@@ -453,6 +488,11 @@ impl Roulette {
 
     pub fn bank(&self) -> i128 {
         self.bank.get()
+    }
+
+    /// What players won or get back from rounds that are over, and have not collected yet.
+    pub fn owed(&self) -> i128 {
+        self.owed.get()
     }
 
     /// The ball of a round, once someone bet on it. None if they took it all back.
@@ -631,6 +671,9 @@ impl Roulette {
         ensure(found > 0, RouletteError::NothingToCollect);
         self.leave(round, &player, found);
         if due > 0 {
+            self.owed
+                .try_decrease(due)
+                .or_throw(RouletteError::NothingToCollect);
             let token = self.config.get().token;
             token.client().transfer(&player, due);
         }
@@ -669,7 +712,14 @@ impl FlybyApp for Roulette {
         );
         ensure(self.here() == Some(delegation), RouletteError::WrongTable);
         self.here.set_exclusive(&false);
-        port.client().release(delegation, self.last.get());
+        let last = self.last.get();
+        // Some of what the last ball paid may be collected by now.
+        let state = if last.is_empty() {
+            last
+        } else {
+            self.counted(Table::decode(&last))
+        };
+        port.client().release(delegation, state);
     }
 }
 
