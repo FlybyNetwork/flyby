@@ -26,7 +26,7 @@ export declare const Error: {
  */
 export interface Stream {
     /**
-     * All that was earned. None while it runs, and if the session never said.
+     * All that was earned. None while it runs, and if the session never said an amount.
      */
     earned: bigint | null;
     /**
