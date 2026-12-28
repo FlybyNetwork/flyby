@@ -234,29 +234,9 @@ describe("the held scoreboard", () => {
     b.show(null, 1000);
     b.show(null, 1000 + T);
     expect(at(true, 1200)).toEqual([0, true, true]);
-    // As drawn, by its keyframes: no text through the first quarter, while the blur comes up to 6 px; then both to full.
-    const back = doc.body.children.at(-2) as El,
-      drawn = (keys: Keyframe[], p: number, k: string) => {
-        const o = keys.map((x, i) => x.offset ?? i / (keys.length - 1)),
-          j = Math.max(0, o.findIndex((x) => x >= p) - 1),
-          f = (p - o[j]!) / (o[j + 1]! - o[j]!);
-        const v = (x: Keyframe) =>
-          k === "opacity" ? Number(x.opacity) : Number(/blur\((\d+)px/.exec(String(x.backdropFilter))![1]);
-        return v(keys[j]!) + f * (v(keys[j + 1]!) - v(keys[j]!));
-      };
-    const [text, blur] = [root.fade!.keys, back.fade!.keys];
-    expect([0, 0.125, 0.25, 0.5, 1].map((p) => [drawn(text, p, "opacity"), drawn(blur, p, "blur")])).toEqual([
-      [0, 0],
-      [0, 3],
-      [0, 6],
-      [1 / 3, 7.333333333333333],
-      [1, 10],
-    ]);
-    expect(blur.map((x) => x.backdropFilter)).toEqual([
-      "blur(0px) saturate(1)",
-      "blur(6px) saturate(.8)",
-      "blur(10px) saturate(.7)",
-    ]);
+    // The shade behind it comes and goes with it.
+    const back = doc.body.children.at(-2) as El;
+    for (const e of [root, back]) expect(e.fade!.keys).toEqual([{ opacity: 0 }, { opacity: 1 }]);
   });
   it("tells a short window by the styles' own query, so the two agree at a fractional height", () => {
     asked.length = 0;

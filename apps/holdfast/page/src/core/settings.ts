@@ -194,6 +194,7 @@ const FIRST: Record<string, string> = {
   reticleNext: "PageUp",
   reticlePrev: "PageDown",
   scoreboard: "Tab",
+  numbers: "KeyN",
   rejoin: "Enter",
 };
 /** The second keys a fresh player starts with; every other action's is empty. */
@@ -248,6 +249,7 @@ export const BIND_LABELS: Record<string, string> = {
   reticleNext: "Red dot: next shape",
   reticlePrev: "Red dot: shape before",
   scoreboard: "Scoreboard, held",
+  numbers: "Numbers of the connection",
   rejoin: "Join again after the link is lost (online)",
 };
 
@@ -262,7 +264,7 @@ export interface FixedKey {
 export const KEY_GROUPS: { name: string; rows: (string | FixedKey)[] }[] = [
   { name: "Movement", rows: ["forward", "back", "left", "right", "jump", "mantle", "crouch", "sprint", "walk"] },
   { name: "Combat", rows: ["fire", "ads", "reload", "reticleNext", "reticlePrev"] },
-  { name: "Interface", rows: [{ label: "Menu", keys: ["Escape"] }, "scoreboard", "rejoin"] },
+  { name: "Interface", rows: [{ label: "Menu", keys: ["Escape"] }, "scoreboard", "numbers", "rejoin"] },
 ];
 
 export function defaults(): Settings {
@@ -739,7 +741,7 @@ const UNDOES: [string, string, string][] = [
   ["sprint", "ads", "aiming stops a sprint"],
 ];
 /** Actions done once a press: a wheel turn cannot hold one, as the game reads them from a key or a button going down. */
-const PRESSES = ["rejoin"];
+const PRESSES = ["rejoin", "numbers"];
 /** Why actions `a` and `b` cannot share a key, or null when one press may do both (as two keys pressed together would). */
 export function apart(a: string, b: string): string | null {
   if (a === b) return null;

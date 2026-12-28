@@ -1,11 +1,11 @@
 import { BREATH } from "../net/fight.ts";
 
 const CSS = `
-.hf-breath{position:fixed;left:50%;top:63vh;transform:translateX(-50%);z-index:5;display:none;pointer-events:none;width:240px;padding:7px 10px 9px;background:rgba(8,10,12,.62);border-radius:3px;text-align:center;font:700 12px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#eef1f4}
-.hf-breath i{display:block;height:8px;margin-top:7px;background:rgba(255,255,255,.16);border-radius:2px;overflow:hidden}
-.hf-breath b{display:block;height:100%;background:#8fd0ff;transform-origin:left}
-.hf-breath.low{color:#ff8a80;box-shadow:inset 0 0 0 1px #eb483c}
-.hf-breath.low b{background:#eb483c}
+.hf-breath{position:fixed;left:50%;top:63vh;transform:translateX(-50%);z-index:5;display:none;pointer-events:none;width:240px;padding:7px 10px 9px;background:rgb(8 9 10/.58);text-align:center;font:500 13px/1 var(--sans);color:#f7f8f8}
+.hf-breath i{display:block;height:3px;margin-top:8px;background:rgb(247 248 248/.18);overflow:hidden}
+.hf-breath b{display:block;height:100%;background:#f7f8f8;transform-origin:left}
+.hf-breath.low{color:#ff8a80}
+.hf-breath.low b{background:#ff7d66}
 .hf-breath.shield{width:max-content;min-width:240px;white-space:nowrap}
 `;
 

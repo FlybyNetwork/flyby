@@ -1,4 +1,4 @@
-// The HUD: DOM over the canvas, laid out in 1672x941 pixels on panels turned about a vertical axis, one zoomed stage a
+// The HUD: DOM over the canvas, laid out in 1672x941 pixels on flat blocks, one zoomed stage a
 // corner so each block keeps to its corner at any aspect. Built once; a frame writes transforms and opacity for the
 // compass strip and the minimap, and a text, class or style only when what it shows changes.
 import type { Stance } from "../sim/types.ts";
@@ -32,7 +32,6 @@ import {
   blockAt,
   compassMark,
   feedPicture,
-  gunPicture,
   healthShare,
   hudScale,
   mapMatrix,
@@ -64,16 +63,9 @@ interface Visor extends Status {
 }
 
 const f2 = (n: number) => n.toFixed(2);
-// The accent at an opacity, mixed toward white (w) or black (k): every accent part derives from the one variable.
-const A = (op = 1, w = 0, k = 0) => {
-  const base = w
-    ? `color-mix(in srgb,var(--acc),#fff ${w * 100}%)`
-    : k
-      ? `color-mix(in srgb,var(--acc),#000 ${k * 100}%)`
-      : "var(--acc)";
-  return op === 1 ? base : `color-mix(in srgb,${base} ${op * 100}%,transparent)`;
-};
-const INK = "#eef1f3";
+const INK = "#f7f8f8";
+/** What lies under the words over the world: they read on a bright sky too. */
+const TINT = "rgb(8 9 10 / .58)";
 /** The open sea round the picture's squares: its deep water's grey. */
 const SEA_FILL = "#101010";
 
@@ -99,39 +91,37 @@ const squareBox = (p: MapPicture, i: number, j: number) => {
 // The layers from the back: the picture; the full-screen tints and the hurt arcs (.hf-tint, 2), which stain the world and
 // nothing drawn over it; the HUD's blocks (.hf-v, 4); the breath bar (5); the match note and the death screen (6).
 const CSS = `
-@font-face{font-family:BS;src:url(/fonts/Barlow-Regular.ttf);font-weight:400}
-@font-face{font-family:BS;src:url(/fonts/Barlow-Medium.ttf);font-weight:500}
-@font-face{font-family:BS;src:url(/fonts/Barlow-SemiBold.ttf);font-weight:600}
-.hf-v{position:fixed;inset:0;z-index:4;pointer-events:none;overflow:hidden;--acc:#dcab55;font:500 16px/1 BS,sans-serif;color:${INK};font-variant-numeric:proportional-nums;-webkit-font-smoothing:antialiased}
+.hf-v{position:fixed;inset:0;z-index:4;pointer-events:none;overflow:hidden;--acc:#dcab55;font:500 16px/1 var(--sans);color:${INK};-webkit-font-smoothing:antialiased}
 .hf-v .st,.hf-tint .st{position:absolute;left:0;top:0;width:0;height:0}
 .hf-v .z,.hf-tint .z{position:absolute;left:0;top:0;width:${REF_W}px;height:${REF_H}px;perspective:1347px;perspective-origin:${CX}px ${CY}px}
 .hf-v .pl,.hf-tint .pl{position:absolute;top:0;width:0;height:${REF_H}px;transform-origin:0 0}
 .hf-v .a,.hf-tint .a{position:absolute;white-space:nowrap;line-height:1}
 .hf-v svg,.hf-tint svg{overflow:visible;display:block}
-.hf-v .sh{text-shadow:0 0 1px rgba(0,0,0,.5),0 1px 1px rgba(0,0,0,.25),0 0 4px rgba(0,0,0,.1)}
-.hf-v .gun{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 0 .6px rgba(0,0,0,.55)) drop-shadow(0 1px 3px rgba(0,0,0,.12))}
+.hf-v .sh{text-shadow:0 0 2px rgb(0 0 0 / .6)}
+.hf-v .n{font-family:var(--mono)}
+.hf-v .soft{color:#b4b8c0}
 .hf-v .tk{position:absolute;left:0;width:1px;background:rgba(236,240,243,.07);opacity:0}
 .hf-v .tk.mj{background:rgba(236,240,243,.44)}
-.hf-v .cl{position:absolute;left:0;top:${f2(25.5 - 0.2 * 15.3)}px;opacity:0;font-size:max(14.6px,calc(12px / var(--hf-s,1)));text-shadow:0 0 2px rgba(0,0,0,.6),0 1px 2px rgba(0,0,0,.45),0 0 6px rgba(0,0,0,.25)}
+.hf-v .cl{position:absolute;left:0;top:${f2(25.5 - 0.2 * 15.3)}px;opacity:0;font-size:max(14.6px,calc(12px / var(--hf-s,1)));font-family:var(--mono);font-weight:400}
 .hf-v .cl.cd{font-size:max(15px,calc(12px / var(--hf-s,1)))}
 .hf-v .low .hpn{color:${cssHue("hpLow")}}
-.hf-v .hpf{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:0 0;background:linear-gradient(180deg,#fff,#e9ecee)}
+.hf-v .hpf{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:0 0;background:#fff}
 .hf-v .hpt{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:0 0;background:rgba(255,190,140,.5);transition:transform .45s ease-in .3s}
-.hf-v .low .hpf{background:linear-gradient(180deg,${cssHue("hpLowTop")},${cssHue("hpLowBottom")})}
-.hf-v .plus{background:${INK};box-shadow:0 0 1px rgba(0,0,0,.5)}
-.hf-v .low .plus{background:${cssHue("plusLow")}}
+.hf-v .low .hpf{background:${cssHue("hpLowTop")}}
+.hf-v .magf{position:absolute;inset:0;transform-origin:0 0;background:#fff}
 .hf-v .mag.red{color:${cssHue("hpLow")}}
-.hf-v .spare::before{content:'/';font-weight:400;color:#d0d4d7}
+.hf-v .spare::before{content:'/';font-weight:400}
 .hf-v .spare.dry{color:#ff8f84}
 .hf-v .flash{opacity:0;background:radial-gradient(ellipse 50% 50% at 50% 50%,rgba(240,64,40,.8),rgba(240,64,40,.3) 55%,rgba(235,62,40,0))}
 .hf-tint{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
 .hf-tint .edge{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse 72% 72% at 50% 50%,transparent 58%,rgba(205,26,14,.5))}
-.hf-v .rs,.hf-v .busy .mb{display:none}
+.hf-v .rs,.hf-v .busy .mb,.hf-v .tagged .md{display:none}
 .hf-v .busy .rs{display:block}
 .hf-v .feed{position:absolute;right:${REF_W - 1661}px;top:${FEED_TOP}px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
-.hf-v .feed>div{position:relative;display:flex;align-items:center;gap:5px;height:33px;padding:0 6px;box-sizing:border-box;border-radius:3px;background:rgba(10,10,10,.62);font-weight:600;font-size:max(15px,calc(14px / var(--hf-s,1)));text-shadow:0 1px 1px rgba(0,0,0,.6);max-width:var(--feed-w,${FEED_LINE_W}px)}
-/* one's own kill and one's own death each wear a frame */
-.hf-v .feed>div.killer,.hf-v .feed>div.victim{background:rgba(0,0,0,.85);box-shadow:inset 0 0 0 1.75px ${cssHue("ownLine")}}
+.hf-v .feed>div{position:relative;display:flex;align-items:center;gap:8px;height:33px;padding:0 10px;box-sizing:border-box;background:${TINT};font-weight:500;font-size:max(15px,calc(14px / var(--hf-s,1)));max-width:var(--feed-w,${FEED_LINE_W}px)}
+/* one's own kill and one's own death each have a line at the edge */
+.hf-v .feed>div.killer,.hf-v .feed>div.victim{background:rgb(8 9 10 / .85);box-shadow:inset -2px 0 0 ${cssHue("ownLine")}}
+.hf-v .feed>div.victim{box-shadow:inset -2px 0 0 ${cssHue("hpLow")}}
 ${Array.from({ length: FEED_FITS[1] - FEED_FITS[0] + 1 }, (_, i) => FEED_FITS[0] + i)
   .map((n) => `.hf-v .feed[data-n="${n}"]>div:nth-last-child(n+${n + 1} of :not(.out))`)
   .join(",")}{display:none}
@@ -147,15 +137,13 @@ ${Array.from({ length: FEED_FITS[1] - FEED_FITS[0] + 1 }, (_, i) => FEED_FITS[0]
 .hf-tint .crit{position:absolute;inset:0;display:none;background:radial-gradient(ellipse 75% 75% at 50% 50%,transparent 60%,${cssHue("crit")})}
 .hf-v .score{display:none}
 .hf-v .score.up{display:block}
-.hf-v .score .c0{color:var(--acc)}.hf-v .score .c1{color:${INK}}
-.hf-v .score .e0{background:linear-gradient(100deg,${A(0.95)},${A(0.5)} 50%,${A(0.12)})}
-.hf-v .score .e1{background:linear-gradient(100deg,rgba(240,243,245,.9),rgba(240,243,245,.45) 50%,rgba(240,243,245,.1))}
-.hf-v .score .e2{background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0) 40%)}
-.hf-v .score .g0{box-shadow:0 0 6px rgba(84,150,220,.22),inset 0 1px 0 rgba(255,255,255,.07)}
-.hf-v .score .g1{box-shadow:0 0 6px rgba(220,70,58,.2),inset 0 1px 0 rgba(255,255,255,.07)}
-.hf-v .score .g2{box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
-.hf-v .behind{opacity:.6}
-.hf-v .tag{display:none;margin-left:.45em;padding:.18em .5em;font-size:max(.69em,calc(12px / var(--hf-s,1)));font-weight:600;letter-spacing:.08em;vertical-align:.12em}
+.hf-v .score .lead{display:none;position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--acc)}
+.hf-v .score .ahead .lead{display:block}
+.hf-v .score .c0{color:var(--acc)}
+.hf-v [data-r=goal]::first-letter{text-transform:uppercase}
+.hf-v [data-r=goal]:empty{display:none}
+.hf-v .behind.sh{opacity:.72}
+.hf-v .tag{display:none}
 `;
 
 // One panel's markup, each piece placed in the HUD's px and pushed as HTML.
@@ -185,29 +173,23 @@ class Panel {
   html() {
     return this.P.deg
       ? `<div class="pl" style="left:${this.P.ax}px;transform:rotateY(${this.P.deg}deg)">${this.kids.join("")}</div>`
-      : `<div class="pl" style="left:0">${this.kids.join("")}</div>`;
-  }
-  backing(X: number, Y: number, W: number, H: number, a: number) {
-    return this.el(
-      X,
-      Y,
-      W,
-      H,
-      "",
-      `background:radial-gradient(ellipse 50% 50% at 50% 55%,rgba(8,9,11,${a}),rgba(8,9,11,${a * 0.55}) 45%,rgba(8,9,11,0))`,
-    );
+      : `<div class="pl" style="left:${this.P.ax}px">${this.kids.join("")}</div>`;
   }
 }
 
-const MAP = plane(47, 26.56),
-  LP = plane(16, 5.9, 2, 1),
-  RP = plane(1656, -7.8, 1, 0),
+const EDGE = 40,
+  /** The blocks at the foot: as wide as the map, and as high as the two rows and the bar in them. */
+  WIDE = 231,
+  FOOT = 836,
+  TALL = 66;
+const MAP = plane(EDGE, 0),
+  LP = plane(EDGE, 0),
+  RP = plane(REF_W - EDGE - WIDE, 0),
   FLAT = plane(0, 0);
-// The armour strip's drawn width on the tilted panel, so its segments split the box it fills.
-const ARM_W = LP.box(131, 871.8, 348 - 131, 4.5).w;
-const FIG: Record<"stand" | "crouch", [string, number, number, number, number]> = {
-  stand: ["standing", 60.5, 823.5, 48, 60],
-  crouch: ["crouched", 61, 883.5 - 44.1, 46, 44.1],
+/** How the player stands, as a mark of a few lines. */
+const FIG: Record<"stand" | "crouch", string> = {
+  stand: "M-2 -15.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M0 -13V0M0 0L-4 11M0 0L4 11M-5 -9H5",
+  crouch: "M-3.5 -7.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M-1 -5L1 3M1 3L-5 5L-3 11M1 3L6 6L5 11M-6 -2H4",
 };
 
 function topLeft(): string {
@@ -215,43 +197,31 @@ function topLeft(): string {
     m = new Panel(MAP);
   // Under the minimap: the full line wraps there instead of running across the compass.
   net.tx(
-    0,
-    285,
+    EDGE,
+    245,
     7.4,
     "",
-    "font-size:max(10.6px,calc(12px / var(--hf-s,1)));max-width:240px;white-space:pre-line;line-height:1.35;letter-spacing:.04em;color:#c9cdd0;padding:8px 60px 8px 34px;margin-top:-8px;background:linear-gradient(90deg,rgba(8,10,13,.5),rgba(8,10,13,.36) 70%,rgba(8,10,13,0))",
-    "a sh",
+    `font-size:max(10.6px,calc(12px / var(--hf-s,1)));box-sizing:border-box;min-width:${WIDE}px;white-space:pre;line-height:1.6;color:#b4b8c0;padding:9px 12px;background:${TINT}`,
+    "a n",
     "net",
   );
   const { W, H, AX, AY, y0 } = MAP_BOX;
   m.add(`<div class="a" style="left:0;top:${y0}px;width:${f2(W)}px;height:${H}px;overflow:hidden;background:${SEA_FILL}">
     <div data-r="plan" style="position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform"></div>
     <svg width="${f2(W)}" height="${H}" style="position:absolute;left:0;top:0">
-      <g style="filter:drop-shadow(0 0 1px rgba(0,0,0,.9))"><path data-r="cone" transform="translate(${f2(AX)} ${f2(AY)})" fill="rgba(238,241,243,.16)" stroke="rgba(238,241,243,.9)" stroke-width="1.4" stroke-linejoin="round"/></g>
+      <g><path data-r="cone" transform="translate(${f2(AX)} ${f2(AY)})" fill="rgba(247,248,248,.1)" stroke="rgba(247,248,248,.5)" stroke-width="1" stroke-linejoin="round"/></g>
     </svg>
-    <svg width="${f2(W)}" height="${H}" style="position:absolute;left:0;top:0"><g transform="translate(${f2(AX)} ${f2(AY)})" style="filter:drop-shadow(0 0 1px rgba(0,0,0,.9)) drop-shadow(0 1px 2px rgba(0,0,0,.75))"><path d="${ME_ARROW}" fill="#f6f8fa" stroke="rgba(8,10,12,.92)" stroke-width="2" stroke-linejoin="round"/><path d="M0 -12L-8.5 9.5L0 3Z" fill="rgba(8,10,12,.14)"/></g></svg>
-    <div data-r="north" class="a" style="left:0;top:0;width:1.3em;height:1.3em;line-height:1.3em;text-align:center;border-radius:50%;background:rgba(10,12,14,.82);box-shadow:0 0 0 1px rgba(232,234,236,.4);font-size:max(${f2(13.7)}px,calc(12px / var(--hf-s,1)));font-weight:600;margin:-.65em 0 0 -.65em">N</div>
-    <div style="position:absolute;inset:0;box-shadow:inset 0 0 14px rgba(0,0,0,.32)"></div></div>`);
-  // The frame over the box's clipped, tilted edge: opaque on both sides of it and in a layer whose glow keeps the edge
-  // inside the layer, so the browser smooths it; the ring is 1.5 px so it stays a device px wide at the smallest map.
+    <svg width="${f2(W)}" height="${H}" style="position:absolute;left:0;top:0"><g transform="translate(${f2(AX)} ${f2(AY)})"><path d="${ME_ARROW}" style="fill:var(--acc)" stroke="#08090a" stroke-width="2" stroke-linejoin="round"/></g></svg>
+    <div data-r="north" class="a" style="left:0;top:0;width:1.3em;height:1.3em;line-height:1.3em;text-align:center;background:#08090a;font-size:max(${f2(13.7)}px,calc(12px / var(--hf-s,1)));font-weight:500;margin:-.65em 0 0 -.65em">N</div></div>`);
   m.add(
-    `<div class="a" style="left:0;top:${y0}px;width:${f2(W)}px;height:${H}px;box-shadow:inset 0 0 0 1px rgba(8,10,12,.9),0 0 0 1.5px rgba(214,218,222,.6),0 0 0 1.5px #0b0d10,0 0 6px 1.5px rgba(0,0,0,.5)"></div>`,
+    `<div class="a" style="left:0;top:${y0}px;width:${f2(W)}px;height:${H}px;box-shadow:inset 0 0 0 1px rgb(247 248 248 / .28)"></div>`,
   );
   return net.html() + m.html();
 }
 
 function topCentre(): string {
   const p = new Panel(FLAT);
-  // The strip's backing fades out downward; it ends at the ticks' foot (5 px short of where the fade would reach nothing)
-  // so it stays clear of the minimap when both are scaled up.
-  p.el(
-    420,
-    0,
-    832,
-    51,
-    "",
-    "background:linear-gradient(90deg,rgba(10,18,30,0),rgba(10,18,30,.34) 14%,rgba(10,18,30,.34) 86%,rgba(10,18,30,0));-webkit-mask:linear-gradient(180deg,#000 25.2px,rgba(0,0,0,.16) 51px)",
-  );
+  p.el(420, 0, 832, 51, "", "background:linear-gradient(90deg,rgb(8 9 10 / 0),rgb(8 9 10 / .5) 14%,rgb(8 9 10 / .5) 86%,rgb(8 9 10 / 0))");
   let marks = "";
   for (let d = 0; d < 360; d += 10) {
     const major = compassNamed(d);
@@ -261,145 +231,81 @@ function topCentre(): string {
   p.add(marks);
   // The heading is read off the strip under this arrow.
   p.svg(
-    `<path d="M830.5 9h11L836 18.5Z" fill="#fff" stroke="rgba(0,0,0,.55)" stroke-width="1" stroke-linejoin="round"/><path d="M836 46V51" stroke="#fff" stroke-width="1"/>`,
+    `<path d="M836 6V15M836 42V51" stroke="#fff" stroke-width="1.5"/>`,
   );
-  // The score header: the player's box and the leader's, the clock between them, how the match is won under it.
+  // The score header: the player and the leader, the clock between them, how the match is won under it.
   const s = new Panel(FLAT);
-  const fill = "radial-gradient(ellipse 62% 75% at 50% 55%,rgba(9,14,21,.84),rgba(26,35,48,.64))";
-  const tile = (x: number, w: number, k: number, inner = "", r = "") =>
-    s.el(
-      x,
-      71,
-      w,
-      30,
-      `<div class="e${k}" style="position:absolute;inset:0;padding:1px;border-radius:1.5px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude"></div>${inner}`,
-      `border-radius:1.5px;background:${fill}`,
-      `a g${k}`,
-      r,
-    );
-  tile(
-    653,
-    124,
-    0,
-    `<div style="position:absolute;left:12%;right:12%;bottom:-4px;height:2px;background:var(--acc);box-shadow:0 0 4px ${A(0.6)}"></div>`,
-    "m0",
-  );
-  tile(781, 125, 2);
-  tile(910, 117, 1, "", "m1");
-  s.el(
-    700,
-    101,
-    280,
-    26,
-    "",
-    "background:linear-gradient(90deg,rgba(10,16,26,0),rgba(10,16,26,.4) 25%,rgba(10,16,26,.4) 75%,rgba(10,16,26,0))",
-  );
-  s.tx(689, 80, 12.6, "", "letter-spacing:0;text-transform:uppercase", "a sh c0", "sl0");
-  s.tx(746, 77.5, 17.5, "", "font-weight:500", "a sh c0", "sn0");
-  s.tx(945, 80, 12.6, "", "letter-spacing:0;text-transform:uppercase", "a sh c1", "sl1");
-  s.tx(990, 77.5, 17.5, "", "font-weight:500", "a sh c1", "sn1");
+  const cell = (x: number, w: number, inner = "", r = "") => s.el(x, 62, w, 40, inner, `background:${TINT}`, "a", r);
+  cell(653, 124, '<div class="lead"></div>', "m0");
+  cell(778, 128);
+  cell(907, 120, '<div class="lead"></div>', "m1");
+  s.tx(669, 77, 11, "", "font-weight:400", "a sh c0", "sl0");
+  s.tx(736, 75, 15.5, "", "", "a sh n c0", "sn0");
+  s.tx(923, 77, 11, "", "font-weight:400", "a sh", "sl1");
+  s.tx(986, 75, 15.5, "", "", "a sh n", "sn1");
   s.add(
-    `<div class="a sh" data-r="clock" style="left:843px;top:${f2(78 - 0.2 * 25.7)}px;transform:translateX(-50%);font-size:max(25.7px,calc(12px / var(--hf-s,1)));font-weight:500"></div>`,
+    `<div class="a sh n" data-r="clock" style="left:842px;top:${f2(72.5 - 0.2 * 26)}px;transform:translateX(-50%);font-size:26px;letter-spacing:-.03em"></div>`,
   );
   s.add(
-    `<div class="a sh" data-r="goal" style="left:839px;top:${f2(112.5 - 0.2 * 15.7)}px;transform:translateX(-50%);font-size:max(15px,calc(12px / var(--hf-s,1)));letter-spacing:.01em;color:#c9cdd1;text-transform:uppercase"></div>`,
+    `<div class="a sh" data-r="goal" style="left:840px;top:103px;transform:translateX(-50%);padding:6px 10px;background:${TINT};font-size:max(14px,calc(12px / var(--hf-s,1)));font-weight:400"></div>`,
   );
   return p.html() + `<div class="score" data-r="score">${s.html()}</div>`;
 }
 
+/** A block at the foot of the screen. */
+const block = (P: Plane) => new Panel(P).el(P.ax, FOOT, WIDE, TALL, "", `background:${TINT}`);
+
 function bottomLeft(): string {
-  const p = new Panel(LP),
-    P = LP;
-  p.backing(24, 808, 460, 112, 0.36);
-  p.el(110, 822, 260, 70, "", "", "a flash", "flash");
-  p.svg(
-    `<polyline points="${P.pts([
-      [46, 874],
-      [46, 884],
-      [56, 884],
-    ])}" fill="none" style="stroke:${A(0.55)}" stroke-width="1"/><polyline points="${P.pts([
-      [108, 884],
-      [118, 884],
-      [118, 874],
-    ])}" fill="none" style="stroke:${A(0.55)}" stroke-width="1"/>`,
-  );
-  for (const [stance, [file, fx, fy, fw, fh]] of Object.entries(FIG))
+  const p = block(LP);
+  p.el(EDGE, FOOT, WIDE, TALL, "", "", "a flash", "flash");
+  p.tx(EDGE + 14, 850, 28, "", "letter-spacing:-.04em", "a sh n hpn", "hp");
+  for (const [stance, path] of Object.entries(FIG))
     p.el(
-      fx,
-      fy,
-      fw,
-      fh,
-      `<img src="/hud/fig/${file}.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%;opacity:.86;filter:brightness(1.55) drop-shadow(0 0 .7px rgba(0,0,0,.6)) drop-shadow(0 0 4px rgba(0,0,0,.1))">`,
+      EDGE + WIDE - 26,
+      864,
+      0,
+      0,
+      `<svg width="1" height="1"><path d="${path}" fill="none" stroke="#b4b8c0" stroke-width="1.75"/></svg>`,
       stance === "stand" ? "" : "display:none",
       "a",
       `f-${stance}`,
     );
-  p.tx(130.5, 839, 24, "", "-webkit-text-stroke:.32px currentColor;font-weight:500", "a sh hpn", "hp");
-  p.el(198.5, 851, 9, 1.6, "", "", "a plus");
-  p.el(202.3, 847, 1.6, 9.5, "", "", "a plus");
   p.el(
-    215,
-    845,
-    133,
-    7.5,
+    EDGE,
+    891,
+    WIDE,
+    4,
     '<i class="hpt" data-r="trail"></i><i class="hpf" data-r="fill"></i>',
-    "overflow:hidden;background:rgba(230,234,238,.16);box-shadow:0 0 1px rgba(0,0,0,.35)",
+    "overflow:hidden;background:rgb(247 248 248 / .18)",
   );
-  p.el(131, 871.8, 348 - 131, 4.5, "", "", "a", "arm");
+  p.el(EDGE, 898, WIDE, 4, "", "", "a", "arm");
   return p.html();
 }
 
 function bottomRight(): string {
-  const p = new Panel(RP),
-    P = RP;
-  p.backing(1225, 802, 425, 109, 0.34);
-  p.svg(`<polyline points="${P.pts([
-    [1436, 798.5],
-    [1648, 805.5],
-  ])}" fill="none" stroke="rgba(230,234,238,.24)" stroke-width="1"/>
-    <polyline data-r="nxl" points="" fill="none" stroke="rgba(230,234,238,.2)" stroke-width="1"/>
-    <polyline points="${P.pts([
-      [1516, 876],
-      [1632, 879],
-    ])}" fill="none" stroke="rgba(230,234,238,.2)" stroke-width="1"/>`);
-  p.tx(
-    1438,
-    805,
-    8.7,
-    '<span data-r="name"></span><span class="tag" data-r="tag"></span>',
-    "letter-spacing:.02em;text-transform:uppercase",
-    "a sh",
-    "nrow",
-  );
-  p.tx(
-    1440,
-    825,
-    32,
-    `<span class="mag" data-r="mag"></span><span style="font-size:max(.47em,calc(12px / var(--hf-s,1)));color:#b3b8bc;margin-left:.2em;-webkit-text-stroke:0;font-weight:500"><span class="spare" data-r="spare"></span></span>`,
-    "display:flex;align-items:baseline;font-weight:500;-webkit-text-stroke:.32px currentColor",
+  const p = block(RP),
+    x = RP.ax;
+  p.tx(x + 14, 850, 10.5, "", "font-weight:500", "a sh", "name");
+  p.tx(x + 14, 871, 9.5, "", "font-weight:400", "a sh soft md mb", "mode");
+  p.tx(x + 14, 871, 9.5, "", "", "a sh tag", "tag");
+  p.tx(x + 92, 871, 9.5, "", "font-weight:400", "a sh n rs", "rsec");
+  p.el(
+    x,
+    846,
+    WIDE - 14,
+    38,
+    '<span class="n mag" data-r="mag" style="font-size:40px;letter-spacing:-.04em"></span><span class="n spare soft" data-r="spare" style="font-size:18px;margin-left:6px"></span>',
+    "display:flex;align-items:baseline;justify-content:flex-end",
     "a sh",
     "count",
   );
   p.el(
-    1437,
-    867,
-    73,
-    21,
-    '<i data-r="rfill" class="rs" style="position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:0 0;transform:scaleX(0);background:rgba(240,243,245,.22)"></i>',
-    "box-shadow:inset 0 0 0 1px rgba(230,234,238,.22);background:rgba(10,14,18,.2)",
-    "a",
-    "rbox",
-  );
-  for (let i = 0; i < 3; i++) p.el(1444.2 + i * 3.7, 873, 1.6, 9.5, "", `background:${INK}`, "a mb", `b${i}`);
-  p.tx(1459, 873, 9, "", "letter-spacing:.02em", "a sh mb", "mode");
-  p.tx(1445, 873.5, 9, "", `color:${INK}`, "a sh rs", "rsec");
-  p.el(
-    1566,
-    813,
-    66,
-    44,
-    '<img class="gun" data-r="gimg" alt="" style="display:none">',
-    "display:flex;align-items:center;justify-content:center",
+    x,
+    898,
+    WIDE,
+    4,
+    '<i data-r="load" class="mb magf"></i><i data-r="rfill" class="rs magf" style="background:var(--acc);transform:scaleX(0)"></i>',
+    "overflow:hidden;background:rgb(247 248 248 / .18)",
   );
   return p.html();
 }
@@ -423,14 +329,14 @@ const UNTOLD = -2;
 const FLASH: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }],
   FLASH_MS = { duration: 600, easing: "ease-out" };
 
-const TAGS: Record<string, [string, string, string]> = {
-  Reloading: ["RELOADING", "#0f1317", INK],
-  Switching: ["SWITCHING", "#0f1317", INK],
-  Drawing: ["DRAWING", "#0f1317", INK],
-  Reload: ["RELOAD", "#1a1206", "var(--acc)"],
-  Low: ["LOW AMMO", "#fff", "#d8392b"],
-  Last: ["LAST MAG", "#fff", "#a8382c"],
-  "No ammo": ["NO AMMO", "#fff", "#d8392b"],
+const TAGS: Record<string, [string, string]> = {
+  Reloading: ["Reloading", INK],
+  Switching: ["Switching", INK],
+  Drawing: ["Drawing", INK],
+  Reload: ["Reload", "var(--acc)"],
+  Low: ["Low ammo", "#ff8f84"],
+  Last: ["Last magazine", "#ff8f84"],
+  "No ammo": ["No ammo", "#ff8f84"],
 };
 
 /** The HUD in the death cam's killer view, written over `v`: the killer's gun, stance, reload and magazine (`ammo`, NaN when
@@ -559,9 +465,8 @@ export function visorHud() {
     spare = -2,
     red: boolean | null = null,
     dry: boolean | null = null;
-  // The rule after the gun name is placed from the row's measured width, and feed lines fitted by theirs: again once Barlow has loaded.
+  // Feed lines are fitted by their width: again once the font has loaded.
   const fontsIn = () => {
-    name = "";
     for (const d of R.feed.children) fitFeed(d as HTMLElement);
   };
   void document.fonts?.ready.then(fontsIn);
@@ -571,7 +476,6 @@ export function visorHud() {
     busy: boolean | null = null,
     fillQ = -1,
     mode = "",
-    gun = "",
     bear = -1,
     north = "",
     net: string | null = null,
@@ -601,8 +505,6 @@ export function visorHud() {
     // The map's block is zoomed by its own size: its text floors are against that zoom, or a map smaller than the HUD
     // takes its words under the floor.
     tl.style.setProperty("--hf-s", km.toFixed(4));
-    // Text has a floor in screen pixels, so the name row's width changes with the scale: measure the rule again.
-    name = "";
     mapB = NaN;
   };
   // The map: the island's picture from above in squares, the nine about the player loaded, in
@@ -819,7 +721,7 @@ export function visorHud() {
     }
     if (aq !== armQ) {
       armQ = aq;
-      R.arm.style.background = armourStrip(armourSegments(v.armor, v.carrier), ARM_W);
+      R.arm.style.background = armourStrip(armourSegments(v.armor, v.carrier), WIDE);
     }
     const s = v.stance === "crouch" ? "crouch" : "stand";
     if (s !== stance) {
@@ -836,21 +738,17 @@ export function visorHud() {
       tag = tt;
       R.name.textContent = name;
       const g = TAGS[tt];
+      br.classList.toggle("tagged", !!g);
+      R.tag.style.display = g ? "block" : "none";
       if (g) {
-        Object.assign(R.tag.style, { display: "inline-block", color: g[1], background: g[2] });
+        R.tag.style.color = g[1];
         R.tag.textContent = g[0];
-      } else R.tag.style.display = "none";
-      // The rule after the name starts where the row ends: its length read against the reload box's known width.
-      const NX = 1438 + (R.nrow.offsetWidth * 73) / (R.rbox.offsetWidth || Infinity) + 6;
-      R.nxl.setAttribute(
-        "points",
-        RP.pts([
-          [NX, 810],
-          [Math.max(1560, NX + 60), 810 + (Math.max(1560, NX + 60) - NX) * 0.03],
-        ]),
-      );
+      }
     }
-    if (!Object.is(v.ammo, mag)) setText(R.mag, Number.isNaN((mag = v.ammo)) ? "–" : String(mag));
+    if (!Object.is(v.ammo, mag)) {
+      setText(R.mag, Number.isNaN((mag = v.ammo)) ? "–" : String(mag));
+      R.load.style.transform = `scaleX(${f2(Math.min(1, mag / v.mag) || 0)})`;
+    }
     const r = v.ammo <= 0 || t === "Low";
     if (r !== red) {
       red = r;
@@ -879,15 +777,7 @@ export function visorHud() {
     if (sq !== secQ) setText(R.rsec, (secQ = sq) < 0 ? "" : `${(sq / 10).toFixed(1)} s`);
     if (v.mode !== mode) {
       mode = v.mode;
-      setText(R.mode, mode.toUpperCase());
-      for (let i = 0; i < 3; i++) R[`b${i}`].style.opacity = mode === "auto" || i === 0 ? "1" : ".25";
-    }
-    if (v.gun !== gun) {
-      gun = v.gun;
-      const pic = gunPicture(gun),
-        img = R.gimg as HTMLImageElement;
-      if (pic) img.src = pic;
-      img.style.display = pic ? "" : "none";
+      setText(R.mode, mode[0].toUpperCase() + mode.slice(1));
     }
   };
 
@@ -900,7 +790,7 @@ export function visorHud() {
       R[`sl${i}`].textContent = text.slice(0, at);
       R[`sn${i}`].textContent = text.slice(at + 1);
       const behind = st.lead === 1 - i;
-      R[`m${i}`].classList.toggle("behind", behind);
+      R[`m${i}`].classList.toggle("ahead", st.lead === i);
       R[`sl${i}`].classList.toggle("behind", behind);
       R[`sn${i}`].classList.toggle("behind", behind);
     });
