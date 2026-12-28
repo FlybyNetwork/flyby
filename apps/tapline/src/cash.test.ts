@@ -341,6 +341,13 @@ test("dollars that landed without an answer are told of, as there is no button t
   assert.deepEqual([tab.said.at(-1), tab.lines.map(({ textContent }) => textContent)], ["The $50.00 you sent before went through.", ["$50.00 from before went through"]]);
   await tab.cash.look();
   assert.equal(tab.said.length, 3);
+  isComing = true;
+  tab.player.hear = async () => {
+    isComing = false;
+    throw new Error("Stellar cannot say whether the transaction ab landed");
+  };
+  await tab.cash.look();
+  assert.match(tab.said.at(-1)!, /^Stellar can't tell whether it went through/);
 });
 
 test("a slow read doesn't offer dollars again that came back meanwhile", async () => {

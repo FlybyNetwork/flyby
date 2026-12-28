@@ -90,6 +90,9 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
       if (!landed) return;
       told(landed.hash, landed.sum, true);
       done();
+    } catch (e) {
+      if (!isLost(e)) throw e;
+      say(whyNot(e));
     } finally {
       isHearing = false;
     }
@@ -204,7 +207,10 @@ function whyNotSent(e: unknown) {
   return "No answer to the cash-out. Your balance will show whether it went through.";
 }
 
+/** Stellar no longer knows the transaction. */
+const isLost = (e: unknown) => String(e).includes("cannot say whether");
+
 function whyNotReady(e: unknown, otherwise = "Your account isn't ready yet, and nothing was sent. Try again.") {
-  const isKnown = [Told, NotTaken, NoAnswer, WalletError].some((kind) => e instanceof kind) || /did not sign this transaction|cannot say whether/.test(String(e));
+  const isKnown = [Told, NotTaken, NoAnswer, WalletError].some((kind) => e instanceof kind) || isLost(e) || String(e).includes("did not sign this transaction");
   return isKnown ? whyNot(e) : otherwise;
 }
