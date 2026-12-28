@@ -23,7 +23,7 @@ test("the page tells the market as Stellar has it, also without word of the comm
 test("it shows the counts, the money, and every round that is kept with both prices", () => {
   assert.deepEqual(rowsOf(market as never), ["1,029, 512 up and 510 down", "40 / 40 XLM"]);
   const rounds = [round, { ...round, number: 8n, start: 0n, outcome: 2 }];
-  assert.deepEqual(roundsOf({ ...market, rounds } as never, (n) => `round ${n}`), ["round 9: up, $48,572.78 to $48,573.95", "round 8: given back"]);
+  assert.deepEqual(roundsOf({ ...market, rounds } as never, (n) => `round ${n}`), ["round 9: up, $48,572.78 to $48,573.95", "round 8: returned"]);
 });
 
 test("a ledger's time is measured, and not told if it cannot be", async () => {

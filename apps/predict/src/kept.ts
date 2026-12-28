@@ -38,7 +38,7 @@ export const rowsOf = ({ played, ups, downs, held, owed }: Market) => [
 /** The rounds that Stellar keeps, newest first, with both prices of each. */
 export function roundsOf({ rounds }: Market, named: (round: bigint) => string) {
   const dollars = (price: bigint) => (Number(price) / 1e8).toLocaleString("en", { style: "currency", currency: "USD" });
-  return rounds.map(({ number, start, end, outcome }) => `${named(number)}: ${["up", "down", "given back"][outcome]}${start && end ? `, ${dollars(start)} to ${dollars(end)}` : ""}`);
+  return rounds.map(({ number, start, end, outcome }) => `${named(number)}: ${["up", "down", "returned"][outcome]}${start && end ? `, ${dollars(start)} to ${dollars(end)}` : ""}`);
 }
 
 export function ago(ms: number) {

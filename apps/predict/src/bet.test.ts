@@ -7,7 +7,7 @@ const xlm = (amount: number) => BigInt(amount) * TOKEN;
 const pots = (up: number, down: number): Pair => [xlm(up), xlm(down)];
 const house: House = { stake: NONE, has: xlm(1000) };
 
-test("a button says what the bet pays with what our computer covers, and no more", () => {
+test("a button says what the bet pays with what our bot covers, and no more", () => {
   const says = (amount: number, isUp = true, now: Pair = NONE, its: House | null = house) => promise(isUp, xlm(amount), now, its ?? undefined);
   assert.equal(says(5), "5 gets 10 if it rises");
   assert.equal(says(200, false), "200 gets 400 if it falls");
@@ -23,7 +23,7 @@ test("a button says what the bet pays with what our computer covers, and no more
   assert.equal(says(5, true, NONE, { stake: NONE, has: 0n }), "5 comes back unless somebody bets on down");
 });
 
-test("what a button says is what the contract pays once our computer has answered", () => {
+test("what a button says is what the contract pays once our bot has answered", () => {
   for (const bet of [1, 5, 199, 200, 201, 1000]) for (const now of [pots(0, 0), pots(7, 7), pots(300, 100), pots(3, 400)]) for (const isUp of [true, false]) {
     const after = add(now, isUp, xlm(bet)), answer = reply(after, house.stake, house.has);
     const [up, down] = answer ? add(after, answer.up, answer.amount) : after;
@@ -41,8 +41,8 @@ test("a bet that is there pays as the round stands, and one that nobody covers s
   assert.equal(worth(pots(5, 0), pots(5, 0), false), xlm(5));
 });
 
-test("the page tells how much of a side is our computer's, and how much it can still cover", () => {
-  assert.deepEqual([[20, 0], [20, 5], [20, 20], [0, 0]].map(([pot, its]) => ours(xlm(pot!), xlm(its!))), ["", ", 5 our computer's", ", all our computer's", ""]);
+test("the page tells how much of a side is our bot's, and how much it can still cover", () => {
+  assert.deepEqual([[20, 0], [20, 5], [20, 20], [0, 0]].map(([pot, its]) => ours(xlm(pot!), xlm(its!))), ["", ", 5 our bot's", ", all our bot's", ""]);
   assert.deepEqual([house, { stake: pots(50, 30), has: xlm(1000) }, { stake: NONE, has: xlm(3) }, { stake: pots(0, 200), has: xlm(1000) }].map(cover), [COVER, xlm(120), xlm(3), 0n]);
 });
 
@@ -51,6 +51,7 @@ test("bets that ended are told in one sum, whether somebody watched or not", () 
   const said = (isAway: boolean, ...bets: ReturnType<typeof ended>[]) => outcome(bets, (round) => `round ${round}`, isAway);
   assert.deepEqual(said(true, ended(1, 20, 0)), { gained: -xlm(20), how: "lost", text: "While you were away, you lost 20 XLM on round 1" });
   assert.deepEqual(said(false, ended(1, 20, 40)), { gained: xlm(20), how: "won", text: "You won 20 XLM on round 1" });
+  assert.equal(outcome([{ app: "", round: 1n, staked: TOKEN, amount: TOKEN + 1000n }], String, false).text, "You won less than 0.01 XLM on 1");
   assert.deepEqual(said(false, ended(1, 20, 20)), { gained: 0n, how: "", text: "Your bet on round 1 came back" });
   assert.equal(said(true, ended(1, 20, 40), ended(2, 5, 0)).text, "While you were away, 2 rounds with your bets ended. In all, you won 15 XLM");
   assert.equal(said(false, ended(1, 5, 10), ended(2, 5, 0)).text, "2 rounds with your bets ended. In all, you got back what you bet");

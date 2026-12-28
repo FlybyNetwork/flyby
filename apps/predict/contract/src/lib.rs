@@ -228,6 +228,12 @@ impl Predict {
         feed.range(from, 1).map(middle)
     }
 
+    /// How a round went that was ended. It is ended once, whatever comes after.
+    fn ended(&self, round: u64) -> Option<Closed> {
+        let closed = self.closed.at(&round).try_get().none_if_missing();
+        closed.filter(|c| c.up + c.down > 0)
+    }
+
     /// Writes down how a round ended, also for Stellar.
     fn end(&mut self, round: u64, closed: Closed) {
         self.closed.at_mut(&round).set_exclusive(&closed);
@@ -266,7 +272,7 @@ impl Predict {
     /// Ends a round that is over, if nobody did yet, and gives its result.
     fn settle(&mut self, round: u64) -> Option<Closed> {
         let closed = self.result(round)?;
-        if self.pots(round) != (0, 0) {
+        if self.ended(round).is_none() {
             self.end(round, closed);
             if let Some(market) = self.here() {
                 let port = self.config.get().port;
@@ -301,10 +307,13 @@ impl Predict {
 
     /// How a round with stakes went, from the moment that it is over.
     pub fn result(&self, round: u64) -> Option<Closed> {
+        let ended = self.ended(round);
+        if ended.is_some() {
+            return ended;
+        }
         let (up, down) = self.pots(round);
         if up + down == 0 {
-            let closed = self.closed.at(&round).try_get().none_if_missing();
-            return closed.filter(|c| c.up + c.down > 0);
+            return None;
         }
         let ends = (round + 2) * ROUND_MS;
         let end = self.price(ends)?;
@@ -327,6 +336,8 @@ impl Predict {
     /// Stakes on the open round.
     pub fn stake(&mut self, round: u64, up: bool, amount: i128) {
         ensure(self.here().is_some(), PredictError::WrongMarket);
+        // Any number of stakes can write the same, but none fits in a block with the release, which has to know of all.
+        self.here.set(&true);
         let now = now_ms();
         let open = round == now / ROUND_MS && now % ROUND_MS < ROUND_MS - CLOSED_MS;
         ensure(open, PredictError::Closed);
@@ -429,14 +440,11 @@ impl FlybyApp for Predict {
         );
         ensure(self.here() == Some(delegation), PredictError::WrongMarket);
         self.here.set_exclusive(&false);
-        let begun = self.begun.get();
-        // A first stake in the same block writes it too, so only one of the two goes through and no round is missed.
-        self.begun.set_exclusive(&Vec::new());
-        for round in begun {
-            let (up, down) = self.pots(round);
-            if up + down == 0 {
+        for round in self.begun.get() {
+            if self.ended(round).is_some() {
                 continue;
             }
+            let (up, down) = self.pots(round);
             let closed = self.result(round).unwrap_or(Closed {
                 outcome: Outcome::Void,
                 start: 0,

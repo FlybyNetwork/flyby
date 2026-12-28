@@ -643,34 +643,53 @@ fn a_market_that_comes_back_counts_on() {
     assert_eq!(kept, [7, 4, 1].map(|n| g.number(n)));
 }
 
+/// Stellar has to know of every stake that the session took before the market left.
 #[test]
-fn a_first_stake_in_the_block_of_a_release_is_never_missed() {
-    let g = Game::new();
-    let release = || {
-        g.run("operator", || {
-            FlybyAppClient::new(&who("predict")).flyby_release(ID)
-        })
-    };
-    g.at(1000);
-    g.stake("alice", 1, true, 10).assert_success();
-    assert!(!release().is_success());
-    g.env.advance_block();
-    let released = release();
-    released.assert_success();
-    assert_eq!(told(&released).remove(0).counts, [1, 0, 0]);
-    // The other way round nothing is taken.
-    g.env.advance_block();
-    let home = released.filter_events::<CommitEvent>(&who("port"));
-    let home = home[0].payload().state.as_slice().to_vec();
-    g.lend(ID + 1, HOME, home).assert_success();
-    g.at(ROUND + 1000);
-    g.run("operator", || {
-        FlybyAppClient::new(&who("predict")).flyby_release(ID + 1)
-    })
-    .assert_success();
-    assert!(!g.stake("bob", 2, true, 10).is_success());
-    g.env.advance_block();
-    assert_eq!(g.balance("bob"), 1000);
+fn no_stake_and_release_fit_in_one_block() {
+    for (before, up) in [(false, true), (true, true), (true, false)] {
+        for is_stake_first in [true, false] {
+            let g = Game::new();
+            let release = || {
+                g.run("operator", || {
+                    FlybyAppClient::new(&who("predict")).flyby_release(ID)
+                })
+            };
+            g.at(1000);
+            if before {
+                g.stake("alice", 1, true, 10).assert_success();
+                g.env.advance_block();
+            }
+            // Stakes fit in one block with each other.
+            if is_stake_first {
+                g.stake("bob", 1, up, 10).assert_success();
+                if before {
+                    g.stake("carol", 1, up, 10).assert_success();
+                }
+                assert!(!release().is_success());
+                g.env.advance_block();
+            }
+            let released = release();
+            released.assert_success();
+            if !is_stake_first {
+                assert!(!g.stake("bob", 1, up, 10).is_success());
+            }
+            let held = 10 * i128::from(before)
+                + if is_stake_first {
+                    10 + 10 * i128::from(before)
+                } else {
+                    0
+                };
+            if held > 0 {
+                let last = told(&released).remove(0);
+                assert_eq!((last.counts, last.money), ([1, 0, 0], [held, held]));
+            }
+            g.env.advance_block();
+            for name in ["alice", "bob", "carol"] {
+                g.claim(name, 1);
+            }
+            assert_eq!(g.balances(), [1000, 1000, 1000]);
+        }
+    }
 }
 
 /// The session stood still while they ran, so no timer came.

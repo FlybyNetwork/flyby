@@ -56,16 +56,22 @@ export const standing = (isUp: boolean, bet: bigint, pots: Pair) =>
   pots[isUp ? 1 : 0] ? says(`Your ${xlm(bet)}`, bet, isUp, pots) : `Nobody covers your ${xlm(bet)} yet`;
 
 /** How much of a side is our computer's. */
-export const ours = (pot: bigint, its: bigint) => (its <= 0n ? "" : its >= pot ? ", all our computer's" : `, ${xlm(its)} our computer's`);
+export const ours = (pot: bigint, its: bigint) => (its <= 0n ? "" : its >= pot ? ", all our bot's" : `, ${xlm(its)} our bot's`);
 
 /** A bet on a round that is over: what was staked and what that paid. */
 export interface Ended { app: string; round: bigint; staked: bigint; amount: bigint }
+
+/** How much was won or lost, which can be less than the page shows elsewhere. */
+export function size(gained: bigint) {
+  const much = gained > 0n ? gained : -gained;
+  return much < TOKEN / 100n ? "less than 0.01" : xlm(much);
+}
 
 /** How all these bets ended, in one sentence. `named` gives a round's time, and `isAway` says that nobody looked. */
 export function outcome(bets: Ended[], named: (round: bigint) => string, isAway: boolean) {
   const gained = bets.reduce((sum, { staked, amount }) => sum + amount - staked, 0n);
   const how = gained > 0n ? "won" : gained < 0n ? "lost" : "";
-  const sum = how && `you ${how} ${xlm(gained > 0n ? gained : -gained)} XLM`;
+  const sum = how && `you ${how} ${size(gained)} XLM`;
   const said = bets.length === 1
     ? (sum ? `${sum} on ${named(bets[0]!.round)}` : `your bet on ${named(bets[0]!.round)} came back`)
     : `${bets.length} rounds with your bets ended. In all, ${sum || "you got back what you bet"}`;

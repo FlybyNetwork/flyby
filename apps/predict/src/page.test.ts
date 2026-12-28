@@ -49,11 +49,14 @@ modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 modules.module("../../lately.ts", { namedExports: { lately: async () => [] } });
 /** What was pressed before the page started over. */
 let wanted: string | undefined;
+let stays: () => string | undefined;
+let moneyAgain = async () => {};
 const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
-modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: ({ stays }: { stays: () => string | undefined }) => {
+modules.module("../../signin.ts", { namedExports: { NotSignedIn: class extends Error {}, startSignIn: (given: { stays: typeof stays }) => {
+  ({ stays } = given);
   // "Log out" can be pressed before the session has answered.
   assert.equal(stays(), undefined);
-  return { who, need: async () => who, money: async () => {}, wanted: () => wanted, onChange() {} };
+  return { who, need: async () => who, money: async () => {}, moneyAgain: () => moneyAgain(), wanted: () => wanted, onChange() {} };
 } } });
 
 type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void };
@@ -88,47 +91,47 @@ async function visit(rounds: Record<string, number | "runs">) {
   localStorage.setItem(place, JSON.stringify(Object.keys(rounds).map((round) => String(open + BigInt(round)))));
   await import(`./main.ts?visit=${++visits}`);
   await wait(20);
-  return { at, again: () => again(), notice: () => elements.get("notice")!.textContent };
+  return { at, again: () => again(), notice: () => elements.get("notice")!.textContent, ended: () => elements.get("ended")?.textContent ?? "" };
 }
 
 test("bets that ended while nobody looked are told in one sum, also when the first read around them fails", async () => {
-  const { at, again, notice } = await visit({});
+  const { at, again, ended } = await visit({});
   at.fails = true;
   // They ended elsewhere: one won 5, one lost 5, one lost 5.
   Object.assign(at.rounds, { "-5": 10, "-4": 0, "-3": 0 });
   localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([-5n, -4n, -3n].map((n) => String(open + n))));
   await assert.rejects(again(), /No answer/);
-  assert.equal(notice(), "");
+  assert.equal(ended(), "");
   at.fails = false;
   await again();
-  assert.equal(notice(), "While you were away, 3 rounds with your bets ended. In all, you lost 5 XLM");
+  assert.equal(ended(), "While you were away, 3 rounds with your bets ended. In all, you lost 5 XLM");
 });
 
 test("one that ended while they watched and one from before are one message, and nothing is told twice", async () => {
-  const { at, again, notice } = await visit({ "-1": "runs" });
+  const { at, again, ended } = await visit({ "-1": "runs" });
   await again();
   at.open = open + 2n;
   Object.assign(at.rounds, { "-1": 10, "-7": 0 });
   localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([-1n, -7n].map((n) => String(open + n))));
   await again();
-  assert.equal(notice(), "While you were away, 2 rounds with your bets ended. In all, you got back what you bet");
-  elements.get("notice")!.textContent = "";
+  assert.equal(ended(), "While you were away, 2 rounds with your bets ended. In all, you got back what you bet");
+  elements.get("ended")!.textContent = "";
   await again();
-  assert.equal(notice(), "");
+  assert.equal(ended(), "");
 });
 
 test("whoever watched a bet, on the round that ran or on the next, was not away when both end at once", async () => {
-  const { at, again, notice } = await visit({ "-1": "runs", 0: "runs" });
+  const { at, again, ended } = await visit({ "-1": "runs", 0: "runs" });
   await again();
   at.open = open + 3n;
   Object.assign(at.rounds, { "-1": 10, 0: 10 });
   await again();
-  assert.equal(notice(), "2 rounds with your bets ended. In all, you won 10 XLM");
+  assert.equal(ended(), "2 rounds with your bets ended. In all, you won 10 XLM");
 });
 
 test("how a bet ended while the page is hidden is told once they look at it again, also if they had watched it", async () => {
   for (const [round, does, says] of [["-5", 0, /^While you were away, you lost 5 XLM on /], ["-1", "runs", /^You won 5 XLM on /]] as const) {
-    const { at, again, notice } = await visit(does === "runs" ? { [round]: does } : {});
+    const { at, again, ended } = await visit(does === "runs" ? { [round]: does } : {});
     await again();
     at.open = open + 2n;
     at.rounds[round] = does === "runs" ? 10 : does;
@@ -137,24 +140,49 @@ test("how a bet ended while the page is hidden is told once they look at it agai
     await again();
     seen();
     await wait(5);
-    assert.equal(notice(), "");
+    assert.equal(ended(), "");
     // Another tab, or this one opened anew, still has it to tell.
     assert.ok(localStorage.getItem(`predict-ended-${toBase58(address(2))}`)?.includes(String(open + BigInt(round))));
     page.hidden = false;
     seen();
     await wait(5);
-    assert.match(notice(), says);
+    assert.match(ended(), says);
   }
 });
 
+test("how a bet ended stays in sight, whatever a button says after it", async () => {
+  const { at, again, notice, ended } = await visit({ "-1": "runs" });
+  mock.method(Player.prototype, "approved", async () => false);
+  await again();
+  // It ends while money is asked for, which then doesn't come.
+  at.open = open + 2n;
+  at.rounds["-1"] = 0;
+  moneyAgain = async () => { await again(); throw new Error("Refused"); };
+  mock.method(Date, "now", () => Number(open) * 30_000 + 1000);
+  await elements.get("stakeup")!.click();
+  mock.restoreAll();
+  assert.match(ended(), /^You lost 5 XLM on /);
+  assert.match(notice(), /^That didn't work/);
+});
+
 test("a cash-out that can't collect one bet leaves in sight how another ended", async () => {
-  const { at, notice } = await visit({});
+  const { at, notice, ended } = await visit({});
   Object.assign(at.rounds, { "-5": 10, "-4": 0 });
   localStorage.setItem(`predict-rounds-${app}-${toBase58(address(2))}`, JSON.stringify([-5n, -4n].map((n) => String(open + n))));
   mock.method(Player.prototype, "claim", async () => { throw new Error("Refused"); });
   mock.method(Player.prototype, "balance", async () => 0n);
   await elements.get("out")!.click();
-  assert.match(notice(), /^While you were away, 2 rounds with your bets ended\. In all, you got back what you bet\. Nothing was sent\. 10 XLM couldn't be collected/);
+  assert.equal(ended(), "While you were away, 2 rounds with your bets ended. In all, you got back what you bet");
+  assert.match(notice(), /^Nothing was sent\. 10 XLM couldn't be collected/);
+});
+
+test("once the market went home, a bet that came back counts once for whoever logs out", async () => {
+  const { again } = await visit({ 0: "runs" });
+  await again();
+  assert.equal(stays(), "100 XLM and 5 XLM in bets");
+  mock.method(Player.prototype, "market", async () => undefined);
+  await again();
+  assert.equal(stays(), "100 XLM");
 });
 
 test("once a round's bets have closed, the buttons are for the next, but for a bet of theirs", async () => {
@@ -178,8 +206,9 @@ test("once a round's bets have closed, the buttons are for the next, but for a b
 test("what they are told on coming back stays beside what comes of the side they had pressed", async () => {
   // Late in a round its bets have closed.
   wanted = JSON.stringify({ up: true, round: String(Math.floor(Date.now() / 30_000)), amount: "5" });
-  const { notice } = await visit({ "-5": 0 });
+  const { notice, ended } = await visit({ "-5": 0 });
   wanted = undefined;
   await wait(50);
-  assert.match(notice(), /^While you were away, you lost 5 XLM on .*\. (Bets on .* have closed|5 XLM is on up)/);
+  assert.match(ended(), /^While you were away, you lost 5 XLM on /);
+  assert.match(notice(), /^(Bets on .* have closed|5 XLM is on up)/);
 });
