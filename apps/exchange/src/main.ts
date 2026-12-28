@@ -5,9 +5,9 @@ import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, TOKEN } from "
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { past } from "../../past.ts";
-import { able, choices, guesses } from "../../buttons.ts";
+import { able, choices, guesses, whyNot } from "../../buttons.ts";
 import { clockGap } from "../../clock.ts";
-import { crowdedOut, silent, whenClosing } from "../../closing.ts";
+import { silent, whenClosing } from "../../closing.ts";
 import { whenMoved } from "../../moved.ts";
 import { TooLittle } from "../../account.ts";
 import { nameTag } from "../../names.ts";
@@ -269,9 +269,9 @@ function showBook() {
   }
   const [bid, ask] = [bids[0]?.price, asks[0]?.price];
   put("middle", bid && ask ? priceOf((bid + ask) / 2) : "–");
-  put("spread", bid && ask ? `Spread ${priceOf(ask - bid)}, ${(((ask - bid) * 200) / (ask + bid)).toFixed(2)}%` : isBookRead ? "One side is empty" : "");
+  put("spread", bid && ask ? `Spread ${priceOf(ask - bid)}, ${(((ask - bid) * 200) / (ask + bid)).toFixed(2)}%` : isBookRead ? "One side has no offers" : "");
   const all = [...bids, ...asks].reduce((sum, l) => sum + l.lots, 0);
-  if (ours !== undefined && all) put("whose", `${Math.min(100, Math.floor((ours / all) * 100))}% of what's offered here is our own market maker's.`);
+  if (ours !== undefined && all) put("whose", `${Math.min(100, Math.floor((ours / all) * 100))}% of these offers are our market maker's.`);
   depth.wake();
 }
 
@@ -348,7 +348,7 @@ function draft(): { order?: NewOrder; cost?: number; wrong?: string } {
   }
   if (amount.value === undefined) return { wrong: amount.wrong };
   const { lots, cost, worst } = quote(amount.value);
-  if (!lots) return { wrong: isBookRead ? `Nobody ${buy ? "sells" : "buys"} now. You can leave a limit order.` : "" };
+  if (!lots) return { wrong: isBookRead ? `Nobody ${buy ? "sells" : "buys"} now. You can leave a limit order, and it waits in the book.` : "" };
   return { order: { buy, price: limit(buy, worst), lots, rest: false }, cost };
 }
 
@@ -420,7 +420,7 @@ async function press(order: NewOrder, cost?: number) {
     if (!signIn.who) await signIn.need(JSON.stringify(order));
     await look();
   } catch (e) {
-    if (!(e instanceof NotSignedIn)) say("No answer", silent(e, "The exchange does not answer right now"));
+    if (!(e instanceof NotSignedIn)) say("No answer", "The exchange isn't answering, so nothing was sent. Try again in a moment.");
     return;
   }
   await supply(order);
@@ -463,7 +463,7 @@ function goOn() {
   wanted = undefined;
   if (!order) return say("Ready to trade", "Your deposit is here.");
   const cost = stillCosts(order, prices.at(-1)!.price, order.buy ? asks : bids, mine);
-  if (cost === undefined) return say("Ready to trade", "The market has passed the price you pressed at, so nothing was traded. Press again if you still want it.");
+  if (cost === undefined) return say("Ready to trade", "The price moved past yours, so nothing was traded. Press again if you still want it.");
   void place(order, cost);
 }
 
@@ -520,7 +520,7 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
       answer(`${gaveWay}${order.buy ? "Bought" : "Sold"} ${xlmOf(traded)} XLM for ${dollars} TESTUSD.${rest}`);
     } else if (gaveWay) answer(`${gaveWay}Nothing was traded.${done.open ? " The new offer is placed." : ""}`);
     else if (done.open) answer(`${said(order).replace(/^./, (c) => c.toUpperCase())} is in the book.`);
-    else say(order.rest ? "Not placed" : "Not traded", order.rest ? "The book is full, and the smallest offer has to go. That was yours. Try a larger amount." : "The price moved first. Nothing was traded.");
+    else say(order.rest ? "Not placed" : "Not traded", order.rest ? "The book is full, and yours was the smallest offer. Try a larger amount." : "The price moved first. Nothing was traded.");
   } catch (e) {
     console.warn(e);
     placing = false;
@@ -536,12 +536,12 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
 }
 
 function why(e: unknown): [head: string, text: string] {
-  if (e instanceof NotTaken) return ["Not sent", `${e.message}.`];
-  if (!refusal(e)) return ["No answer", "If it landed, it will show here."];
+  if (e instanceof NotTaken) return ["Not sent", whyNot(e)];
+  if (!refusal(e)) return ["No answer", "It may still have gone through. If so, it shows here."];
   const text = e instanceof Error ? e.message : "";
   if (text.includes("TooManyOrders")) return ["Refused", "You have 16 offers open. Cancel one first."];
-  if (text.includes("NoOrder")) return ["Already gone", "That offer was no longer in the book."];
-  return ["Refused", "Your balance is untouched."];
+  if (text.includes("NoOrder")) return ["Already gone", "That offer isn't in the book any more."];
+  return ["Refused", "The session refused that, and your balance is untouched."];
 }
 
 /** Runs `job` again if it was asked for meanwhile, and until it works. */
@@ -727,8 +727,8 @@ function showTrades() {
   }));
   const ours = trades.filter((t) => t.ours).length;
   $("share").textContent = trades.length
-    ? `Our own market maker was on one side of ${ours === trades.length ? "all" : `${ours} of`} the last ${trades.length}.`
-    : "No trades lately. Yours could be the next.";
+    ? `Our market maker was on one side of ${ours === trades.length ? "all" : `${ours} of`} the last ${trades.length}.`
+    : "No trades lately. New ones show here.";
   chart.wake();
 }
 
@@ -775,7 +775,7 @@ async function bring(isResuming = false) {
         if (!isFaucetEmpty(e)) throw e;
         $("said").textContent = "The faucet is empty. This page tries again every 30 seconds.";
         for (let left = 30; left; left--) {
-          $("step").textContent = `Many people are starting now, so the faucet is empty. Your XLM is safe. Next try in ${left} s`;
+          $("step").textContent = `The faucet is empty. Your XLM is safe. Next try in ${left} s`;
           await new Promise((done) => setTimeout(done, 1000));
         }
       }
@@ -806,18 +806,6 @@ signIn.onChange(() => void showMine());
 showCards();
 
 const isFaucetEmpty = (e: unknown) => /Too many faucet|session tokens/.test(String(e));
-
-function whyNot(e: unknown) {
-  const text = String(e);
-  if (crowdedOut(e)) return "Too many calls from your network just now. Wait a few seconds, then press the button again.";
-  if (e instanceof NotTaken) return `${e.message}.`;
-  if (e instanceof WalletError) return "You did not approve the deposit, so nothing was sent.";
-  if (text.includes("did not sign this transaction")) {
-    return "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with.";
-  }
-  if (text.includes("OverCap")) return "This session holds all the XLM it may, so it cannot take your deposit.";
-  return "Setting up did not finish. Press the button to try again.";
-}
 
 // From the start: a page from before a new session must not go on with it.
 whenMoved("/market.json", () => location.reload());
@@ -986,11 +974,11 @@ async function open() {
       if (refusal(e) || e instanceof NotTaken) settle?.(all());
       say(
         "Not cashed out",
-        e instanceof NotTaken ? `${e.message}.` : !isSending
-          ? "Your account is not ready yet, and nothing was sent. Try again."
+        e instanceof NotTaken ? whyNot(e) : !isSending
+          ? "Your account isn't ready yet, so nothing was sent. Try again."
           : refusal(e)
-          ? "The cash-out was refused. Your balance is untouched."
-          : "No answer to the cash-out. Your balance will show whether it went through.",
+          ? "The session refused the cash-out. Your balance is untouched."
+          : "No answer yet. Your balance will show whether it went through.",
       );
     } finally {
       able(button, true);
@@ -1007,7 +995,7 @@ async function open() {
     showChain();
     if (!document.hidden) showWorth();
     const quiet = !document.hidden && prices.length > 0 && engineNow() - prices.at(-1)!.at > 6000;
-    const text = quiet ? "The price has stopped. Your offers stay where they are." : prices.length ? "" : "Opening the book";
+    const text = quiet ? "The price has stopped. Your offers stay in the book, and this page goes on once it's back." : prices.length ? "" : "Opening the order book";
     if ($("closed").textContent !== text) $("closed").textContent = text;
     // An offer whose time is over leaves without an event.
     if (!document.hidden) {
@@ -1021,7 +1009,7 @@ showForm();
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
   $("closed").textContent = failure instanceof DOMException && failure.name === "SecurityError"
-    ? "Your browser blocks this site from storing your key, so you cannot trade. Allow site data and reload."
-    : silent(failure, "The exchange is not running right now");
+    ? "This browser doesn't let the site keep your key, so you can't trade. Allow site data and reload."
+    : silent(failure, "The exchange isn't running");
   await new Promise((done) => setTimeout(done, 3000));
 }
