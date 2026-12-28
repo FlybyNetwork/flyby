@@ -44,14 +44,15 @@ for them. Two are optional: `FLYBY_ENGINE` names [an engine you built](#our-engi
 The apps ask you to sign in with a Stellar wallet or a passkey. A faucet pays for what you do there.
 
 - It needs 8 GB of memory and well over 10 GB of free disk. Under 10 a session slows down.
+- It runs Thruput's released engine, which is slower than [ours](#our-engine) on the public session. With every app up on a busy PC, it made
+  14 to 23 blocks a second, against about 104. A tap on the counter took about 150 ms.
+- Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on.
 - On a smaller machine, `npm start -- --apps site,tapline` starts only those two.
 - `npm start -- --network local` uses a private Stellar network in Docker.
 - Ports 5171 to 5173, 5175 to 5179, 5181 to 5184, 8787 and 8788 [have to be free](https://flyby.network/docs/local/).
 - Everything `npm audit` reports comes from the wallet kit that some apps use.
 
 ### Check our session
-
-With Node 22.18 or newer:
 
 ```sh
 npm ci
@@ -86,9 +87,6 @@ To build contracts you also need:
   ```
 
   It says that the folder isn't in your `PATH`. You can ignore that, as the build adds it.
-
-  Building it with `cargo install stellar-cli --locked --root .tools` takes about ten minutes, and on Linux needs
-  `sudo apt install pkg-config libdbus-1-dev libudev-dev` first.
 
 ## Who it's for
 
@@ -125,9 +123,7 @@ Teams with a contract on Stellar, or a plan for one, whose users can't wait for 
 | The bank | Tapline and Roulette pay from it by their contracts' rules | It's ours, and filled with test money |
 | Budget | The contract holds the limits, and your own program can spend one with `apps/budget/agent.ts` | The shop runs in the page, and so does the program unless you run yours |
 | Sealed bids | Bids, payment and the seller's money | What's for sale. Nothing is delivered |
-| Holdfast | The rules, the shots and the scores | Plain shapes for its soldiers and guns, as we may not pass on the ones we bought |
-
-What isn't built is under [Unfinished](#unfinished).
+| Holdfast | The rules, the shots and the scores | Plain shapes for its soldiers and guns. We bought some models, moves and sounds, and may not pass them on |
 
 ## What it uses of Stellar
 
@@ -328,16 +324,17 @@ The main limits are here, and more are on the [security page](https://flyby.netw
 - `site/`: flyby.network and its docs. `live/`: how we serve the public session.
 - `contracts/`: the built contracts, so running Flyby needs no contract build. `fast-engine/`: our engine patches.
 
-Some of Holdfast's models, moves and sounds are bought and may not be passed on, so they aren't here. Plain shapes stand in
-for its soldiers and guns.
-
 ### Tests
 
+They need Docker for a private Stellar network, and what [building contracts](#your-own-app) needs. Stop your session first, as the
+private one uses the same ports.
+
 ```sh
-npm test                       # needs `npm start -- --network local` once, with port 8400 free
-(cd stellar && cargo test)     # the hub and the apps' Stellar contracts
-(cd engine && cargo test)      # session contracts, the apps' rules
-npm run check:templates        # makes, builds and tests an app from every template
+npm start -- --network local   # once, until every page is up, then Ctrl-C. Port 8400 has to be free
+npm test                       # the gateway, the SDK and the apps
+(cd stellar && cargo test)     # the hub and the apps' Stellar contracts: under a minute
+(cd engine && cargo test)      # session contracts, the apps' rules: about 12 minutes
+npm run check:templates        # makes, builds and tests an app from every template: about 4 minutes
 ```
 
 `gateway/test/crash.test.ts` kills the gateway five times during play, then counts every token. In `gateway/test/council.test.ts` the
