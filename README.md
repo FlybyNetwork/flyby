@@ -35,9 +35,9 @@ Flyby is our answer. Thruput has only a development network so far, and how it w
 
 ## How to run
 
-In a clone of this repository:
-
 ```sh
+git clone https://github.com/FlybyNetwork/flyby
+cd flyby
 npm start        # then open http://localhost:5172/fly/ and send the counter up
 ```
 
@@ -279,15 +279,19 @@ and `node evidence/code.mjs https://session.flyby.network` compares that with `c
 From outside you can't prove which engine or code it runs.
 
 The public session runs it with [our patches](fast-engine), for Linux on x86-64. Each patch says at its top what it does, and
-what it means for a power cut where that matters. To build it:
+what it means for a power cut where that matters. [Our build](https://github.com/FlybyNetwork/flyby/releases/tag/engine-flyby.1)
+needs glibc 2.39 or newer, so Ubuntu 24.04 or Debian 13:
 
 ```sh
-docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine fast-engine
+curl -fsSLO https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.1/flyby-engine-linux-x86-64.tgz
+echo "1ba0e1c7761c6920f581ffb04fea56fd578e25cf260a7fac3396c12d3b09506b  flyby-engine-linux-x86-64.tgz" | sha256sum -c
+mkdir .engine && tar -xzf flyby-engine-linux-x86-64.tgz -C .engine
 FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby/.engine
 ```
 
+To build the same files yourself: `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine fast-engine`.
 From an empty cache that took 50 minutes on 4 threads of a PC, 3.7 GB of memory and 7.1 GB of disk. Have 8 GB of memory and 10 GB
-of disk free. Two builds on 28 December gave the same three files, byte for byte ([their hashes](evidence/engine-build.txt)).
+of disk free. On 28 December it gave the same three files as the download, byte for byte ([their hashes](evidence/engine-build.txt)).
 
 ## Related work
 
@@ -398,6 +402,7 @@ lists what affects your code first. A hub on Stellar can't be upgraded, so a new
 - For a bug, open an issue with the commit you're on and what the gateway printed.
 - Send changes as pull requests, after running the tests above.
 - If you change a contract, run `npm run contracts` and commit what it builds.
+- For a hole that could cost somebody something, see [SECURITY.md](SECURITY.md).
 
 ## Docs
 

@@ -15,6 +15,7 @@ Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill
 
 - [skill.md](https://flyby.network/skill.md): how to build an app, for coding agents
 - [Quickstart](https://flyby.network/docs/quickstart/)
+- [Source code](https://github.com/FlybyNetwork/flyby), Apache 2.0
 - [Your first app](https://flyby.network/docs/first-app/)
 - [Templates](https://flyby.network/docs/templates/): dice, sealed-bid auction, up or down, a budget for a program, pay by the second
 - [Put it online](https://flyby.network/docs/online/)
