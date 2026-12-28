@@ -21,7 +21,7 @@
         <tr><td><code>--url</code></td><td>The gateway's public address, for <a href="/docs/client/#find-session">anyone looking for a record</a></td></tr>
         <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
         <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from your proxy. Programs on this machine that skip the proxy then have no <a href="/docs/reference/limits/">limits</a>. Without this, they get ten times the usual</td></tr>
-        <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>Folder of the faster engine that <code>fast-engine</code> in the repository builds. You can switch a session back</td></tr>
+        <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>Folder of <a href="#our-engine">our faster engine</a>. You can switch a session back</td></tr>
         <tr id="cap"><td><code>--cap XLM=5000000</code></td><td>The most of a token the hub may hold for your session, in whole tokens. Repeatable. Kept until you give another</td></tr>
         <tr><td><code>--take-over</code></td><td>Go on after <a href="#take-over">your owner key was used outside the gateway</a></td></tr>
         <tr><td><code>--closing</code></td><td>Take no more deposits, to <a href="#close">end a session</a></td></tr>
@@ -39,6 +39,19 @@
     <p>The faucet leaves half of each limit to your users' own deposits. With a limit under 36,000 XLM or 2,000,000 TESTUSD it brings none of that token. The log says so if it brings none, and once it runs low because that half is reached.</p>
     <p>With a small limit one address can empty the faucet: at 36,000 XLM in about half an hour, at 100,000 in an hour and a half. So give it room, or set no limit. Without one, an order brings up to 45,000 XLM in about a minute, as much as an address may take in 90 minutes.</p>
     <p>Commits and the faucet's orders share an account on Stellar. Stellar takes one transaction of an account at a time, so when two meet, one waits for the other: some seconds, or up to a minute if Stellar is too busy to take it.</p>
+  </section>
+  <section id="our-engine">
+    <h2>Our engine</h2>
+    <p>A session is one node that runs <code>thruput node</code>, which its own help calls "a local development node". <code>npm start</code> installs Thruput's release, and everything works on that. The public session runs it with our patches, for Linux on x86-64. Each patch in <code>fast-engine</code> says at its top what it does, and what it means for a power cut where that matters.</p>
+    <p><a href="https://github.com/FlybyNetwork/flyby/releases/tag/engine-flyby.1">Our build</a> needs glibc 2.39 or newer, so Ubuntu 24.04 or Debian 13:</p>
+    <pre data-name="In the repository"><code>curl -fsSLO https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.1/flyby-engine-linux-x86-64.tgz
+echo "1ba0e1c7761c6920f581ffb04fea56fd578e25cf260a7fac3396c12d3b09506b  flyby-engine-linux-x86-64.tgz" | sha256sum -c
+mkdir .engine &amp;&amp; tar -xzf flyby-engine-linux-x86-64.tgz -C .engine
+FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby/.engine</code></pre>
+    <p>To build the same files yourself:</p>
+    <pre data-name="In the repository"><code>docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine fast-engine</code></pre>
+    <p>From an empty cache that took 50 minutes on 4 threads of a PC, 3.7&nbsp;GB of memory and 7.1&nbsp;GB of disk. Have 8&nbsp;GB of memory and 10&nbsp;GB of disk free. On 28 December 2026 it gave the same three files as the download, byte for byte. Their hashes are in <code>evidence/engine-build.txt</code>, and <code>evidence/README.md</code> compares the speed of both engines.</p>
+    <p>With our build a session's <code>/status</code> says <code>"onDemand": true</code>, otherwise it leaves that out. It also hands out its contracts' code, and <code>node evidence/code.mjs https://session.flyby.network</code> compares that with <code>contracts/engine</code>. Both are the session's own word. From outside you can't prove which engine or code it runs.</p>
   </section>
   <section id="disk">
     <h2>Disk</h2>

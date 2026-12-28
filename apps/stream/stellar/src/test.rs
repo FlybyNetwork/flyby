@@ -46,6 +46,19 @@ impl World {
         self.hub.commit(app, key, session, 1, &state, true, None)
     }
 
+    /// Opens one, ends it `after` so many seconds with `earned`, and says whether that broke its terms.
+    fn breaks(&self, (per_second, time): (i128, u64), after: u64, earned: i128) -> bool {
+        let id = self
+            .streams
+            .open(&self.payer, &self.to, &per_second, &time, &self.from);
+        let now = self.chain.ledger().timestamp();
+        self.chain.ledger().set_timestamp(now + after);
+        assert!(self.finish(id, earned));
+        let stream = self.stream(id);
+        assert_eq!((stream.over, stream.earned), (true, Some(earned)));
+        stream.broke
+    }
+
     /// Commits `state` without a release, then takes the stream back.
     fn roll_back(&self, state: &[u8]) -> Stream {
         let id = self.open();
@@ -62,6 +75,40 @@ impl World {
         assert!(!self.finish(id, 1));
         self.stream(id)
     }
+}
+
+#[test]
+fn what_the_session_says_was_earned_is_held_against_the_signed_terms() {
+    let w = world();
+    // However long after its end the session says so.
+    for after in [600, 605, 86_400] {
+        assert!(!w.breaks((5, 600), after, 3000));
+        assert!(w.breaks((5, 600), after, 3001));
+    }
+    // One that ends early had less time, give or take two minutes between the clocks.
+    for after in [0, 5, 60] {
+        let most = 5 * (i128::from(after) + 120);
+        assert!(!w.breaks((5, 600), after, most), "{after}");
+        assert!(w.breaks((5, 600), after, most + 1), "{after}");
+    }
+    assert!(w.breaks((5, 60), 0, 301), "never more than its time");
+    for odd in [-1, i128::MIN, i128::MAX] {
+        assert!(w.breaks((5, 600), 600, odd));
+    }
+    assert!(!w.breaks((MOST, LONGEST), LONGEST, MOST));
+}
+
+#[test]
+fn one_that_broke_its_terms_keeps_no_other_from_coming_home() {
+    let w = world();
+    let honest = w.open();
+    assert!(w.breaks((5, 60), 60, 301));
+    assert!(w.finish(honest, 300));
+    assert!(!w.stream(honest).broke);
+    let stream = w.roll_back(&301_i128.to_be_bytes());
+    assert_eq!((stream.earned, stream.broke), (Some(301), true));
+    let stream = w.roll_back(&[]);
+    assert_eq!((stream.earned, stream.broke), (None, false));
 }
 
 #[test]

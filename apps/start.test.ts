@@ -73,6 +73,7 @@ async function folder(files: Record<string, string> = {}, port?: number) {
     "apps/budget/deploy.ts": setUp("public/app.json"),
     "apps/auction/deploy.ts": setUp("public/app.json"),
     "apps/auction/house/main.ts": READY,
+    "apps/budget/shop/main.ts": READY,
     "site/package.json": '{"type":"module"}',
     ...files,
   };

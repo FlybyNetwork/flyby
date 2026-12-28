@@ -1379,7 +1379,7 @@ test("behind one address fit eight players of Holdfast with our engine, and thre
   const fits = (players: number, counts: number, held: number) =>
     players * (calls * counts + bytes / BYTES_A_CALL) < LIMITS.callsPerSecond && players * bytes < KEPT_BYTES && players * calls * 0.2 < held;
   assert(fits(8, 1, MAX_HELD_EACH), `${8 * calls} calls and ${8 * bytes} bytes`);
-  // As the README says of an engine that does not tell of its blocks.
+  // As evidence/README.md says of an engine that does not tell of its blocks.
   assert.deepEqual([3, 4].map((players) => fits(players, 3, MAX_HELD_ASKING)), [true, false]);
 });
 

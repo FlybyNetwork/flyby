@@ -160,5 +160,7 @@ async function often(check: () => Promise<void>) {
     await new Promise((done) => setTimeout(done, EVERY_MS));
   }
 }
+// Only our own site is built with regions.
+document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_REGIONS;
 const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
 for (const check of checks) void begun.then(() => often(check));

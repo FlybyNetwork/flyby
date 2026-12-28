@@ -11,6 +11,7 @@ VITE_GATEWAY=https://session.flyby.network VITE_FLYBY=https://flyby.network npm 
 cp data/online/app.json dist/                # where the page finds its contracts</code></pre>
 <p>Upload <code>dist</code> to a host with HTTPS, as browsers don't make keys without it.</p>
 <ul>
+<li>It's in Europe, so calls from far away take longer. For players elsewhere, run <a href="/docs/client/#regions">a session near them</a>.</li>
 <li>It's a testnet prototype, and we clear it now and then. After that, run all three lines and upload the page again.</li>
 <li>Your contract pays for what it stores. While people use it, run the first line without <code>--replace</code> every 20 minutes to top it up.</li>
 <li><code>data/online</code> holds the keys of both contracts. Keep it, and don't publish it.</li>

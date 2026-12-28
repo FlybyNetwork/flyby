@@ -18,6 +18,8 @@ apps/holdfast/public/game.json
 apps/holdfast/game/
 apps/*/public/app.json
 apps/*/public/house.json
+apps/*/public/shop.json
+apps/*/public/shop/
 site/public/counter.json
 site/public/oracle.json
 __pycache__/
